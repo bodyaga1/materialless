@@ -185,8 +185,18 @@ python3 -m pytest tests/ -q
 
 ## Авторы и лицензия
 
-Иконки и оформление, унаследованные от exteraGram, созданы [@the8055u](https://t.me/the8055u)
-и студией [@BlueprintDsgn](https://t.me/BlueprintDsgn). Права на эти материалы принадлежат авторам.
+Авторы унаследованных элементов оформления exteraGram — [@the8055u](https://t.me/the8055u)
+и студия [@BlueprintDsgn](https://t.me/BlueprintDsgn). Права на эти материалы принадлежат авторам.
+
+### Лицензии встроенных иконок
+
+Обновлённые встроенные иконки преобразованы из SVG в Android VectorDrawable.
+Исходники перечислены в [манифесте генератора](Tools/icon_packs_manifest.json).
+
+- Solar Icon Set от 480 Design распространяется по [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Исходники](https://github.com/480-Design/Solar-Icon-Set)
+- Remix Icon от Remix-Design распространяется по [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0). [Исходники](https://github.com/Remix-Design/RemixIcon)
+- Material Icons и Symbols распространяются по Apache 2.0. [Исходники](https://github.com/google/material-design-icons)
+- Simple Icons распространяются по CC0 1.0. [Исходники](https://github.com/simple-icons/simple-icons)
 
 Проект использует работу [Telegram](https://github.com/DrKLO/Telegram),
 [exteraless](https://github.com/exteraless/exteraless), [NagramX](https://github.com/risin42/NagramX),
