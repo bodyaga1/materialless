@@ -27,6 +27,10 @@
     <string name="QrLoginHint">This code logs into an account. Use Settings → Devices → Link Desktop Device — that screen checks the code and protects your account.</string>
     <string name="QrLoginConfirm">This code signs a new device into your account. Allow only if you are logging in on your own device.</string>
     <string name="AppIconExteraless" translatable="false">materialless</string>
+    <string name="AppIconExteragram" translatable="false">exteragram</string>
+    <string name="AppIconExteralessOld" translatable="false">exteraless</string>
+    <string name="AppIconAyugram" translatable="false">ayugram</string>
+    <string name="AppIconCherrygram" translatable="false">cherrygram</string>
     <string name="AppIconBlueprint" translatable="false">Blueprint</string>
     <string name="AppIconRed" translatable="false">Red</string>
     <string name="AppIconNya" translatable="false">Nya</string>
