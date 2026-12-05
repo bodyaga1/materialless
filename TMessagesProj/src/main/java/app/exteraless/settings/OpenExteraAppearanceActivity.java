@@ -132,6 +132,7 @@ public class OpenExteraAppearanceActivity extends BaseNekoSettingsActivity {
     private boolean iosExpanded;
     private int floatingDockRow;
     private int floatingDockSettingsRow;
+    private int mslSettingsRow;
     private int senderMiniAvatarsRow;
     private int titleTextRow;
     private int chatListDividerRow;
@@ -246,6 +247,7 @@ public class OpenExteraAppearanceActivity extends BaseNekoSettingsActivity {
         }
         floatingDockRow = addRow("floatingDock");
         floatingDockSettingsRow = addRow("floatingDockSettings");
+        mslSettingsRow = addRow("materialSettingsList");
         gooeyAvatarRow = addRow("gooeyAvatar");
         customThemesRow = addRow("customThemes");
         appearanceDividerRow = addRow();
@@ -623,6 +625,9 @@ public class OpenExteraAppearanceActivity extends BaseNekoSettingsActivity {
             return;
         } else if (position == floatingDockSettingsRow) {
             presentFragment(new FloatingDockSettingsActivity(FloatingDockSettingsActivity.PAGE_MAIN));
+            return;
+        } else if (position == mslSettingsRow) {
+            presentFragment(new MaterialSettingsListActivity());
             return;
         } else if (position == pillStackRow) {
             presentFragment(new PillStackSettingsActivity());
@@ -1134,6 +1139,13 @@ public class OpenExteraAppearanceActivity extends BaseNekoSettingsActivity {
                                         "Кнопки, размеры, цвета, поиск и анимации",
                                         "Buttons, size, colors, search and animation"),
                                 R.drawable.msg_settings, true);
+                    } else if (position == mslSettingsRow) {
+                        cell.setTextAndValueAndIcon(
+                                app.exteraless.appearance.FloatingDockConfig.tr("Список настроек", "Settings list"),
+                                app.exteraless.appearance.FloatingDockConfig.tr(
+                                        "Вид, группы, порядок кнопок и разделители главного экрана настроек",
+                                        "Style, groups, item order and dividers of the main settings screen"),
+                                R.drawable.msg_reorder, true);
                     } else if (position == appNavigationRow) {
                         cell.setTextAndValueAndIcon(getString(R.string.OEAppearanceNavigation), getString(R.string.OEAppearanceNavigationSub), R.drawable.msg_newphone, true);
                     } else if (position == iconPacksRow) {
@@ -1215,7 +1227,7 @@ public class OpenExteraAppearanceActivity extends BaseNekoSettingsActivity {
                 return TYPE_INFO_PRIVACY;
             } else if (position == fabShapeRow) {
                 return TYPE_FAB_SHAPE;
-            } else if (position == floatingDockSettingsRow || position == appNavigationRow || position == iconPacksRow
+            } else if (position == floatingDockSettingsRow || position == mslSettingsRow || position == appNavigationRow || position == iconPacksRow
                     || position == emojiSetsRow || position == pillStackRow || position == playerStyleRow || position == hidingRow) {
                 return TYPE_DETAIL_SETTINGS;
             } else if (position == md3GroupRow || position == iosGroupRow) {

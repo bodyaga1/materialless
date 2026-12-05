@@ -391,6 +391,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         listView.adapter.setApplyBackground(false);
         listView.setSections();
         listView.setSectionsDrawBackground(true);
+        listView.addItemDecoration(app.exteraless.settingslist.SettingsListTweaks.dividers());
         BaseFragmentSimpleGlass.setListViewParams(listView, 0, 0, dp(12), additionNavigationBarHeight + miniPlayerPadding);
         listView.setClipToPadding(false);
         listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -966,6 +967,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         items.add(UItem.asCustomShadow(versionView));
+        app.exteraless.settingslist.SettingsListTweaks.apply(items);
     }
 
     private void presentSettingFragment(BaseFragment fragment) {

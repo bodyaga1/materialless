@@ -1224,7 +1224,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         final FrameLayout splash = new FrameLayout(this);
         splash.setBackgroundColor(SpinningLogoView.currentBackground());
         splash.setClickable(true);
-        splash.addView(new SpinningLogoView(this, 1500), LayoutHelper.createFrame(150, 150, Gravity.CENTER));
+        splash.addView(new SpinningLogoView(this, 1500), LayoutHelper.createFrame(160, 160, Gravity.CENTER));
         frameLayout.addView(splash, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         AndroidUtilities.runOnUIThread(() -> splash.animate()
                 .alpha(0f)

@@ -1,0 +1,311 @@
+package app.exteraless.settingslist;
+
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.view.View;
+
+import androidx.recyclerview.widget.RecyclerView;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.UItem;
+import org.telegram.ui.Components.UniversalAdapter;
+import org.telegram.ui.SettingsActivity;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Порт логики плагина material_settings_list для главного экрана настроек:
+ * «Убрать мусор», «Перегруппировать настройки», свой порядок пунктов, разделители.
+ */
+public final class SettingsListTweaks {
+
+    private static final int ID_PREMIUM = 11, ID_STARS = 12, ID_TON = 13, ID_BUSINESS = 15, ID_GIFT = 16, ID_WALLET = 25;
+    private static final int[] HELP_IDS = {17, 18, 23, 19};
+
+    /** Группы пунктов при включённом «Перегруппировать настройки» (из DEX плагина). */
+    private static final int[][] GROUPS = {
+            {7, -1, -2, -3, 100},
+            {0, 1, 3, 8},
+            {2, 10, 101},
+            {5, 6, 9},
+            {ID_PREMIUM, ID_STARS, ID_TON, ID_WALLET, ID_BUSINESS, ID_GIFT},
+            {4, 17, 18, 23, 19},
+            {24, 26, 20, 21, 22},
+    };
+
+    private SettingsListTweaks() {
+    }
+
+    // ------------------------------------------------------------------ предикаты
+    private static boolean isOption(UItem item) {
+        return item != null && item.instanceOf(SettingsActivity.SettingCell.Factory.class);
+    }
+
+    private static boolean isPureShadow(UItem item) {
+        return item != null && item.viewType == UniversalAdapter.VIEW_TYPE_SHADOW;
+    }
+
+    private static boolean isVersionShadow(UItem item) {
+        return item != null && item.viewType == UniversalAdapter.VIEW_TYPE_CUSTOM_SHADOW;
+    }
+
+    private static boolean isHeader(UItem item) {
+        return item != null && item.viewType == UniversalAdapter.VIEW_TYPE_HEADER;
+    }
+
+    // ------------------------------------------------------------------ главный вход
+    public static void apply(ArrayList<UItem> items) {
+        try {
+            applyInternal(items);
+        } catch (Throwable ignore) {
+            // список остаётся как был: лучше стоковые настройки, чем падение
+        }
+    }
+
+    private static void applyInternal(ArrayList<UItem> items) {
+        List<UItem> list = new ArrayList<>(items);
+        if (MslConfig.anyDebloat()) {
+            list = applyDebloat(list);
+        }
+        rememberKnown(list);
+        if (MslConfig.regroup()) {
+            list = applyRegroup(list);
+        }
+        applyCustomOrder(list);
+        list = cleanShadows(list);
+        items.clear();
+        items.addAll(list);
+    }
+
+    // ------------------------------------------------------------------ убрать мусор
+    private static List<UItem> applyDebloat(List<UItem> source) {
+        List<Integer> hide = new ArrayList<>();
+        if (MslConfig.debloat(MslConfig.DEBLOAT_PREMIUM)) hide.add(ID_PREMIUM);
+        if (MslConfig.debloat(MslConfig.DEBLOAT_STARS)) hide.add(ID_STARS);
+        if (MslConfig.debloat(MslConfig.DEBLOAT_TON)) hide.add(ID_TON);
+        if (MslConfig.debloat(MslConfig.DEBLOAT_BUSINESS)) hide.add(ID_BUSINESS);
+        if (MslConfig.debloat(MslConfig.DEBLOAT_GIFT)) hide.add(ID_GIFT);
+        if (MslConfig.debloat(MslConfig.DEBLOAT_WALLET)) hide.add(ID_WALLET);
+        final boolean help = MslConfig.debloat(MslConfig.DEBLOAT_HELP);
+        if (help) {
+            for (int id : HELP_IDS) hide.add(id);
+        }
+        final String helpTitle = LocaleController.getString(R.string.SettingsHelp);
+        List<UItem> out = new ArrayList<>();
+        for (UItem item : source) {
+            if (isOption(item) && hide.contains(item.id)) {
+                continue;
+            }
+            if (help && isHeader(item) && item.text != null && helpTitle.contentEquals(item.text)) {
+                continue;
+            }
+            out.add(item);
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ список пунктов для карточки порядка
+    private static void rememberKnown(List<UItem> list) {
+        StringBuilder sb = new StringBuilder();
+        for (UItem item : list) {
+            if (!isOption(item) || item.id == 0 || item.text == null) {
+                continue;
+            }
+            String title = item.text.toString().replace("|", " ").replace("\n", " ").trim();
+            if (title.isEmpty()) {
+                continue;
+            }
+            if (sb.length() > 0) sb.append('|');
+            sb.append(item.id).append(':').append(title);
+        }
+        String known = sb.toString();
+        if (!known.equals(MslConfig.str(MslConfig.KEY_KNOWN))) {
+            MslConfig.setStr(MslConfig.KEY_KNOWN, known);
+        }
+    }
+
+    // ------------------------------------------------------------------ перегруппировка
+    private static List<UItem> applyRegroup(List<UItem> list) {
+        int first = -1;
+        int versionIdx = list.size();
+        for (int i = 0; i < list.size(); i++) {
+            UItem it = list.get(i);
+            if (first < 0 && isOption(it)) {
+                first = i;
+            }
+            if (isVersionShadow(it)) {
+                versionIdx = i;
+            }
+        }
+        if (first < 0 || first >= versionIdx) {
+            return list;
+        }
+        List<UItem> head = new ArrayList<>(list.subList(0, first));
+        List<UItem> tail = new ArrayList<>(list.subList(versionIdx, list.size()));
+        Map<Integer, UItem> options = new LinkedHashMap<>();
+        for (int i = first; i < versionIdx; i++) {
+            UItem it = list.get(i);
+            if (isOption(it)) {
+                options.put(it.id, it);
+            }
+        }
+        List<UItem> out = new ArrayList<>(head);
+        boolean wroteGroup = false;
+        for (int[] group : GROUPS) {
+            List<UItem> part = new ArrayList<>();
+            for (int id : group) {
+                UItem it = options.remove(id);
+                if (it != null) part.add(it);
+            }
+            if (part.isEmpty()) {
+                continue;
+            }
+            if (wroteGroup) {
+                out.add(UItem.asShadow(null));
+            }
+            if (group[0] == 4 && containsId(part, 17)) {
+                out.add(UItem.asHeader(LocaleController.getString(R.string.SettingsHelp)));
+            } else if (group[0] == 24 && containsId(part, 20)) {
+                out.add(UItem.asHeader(LocaleController.getString(R.string.SettingsDebug)));
+            }
+            out.addAll(part);
+            wroteGroup = true;
+        }
+        if (!options.isEmpty()) {
+            if (wroteGroup) {
+                out.add(UItem.asShadow(null));
+            }
+            out.addAll(options.values());
+        }
+        out.addAll(tail);
+        return out;
+    }
+
+    private static boolean containsId(List<UItem> part, int id) {
+        for (UItem it : part) {
+            if (it.id == id) return true;
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ свой порядок
+    public static int[] readOrder() {
+        String raw = MslConfig.str(MslConfig.KEY_ORDER);
+        if (raw.isEmpty()) {
+            return new int[0];
+        }
+        List<Integer> ids = new ArrayList<>();
+        for (String p : raw.split(",")) {
+            p = p.trim();
+            try {
+                ids.add(Integer.parseInt(p));
+            } catch (NumberFormatException ignore) {
+            }
+        }
+        int[] out = new int[ids.size()];
+        for (int i = 0; i < out.length; i++) out[i] = ids.get(i);
+        return out;
+    }
+
+    private static void applyCustomOrder(List<UItem> list) {
+        int[] order = readOrder();
+        if (order.length == 0) {
+            return;
+        }
+        Map<Integer, Integer> pos = new LinkedHashMap<>();
+        for (int i = 0; i < order.length; i++) pos.put(order[i], i);
+        List<Integer> slots = new ArrayList<>();
+        List<UItem> objs = new ArrayList<>();
+        for (int i = 0; i < list.size(); i++) {
+            UItem it = list.get(i);
+            if (isOption(it) && it.id != 0 && it.text != null && pos.containsKey(it.id)) {
+                slots.add(i);
+                objs.add(it);
+            }
+        }
+        List<UItem> sorted = new ArrayList<>(objs);
+        sorted.sort((a, b) -> Integer.compare(pos.get(a.id), pos.get(b.id)));
+        for (int i = 0; i < slots.size(); i++) {
+            list.set(slots.get(i), sorted.get(i));
+        }
+    }
+
+    // ------------------------------------------------------------------ чистка разделителей-теней
+    private static List<UItem> cleanShadows(List<UItem> list) {
+        List<UItem> out = new ArrayList<>();
+        for (UItem it : list) {
+            if (isPureShadow(it) && !out.isEmpty() && isPureShadow(out.get(out.size() - 1))) {
+                continue;
+            }
+            if (isVersionShadow(it) && !out.isEmpty() && isPureShadow(out.get(out.size() - 1))) {
+                out.remove(out.size() - 1);
+            }
+            out.add(it);
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ названия скрытых пунктов
+    public static List<String> hiddenTitles() {
+        List<String> titles = new ArrayList<>();
+        addIf(titles, MslConfig.DEBLOAT_PREMIUM, R.string.TelegramPremium);
+        addIf(titles, MslConfig.DEBLOAT_STARS, R.string.TelegramStars);
+        addIf(titles, MslConfig.DEBLOAT_TON, R.string.GramEarnings);
+        addIf(titles, MslConfig.DEBLOAT_WALLET, R.string.WalletAttachMoney);
+        addIf(titles, MslConfig.DEBLOAT_BUSINESS, R.string.TelegramBusiness);
+        addIf(titles, MslConfig.DEBLOAT_GIFT, R.string.SendAGift);
+        if (MslConfig.debloat(MslConfig.DEBLOAT_HELP)) {
+            for (int res : new int[]{R.string.AskAQuestion, R.string.TelegramFAQ, R.string.TelegramFeatures, R.string.PrivacyPolicy}) {
+                titles.add(LocaleController.getString(res));
+            }
+        }
+        return titles;
+    }
+
+    private static void addIf(List<String> titles, String key, int res) {
+        if (MslConfig.debloat(key)) {
+            titles.add(LocaleController.getString(res));
+        }
+    }
+
+    // ------------------------------------------------------------------ разделители между пунктами
+    public static RecyclerView.ItemDecoration dividers() {
+        return new RecyclerView.ItemDecoration() {
+            private final Paint paint = new Paint();
+
+            @Override
+            public void onDrawOver(Canvas canvas, RecyclerView parent, RecyclerView.State state) {
+                if (!MslConfig.dividers()) {
+                    return;
+                }
+                final int n = parent.getChildCount();
+                if (n < 2) {
+                    return;
+                }
+                final float d = AndroidUtilities.density;
+                paint.setColor(Theme.getColor(Theme.key_divider));
+                paint.setStrokeWidth(Math.max(1f, d * 0.75f));
+                for (int i = 0; i < n - 1; i++) {
+                    View a = parent.getChildAt(i);
+                    View b = parent.getChildAt(i + 1);
+                    if (!(a instanceof SettingsActivity.SettingCell) || !(b instanceof SettingsActivity.SettingCell)) {
+                        continue;
+                    }
+                    float bottom = a.getBottom() + a.getTranslationY();
+                    float gap = (b.getTop() + b.getTranslationY()) - bottom;
+                    if (gap > 4 * d) {
+                        continue;
+                    }
+                    canvas.drawLine(a.getLeft() + 24 * d, bottom, a.getRight() - 24 * d, bottom, paint);
+                }
+            }
+        };
+    }
+}

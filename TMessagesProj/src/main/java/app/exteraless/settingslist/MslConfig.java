@@ -1,0 +1,70 @@
+package app.exteraless.settingslist;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.telegram.messenger.ApplicationLoader;
+
+/**
+ * Настройки «Material Settings List» (порт плагина material_settings_list @zwylair / @letzlarp).
+ * Список вида (компактный / Material 3) хранится в AppearanceConfig.m3ListItems,
+ * всё остальное лежит здесь.
+ */
+public final class MslConfig {
+
+    private static final String PREFS = "msl_settings_list";
+
+    public static final String KEY_REGROUP = "regroup";
+    public static final String KEY_DIVIDERS = "dividers";
+    public static final String KEY_ORDER = "item_order";
+    public static final String KEY_KNOWN = "known_items";
+
+    public static final String DEBLOAT_PREMIUM = "debloat_prem";
+    public static final String DEBLOAT_STARS = "debloat_stars";
+    public static final String DEBLOAT_TON = "debloat_ton";
+    public static final String DEBLOAT_WALLET = "debloat_wallet";
+    public static final String DEBLOAT_BUSINESS = "debloat_business";
+    public static final String DEBLOAT_GIFT = "debloat_gift";
+    public static final String DEBLOAT_HELP = "debloat_help";
+
+    private MslConfig() {
+    }
+
+    private static SharedPreferences prefs() {
+        return ApplicationLoader.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    public static boolean bool(String key, boolean def) {
+        return prefs().getBoolean(key, def);
+    }
+
+    public static void setBool(String key, boolean value) {
+        prefs().edit().putBoolean(key, value).apply();
+    }
+
+    public static String str(String key) {
+        return prefs().getString(key, "");
+    }
+
+    public static void setStr(String key, String value) {
+        prefs().edit().putString(key, value == null ? "" : value).apply();
+    }
+
+    public static boolean regroup() {
+        return bool(KEY_REGROUP, false);
+    }
+
+    public static boolean dividers() {
+        return bool(KEY_DIVIDERS, true);
+    }
+
+    public static boolean debloat(String key) {
+        return bool(key, false);
+    }
+
+    public static boolean anyDebloat() {
+        return debloat(DEBLOAT_PREMIUM) || debloat(DEBLOAT_STARS) || debloat(DEBLOAT_TON)
+                || debloat(DEBLOAT_WALLET) || debloat(DEBLOAT_BUSINESS) || debloat(DEBLOAT_GIFT)
+                || debloat(DEBLOAT_HELP);
+    }
+}
