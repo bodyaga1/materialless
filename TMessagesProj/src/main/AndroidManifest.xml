@@ -221,10 +221,10 @@
 
         <activity-alias
             android:enabled="false"
-            android:name="org.telegram.messenger.TelegramMaterialIcon"
+            android:name="org.telegram.messenger.NewYearIcon"
             android:targetActivity="org.telegram.ui.LaunchActivity"
-            android:icon="@mipmap/ic_launcher_telegram_material"
-            android:roundIcon="@mipmap/ic_launcher_telegram_material_round"
+            android:icon="@mipmap/ic_launcher_newyear"
+            android:roundIcon="@mipmap/ic_launcher_newyear_round"
             android:exported="true">
 
             <intent-filter>

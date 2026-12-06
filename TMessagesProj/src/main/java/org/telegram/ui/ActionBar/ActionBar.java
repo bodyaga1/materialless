@@ -601,11 +601,16 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             Drawable drawable = Theme.getCurrentHolidayDrawable();
             if (drawable != null) {
                 SimpleTextView titleView = child == titlesContainer ? titleTextView[0] : (SimpleTextView) child;
-                if (titleView != null && titleView.getVisibility() == View.VISIBLE && titleView.getText() instanceof String) {
+                if (titleView != null && titleView.getVisibility() == View.VISIBLE && titleView.getText() != null && titleView.getText().length() > 0 && Character.isLetter(titleView.getText().charAt(titleView.getText().length() - 1))) {
                     TextPaint textPaint = titleView.getTextPaint();
                     textPaint.getFontMetricsInt(fontMetricsInt);
-                    textPaint.getTextBounds((String) titleView.getText(), 0, 1, rect);
-                    int x = titleView.getTextStartX() + Theme.getCurrentHolidayDrawableXOffset() + (rect.width() - (drawable.getIntrinsicWidth() + Theme.getCurrentHolidayDrawableXOffset())) / 2;
+                    final CharSequence titleText = titleView.getText();
+                    final int lastIndex = titleText.length() - 1;
+                    textPaint.getTextBounds(titleText.toString(), lastIndex, lastIndex + 1, rect);
+                    final float lastAdvance = textPaint.measureText(titleText, lastIndex, lastIndex + 1);
+                    final float lastStart = titleView.getTextStartX() + titleView.getTextWidth() - lastAdvance;
+                    // шапочка сидит на последней букве заголовка
+                    int x = (int) (lastStart + lastAdvance / 2f - drawable.getIntrinsicWidth() / 2f) + Theme.getCurrentHolidayDrawableXOffset() + dp(2);
                     int y = titleView.getTextStartY() + Theme.getCurrentHolidayDrawableYOffset() + (int) Math.ceil((titleView.getTextHeight() - rect.height()) / 2.0f) + (int) (dp(8) * (1f - titlesContainer.getScaleY()));
                     drawable.setBounds(x, y - drawable.getIntrinsicHeight(), x + drawable.getIntrinsicWidth(), y);
                     drawable.setAlpha((int) (255 * titlesContainer.getAlpha() * titleView.getAlpha()));

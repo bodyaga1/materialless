@@ -21809,6 +21809,11 @@ public class ChatActivity extends BaseFragment implements
         if (avatarContainer == null || isFeedSearch()) {
             return;
         }
+        {
+            final com.exteragram.messenger.api.dto.BadgeDTO titleBadge = com.exteragram.messenger.badges.BadgesController.INSTANCE
+                    .getBadge(currentUser != null ? (org.telegram.tgnet.TLObject) currentUser : (org.telegram.tgnet.TLObject) currentChat);
+            avatarContainer.setBadgeDocumentId(titleBadge != null ? titleBadge.getDocumentId() : 0);
+        }
         if (chatMode == MODE_SUGGESTIONS && currentChat != null) {
             if (isSubscriberSuggestions) {
                 avatarContainer.setTitle(ForumUtilities.getMonoForumTitle(currentAccount, currentChat), currentChat.scam, currentChat.fake, currentChat.verified, false, null, animated);

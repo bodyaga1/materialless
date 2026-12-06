@@ -142,6 +142,13 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     public boolean premiumIconHiddable = false;
 
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable emojiStatusDrawable;
+    private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable badgeEmojiDrawable;
+    private long badgeDocumentId;
+
+    /** Документ бейджа exteraGram для собеседника/чата в шапке (0 — без бейджа). */
+    public void setBadgeDocumentId(long documentId) {
+        badgeDocumentId = documentId;
+    }
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable botVerificationDrawable;
 
     protected boolean useAnimatedSubtitle() {
@@ -471,6 +478,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         }
 
         emojiStatusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(titleTextView, dp(24));
+        badgeEmojiDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(titleTextView, dp(24));
         botVerificationDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(titleTextView, dp(17));
     }
 
@@ -1244,6 +1252,15 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                 rightDrawable2ContentDescription = null;
             }
         }
+        if (badgeDocumentId != 0 && !scam && !fake && !verified) {
+            badgeEmojiDrawable.set(badgeDocumentId, animated);
+            badgeEmojiDrawable.setColor(getThemedColor(Theme.key_profile_verifiedBackground));
+            if (primaryDrawable == null) {
+                primaryDrawable = badgeEmojiDrawable;
+            } else if (secondaryDrawable == null) {
+                secondaryDrawable = badgeEmojiDrawable;
+            }
+        }
         titleTextView.setRightDrawable(primaryDrawable);
         titleTextView.setRightDrawable2(secondaryDrawable);
         checkActionBar(animated);
@@ -1802,6 +1819,9 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         if (emojiStatusDrawable != null) {
             emojiStatusDrawable.attach();
         }
+        if (badgeEmojiDrawable != null) {
+            badgeEmojiDrawable.attach();
+        }
         if (botVerificationDrawable != null) {
             botVerificationDrawable.attach();
         }
@@ -1818,6 +1838,9 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         removeNotificationObservers();
         if (emojiStatusDrawable != null) {
             emojiStatusDrawable.detach();
+        }
+        if (badgeEmojiDrawable != null) {
+            badgeEmojiDrawable.detach();
         }
         if (botVerificationDrawable != null) {
             botVerificationDrawable.detach();

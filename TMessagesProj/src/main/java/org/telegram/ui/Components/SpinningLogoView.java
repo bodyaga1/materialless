@@ -41,9 +41,8 @@ public class SpinningLogoView extends View {
     private static final LogoSet EXTERAGRAM = new LogoSet(R.drawable.ml_exteragram_cookie, R.drawable.ml_exteragram_glyph, R.drawable.ml_exteragram_about, 0xFF1C1B16);
     private static final LogoSet EXTERALESS_OLD = new LogoSet(R.drawable.ml_exteraless_old_cookie, R.drawable.ml_exteraless_old_glyph, R.drawable.ml_exteraless_old_about, 0xFF161511);
     private static final LogoSet AYUGRAM = new LogoSet(R.drawable.ml_ayugram_cookie, R.drawable.ml_ayugram_glyph, R.drawable.ml_ayugram_about, 0xFF171611);
+    private static final LogoSet NEWYEAR = new LogoSet(R.drawable.ml_newyear_cookie, R.drawable.ml_newyear_glyph, R.drawable.ml_newyear_about, 0xFF0F2B24);
     private static final LogoSet CHERRYGRAM = new LogoSet(R.drawable.ml_cherrygram_cookie, R.drawable.ml_cherrygram_glyph, R.drawable.ml_cherrygram_about, 0xFF171611);
-
-    private static final LogoSet TELEGRAM_MATERIAL = new LogoSet(R.drawable.ml_telegram_material_cookie, R.drawable.ml_telegram_material_glyph, R.drawable.ml_telegram_material_about, 0xFF2E2823);
 
     /** Набор слоёв для иконки, которая сейчас выбрана у приложения. */
     public static LogoSet currentSet() {
@@ -58,8 +57,8 @@ public class SpinningLogoView extends View {
                     return AYUGRAM;
                 case CHERRYGRAM:
                     return CHERRYGRAM;
-                case TELEGRAM_MATERIAL:
-                    return TELEGRAM_MATERIAL;
+                case NEWYEAR:
+                    return NEWYEAR;
                 default:
                     return MATERIALLESS;
             }

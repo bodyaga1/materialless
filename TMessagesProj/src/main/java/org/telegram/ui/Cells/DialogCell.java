@@ -1610,6 +1610,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             emojiStatus.center = LocaleController.isRTL;
                             emojiStatus.set(DialogObject.getEmojiStatusDocumentId(chat.emoji_status), false);
                             emojiStatus.setParticles(DialogObject.isEmojiStatusCollectible(chat.emoji_status), false);
+                        } else if (!chat.verified && com.exteragram.messenger.badges.BadgesController.INSTANCE.getBadge(chat) != null) {
+                            // бейдж рядом с названием, как в профиле
+                            drawPremium = true;
+                            nameLayoutEllipsizeByGradient = true;
+                            emojiStatus.center = LocaleController.isRTL;
+                            emojiStatus.set(com.exteragram.messenger.badges.BadgesController.INSTANCE.getBadge(chat).getDocumentId(), false);
+                            emojiStatus.setParticles(false, false);
                         } else {
                             drawVerified = !forbidVerified && chat.verified;
                             drawBotVerified = !forbidVerified && chat.bot_verification_icon != 0;
@@ -1637,6 +1644,17 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             } else {
                                 nameLayoutEllipsizeByGradient = true;
                                 emojiStatus.set(PremiumGradient.getInstance().premiumStarDrawableMini, false);
+                                emojiStatus.setParticles(false, false);
+                            }
+                        }
+                        if (!drawVerified && drawScam == 0 && (!drawPremium || UserObject.getEmojiStatusDocumentId(user) == null)) {
+                            com.exteragram.messenger.api.dto.BadgeDTO userBadge = com.exteragram.messenger.badges.BadgesController.INSTANCE.getBadge(user);
+                            if (userBadge != null) {
+                                // бейдж рядом с ником (если нет своего эмодзи-статуса)
+                                drawPremium = true;
+                                nameLayoutEllipsizeByGradient = true;
+                                emojiStatus.center = LocaleController.isRTL;
+                                emojiStatus.set(userBadge.getDocumentId(), false);
                                 emojiStatus.setParticles(false, false);
                             }
                         }

@@ -4694,11 +4694,10 @@ public class Theme {
                 canStartHolidayAnimation = false;
             }
             if (dialogs_holidayDrawable == null) {
-                if (getEventType() == 0) {
-                    dialogs_holidayDrawable = ApplicationLoader.applicationContext.getResources().getDrawable(R.drawable.newyear);
-                    dialogs_holidayDrawableOffsetX = -dp(3);
-                    dialogs_holidayDrawableOffsetY = -dp(-7);
-                }
+                // Новогодняя шапочка materialless: показывается всегда, не только 24 декабря – 1 января.
+                dialogs_holidayDrawable = ApplicationLoader.applicationContext.getResources().getDrawable(R.drawable.ml_title_hat);
+                dialogs_holidayDrawableOffsetX = 0;
+                dialogs_holidayDrawableOffsetY = dp(4);
             }
         }
         return dialogs_holidayDrawable;
