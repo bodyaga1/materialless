@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.text.TextUtils;
 import android.graphics.Canvas;
+import android.graphics.Rect;
+import android.widget.FrameLayout;
 import android.graphics.Path;
 import android.view.HapticFeedbackConstants;
 import android.util.TypedValue;
@@ -85,8 +87,47 @@ public class AboutHeaderCell extends LinearLayout {
         title.setGravity(Gravity.CENTER);
         title.setSingleLine(true);
         title.setText(LocaleController.getString(R.string.OpenExtera));
-        addView(title, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL, 50, 16, 50, 0));
+
+        // Шапка Деда Мороза стоит по центру над двумя последними буквами «ss».
+        // Позиция считается по метрикам текста, поэтому не зависит от шрифта и размера.
+        final ImageView hat = new ImageView(context);
+        hat.setImageResource(R.drawable.ic_title_santa_hat);
+        hat.setScaleType(ImageView.ScaleType.FIT_XY);
+        final int hatW = AndroidUtilities.dp(26);
+        final int hatH = AndroidUtilities.dp(22);
+
+        FrameLayout titleHolder = new FrameLayout(context) {
+            @Override
+            protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                CharSequence text = title.getText();
+                int len = text == null ? 0 : text.length();
+                if (len < 2) {
+                    return;
+                }
+                android.text.TextPaint paint = title.getPaint();
+                String str = text.toString();
+                // Горизонталь: середина между началом и концом последних двух букв.
+                float start = paint.measureText(str, 0, len - 2);
+                float end = paint.measureText(str, 0, len);
+                float centerX = title.getLeft() + title.getPaddingLeft() + (start + end) / 2f;
+                // Вертикаль: верх строчной «s», шапка слегка заходит на неё.
+                Rect bounds = new Rect();
+                paint.getTextBounds("s", 0, 1, bounds);
+                float sTop = title.getTop() + title.getBaseline() + bounds.top;
+                int hatLeft = Math.round(centerX - hatW / 2f);
+                int hatBottom = Math.round(sTop + AndroidUtilities.dp(3));
+                hat.layout(hatLeft, hatBottom - hatH, hatLeft + hatW, hatBottom);
+            }
+        };
+        titleHolder.setClipChildren(false);
+        titleHolder.setClipToPadding(false);
+        titleHolder.addView(title, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+        titleHolder.addView(hat, LayoutHelper.createFrame(26, 22, Gravity.TOP | Gravity.LEFT));
+        setClipChildren(false);
+        setClipToPadding(false);
+        addView(titleHolder, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL, 50, 26, 50, 0));
 
         TextView version = new TextView(context);
         version.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));

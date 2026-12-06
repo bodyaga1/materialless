@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="20dp"
+    android:viewportWidth="24"
+    android:viewportHeight="20">
+    <!-- Колпак -->
+    <path
+        android:fillColor="#C62828"
+        android:pathData="M2,15 C2,8 7,3 13,3 C16,3 18.5,4.2 20,6 C18,6 16.6,6.8 16,8.6 C15.5,10.2 15.8,12.5 17,15 Z" />
+    <!-- Меховая оторочка -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M1,15 L19,15 C20.1,15 21,15.9 21,17 C21,18.1 20.1,19 19,19 L3,19 C1.9,19 1,18.1 1,17 C1,15.9 1.9,15 3,15 Z" />
+    <!-- Помпон -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M20.5,3 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+</vector>
