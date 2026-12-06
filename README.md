@@ -194,6 +194,7 @@ python3 -m pytest tests/ -q
 Исходники перечислены в [манифесте генератора](Tools/icon_packs_manifest.json).
 
 - Solar Icon Set от 480 Design распространяется по [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Исходники](https://github.com/480-Design/Solar-Icon-Set)
+  Дополнительные значки в стиле Solar доступны на условиях CC BY 4.0. [Исходники значков](Tools/icons_custom)
 - Remix Icon от Remix-Design распространяется по [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0). [Исходники](https://github.com/Remix-Design/RemixIcon)
 - Material Icons и Symbols распространяются по Apache 2.0. [Исходники](https://github.com/google/material-design-icons)
 - Simple Icons распространяются по CC0 1.0. [Исходники](https://github.com/simple-icons/simple-icons)
