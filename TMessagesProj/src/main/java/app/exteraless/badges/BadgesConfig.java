@@ -25,7 +25,7 @@ public final class BadgesConfig {
      * (кнопка «Скопировать публичный ключ»): вставь сюда и пересобери. Пока пусто, посторонние клиенты
      * не показывают чужие бейджи, а на устройстве владельца работает его локальный ключ.
      */
-    public static final String OWNER_PUBLIC_KEY = "";
+    public static final String OWNER_PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEercGP/xx4zF2BIZuZh+GhRvWyUGrYItLkSjvxa23QhQ7NQ0+Ydy8VeeUiIcfTDL9NkeW+n50RcmHILyJGkELDQ==";
 
     /** Не чаще, чем раз в столько миллисекунд клиент перекачивает список. */
     public static final long REFRESH_INTERVAL_MS = 6L * 60 * 60 * 1000;
