@@ -605,6 +605,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     TextPaint textPaint = titleView.getTextPaint();
                     textPaint.getFontMetricsInt(fontMetricsInt);
                     final CharSequence titleText = titleView.getText();
+                    // titlesContainer есть не на всех экранах (например, «Внешний вид» его не создаёт)
+                    final View hatHost = titlesContainer != null ? titlesContainer : titleView;
                     final int lastIndex = titleText.length() - 1;
                     textPaint.getTextBounds(titleText.toString(), lastIndex, lastIndex + 1, rect);
                     // шапочка лежит на верху двух последних букв («ss»): по центру и вровень с их шириной
@@ -616,9 +618,9 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     final int hatH = Math.round(drawable.getIntrinsicHeight() * hatScale);
                     final int x = Math.round(spanLeft + spanAdvance / 2f - hatW / 2f) + Theme.getCurrentHolidayDrawableXOffset();
                     // низ шапочки = верх строчной «s» (rect.top отрицателен относительно базовой линии)
-                    final int y = titleView.getTextBaselineY() + rect.top + Theme.getCurrentHolidayDrawableYOffset() + (int) (dp(8) * (1f - titlesContainer.getScaleY()));
+                    final int y = titleView.getTextBaselineY() + rect.top + Theme.getCurrentHolidayDrawableYOffset() + (int) (dp(8) * (1f - hatHost.getScaleY()));
                     drawable.setBounds(x, y - hatH, x + hatW, y);
-                    drawable.setAlpha((int) (255 * titlesContainer.getAlpha() * titleView.getAlpha()));
+                    drawable.setAlpha((int) (255 * (titlesContainer != null ? titlesContainer.getAlpha() : 1f) * titleView.getAlpha()));
                     drawable.draw(canvas);
                     if (overlayTitleAnimationInProgress) {
                         child.invalidate();
