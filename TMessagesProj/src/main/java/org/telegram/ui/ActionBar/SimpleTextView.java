@@ -790,6 +790,14 @@ public class SimpleTextView extends View implements Drawable.Callback {
         return textPaint;
     }
 
+    /** Y базовой линии первой строки в координатах родителя (с учётом вертикального центрирования). */
+    public int getTextBaselineY() {
+        if (layout == null) {
+            return 0;
+        }
+        return (int) getY() + offsetY + layout.getLineBaseline(0);
+    }
+
     public int getTextStartY() {
         if (layout == null) {
             return 0;

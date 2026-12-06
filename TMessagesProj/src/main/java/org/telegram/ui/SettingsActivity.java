@@ -883,6 +883,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         // Как в exteraGram 12.9.0 (SettingsActivity.java:899): знак приложения вместо
         // шестерёнки, акцент фирменного цвета на обе точки градиента.
         items.add(SettingCell.Factory.of(-1, 0xFF993C38, 0xFF993C38, R.drawable.exteraless_icon_tile, getString(R.string.OpenExteraPreferences), getString(R.string.OpenExteraInfo)));
+        // Заглушка: экран «Настройки exteraless» пока пустой.
+        items.add(SettingCell.Factory.of(-2, 0xFF993C38, 0xFF993C38, R.drawable.exteraless_settings_tile, getString(R.string.ExteralessPreferences)));
         items.add(UItem.asShadow(null));
         final boolean walletAbove = getConnectionsManager().getCurrentTime() - 1791538462 < 4 * 7 * 24 * 60 * 60;
         if (walletAbove && getMessagesController().config.walletAvailable.get()) {
@@ -1110,6 +1112,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
             case -1: {
                 presentFragment(new OpenExteraSettingsActivity());
+                break;
+            }
+            case -2: {
+                // «Настройки exteraless»: пока ничего не делает
                 break;
             }
             case 26: {

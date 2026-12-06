@@ -93,8 +93,6 @@ public class AboutHeaderCell extends LinearLayout {
         final ImageView hat = new ImageView(context);
         hat.setImageResource(R.drawable.ml_title_hat);
         hat.setScaleType(ImageView.ScaleType.FIT_XY);
-        final int hatW = AndroidUtilities.dp(22);
-        final int hatH = AndroidUtilities.dp(20);
 
         FrameLayout titleHolder = new FrameLayout(context) {
             @Override
@@ -110,20 +108,23 @@ public class AboutHeaderCell extends LinearLayout {
                 // Горизонталь: середина между началом и концом последних двух букв.
                 float start = paint.measureText(str, 0, len - 2);
                 float end = paint.measureText(str, 0, len);
+                // ширина шапочки равна ширине «ss», пропорции сохраняются (PNG 66×61)
+                final int hatW = Math.round((end - start) * 1.05f);
+                final int hatH = Math.round(hatW * 61f / 66f);
                 float centerX = title.getLeft() + title.getPaddingLeft() + (start + end) / 2f;
                 // Вертикаль: верх строчной «s», шапка слегка заходит на неё.
                 Rect bounds = new Rect();
                 paint.getTextBounds("s", 0, 1, bounds);
                 float sTop = title.getTop() + title.getBaseline() + bounds.top;
                 int hatLeft = Math.round(centerX - hatW / 2f);
-                int hatBottom = Math.round(sTop + AndroidUtilities.dp(1));
+                int hatBottom = Math.round(sTop);
                 hat.layout(hatLeft, hatBottom - hatH, hatLeft + hatW, hatBottom);
             }
         };
         titleHolder.setClipChildren(false);
         titleHolder.setClipToPadding(false);
         titleHolder.addView(title, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
-        titleHolder.addView(hat, LayoutHelper.createFrame(22, 20, Gravity.TOP | Gravity.LEFT));
+        titleHolder.addView(hat, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT));
         setClipChildren(false);
         setClipToPadding(false);
         addView(titleHolder, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT,

@@ -607,13 +607,17 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     final CharSequence titleText = titleView.getText();
                     final int lastIndex = titleText.length() - 1;
                     textPaint.getTextBounds(titleText.toString(), lastIndex, lastIndex + 1, rect);
-                    // шапочка стоит по центру над двумя последними буквами («ss»)
+                    // шапочка лежит на верху двух последних букв («ss»): по центру и вровень с их шириной
                     final int spanStart = Math.max(0, titleText.length() - 2);
                     final float spanAdvance = textPaint.measureText(titleText, spanStart, titleText.length());
                     final float spanLeft = titleView.getTextStartX() + titleView.getTextWidth() - spanAdvance;
-                    int x = (int) (spanLeft + spanAdvance / 2f - drawable.getIntrinsicWidth() / 2f) + Theme.getCurrentHolidayDrawableXOffset();
-                    int y = titleView.getTextStartY() + Theme.getCurrentHolidayDrawableYOffset() + (int) Math.ceil((titleView.getTextHeight() - rect.height()) / 2.0f) + (int) (dp(8) * (1f - titlesContainer.getScaleY()));
-                    drawable.setBounds(x, y - drawable.getIntrinsicHeight(), x + drawable.getIntrinsicWidth(), y);
+                    final float hatScale = spanAdvance * 1.05f / drawable.getIntrinsicWidth();
+                    final int hatW = Math.round(drawable.getIntrinsicWidth() * hatScale);
+                    final int hatH = Math.round(drawable.getIntrinsicHeight() * hatScale);
+                    final int x = Math.round(spanLeft + spanAdvance / 2f - hatW / 2f) + Theme.getCurrentHolidayDrawableXOffset();
+                    // низ шапочки = верх строчной «s» (rect.top отрицателен относительно базовой линии)
+                    final int y = titleView.getTextBaselineY() + rect.top + Theme.getCurrentHolidayDrawableYOffset() + (int) (dp(8) * (1f - titlesContainer.getScaleY()));
+                    drawable.setBounds(x, y - hatH, x + hatW, y);
                     drawable.setAlpha((int) (255 * titlesContainer.getAlpha() * titleView.getAlpha()));
                     drawable.draw(canvas);
                     if (overlayTitleAnimationInProgress) {

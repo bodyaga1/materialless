@@ -63,6 +63,7 @@
     <string name="AppIconInfoTurbo"><!-- сюда подпись --></string>
     <string name="AppIconInfoNox"><!-- сюда подпись --></string>
     <string name="OpenExteraPreferences">materialless Preferences</string>
+    <string name="ExteralessPreferences">exteraless Preferences</string>
     <string name="OpenExteraDesignSection">Design</string>
     <string name="OpenExteraDesigner">Icons and design</string>
     <string name="OpenExteraDesignStudio">Design studio</string>
