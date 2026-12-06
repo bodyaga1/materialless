@@ -1429,6 +1429,16 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             return iconView;
         }
 
+        /** Левый край текста пункта относительно ячейки (для разделителей «от текста»). */
+        public int getTextStart() {
+            return textLayout.getLeft();
+        }
+
+        /** Правый край текста относительно ячейки (RTL). */
+        public int getTextEnd() {
+            return textLayout.getRight();
+        }
+
         public SettingCell(Context context, Theme.ResourcesProvider resourcesProvider, boolean mini) {
             super(context);
 

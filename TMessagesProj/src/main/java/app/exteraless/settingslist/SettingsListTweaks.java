@@ -303,7 +303,17 @@ public final class SettingsListTweaks {
                     if (gap > 4 * d) {
                         continue;
                     }
-                    canvas.drawLine(a.getLeft() + 24 * d, bottom, a.getRight() - 24 * d, bottom, paint);
+                    float left = a.getLeft() + 24 * d;
+                    float right = a.getRight() - 24 * d;
+                    if (MslConfig.dividersFromText()) {
+                        final SettingsActivity.SettingCell cell = (SettingsActivity.SettingCell) a;
+                        if (LocaleController.isRTL) {
+                            right = a.getLeft() + cell.getTextEnd();
+                        } else {
+                            left = a.getLeft() + cell.getTextStart();
+                        }
+                    }
+                    canvas.drawLine(left, bottom, right, bottom, paint);
                 }
             }
         };

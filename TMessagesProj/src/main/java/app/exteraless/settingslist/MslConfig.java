@@ -16,6 +16,7 @@ public final class MslConfig {
 
     public static final String KEY_REGROUP = "regroup";
     public static final String KEY_DIVIDERS = "dividers";
+    public static final String KEY_DIVIDERS_FROM_TEXT = "dividers_from_text";
     public static final String KEY_ORDER = "item_order";
     public static final String KEY_KNOWN = "known_items";
 
@@ -56,6 +57,11 @@ public final class MslConfig {
 
     public static boolean dividers() {
         return bool(KEY_DIVIDERS, true);
+    }
+
+    /** Разделитель начинается там же, где текст пункта (а не от иконки). */
+    public static boolean dividersFromText() {
+        return bool(KEY_DIVIDERS_FROM_TEXT, true);
     }
 
     public static boolean debloat(String key) {

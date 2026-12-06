@@ -77,6 +77,8 @@ public class MaterialSettingsListActivity extends BaseFragment {
         add(T_SWITCH, MslConfig.KEY_REGROUP, tr("Перегруппировать настройки", "Reorder options"),
                 tr("Пункты собираются в группы по смыслу", "Items are collected into logical groups"));
         add(T_SWITCH, MslConfig.KEY_DIVIDERS, tr("Разделители между пунктами", "Dividers between items"), null);
+        add(T_SWITCH, MslConfig.KEY_DIVIDERS_FROM_TEXT, tr("Разделители от начала текста", "Dividers start at the text"),
+                tr("Линия начинается там же, где текст пункта, а не от иконки", "The line starts where the item text starts instead of at the icon"));
         add(T_INFO, null, tr("Изменения видны на главном экране настроек.",
                 "Changes are visible on the main settings screen."), null);
 
@@ -100,6 +102,9 @@ public class MaterialSettingsListActivity extends BaseFragment {
     private static boolean switchValue(Row r) {
         if (MslConfig.KEY_DIVIDERS.equals(r.key)) {
             return MslConfig.dividers();
+        }
+        if (MslConfig.KEY_DIVIDERS_FROM_TEXT.equals(r.key)) {
+            return MslConfig.dividersFromText();
         }
         return MslConfig.bool(r.key, false);
     }

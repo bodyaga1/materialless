@@ -72,6 +72,7 @@ public final class BadgesController {
         if (id == 0) {
             return null;
         }
+        app.exteraless.badges.BadgesRepository.INSTANCE.ensureStarted();
         BadgeDTO fromSource = apiBadgeSource.getBadge(id, id > 0);
         if (fromSource != null) {
             return fromSource;
