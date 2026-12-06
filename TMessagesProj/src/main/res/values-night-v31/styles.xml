@@ -20,4 +20,10 @@
         <item name="android:logo">@drawable/transparent</item>
         <item name="android:title">""</item>
     </style>
+
+    <!-- Системная заставка для новогодней иконки: фон сразу зелёный, как у вращающегося логотипа. -->
+    <style name="Theme.TMessages.Start.NewYear" parent="Theme.TMessages.Start">
+        <item name="android:windowSplashScreenBackground">#0F2B24</item>
+    </style>
+
 </resources>

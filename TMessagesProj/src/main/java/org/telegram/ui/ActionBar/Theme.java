@@ -4697,7 +4697,7 @@ public class Theme {
                 // Новогодняя шапочка materialless: показывается всегда, не только 24 декабря – 1 января.
                 dialogs_holidayDrawable = ApplicationLoader.applicationContext.getResources().getDrawable(R.drawable.ml_title_hat);
                 dialogs_holidayDrawableOffsetX = 0;
-                dialogs_holidayDrawableOffsetY = dp(4);
+                dialogs_holidayDrawableOffsetY = dp(1);
             }
         }
         return dialogs_holidayDrawable;

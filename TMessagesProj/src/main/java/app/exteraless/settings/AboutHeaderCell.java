@@ -91,10 +91,10 @@ public class AboutHeaderCell extends LinearLayout {
         // Шапка Деда Мороза стоит по центру над двумя последними буквами «ss».
         // Позиция считается по метрикам текста, поэтому не зависит от шрифта и размера.
         final ImageView hat = new ImageView(context);
-        hat.setImageResource(R.drawable.ic_title_santa_hat);
+        hat.setImageResource(R.drawable.ml_title_hat);
         hat.setScaleType(ImageView.ScaleType.FIT_XY);
-        final int hatW = AndroidUtilities.dp(26);
-        final int hatH = AndroidUtilities.dp(22);
+        final int hatW = AndroidUtilities.dp(22);
+        final int hatH = AndroidUtilities.dp(20);
 
         FrameLayout titleHolder = new FrameLayout(context) {
             @Override
@@ -116,14 +116,14 @@ public class AboutHeaderCell extends LinearLayout {
                 paint.getTextBounds("s", 0, 1, bounds);
                 float sTop = title.getTop() + title.getBaseline() + bounds.top;
                 int hatLeft = Math.round(centerX - hatW / 2f);
-                int hatBottom = Math.round(sTop + AndroidUtilities.dp(3));
+                int hatBottom = Math.round(sTop + AndroidUtilities.dp(1));
                 hat.layout(hatLeft, hatBottom - hatH, hatLeft + hatW, hatBottom);
             }
         };
         titleHolder.setClipChildren(false);
         titleHolder.setClipToPadding(false);
         titleHolder.addView(title, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
-        titleHolder.addView(hat, LayoutHelper.createFrame(26, 22, Gravity.TOP | Gravity.LEFT));
+        titleHolder.addView(hat, LayoutHelper.createFrame(22, 20, Gravity.TOP | Gravity.LEFT));
         setClipChildren(false);
         setClipToPadding(false);
         addView(titleHolder, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT,

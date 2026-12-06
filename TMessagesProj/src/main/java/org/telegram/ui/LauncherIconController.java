@@ -28,6 +28,23 @@ public class LauncherIconController {
                 || i == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && icon == LauncherIcon.EXTERALESS;
     }
 
+    /**
+     * Фон системной заставки (до запуска приложения) для выбранной иконки.
+     * Для новогодней иконки он зелёный, как у вращающегося логотипа, поэтому при переходе
+     * на нашу заставку цвет не меняется. Работает на Android 13+ (setSplashScreenTheme).
+     */
+    public static void applySplashTheme(android.app.Activity activity, LauncherIcon icon) {
+        if (activity == null || android.os.Build.VERSION.SDK_INT < 33) {
+            return;
+        }
+        try {
+            activity.getSplashScreen().setSplashScreenTheme(icon == LauncherIcon.NEWYEAR
+                    ? R.style.Theme_TMessages_Start_NewYear
+                    : R.style.Theme_TMessages_Start);
+        } catch (Throwable ignore) {
+        }
+    }
+
     public static void setIcon(LauncherIcon icon) {
         Context ctx = ApplicationLoader.applicationContext;
         PackageManager pm = ctx.getPackageManager();

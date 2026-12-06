@@ -34,6 +34,11 @@
         <item name="android:windowSplashScreenBackground">#1B1A16</item>
     </style>
 
+    <!-- Системная заставка для новогодней иконки: фон сразу зелёный, как у вращающегося логотипа. -->
+    <style name="Theme.TMessages.Start.NewYear" parent="Theme.TMessages.Start">
+        <item name="android:windowSplashScreenBackground">#0F2B24</item>
+    </style>
+
     <style name="Theme.TMessages" parent="Theme.AppCompat.Light">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>

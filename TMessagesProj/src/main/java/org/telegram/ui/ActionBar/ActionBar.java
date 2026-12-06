@@ -607,10 +607,11 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     final CharSequence titleText = titleView.getText();
                     final int lastIndex = titleText.length() - 1;
                     textPaint.getTextBounds(titleText.toString(), lastIndex, lastIndex + 1, rect);
-                    final float lastAdvance = textPaint.measureText(titleText, lastIndex, lastIndex + 1);
-                    final float lastStart = titleView.getTextStartX() + titleView.getTextWidth() - lastAdvance;
-                    // шапочка сидит на последней букве заголовка
-                    int x = (int) (lastStart + lastAdvance / 2f - drawable.getIntrinsicWidth() / 2f) + Theme.getCurrentHolidayDrawableXOffset() + dp(2);
+                    // шапочка стоит по центру над двумя последними буквами («ss»)
+                    final int spanStart = Math.max(0, titleText.length() - 2);
+                    final float spanAdvance = textPaint.measureText(titleText, spanStart, titleText.length());
+                    final float spanLeft = titleView.getTextStartX() + titleView.getTextWidth() - spanAdvance;
+                    int x = (int) (spanLeft + spanAdvance / 2f - drawable.getIntrinsicWidth() / 2f) + Theme.getCurrentHolidayDrawableXOffset();
                     int y = titleView.getTextStartY() + Theme.getCurrentHolidayDrawableYOffset() + (int) Math.ceil((titleView.getTextHeight() - rect.height()) / 2.0f) + (int) (dp(8) * (1f - titlesContainer.getScaleY()));
                     drawable.setBounds(x, y - drawable.getIntrinsicHeight(), x + drawable.getIntrinsicWidth(), y);
                     drawable.setAlpha((int) (255 * titlesContainer.getAlpha() * titleView.getAlpha()));

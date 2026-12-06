@@ -103,6 +103,8 @@ public final class AppIcons {
         pending = icon;
         Utilities.globalQueue.postRunnable(() -> {
             LauncherIconController.setIcon(icon);
+            org.telegram.messenger.AndroidUtilities.runOnUIThread(() ->
+                    LauncherIconController.applySplashTheme(org.telegram.ui.LaunchActivity.instance, icon));
             if (pending == icon) {
                 pending = null;
             }
