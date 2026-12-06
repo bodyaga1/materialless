@@ -15,6 +15,10 @@
 
     <style name="Theme.TMessages.Start.NewYear" parent="Theme.TMessages.Start" />
 
+    <style name="Theme.TMessages.Start.Light" parent="Theme.TMessages.Start">
+        <item name="android:windowBackground">#E9D4B7</item>
+    </style>
+
     <style name="Theme.TMessages" parent="Theme.AppCompat.Light">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>

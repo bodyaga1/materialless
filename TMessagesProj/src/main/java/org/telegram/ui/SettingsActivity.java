@@ -4,6 +4,7 @@ import tw.nekomimi.nekogram.utils.ShareUtil;
 import app.exteraless.debug.EnergyProfiler;
 import app.exteraless.debug.JankProfiler;
 import app.exteraless.debug.PluginToggleTrace;
+import app.exteraless.settings.MateriallessSettingsActivity;
 import app.exteraless.settings.OpenExteraSettingsActivity;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -883,7 +884,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         // Как в exteraGram 12.9.0 (SettingsActivity.java:899): знак приложения вместо
         // шестерёнки, акцент фирменного цвета на обе точки градиента.
         items.add(SettingCell.Factory.of(-1, 0xFF993C38, 0xFF993C38, R.drawable.exteraless_icon_tile, getString(R.string.OpenExteraPreferences), getString(R.string.OpenExteraInfo)));
-        // Заглушка: экран «Настройки exteraless» пока пустой.
         items.add(SettingCell.Factory.of(-2, 0xFF993C38, 0xFF993C38, R.drawable.exteraless_settings_tile, getString(R.string.ExteralessPreferences)));
         items.add(UItem.asShadow(null));
         final boolean walletAbove = getConnectionsManager().getCurrentTime() - 1791538462 < 4 * 7 * 24 * 60 * 60;
@@ -1111,11 +1111,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 break;
             }
             case -1: {
-                presentFragment(new OpenExteraSettingsActivity());
+                // «Настройки materialless»: только то, что добавлено в форке
+                presentFragment(new MateriallessSettingsActivity());
                 break;
             }
             case -2: {
-                // «Настройки exteraless»: пока ничего не делает
+                // «Настройки exteraless»: родные разделы exteraless
+                presentFragment(new OpenExteraSettingsActivity());
                 break;
             }
             case 26: {

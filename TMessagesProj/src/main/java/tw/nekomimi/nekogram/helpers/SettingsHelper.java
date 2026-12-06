@@ -34,6 +34,7 @@ import app.exteraless.settings.OpenExteraAyuMomentsActivity;
 import app.exteraless.settings.OpenExteraChatsActivity;
 import app.exteraless.settings.OpenExteraGeneralActivity;
 import app.exteraless.settings.OpenExteraOtherActivity;
+import app.exteraless.settings.MateriallessSettingsActivity;
 import app.exteraless.settings.OpenExteraSettingsActivity;
 import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
 import tw.nekomimi.nekogram.settings.BaseNekoXSettingsActivity;
@@ -456,9 +457,12 @@ public class SettingsHelper {
         exteralessFragments.add(new OpenExteraAyuMomentsActivity());
         exteralessFragments.add(new PillStackSettingsActivity());
         exteralessFragments.add(new AiSettingsActivity());
+        exteralessFragments.add(new MateriallessSettingsActivity());
 
-        String e_title = getString(R.string.OpenExtera);
+        String e_title = getString(R.string.ExteralessName);
+        String m_title = getString(R.string.OpenExtera);
         for (BaseNekoSettingsActivity fragment : exteralessFragments) {
+            final String section = fragment instanceof MateriallessSettingsActivity ? m_title : e_title;
             try {
                 fragment.buildRowsForSearch();
             } catch (Exception e) {
@@ -481,7 +485,7 @@ public class SettingsHelper {
                     AndroidUtilities.runOnUIThread(() -> fragment.scrollToRow(key, null));
                 };
                 items.add(new SettingsSearchResult(
-                        uid + entry.getKey(), title, e_title, f_title, drawable, open));
+                        uid + entry.getKey(), title, section, f_title, drawable, open));
             }
         }
 

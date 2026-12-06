@@ -44,7 +44,7 @@ import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.ProfileActivity;
 import org.telegram.ui.SettingsActivity;
 import app.exteraless.plugins.ui.PluginsActivity;
-import app.exteraless.settings.OpenExteraSettingsActivity;
+import app.exteraless.settings.MateriallessSettingsActivity;
 
 import org.telegram.ui.Wallet.WalletActivity;
 import org.telegram.ui.WebAppDisclaimerAlert;
@@ -333,7 +333,7 @@ public final class MainMenuHelper {
                         () -> fragment.presentFragment(new WalletActivity()), null);
             case EXTERALESS_SETTINGS:
                 return new MenuItemInfo(R.drawable.exteraless_icon_tile, LocaleController.getString(R.string.OpenExteraPreferences),
-                        () -> fragment.presentFragment(new OpenExteraSettingsActivity()), null);
+                        () -> fragment.presentFragment(new MateriallessSettingsActivity()), null);
             case KILL_APP:
                 return new MenuItemInfo(R.drawable.msg_leave, LocaleController.getString(R.string.OEKillApp),
                         () -> killApplication(fragment), null);

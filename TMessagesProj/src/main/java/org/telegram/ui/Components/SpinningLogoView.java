@@ -38,6 +38,7 @@ public class SpinningLogoView extends View {
     }
 
     private static final LogoSet MATERIALLESS = new LogoSet(R.drawable.ml_materialless_cookie, R.drawable.ml_materialless_glyph, R.drawable.ml_materialless_about, 0xFF1B1A16);
+    private static final LogoSet MATERIALLESS_LIGHT = new LogoSet(R.drawable.ml_materialless_light_cookie, R.drawable.ml_materialless_light_glyph, R.drawable.ml_materialless_light_about, 0xFFE9D4B7);
     private static final LogoSet EXTERAGRAM = new LogoSet(R.drawable.ml_exteragram_cookie, R.drawable.ml_exteragram_glyph, R.drawable.ml_exteragram_about, 0xFF1C1B16);
     private static final LogoSet EXTERALESS_OLD = new LogoSet(R.drawable.ml_exteraless_old_cookie, R.drawable.ml_exteraless_old_glyph, R.drawable.ml_exteraless_old_about, 0xFF161511);
     private static final LogoSet AYUGRAM = new LogoSet(R.drawable.ml_ayugram_cookie, R.drawable.ml_ayugram_glyph, R.drawable.ml_ayugram_about, 0xFF171611);
@@ -49,6 +50,8 @@ public class SpinningLogoView extends View {
         try {
             LauncherIcon icon = AppIcons.current();
             switch (icon) {
+                case MATERIALLESS_LIGHT:
+                    return MATERIALLESS_LIGHT;
                 case EXTERAGRAM:
                     return EXTERAGRAM;
                 case EXTERALESS_OLD:

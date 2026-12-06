@@ -39,6 +39,11 @@
         <item name="android:windowSplashScreenBackground">#0F2B24</item>
     </style>
 
+    <!-- Системная заставка светлой иконки materialless: бежевый фон, как у логотипа. -->
+    <style name="Theme.TMessages.Start.Light" parent="Theme.TMessages.Start">
+        <item name="android:windowSplashScreenBackground">#E9D4B7</item>
+    </style>
+
     <style name="Theme.TMessages" parent="Theme.AppCompat.Light">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>

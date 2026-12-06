@@ -38,9 +38,14 @@ public class LauncherIconController {
             return;
         }
         try {
-            activity.getSplashScreen().setSplashScreenTheme(icon == LauncherIcon.NEWYEAR
-                    ? R.style.Theme_TMessages_Start_NewYear
-                    : R.style.Theme_TMessages_Start);
+            int theme = R.style.Theme_TMessages_Start;
+            if (icon == LauncherIcon.NEWYEAR) {
+                theme = R.style.Theme_TMessages_Start_NewYear;
+            } else if (icon == LauncherIcon.MATERIALLESS_LIGHT) {
+                // бежевый фон, как у светлой иконки и её вращающегося логотипа
+                theme = R.style.Theme_TMessages_Start_Light;
+            }
+            activity.getSplashScreen().setSplashScreenTheme(theme);
         } catch (Throwable ignore) {
         }
     }
@@ -57,6 +62,8 @@ public class LauncherIconController {
     public enum LauncherIcon {
         EXTERALESS("ExteralessIcon", R.drawable.exteraless_icon_background,
                 R.drawable.exteraless_icon_foreground, R.string.AppIconExteraless),
+        MATERIALLESS_LIGHT("MaterialessLightIcon", R.drawable.materialless_light_icon_background,
+                R.drawable.materialless_light_icon_foreground, R.string.AppIconMaterialessLight),
         EXTERAGRAM("ExteragramIcon", R.drawable.exteragram_icon_background,
                 R.drawable.exteragram_icon_foreground, R.string.AppIconExteragram),
         EXTERALESS_OLD("ExteralessOldIcon", R.drawable.exteraless_old_icon_background,
