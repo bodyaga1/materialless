@@ -43,6 +43,8 @@ public class SpinningLogoView extends View {
     private static final LogoSet AYUGRAM = new LogoSet(R.drawable.ml_ayugram_cookie, R.drawable.ml_ayugram_glyph, R.drawable.ml_ayugram_about, 0xFF171611);
     private static final LogoSet CHERRYGRAM = new LogoSet(R.drawable.ml_cherrygram_cookie, R.drawable.ml_cherrygram_glyph, R.drawable.ml_cherrygram_about, 0xFF171611);
 
+    private static final LogoSet TELEGRAM_MATERIAL = new LogoSet(R.drawable.ml_telegram_material_cookie, R.drawable.ml_telegram_material_glyph, R.drawable.ml_telegram_material_about, 0xFF2E2823);
+
     /** Набор слоёв для иконки, которая сейчас выбрана у приложения. */
     public static LogoSet currentSet() {
         try {
@@ -56,6 +58,8 @@ public class SpinningLogoView extends View {
                     return AYUGRAM;
                 case CHERRYGRAM:
                     return CHERRYGRAM;
+                case TELEGRAM_MATERIAL:
+                    return TELEGRAM_MATERIAL;
                 default:
                     return MATERIALLESS;
             }

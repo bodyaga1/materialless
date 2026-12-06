@@ -14,9 +14,13 @@ import static org.telegram.messenger.AndroidUtilities.dpf2;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Typeface;
 import android.view.View;
 
 import androidx.core.graphics.ColorUtils;
+
+import app.exteraless.utils.UtilsConfig;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LiteMode;
@@ -35,7 +39,10 @@ public class SnowflakesEffect {
     private int colorKey = Theme.key_actionBarDefaultTitle;
     private int forcedColor;
     private final int viewType;
-    private final int maxCount;
+    private final int baseCount;
+    private int maxCount;
+    private float alphaMul = 1f;
+    private float speedMul = 1f;
 
     Bitmap particleBitmap;
 
@@ -56,7 +63,7 @@ public class SnowflakesEffect {
         public void draw(Canvas canvas) {
             switch (type) {
                 case 0: {
-                    particlePaint.setAlpha((int) (255 * alpha));
+                    particlePaint.setAlpha((int) (255 * alpha * alphaMul));
                     canvas.drawPoint(x, y, particlePaint);
                     break;
                 }
@@ -65,7 +72,7 @@ public class SnowflakesEffect {
                     if (particleBitmap == null) {
                         particleBitmap = createParticlesBitmap(false);
                     }
-                    bitmapPaint.setAlpha((int) (255 * alpha));
+                    bitmapPaint.setAlpha((int) (255 * alpha * alphaMul));
                     canvas.save();
                     canvas.scale(scale, scale, x, y);
                     canvas.drawBitmap(particleBitmap, x, y, bitmapPaint);
@@ -84,7 +91,9 @@ public class SnowflakesEffect {
 
     public SnowflakesEffect(int viewType) {
         this.viewType = viewType;
-        this.maxCount = viewType == 0 ? 100 : 300;
+        UtilsConfig.ensureLoaded();
+        this.baseCount = viewType == 0 ? 100 : 300;
+        this.maxCount = baseCount;
         particlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         particlePaint.setStrokeWidth(dp(1.5f));
         particlePaint.setStrokeCap(Paint.Cap.ROUND);
@@ -96,7 +105,7 @@ public class SnowflakesEffect {
         particleThinPaint.setStyle(Paint.Style.STROKE);
 
         if (BatchParticlesDrawHelper.isAvailable()) {
-            batchParticlesBuffer = new BatchParticlesDrawHelper.BatchParticlesBuffer(maxCount);
+            batchParticlesBuffer = new BatchParticlesDrawHelper.BatchParticlesBuffer(baseCount * 3);
             batchParticlesPaint = BatchParticlesDrawHelper.createBatchParticlesPaint(createParticlesBitmap(true));
         } else {
             batchParticlesBuffer = null;
@@ -155,8 +164,8 @@ public class SnowflakesEffect {
                     particle.alpha = AndroidUtilities.decelerateInterpolator.getInterpolation((particle.lifeTime - particle.currentTime) / 2000);
                 }
             }
-            particle.x += particle.vx * particle.velocity * dt / 500.0f;
-            particle.y += particle.vy * particle.velocity * dt / 500.0f;
+            particle.x += particle.vx * particle.velocity * speedMul * dt / 500.0f;
+            particle.y += particle.vy * particle.velocity * speedMul * dt / 500.0f;
             particle.currentTime += dt;
         }
     }
@@ -166,6 +175,15 @@ public class SnowflakesEffect {
             return;
         }
         updateColors(); // cheap (cached), follows theme switches: owners never call it
+
+        final int mode = UtilsConfig.snowMode.Int();
+        if (mode != UtilsConfig.SNOW_MODE_SNOWFLAKES) {
+            drawFalling(parent, canvas, mode);
+            return;
+        }
+        maxCount = Math.max(1, Math.min(baseCount * 3, Math.round(baseCount * UtilsConfig.snowCount.Int() / 100f)));
+        alphaMul = Utilities.clamp01(UtilsConfig.snowAlpha.Int() / 100f);
+        speedMul = Math.max(0.2f, UtilsConfig.snowSpeed.Int() / 100f);
 
         if (batchParticlesBuffer != null) {
             final int count = Math.min(maxCount, particles.size());
@@ -177,7 +195,7 @@ public class SnowflakesEffect {
                 final float h = particle.type == 0 ? (texSize / 2f) : (texSize / 2f * particle.scale);
                 final float tx = particle.type == 0 ? texSize : 0;
 
-                batchParticlesBuffer.setParticleColor(a, ColorUtils.setAlphaComponent(color, (int) (255 * Utilities.clamp01(particle.alpha))));
+                batchParticlesBuffer.setParticleColor(a, ColorUtils.setAlphaComponent(color, (int) (255 * Utilities.clamp01(particle.alpha * alphaMul))));
                 batchParticlesBuffer.setParticleVertexCords(a, x - h, y - h, x + h, y + h);
                 batchParticlesBuffer.setParticleTextureCords(a, tx, 0, tx + texSize, texSize);
             }
@@ -244,6 +262,247 @@ public class SnowflakesEffect {
         parent.invalidate();
     }
 
+
+    // ---------------------------------------------------------------------------------
+    // Другие частицы: сакура, матрица, дождь, листопад (настройки «Частицы» во «Внешнем виде»).
+    // Снежинки выше не тронуты, кроме количества, прозрачности и скорости.
+    // ---------------------------------------------------------------------------------
+
+    private static final String MATRIX_CHARS = "0123456789ABCDEFZ\uFF71\uFF72\uFF73\uFF74\uFF75\uFF76\uFF77\uFF78\uFF79\uFF7A\uFF7B\uFF7C\uFF7D";
+    private static final int[] LEAF_COLORS = {0xFFE8832A, 0xFFC8442B, 0xFFE9B82E, 0xFF9A6232};
+    private static final int[] PETAL_COLORS = {0xFFFFB7C5, 0xFFFFCDD8};
+    private static final int MATRIX_COLOR = 0xFF00FF41;
+    private static final int MATRIX_HEAD_COLOR = 0xFFD5FFD9;
+    private static final int RAIN_COLOR = 0xFF9CC3E6;
+
+    private static Bitmap[] petalBitmaps;
+    private static Bitmap[] leafBitmaps;
+    private static float bitmapsDensity;
+
+    private static final class Fall {
+        float x, y, vx, vy, rot, rotSpeed, phase, swayAmp, size, age;
+        int variant, seed;
+    }
+
+    private final ArrayList<Fall> fall = new ArrayList<>();
+    private int fallMode = -1;
+    private long fallLastTime;
+    private Paint fallBitmapPaint;
+    private Paint fallLinePaint;
+    private Paint fallTextPaint;
+    private final char[] fallChar = new char[1];
+
+    private static void ensureFallBitmaps() {
+        if (petalBitmaps != null && bitmapsDensity == AndroidUtilities.density) {
+            return;
+        }
+        bitmapsDensity = AndroidUtilities.density;
+        petalBitmaps = new Bitmap[PETAL_COLORS.length];
+        for (int i = 0; i < petalBitmaps.length; i++) {
+            petalBitmaps[i] = createPetal(PETAL_COLORS[i]);
+        }
+        leafBitmaps = new Bitmap[LEAF_COLORS.length];
+        for (int i = 0; i < leafBitmaps.length; i++) {
+            leafBitmaps[i] = createLeaf(LEAF_COLORS[i]);
+        }
+    }
+
+    private static Bitmap createPetal(int color) {
+        final int w = dp(14), h = dp(14);
+        Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bitmap);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(color);
+        Path p = new Path();
+        p.moveTo(w * 0.5f, h * 0.95f);
+        p.cubicTo(w * 0.05f, h * 0.75f, 0f, h * 0.25f, w * 0.38f, h * 0.08f);
+        p.quadTo(w * 0.5f, h * 0.18f, w * 0.62f, h * 0.08f);
+        p.cubicTo(w, h * 0.25f, w * 0.95f, h * 0.75f, w * 0.5f, h * 0.95f);
+        p.close();
+        c.drawPath(p, paint);
+        return bitmap;
+    }
+
+    private static Bitmap createLeaf(int color) {
+        final int w = dp(16), h = dp(16);
+        Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bitmap);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(color);
+        Path p = new Path();
+        p.moveTo(w * 0.5f, h * 0.97f);
+        p.cubicTo(w * 0.05f, h * 0.75f, w * 0.1f, h * 0.25f, w * 0.5f, h * 0.03f);
+        p.cubicTo(w * 0.9f, h * 0.25f, w * 0.95f, h * 0.75f, w * 0.5f, h * 0.97f);
+        p.close();
+        c.drawPath(p, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(dpf2(0.7f));
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setColor(ColorUtils.blendARGB(color, 0xFF000000, 0.35f));
+        c.drawLine(w * 0.5f, h * 0.97f, w * 0.5f, h * 0.2f, paint);
+        return bitmap;
+    }
+
+    private void spawnFall(Fall f, int mode, int width, int height, boolean anywhere) {
+        final java.util.Random r = Utilities.random;
+        final float top = viewType == 0 ? AndroidUtilities.statusBarHeight : 0;
+        final float bottom = viewType == 0 ? height - dp(8) : height;
+        f.age = 0;
+        f.phase = r.nextFloat() * 6.2832f;
+        f.seed = r.nextInt(1000);
+        f.variant = r.nextInt(8);
+        f.x = r.nextFloat() * width;
+        f.y = anywhere ? top + r.nextFloat() * Math.max(1f, bottom - top) : top - dp(8) - r.nextFloat() * dp(40);
+        f.rotSpeed = 0f;
+        f.swayAmp = 0f;
+        f.rot = r.nextFloat() * 360f;
+        // скорости в dp/с
+        switch (mode) {
+            case UtilsConfig.SNOW_MODE_SAKURA:
+                f.vy = 28f + r.nextFloat() * 30f;
+                f.vx = -8f + r.nextFloat() * 16f;
+                f.swayAmp = 14f + r.nextFloat() * 14f;
+                f.rotSpeed = -60f + r.nextFloat() * 120f;
+                f.size = 0.6f + r.nextFloat() * 0.6f;
+                break;
+            case UtilsConfig.SNOW_MODE_LEAVES:
+                f.vy = 35f + r.nextFloat() * 35f;
+                f.vx = -12f + r.nextFloat() * 24f;
+                f.swayAmp = 18f + r.nextFloat() * 18f;
+                f.rotSpeed = -90f + r.nextFloat() * 180f;
+                f.size = 0.8f + r.nextFloat() * 0.7f;
+                break;
+            case UtilsConfig.SNOW_MODE_RAIN:
+                f.vy = 520f + r.nextFloat() * 260f;
+                f.vx = 90f + r.nextFloat() * 40f;
+                f.size = 0.7f + r.nextFloat() * 0.6f;
+                break;
+            case UtilsConfig.SNOW_MODE_MATRIX:
+            default:
+                f.vy = 90f + r.nextFloat() * 130f;
+                f.vx = 0f;
+                f.size = 0.8f + r.nextFloat() * 0.5f;
+                break;
+        }
+    }
+
+    private void drawFalling(View parent, Canvas canvas, int mode) {
+        final int width = parent.getMeasuredWidth();
+        final int height = parent.getMeasuredHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        if (fallMode != mode) {
+            fallMode = mode;
+            fall.clear();
+        }
+        if (mode == UtilsConfig.SNOW_MODE_SAKURA || mode == UtilsConfig.SNOW_MODE_LEAVES) {
+            ensureFallBitmaps();
+        }
+        if (fallBitmapPaint == null) {
+            fallBitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            fallLinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fallLinePaint.setStrokeCap(Paint.Cap.ROUND);
+            fallLinePaint.setColor(RAIN_COLOR);
+            fallTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fallTextPaint.setTypeface(Typeface.MONOSPACE);
+            fallTextPaint.setTextAlign(Paint.Align.CENTER);
+        }
+
+        final float alphaSetting = Utilities.clamp01(UtilsConfig.snowAlpha.Int() / 100f);
+        final float speed = Math.max(0.2f, UtilsConfig.snowSpeed.Int() / 100f);
+        final float rotation = Math.max(0.2f, UtilsConfig.snowRotation.Int() / 100f);
+        final float areaK = viewType == 0 ? 0.18f : 1f;
+        final float modeK = mode == UtilsConfig.SNOW_MODE_MATRIX ? 0.3f : mode == UtilsConfig.SNOW_MODE_RAIN ? 1.6f : 1f;
+        final int target = Math.max(3, Math.round(UtilsConfig.snowCount.Int() * areaK * modeK));
+
+        final boolean firstFill = fall.isEmpty();
+        while (fall.size() < target) {
+            Fall f = new Fall();
+            spawnFall(f, mode, width, height, firstFill);
+            fall.add(f);
+        }
+        while (fall.size() > target) {
+            fall.remove(fall.size() - 1);
+        }
+
+        final long now = System.currentTimeMillis();
+        final long dt = fallLastTime == 0 ? 16 : Math.max(0, Math.min(40, now - fallLastTime));
+        fallLastTime = now;
+        final float sec = dt / 1000f;
+        final float d = AndroidUtilities.density;
+        final float bottom = viewType == 0 ? height - dp(8) : height + dp(30);
+
+        if (mode == UtilsConfig.SNOW_MODE_RAIN) {
+            fallLinePaint.setStrokeWidth(dpf2(1f));
+        } else if (mode == UtilsConfig.SNOW_MODE_MATRIX) {
+            fallTextPaint.setColor(MATRIX_COLOR);
+        }
+
+        for (int i = 0, n = fall.size(); i < n; i++) {
+            Fall f = fall.get(i);
+            f.age += dt;
+            f.phase += sec * 2.2f;
+            f.x += (f.vx + (float) Math.sin(f.phase) * f.swayAmp) * speed * sec * d;
+            f.y += f.vy * speed * sec * d;
+            f.rot += f.rotSpeed * rotation * sec;
+            if (f.x < -dp(20)) {
+                f.x += width + dp(40);
+            } else if (f.x > width + dp(20)) {
+                f.x -= width + dp(40);
+            }
+            if (f.y > bottom) {
+                spawnFall(f, mode, width, height, false);
+                continue;
+            }
+
+            float a = alphaSetting * Math.min(1f, f.age / 400f);
+            if (viewType == 0) {
+                a *= Utilities.clamp01((bottom - f.y) / dp(14));
+            }
+            if (a <= 0.01f) {
+                continue;
+            }
+
+            switch (mode) {
+                case UtilsConfig.SNOW_MODE_SAKURA:
+                case UtilsConfig.SNOW_MODE_LEAVES: {
+                    Bitmap[] set = mode == UtilsConfig.SNOW_MODE_SAKURA ? petalBitmaps : leafBitmaps;
+                    Bitmap bmp = set[f.variant % set.length];
+                    fallBitmapPaint.setAlpha((int) (255 * a));
+                    canvas.save();
+                    canvas.translate(f.x, f.y);
+                    canvas.rotate(f.rot);
+                    canvas.scale(f.size, f.size);
+                    canvas.drawBitmap(bmp, -bmp.getWidth() / 2f, -bmp.getHeight() / 2f, fallBitmapPaint);
+                    canvas.restore();
+                    break;
+                }
+                case UtilsConfig.SNOW_MODE_RAIN: {
+                    final float len = dp(14) * f.size;
+                    final float norm = (float) Math.hypot(f.vx, f.vy);
+                    final float dx = f.vx / norm * len, dy = f.vy / norm * len;
+                    fallLinePaint.setAlpha((int) (190 * a));
+                    canvas.drawLine(f.x - dx, f.y - dy, f.x, f.y, fallLinePaint);
+                    break;
+                }
+                case UtilsConfig.SNOW_MODE_MATRIX:
+                default: {
+                    final int length = 4 + f.variant % 4;
+                    final float ch = dp(12) * f.size;
+                    fallTextPaint.setTextSize(ch);
+                    for (int k = 0; k < length; k++) {
+                        fallTextPaint.setColor(k == 0 ? MATRIX_HEAD_COLOR : MATRIX_COLOR);
+                        fallTextPaint.setAlpha((int) (255 * a * (1f - k / (float) length)));
+                        fallChar[0] = MATRIX_CHARS.charAt((f.seed + k * 7 + (int) (f.age / 220f)) % MATRIX_CHARS.length());
+                        canvas.drawText(fallChar, 0, 1, f.x, f.y - k * ch * 1.05f, fallTextPaint);
+                    }
+                    break;
+                }
+            }
+        }
+        parent.invalidate();
+    }
 
     private static final int TEXTURE_SIZE_DP = 10;
     private static Bitmap createParticlesBitmap(boolean useFull) {

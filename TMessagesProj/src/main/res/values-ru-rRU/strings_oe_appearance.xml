@@ -149,4 +149,18 @@
     <string name="OEStartupFolderDontOpen">Не открывать при запуске</string>
     <string name="OEStartupFolderSet">**%1$s** будет открываться при запуске</string>
     <string name="OEStartupFolderReset">При запуске откроется первая папка</string>
+    <string name="OESnowParticles">Частицы</string>
+    <string name="OESnowParticlesSub">Вид, количество, прозрачность и скорость</string>
+    <string name="OESnowMode">Вид частиц</string>
+    <string name="OESnowModeSnowflakes">Снежинки</string>
+    <string name="OESnowModeSakura">Сакура</string>
+    <string name="OESnowModeMatrix">Матрица</string>
+    <string name="OESnowModeRain">Дождь</string>
+    <string name="OESnowModeLeaves">Листопад</string>
+    <string name="OESnowCount">Количество</string>
+    <string name="OESnowAlpha">Прозрачность</string>
+    <string name="OESnowSpeed">Скорость падения</string>
+    <string name="OESnowRotation">Скорость вращения</string>
+    <string name="OESnowParticlesInfo">Действует в шапке, боковом меню и на фоне чатов. Матрица и дождь расходуют больше батареи.</string>
+    <string name="OESnowParticlesInfoSnow">Снежинки не вращаются: скорость вращения доступна для остальных видов частиц.</string>
 </resources>

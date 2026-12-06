@@ -113,6 +113,7 @@ public class OpenExteraAppearanceActivity extends BaseNekoSettingsActivity {
     private int chatListHeaderRow;
     private int chatListPreviewRow;
     private int forceSnowRow;
+    private int snowParticlesRow;
     private int centerTitleRow;
     // Material Design 3: сворачиваемая группа и пять вложенных стилей.
     private int md3GroupRow;
@@ -192,6 +193,7 @@ public class OpenExteraAppearanceActivity extends BaseNekoSettingsActivity {
         chatListHeaderRow = addRow("chatListHeader");
         chatListPreviewRow = addRow("chatListPreview");
         forceSnowRow = addRow("forceSnow");
+        snowParticlesRow = addRow("snowParticles");
         centerTitleRow = addRow("centerTitle");
         senderMiniAvatarsRow = addRow("senderMiniAvatars");
         titleTextRow = addRow("titleText");
@@ -628,6 +630,9 @@ public class OpenExteraAppearanceActivity extends BaseNekoSettingsActivity {
             return;
         } else if (position == mslSettingsRow) {
             presentFragment(new MaterialSettingsListActivity());
+            return;
+        } else if (position == snowParticlesRow) {
+            presentFragment(new SnowParticlesActivity());
             return;
         } else if (position == pillStackRow) {
             presentFragment(new PillStackSettingsActivity());
@@ -1132,7 +1137,9 @@ public class OpenExteraAppearanceActivity extends BaseNekoSettingsActivity {
                 case TYPE_DETAIL_SETTINGS: {
                     // Иконка слева, подпись под заголовком.
                     TextDetailSettingsCell cell = (TextDetailSettingsCell) holder.itemView;
-                    if (position == floatingDockSettingsRow) {
+                    if (position == snowParticlesRow) {
+                        cell.setTextAndValueAndIcon(getString(R.string.OESnowParticles), getString(R.string.OESnowParticlesSub), R.drawable.msg_settings, true);
+                    } else if (position == floatingDockSettingsRow) {
                         cell.setTextAndValueAndIcon(
                                 app.exteraless.appearance.FloatingDockConfig.tr("Настройки дока", "Dock settings"),
                                 app.exteraless.appearance.FloatingDockConfig.tr(
@@ -1227,7 +1234,7 @@ public class OpenExteraAppearanceActivity extends BaseNekoSettingsActivity {
                 return TYPE_INFO_PRIVACY;
             } else if (position == fabShapeRow) {
                 return TYPE_FAB_SHAPE;
-            } else if (position == floatingDockSettingsRow || position == mslSettingsRow || position == appNavigationRow || position == iconPacksRow
+            } else if (position == snowParticlesRow || position == floatingDockSettingsRow || position == mslSettingsRow || position == appNavigationRow || position == iconPacksRow
                     || position == emojiSetsRow || position == pillStackRow || position == playerStyleRow || position == hidingRow) {
                 return TYPE_DETAIL_SETTINGS;
             } else if (position == md3GroupRow || position == iosGroupRow) {

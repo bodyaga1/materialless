@@ -48,6 +48,8 @@ public class LauncherIconController {
                 R.drawable.ayugram_icon_foreground, R.string.AppIconAyugram),
         CHERRYGRAM("CherrygramIcon", R.drawable.cherrygram_icon_background,
                 R.drawable.cherrygram_icon_foreground, R.string.AppIconCherrygram),
+        TELEGRAM_MATERIAL("TelegramMaterialIcon", R.drawable.telegram_material_icon_background,
+                R.drawable.telegram_material_icon_foreground, R.string.AppIconTelegramMaterial),
         BLUEPRINT("BlueprintIcon", R.drawable.blueprint_icon_background,
                 R.drawable.blueprint_icon_foreground, R.string.AppIconBlueprint),
         RED("RedIcon", R.drawable.red_icon_background,

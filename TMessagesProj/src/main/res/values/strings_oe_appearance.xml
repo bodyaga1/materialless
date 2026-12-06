@@ -158,4 +158,18 @@
     <string name="OEStartupFolderDontOpen">Don\'t Open at Startup</string>
     <string name="OEStartupFolderSet">**%1$s** will open at startup</string>
     <string name="OEStartupFolderReset">The first folder will open at startup</string>
+    <string name="OESnowParticles">Particles</string>
+    <string name="OESnowParticlesSub">Type, amount, opacity and speed</string>
+    <string name="OESnowMode">Particle type</string>
+    <string name="OESnowModeSnowflakes">Snowflakes</string>
+    <string name="OESnowModeSakura">Sakura</string>
+    <string name="OESnowModeMatrix">Matrix</string>
+    <string name="OESnowModeRain">Rain</string>
+    <string name="OESnowModeLeaves">Autumn leaves</string>
+    <string name="OESnowCount">Amount</string>
+    <string name="OESnowAlpha">Opacity</string>
+    <string name="OESnowSpeed">Fall speed</string>
+    <string name="OESnowRotation">Rotation speed</string>
+    <string name="OESnowParticlesInfo">Applies to the action bar, side menu and chat backgrounds. Matrix and rain are heavier on the battery.</string>
+    <string name="OESnowParticlesInfoSnow">Snowflakes do not rotate: rotation speed is available for other particle types.</string>
 </resources>

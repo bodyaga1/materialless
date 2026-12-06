@@ -52,6 +52,43 @@ object UtilsConfig {
     fun adjustPredictiveBackProgress(progress: Float): Float =
         (progress * predictiveBackIntensity()).coerceIn(0f, 1f)
 
+    /**
+     * Частицы вместо снежинок («Внешний вид → Всегда показывать снежинки»).
+     * 0 — снежинки (как раньше), 1 — сакура, 2 — матрица, 3 — дождь, 4 — листопад.
+     * Скорости и прозрачность — целые проценты, ConfigItem не умеет float.
+     */
+    const val SNOW_MODE_SNOWFLAKES = 0
+    const val SNOW_MODE_SAKURA = 1
+    const val SNOW_MODE_MATRIX = 2
+    const val SNOW_MODE_RAIN = 3
+    const val SNOW_MODE_LEAVES = 4
+
+    @JvmField
+    val snowMode = addConfig("OESnowMode", ConfigItem.configTypeInt, SNOW_MODE_SNOWFLAKES)
+
+    /** Количество частиц, 20..300 (100 — как у обычных снежинок). */
+    @JvmField
+    val snowCount = addConfig("OESnowCount", ConfigItem.configTypeInt, 100)
+
+    /** Прозрачность, 10..100 %. */
+    @JvmField
+    val snowAlpha = addConfig("OESnowAlpha", ConfigItem.configTypeInt, 100)
+
+    /** Скорость падения, 20..300 % (100 = 1.0x). */
+    @JvmField
+    val snowSpeed = addConfig("OESnowSpeed", ConfigItem.configTypeInt, 100)
+
+    /** Скорость вращения, 20..300 % (100 = 1.0x). */
+    @JvmField
+    val snowRotation = addConfig("OESnowRotation", ConfigItem.configTypeInt, 100)
+
+    @JvmStatic
+    fun resetSnow() {
+        for (item in listOf(snowMode, snowCount, snowAlpha, snowSpeed, snowRotation)) {
+            item.setConfigInt(item.defaultValue as Int)
+        }
+    }
+
     private fun addConfig(key: String, type: Int, defaultValue: Any?): ConfigItem {
         val item = ConfigItem(key, type, defaultValue)
         configs.add(item)
