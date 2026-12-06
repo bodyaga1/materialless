@@ -612,7 +612,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     // шапочка лежит на верху двух последних букв («ss»): по центру и вровень с их шириной
                     final int spanStart = Math.max(0, titleText.length() - 2);
                     final float spanAdvance = textPaint.measureText(titleText, spanStart, titleText.length());
-                    final float spanLeft = titleView.getTextStartX() + titleView.getTextWidth() - spanAdvance;
+                    // Ширина только текста: getTextWidth() прибавляет смайлик-статус справа от заголовка
+                    // и сдвигает шапочку вправо от «ss».
+                    final float textOnlyWidth = textPaint.measureText(titleText, 0, titleText.length());
+                    final float spanLeft = titleView.getTextStartX() + textOnlyWidth - spanAdvance;
                     final float hatScale = spanAdvance * 1.05f / drawable.getIntrinsicWidth();
                     final int hatW = Math.round(drawable.getIntrinsicWidth() * hatScale);
                     final int hatH = Math.round(drawable.getIntrinsicHeight() * hatScale);

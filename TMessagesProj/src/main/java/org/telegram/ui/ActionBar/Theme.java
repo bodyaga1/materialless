@@ -4680,6 +4680,9 @@ public class Theme {
     }
 
     public static Drawable getCurrentHolidayDrawable() {
+        if (!app.exteraless.appearance.NewYearHat.enabled()) {
+            return null;
+        }
         if ((System.currentTimeMillis() - lastHolidayCheckTime) >= 60 * 1000) {
             lastHolidayCheckTime = System.currentTimeMillis();
             Calendar calendar = Calendar.getInstance();

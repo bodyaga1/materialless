@@ -108,6 +108,7 @@ public class AboutHeaderCell extends LinearLayout {
         // Шапка Деда Мороза стоит по центру над двумя последними буквами «ss».
         // Позиция считается по метрикам текста, поэтому не зависит от шрифта и размера.
         final ImageView hat = new ImageView(context);
+        hat.setVisibility(app.exteraless.appearance.NewYearHat.enabled() ? VISIBLE : GONE);
         hat.setImageResource(R.drawable.ml_title_hat);
         hat.setScaleType(ImageView.ScaleType.FIT_XY);
 
@@ -117,7 +118,7 @@ public class AboutHeaderCell extends LinearLayout {
                 super.onLayout(changed, l, t, r, b);
                 CharSequence text = title.getText();
                 int len = text == null ? 0 : text.length();
-                if (len < 2) {
+                if (len < 2 || hat.getVisibility() == GONE) {
                     return;
                 }
                 android.text.TextPaint paint = title.getPaint();
@@ -134,7 +135,7 @@ public class AboutHeaderCell extends LinearLayout {
                 paint.getTextBounds("s", 0, 1, bounds);
                 float sTop = title.getTop() + title.getBaseline() + bounds.top;
                 int hatLeft = Math.round(centerX - hatW / 2f);
-                int hatBottom = Math.round(sTop);
+                int hatBottom = Math.round(sTop) + Math.round(hatH * 0.1f);
                 hat.layout(hatLeft, hatBottom - hatH, hatLeft + hatW, hatBottom);
             }
         };

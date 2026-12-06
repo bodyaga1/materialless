@@ -27,6 +27,8 @@ import org.telegram.ui.LaunchActivity;
 
 import app.exteraless.appearance.AppearanceConfig;
 import app.exteraless.appearance.FloatingDockConfig;
+import app.exteraless.appearance.NewYearHat;
+import app.exteraless.plugins.BundledPlugins;
 import app.exteraless.settingslist.MslConfig;
 import tw.nekomimi.nekogram.helpers.AppRestartHelper;
 import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
@@ -53,6 +55,15 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private int listRow;
     private int listSettingsRow;
     private int listDividerRow;
+
+    private int hatRow;
+    private int hatDividerRow;
+
+    private int pluginsHeaderRow;
+    private int hideShortcutsRow;
+    private int inAppRow;
+    private int inAppSettingsRow;
+    private int pluginsDividerRow;
 
     private int badgesRow;
     private int badgesDividerRow;
@@ -85,6 +96,18 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             listSettingsRow = addRow("materialSettingsList");
         }
         listDividerRow = addRow();
+
+        hatRow = addRow("newYearHat");
+        hatDividerRow = addRow();
+
+        pluginsHeaderRow = addRow("pluginsHeader");
+        hideShortcutsRow = addRow("hideShortcuts");
+        inAppRow = addRow("inAppNotifications");
+        inAppSettingsRow = -1;
+        if (BundledPlugins.isEnabled(BundledPlugins.IN_APP_NOTIFICATIONS)) {
+            inAppSettingsRow = addRow("inAppNotificationsSettings");
+        }
+        pluginsDividerRow = addRow();
 
         badgesRow = addRow("badges");
         badgesDividerRow = addRow();
@@ -144,6 +167,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     }
 
     @Override
+    public void onResume() {
+        updateRows();
+        super.onResume();
+    }
+
+    @Override
     protected String getActionBarTitle() {
         return getString(R.string.OpenExtera);
     }
@@ -194,12 +223,43 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             rebuildAfterToggle(listRow, value);
         } else if (position == listSettingsRow) {
             presentFragment(new MaterialSettingsListActivity());
+        } else if (position == hatRow) {
+            boolean value = !NewYearHat.enabled();
+            NewYearHat.setEnabled(value);
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(value);
+            }
+            if (listAdapter != null) {
+                listAdapter.notifyItemChanged(aboutRow);
+            }
+        } else if (position == hideShortcutsRow) {
+            togglePlugin(BundledPlugins.HIDE_SHORTCUTS);
+        } else if (position == inAppRow) {
+            togglePlugin(BundledPlugins.IN_APP_NOTIFICATIONS);
+        } else if (position == inAppSettingsRow) {
+            presentFragment(new app.exteraless.plugins.ui.PluginSettingsActivity(
+                    BundledPlugins.IN_APP_NOTIFICATIONS.id));
         } else if (position == badgesRow) {
             presentFragment(new BadgesAdminActivity());
         } else if (position == channelRow) {
             getMessagesController().openByUserName("oppochatt", this, 1);
         } else if (position == sourceRow) {
             Browser.openUrl(getParentActivity(), "https://github.com/exteraless/exteraless");
+        }
+    }
+
+    /** Плагин не установлен — ставим (с согласием на разрешения), иначе включаем или выключаем. */
+    private void togglePlugin(BundledPlugins.Entry entry) {
+        if (BundledPlugins.installed(entry) == null) {
+            if (getParentActivity() != null) {
+                BundledPlugins.install(getParentActivity(), entry);
+            }
+            return;
+        }
+        BundledPlugins.setEnabled(entry, !BundledPlugins.isEnabled(entry));
+        updateRows();
+        if (listAdapter != null) {
+            listAdapter.notifyDataSetChanged();
         }
     }
 
@@ -261,6 +321,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     HeaderCell cell = (HeaderCell) holder.itemView;
                     if (position == linksHeaderRow) {
                         cell.setText(getString(R.string.OpenExteraLinks));
+                    } else if (position == pluginsHeaderRow) {
+                        cell.setText(tr("Плагины materialless", "materialless plugins"));
                     }
                     break;
                 }
@@ -275,6 +337,19 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                         cell.setTextAndCheck(tr("Список настроек", "Settings list"),
                                 MslConfig.enabled(), listSettingsRow != -1);
                         cell.setIcon(R.drawable.msg_list);
+                    } else if (position == hatRow) {
+                        cell.setTextAndCheck(tr("Новогодняя шапочка", "New Year hat"),
+                                NewYearHat.enabled(), false);
+                        cell.setIcon(R.drawable.msg_emoji_smiles);
+                    } else if (position == hideShortcutsRow) {
+                        cell.setTextAndCheck(BundledPlugins.HIDE_SHORTCUTS.title(),
+                                BundledPlugins.isEnabled(BundledPlugins.HIDE_SHORTCUTS), true);
+                        cell.setIcon(R.drawable.msg_customize);
+                    } else if (position == inAppRow) {
+                        cell.setTextAndCheck(BundledPlugins.IN_APP_NOTIFICATIONS.title(),
+                                BundledPlugins.isEnabled(BundledPlugins.IN_APP_NOTIFICATIONS),
+                                inAppSettingsRow != -1);
+                        cell.setIcon(R.drawable.msg_list);
                     }
                     break;
                 }
@@ -286,6 +361,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     } else if (position == listSettingsRow) {
                         cell.setTextAndIcon(tr("Настройки списка", "List settings"),
                                 R.drawable.msg_reorder, false);
+                    } else if (position == inAppSettingsRow) {
+                        cell.setTextAndIcon(tr("Настройки уведомлений", "Notification settings"),
+                                R.drawable.msg_settings, false);
                     } else if (position == badgesRow) {
                         cell.setTextAndIcon(getString(R.string.OpenExteraBadges),
                                 R.drawable.msg_emoji_gem, false);
@@ -323,11 +401,13 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         public int getItemViewType(int position) {
             if (position == aboutRow) {
                 return TYPE_ABOUT;
-            } else if (position == linksHeaderRow) {
+            } else if (position == linksHeaderRow || position == pluginsHeaderRow) {
                 return TYPE_HEADER;
-            } else if (position == dockRow || position == listRow) {
+            } else if (position == dockRow || position == listRow || position == hatRow
+                    || position == hideShortcutsRow || position == inAppRow) {
                 return TYPE_CHECK;
             } else if (position == dockDividerRow || position == listDividerRow
+                    || position == hatDividerRow || position == pluginsDividerRow
                     || position == badgesDividerRow) {
                 return TYPE_SHADOW;
             } else if (position == linksDividerRow) {
