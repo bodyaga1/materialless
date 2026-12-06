@@ -62,6 +62,9 @@ public final class SettingsListTweaks {
 
     // ------------------------------------------------------------------ главный вход
     public static void apply(ArrayList<UItem> items) {
+        if (!MslConfig.enabled()) {
+            return;
+        }
         try {
             applyInternal(items);
         } catch (Throwable ignore) {
@@ -282,7 +285,7 @@ public final class SettingsListTweaks {
 
             @Override
             public void onDrawOver(Canvas canvas, RecyclerView parent, RecyclerView.State state) {
-                if (!MslConfig.dividers()) {
+                if (!MslConfig.enabled() || !MslConfig.dividers()) {
                     return;
                 }
                 final int n = parent.getChildCount();

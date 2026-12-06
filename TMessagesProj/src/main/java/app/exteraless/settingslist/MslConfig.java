@@ -14,6 +14,8 @@ public final class MslConfig {
 
     private static final String PREFS = "msl_settings_list";
 
+    /** Главный выключатель: когда выключен, список настроек остаётся стоковым, а его настройки скрыты. */
+    public static final String KEY_ENABLED = "enabled";
     public static final String KEY_REGROUP = "regroup";
     public static final String KEY_DIVIDERS = "dividers";
     public static final String KEY_DIVIDERS_FROM_TEXT = "dividers_from_text";
@@ -49,6 +51,10 @@ public final class MslConfig {
 
     public static void setStr(String key, String value) {
         prefs().edit().putString(key, value == null ? "" : value).apply();
+    }
+
+    public static boolean enabled() {
+        return bool(KEY_ENABLED, true);
     }
 
     public static boolean regroup() {

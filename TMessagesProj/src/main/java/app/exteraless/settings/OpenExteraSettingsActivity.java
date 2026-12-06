@@ -38,7 +38,6 @@ public class OpenExteraSettingsActivity extends BaseNekoSettingsActivity {
     private int chatsRow;
     private int pluginsRow;
     private int otherRow;
-    private int badgesRow;
     private int categoriesDividerRow;
 
     private int linksHeaderRow;
@@ -63,7 +62,6 @@ public class OpenExteraSettingsActivity extends BaseNekoSettingsActivity {
         chatsRow = addRow("chats");
         pluginsRow = addRow("plugins");
         otherRow = addRow("other");
-        badgesRow = addRow("badges");
         categoriesDividerRow = addRow();
 
         linksHeaderRow = addRow("linksHeader");
@@ -192,8 +190,6 @@ public class OpenExteraSettingsActivity extends BaseNekoSettingsActivity {
             presentFragment(new app.exteraless.plugins.ui.PluginsActivity());
         } else if (position == otherRow) {
             presentFragment(new OpenExteraOtherActivity());
-        } else if (position == badgesRow) {
-            presentFragment(new BadgesAdminActivity());
         } else if (position == channelRow) {
             getMessagesController().openByUserName("oppochatt", this, 1);
         } else if (position == sourceRow) {
@@ -215,7 +211,7 @@ public class OpenExteraSettingsActivity extends BaseNekoSettingsActivity {
         @Override
         public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
             if (viewType == TYPE_ABOUT) {
-                AboutHeaderCell view = new AboutHeaderCell(mContext);
+                AboutHeaderCell view = new AboutHeaderCell(mContext, true);
                 view.setOnLogoClickListener(v -> showDialog(new app.exteraless.updater.UpdaterSheet(OpenExteraSettingsActivity.this)));
                 // У экстеры шапка лежит на фоне окна, а не в карточке-секции.
                 view.setTag(RecyclerListView.TAG_NOT_SECTION);
@@ -251,9 +247,7 @@ public class OpenExteraSettingsActivity extends BaseNekoSettingsActivity {
                     } else if (position == pluginsRow) {
                         cell.setTextAndIcon(getString(R.string.OpenExteraPlugins), R.drawable.msg_plugins, true);
                     } else if (position == otherRow) {
-                        cell.setTextAndIcon(getString(R.string.OpenExteraOther), R.drawable.msg_fave, true);
-                    } else if (position == badgesRow) {
-                        cell.setTextAndIcon(getString(R.string.OpenExteraBadges), R.drawable.msg_emoji_gem, false);
+                        cell.setTextAndIcon(getString(R.string.OpenExteraOther), R.drawable.msg_fave, false);
                     } else if (position == channelRow) {
                         cell.setTextAndValueAndIcon(getString(R.string.ProfileChannel),
                                 "@oppochatt", R.drawable.msg_channel, true);

@@ -40,6 +40,9 @@ public class AboutHeaderCell extends LinearLayout {
     /** Цвет подложки иконки приложения, как R.color.ic_background в exteraGram. */
     public static final int LOGO_BACKGROUND = 0xFF1B1A16;
 
+    /** Подложка иконки exteraless (набор ml_exteraless_old). */
+    public static final int EXTERALESS_LOGO_BACKGROUND = 0xFF161511;
+
     /** Путь формы логотипа. Считается один раз, сбрасывается при смене режима. */
     private Path shapePath;
     private final ImageView logo;
@@ -51,7 +54,16 @@ public class AboutHeaderCell extends LinearLayout {
         return shapePath;
     }
 
+    /** Шапка materialless: логотип и название выбранной иконки приложения. */
     public AboutHeaderCell(Context context) {
+        this(context, false);
+    }
+
+    /**
+     * @param exteraless true — шапка раздела exteraless: название «exteraless»
+     *                   и иконка exteraless вместо materialless.
+     */
+    public AboutHeaderCell(Context context, boolean exteraless) {
         super(context);
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER);
@@ -66,8 +78,13 @@ public class AboutHeaderCell extends LinearLayout {
             }
         };
         logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        logo.setBackgroundColor(LOGO_BACKGROUND);
-        logo.setImageResource(org.telegram.ui.Components.SpinningLogoView.currentSet().about);
+        if (exteraless) {
+            logo.setBackgroundColor(EXTERALESS_LOGO_BACKGROUND);
+            logo.setImageResource(R.drawable.ml_exteraless_old_about);
+        } else {
+            logo.setBackgroundColor(LOGO_BACKGROUND);
+            logo.setImageResource(org.telegram.ui.Components.SpinningLogoView.currentSet().about);
+        }
         logo.setOnLongClickListener(v -> {
             IconPacksConfig.toggleSystemIconShape();
             IconShapeHelper.invalidate();
@@ -86,7 +103,7 @@ public class AboutHeaderCell extends LinearLayout {
         title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
         title.setGravity(Gravity.CENTER);
         title.setSingleLine(true);
-        title.setText(LocaleController.getString(R.string.OpenExtera));
+        title.setText(LocaleController.getString(exteraless ? R.string.ExteralessName : R.string.OpenExtera));
 
         // Шапка Деда Мороза стоит по центру над двумя последними буквами «ss».
         // Позиция считается по метрикам текста, поэтому не зависит от шрифта и размера.

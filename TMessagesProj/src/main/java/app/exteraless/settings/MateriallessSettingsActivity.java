@@ -5,42 +5,142 @@ import static org.telegram.messenger.LocaleController.getString;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
-import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.R;
+import org.telegram.messenger.browser.Browser;
+import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.ActionBarMenu;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Cells.TextCheckCell;
-import org.telegram.ui.Cells.TextDetailSettingsCell;
+import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.LaunchActivity;
 
 import app.exteraless.appearance.AppearanceConfig;
 import app.exteraless.appearance.FloatingDockConfig;
+import app.exteraless.settingslist.MslConfig;
 import tw.nekomimi.nekogram.helpers.AppRestartHelper;
 import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
+import tw.nekomimi.nekogram.ui.cells.HeaderCell;
 
 /**
- * Настройки materialless: только то, что добавлено в форке поверх exteraless.
- * Всё родное для exteraless (общие, оформление, чаты, плагины, прочее) лежит в
- * {@link OpenExteraSettingsActivity}, она открывается из «Настройки exteraless».
+ * Корневой экран materialless. Устроен так же, как корневой экран exteraless
+ * ({@link OpenExteraSettingsActivity}): About-шапка, затем карточки с иконками.
+ * Здесь только то, что добавлено в форке: плавающий dock, список настроек и бейджи.
+ * Настройки дока и списка настроек видны, только пока включён их выключатель.
  */
 public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
 
-    private int floatingDockRow;
-    private int floatingDockSettingsRow;
-    private int mslSettingsRow;
-    private int dividerRow;
+    private static final int MENU_SEARCH = 2;
+
+    private static final int TYPE_ABOUT = 100;
+
+    private int aboutRow;
+
+    private int dockRow;
+    private int dockSettingsRow;
+    private int dockDividerRow;
+
+    private int listRow;
+    private int listSettingsRow;
+    private int listDividerRow;
+
+    private int badgesRow;
+    private int badgesDividerRow;
+
+    private int linksHeaderRow;
+    private int channelRow;
+    private int sourceRow;
+    private int linksDividerRow;
+
+    private static String tr(String ru, String en) {
+        return FloatingDockConfig.tr(ru, en);
+    }
 
     @Override
     protected void updateRows() {
         super.updateRows();
 
-        floatingDockRow = addRow("floatingDock");
-        floatingDockSettingsRow = addRow("floatingDockSettings");
-        mslSettingsRow = addRow("materialSettingsList");
-        dividerRow = addRow();
+        aboutRow = addRow("about");
+
+        dockRow = addRow("floatingDock");
+        dockSettingsRow = -1;
+        if (AppearanceConfig.floatingDock.Bool()) {
+            dockSettingsRow = addRow("floatingDockSettings");
+        }
+        dockDividerRow = addRow();
+
+        listRow = addRow("materialSettingsListSwitch");
+        listSettingsRow = -1;
+        if (MslConfig.enabled()) {
+            listSettingsRow = addRow("materialSettingsList");
+        }
+        listDividerRow = addRow();
+
+        badgesRow = addRow("badges");
+        badgesDividerRow = addRow();
+
+        linksHeaderRow = addRow("linksHeader");
+        channelRow = addRow("channel");
+        sourceRow = addRow("source");
+        linksDividerRow = addRow();
+    }
+
+    /** Шапка прозрачная и не занимает места, как на корневом экране exteraless. */
+    @Override
+    public View createView(Context context) {
+        View view = super.createView(context);
+        if (actionBar != null && fragmentView instanceof FrameLayout) {
+            actionBar.setBackground(null);
+            actionBar.setCastShadows(false);
+            actionBar.setAddToContainer(false);
+            if (actionBar.getTitleTextView() != null) {
+                actionBar.getTitleTextView().setAlpha(0f);
+            }
+            ((FrameLayout) fragmentView).addView(actionBar,
+                    LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
+        }
+        if (actionBar != null) {
+            final ActionBarMenu menu = actionBar.createMenu();
+            menu.addItem(MENU_SEARCH, R.drawable.outline_header_search, getResourceProvider());
+            actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+                @Override
+                public void onItemClick(int id) {
+                    if (id == -1) {
+                        finishFragment();
+                    } else if (id == MENU_SEARCH) {
+                        showSettingsSearchDialog();
+                    }
+                }
+            });
+        }
+        return view;
+    }
+
+    @Override
+    protected void setupAdaptiveBackground() {
+    }
+
+    @Override
+    protected boolean needActionBarBlur() {
+        return false;
+    }
+
+    @Override
+    public void onInsets(int left, int top, int right, int bottom) {
+        if (listView != null) {
+            listView.setPadding(0, top, 0, bottom);
+            listView.setClipToPadding(false);
+        }
     }
 
     @Override
@@ -65,23 +165,56 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     }
 
     @Override
+    protected String getKey() {
+        return "materialless";
+    }
+
+    @Override
     protected BaseListAdapter createAdapter(Context context) {
         return new ListAdapter(context);
     }
 
     @Override
     protected void onItemClick(View view, int position, float x, float y) {
-        if (position == floatingDockRow) {
+        if (position == dockRow) {
             boolean value = AppearanceConfig.floatingDock.toggleConfigBool();
             if (view instanceof TextCheckCell) {
                 ((TextCheckCell) view).setChecked(value);
             }
+            rebuildAfterToggle(dockRow, value);
             showRestartHint();
-        } else if (position == floatingDockSettingsRow) {
+        } else if (position == dockSettingsRow) {
             presentFragment(new FloatingDockSettingsActivity(FloatingDockSettingsActivity.PAGE_MAIN));
-        } else if (position == mslSettingsRow) {
+        } else if (position == listRow) {
+            boolean value = !MslConfig.enabled();
+            MslConfig.setBool(MslConfig.KEY_ENABLED, value);
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(value);
+            }
+            rebuildAfterToggle(listRow, value);
+        } else if (position == listSettingsRow) {
             presentFragment(new MaterialSettingsListActivity());
+        } else if (position == badgesRow) {
+            presentFragment(new BadgesAdminActivity());
+        } else if (position == channelRow) {
+            getMessagesController().openByUserName("oppochatt", this, 1);
+        } else if (position == sourceRow) {
+            Browser.openUrl(getParentActivity(), "https://github.com/exteraless/exteraless");
         }
+    }
+
+    /** Пересобирает строки: пункт настроек под выключателем появляется или исчезает. */
+    private void rebuildAfterToggle(int switchRow, boolean enabled) {
+        updateRows();
+        if (listAdapter == null) {
+            return;
+        }
+        if (enabled) {
+            listAdapter.notifyItemInserted(switchRow + 1);
+        } else {
+            listAdapter.notifyItemRemoved(switchRow + 1);
+        }
+        listAdapter.notifyItemChanged(switchRow);
     }
 
     private void showRestartHint() {
@@ -108,30 +241,72 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         }
 
         @Override
-        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position, boolean partial) {
+        public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            if (viewType == TYPE_ABOUT) {
+                AboutHeaderCell view = new AboutHeaderCell(mContext, false);
+                view.setOnLogoClickListener(v -> showDialog(
+                        new app.exteraless.updater.UpdaterSheet(MateriallessSettingsActivity.this)));
+                view.setTag(RecyclerListView.TAG_NOT_SECTION);
+                view.setLayoutParams(new RecyclerView.LayoutParams(
+                        RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT));
+                return new RecyclerListView.Holder(view);
+            }
+            return super.onCreateViewHolder(parent, viewType);
+        }
+
+        @Override
+        public void onBindViewHolder(RecyclerView.ViewHolder holder, int position, boolean partial) {
             switch (holder.getItemViewType()) {
-                case TYPE_CHECK: {
-                    TextCheckCell cell = (TextCheckCell) holder.itemView;
-                    cell.setTextAndCheck(getString(R.string.OEAppearanceFloatingDock),
-                            AppearanceConfig.floatingDock.Bool(), true);
+                case TYPE_HEADER: {
+                    HeaderCell cell = (HeaderCell) holder.itemView;
+                    if (position == linksHeaderRow) {
+                        cell.setText(getString(R.string.OpenExteraLinks));
+                    }
                     break;
                 }
-                case TYPE_DETAIL_SETTINGS: {
-                    TextDetailSettingsCell cell = (TextDetailSettingsCell) holder.itemView;
-                    if (position == floatingDockSettingsRow) {
-                        cell.setTextAndValueAndIcon(
-                                FloatingDockConfig.tr("Настройки дока", "Dock settings"),
-                                FloatingDockConfig.tr(
-                                        "Кнопки, размеры, цвета, поиск и анимации",
-                                        "Buttons, size, colors, search and animation"),
-                                R.drawable.msg_settings, true);
-                    } else if (position == mslSettingsRow) {
-                        cell.setTextAndValueAndIcon(
-                                FloatingDockConfig.tr("Список настроек", "Settings list"),
-                                FloatingDockConfig.tr(
-                                        "Вид, группы, порядок кнопок и разделители главного экрана настроек",
-                                        "Style, groups, item order and dividers of the main settings screen"),
+                case TYPE_CHECK: {
+                    TextCheckCell cell = (TextCheckCell) holder.itemView;
+                    cell.setEnabled(true, null);
+                    if (position == dockRow) {
+                        cell.setTextAndCheck(getString(R.string.OEAppearanceFloatingDock),
+                                AppearanceConfig.floatingDock.Bool(), dockSettingsRow != -1);
+                        cell.setIcon(R.drawable.msg_home);
+                    } else if (position == listRow) {
+                        cell.setTextAndCheck(tr("Список настроек", "Settings list"),
+                                MslConfig.enabled(), listSettingsRow != -1);
+                        cell.setIcon(R.drawable.msg_list);
+                    }
+                    break;
+                }
+                case TYPE_TEXT: {
+                    TextCell cell = (TextCell) holder.itemView;
+                    if (position == dockSettingsRow) {
+                        cell.setTextAndIcon(tr("Настройки дока", "Dock settings"),
+                                R.drawable.msg_settings, false);
+                    } else if (position == listSettingsRow) {
+                        cell.setTextAndIcon(tr("Настройки списка", "List settings"),
                                 R.drawable.msg_reorder, false);
+                    } else if (position == badgesRow) {
+                        cell.setTextAndIcon(getString(R.string.OpenExteraBadges),
+                                R.drawable.msg_emoji_gem, false);
+                    } else if (position == channelRow) {
+                        cell.setTextAndValueAndIcon(getString(R.string.ProfileChannel),
+                                "@oppochatt", R.drawable.msg_channel, true);
+                    } else if (position == sourceRow) {
+                        cell.setTextAndValueAndIcon(getString(R.string.OpenExteraSource),
+                                "GitHub", R.drawable.msg_language, false);
+                    }
+                    // Метрики как у корневого экрана exteraless: иконка 21dp, текст 71dp.
+                    cell.setImageLeft(21);
+                    cell.setOffsetFromImage(71);
+                    break;
+                }
+                case TYPE_INFO_PRIVACY: {
+                    TextInfoPrivacyCell cell = (TextInfoPrivacyCell) holder.itemView;
+                    if (position == linksDividerRow) {
+                        cell.setText(null);
+                        cell.setBackground(Theme.getThemedDrawable(mContext,
+                                R.drawable.greydivider_bottom, Theme.key_windowBackgroundGrayShadow));
                     }
                     break;
                 }
@@ -139,13 +314,26 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         }
 
         @Override
+        public boolean isEnabled(RecyclerView.ViewHolder holder) {
+            int type = holder.getItemViewType();
+            return type == TYPE_TEXT || type == TYPE_CHECK;
+        }
+
+        @Override
         public int getItemViewType(int position) {
-            if (position == floatingDockRow) {
+            if (position == aboutRow) {
+                return TYPE_ABOUT;
+            } else if (position == linksHeaderRow) {
+                return TYPE_HEADER;
+            } else if (position == dockRow || position == listRow) {
                 return TYPE_CHECK;
-            } else if (position == floatingDockSettingsRow || position == mslSettingsRow) {
-                return TYPE_DETAIL_SETTINGS;
+            } else if (position == dockDividerRow || position == listDividerRow
+                    || position == badgesDividerRow) {
+                return TYPE_SHADOW;
+            } else if (position == linksDividerRow) {
+                return TYPE_INFO_PRIVACY;
             }
-            return TYPE_SHADOW;
+            return TYPE_TEXT;
         }
     }
 }
