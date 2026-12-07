@@ -1,4 +1,4 @@
-## 1.3.1
+## 1.3.2
 **New**
 - “Changelog” button at the very top of settings, separate from the other sections
 - The changelog can be paged back to older versions with the “‹ Newer” / “Older ›” buttons or by swiping
