@@ -350,7 +350,7 @@ public class Client {
                 .url(url)
                 .addHeader("Content-Type", "application/json")
                 .addHeader("Authorization", "Bearer " + service.getKey())
-                .addHeader("HTTP-Referer", "https://github.com/exteraless/exteraless")
+                .addHeader("HTTP-Referer", "https://github.com/bodyaga1/materialless")
                 .addHeader("X-Title", "exteraless")
                 .post(RequestBody.create(body.toString(), JSON))
                 .build();

@@ -25,10 +25,11 @@ idea {
 def buildTimestamp = System.getenv('BUILD_TIMESTAMP') ?: '0'
 def commitId = System.getenv('COMMIT_ID')
 def shortCommit = commitId?.take(7) ?: ''
-def verName = "${APP_VERSION_NAME}${shortCommit ? "-${shortCommit}" : ''}"
-def verCode = 1283
+def appVersionName = '1.3.4'
+def verName = "${appVersionName}${shortCommit ? "-${shortCommit}" : ''}"
+def verCode = 1284
 
-def officialVer = APP_VERSION_NAME
+def officialVer = appVersionName
 def officialCode = APP_VERSION_CODE
 
 def keystorePwd = null
@@ -178,7 +179,7 @@ android {
 
         manifestPlaceholders += [MAPS_API_KEY: mapsKey, GLYPH_API_KEY: glyphKey]
 
-        buildConfigField 'String', 'BUILD_VERSION_STRING', '"' + APP_VERSION_NAME + '"'
+        buildConfigField 'String', 'BUILD_VERSION_STRING', '"' + appVersionName + '"'
         buildConfigField 'String', 'BUILD_COMMIT_ID', '"' + shortCommit + '"'
         buildConfigField 'String', 'OFFICIAL_VERSION', '"' + officialVer + '"'
         buildConfigField 'int', 'OFFICIAL_VERSION_CODE', officialCode + ''

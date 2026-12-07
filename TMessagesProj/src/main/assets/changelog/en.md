@@ -1,3 +1,11 @@
+## 1.3.4
+**New**
+- Over-the-air (OTA) updates: the app checks GitHub releases (bodyaga1/materialless) on its own, shows the changelog, downloads the APK and starts the installation
+- The “materialless light” icon now comes right after “Custom icon” and the main icon
+
+**Fixed**
+- Source links and request headers point to the materialless repository
+
 ## 1.3.3
 **New**
 - “Message animations” in materialless settings (formerly the Message Motion plugin): effect and speed for incoming and own messages, a wave when a chat opens, an effect while scrolling and a preview

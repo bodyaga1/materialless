@@ -387,7 +387,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         } else if (position == channelRow) {
             getMessagesController().openByUserName("oppochatt", this, 1);
         } else if (position == sourceRow) {
-            Browser.openUrl(getParentActivity(), "https://github.com/exteraless/exteraless");
+            Browser.openUrl(getParentActivity(), "https://github.com/bodyaga1/materialless");
         }
     }
 
