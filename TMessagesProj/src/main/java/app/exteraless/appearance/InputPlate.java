@@ -255,7 +255,7 @@ public final class InputPlate {
     }
 
     /** Центр child в координатах view с учётом трансформаций родителей. */
-    private static float[] centerInView(View view, View child) {
+    private static float[] centerInView(ViewGroup view, View child) {
         Rect r = new Rect(0, 0, child.getWidth(), child.getHeight());
         view.offsetDescendantRectToMyCoords(child, r);
         return new float[]{(r.left + r.right) / 2f, (r.top + r.bottom) / 2f};
@@ -717,7 +717,7 @@ public final class InputPlate {
     }
 
     /** Итеративно подгоняет центр кнопки в точку (x, y) через translation. */
-    private static void snapCenter(View view, View target, float x, float y, float eps, boolean screen) {
+    private static void snapCenter(ViewGroup view, View target, float x, float y, float eps, boolean screen) {
         float tx = 0f, ty = 0f;
         for (int i = 0; i < 4; i++) {
             float[] c = screen ? centerScreen(view, target) : centerInView(view, target);
