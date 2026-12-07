@@ -56,6 +56,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private int listSettingsRow;
     private int listDividerRow;
 
+    private int splashSpeedRow;
     private int separateAyuRow;
     private int separateAyuDividerRow;
 
@@ -111,6 +112,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         }
         inAppDividerRow = addRow();
 
+        splashSpeedRow = addRow("splashSpeed");
         separateAyuRow = addRow("separateAyuSettings");
         separateAyuDividerRow = addRow();
 
@@ -237,6 +239,17 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             rebuildAfterToggle(listRow, value);
         } else if (position == listSettingsRow) {
             presentFragment(new MaterialSettingsListActivity());
+        } else if (position == splashSpeedRow) {
+            final String[] options = {
+                    tr("Быстро", "Fast"), tr("Обычно", "Normal"), tr("Медленно", "Slow")};
+            showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(getParentActivity(),
+                    options, tr("Скорость анимации запуска", "Launch animation speed"),
+                    BuiltInFeatures.splashSpeed(), (d, which) -> {
+                        BuiltInFeatures.setInt(BuiltInFeatures.SPLASH_SPEED, which);
+                        if (listAdapter != null) {
+                            listAdapter.notifyItemChanged(splashSpeedRow);
+                        }
+                    }));
         } else if (position == separateAyuRow) {
             boolean value = !BuiltInFeatures.separateAyuSettings();
             BuiltInFeatures.setBool(BuiltInFeatures.SEPARATE_AYU, value);
@@ -433,7 +446,11 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 }
                 case TYPE_TEXT: {
                     TextCell cell = (TextCell) holder.itemView;
-                    if (position == dockSettingsRow) {
+                    if (position == splashSpeedRow) {
+                        final String[] names = {tr("Быстро", "Fast"), tr("Обычно", "Normal"), tr("Медленно", "Slow")};
+                        cell.setTextAndValueAndIcon(tr("Скорость анимации запуска", "Launch animation speed"),
+                                names[BuiltInFeatures.splashSpeed()], R.drawable.msg_autodelete, true);
+                    } else if (position == dockSettingsRow) {
                         cell.setTextAndIcon(tr("Настройки dock", "Dock settings"),
                                 R.drawable.msg_settings, false);
                     } else if (position == listSettingsRow) {
@@ -481,6 +498,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 return TYPE_ABOUT;
             } else if (position == linksHeaderRow || position == pluginsHeaderRow) {
                 return TYPE_HEADER;
+            } else if (position == splashSpeedRow) {
+                return TYPE_TEXT;
             } else if (position == dockRow || position == listRow || position == hatRow || position == separateAyuRow
                     || position == hideShortcutsRow || position == favStickersRow || position == pinnedRow || position == inAppRow
                     || position == unlinkedStickersRow || position == inputPlateRow) {

@@ -41,6 +41,10 @@ public final class BuiltInFeatures {
     /** Настройки Ayugram (Ayumoments) вынесены в отдельную вкладку главных настроек. */
     public static final String SEPARATE_AYU = "separate_ayu_settings";
 
+    /** Скорость исчезновения заставки: 0 быстро, 1 обычно, 2 медленно. */
+    public static final String SPLASH_SPEED = "splash_speed";
+    public static final int SPLASH_SPEED_DEFAULT = 1;
+
     private BuiltInFeatures() {
     }
 
@@ -70,6 +74,22 @@ public final class BuiltInFeatures {
 
     public static boolean unlinkedStickers() {
         return bool(UNLINKED_STICKERS, false);
+    }
+
+    public static int splashSpeed() {
+        return Math.max(0, Math.min(2, integer(SPLASH_SPEED, SPLASH_SPEED_DEFAULT)));
+    }
+
+    /** Длительность исчезновения заставки (логотип гаснет, фон расходится от центра). */
+    public static long splashExitMs() {
+        switch (splashSpeed()) {
+            case 0:
+                return 1000;
+            case 2:
+                return 2400;
+            default:
+                return 1600;
+        }
     }
 
     public static boolean separateAyuSettings() {

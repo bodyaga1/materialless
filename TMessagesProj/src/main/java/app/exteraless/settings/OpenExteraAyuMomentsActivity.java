@@ -56,6 +56,7 @@ import xyz.nextalone.nagram.NaConfig;
 
 public class OpenExteraAyuMomentsActivity extends BaseNekoSettingsActivity {
 
+    private static final int TYPE_ABOUT = 100;
     private static final int TYPE_EXPANDABLE_SWITCH = 104;
     private static final int TYPE_ROUND_CHECK = 105;
     private static final int SAVE_MEDIA_TOTAL = 5;
@@ -77,6 +78,7 @@ public class OpenExteraAyuMomentsActivity extends BaseNekoSettingsActivity {
             NaConfig.INSTANCE.getAskBeforeOpeningStory(),
     };
 
+    private int aboutRow;
     private int headerRow;
     private int ghostRow;
     private int askStoryRow;
@@ -134,6 +136,7 @@ public class OpenExteraAyuMomentsActivity extends BaseNekoSettingsActivity {
     protected void updateRows() {
         super.updateRows();
 
+        aboutRow = addRow("ayuAbout");
         headerRow = addRow("ayuHeader");
         ghostRow = addRow("ayuGhost");
         askStoryRow = addRow(NaConfig.INSTANCE.getAskBeforeOpeningStory().getKey());
@@ -208,6 +211,40 @@ public class OpenExteraAyuMomentsActivity extends BaseNekoSettingsActivity {
     @Override
     protected String getActionBarTitle() {
         return getString(R.string.OEGeneralAyuMoments);
+    }
+
+    /** Шапка прозрачная и не занимает места: сверху About-шапка, как у экранов materialless и exteraless. */
+    @Override
+    public View createView(Context context) {
+        View view = super.createView(context);
+        if (actionBar != null && fragmentView instanceof android.widget.FrameLayout) {
+            actionBar.setBackground(null);
+            actionBar.setCastShadows(false);
+            actionBar.setAddToContainer(false);
+            if (actionBar.getTitleTextView() != null) {
+                actionBar.getTitleTextView().setAlpha(0f);
+            }
+            ((android.widget.FrameLayout) fragmentView).addView(actionBar,
+                    LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
+        }
+        return view;
+    }
+
+    @Override
+    protected void setupAdaptiveBackground() {
+    }
+
+    @Override
+    protected boolean needActionBarBlur() {
+        return false;
+    }
+
+    @Override
+    public void onInsets(int left, int top, int right, int bottom) {
+        if (listView != null) {
+            listView.setPadding(0, top, 0, bottom);
+            listView.setClipToPadding(false);
+        }
     }
 
     @Override
@@ -612,6 +649,10 @@ public class OpenExteraAyuMomentsActivity extends BaseNekoSettingsActivity {
         public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             View view;
             switch (viewType) {
+                case TYPE_ABOUT:
+                    view = new AboutHeaderCell(mContext, R.drawable.ml_ayugram_about, 0xFF171611, "Ayugram", false);
+                    view.setTag(RecyclerListView.TAG_NOT_SECTION);
+                    break;
                 case TYPE_EXPANDABLE_SWITCH:
                     view = new TextCheckCell2(mContext);
                     view.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
@@ -813,6 +854,9 @@ public class OpenExteraAyuMomentsActivity extends BaseNekoSettingsActivity {
 
         @Override
         public int getItemViewType(int position) {
+            if (position == aboutRow) {
+                return TYPE_ABOUT;
+            }
             if (position == headerRow || position == savingHeaderRow || position == deletedHeaderRow
                     || position == otherHeaderRow || position == dangerHeaderRow) {
                 return TYPE_HEADER;

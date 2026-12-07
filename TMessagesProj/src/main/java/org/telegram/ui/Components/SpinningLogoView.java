@@ -28,22 +28,25 @@ public class SpinningLogoView extends View {
         public final int glyph;
         public final int about;
         public final int background;
+        /** Плитка для списка настроек: печенька с вырезанным значком, одним цветом. */
+        public final int tile;
 
-        LogoSet(int cookie, int glyph, int about, int background) {
+        LogoSet(int cookie, int glyph, int about, int background, int tile) {
             this.cookie = cookie;
             this.glyph = glyph;
             this.about = about;
             this.background = background;
+            this.tile = tile;
         }
     }
 
-    private static final LogoSet MATERIALLESS = new LogoSet(R.drawable.ml_materialless_cookie, R.drawable.ml_materialless_glyph, R.drawable.ml_materialless_about, 0xFF1B1A16);
-    private static final LogoSet MATERIALLESS_LIGHT = new LogoSet(R.drawable.ml_materialless_light_cookie, R.drawable.ml_materialless_light_glyph, R.drawable.ml_materialless_light_about, 0xFFE9D4B7);
-    private static final LogoSet EXTERAGRAM = new LogoSet(R.drawable.ml_exteragram_cookie, R.drawable.ml_exteragram_glyph, R.drawable.ml_exteragram_about, 0xFF1C1B16);
-    private static final LogoSet EXTERALESS_OLD = new LogoSet(R.drawable.ml_exteraless_old_cookie, R.drawable.ml_exteraless_old_glyph, R.drawable.ml_exteraless_old_about, 0xFF161511);
-    private static final LogoSet AYUGRAM = new LogoSet(R.drawable.ml_ayugram_cookie, R.drawable.ml_ayugram_glyph, R.drawable.ml_ayugram_about, 0xFF171611);
-    private static final LogoSet NEWYEAR = new LogoSet(R.drawable.ml_newyear_cookie, R.drawable.ml_newyear_glyph, R.drawable.ml_newyear_about, 0xFF0F2B24);
-    private static final LogoSet CHERRYGRAM = new LogoSet(R.drawable.ml_cherrygram_cookie, R.drawable.ml_cherrygram_glyph, R.drawable.ml_cherrygram_about, 0xFF171611);
+    private static final LogoSet MATERIALLESS = new LogoSet(R.drawable.ml_materialless_cookie, R.drawable.ml_materialless_glyph, R.drawable.ml_materialless_about, 0xFF1B1A16, R.drawable.ml_tile_materialless);
+    private static final LogoSet MATERIALLESS_LIGHT = new LogoSet(R.drawable.ml_materialless_light_cookie, R.drawable.ml_materialless_light_glyph, R.drawable.ml_materialless_light_about, 0xFFE9D4B7, R.drawable.ml_tile_materialless_light);
+    private static final LogoSet EXTERAGRAM = new LogoSet(R.drawable.ml_exteragram_cookie, R.drawable.ml_exteragram_glyph, R.drawable.ml_exteragram_about, 0xFF1C1B16, R.drawable.ml_tile_exteragram);
+    private static final LogoSet EXTERALESS_OLD = new LogoSet(R.drawable.ml_exteraless_old_cookie, R.drawable.ml_exteraless_old_glyph, R.drawable.ml_exteraless_old_about, 0xFF161511, R.drawable.ml_tile_exteraless_old);
+    private static final LogoSet AYUGRAM = new LogoSet(R.drawable.ml_ayugram_cookie, R.drawable.ml_ayugram_glyph, R.drawable.ml_ayugram_about, 0xFF171611, R.drawable.ml_tile_ayugram);
+    private static final LogoSet NEWYEAR = new LogoSet(R.drawable.ml_newyear_cookie, R.drawable.ml_newyear_glyph, R.drawable.ml_newyear_about, 0xFF0F2B24, R.drawable.ml_tile_newyear);
+    private static final LogoSet CHERRYGRAM = new LogoSet(R.drawable.ml_cherrygram_cookie, R.drawable.ml_cherrygram_glyph, R.drawable.ml_cherrygram_about, 0xFF171611, R.drawable.ml_tile_cherrygram);
 
     /** Набор слоёв для иконки, которая сейчас выбрана у приложения. */
     public static LogoSet currentSet() {

@@ -26,7 +26,6 @@ public class SplashRevealView extends FrameLayout {
 
     /** Доля радиуса градиента, внутри которой фон стёрт полностью. */
     private static final float SOLID = 0.55f;
-    private static final long EXIT_MS = 1000;
     /** Логотип гаснет на отрезке [0, FADE_END] времени выхода, дыра растёт на [HOLE_START, 1]. */
     private static final float FADE_END = 0.38f;
     private static final float HOLE_START = 0.28f;
@@ -79,7 +78,7 @@ public class SplashRevealView extends FrameLayout {
         }
         final CubicBezierInterpolator holeEase = CubicBezierInterpolator.EASE_OUT_QUINT;
         exitAnimator = ValueAnimator.ofFloat(0f, 1f);
-        exitAnimator.setDuration(EXIT_MS);
+        exitAnimator.setDuration(app.exteraless.features.BuiltInFeatures.splashExitMs());
         exitAnimator.addUpdateListener(a -> {
             final float t = (float) a.getAnimatedValue();
             final float fade = Math.min(1f, t / FADE_END);

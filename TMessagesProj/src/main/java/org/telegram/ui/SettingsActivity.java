@@ -883,11 +883,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
         // Как в exteraGram 12.9.0 (SettingsActivity.java:899): знак приложения вместо
         // шестерёнки, акцент фирменного цвета на обе точки градиента.
-        items.add(SettingCell.Factory.of(-1, 0xFF993C38, 0xFF993C38, R.drawable.exteraless_icon_tile, getString(R.string.OpenExteraPreferences), getString(R.string.OpenExteraInfo)));
-        items.add(SettingCell.Factory.of(-2, 0xFF993C38, 0xFF993C38, R.drawable.exteraless_settings_tile, getString(R.string.ExteralessPreferences)));
+        items.add(SettingCell.Factory.of(-1, 0xFF993C38, 0xFF993C38, org.telegram.ui.Components.SpinningLogoView.currentSet().tile, getString(R.string.OpenExteraPreferences), getString(R.string.OpenExteraInfo)));
+        items.add(SettingCell.Factory.of(-2, 0xFF993C38, 0xFF993C38, R.drawable.ml_tile_exteraless, getString(R.string.ExteralessPreferences)));
         if (app.exteraless.features.BuiltInFeatures.separateAyuSettings()) {
             // «Настройки ayugram»: Ayumoments отдельной вкладкой под настройками exteraless
-            items.add(SettingCell.Factory.of(-3, 0xFF7A5CFF, 0xFF4B3FD6, R.drawable.ayu_ghost,
+            items.add(SettingCell.Factory.of(-3, 0xFF993C38, 0xFF993C38, R.drawable.ml_tile_ayu_settings,
                     app.exteraless.appearance.FloatingDockConfig.tr("Настройки ayugram", "Ayugram settings")));
         }
         items.add(UItem.asShadow(null));

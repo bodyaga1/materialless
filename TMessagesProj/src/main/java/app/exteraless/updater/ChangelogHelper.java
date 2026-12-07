@@ -8,7 +8,6 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.UserConfig;
-import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.LaunchActivity;
 
 import java.io.ByteArrayOutputStream;
@@ -66,12 +65,7 @@ public final class ChangelogHelper {
             final ChangelogSheet sheet = new ChangelogSheet(activity, null,
                     FloatingDockConfig.tr("Что нового", "What’s new"),
                     FloatingDockConfig.tr("Версия ", "Version ") + current, notes);
-            final BaseFragment fragment = LaunchActivity.getSafeLastFragment();
-            if (fragment != null) {
-                fragment.showDialog(sheet);
-            } else {
-                sheet.show();
-            }
+            sheet.show();
         } catch (Throwable t) {
             FileLog.e(t);
         }
