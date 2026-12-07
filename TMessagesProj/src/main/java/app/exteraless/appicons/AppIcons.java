@@ -146,6 +146,19 @@ public final class AppIcons {
         return color;
     }
 
+    static int accent(Bitmap source) {
+        try {
+            final int size = 24;
+            final Bitmap small = Bitmap.createScaledBitmap(source, size, size, true);
+            final int[] pixels = new int[size * size];
+            small.getPixels(pixels, 0, size, 0, 0, size, size);
+            return dominant(pixels);
+        } catch (Exception e) {
+            FileLog.e(e);
+            return 0;
+        }
+    }
+
     private static int dominant(int[] pixels) {
         int bins = 12;
         float[] weight = new float[bins];

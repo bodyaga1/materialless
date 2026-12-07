@@ -29,6 +29,7 @@ public class IconPreviewView extends View {
     private float progress = 1f;
     private ValueAnimator animator;
     private float scale = 1f;
+    private Drawable customDrawable;
 
     public IconPreviewView(Context context, int insetDp) {
         super(context);
@@ -43,6 +44,7 @@ public class IconPreviewView extends View {
         if (this.icon == icon) {
             return;
         }
+        customDrawable = null;
         boolean crossfade = animated && this.icon != null;
         this.icon = icon;
         if (animator != null) {
@@ -74,6 +76,20 @@ public class IconPreviewView extends View {
         invalidate();
     }
 
+    /** Показывает свою картинку вместо иконки из набора. */
+    public void setCustom(android.graphics.Bitmap bitmap) {
+        icon = null;
+        if (animator != null) {
+            animator.cancel();
+            animator = null;
+        }
+        progress = 1f;
+        oldBackground = oldForeground = null;
+        background = foreground = null;
+        customDrawable = bitmap == null ? null : new android.graphics.drawable.BitmapDrawable(getResources(), bitmap);
+        invalidate();
+    }
+
     public void setPreviewScale(float scale) {
         if (this.scale != scale) {
             this.scale = scale;
@@ -89,7 +105,7 @@ public class IconPreviewView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         int size = Math.min(getWidth(), getHeight()) - inset * 2;
-        if (size <= 0 || background == null && foreground == null) {
+        if (size <= 0 || background == null && foreground == null && customDrawable == null) {
             return;
         }
         if (shapeSize != size) {
@@ -101,7 +117,10 @@ public class IconPreviewView extends View {
         canvas.translate((getWidth() - size) / 2f, (getHeight() - size) / 2f);
         canvas.scale(scale, scale, size / 2f, size / 2f);
         canvas.clipPath(shape);
-        if (progress < 1f && (oldBackground != null || oldForeground != null)) {
+        if (customDrawable != null) {
+            customDrawable.setBounds(0, 0, size, size);
+            customDrawable.draw(canvas);
+        } else if (progress < 1f && (oldBackground != null || oldForeground != null)) {
             AppIcons.draw(canvas, oldBackground, oldForeground, size);
             canvas.saveLayerAlpha(0, 0, size, size, (int) (255 * progress));
             AppIcons.draw(canvas, background, foreground, size);

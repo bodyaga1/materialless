@@ -18,6 +18,7 @@ import org.telegram.ui.LaunchActivity;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.util.Collections;
 
 /**
  * Своя иконка приложения для рабочего стола.
@@ -78,6 +79,19 @@ public final class CustomAppIcon {
         }
     }
 
+    public static boolean exists(Context context) {
+        return file(context).exists();
+    }
+
+    private static android.content.SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences("custom_app_icon", Context.MODE_PRIVATE);
+    }
+
+    /** Выбранная своя иконка уже применена (а не только выбрана для просмотра). */
+    public static boolean isApplied(Context context) {
+        return exists(context) && prefs(context).getBoolean("applied", false);
+    }
+
     public static boolean pinSupported(Context context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return false;
@@ -86,29 +100,76 @@ public final class CustomAppIcon {
         return manager != null && manager.isRequestPinShortcutSupported();
     }
 
-    /** Просит систему добавить ярлык с сохранённой картинкой на рабочий стол; true, если запрос ушёл. */
-    public static boolean pin(Context context, CharSequence label) {
-        if (!pinSupported(context)) {
-            return false;
+    public enum Result {UPDATED, PIN_REQUESTED, FAILED}
+
+    private static ShortcutInfo build(Context context, CharSequence label, Bitmap bitmap) {
+        final Intent intent = new Intent(context, LaunchActivity.class);
+        intent.setAction(Intent.ACTION_MAIN);
+        intent.addCategory(Intent.CATEGORY_LAUNCHER);
+        return new ShortcutInfo.Builder(context, SHORTCUT_ID)
+                .setShortLabel(label)
+                .setIcon(Icon.createWithBitmap(bitmap))
+                .setIntent(intent)
+                .build();
+    }
+
+    /**
+     * Применяет сохранённую картинку. Если ярлык уже стоит на рабочем столе, его картинка
+     * заменяется на месте (без нового ярлыка и без подтверждения); новый ярлык создаётся
+     * только в первый раз.
+     */
+    public static Result apply(Context context, CharSequence label) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return Result.FAILED;
         }
         final Bitmap bitmap = load(context);
-        if (bitmap == null) {
-            return false;
+        final ShortcutManager manager = context.getSystemService(ShortcutManager.class);
+        if (bitmap == null || manager == null) {
+            return Result.FAILED;
         }
         try {
-            final ShortcutManager manager = context.getSystemService(ShortcutManager.class);
-            final Intent intent = new Intent(context, LaunchActivity.class);
-            intent.setAction(Intent.ACTION_MAIN);
-            intent.addCategory(Intent.CATEGORY_LAUNCHER);
-            final ShortcutInfo info = new ShortcutInfo.Builder(context, SHORTCUT_ID)
-                    .setShortLabel(label)
-                    .setIcon(Icon.createWithBitmap(bitmap))
-                    .setIntent(intent)
-                    .build();
-            return manager.requestPinShortcut(info, null);
+            boolean pinned = false;
+            for (ShortcutInfo info : manager.getPinnedShortcuts()) {
+                if (SHORTCUT_ID.equals(info.getId())) {
+                    pinned = true;
+                    break;
+                }
+            }
+            if (pinned) {
+                manager.enableShortcuts(Collections.singletonList(SHORTCUT_ID));
+                manager.updateShortcuts(Collections.singletonList(build(context, label, bitmap)));
+                prefs(context).edit().putBoolean("applied", true).apply();
+                return Result.UPDATED;
+            }
+            if (!manager.isRequestPinShortcutSupported()) {
+                return Result.FAILED;
+            }
+            if (manager.requestPinShortcut(build(context, label, bitmap), null)) {
+                prefs(context).edit().putBoolean("applied", true).apply();
+                return Result.PIN_REQUESTED;
+            }
         } catch (Throwable t) {
             FileLog.e(t);
-            return false;
+        }
+        return Result.FAILED;
+    }
+
+    /** Сброс: удаляет сохранённую картинку и отключает ярлык; обычная иконка приложения остаётся. */
+    public static void reset(Context context) {
+        try {
+            final File f = file(context);
+            if (f.exists()) {
+                f.delete();
+            }
+            prefs(context).edit().putBoolean("applied", false).apply();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                final ShortcutManager manager = context.getSystemService(ShortcutManager.class);
+                if (manager != null) {
+                    manager.disableShortcuts(Collections.singletonList(SHORTCUT_ID), "Иконка сброшена");
+                }
+            }
+        } catch (Throwable t) {
+            FileLog.e(t);
         }
     }
 }

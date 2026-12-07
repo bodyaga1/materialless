@@ -45,6 +45,7 @@ public class ChangelogSheet extends Dialog {
     private final String subtitle;
     private final String notes;
     private final Bitmap blurred;
+    private final boolean systemBlur;
     private FrameLayout root;
     private View card;
     private boolean closing;
@@ -56,7 +57,20 @@ public class ChangelogSheet extends Dialog {
         this.title = title;
         this.subtitle = subtitle;
         this.notes = notes;
-        this.blurred = snapshotBlurred(activity);
+        this.systemBlur = systemBlurAvailable(activity);
+        this.blurred = systemBlur ? null : snapshotBlurred(activity);
+    }
+
+    /** Размытие всего, что за окном, средствами системы (Android 12+), если оно включено. */
+    private static boolean systemBlurAvailable(Activity activity) {
+        if (android.os.Build.VERSION.SDK_INT < 31) {
+            return false;
+        }
+        try {
+            return activity.getWindowManager().isCrossWindowBlurEnabled();
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private int color(int key) {
@@ -93,11 +107,26 @@ public class ChangelogSheet extends Dialog {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                    | WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            window.getDecorView().setPadding(0, 0, 0, 0);
             window.setStatusBarColor(Color.TRANSPARENT);
             window.setNavigationBarColor(Color.TRANSPARENT);
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                window.setDecorFitsSystemWindows(false);
+            }
+            final WindowManager.LayoutParams lp = window.getAttributes();
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.gravity = Gravity.FILL;
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            }
+            if (systemBlur && android.os.Build.VERSION.SDK_INT >= 31) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                lp.setBlurBehindRadius(dp(24));
+            }
+            window.setAttributes(lp);
         }
         setCancelable(false);
         setCanceledOnTouchOutside(false);
@@ -113,7 +142,7 @@ public class ChangelogSheet extends Dialog {
             root.addView(blur, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         }
         final View dim = new View(getContext());
-        dim.setBackgroundColor(blurred != null ? 0x59000000 : 0x99000000);
+        dim.setBackgroundColor(blurred != null || systemBlur ? 0x59000000 : 0x99000000);
         root.addView(dim, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         card = buildCard();

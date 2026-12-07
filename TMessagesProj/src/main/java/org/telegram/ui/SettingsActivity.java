@@ -1535,11 +1535,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             iconView.setImageResource(icon);
             applyIconColors(iconView, iconBackground, iconColorTop, iconColorBottom, resourcesProvider);
-            // строки «Настройки materialless / exteraless / ayugram» — с увеличенной иконкой
-            large = !mini && isClientTile(icon);
+            // строки «Настройки materialless / exteraless / ayugram»: плитка обычного размера,
+            // увеличена только печенька с самолётиком внутри неё
+            large = false;
+            final boolean clientTile = !mini && isClientTile(icon);
             final boolean circleTile = iconBackground.isCircle() && !mini;
-            final int baseDp = circleTile ? 36 : 28;
-            final int tileDp = large ? (circleTile ? 48 : 42) : baseDp;
+            final int tileDp = circleTile ? 36 : 28;
             final int iconSize = dp(tileDp);
             final ViewGroup.LayoutParams iconParams = iconLayout.getLayoutParams();
             if (iconParams != null && iconParams.width != iconSize) {
@@ -1547,7 +1548,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 iconParams.height = iconSize;
                 iconLayout.setLayoutParams(iconParams);
             }
-            final int glyph = dp(Math.round(24f * tileDp / baseDp));
+            final int glyph = dp(clientTile ? (circleTile ? 32 : 27) : 24);
             final ViewGroup.LayoutParams glyphParams = iconView.getLayoutParams();
             if (glyphParams != null && glyphParams.width != glyph) {
                 glyphParams.width = glyph;

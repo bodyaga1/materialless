@@ -68,6 +68,9 @@ public class AppIconsActivity extends BaseFragment {
     private GridLayoutManager layoutManager;
     private FrameLayout buttonContainer;
     private ButtonWithCounterView button;
+    private ButtonWithCounterView resetButton;
+    private boolean customSelected;
+    private boolean customDirty;
 
     private int tint;
     private ValueAnimator tintAnimator;
@@ -87,7 +90,10 @@ public class AppIconsActivity extends BaseFragment {
         icons.clear();
         icons.addAll(AppIcons.available(currentAccount));
         appliedIcon = previewIcon = AppIcons.current();
-        tint = AppIcons.tint(AppIcons.accent(context, previewIcon));
+        customSelected = CustomAppIcon.isApplied(context);
+        final Bitmap startCustom = customSelected ? CustomAppIcon.load(context) : null;
+        customSelected = startCustom != null;
+        tint = AppIcons.tint(customSelected ? AppIcons.accent(startCustom) : AppIcons.accent(context, previewIcon));
 
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(false);
@@ -113,7 +119,11 @@ public class AppIconsActivity extends BaseFragment {
         actionBar.setGlassOnlyBack();
 
         heroView = new AppIconHeroView(context, getResourceProvider());
-        heroView.set(previewIcon);
+        if (customSelected) {
+            heroView.setCustom(startCustom, customTitle());
+        } else {
+            heroView.set(previewIcon);
+        }
         contentView.addView(heroView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
 
         listView = new RecyclerListView(context, getResourceProvider());
@@ -141,9 +151,17 @@ public class AppIconsActivity extends BaseFragment {
         button = new ButtonWithCounterView(context, true, getResourceProvider());
         button.setRoundRadius(24);
         button.setOnClickListener(v -> apply());
+        resetButton = new ButtonWithCounterView(context, false, getResourceProvider());
+        resetButton.setRoundRadius(24);
+        resetButton.setText(FloatingDockConfig.tr("Сброс", "Reset"), false);
+        resetButton.setOnClickListener(v -> resetCustom());
+        final LinearLayout buttons = new LinearLayout(context);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.addView(button, LayoutHelper.createLinear(0, 48, 1f, 0, 0, 0, 0));
+        buttons.addView(resetButton, LayoutHelper.createLinear(0, 48, 1f, 8, 0, 0, 0));
         updateButton(false);
         buttonContainer = new FrameLayout(context);
-        buttonContainer.addView(button, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.BOTTOM, 16, 12, 16, 12));
+        buttonContainer.addView(buttons, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.BOTTOM, 16, 12, 16, 12));
         buttonContainer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateListPadding());
         contentView.addView(buttonContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM));
 
@@ -183,9 +201,10 @@ public class AppIconsActivity extends BaseFragment {
     }
 
     private void preview(LauncherIcon icon) {
-        if (icon == previewIcon) {
+        if (icon == previewIcon && !customSelected) {
             return;
         }
+        customSelected = false;
         previewIcon = icon;
         heroView.set(icon);
         animateTint(AppIcons.tint(AppIcons.accent(getContext(), icon)));
@@ -194,7 +213,7 @@ public class AppIconsActivity extends BaseFragment {
             View child = listView.getChildAt(i);
             if (child instanceof AppIconCell) {
                 AppIconCell cell = (AppIconCell) child;
-                cell.set(cell.getIcon(), cell.getIcon() == previewIcon, true);
+                cell.set(cell.getIcon(), !customSelected && cell.getIcon() == previewIcon, true);
             }
         }
     }
@@ -228,21 +247,82 @@ public class AppIconsActivity extends BaseFragment {
                     FloatingDockConfig.tr("Не удалось прочитать изображение", "Couldn’t read the image")).show();
             return;
         }
-        if (listView != null && listView.getAdapter() != null) {
-            listView.getAdapter().notifyItemChanged(0);
+        final Bitmap bitmap = CustomAppIcon.load(context);
+        if (bitmap == null) {
+            return;
         }
-        final CharSequence label = context.getApplicationInfo().loadLabel(context.getPackageManager());
-        if (CustomAppIcon.pin(context, label)) {
-            BulletinFactory.of(this).createSimpleBulletin(R.raw.info,
-                    FloatingDockConfig.tr("Подтвердите добавление иконки на рабочий стол",
-                            "Confirm adding the icon to your home screen")).show();
-        } else {
-            BulletinFactory.of(this).createSimpleBulletin(R.raw.error,
-                    FloatingDockConfig.tr("Лаунчер не поддерживает добавление иконок", "Your launcher can’t add icons")).show();
+        customSelected = true;
+        customDirty = true;
+        heroView.setCustom(bitmap, customTitle());
+        animateTint(AppIcons.tint(AppIcons.accent(bitmap)));
+        updateButton(true);
+        refreshCells();
+    }
+
+    private CharSequence customTitle() {
+        return FloatingDockConfig.tr("Своя иконка", "Custom icon");
+    }
+
+    private void refreshCells() {
+        if (listView == null) {
+            return;
+        }
+        for (int i = 0; i < listView.getChildCount(); i++) {
+            final View child = listView.getChildAt(i);
+            if (child instanceof AppIconCell) {
+                final AppIconCell cell = (AppIconCell) child;
+                cell.set(cell.getIcon(), !customSelected && cell.getIcon() == previewIcon, true);
+            } else if (child instanceof CustomCell) {
+                ((CustomCell) child).bind();
+            }
         }
     }
 
+    private void resetCustom() {
+        final Context context = getParentActivity();
+        if (context == null) {
+            return;
+        }
+        CustomAppIcon.reset(context);
+        customSelected = false;
+        customDirty = false;
+        previewIcon = appliedIcon;
+        heroView.set(previewIcon);
+        animateTint(AppIcons.tint(AppIcons.accent(context, previewIcon)));
+        updateButton(true);
+        refreshCells();
+        BulletinFactory.of(this).createSimpleBulletin(R.raw.info,
+                FloatingDockConfig.tr("Своя иконка сброшена", "Custom icon reset")).show();
+    }
+
+    private void applyCustom() {
+        final Context context = getParentActivity();
+        if (context == null) {
+            return;
+        }
+        if (!customDirty && CustomAppIcon.isApplied(context)) {
+            finishFragment();
+            return;
+        }
+        final CharSequence label = context.getApplicationInfo().loadLabel(context.getPackageManager());
+        final CustomAppIcon.Result result = CustomAppIcon.apply(context, label);
+        if (result == CustomAppIcon.Result.FAILED) {
+            BulletinFactory.of(this).createSimpleBulletin(R.raw.error,
+                    FloatingDockConfig.tr("Лаунчер не поддерживает смену иконки", "Your launcher can’t change the icon")).show();
+            return;
+        }
+        customDirty = false;
+        updateButton(true);
+        BulletinFactory.of(this).createSimpleBulletin(R.raw.info, result == CustomAppIcon.Result.UPDATED
+                ? FloatingDockConfig.tr("Иконка обновлена", "Icon updated")
+                : FloatingDockConfig.tr("Подтвердите смену иконки в лаунчере", "Confirm the icon change in your launcher")).show();
+    }
+
     private void apply() {
+        if (customSelected) {
+            applyCustom();
+            return;
+        }
         if (previewIcon == null) {
             return;
         }
@@ -254,6 +334,9 @@ public class AppIconsActivity extends BaseFragment {
             showDialog(new PremiumFeatureBottomSheet(this, PremiumPreviewFragment.PREMIUM_FEATURE_APPLICATION_ICONS, true));
             return;
         }
+        if (getParentActivity() != null && CustomAppIcon.exists(getParentActivity())) {
+            CustomAppIcon.reset(getParentActivity());
+        }
         AppIcons.apply(previewIcon);
         appliedIcon = previewIcon;
         updateButton(true);
@@ -262,7 +345,14 @@ public class AppIconsActivity extends BaseFragment {
 
     private void updateButton(boolean animated) {
         if (button != null) {
-            button.setText(getString(previewIcon == appliedIcon ? R.string.AppIconsKeep : R.string.AppIconsSelect), animated);
+            if (customSelected) {
+                button.setText(FloatingDockConfig.tr("Оставить эту", "Keep this"), animated);
+            } else {
+                button.setText(getString(previewIcon == appliedIcon ? R.string.AppIconsKeep : R.string.AppIconsSelect), animated);
+            }
+        }
+        if (resetButton != null) {
+            resetButton.setVisibility(customSelected ? View.VISIBLE : View.GONE);
         }
     }
 
@@ -521,58 +611,89 @@ public class AppIconsActivity extends BaseFragment {
                 return;
             }
             LauncherIcon icon = icons.get(position - 1);
-            ((AppIconCell) holder.itemView).set(icon, icon == previewIcon, false);
+            ((AppIconCell) holder.itemView).set(icon, !customSelected && icon == previewIcon, false);
         }
     }
 
-    /** Первая ячейка: «+», выбор своего изображения для иконки на рабочем столе. */
+    /** Первая ячейка: выбор своего изображения; по размеру и отступам как остальные иконки. */
     private class CustomCell extends LinearLayout {
 
+        private final FrameLayout box;
         private final ImageView image;
         private final TextView plus;
+        private final Paint selectionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         CustomCell(Context context) {
             super(context);
+            setWillNotDraw(false);
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER_HORIZONTAL);
             setPadding(AndroidUtilities.dp(4), AndroidUtilities.dp(10), AndroidUtilities.dp(4), AndroidUtilities.dp(12));
-            final FrameLayout box = new FrameLayout(context);
+            box = new FrameLayout(context);
+            // внутри контейнера 68dp кружок отступает на 5dp, как у остальных иконок
+            final FrameLayout circleBox = new FrameLayout(context);
             final GradientDrawable circle = new GradientDrawable();
             circle.setShape(GradientDrawable.OVAL);
             circle.setColor(getThemedColor(Theme.key_windowBackgroundGray));
-            box.setBackground(circle);
-            box.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            circleBox.setBackground(circle);
+            circleBox.setOutlineProvider(new android.view.ViewOutlineProvider() {
                 @Override
                 public void getOutline(View view, android.graphics.Outline outline) {
                     outline.setOval(0, 0, view.getWidth(), view.getHeight());
                 }
             });
-            box.setClipToOutline(true);
+            circleBox.setClipToOutline(true);
             image = new ImageView(context);
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            box.addView(image, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            circleBox.addView(image, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             plus = new TextView(context);
             plus.setText("+");
             plus.setGravity(Gravity.CENTER);
             plus.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 36);
             plus.setTextColor(getThemedColor(Theme.key_featuredStickers_addButton));
-            box.addView(plus, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            circleBox.addView(plus, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            box.addView(circleBox, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER, 5, 5, 5, 5));
             addView(box, LayoutHelper.createLinear(68, 68, Gravity.CENTER_HORIZONTAL));
             final TextView title = new TextView(context);
             title.setGravity(Gravity.CENTER);
-            title.setSingleLine(true);
+            title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+            title.setLineSpacing(0, 0.95f);
             title.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-            title.setText(FloatingDockConfig.tr("Своя иконка", "Custom icon"));
+            title.setText(FloatingDockConfig.tr("Своя\nиконка", "Custom\nicon"));
             addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
                     Gravity.CENTER_HORIZONTAL, 0, 8, 0, 0));
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            final int size = Math.max(AndroidUtilities.dp(40), Math.min(AndroidUtilities.dp(68),
+                    MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight()));
+            final LayoutParams params = (LayoutParams) box.getLayoutParams();
+            if (params.width != size) {
+                params.width = params.height = size;
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            if (!customSelected) {
+                return;
+            }
+            selectionPaint.setColor(ColorUtils.blendARGB(getThemedColor(Theme.key_windowBackgroundWhite),
+                    getThemedColor(Theme.key_featuredStickers_addButton), 0.07f));
+            AndroidUtilities.rectTmp.set(AndroidUtilities.dp(2), AndroidUtilities.dp(2),
+                    getWidth() - AndroidUtilities.dp(2), getHeight() - AndroidUtilities.dp(2));
+            canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(16), AndroidUtilities.dp(16), selectionPaint);
         }
 
         void bind() {
             final Bitmap bitmap = CustomAppIcon.load(getContext());
             image.setImageBitmap(bitmap);
             plus.setVisibility(bitmap == null ? VISIBLE : GONE);
+            invalidate();
         }
     }
 }

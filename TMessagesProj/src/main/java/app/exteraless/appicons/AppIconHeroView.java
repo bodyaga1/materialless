@@ -76,6 +76,16 @@ public class AppIconHeroView extends LinearLayout {
         }
     }
 
+    public void setCustom(android.graphics.Bitmap bitmap, CharSequence name) {
+        boolean animated = true;
+        this.icon = null;
+        preview.setCustom(bitmap);
+        title.setText(name, animated);
+        if (subtitle != null) {
+            subtitle.setText("", animated);
+        }
+    }
+
     public void setPreviewSizeDp(int dp) {
         LayoutParams params = (LayoutParams) preview.getLayoutParams();
         int size = AndroidUtilities.dp(dp);
