@@ -63,6 +63,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private int hideShortcutsRow;
     private int favStickersRow;
     private int pinnedRow;
+    private int unlinkedStickersRow;
+    private int inputPlateRow;
     private int inAppRow;
     private int inAppSettingsRow;
     private int pluginsDividerRow;
@@ -106,6 +108,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         hideShortcutsRow = addRow("hideShortcuts");
         favStickersRow = addRow("favStickers");
         pinnedRow = addRow("unlimitedPinnedDialogs");
+        unlinkedStickersRow = addRow("unlinkedStickers");
+        inputPlateRow = addRow("inputPlate");
         inAppRow = addRow("inAppNotifications");
         inAppSettingsRow = -1;
         if (BuiltInFeatures.inAppEnabled()) {
@@ -253,6 +257,22 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             if (view instanceof TextCheckCell) {
                 ((TextCheckCell) view).setChecked(value);
             }
+        } else if (position == unlinkedStickersRow) {
+            // стикеры без привязки к паку: бывший плагин unlinked_stickers
+            boolean value = !BuiltInFeatures.unlinkedStickers();
+            BuiltInFeatures.setBool(BuiltInFeatures.UNLINKED_STICKERS, value);
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(value);
+            }
+        } else if (position == inputPlateRow) {
+            // подложка под панелью ввода: бывший плагин input_plate
+            boolean value = !BuiltInFeatures.inputPlate();
+            BuiltInFeatures.setBool(BuiltInFeatures.INPUT_PLATE, value);
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(value);
+            }
+            BulletinFactory.of(this).createSimpleBulletin(R.raw.info,
+                    tr("Переоткройте чат, чтобы применить", "Reopen the chat to apply")).show();
         } else if (position == favStickersRow) {
             // безлимитные избранные стикеры: бывший плагин favstickers
             boolean value = tw.nekomimi.nekogram.NekoConfig.unlimitedFavedStickers.toggleConfigBool();
@@ -369,6 +389,14 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                         cell.setTextAndCheck(tr("Безлимитные закреплённые чаты", "Unlimited pinned chats"),
                                 tw.nekomimi.nekogram.NekoConfig.unlimitedPinnedDialogs.Bool(), true);
                         cell.setIcon(R.drawable.msg_pin);
+                    } else if (position == unlinkedStickersRow) {
+                        cell.setTextAndCheck(tr("Стикеры без привязки к паку", "Unlinked stickers"),
+                                BuiltInFeatures.unlinkedStickers(), true);
+                        cell.setIcon(R.drawable.msg_sticker);
+                    } else if (position == inputPlateRow) {
+                        cell.setTextAndCheck(tr("Подложка панели ввода", "Input plate"),
+                                BuiltInFeatures.inputPlate(), true);
+                        cell.setIcon(R.drawable.msg_customize);
                     } else if (position == favStickersRow) {
                         cell.setTextAndCheck(tr("Безлимитные избранные стикеры", "Unlimited favorite stickers"),
                                 tw.nekomimi.nekogram.NekoConfig.unlimitedFavedStickers.Bool(), true);
@@ -431,7 +459,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             } else if (position == linksHeaderRow || position == pluginsHeaderRow) {
                 return TYPE_HEADER;
             } else if (position == dockRow || position == listRow || position == hatRow
-                    || position == hideShortcutsRow || position == favStickersRow || position == pinnedRow || position == inAppRow) {
+                    || position == hideShortcutsRow || position == favStickersRow || position == pinnedRow || position == inAppRow
+                    || position == unlinkedStickersRow || position == inputPlateRow) {
                 return TYPE_CHECK;
             } else if (position == dockDividerRow || position == listDividerRow
                     || position == hatDividerRow || position == pluginsDividerRow

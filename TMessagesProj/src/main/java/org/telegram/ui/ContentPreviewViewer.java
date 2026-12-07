@@ -745,6 +745,11 @@ public class ContentPreviewViewer {
                         icons.add(R.drawable.msg_send);
                         actions.add(0);
                     }
+                    if (app.exteraless.features.UnlinkedStickers.enabled() && delegate.needSend(currentContentType) && !delegate.isInScheduleMode()) {
+                        items.add(app.exteraless.appearance.FloatingDockConfig.tr("Отправить со стикерпаком", "Send with sticker pack"));
+                        icons.add(R.drawable.msg_send);
+                        actions.add(9);
+                    }
                     if (delegate.needSend(currentContentType) && !delegate.isInScheduleMode()) {
                         boolean sendWithoutSoundNax = NaConfig.INSTANCE.getSilentMessageByDefault().Bool();
                         items.add(sendWithoutSoundNax ? getString(R.string.SendWithSound) : getString(R.string.SendWithoutSound));
@@ -823,6 +828,12 @@ public class ContentPreviewViewer {
                         int which = (int) v.getTag();
                         if (actions.get(which) == 0) {
                             if (delegate != null) {
+                                delegate.sendSticker(currentDocument, currentQuery, parentObject, !NaConfig.INSTANCE.getSilentMessageByDefault().Bool(), 0, 0);
+                            }
+                        } else if (actions.get(which) == 9) {
+                            // materialless: отправка со стикерпаком, без обезличивания
+                            if (delegate != null) {
+                                app.exteraless.features.UnlinkedStickers.markBypass(currentDocument.id);
                                 delegate.sendSticker(currentDocument, currentQuery, parentObject, !NaConfig.INSTANCE.getSilentMessageByDefault().Bool(), 0, 0);
                             }
                         } else if (actions.get(which) == 6) {

@@ -1053,6 +1053,9 @@ public class MediaDataController extends BaseController {
     }
 
     public void addRecentSticker(int type, Object parentObject, TLRPC.Document document, int date, boolean remove) {
+        if (app.exteraless.features.UnlinkedStickers.skipRecent(type, parentObject, document, remove)) {
+            return;
+        }
         if (type == TYPE_GREETINGS || !MessageObject.isStickerDocument(document) && !MessageObject.isAnimatedStickerDocument(document, true)) {
             return;
         }

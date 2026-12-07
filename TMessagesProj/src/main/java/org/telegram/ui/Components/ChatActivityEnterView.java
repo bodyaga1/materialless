@@ -7136,6 +7136,9 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     @Override
     protected void onDraw(Canvas canvas) {
+        if (app.exteraless.appearance.InputPlate.skipNativeBackground(this)) {
+            return;
+        }
         drawBackground(canvas, true);
     }
 
@@ -11364,6 +11367,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void onResume() {
+        app.exteraless.appearance.InputPlate.onHook(this); // materialless: подложка под панелью ввода
         isPaused = false;
         // [VOICE-FIELD-KEEP] a paused voice restored in this chat brings its field text back (the draft may land a bit later)
         if (org.telegram.ui.VoiceLive.VoiceLive.isFieldMode()) {
@@ -11424,6 +11428,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void setDialogId(long id, int account) {
+        app.exteraless.appearance.InputPlate.onHook(this); // materialless: подложка под панелью ввода
         dialog_id = id;
         AndroidUtilities.runOnUIThread(this::updateAiAlways); // [AI-ALWAYS] after the account switch below
         if (currentAccount != account) {
@@ -11494,6 +11499,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void setChatInfo(TLRPC.ChatFull chatInfo) {
+        app.exteraless.appearance.InputPlate.onHook(this); // materialless: подложка под панелью ввода
         info = chatInfo;
         if (emojiView != null) {
             emojiView.setChatInfo(info);
@@ -12941,6 +12947,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void checkSendButton(boolean animated) {
+        app.exteraless.appearance.InputPlate.onHook(this); // materialless: подложка под панелью ввода
         if (editingMessageObject != null || recordingAudioVideo) {
             return;
         }
@@ -15569,6 +15576,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     @Override
     public void updateColors() {
+        app.exteraless.appearance.InputPlate.onHook(this); // materialless: подложка под панелью ввода
         updateColorsExtra();
         if (dictation != null) { // [DICTATION]
             dictation.updateColors();
@@ -15812,6 +15820,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void setFieldFocused() {
+        app.exteraless.appearance.InputPlate.onHook(this); // materialless: подложка под панелью ввода
         AccessibilityManager am = (AccessibilityManager) parentActivity.getSystemService(Context.ACCESSIBILITY_SERVICE);
         if (messageEditText != null && !am.isTouchExplorationEnabled()) {
             try {
@@ -15823,6 +15832,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void setFieldFocused(boolean focus) {
+        app.exteraless.appearance.InputPlate.onHook(this); // materialless: подложка под панелью ввода
         AccessibilityManager am = (AccessibilityManager) parentActivity.getSystemService(Context.ACCESSIBILITY_SERVICE);
         if (messageEditText == null || am.isTouchExplorationEnabled()) {
             return;
@@ -20429,12 +20439,19 @@ public class ChatActivityEnterView extends FrameLayout implements
         runEmojiPanelAnimation.run();
     }
 
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        app.exteraless.appearance.InputPlate.onHook(this); // materialless: подложка под панелью ввода
+    }
+
     public Drawable getStickersArrowDrawable() {
         return stickersArrow;
     }
 
     @Override
     protected void dispatchDraw(Canvas canvas) {
+        app.exteraless.appearance.InputPlate.drawPlate(this, canvas); // materialless: подложка с блюром
         if (emojiView == null || emojiView.getVisibility() != View.VISIBLE || emojiView.getStickersExpandOffset() == 0) {
             super.dispatchDraw(canvas);
             if (newVoiceActive && audioTimelineView != null && audioTimelineView.getTrimProgress() > 0) {

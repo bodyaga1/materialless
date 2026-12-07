@@ -33,6 +33,11 @@ public final class BuiltInFeatures {
     public static final String SHOW_TOPICS = "show_topics";
     public static final String BLUR = "blur";
 
+    /** Стикеры без привязки к паку (бывший плагин unlinked_stickers). */
+    public static final String UNLINKED_STICKERS = "unlinked_stickers";
+    /** Общая подложка под панелью ввода (бывший плагин input_plate). */
+    public static final String INPUT_PLATE = "input_plate";
+
     private BuiltInFeatures() {
     }
 
@@ -58,6 +63,14 @@ public final class BuiltInFeatures {
 
     public static boolean hideShortcuts() {
         return bool(HIDE_SHORTCUTS, false);
+    }
+
+    public static boolean unlinkedStickers() {
+        return bool(UNLINKED_STICKERS, false);
+    }
+
+    public static boolean inputPlate() {
+        return bool(INPUT_PLATE, false);
     }
 
     public static boolean inAppEnabled() {

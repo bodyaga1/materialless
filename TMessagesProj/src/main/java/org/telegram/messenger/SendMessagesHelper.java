@@ -4531,6 +4531,10 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public void sendMessage(SendMessageParams originalParams) {
+        // materialless: стикеры без привязки к паку (отмена, пока стикер скачивается)
+        if (app.exteraless.features.UnlinkedStickers.intercept(currentAccount, originalParams)) {
+            return;
+        }
         app.exteraless.plugins.HookResult hookResult = app.exteraless.plugins.HookResult.DEFAULT;
         // exteraless plugins: исходящее сообщение через on_send_message_hook (CANCEL = не отправлять)
         if (app.exteraless.plugins.PluginsController.getInstance().hasSendMessageHooks()) {
