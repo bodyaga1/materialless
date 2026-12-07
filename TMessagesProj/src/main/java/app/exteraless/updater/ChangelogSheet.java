@@ -42,8 +42,14 @@ public class ChangelogSheet extends Dialog {
 
     private final Theme.ResourcesProvider resourcesProvider;
     private final String title;
-    private final String subtitle;
-    private final String notes;
+    private String subtitle;
+    private String notes;
+    /** Режим листания по версиям: одна версия на страницу, новые слева, старые справа. */
+    private java.util.List<String> pageVersions;
+    private java.util.List<String> pageNotes;
+    private int page;
+    private TextView subtitleView, notesView, counterView, newerView, olderView;
+    private ScrollView notesScroll;
     private final Bitmap blurred;
     private final boolean systemBlur;
     private FrameLayout root;
@@ -59,6 +65,84 @@ public class ChangelogSheet extends Dialog {
         this.notes = notes;
         this.systemBlur = systemBlurAvailable(activity);
         this.blurred = systemBlur ? null : snapshotBlurred(activity);
+    }
+
+    /**
+     * Лог изменений со страницами: versions и bodies идут от новой версии к старой.
+     * Листается стрелками «Новее / Старее» и свайпом влево-вправо.
+     */
+    public ChangelogSheet(Activity activity, Theme.ResourcesProvider resourcesProvider, String title,
+                          java.util.List<String> versions, java.util.List<String> bodies, int startPage) {
+        this(activity, resourcesProvider, title, "", "");
+        if (versions != null && bodies != null && !versions.isEmpty() && versions.size() == bodies.size()) {
+            this.pageVersions = versions;
+            this.pageNotes = bodies;
+            this.page = Math.max(0, Math.min(startPage, versions.size() - 1));
+            this.subtitle = versionLabel(page);
+            this.notes = bodies.get(page);
+        }
+    }
+
+    private boolean paged() {
+        return pageVersions != null && pageVersions.size() > 0;
+    }
+
+    private String versionLabel(int i) {
+        return FloatingDockConfig.tr("Версия ", "Version ") + pageVersions.get(i);
+    }
+
+    private void setNotesText(String text) {
+        notesView.setText(Emoji.replaceEmoji(UpdateSheet.format(text), notesView.getPaint().getFontMetricsInt(), false));
+    }
+
+    private void showPage(int target, boolean animated) {
+        if (!paged() || target < 0 || target >= pageVersions.size()) {
+            return;
+        }
+        final int direction = Integer.compare(target, page); // 1 = к старым
+        page = target;
+        final Runnable bind = () -> {
+            subtitleView.setText(versionLabel(page));
+            setNotesText(pageNotes.get(page));
+            notesScroll.scrollTo(0, 0);
+            updatePager();
+        };
+        if (!animated || direction == 0) {
+            bind.run();
+            return;
+        }
+        final float shift = dp(24) * direction;
+        notesScroll.animate().cancel();
+        notesScroll.animate().alpha(0f).translationX(-shift).setDuration(120).withEndAction(() -> {
+            bind.run();
+            notesScroll.setTranslationX(shift);
+            notesScroll.animate().alpha(1f).translationX(0f).setDuration(180)
+                    .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).start();
+        }).start();
+    }
+
+    private void updatePager() {
+        if (counterView == null) {
+            return;
+        }
+        final int n = pageVersions.size();
+        counterView.setText((page + 1) + " / " + n);
+        newerView.setEnabled(page > 0);
+        newerView.setAlpha(page > 0 ? 1f : 0.35f);
+        olderView.setEnabled(page < n - 1);
+        olderView.setAlpha(page < n - 1 ? 1f : 0.35f);
+    }
+
+    private TextView pagerButton(android.content.Context context, String text, int gravity) {
+        final TextView tv = new TextView(context);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        tv.setTypeface(AndroidUtilities.bold());
+        tv.setTextColor(color(Theme.key_featuredStickers_addButton));
+        tv.setGravity(gravity | Gravity.CENTER_VERTICAL);
+        tv.setPadding(dp(12), 0, dp(12), 0);
+        tv.setBackground(Theme.createSelectorDrawable(Theme.multAlpha(color(Theme.key_featuredStickers_addButton), 0.12f), Theme.RIPPLE_MASK_ROUNDRECT_6DP));
+        tv.setText(text);
+        return tv;
     }
 
     /** Размытие всего, что за окном, средствами системы (Android 12+), если оно включено. */
@@ -170,30 +254,72 @@ public class ChangelogSheet extends Dialog {
         titleView.setText(title);
         container.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
-        final TextView subtitleView = new TextView(context);
+        subtitleView = new TextView(context);
         subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         subtitleView.setTextColor(color(Theme.key_dialogTextGray2));
         subtitleView.setText(subtitle);
         container.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 0));
 
-        final TextView notesView = new TextView(context);
+        notesView = new TextView(context);
         notesView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
         notesView.setLineSpacing(dp(2), 1f);
         notesView.setTextColor(color(Theme.key_dialogTextBlack));
         notesView.setLinkTextColor(color(Theme.key_dialogTextLink));
-        notesView.setText(Emoji.replaceEmoji(UpdateSheet.format(notes), notesView.getPaint().getFontMetricsInt(), false));
+        setNotesText(notes);
         notesView.setMovementMethod(LinkMovementMethod.getInstance());
 
+        // свайп влево = старая версия, вправо = новее
+        final android.view.GestureDetector swipe = new android.view.GestureDetector(context, new android.view.GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onFling(android.view.MotionEvent e1, android.view.MotionEvent e2, float vx, float vy) {
+                if (!paged() || e1 == null || e2 == null) {
+                    return false;
+                }
+                final float dx = e2.getX() - e1.getX();
+                final float dy = e2.getY() - e1.getY();
+                if (Math.abs(dx) < dp(56) || Math.abs(dx) < Math.abs(dy) * 1.5f) {
+                    return false;
+                }
+                showPage(dx < 0 ? page + 1 : page - 1, true);
+                return true;
+            }
+        });
         final ScrollView scrollView = new ScrollView(context) {
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(
                         (int) (AndroidUtilities.displaySize.y * 0.45f), MeasureSpec.AT_MOST));
             }
+
+            @Override
+            public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+                swipe.onTouchEvent(ev);
+                return super.dispatchTouchEvent(ev);
+            }
         };
+        notesScroll = scrollView;
         scrollView.setVerticalScrollBarEnabled(false);
         scrollView.addView(notesView, new FrameLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         container.addView(scrollView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 14, 0, 14));
+
+        if (paged() && pageVersions.size() > 1) {
+            final LinearLayout pager = new LinearLayout(context);
+            pager.setOrientation(LinearLayout.HORIZONTAL);
+            pager.setGravity(Gravity.CENTER_VERTICAL);
+            newerView = pagerButton(context, FloatingDockConfig.tr("‹ Новее", "‹ Newer"), Gravity.START);
+            newerView.setOnClickListener(v -> showPage(page - 1, true));
+            pager.addView(newerView, LayoutHelper.createLinear(0, 36, 1f));
+            counterView = new TextView(context);
+            counterView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            counterView.setTextColor(color(Theme.key_dialogTextGray2));
+            counterView.setGravity(Gravity.CENTER);
+            pager.addView(counterView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+            olderView = pagerButton(context, FloatingDockConfig.tr("Старее ›", "Older ›"), Gravity.END);
+            olderView.setOnClickListener(v -> showPage(page + 1, true));
+            pager.addView(olderView, LayoutHelper.createLinear(0, 36, 1f));
+            container.addView(pager, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
+            updatePager();
+        }
 
         final TextView button = new TextView(context);
         button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);

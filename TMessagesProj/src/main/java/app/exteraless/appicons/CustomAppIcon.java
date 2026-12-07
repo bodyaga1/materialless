@@ -155,6 +155,24 @@ public final class CustomAppIcon {
     }
 
     /** Сброс: удаляет сохранённую картинку и отключает ярлык; обычная иконка приложения остаётся. */
+    /**
+     * Снимает свою иконку с лаунчера, но оставляет сохранённое фото: пункт «Своя иконка»
+     * остаётся в списке. Фото удаляет только {@link #reset(Context)} (кнопка «Сброс»).
+     */
+    public static void unapply(Context context) {
+        try {
+            prefs(context).edit().putBoolean("applied", false).apply();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                final ShortcutManager manager = context.getSystemService(ShortcutManager.class);
+                if (manager != null) {
+                    manager.disableShortcuts(Collections.singletonList(SHORTCUT_ID), "Иконка сменена");
+                }
+            }
+        } catch (Throwable t) {
+            FileLog.e(t);
+        }
+    }
+
     public static void reset(Context context) {
         try {
             final File f = file(context);

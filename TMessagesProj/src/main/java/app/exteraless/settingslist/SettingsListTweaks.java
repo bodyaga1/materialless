@@ -99,6 +99,7 @@ public final class SettingsListTweaks {
             list = applyRegroup(list);
         }
         applyCustomOrder(list);
+        list = applySectionsOfThree(list);
         if (changelogIdx >= 0) {
             list.addAll(Math.min(changelogIdx, list.size()), changelog);
         }
@@ -260,6 +261,59 @@ public final class SettingsListTweaks {
         }
     }
 
+    // ------------------------------------------------------------------ разделы по 3 пункта
+    /** Как в «Списке настроек»: другие аккаунты и пункты подряд, блоками по 3 (аккаунт + 2 пункта и т.д.). */
+    public static final int PER_SECTION = 3;
+
+    private static boolean isAccount(UItem item) {
+        return item != null && item.instanceOf(SettingsActivity.AccountCell.Factory.class);
+    }
+
+    private static List<UItem> applySectionsOfThree(List<UItem> list) {
+        int start = -1;
+        int versionIdx = list.size();
+        for (int i = 0; i < list.size(); i++) {
+            UItem it = list.get(i);
+            if (start < 0 && (isAccount(it) || (isOption(it) && it.id != ID_CHANGELOG))) {
+                start = i;
+                // заголовок «Аккаунты» остаётся над первым блоком
+                if (i > 0 && isHeader(list.get(i - 1))) {
+                    start = i - 1;
+                }
+            }
+            if (isVersionShadow(it)) {
+                versionIdx = i;
+                break;
+            }
+        }
+        if (start < 0 || start >= versionIdx) {
+            return list;
+        }
+        List<UItem> out = new ArrayList<>(list.subList(0, start));
+        UItem lead = list.get(start);
+        int from = start;
+        if (isHeader(lead)) {
+            out.add(lead);
+            from++;
+        }
+        List<UItem> cells = new ArrayList<>();
+        for (int i = from; i < versionIdx; i++) {
+            UItem it = list.get(i);
+            if (isAccount(it) || isOption(it)) {
+                cells.add(it);
+            }
+            // тени и заголовки внутри (Помощь, Отладка) заменяются разбиением по 3
+        }
+        for (int i = 0; i < cells.size(); i++) {
+            if (i > 0 && i % PER_SECTION == 0) {
+                out.add(UItem.asShadow(null));
+            }
+            out.add(cells.get(i));
+        }
+        out.addAll(list.subList(versionIdx, list.size()));
+        return out;
+    }
+
     // ------------------------------------------------------------------ чистка разделителей-теней
     private static List<UItem> cleanShadows(List<UItem> list) {
         List<UItem> out = new ArrayList<>();
@@ -318,7 +372,9 @@ public final class SettingsListTweaks {
                 for (int i = 0; i < n - 1; i++) {
                     View a = parent.getChildAt(i);
                     View b = parent.getChildAt(i + 1);
-                    if (!(a instanceof SettingsActivity.SettingCell) || !(b instanceof SettingsActivity.SettingCell)) {
+                    final boolean aOk = a instanceof SettingsActivity.SettingCell || a instanceof SettingsActivity.AccountCell;
+                    final boolean bOk = b instanceof SettingsActivity.SettingCell || b instanceof SettingsActivity.AccountCell;
+                    if (!aOk || !bOk) {
                         continue;
                     }
                     float bottom = a.getBottom() + a.getTranslationY();
@@ -329,7 +385,13 @@ public final class SettingsListTweaks {
                     float left = a.getLeft() + 24 * d;
                     float right = a.getRight() - 24 * d;
                     if (MslConfig.dividersFromText()) {
-                        final SettingsActivity.SettingCell cell = (SettingsActivity.SettingCell) a;
+                        // у строки аккаунта нет getTextStart: берём отступ текста соседнего пункта
+                        final View textRow = a instanceof SettingsActivity.SettingCell ? a : b;
+                        if (!(textRow instanceof SettingsActivity.SettingCell)) {
+                            canvas.drawLine(left, bottom, right, bottom, paint);
+                            continue;
+                        }
+                        final SettingsActivity.SettingCell cell = (SettingsActivity.SettingCell) textRow;
                         if (LocaleController.isRTL) {
                             right = a.getLeft() + cell.getTextEnd();
                         } else {

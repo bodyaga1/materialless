@@ -222,6 +222,8 @@ public class AppIconsActivity extends BaseFragment {
             if (child instanceof AppIconCell) {
                 AppIconCell cell = (AppIconCell) child;
                 cell.set(cell.getIcon(), !customSelected && cell.getIcon() == previewIcon, true);
+            } else if (child instanceof CustomCell) {
+                ((CustomCell) child).bind();
             }
         }
     }
@@ -361,8 +363,9 @@ public class AppIconsActivity extends BaseFragment {
             showDialog(new PremiumFeatureBottomSheet(this, PremiumPreviewFragment.PREMIUM_FEATURE_APPLICATION_ICONS, true));
             return;
         }
-        if (getParentActivity() != null && CustomAppIcon.exists(getParentActivity())) {
-            CustomAppIcon.reset(getParentActivity());
+        // фото своей иконки не удаляем: оно пропадает только по «Сброс»
+        if (getParentActivity() != null && CustomAppIcon.isApplied(getParentActivity())) {
+            CustomAppIcon.unapply(getParentActivity());
         }
         AppIcons.apply(previewIcon);
         appliedIcon = previewIcon;

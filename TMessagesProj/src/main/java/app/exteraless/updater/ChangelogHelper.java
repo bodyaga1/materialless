@@ -71,24 +71,37 @@ public final class ChangelogHelper {
         }
     }
 
-    /** Полный лог изменений по кнопке «Лог изменений» в настройках: все версии, новые сверху. */
+    /**
+     * Лог изменений по кнопке «Лог изменений» в настройках: одна версия на страницу,
+     * открывается на текущей версии, к старым листается стрелками или свайпом.
+     */
     public static void showAll(android.app.Activity activity) {
         try {
             final List<Section> sections = parse(read(FloatingDockConfig.tr("ru", "en")));
-            final StringBuilder out = new StringBuilder();
+            final List<String> versions = new ArrayList<>();
+            final List<String> bodies = new ArrayList<>();
+            int start = 0;
             for (Section section : sections) {
-                if (out.length() > 0) {
-                    out.append("\n\n");
+                final String body = section.body.trim();
+                if (body.isEmpty()) {
+                    continue;
                 }
-                out.append("**").append(section.version).append("**\n");
-                out.append(section.body.trim());
+                if (section.version.equals(BuildVars.BUILD_VERSION_STRING)) {
+                    start = versions.size();
+                }
+                versions.add(section.version);
+                bodies.add(body);
             }
-            if (out.length() == 0) {
-                out.append(FloatingDockConfig.tr("Список изменений пуст.", "The changelog is empty."));
+            final ChangelogSheet sheet;
+            if (versions.isEmpty()) {
+                sheet = new ChangelogSheet(activity, null,
+                        FloatingDockConfig.tr("Лог изменений", "Changelog"),
+                        FloatingDockConfig.tr("Версия ", "Version ") + BuildVars.BUILD_VERSION_STRING,
+                        FloatingDockConfig.tr("Список изменений пуст.", "The changelog is empty."));
+            } else {
+                sheet = new ChangelogSheet(activity, null,
+                        FloatingDockConfig.tr("Лог изменений", "Changelog"), versions, bodies, start);
             }
-            final ChangelogSheet sheet = new ChangelogSheet(activity, null,
-                    FloatingDockConfig.tr("Лог изменений", "Changelog"),
-                    FloatingDockConfig.tr("Версия ", "Version ") + BuildVars.BUILD_VERSION_STRING, out.toString());
             sheet.show();
         } catch (Throwable t) {
             FileLog.e(t);
