@@ -56,6 +56,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private int listSettingsRow;
     private int listDividerRow;
 
+    private int separateAyuRow;
+    private int separateAyuDividerRow;
+
     private int hatRow;
 
     private int pluginsHeaderRow;
@@ -107,6 +110,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             inAppSettingsRow = addRow("inAppNotificationsSettings");
         }
         inAppDividerRow = addRow();
+
+        separateAyuRow = addRow("separateAyuSettings");
+        separateAyuDividerRow = addRow();
 
         pluginsHeaderRow = addRow("pluginsHeader");
         hatRow = addRow("newYearHat");
@@ -231,6 +237,17 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             rebuildAfterToggle(listRow, value);
         } else if (position == listSettingsRow) {
             presentFragment(new MaterialSettingsListActivity());
+        } else if (position == separateAyuRow) {
+            boolean value = !BuiltInFeatures.separateAyuSettings();
+            BuiltInFeatures.setBool(BuiltInFeatures.SEPARATE_AYU, value);
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(value);
+            }
+            // пункт появляется или исчезает в главных настройках и в «Other»,
+            // а они уже построены: пересобираем вьюхи всего стека
+            if (getParentLayout() != null) {
+                getParentLayout().rebuildAllFragmentViews(false, false);
+            }
         } else if (position == hatRow) {
             boolean value = !NewYearHat.enabled();
             NewYearHat.setEnabled(value);
@@ -377,6 +394,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                         cell.setTextAndCheck(tr("Список настроек", "Settings list"),
                                 MslConfig.enabled(), listSettingsRow != -1);
                         cell.setIcon(R.drawable.msg_reorder);
+                    } else if (position == separateAyuRow) {
+                        cell.setTextAndValueAndCheck(tr("Настройки Ayugram отдельно", "Separate Ayugram settings"),
+                                tr("Вынести Ayumoments в отдельную вкладку «Настройки ayugram»",
+                                        "Move Ayumoments to a separate “Ayugram settings” tab"),
+                                BuiltInFeatures.separateAyuSettings(), true, false);
+                        cell.setIcon(R.drawable.ayu_ghost);
                     } else if (position == hatRow) {
                         cell.setTextAndCheck(tr("Новогодняя шапочка", "New Year hat"),
                                 NewYearHat.enabled(), true);
@@ -458,12 +481,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 return TYPE_ABOUT;
             } else if (position == linksHeaderRow || position == pluginsHeaderRow) {
                 return TYPE_HEADER;
-            } else if (position == dockRow || position == listRow || position == hatRow
+            } else if (position == dockRow || position == listRow || position == hatRow || position == separateAyuRow
                     || position == hideShortcutsRow || position == favStickersRow || position == pinnedRow || position == inAppRow
                     || position == unlinkedStickersRow || position == inputPlateRow) {
                 return TYPE_CHECK;
             } else if (position == dockDividerRow || position == listDividerRow
-                    || position == inAppDividerRow || position == pluginsDividerRow
+                    || position == inAppDividerRow || position == separateAyuDividerRow || position == pluginsDividerRow
                     || position == badgesDividerRow) {
                 return TYPE_SHADOW;
             } else if (position == linksDividerRow) {

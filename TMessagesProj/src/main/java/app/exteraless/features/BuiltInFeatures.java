@@ -38,6 +38,9 @@ public final class BuiltInFeatures {
     /** Общая подложка под панелью ввода (бывший плагин input_plate). */
     public static final String INPUT_PLATE = "input_plate";
 
+    /** Настройки Ayugram (Ayumoments) вынесены в отдельную вкладку главных настроек. */
+    public static final String SEPARATE_AYU = "separate_ayu_settings";
+
     private BuiltInFeatures() {
     }
 
@@ -67,6 +70,10 @@ public final class BuiltInFeatures {
 
     public static boolean unlinkedStickers() {
         return bool(UNLINKED_STICKERS, false);
+    }
+
+    public static boolean separateAyuSettings() {
+        return bool(SEPARATE_AYU, false);
     }
 
     public static boolean inputPlate() {

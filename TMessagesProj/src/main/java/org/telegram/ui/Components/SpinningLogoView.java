@@ -76,6 +76,8 @@ public class SpinningLogoView extends View {
     private final long periodMs;
     private ValueAnimator animator;
     private float angle;
+    private boolean drawCircle = true;
+    private float logoAlpha = 1f;
 
     public SpinningLogoView(Context context, long periodMs) {
         super(context);
@@ -86,6 +88,21 @@ public class SpinningLogoView extends View {
         glyph = context.getResources().getDrawable(set.glyph).mutate();
         cookie.setFilterBitmap(true);
         glyph.setFilterBitmap(true);
+    }
+
+    /** Прозрачность печеньки и значка (для плавного исчезновения заставки). */
+    public void setLogoAlpha(float alpha) {
+        logoAlpha = Math.max(0f, Math.min(1f, alpha));
+        final int a = Math.round(logoAlpha * 255);
+        cookie.setAlpha(a);
+        glyph.setAlpha(a);
+        invalidate();
+    }
+
+    /** Без подложки-круга: нужно там, где фон за логотипом и так того же цвета. */
+    public void setDrawCircle(boolean value) {
+        drawCircle = value;
+        invalidate();
     }
 
     public static int currentBackground() {
@@ -102,7 +119,9 @@ public class SpinningLogoView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         float cx = getWidth() / 2f, cy = getHeight() / 2f;
-        canvas.drawCircle(cx, cy, Math.min(cx, cy), circlePaint);
+        if (drawCircle) {
+            canvas.drawCircle(cx, cy, Math.min(cx, cy), circlePaint);
+        }
         canvas.save();
         canvas.rotate(angle, cx, cy);
         cookie.draw(canvas);

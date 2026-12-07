@@ -885,6 +885,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         // шестерёнки, акцент фирменного цвета на обе точки градиента.
         items.add(SettingCell.Factory.of(-1, 0xFF993C38, 0xFF993C38, R.drawable.exteraless_icon_tile, getString(R.string.OpenExteraPreferences), getString(R.string.OpenExteraInfo)));
         items.add(SettingCell.Factory.of(-2, 0xFF993C38, 0xFF993C38, R.drawable.exteraless_settings_tile, getString(R.string.ExteralessPreferences)));
+        if (app.exteraless.features.BuiltInFeatures.separateAyuSettings()) {
+            // «Настройки ayugram»: Ayumoments отдельной вкладкой под настройками exteraless
+            items.add(SettingCell.Factory.of(-3, 0xFF7A5CFF, 0xFF4B3FD6, R.drawable.ayu_ghost,
+                    app.exteraless.appearance.FloatingDockConfig.tr("Настройки ayugram", "Ayugram settings")));
+        }
         items.add(UItem.asShadow(null));
         final boolean walletAbove = getConnectionsManager().getCurrentTime() - 1791538462 < 4 * 7 * 24 * 60 * 60;
         if (walletAbove && getMessagesController().config.walletAvailable.get()) {
@@ -1113,6 +1118,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             case -1: {
                 // «Настройки materialless»: только то, что добавлено в форке
                 presentFragment(new MateriallessSettingsActivity());
+                break;
+            }
+            case -3: {
+                presentFragment(new app.exteraless.settings.OpenExteraAyuMomentsActivity());
                 break;
             }
             case -2: {

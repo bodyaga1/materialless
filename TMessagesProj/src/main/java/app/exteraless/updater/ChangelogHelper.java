@@ -1,0 +1,164 @@
+package app.exteraless.updater;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+
+import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.BuildVars;
+import org.telegram.messenger.FileLog;
+import org.telegram.messenger.UserConfig;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.LaunchActivity;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+import app.exteraless.appearance.FloatingDockConfig;
+
+/**
+ * Показывает список изменений один раз после обновления приложения.
+ * Тексты лежат в assets/changelog/ru.md и en.md, каждая версия отдельным разделом:
+ * заголовок «## 1.2.3», дальше строки «- пункт» и «**Подзаголовок**». Новые версии сверху.
+ */
+public final class ChangelogHelper {
+
+    private static final String PREFS = "exteraless_updater";
+    private static final String KEY_SEEN = "changelog_seen_version";
+    private static final int MAX_SECTIONS = 5;
+
+    private ChangelogHelper() {
+    }
+
+    private static final class Section {
+        final String version;
+        final String body;
+
+        Section(String version, String body) {
+            this.version = version;
+            this.body = body;
+        }
+    }
+
+    public static void maybeShow(LaunchActivity activity) {
+        try {
+            final SharedPreferences prefs = ApplicationLoader.applicationContext
+                    .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            final String current = BuildVars.BUILD_VERSION_STRING;
+            final String seen = prefs.getString(KEY_SEEN, null);
+            if (current == null || current.equals(seen)) {
+                return;
+            }
+            prefs.edit().putString(KEY_SEEN, current).apply();
+            if (seen == null && !isUpdatedInstall()) {
+                return; // свежая установка: показывать нечего
+            }
+            if (!UserConfig.getInstance(UserConfig.selectedAccount).isClientActivated()) {
+                return;
+            }
+            final String notes = collect(seen, current);
+            if (notes == null || notes.isEmpty()) {
+                return;
+            }
+            final ChangelogSheet sheet = new ChangelogSheet(activity, null,
+                    FloatingDockConfig.tr("Что нового", "What’s new"),
+                    FloatingDockConfig.tr("Версия ", "Version ") + current, notes);
+            final BaseFragment fragment = LaunchActivity.getSafeLastFragment();
+            if (fragment != null) {
+                fragment.showDialog(sheet);
+            } else {
+                sheet.show();
+            }
+        } catch (Throwable t) {
+            FileLog.e(t);
+        }
+    }
+
+    /** Приложение обновили поверх старой версии, а не поставили с нуля. */
+    private static boolean isUpdatedInstall() {
+        try {
+            final Context context = ApplicationLoader.applicationContext;
+            final PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            return info.lastUpdateTime - info.firstInstallTime > 1000;
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
+
+    /** Разделы новее увиденной версии, но не больше MAX_SECTIONS; если версию не нашли, то только текущая. */
+    private static String collect(String seen, String current) {
+        final List<Section> sections = parse(read(FloatingDockConfig.tr("ru", "en")));
+        if (sections.isEmpty()) {
+            return null;
+        }
+        int start = 0;
+        for (int i = 0; i < sections.size(); i++) {
+            if (sections.get(i).version.equals(current)) {
+                start = i;
+                break;
+            }
+        }
+        final StringBuilder out = new StringBuilder();
+        int count = 0;
+        for (int i = start; i < sections.size() && count < MAX_SECTIONS; i++) {
+            final Section section = sections.get(i);
+            if (section.version.equals(seen)) {
+                break;
+            }
+            if (count > 0) {
+                out.append("\n\n");
+            }
+            if (i != start || seen != null) {
+                out.append("**").append(section.version).append("**\n");
+            }
+            out.append(section.body.trim());
+            count++;
+            if (seen == null) {
+                break;
+            }
+        }
+        return out.toString();
+    }
+
+    private static List<Section> parse(String text) {
+        final List<Section> list = new ArrayList<>();
+        if (text == null) {
+            return list;
+        }
+        String version = null;
+        StringBuilder body = new StringBuilder();
+        for (String line : text.replace("\r", "").split("\n")) {
+            if (line.startsWith("## ")) {
+                if (version != null) {
+                    list.add(new Section(version, body.toString()));
+                }
+                version = line.substring(3).trim();
+                body = new StringBuilder();
+            } else if (version != null) {
+                body.append(line).append('\n');
+            }
+        }
+        if (version != null) {
+            list.add(new Section(version, body.toString()));
+        }
+        return list;
+    }
+
+    private static String read(String lang) {
+        try (InputStream in = ApplicationLoader.applicationContext.getAssets()
+                .open("changelog/" + lang + ".md")) {
+            final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            final byte[] chunk = new byte[4096];
+            int n;
+            while ((n = in.read(chunk)) > 0) {
+                buffer.write(chunk, 0, n);
+            }
+            return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+}

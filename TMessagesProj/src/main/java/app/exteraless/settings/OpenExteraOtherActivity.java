@@ -133,10 +133,12 @@ public class OpenExteraOtherActivity extends BaseNekoSettingsActivity {
         contentCaptureRow = addRow("contentCapture");
         googleDividerRow = addRow();
 
-        nagramHeaderRow = addRow("nagramHeader");
+        // Когда Ayumoments вынесены во вкладку главных настроек, секции здесь нет.
+        final boolean ayuSeparate = app.exteraless.features.BuiltInFeatures.separateAyuSettings();
+        nagramHeaderRow = ayuSeparate ? -1 : addRow("nagramHeader");
         nagramSettingsRow = -1;
-        ayuMomentsRow = addRow("ayuMoments");
-        nagramDividerRow = addRow();
+        ayuMomentsRow = ayuSeparate ? -1 : addRow("ayuMoments");
+        nagramDividerRow = ayuSeparate ? -1 : addRow();
 
         experimentalHeaderRow = addRow("experimentalHeader");
         localPremiumRow = addRow("localPremium");

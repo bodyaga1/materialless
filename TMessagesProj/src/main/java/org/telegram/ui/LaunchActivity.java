@@ -1223,20 +1223,20 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (frameLayout == null) {
             return;
         }
-        final FrameLayout splash = new FrameLayout(this);
-        splash.setBackgroundColor(SpinningLogoView.currentBackground());
-        splash.setClickable(true);
-        splash.addView(new SpinningLogoView(this, 1500), LayoutHelper.createFrame(160, 160, Gravity.CENTER));
+        final SpinningLogoView logo = new SpinningLogoView(this, 1500);
+        // фон заставки того же цвета, что и круг логотипа: круг не нужен,
+        // иначе в мягкой дыре останется жёсткий диск
+        logo.setDrawCircle(false);
+        final app.exteraless.appearance.SplashRevealView splash =
+                new app.exteraless.appearance.SplashRevealView(this, logo, SpinningLogoView.currentBackground());
+        splash.addView(logo, LayoutHelper.createFrame(160, 160, Gravity.CENTER));
         frameLayout.addView(splash, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        AndroidUtilities.runOnUIThread(() -> splash.animate()
-                .alpha(0f)
-                .setDuration(250)
-                .withEndAction(() -> {
-                    if (splash.getParent() instanceof ViewGroup) {
-                        ((ViewGroup) splash.getParent()).removeView(splash);
-                    }
-                })
-                .start(), START_SPLASH_MIN_MS);
+        AndroidUtilities.runOnUIThread(() -> splash.playExit(() -> {
+            if (splash.getParent() instanceof ViewGroup) {
+                ((ViewGroup) splash.getParent()).removeView(splash);
+            }
+            app.exteraless.updater.ChangelogHelper.maybeShow(this);
+        }), START_SPLASH_MIN_MS);
     }
 
     private BaseFragment getClientNotActivatedFragment() {
