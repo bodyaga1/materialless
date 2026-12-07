@@ -1514,6 +1514,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         private boolean twoLines;
+        private boolean large;
+
+        private static boolean isClientTile(int icon) {
+            return icon == R.drawable.ml_tile_materialless
+                    || icon == R.drawable.ml_tile_exteraless
+                    || icon == R.drawable.ml_tile_ayu_settings;
+        }
 
         public void set(
             int iconColorTop, int iconColorBottom, int icon,
@@ -1528,12 +1535,24 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             iconView.setImageResource(icon);
             applyIconColors(iconView, iconBackground, iconColorTop, iconColorBottom, resourcesProvider);
-            final int iconSize = dp(iconBackground.isCircle() && !mini ? 36 : 28);
+            // строки «Настройки materialless / exteraless / ayugram» — с увеличенной иконкой
+            large = !mini && isClientTile(icon);
+            final boolean circleTile = iconBackground.isCircle() && !mini;
+            final int baseDp = circleTile ? 36 : 28;
+            final int tileDp = large ? (circleTile ? 48 : 42) : baseDp;
+            final int iconSize = dp(tileDp);
             final ViewGroup.LayoutParams iconParams = iconLayout.getLayoutParams();
             if (iconParams != null && iconParams.width != iconSize) {
                 iconParams.width = iconSize;
                 iconParams.height = iconSize;
                 iconLayout.setLayoutParams(iconParams);
+            }
+            final int glyph = dp(Math.round(24f * tileDp / baseDp));
+            final ViewGroup.LayoutParams glyphParams = iconView.getLayoutParams();
+            if (glyphParams != null && glyphParams.width != glyph) {
+                glyphParams.width = glyph;
+                glyphParams.height = glyph;
+                iconView.setLayoutParams(glyphParams);
             }
             titleView.setText(title);
             subtitleView.setVisibility((twoLines = !TextUtils.isEmpty(subtitle)) ? View.VISIBLE : View.GONE);
@@ -1574,7 +1593,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             super.onMeasure(
                 MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(dp(mini ? 44 : twoLines ? (iconBackground.isCircle() ? 64 : 60) : (iconBackground.isCircle() ? 52 : 50)), MeasureSpec.EXACTLY)
+                MeasureSpec.makeMeasureSpec(dp(mini ? 44 : large ? 62 : twoLines ? (iconBackground.isCircle() ? 64 : 60) : (iconBackground.isCircle() ? 52 : 50)), MeasureSpec.EXACTLY)
             );
         }
 

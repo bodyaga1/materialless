@@ -332,9 +332,28 @@ public class AppIconsActivity extends BaseFragment {
         int bottom = buttonContainer != null && buttonContainer.getHeight() > 0
                 ? buttonContainer.getHeight() : bottomInset + AndroidUtilities.dp(72);
         if (listView.getPaddingTop() != top || listView.getPaddingBottom() != bottom || listView.getPaddingLeft() != side) {
+            // список стоял в самом начале (или ещё не разложен): после смены отступа
+            // возвращаем его к началу, иначе он открывается прокрученным «с середины»
+            final boolean wasAtTop = isListAtTop();
             listView.setPadding(side, top, side, bottom);
+            if (wasAtTop) {
+                layoutManager.scrollToPositionWithOffset(0, 0);
+            }
         }
         updateCollapse();
+    }
+
+    private boolean isListAtTop() {
+        if (listView.getChildCount() == 0) {
+            return true;
+        }
+        for (int i = 0; i < listView.getChildCount(); i++) {
+            View child = listView.getChildAt(i);
+            if (listView.getChildAdapterPosition(child) == 0) {
+                return child.getTop() >= listView.getPaddingTop() - AndroidUtilities.dp(1);
+            }
+        }
+        return false;
     }
 
     private int collapseRange() {
@@ -518,8 +537,17 @@ public class AppIconsActivity extends BaseFragment {
             setGravity(Gravity.CENTER_HORIZONTAL);
             setPadding(AndroidUtilities.dp(4), AndroidUtilities.dp(10), AndroidUtilities.dp(4), AndroidUtilities.dp(12));
             final FrameLayout box = new FrameLayout(context);
-            box.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(16),
-                    getThemedColor(Theme.key_windowBackgroundGray)));
+            final GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor(getThemedColor(Theme.key_windowBackgroundGray));
+            box.setBackground(circle);
+            box.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, android.graphics.Outline outline) {
+                    outline.setOval(0, 0, view.getWidth(), view.getHeight());
+                }
+            });
+            box.setClipToOutline(true);
             image = new ImageView(context);
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             box.addView(image, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
@@ -536,7 +564,7 @@ public class AppIconsActivity extends BaseFragment {
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
             title.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-            title.setText(" ");
+            title.setText(FloatingDockConfig.tr("Своя иконка", "Custom icon"));
             addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
                     Gravity.CENTER_HORIZONTAL, 0, 8, 0, 0));
         }

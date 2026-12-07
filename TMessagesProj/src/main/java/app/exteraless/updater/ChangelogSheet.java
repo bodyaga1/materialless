@@ -99,10 +99,12 @@ public class ChangelogSheet extends Dialog {
             window.setStatusBarColor(Color.TRANSPARENT);
             window.setNavigationBarColor(Color.TRANSPARENT);
         }
-        setCancelable(true);
+        setCancelable(false);
+        setCanceledOnTouchOutside(false);
 
         root = new FrameLayout(getContext());
-        root.setOnClickListener(v -> dismiss());
+        // закрыть можно только кнопкой «Понятно»: ни тап снаружи, ни «назад» не работают
+        root.setClickable(true);
 
         if (blurred != null) {
             final ImageView blur = new ImageView(getContext());
@@ -126,8 +128,8 @@ public class ChangelogSheet extends Dialog {
         final android.content.Context context = getContext();
         final LinearLayout container = new LinearLayout(context);
         container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(20), dp(20), dp(20), dp(16));
-        container.setBackground(Theme.createRoundRectDrawable(dp(28), color(Theme.key_dialogBackground)));
+        container.setPadding(dp(24), dp(24), dp(24), dp(20));
+        container.setBackground(Theme.createRoundRectDrawable(dp(36), color(Theme.key_dialogBackground)));
         container.setClickable(true); // нажатия по карточке не закрывают окно
 
         final TextView titleView = new TextView(context);
@@ -168,7 +170,7 @@ public class ChangelogSheet extends Dialog {
         button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
         button.setTypeface(AndroidUtilities.bold());
         button.setTextColor(color(Theme.key_featuredStickers_buttonText));
-        button.setBackground(Theme.AdaptiveRipple.filledRect(color(Theme.key_featuredStickers_addButton), 10));
+        button.setBackground(Theme.AdaptiveRipple.filledRect(color(Theme.key_featuredStickers_addButton), 23));
         button.setGravity(Gravity.CENTER);
         button.setText(FloatingDockConfig.tr("Понятно", "Got it"));
         button.setOnClickListener(v -> dismiss());

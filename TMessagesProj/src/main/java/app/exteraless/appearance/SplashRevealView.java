@@ -38,6 +38,7 @@ public class SplashRevealView extends FrameLayout {
     private final Matrix matrix = new Matrix();
     private float hole;
     private ValueAnimator exitAnimator;
+    private boolean finishing;
 
     public SplashRevealView(Context context, SpinningLogoView logo, int background) {
         super(context);
@@ -86,6 +87,16 @@ public class SplashRevealView extends FrameLayout {
             final float holeT = Math.max(0f, (t - HOLE_START) / (1f - HOLE_START));
             hole = holeEase.getInterpolation(holeT);
             invalidate();
+            // когда центр уже открыт, заставка больше не перехватывает нажатия:
+            // «хвост» анимации почти не виден, а пальцем уже можно пользоваться
+            if (hole > 0.5f && isClickable()) {
+                setClickable(false);
+            }
+            // дыра дошла до углов: дальше фон и так прозрачен, завершаем сразу
+            if (hole >= 0.995f && !finishing) {
+                finishing = true;
+                a.end();
+            }
         });
         exitAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
