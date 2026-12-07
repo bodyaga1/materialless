@@ -707,6 +707,28 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private final View emojiStatusView;
     private final View botVerificationView;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable emojiStatus;
+    // второй и третий бейдж рядом с первым (первый рисуется через emojiStatus)
+    private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable[] extraBadges = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable[2];
+    private int extraBadgeCount;
+
+    private void updateExtraBadges(org.telegram.tgnet.TLObject owner) {
+        java.util.List<com.exteragram.messenger.api.dto.BadgeDTO> all = com.exteragram.messenger.badges.BadgesController.INSTANCE.getBadges(owner);
+        extraBadgeCount = Math.max(0, Math.min(extraBadges.length, all.size() - 1));
+        for (int i = 0; i < extraBadges.length; i++) {
+            if (i < extraBadgeCount) {
+                if (extraBadges[i] == null) {
+                    extraBadges[i] = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(this, dp(22));
+                }
+                extraBadges[i].set(all.get(i + 1).getDocumentId(), false);
+                extraBadges[i].setParticles(false, false);
+                if (attachedToWindow) {
+                    extraBadges[i].attach();
+                }
+            } else if (extraBadges[i] != null) {
+                extraBadges[i].detach();
+            }
+        }
+    }
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable botVerification;
 
     private int drawScam;
@@ -1041,6 +1063,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         if (emojiStatus != null) {
             emojiStatus.detach();
         }
+        for (AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable extra : extraBadges) {
+            if (extra != null) {
+                extra.detach();
+            }
+        }
         if (botVerification != null) {
             botVerification.detach();
         }
@@ -1066,6 +1093,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         animatedEmojiStackName =  AnimatedEmojiSpan.update(AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES, this, animatedEmojiStackName, nameLayout);
         if (emojiStatus != null) {
             emojiStatus.attach();
+        }
+        for (int i = 0; i < extraBadgeCount; i++) {
+            if (extraBadges[i] != null) {
+                extraBadges[i].attach();
+            }
         }
         if (botVerification != null) {
             botVerification.attach();
@@ -1412,6 +1444,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         drawVerified = false;
         drawBotVerified = false;
         drawPremium = false;
+        extraBadgeCount = 0;
         drawForwardIcon = false;
         drawGiftIcon = false;
         drawScam = 0;
@@ -1617,6 +1650,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             emojiStatus.center = LocaleController.isRTL;
                             emojiStatus.set(com.exteragram.messenger.badges.BadgesController.INSTANCE.getBadge(chat).getDocumentId(), false);
                             emojiStatus.setParticles(false, false);
+                            updateExtraBadges(chat);
                         } else {
                             drawVerified = !forbidVerified && chat.verified;
                             drawBotVerified = !forbidVerified && chat.bot_verification_icon != 0;
@@ -1656,6 +1690,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                                 emojiStatus.center = LocaleController.isRTL;
                                 emojiStatus.set(userBadge.getDocumentId(), false);
                                 emojiStatus.setParticles(false, false);
+                                updateExtraBadges(user);
                             }
                         }
                     }
@@ -2479,7 +2514,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         nameAdditionalsForChannelSubscriber = 0;
         final boolean reserveMuteSlot = (dialogMuted || isHiddenInCommunity || drawUnmute || dialogMutedProgress > 0) && !drawVerified && drawScam == 0;
         if (drawPremium && emojiStatus.getDrawable() != null) {
-            int w = dp(6 + 24 + 6);
+            int w = dp(6 + 24 + 6) + extraBadgeCount * dp(22);
             if (reserveMuteSlot) {
                 w += dp(6) + Theme.dialogs_muteDrawable.getIntrinsicWidth();
             }
@@ -4770,6 +4805,14 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         emojiStatusVisible = true;
                     }
                     emojiStatus.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
+                    for (int i = 0; i < extraBadgeCount; i++) {
+                        if (extraBadges[i] != null) {
+                            final int left = nameMuteLeft - dp(2) + dp(22) * (i + 1);
+                            extraBadges[i].setBounds(left, y - dp(4), left + dp(22), y - dp(4) + dp(22));
+                            extraBadges[i].setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
+                            extraBadges[i].draw(canvas);
+                        }
+                    }
                 } else {
                     Drawable premiumDrawable = PremiumGradient.getInstance().premiumStarDrawableMini;
                     setDrawableBounds(premiumDrawable, nameMuteLeft - dp(1), dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 12.5f : 15.5f));

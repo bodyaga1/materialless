@@ -33,21 +33,49 @@ public final class BadgesRepository {
         void done(boolean ok, String message);
     }
 
+    /** Максимум бейджей у одного пользователя. */
+    public static final int MAX_BADGES = 3;
+
+    public static final class Badge {
+        public final long documentId;
+        public final String text;
+
+        public Badge(long documentId, String text) {
+            this.documentId = documentId;
+            this.text = clean(text);
+        }
+    }
+
     public static final class Entry {
         public final long id;
+        public final ArrayList<Badge> badges;
+        /** Первый бейдж: для старых мест, где показывается один. */
         public final long documentId;
         public final String text;
 
         public Entry(long id, long documentId, String text) {
+            this(id, single(documentId, text));
+        }
+
+        public Entry(long id, ArrayList<Badge> badges) {
             this.id = id;
-            this.documentId = documentId;
-            this.text = clean(text);
+            this.badges = badges;
+            this.documentId = badges.isEmpty() ? 0 : badges.get(0).documentId;
+            this.text = badges.isEmpty() ? "" : badges.get(0).text;
+        }
+
+        private static ArrayList<Badge> single(long documentId, String text) {
+            ArrayList<Badge> list = new ArrayList<>();
+            list.add(new Badge(documentId, text));
+            return list;
         }
     }
 
     private static final String SIGN_PREFIX = "materialless-badges-v1";
 
     private final TreeMap<Long, Entry> entries = new TreeMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<Long, java.util.List<BadgeDTO>> allBadges =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private boolean started;
 
     private BadgesRepository() {
@@ -76,8 +104,59 @@ public final class BadgesRepository {
         return new ArrayList<>(entries.values());
     }
 
+    /** Все бейджи пользователя (до трёх); пусто, если ничего не выдано. */
+    public java.util.List<BadgeDTO> badgesOf(long id) {
+        ensureStarted();
+        java.util.List<BadgeDTO> list = allBadges.get(id);
+        return list == null ? java.util.Collections.<BadgeDTO>emptyList() : list;
+    }
+
+    public synchronized Entry get(long userId) {
+        return entries.get(userId);
+    }
+
+    /** Старое поведение: заменяет все бейджи пользователя одним. */
     public synchronized void put(long userId, long documentId, String text) {
         entries.put(userId, new Entry(userId, documentId, text));
+        apply();
+    }
+
+    /** @return false, если у пользователя уже {@link #MAX_BADGES} бейджа. */
+    public synchronized boolean addBadge(long userId, long documentId, String text) {
+        Entry old = entries.get(userId);
+        ArrayList<Badge> list = old == null ? new ArrayList<>() : new ArrayList<>(old.badges);
+        if (list.size() >= MAX_BADGES) {
+            return false;
+        }
+        list.add(new Badge(documentId, text));
+        entries.put(userId, new Entry(userId, list));
+        apply();
+        return true;
+    }
+
+    public synchronized void setBadge(long userId, int index, long documentId, String text) {
+        Entry old = entries.get(userId);
+        if (old == null || index < 0 || index >= old.badges.size()) {
+            return;
+        }
+        ArrayList<Badge> list = new ArrayList<>(old.badges);
+        list.set(index, new Badge(documentId, text));
+        entries.put(userId, new Entry(userId, list));
+        apply();
+    }
+
+    public synchronized void removeBadge(long userId, int index) {
+        Entry old = entries.get(userId);
+        if (old == null || index < 0 || index >= old.badges.size()) {
+            return;
+        }
+        ArrayList<Badge> list = new ArrayList<>(old.badges);
+        list.remove(index);
+        if (list.isEmpty()) {
+            entries.remove(userId);
+        } else {
+            entries.put(userId, new Entry(userId, list));
+        }
         apply();
     }
 
@@ -89,8 +168,17 @@ public final class BadgesRepository {
     private void apply() {
         com.exteragram.messenger.badges.source.ApiBadgeSource source = BadgesController.INSTANCE.getApiBadgeSource();
         source.clear();
+        allBadges.clear();
         for (Entry e : entries.values()) {
+            if (e.badges.isEmpty()) {
+                continue;
+            }
             source.put(e.id, new BadgeInfo(new BadgeDTO(e.documentId, e.text), ProfileStatus.DEFAULT, false));
+            ArrayList<BadgeDTO> all = new ArrayList<>();
+            for (Badge b : e.badges) {
+                all.add(new BadgeDTO(b.documentId, b.text));
+            }
+            allBadges.put(e.id, java.util.Collections.unmodifiableList(all));
         }
     }
 
@@ -99,7 +187,11 @@ public final class BadgesRepository {
     private static String canonical(long updated, Iterable<Entry> list) {
         StringBuilder sb = new StringBuilder(SIGN_PREFIX).append('\n').append(updated).append('\n');
         for (Entry e : list) {
-            sb.append(e.id).append('|').append(e.documentId).append('|').append(e.text).append('\n');
+            sb.append(e.id);
+            for (Badge b : e.badges) {
+                sb.append('|').append(b.documentId).append('|').append(b.text);
+            }
+            sb.append('\n');
         }
         return sb.toString();
     }
@@ -121,7 +213,18 @@ public final class BadgesRepository {
         if (users != null) {
             for (int i = 0; i < users.length(); i++) {
                 JSONObject u = users.getJSONObject(i);
-                Entry e = new Entry(u.getLong("id"), u.getLong("doc"), u.optString("text", ""));
+                Entry e;
+                JSONArray arr = u.optJSONArray("badges");
+                if (arr != null && arr.length() > 0) {
+                    ArrayList<Badge> list = new ArrayList<>();
+                    for (int j = 0; j < arr.length() && j < MAX_BADGES; j++) {
+                        JSONObject b = arr.getJSONObject(j);
+                        list.add(new Badge(b.getLong("doc"), b.optString("text", "")));
+                    }
+                    e = new Entry(u.getLong("id"), list);
+                } else {
+                    e = new Entry(u.getLong("id"), u.getLong("doc"), u.optString("text", ""));
+                }
                 parsed.put(e.id, e);
             }
         }
@@ -147,8 +250,17 @@ public final class BadgesRepository {
             Entry e = me.getValue();
             JSONObject u = new JSONObject();
             u.put("id", e.id);
+            // doc/text — первый бейдж, их читают прежние версии; badges — все (до трёх)
             u.put("doc", e.documentId);
             u.put("text", e.text);
+            JSONArray arr = new JSONArray();
+            for (Badge b : e.badges) {
+                JSONObject bo = new JSONObject();
+                bo.put("doc", b.documentId);
+                bo.put("text", b.text);
+                arr.put(bo);
+            }
+            u.put("badges", arr);
             users.put(u);
         }
         root.put("users", users);

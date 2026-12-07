@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.os.Vibrator;
 import android.text.TextUtils;
 import android.util.TypedValue;
+import android.view.View;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -200,6 +201,16 @@ public final class InAppNotifications implements NotificationCenter.Notification
         layout.setButton(button);
 
         Bulletin bulletin = BulletinFactory.of(fragment).create(layout, durationMs());
+
+        // нажатие в любом месте плашки открывает чат
+        final View.OnClickListener openChat = v -> {
+            openChat(fragment, dialogId, message);
+            bulletin.hide();
+        };
+        layout.setOnClickListener(openChat);
+        layout.textView.setOnClickListener(openChat);
+        layout.subtitleView.setOnClickListener(openChat);
+        layout.avatarsImageView.setOnClickListener(openChat);
         if (BuiltInFeatures.boolDefaultTrue(BuiltInFeatures.BLUR)) {
             bulletin.allowBlur();
         }
@@ -213,6 +224,10 @@ public final class InAppNotifications implements NotificationCenter.Notification
                     message.messageOwner.date, false, 0, 0, true, 0);
             return;
         }
+        openChat(fragment, dialogId, message);
+    }
+
+    private void openChat(BaseFragment fragment, long dialogId, MessageObject message) {
         Bundle args = new Bundle();
         if (dialogId > 0) {
             args.putLong("user_id", dialogId);

@@ -142,11 +142,19 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     public boolean premiumIconHiddable = false;
 
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable emojiStatusDrawable;
-    private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable badgeEmojiDrawable;
+    private final app.exteraless.badges.MultiBadgeDrawable badgeEmojiDrawable;
     private long badgeDocumentId;
+    private long[] badgeDocumentIds = new long[0];
 
     /** Документ бейджа exteraGram для собеседника/чата в шапке (0 — без бейджа). */
+    /** Бейджи в шапке чата: до трёх эмодзи. */
+    public void setBadgeDocumentIds(long[] documentIds) {
+        badgeDocumentIds = documentIds == null ? new long[0] : documentIds;
+        badgeDocumentId = badgeDocumentIds.length > 0 ? badgeDocumentIds[0] : 0;
+    }
+
     public void setBadgeDocumentId(long documentId) {
+        badgeDocumentIds = documentId != 0 ? new long[]{documentId} : new long[0];
         badgeDocumentId = documentId;
     }
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable botVerificationDrawable;
@@ -478,7 +486,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         }
 
         emojiStatusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(titleTextView, dp(24));
-        badgeEmojiDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(titleTextView, dp(24));
+        badgeEmojiDrawable = new app.exteraless.badges.MultiBadgeDrawable(titleTextView, dp(24));
         botVerificationDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(titleTextView, dp(17));
     }
 
@@ -1253,7 +1261,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
             }
         }
         if (badgeDocumentId != 0 && !scam && !fake && !verified) {
-            badgeEmojiDrawable.set(badgeDocumentId, animated);
+            badgeEmojiDrawable.set(badgeDocumentIds, animated);
             badgeEmojiDrawable.setColor(getThemedColor(Theme.key_profile_verifiedBackground));
             if (primaryDrawable == null) {
                 primaryDrawable = badgeEmojiDrawable;

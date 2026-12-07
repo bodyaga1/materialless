@@ -121,12 +121,23 @@ public class BadgesAdminActivity extends BaseFragment {
         shown = BadgesRepository.INSTANCE.list();
         for (int i = 0; i < shown.size(); i++) {
             BadgesRepository.Entry e = shown.get(i);
-            items.add(UItem.asButton(ID_USER_BASE + i, userTitle(e.id), e.text.isEmpty() ? "—" : e.text));
+            items.add(UItem.asButton(ID_USER_BASE + i, userTitle(e.id), entrySubtitle(e)));
         }
         items.add(UItem.asButton(ID_REFRESH, tr("Обновить список с сервера", "Reload list from the server")));
         items.add(UItem.asShadow(tr(
                 "Любое изменение сразу подписывается и публикуется. Бейдж появляется у пользователя после следующего обновления списка (до 6 часов).",
                 "Every change is signed and published right away. The badge appears for the user after their next list refresh (up to 6 hours).")));
+    }
+
+    private String entrySubtitle(BadgesRepository.Entry e) {
+        StringBuilder sb = new StringBuilder();
+        for (BadgesRepository.Badge b : e.badges) {
+            if (sb.length() > 0) {
+                sb.append(" · ");
+            }
+            sb.append(b.text.isEmpty() ? "—" : b.text);
+        }
+        return e.badges.size() + "/" + BadgesRepository.MAX_BADGES + ": " + sb;
     }
 
     private CharSequence userTitle(long id) {
@@ -267,9 +278,26 @@ public class BadgesAdminActivity extends BaseFragment {
                         "User not found. Enter a numeric ID or a @username the client has already seen."));
                 return;
             }
-            pickEmoji(documentId -> prompt(tr("Подпись бейджа (по нажатию)", "Badge text (shown on tap)"), "", false,
-                    text -> save(id, documentId, text)));
+            BadgesRepository.Entry existing = BadgesRepository.INSTANCE.get(id);
+            if (existing != null && existing.badges.size() >= BadgesRepository.MAX_BADGES) {
+                toast(false, tr("У пользователя уже 3 бейджа. Забери один или замени.",
+                        "The user already has 3 badges. Revoke or replace one."));
+                return;
+            }
+            addBadgeTo(id);
         });
+    }
+
+    /** Выбор эмодзи и подписи, затем добавление ещё одного бейджа (максимум три на человека). */
+    private void addBadgeTo(long id) {
+        pickEmoji(documentId -> prompt(tr("Подпись бейджа (по нажатию)", "Badge text (shown on tap)"), "", false,
+                text -> {
+                    if (!BadgesRepository.INSTANCE.addBadge(id, documentId, text)) {
+                        toast(false, tr("У пользователя уже 3 бейджа", "The user already has 3 badges"));
+                        return;
+                    }
+                    publish(tr("Бейдж выдан", "Badge issued"));
+                }));
     }
 
     private long resolveUser(String input) {
@@ -288,28 +316,64 @@ public class BadgesAdminActivity extends BaseFragment {
         }
     }
 
-    private void save(long userId, long documentId, String text) {
-        BadgesRepository.INSTANCE.put(userId, documentId, text);
-        publish(tr("Бейдж выдан", "Badge issued"));
-    }
-
     private void showEntryMenu(BadgesRepository.Entry e) {
+        final ArrayList<CharSequence> labels = new ArrayList<>();
+        final boolean canAdd = e.badges.size() < BadgesRepository.MAX_BADGES;
+        if (canAdd) {
+            labels.add(tr("Добавить бейдж", "Add a badge"));
+        }
+        for (int i = 0; i < e.badges.size(); i++) {
+            BadgesRepository.Badge badge = e.badges.get(i);
+            labels.add(tr("Бейдж ", "Badge ") + (i + 1) + ": " + (badge.text.isEmpty() ? "—" : badge.text));
+        }
+        labels.add(tr("Забрать все бейджи", "Revoke all badges"));
         AlertDialog.Builder b = new AlertDialog.Builder(getParentActivity());
         b.setTitle(userTitle(e.id));
+        b.setItems(labels.toArray(new CharSequence[0]), (d, which) -> {
+            if (!ready()) {
+                return;
+            }
+            int index = which - (canAdd ? 1 : 0);
+            if (canAdd && which == 0) {
+                addBadgeTo(e.id);
+            } else if (which == labels.size() - 1) {
+                BadgesRepository.INSTANCE.remove(e.id);
+                publish(tr("Бейджи забраны", "Badges revoked"));
+            } else {
+                showBadgeMenu(e.id, index);
+            }
+        });
+        showDialog(b.create());
+    }
+
+    private void showBadgeMenu(long userId, int index) {
+        BadgesRepository.Entry e = BadgesRepository.INSTANCE.get(userId);
+        if (e == null || index < 0 || index >= e.badges.size()) {
+            return;
+        }
+        final BadgesRepository.Badge badge = e.badges.get(index);
+        AlertDialog.Builder b = new AlertDialog.Builder(getParentActivity());
+        b.setTitle(tr("Бейдж ", "Badge ") + (index + 1));
         b.setItems(new CharSequence[]{
                 tr("Сменить эмодзи", "Change emoji"),
                 tr("Изменить подпись", "Edit text"),
-                tr("Забрать бейдж", "Revoke badge")
+                tr("Забрать этот бейдж", "Revoke this badge")
         }, (d, which) -> {
             if (!ready()) {
                 return;
             }
             if (which == 0) {
-                pickEmoji(doc -> save(e.id, doc, e.text));
+                pickEmoji(doc -> {
+                    BadgesRepository.INSTANCE.setBadge(userId, index, doc, badge.text);
+                    publish(tr("Бейдж обновлён", "Badge updated"));
+                });
             } else if (which == 1) {
-                prompt(tr("Подпись бейджа", "Badge text"), e.text, false, text -> save(e.id, e.documentId, text));
+                prompt(tr("Подпись бейджа", "Badge text"), badge.text, false, text -> {
+                    BadgesRepository.INSTANCE.setBadge(userId, index, badge.documentId, text);
+                    publish(tr("Бейдж обновлён", "Badge updated"));
+                });
             } else {
-                BadgesRepository.INSTANCE.remove(e.id);
+                BadgesRepository.INSTANCE.removeBadge(userId, index);
                 publish(tr("Бейдж забран", "Badge revoked"));
             }
         });

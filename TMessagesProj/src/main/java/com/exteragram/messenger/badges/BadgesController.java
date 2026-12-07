@@ -64,6 +64,25 @@ public final class BadgesController {
         return null;
     }
 
+    /** Все бейджи (до трёх) пользователя или чата; первый совпадает с {@link #getBadge(TLObject)}. */
+    public java.util.List<BadgeDTO> getBadges(TLObject object) {
+        long id = 0;
+        if (object instanceof TLRPC.User) {
+            id = ((TLRPC.User) object).id;
+        } else if (object instanceof TLRPC.Chat) {
+            id = ((TLRPC.Chat) object).id;
+        }
+        if (id == 0) {
+            return java.util.Collections.emptyList();
+        }
+        java.util.List<BadgeDTO> all = app.exteraless.badges.BadgesRepository.INSTANCE.badgesOf(id);
+        if (!all.isEmpty()) {
+            return all;
+        }
+        BadgeDTO single = getBadgeFor(id);
+        return single == null ? java.util.Collections.<BadgeDTO>emptyList() : java.util.Collections.singletonList(single);
+    }
+
     public ApiBadgeSource getApiBadgeSource() {
         return apiBadgeSource;
     }

@@ -61,6 +61,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
 
     private int pluginsHeaderRow;
     private int hideShortcutsRow;
+    private int favStickersRow;
     private int inAppRow;
     private int inAppSettingsRow;
     private int pluginsDividerRow;
@@ -102,6 +103,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
 
         pluginsHeaderRow = addRow("pluginsHeader");
         hideShortcutsRow = addRow("hideShortcuts");
+        favStickersRow = addRow("favStickers");
         inAppRow = addRow("inAppNotifications");
         inAppSettingsRow = -1;
         if (BuiltInFeatures.inAppEnabled()) {
@@ -244,6 +246,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     org.telegram.messenger.MediaDataController.getInstance(a).buildShortcuts();
                 }
             }
+        } else if (position == favStickersRow) {
+            // безлимитные избранные стикеры: бывший плагин favstickers
+            boolean value = tw.nekomimi.nekogram.NekoConfig.unlimitedFavedStickers.toggleConfigBool();
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(value);
+            }
         } else if (position == inAppRow) {
             boolean value = !BuiltInFeatures.inAppEnabled();
             BuiltInFeatures.setBool(BuiltInFeatures.IN_APP, value);
@@ -350,6 +358,10 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                         cell.setTextAndCheck(tr("Скрыть ярлыки", "Hide shortcuts"),
                                 BuiltInFeatures.hideShortcuts(), true);
                         cell.setIcon(R.drawable.msg_customize);
+                    } else if (position == favStickersRow) {
+                        cell.setTextAndCheck(tr("Безлимитные избранные стикеры", "Unlimited favorite stickers"),
+                                tw.nekomimi.nekogram.NekoConfig.unlimitedFavedStickers.Bool(), true);
+                        cell.setIcon(R.drawable.msg_fave);
                     } else if (position == inAppRow) {
                         cell.setTextAndCheck(tr("Уведомления в приложении", "In-app notifications"),
                                 BuiltInFeatures.inAppEnabled(), inAppSettingsRow != -1);
@@ -408,7 +420,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             } else if (position == linksHeaderRow || position == pluginsHeaderRow) {
                 return TYPE_HEADER;
             } else if (position == dockRow || position == listRow || position == hatRow
-                    || position == hideShortcutsRow || position == inAppRow) {
+                    || position == hideShortcutsRow || position == favStickersRow || position == inAppRow) {
                 return TYPE_CHECK;
             } else if (position == dockDividerRow || position == listDividerRow
                     || position == hatDividerRow || position == pluginsDividerRow

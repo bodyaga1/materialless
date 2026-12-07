@@ -21812,7 +21812,13 @@ public class ChatActivity extends BaseFragment implements
         {
             final com.exteragram.messenger.api.dto.BadgeDTO titleBadge = com.exteragram.messenger.badges.BadgesController.INSTANCE
                     .getBadge(currentUser != null ? (org.telegram.tgnet.TLObject) currentUser : (org.telegram.tgnet.TLObject) currentChat);
-            avatarContainer.setBadgeDocumentId(titleBadge != null ? titleBadge.getDocumentId() : 0);
+            final java.util.List<com.exteragram.messenger.api.dto.BadgeDTO> titleBadges = com.exteragram.messenger.badges.BadgesController.INSTANCE
+                    .getBadges(currentUser != null ? (org.telegram.tgnet.TLObject) currentUser : (org.telegram.tgnet.TLObject) currentChat);
+            final long[] titleBadgeIds = new long[titleBadges.size()];
+            for (int i = 0; i < titleBadgeIds.length; i++) {
+                titleBadgeIds[i] = titleBadges.get(i).getDocumentId();
+            }
+            avatarContainer.setBadgeDocumentIds(titleBadge != null && titleBadgeIds.length == 0 ? new long[]{titleBadge.getDocumentId()} : titleBadgeIds);
         }
         if (chatMode == MODE_SUGGESTIONS && currentChat != null) {
             if (isSubscriberSuggestions) {
