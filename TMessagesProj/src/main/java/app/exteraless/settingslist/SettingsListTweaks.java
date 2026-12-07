@@ -26,6 +26,9 @@ import java.util.Map;
  */
 public final class SettingsListTweaks {
 
+    /** «Лог изменений» в самом верху настроек: не входит в разделы, не перегруппируется и не переставляется. */
+    public static final int ID_CHANGELOG = -10;
+
     private static final int ID_PREMIUM = 11, ID_STARS = 12, ID_TON = 13, ID_BUSINESS = 15, ID_GIFT = 16, ID_WALLET = 25;
     private static final int[] HELP_IDS = {17, 18, 23, 19};
 
@@ -74,6 +77,20 @@ public final class SettingsListTweaks {
 
     private static void applyInternal(ArrayList<UItem> items) {
         List<UItem> list = new ArrayList<>(items);
+        // «Лог изменений» вынимаем вместе с его разделителем и возвращаем на место после всех правок
+        int changelogIdx = -1;
+        List<UItem> changelog = new ArrayList<>();
+        for (int i = 0; i < list.size(); i++) {
+            UItem it = list.get(i);
+            if (isOption(it) && it.id == ID_CHANGELOG) {
+                changelogIdx = i;
+                changelog.add(list.remove(i));
+                if (i < list.size() && isPureShadow(list.get(i))) {
+                    changelog.add(list.remove(i));
+                }
+                break;
+            }
+        }
         if (MslConfig.anyDebloat()) {
             list = applyDebloat(list);
         }
@@ -82,6 +99,9 @@ public final class SettingsListTweaks {
             list = applyRegroup(list);
         }
         applyCustomOrder(list);
+        if (changelogIdx >= 0) {
+            list.addAll(Math.min(changelogIdx, list.size()), changelog);
+        }
         list = cleanShadows(list);
         items.clear();
         items.addAll(list);
@@ -118,7 +138,7 @@ public final class SettingsListTweaks {
     private static void rememberKnown(List<UItem> list) {
         StringBuilder sb = new StringBuilder();
         for (UItem item : list) {
-            if (!isOption(item) || item.id == 0 || item.text == null) {
+            if (!isOption(item) || item.id == 0 || item.id == ID_CHANGELOG || item.text == null) {
                 continue;
             }
             String title = item.text.toString().replace("|", " ").replace("\n", " ").trim();

@@ -219,15 +219,54 @@ public class MaterialSettingsListActivity extends BaseFragment {
         MslConfig.setStr(MslConfig.KEY_ORDER, sb.toString());
     }
 
+    // ------------------------------------------------------------------ другие аккаунты (как в «Аккаунты» на экране настроек)
+    private final ArrayList<String> accountTitles = new ArrayList<>();
+
+    private void loadAccounts() {
+        accountTitles.clear();
+        try {
+            if (xyz.nextalone.nagram.NaConfig.INSTANCE.getHideAccountsSection().Bool()) {
+                return;
+            }
+            final int current = org.telegram.messenger.UserConfig.selectedAccount;
+            ArrayList<Integer> numbers = new ArrayList<>();
+            for (int a = 0; a < org.telegram.messenger.UserConfig.MAX_ACCOUNT_COUNT; a++) {
+                if (tw.nekomimi.nekogram.helpers.PasscodeHelper.isAccountHidden(a)) continue;
+                if (org.telegram.messenger.UserConfig.getInstance(a).isClientActivated() && a != current) {
+                    numbers.add(a);
+                }
+            }
+            numbers.sort((o1, o2) -> Long.compare(org.telegram.messenger.UserConfig.getInstance(o1).loginTime,
+                    org.telegram.messenger.UserConfig.getInstance(o2).loginTime));
+            for (int a : numbers) {
+                org.telegram.tgnet.TLRPC.User user = org.telegram.messenger.UserConfig.getInstance(a).getCurrentUser();
+                String name = user == null ? null : org.telegram.messenger.UserObject.getUserName(user);
+                if (name == null || name.trim().isEmpty()) {
+                    name = tr("Аккаунт ", "Account ") + (a + 1);
+                }
+                accountTitles.add(name);
+            }
+        } catch (Throwable ignore) {
+        }
+    }
+
     // ------------------------------------------------------------------ карточка порядка
+    /**
+     * «Лог изменений» отдельной карточкой сверху (вне разделов, не перетаскивается),
+     * дальше другие аккаунты и пункты настроек, разбитые на разделы по 3 пункта.
+     * Аккаунты стоят на месте, пункты перетаскиваются через все разделы.
+     */
     private final class OrderCard extends FrameLayout {
         private static final int ROW_DP = 56;
+        private static final int PER_SECTION = 3;
+        private static final int GAP_DP = 10;
+        private static final int RADIUS_DP = 28;
 
         private final LinearLayout list;
         private final TextView empty;
         private final TextView reset;
         private final ArrayList<View> rowViews = new ArrayList<>();
-        private final ArrayList<TextView> titleViews = new ArrayList<>();
+        private int fixedCount;
         private int drag = -1, target = -1;
         private float startY;
 
@@ -235,25 +274,46 @@ public class MaterialSettingsListActivity extends BaseFragment {
             super(context);
             setPadding(dp(12), dp(6), dp(12), dp(6));
 
-            LinearLayout card = new LinearLayout(context);
-            card.setOrientation(LinearLayout.VERTICAL);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-            bg.setCornerRadius(dp(28));
-            card.setBackground(bg);
-            card.setPadding(dp(20), dp(10), dp(8), dp(10));
+            LinearLayout column = new LinearLayout(context);
+            column.setOrientation(LinearLayout.VERTICAL);
+
+            // «Лог изменений»: отдельно от разделов
+            LinearLayout changelog = new LinearLayout(context);
+            changelog.setOrientation(LinearLayout.HORIZONTAL);
+            changelog.setGravity(Gravity.CENTER_VERTICAL);
+            changelog.setBackground(sectionBg(true, true, false));
+            changelog.setPadding(dp(20), 0, dp(20), 0);
+            TextView changelogTitle = rowTitle(context, tr("Лог изменений", "Changelog"));
+            changelog.addView(changelogTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView pinned = new TextView(context);
+            pinned.setText(tr("всегда сверху", "always on top"));
+            pinned.setTextSize(14);
+            pinned.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+            changelog.addView(pinned, new LinearLayout.LayoutParams(-2, -2));
+            changelog.setOnClickListener(v -> {
+                if (getParentActivity() != null) {
+                    app.exteraless.updater.ChangelogHelper.showAll(getParentActivity());
+                }
+            });
+            LinearLayout.LayoutParams changelogLp = new LinearLayout.LayoutParams(-1, dp(ROW_DP));
+            changelogLp.bottomMargin = dp(GAP_DP + 6);
+            column.addView(changelog, changelogLp);
 
             empty = new TextView(context);
             empty.setText(tr("Открой настройки Telegram один раз и вернись сюда: пункты появятся в этом списке.",
                     "Open Telegram settings once, then come back here: the items will appear in this list."));
             empty.setTextSize(15);
             empty.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
-            empty.setPadding(0, dp(14), dp(12), dp(10));
-            card.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+            empty.setBackground(sectionBg(true, true, false));
+            empty.setPadding(dp(20), dp(16), dp(20), dp(16));
+            LinearLayout.LayoutParams emptyLp = new LinearLayout.LayoutParams(-1, -2);
+            emptyLp.bottomMargin = dp(GAP_DP);
+            column.addView(empty, emptyLp);
 
             list = new LinearLayout(context);
             list.setOrientation(LinearLayout.VERTICAL);
-            card.addView(list, new LinearLayout.LayoutParams(-1, -2));
+            list.setClipChildren(false);
+            column.addView(list, new LinearLayout.LayoutParams(-1, -2));
 
             reset = new TextView(context);
             reset.setText(tr("Сбросить порядок", "Reset order"));
@@ -267,101 +327,154 @@ public class MaterialSettingsListActivity extends BaseFragment {
                 loadOrderedKnown();
                 bindItems();
             });
-            card.addView(reset, new LinearLayout.LayoutParams(-1, -2));
+            column.addView(reset, new LinearLayout.LayoutParams(-1, -2));
 
-            addView(card, new FrameLayout.LayoutParams(-1, -2));
+            addView(column, new FrameLayout.LayoutParams(-1, -2));
         }
 
         private int dp(float v) {
             return AndroidUtilities.dp(v);
         }
 
+        private TextView rowTitle(Context context, String text) {
+            TextView tv = new TextView(context);
+            tv.setText(text);
+            tv.setTextSize(18);
+            tv.setTypeface(Typeface.DEFAULT_BOLD);
+            tv.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            tv.setSingleLine(true);
+            tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            return tv;
+        }
+
+        /** Фон строки раздела: верхние углы скруглены у первой строки, нижние у последней. */
+        private GradientDrawable sectionBg(boolean first, boolean last, boolean dragged) {
+            GradientDrawable bg = new GradientDrawable();
+            int color = Theme.getColor(Theme.key_windowBackgroundWhite);
+            if (dragged) {
+                color = androidx.core.graphics.ColorUtils.blendARGB(color,
+                        Theme.getColor(Theme.key_windowBackgroundWhiteGrayText), 0.12f);
+            }
+            bg.setColor(color);
+            float t = first ? dp(RADIUS_DP) : 0, b = last ? dp(RADIUS_DP) : 0;
+            bg.setCornerRadii(new float[]{t, t, t, t, b, b, b, b});
+            return bg;
+        }
+
         void bindItems() {
             list.removeAllViews();
             rowViews.clear();
-            titleViews.clear();
-            boolean has = !knownIds.isEmpty();
-            empty.setVisibility(has ? GONE : VISIBLE);
-            reset.setVisibility(has ? VISIBLE : GONE);
-            final int textColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
+            fixedCount = accountTitles.size();
+            final int total = fixedCount + knownIds.size();
+            boolean hasItems = !knownIds.isEmpty();
+            empty.setVisibility(hasItems ? GONE : VISIBLE);
+            reset.setVisibility(hasItems ? VISIBLE : GONE);
             final int grayColor = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
-            for (int i = 0; i < knownIds.size(); i++) {
-                final int index = i;
+            for (int k = 0; k < total; k++) {
+                final boolean fixed = k < fixedCount;
+                final int index = k - fixedCount;
+                final int inSection = k % PER_SECTION;
+                final boolean first = inSection == 0;
+                final boolean last = inSection == PER_SECTION - 1 || k == total - 1;
+                if (first && k > 0) {
+                    list.addView(new View(getContext()), new LinearLayout.LayoutParams(-1, dp(GAP_DP)));
+                }
+
                 LinearLayout row = new LinearLayout(getContext());
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setBackground(sectionBg(first, last, false));
+                row.setPadding(dp(20), 0, fixed ? dp(20) : dp(8), 0);
+                row.setTag(new boolean[]{first, last});
 
-                TextView tv = new TextView(getContext());
-                tv.setText(knownTitles.get(i));
-                tv.setTextSize(18);
-                tv.setTypeface(Typeface.DEFAULT_BOLD);
-                tv.setTextColor(textColor);
-                tv.setSingleLine(true);
+                TextView tv = rowTitle(getContext(), fixed ? accountTitles.get(k) : knownTitles.get(index));
                 row.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
 
-                FrameLayout handle = new FrameLayout(getContext());
-                LinearLayout bars = new LinearLayout(getContext());
-                bars.setOrientation(LinearLayout.VERTICAL);
-                for (int k = 0; k < 4; k++) {
-                    View bar = new View(getContext());
-                    bar.setBackgroundColor(grayColor);
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(26), Math.max(1, dp(2)));
-                    if (k > 0) lp.topMargin = dp(3);
-                    bars.addView(bar, lp);
-                }
-                handle.addView(bars, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-                row.addView(handle, new LinearLayout.LayoutParams(dp(64), -1));
-                handle.setOnTouchListener((v, ev) -> {
-                    switch (ev.getActionMasked()) {
-                        case MotionEvent.ACTION_DOWN:
-                            if (v.getParent() != null) {
-                                v.getParent().requestDisallowInterceptTouchEvent(true);
-                            }
-                            dragStart(index, ev.getRawY());
-                            break;
-                        case MotionEvent.ACTION_MOVE:
-                            dragMove(ev.getRawY());
-                            break;
-                        case MotionEvent.ACTION_UP:
-                        case MotionEvent.ACTION_CANCEL:
-                            dragEnd();
-                            break;
+                if (fixed) {
+                    TextView note = new TextView(getContext());
+                    note.setText(tr("аккаунт", "account"));
+                    note.setTextSize(14);
+                    note.setTextColor(grayColor);
+                    row.addView(note, new LinearLayout.LayoutParams(-2, -2));
+                } else {
+                    FrameLayout handle = new FrameLayout(getContext());
+                    LinearLayout bars = new LinearLayout(getContext());
+                    bars.setOrientation(LinearLayout.VERTICAL);
+                    for (int b = 0; b < 4; b++) {
+                        View bar = new View(getContext());
+                        bar.setBackgroundColor(grayColor);
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(26), Math.max(1, dp(2)));
+                        if (b > 0) lp.topMargin = dp(3);
+                        bars.addView(bar, lp);
                     }
-                    return true;
-                });
+                    handle.addView(bars, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+                    row.addView(handle, new LinearLayout.LayoutParams(dp(64), -1));
+                    handle.setOnTouchListener((v, ev) -> {
+                        switch (ev.getActionMasked()) {
+                            case MotionEvent.ACTION_DOWN:
+                                if (v.getParent() != null) {
+                                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                                }
+                                dragStart(index, ev.getRawY());
+                                break;
+                            case MotionEvent.ACTION_MOVE:
+                                dragMove(ev.getRawY());
+                                break;
+                            case MotionEvent.ACTION_UP:
+                            case MotionEvent.ACTION_CANCEL:
+                                dragEnd();
+                                break;
+                        }
+                        return true;
+                    });
+                }
 
                 list.addView(row, new LinearLayout.LayoutParams(-1, dp(ROW_DP)));
                 rowViews.add(row);
-                titleViews.add(tv);
             }
         }
 
+        /** Верх строки пункта с номером i (без учёта сдвигов), с учётом промежутков между разделами. */
+        private int slotTop(int i) {
+            return rowViews.get(fixedCount + i).getTop();
+        }
+
         private void dragStart(int idx, float rawY) {
-            if (idx < 0 || idx >= rowViews.size()) return;
+            if (idx < 0 || idx >= knownIds.size()) return;
             drag = idx;
             target = idx;
             startY = rawY;
-            View row = rowViews.get(idx);
-            row.setBackgroundColor(0x22808080);
+            View row = rowViews.get(fixedCount + idx);
+            row.setBackground(sectionBg(true, true, true));
             row.setTranslationZ(dp(6));
         }
 
         private void dragMove(float rawY) {
             if (drag < 0) return;
-            final int n = rowViews.size();
-            final int h = dp(ROW_DP);
-            float dy = Math.max(-drag * h, Math.min((n - 1 - drag) * h, rawY - startY));
-            rowViews.get(drag).setTranslationY(dy);
-            target = Math.max(0, Math.min(n - 1, Math.round(drag + dy / h)));
+            final int n = knownIds.size();
+            final int base = slotTop(drag);
+            float dy = Math.max(slotTop(0) - base, Math.min(slotTop(n - 1) - base, rawY - startY));
+            rowViews.get(fixedCount + drag).setTranslationY(dy);
+            float pos = base + dy;
+            int best = drag;
+            float bestDist = Float.MAX_VALUE;
+            for (int j = 0; j < n; j++) {
+                float dist = Math.abs(slotTop(j) - pos);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    best = j;
+                }
+            }
+            target = best;
             for (int j = 0; j < n; j++) {
                 if (j == drag) continue;
-                int shift = 0;
+                int to = j;
                 if (drag < j && j <= target) {
-                    shift = -h;
+                    to = j - 1;
                 } else if (target <= j && j < drag) {
-                    shift = h;
+                    to = j + 1;
                 }
-                rowViews.get(j).setTranslationY(shift);
+                rowViews.get(fixedCount + j).setTranslationY(slotTop(to) - slotTop(j));
             }
         }
 
@@ -369,21 +482,15 @@ public class MaterialSettingsListActivity extends BaseFragment {
             if (drag < 0) return;
             final int from = drag, to = target;
             drag = -1;
-            for (View r : rowViews) {
-                r.setTranslationY(0);
-                r.setTranslationZ(0);
-                r.setBackgroundColor(0);
-            }
             if (from != to) {
                 Integer id = knownIds.remove(from);
                 String title = knownTitles.remove(from);
                 knownIds.add(to, id);
                 knownTitles.add(to, title);
-                for (int j = 0; j < titleViews.size(); j++) {
-                    titleViews.get(j).setText(knownTitles.get(j));
-                }
                 saveOrder();
             }
+            // пересобираем, чтобы углы разделов встали по новым местам
+            post(this::bindItems);
         }
     }
 
@@ -499,6 +606,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
                     break;
                 }
                 case T_ORDER: {
+                    loadAccounts();
                     loadOrderedKnown();
                     ((OrderCard) holder.itemView).bindItems();
                     break;

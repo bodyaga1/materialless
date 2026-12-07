@@ -71,6 +71,30 @@ public final class ChangelogHelper {
         }
     }
 
+    /** Полный лог изменений по кнопке «Лог изменений» в настройках: все версии, новые сверху. */
+    public static void showAll(android.app.Activity activity) {
+        try {
+            final List<Section> sections = parse(read(FloatingDockConfig.tr("ru", "en")));
+            final StringBuilder out = new StringBuilder();
+            for (Section section : sections) {
+                if (out.length() > 0) {
+                    out.append("\n\n");
+                }
+                out.append("**").append(section.version).append("**\n");
+                out.append(section.body.trim());
+            }
+            if (out.length() == 0) {
+                out.append(FloatingDockConfig.tr("Список изменений пуст.", "The changelog is empty."));
+            }
+            final ChangelogSheet sheet = new ChangelogSheet(activity, null,
+                    FloatingDockConfig.tr("Лог изменений", "Changelog"),
+                    FloatingDockConfig.tr("Версия ", "Version ") + BuildVars.BUILD_VERSION_STRING, out.toString());
+            sheet.show();
+        } catch (Throwable t) {
+            FileLog.e(t);
+        }
+    }
+
     /** Приложение обновили поверх старой версии, а не поставили с нуля. */
     private static boolean isUpdatedInstall() {
         try {

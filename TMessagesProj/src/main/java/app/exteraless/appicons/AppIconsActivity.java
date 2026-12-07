@@ -135,7 +135,12 @@ public class AppIconsActivity extends BaseFragment {
         listView.setSelectorDrawableColor(Color.TRANSPARENT);
         listView.setOnItemClickListener((view, position) -> {
             if (position == 0) {
-                pickCustomIcon();
+                // фото уже выбрано: просто выбираем его; выбор нового только после сброса
+                if (getParentActivity() != null && CustomAppIcon.exists(getParentActivity())) {
+                    selectSavedCustom();
+                } else {
+                    pickCustomIcon();
+                }
             } else if (position > 0 && position <= icons.size()) {
                 preview(icons.get(position - 1));
             }
@@ -151,14 +156,17 @@ public class AppIconsActivity extends BaseFragment {
         button = new ButtonWithCounterView(context, true, getResourceProvider());
         button.setRoundRadius(24);
         button.setOnClickListener(v -> apply());
-        resetButton = new ButtonWithCounterView(context, false, getResourceProvider());
+        // «Сброс» слева на тёмной подложке, «Оставить эту» справа
+        resetButton = new ButtonWithCounterView(context, true, getResourceProvider());
         resetButton.setRoundRadius(24);
+        resetButton.setColor(getThemedColor(Theme.key_windowBackgroundGray));
+        resetButton.setTextColorKey(Theme.key_featuredStickers_addButton);
         resetButton.setText(FloatingDockConfig.tr("Сброс", "Reset"), false);
         resetButton.setOnClickListener(v -> resetCustom());
         final LinearLayout buttons = new LinearLayout(context);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.addView(resetButton, LayoutHelper.createLinear(0, 48, 1f, 0, 0, 8, 0));
         buttons.addView(button, LayoutHelper.createLinear(0, 48, 1f, 0, 0, 0, 0));
-        buttons.addView(resetButton, LayoutHelper.createLinear(0, 48, 1f, 8, 0, 0, 0));
         updateButton(false);
         buttonContainer = new FrameLayout(context);
         buttonContainer.addView(buttons, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.BOTTOM, 16, 12, 16, 12));
@@ -216,6 +224,25 @@ public class AppIconsActivity extends BaseFragment {
                 cell.set(cell.getIcon(), !customSelected && cell.getIcon() == previewIcon, true);
             }
         }
+    }
+
+    /** Выбирает уже сохранённую свою иконку, не предлагая выбрать фото заново. */
+    private void selectSavedCustom() {
+        final Context context = getParentActivity();
+        if (context == null || customSelected) {
+            return;
+        }
+        final Bitmap bitmap = CustomAppIcon.load(context);
+        if (bitmap == null) {
+            pickCustomIcon();
+            return;
+        }
+        customSelected = true;
+        customDirty = !CustomAppIcon.isApplied(context);
+        heroView.setCustom(bitmap, customTitle());
+        animateTint(AppIcons.tint(AppIcons.accent(bitmap)));
+        updateButton(true);
+        refreshCells();
     }
 
     private void pickCustomIcon() {
@@ -620,7 +647,7 @@ public class AppIconsActivity extends BaseFragment {
 
         private final FrameLayout box;
         private final ImageView image;
-        private final TextView plus;
+        private final View plus;
         private final Paint selectionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         CustomCell(Context context) {
@@ -646,11 +673,23 @@ public class AppIconsActivity extends BaseFragment {
             image = new ImageView(context);
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             circleBox.addView(image, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-            plus = new TextView(context);
-            plus.setText("+");
-            plus.setGravity(Gravity.CENTER);
-            plus.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 36);
-            plus.setTextColor(getThemedColor(Theme.key_featuredStickers_addButton));
+            // плюс рисуется линиями ровно по центру кружка (у символа «+» шрифт смещает его вверх)
+            final int plusColor = getThemedColor(Theme.key_featuredStickers_addButton);
+            plus = new View(context) {
+                private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+                @Override
+                protected void onDraw(Canvas canvas) {
+                    final float cx = getWidth() / 2f, cy = getHeight() / 2f;
+                    final float half = Math.min(getWidth(), getHeight()) * 0.2f;
+                    paint.setColor(plusColor);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeCap(Paint.Cap.ROUND);
+                    paint.setStrokeWidth(AndroidUtilities.dp(3.5f));
+                    canvas.drawLine(cx - half, cy, cx + half, cy, paint);
+                    canvas.drawLine(cx, cy - half, cx, cy + half, paint);
+                }
+            };
             circleBox.addView(plus, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             box.addView(circleBox, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER, 5, 5, 5, 5));
             addView(box, LayoutHelper.createLinear(68, 68, Gravity.CENTER_HORIZONTAL));
