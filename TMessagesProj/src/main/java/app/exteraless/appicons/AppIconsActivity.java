@@ -6,6 +6,16 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import app.exteraless.appearance.FloatingDockConfig;
+import org.telegram.ui.Components.BulletinFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -48,6 +58,9 @@ public class AppIconsActivity extends BaseFragment {
     private final ArrayList<LauncherIcon> icons = new ArrayList<>();
     private LauncherIcon appliedIcon;
     private LauncherIcon previewIcon;
+
+    private static final int REQUEST_CUSTOM_ICON = 5217;
+    private static final int TYPE_CUSTOM = 1;
 
     private ContentView contentView;
     private AppIconHeroView heroView;
@@ -111,8 +124,10 @@ public class AppIconsActivity extends BaseFragment {
         listView.setVerticalScrollBarEnabled(false);
         listView.setSelectorDrawableColor(Color.TRANSPARENT);
         listView.setOnItemClickListener((view, position) -> {
-            if (position >= 0 && position < icons.size()) {
-                preview(icons.get(position));
+            if (position == 0) {
+                pickCustomIcon();
+            } else if (position > 0 && position <= icons.size()) {
+                preview(icons.get(position - 1));
             }
         });
         listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -181,6 +196,49 @@ public class AppIconsActivity extends BaseFragment {
                 AppIconCell cell = (AppIconCell) child;
                 cell.set(cell.getIcon(), cell.getIcon() == previewIcon, true);
             }
+        }
+    }
+
+    private void pickCustomIcon() {
+        if (getParentActivity() == null) {
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.setType("image/*");
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        getParentActivity().startActivityForResult(
+                Intent.createChooser(intent, FloatingDockConfig.tr("Выберите изображение", "Choose an image")),
+                REQUEST_CUSTOM_ICON);
+    }
+
+    @Override
+    public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
+        if (requestCode != REQUEST_CUSTOM_ICON) {
+            super.onActivityResultFragment(requestCode, resultCode, data);
+            return;
+        }
+        if (resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null
+                || getParentActivity() == null) {
+            return;
+        }
+        final Uri uri = data.getData();
+        final Context context = getParentActivity();
+        if (!CustomAppIcon.save(context, uri)) {
+            BulletinFactory.of(this).createSimpleBulletin(R.raw.error,
+                    FloatingDockConfig.tr("Не удалось прочитать изображение", "Couldn’t read the image")).show();
+            return;
+        }
+        if (listView != null && listView.getAdapter() != null) {
+            listView.getAdapter().notifyItemChanged(0);
+        }
+        final CharSequence label = context.getApplicationInfo().loadLabel(context.getPackageManager());
+        if (CustomAppIcon.pin(context, label)) {
+            BulletinFactory.of(this).createSimpleBulletin(R.raw.info,
+                    FloatingDockConfig.tr("Подтвердите добавление иконки на рабочий стол",
+                            "Confirm adding the icon to your home screen")).show();
+        } else {
+            BulletinFactory.of(this).createSimpleBulletin(R.raw.error,
+                    FloatingDockConfig.tr("Лаунчер не поддерживает добавление иконок", "Your launcher can’t add icons")).show();
         }
     }
 
@@ -416,12 +474,22 @@ public class AppIconsActivity extends BaseFragment {
 
         @Override
         public int getItemCount() {
-            return icons.size();
+            return icons.size() + 1;
+        }
+
+        @Override
+        public int getItemViewType(int position) {
+            return position == 0 ? TYPE_CUSTOM : 0;
         }
 
         @NonNull
         @Override
         public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            if (viewType == TYPE_CUSTOM) {
+                CustomCell custom = new CustomCell(parent.getContext());
+                custom.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                return new RecyclerListView.Holder(custom);
+            }
             AppIconCell cell = new AppIconCell(parent.getContext(), getResourceProvider());
             cell.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             return new RecyclerListView.Holder(cell);
@@ -429,8 +497,54 @@ public class AppIconsActivity extends BaseFragment {
 
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-            LauncherIcon icon = icons.get(position);
+            if (holder.itemView instanceof CustomCell) {
+                ((CustomCell) holder.itemView).bind();
+                return;
+            }
+            LauncherIcon icon = icons.get(position - 1);
             ((AppIconCell) holder.itemView).set(icon, icon == previewIcon, false);
+        }
+    }
+
+    /** Первая ячейка: «+», выбор своего изображения для иконки на рабочем столе. */
+    private class CustomCell extends LinearLayout {
+
+        private final ImageView image;
+        private final TextView plus;
+
+        CustomCell(Context context) {
+            super(context);
+            setOrientation(VERTICAL);
+            setGravity(Gravity.CENTER_HORIZONTAL);
+            setPadding(AndroidUtilities.dp(4), AndroidUtilities.dp(10), AndroidUtilities.dp(4), AndroidUtilities.dp(12));
+            final FrameLayout box = new FrameLayout(context);
+            box.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(16),
+                    getThemedColor(Theme.key_windowBackgroundGray)));
+            image = new ImageView(context);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            box.addView(image, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            plus = new TextView(context);
+            plus.setText("+");
+            plus.setGravity(Gravity.CENTER);
+            plus.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 36);
+            plus.setTextColor(getThemedColor(Theme.key_featuredStickers_addButton));
+            box.addView(plus, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            addView(box, LayoutHelper.createLinear(68, 68, Gravity.CENTER_HORIZONTAL));
+            final TextView title = new TextView(context);
+            title.setGravity(Gravity.CENTER);
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+            title.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+            title.setText(" ");
+            addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
+                    Gravity.CENTER_HORIZONTAL, 0, 8, 0, 0));
+        }
+
+        void bind() {
+            final Bitmap bitmap = CustomAppIcon.load(getContext());
+            image.setImageBitmap(bitmap);
+            plus.setVisibility(bitmap == null ? VISIBLE : GONE);
         }
     }
 }

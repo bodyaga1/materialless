@@ -95,6 +95,9 @@ public class ChangelogSheet extends Dialog {
             window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                     | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            window.setStatusBarColor(Color.TRANSPARENT);
+            window.setNavigationBarColor(Color.TRANSPARENT);
         }
         setCancelable(true);
 
@@ -112,7 +115,8 @@ public class ChangelogSheet extends Dialog {
         root.addView(dim, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         card = buildCard();
-        final int width = Math.min(dp(380), AndroidUtilities.displaySize.x - dp(40));
+        // LayoutHelper принимает dp, а не пиксели
+        final int width = Math.min(380, Math.round(AndroidUtilities.displaySize.x / AndroidUtilities.density) - 40);
         root.addView(card, LayoutHelper.createFrame(width, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
         setContentView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

@@ -40,6 +40,7 @@ public final class BuiltInFeatures {
 
     /** Настройки Ayugram (Ayumoments) вынесены в отдельную вкладку главных настроек. */
     public static final String SEPARATE_AYU = "separate_ayu_settings";
+    public static final String SEPARATE_EXTERALESS = "separate_exteraless_settings";
 
     /** Скорость исчезновения заставки: 0 быстро, 1 обычно, 2 медленно. */
     public static final String SPLASH_SPEED = "splash_speed";
@@ -90,6 +91,11 @@ public final class BuiltInFeatures {
             default:
                 return 1600;
         }
+    }
+
+    /** Настройки exteraless отдельной вкладкой главных настроек (по умолчанию да, как и раньше). */
+    public static boolean separateExteralessSettings() {
+        return bool(SEPARATE_EXTERALESS, true);
     }
 
     public static boolean separateAyuSettings() {
