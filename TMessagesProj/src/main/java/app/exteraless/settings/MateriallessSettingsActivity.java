@@ -62,6 +62,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private int pluginsHeaderRow;
     private int hideShortcutsRow;
     private int favStickersRow;
+    private int pinnedRow;
     private int inAppRow;
     private int inAppSettingsRow;
     private int pluginsDividerRow;
@@ -104,6 +105,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         pluginsHeaderRow = addRow("pluginsHeader");
         hideShortcutsRow = addRow("hideShortcuts");
         favStickersRow = addRow("favStickers");
+        pinnedRow = addRow("unlimitedPinnedDialogs");
         inAppRow = addRow("inAppNotifications");
         inAppSettingsRow = -1;
         if (BuiltInFeatures.inAppEnabled()) {
@@ -246,6 +248,11 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     org.telegram.messenger.MediaDataController.getInstance(a).buildShortcuts();
                 }
             }
+        } else if (position == pinnedRow) {
+            boolean value = tw.nekomimi.nekogram.NekoConfig.unlimitedPinnedDialogs.toggleConfigBool();
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(value);
+            }
         } else if (position == favStickersRow) {
             // безлимитные избранные стикеры: бывший плагин favstickers
             boolean value = tw.nekomimi.nekogram.NekoConfig.unlimitedFavedStickers.toggleConfigBool();
@@ -358,6 +365,10 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                         cell.setTextAndCheck(tr("Скрыть ярлыки", "Hide shortcuts"),
                                 BuiltInFeatures.hideShortcuts(), true);
                         cell.setIcon(R.drawable.msg_customize);
+                    } else if (position == pinnedRow) {
+                        cell.setTextAndCheck(tr("Безлимитные закреплённые чаты", "Unlimited pinned chats"),
+                                tw.nekomimi.nekogram.NekoConfig.unlimitedPinnedDialogs.Bool(), true);
+                        cell.setIcon(R.drawable.msg_pin);
                     } else if (position == favStickersRow) {
                         cell.setTextAndCheck(tr("Безлимитные избранные стикеры", "Unlimited favorite stickers"),
                                 tw.nekomimi.nekogram.NekoConfig.unlimitedFavedStickers.Bool(), true);
@@ -420,7 +431,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             } else if (position == linksHeaderRow || position == pluginsHeaderRow) {
                 return TYPE_HEADER;
             } else if (position == dockRow || position == listRow || position == hatRow
-                    || position == hideShortcutsRow || position == favStickersRow || position == inAppRow) {
+                    || position == hideShortcutsRow || position == favStickersRow || position == pinnedRow || position == inAppRow) {
                 return TYPE_CHECK;
             } else if (position == dockDividerRow || position == listDividerRow
                     || position == hatDividerRow || position == pluginsDividerRow

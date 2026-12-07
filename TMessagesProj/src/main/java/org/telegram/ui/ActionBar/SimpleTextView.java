@@ -131,6 +131,12 @@ public class SimpleTextView extends View implements Drawable.Callback {
     private boolean rightDrawableHidden;
     private OnClickListener rightDrawableOnClickListener;
     private OnClickListener rightDrawable2OnClickListener;
+    private float lastRightDrawable2TapX;
+
+    /** X последнего нажатия на второй правый значок (в координатах вью): нужен, чтобы понять, на какой бейдж из нескольких нажали. */
+    public float getLastRightDrawable2TapX() {
+        return lastRightDrawable2TapX;
+    }
     private boolean maybeClick2;
     private boolean maybeClick;
     private float touchDownX, touchDownY;
@@ -1424,7 +1430,13 @@ public class SimpleTextView extends View implements Drawable.Callback {
             }
         }
         if (rightDrawable2OnClickListener != null && rightDrawable2 != null) {
-            AndroidUtilities.rectTmp.set(rightDrawable2X - dp(16), rightDrawable2Y - dp(16), rightDrawable2X + dp(16), rightDrawable2Y + dp(16));
+            if (rightDrawable2 instanceof app.exteraless.badges.MultiBadgeDrawable) {
+                // несколько бейджей подряд: зона нажатия — весь ряд, а не только центр
+                android.graphics.Rect rowBounds = rightDrawable2.getBounds();
+                AndroidUtilities.rectTmp.set(rowBounds.left - dp(4), rowBounds.top - dp(8), rowBounds.right + dp(4), rowBounds.bottom + dp(8));
+            } else {
+                AndroidUtilities.rectTmp.set(rightDrawable2X - dp(16), rightDrawable2Y - dp(16), rightDrawable2X + dp(16), rightDrawable2Y + dp(16));
+            }
             if (event.getAction() == MotionEvent.ACTION_DOWN && !maybeClick && AndroidUtilities.rectTmp.contains((int) event.getX(), (int) event.getY())) {
                 maybeClick2 = true;
                 touchDownX = event.getX();
@@ -1437,6 +1449,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
                 }
             } else if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
                 if (maybeClick2 && event.getAction() == MotionEvent.ACTION_UP) {
+                    lastRightDrawable2TapX = event.getX();
                     rightDrawable2OnClickListener.onClick(this);
                 }
                 maybeClick2 = false;

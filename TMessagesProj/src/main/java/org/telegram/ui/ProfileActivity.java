@@ -12155,6 +12155,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         return emojiStatusDrawable;
     }
 
+    /** Бейдж, на который нажали: при нескольких бейджах определяется по месту нажатия, иначе первый. */
+    private BadgeDTO tappedBadge(TLObject owner, BadgeDTO fallback) {
+        java.util.List<BadgeDTO> all = BadgesController.INSTANCE.getBadges(owner);
+        if (badgeDrawable == null || all.size() < 2) {
+            return fallback;
+        }
+        int index = badgeDrawable.indexAtX(nameTextView.getLastRightDrawable2TapX());
+        return index >= 0 && index < all.size() ? all.get(index) : fallback;
+    }
+
     private Drawable getBadgeDrawable(BadgeDTO badge, TLObject owner, boolean animated) {
         if (badgeDrawable == null) {
             badgeDrawable = new app.exteraless.badges.MultiBadgeDrawable(nameTextView, AndroidUtilities.dp(24), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD);
@@ -12447,7 +12457,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     nameTextViewRightDrawable2ContentDescription = LocaleController.getString(R.string.AccDescrVerified);
                 } else if (userBadge != null) {
                     nameTextView.setRightDrawable2(getBadgeDrawable(userBadge, user, true));
-                    nameTextView.setRightDrawable2OnClick(v -> BadgesController.INSTANCE.showBadgeBulletin(this, userBadge, user, resourcesProvider, currentAccount));
+                    nameTextView.setRightDrawable2OnClick(v -> BadgesController.INSTANCE.showBadgeBulletin(this, tappedBadge(user, userBadge), user, resourcesProvider, currentAccount));
                     nameTextViewRightDrawable2ContentDescription = userBadge.getText();
                 } else {
                     nameTextView.setRightDrawable2(null);
@@ -12726,7 +12736,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 } else if (chatBadge != null) {
                     nameTextView.setRightDrawable2(getBadgeDrawable(chatBadge, chat, true));
                     final TLRPC.Chat badgeChat = chat;
-                    nameTextView.setRightDrawable2OnClick(v -> BadgesController.INSTANCE.showBadgeBulletin(this, chatBadge, badgeChat, resourcesProvider, currentAccount));
+                    nameTextView.setRightDrawable2OnClick(v -> BadgesController.INSTANCE.showBadgeBulletin(this, tappedBadge(badgeChat, chatBadge), badgeChat, resourcesProvider, currentAccount));
                     nameTextViewRightDrawableContentDescription = chatBadge.getText();
                 } else {
                     nameTextView.setRightDrawable2(null);

@@ -57,6 +57,15 @@ public class MultiBadgeDrawable extends Drawable {
         invalidateSelf();
     }
 
+    /** Номер бейджа под координатой x (в координатах вью, где нарисован Drawable), -1 если бейджей нет. */
+    public int indexAtX(float x) {
+        if (count <= 0) {
+            return -1;
+        }
+        int index = (int) ((x - getBounds().left) / (size + gap));
+        return Math.max(0, Math.min(count - 1, index));
+    }
+
     public int count() {
         return count;
     }

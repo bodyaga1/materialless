@@ -9073,7 +9073,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             }
             int maxPinnedCount;
-            if (containsFilter && filter != null) {
+            if (NekoConfig.unlimitedPinnedDialogs.Bool()) {
+                maxPinnedCount = Integer.MAX_VALUE;
+            } else if (containsFilter && filter != null) {
                 maxPinnedCount = 100 - filter.alwaysShow.size();
             } else if (folderId != 0 || filter != null) {
                 if (getUserConfig().isPremium()) {
@@ -9809,9 +9811,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             }
             int maxPinnedCount;
-            if (containsFilter) {
+            if (NekoConfig.unlimitedPinnedDialogs.Bool()) {
+                maxPinnedCount = Integer.MAX_VALUE;
+            } else if (containsFilter) {
                 maxPinnedCount = 100 - filter.alwaysShow.size();
-            } else if (NekoConfig.unlimitedPinnedDialogs.Bool() || folderId != 0 || filter != null) {
+            } else if (folderId != 0 || filter != null) {
                 if (UserConfig.getInstance(currentAccount).isPremium()) {
                     maxPinnedCount = getMessagesController().maxFolderPinnedDialogsCountPremium;
                 } else {
