@@ -46,6 +46,7 @@ public class AboutHeaderCell extends LinearLayout {
     /** Путь формы логотипа. Считается один раз, сбрасывается при смене режима. */
     private Path shapePath;
     private final ImageView logo;
+    private ImageView hatView;
 
     private Path shapePath() {
         if (shapePath == null) {
@@ -108,6 +109,7 @@ public class AboutHeaderCell extends LinearLayout {
         // Шапка Деда Мороза стоит по центру над двумя последними буквами «ss».
         // Позиция считается по метрикам текста, поэтому не зависит от шрифта и размера.
         final ImageView hat = new ImageView(context);
+        hatView = hat;
         hat.setVisibility(app.exteraless.appearance.NewYearHat.enabled() ? VISIBLE : GONE);
         hat.setImageResource(R.drawable.ml_title_hat);
         hat.setScaleType(ImageView.ScaleType.FIT_XY);
@@ -157,6 +159,25 @@ public class AboutHeaderCell extends LinearLayout {
         version.setText(buildVersionString());
         addView(version, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL, 60, 2, 60, 28));
+    }
+
+    /** Показывает или прячет шапочку по переключателю; вызывается при каждой привязке ячейки. */
+    public void refreshHat() {
+        if (hatView == null) {
+            return;
+        }
+        int visibility = app.exteraless.appearance.NewYearHat.enabled() ? VISIBLE : GONE;
+        if (hatView.getVisibility() != visibility) {
+            hatView.setVisibility(visibility);
+            requestLayout();
+            invalidate();
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        refreshHat();
     }
 
     public void setOnLogoClickListener(OnClickListener listener) {

@@ -28,7 +28,7 @@ import org.telegram.ui.LaunchActivity;
 import app.exteraless.appearance.AppearanceConfig;
 import app.exteraless.appearance.FloatingDockConfig;
 import app.exteraless.appearance.NewYearHat;
-import app.exteraless.plugins.BundledPlugins;
+import app.exteraless.features.BuiltInFeatures;
 import app.exteraless.settingslist.MslConfig;
 import tw.nekomimi.nekogram.helpers.AppRestartHelper;
 import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
@@ -104,7 +104,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         hideShortcutsRow = addRow("hideShortcuts");
         inAppRow = addRow("inAppNotifications");
         inAppSettingsRow = -1;
-        if (BundledPlugins.isEnabled(BundledPlugins.IN_APP_NOTIFICATIONS)) {
+        if (BuiltInFeatures.inAppEnabled()) {
             inAppSettingsRow = addRow("inAppNotificationsSettings");
         }
         pluginsDividerRow = addRow();
@@ -233,33 +233,32 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 listAdapter.notifyItemChanged(aboutRow);
             }
         } else if (position == hideShortcutsRow) {
-            togglePlugin(BundledPlugins.HIDE_SHORTCUTS);
+            boolean value = !BuiltInFeatures.hideShortcuts();
+            BuiltInFeatures.setBool(BuiltInFeatures.HIDE_SHORTCUTS, value);
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(value);
+            }
+            // сразу пересобираем ярлыки: контакты уходят или возвращаются
+            for (int a = 0; a < org.telegram.messenger.UserConfig.MAX_ACCOUNT_COUNT; a++) {
+                if (org.telegram.messenger.UserConfig.getInstance(a).isClientActivated()) {
+                    org.telegram.messenger.MediaDataController.getInstance(a).buildShortcuts();
+                }
+            }
         } else if (position == inAppRow) {
-            togglePlugin(BundledPlugins.IN_APP_NOTIFICATIONS);
+            boolean value = !BuiltInFeatures.inAppEnabled();
+            BuiltInFeatures.setBool(BuiltInFeatures.IN_APP, value);
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(value);
+            }
+            rebuildAfterToggle(inAppRow, value);
         } else if (position == inAppSettingsRow) {
-            presentFragment(new app.exteraless.plugins.ui.PluginSettingsActivity(
-                    BundledPlugins.IN_APP_NOTIFICATIONS.id));
+            presentFragment(new InAppNotificationsSettingsActivity());
         } else if (position == badgesRow) {
             presentFragment(new BadgesAdminActivity());
         } else if (position == channelRow) {
             getMessagesController().openByUserName("oppochatt", this, 1);
         } else if (position == sourceRow) {
             Browser.openUrl(getParentActivity(), "https://github.com/exteraless/exteraless");
-        }
-    }
-
-    /** Плагин не установлен — ставим (с согласием на разрешения), иначе включаем или выключаем. */
-    private void togglePlugin(BundledPlugins.Entry entry) {
-        if (BundledPlugins.installed(entry) == null) {
-            if (getParentActivity() != null) {
-                BundledPlugins.install(getParentActivity(), entry);
-            }
-            return;
-        }
-        BundledPlugins.setEnabled(entry, !BundledPlugins.isEnabled(entry));
-        updateRows();
-        if (listAdapter != null) {
-            listAdapter.notifyDataSetChanged();
         }
     }
 
@@ -317,12 +316,18 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         @Override
         public void onBindViewHolder(RecyclerView.ViewHolder holder, int position, boolean partial) {
             switch (holder.getItemViewType()) {
+                case TYPE_ABOUT: {
+                    if (holder.itemView instanceof AboutHeaderCell) {
+                        ((AboutHeaderCell) holder.itemView).refreshHat();
+                    }
+                    break;
+                }
                 case TYPE_HEADER: {
                     HeaderCell cell = (HeaderCell) holder.itemView;
                     if (position == linksHeaderRow) {
                         cell.setText(getString(R.string.OpenExteraLinks));
                     } else if (position == pluginsHeaderRow) {
-                        cell.setText(tr("Плагины materialless", "materialless plugins"));
+                        cell.setText(tr("Функции", "Features"));
                     }
                     break;
                 }
@@ -342,14 +347,13 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                                 NewYearHat.enabled(), false);
                         cell.setIcon(R.drawable.msg_emoji_smiles);
                     } else if (position == hideShortcutsRow) {
-                        cell.setTextAndCheck(BundledPlugins.HIDE_SHORTCUTS.title(),
-                                BundledPlugins.isEnabled(BundledPlugins.HIDE_SHORTCUTS), true);
+                        cell.setTextAndCheck(tr("Скрыть ярлыки", "Hide shortcuts"),
+                                BuiltInFeatures.hideShortcuts(), true);
                         cell.setIcon(R.drawable.msg_customize);
                     } else if (position == inAppRow) {
-                        cell.setTextAndCheck(BundledPlugins.IN_APP_NOTIFICATIONS.title(),
-                                BundledPlugins.isEnabled(BundledPlugins.IN_APP_NOTIFICATIONS),
-                                inAppSettingsRow != -1);
-                        cell.setIcon(R.drawable.msg_list);
+                        cell.setTextAndCheck(tr("Уведомления в приложении", "In-app notifications"),
+                                BuiltInFeatures.inAppEnabled(), inAppSettingsRow != -1);
+                        cell.setIcon(R.drawable.msg_notifications);
                     }
                     break;
                 }

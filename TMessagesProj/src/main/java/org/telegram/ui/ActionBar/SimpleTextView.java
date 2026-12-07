@@ -768,6 +768,42 @@ public class SimpleTextView extends View implements Drawable.Callback {
         return count;
     }
 
+    /**
+     * Геометрия двух последних букв в координатах самого вью: {левый край, правый край, верх строчной буквы}.
+     * Считается по тому же layout, по которому рисуется текст, поэтому не зависит от смайлика справа,
+     * выравнивания и масштаба родителя. Нужна для новогодней шапочки над «ss».
+     */
+    public float[] getLastTwoLettersSpan() {
+        if (layout == null || layout.getLineCount() < 1) {
+            return null;
+        }
+        CharSequence text = layout.getText();
+        int len = text == null ? 0 : text.length();
+        if (len < 2) {
+            return null;
+        }
+        int textOffsetX = 0;
+        if (leftDrawable != null) {
+            int g = gravity & Gravity.HORIZONTAL_GRAVITY_MASK;
+            if (leftDrawableOutside || g == Gravity.LEFT || g == Gravity.CENTER_HORIZONTAL) {
+                textOffsetX += drawablePadding + leftDrawable.getIntrinsicWidth();
+            }
+        }
+        if (replacedDrawable != null && replacedText != null && replacingDrawableTextIndex < 0) {
+            int g = gravity & Gravity.HORIZONTAL_GRAVITY_MASK;
+            if (g == Gravity.LEFT || g == Gravity.CENTER_HORIZONTAL) {
+                textOffsetX += drawablePadding + replacedDrawable.getIntrinsicWidth();
+            }
+        }
+        float start = layout.getPrimaryHorizontal(len - 2);
+        float advance = textPaint.measureText(text, len - 2, len);
+        android.graphics.Rect bounds = new android.graphics.Rect();
+        textPaint.getTextBounds("s", 0, 1, bounds);
+        float left = offsetX + textOffsetX + start - scrollingOffset;
+        float top = offsetY + layout.getLineBaseline(0) + bounds.top;
+        return new float[]{left, left + advance, top};
+    }
+
     public int getTextStartX() {
         if (layout == null) {
             return 0;

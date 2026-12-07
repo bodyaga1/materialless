@@ -575,6 +575,20 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         return interceptTouchEventListener != null && interceptTouchEventListener.onTouch(this, ev) || super.onInterceptTouchEvent(ev);
     }
 
+    /** Переводит точку из координат дочернего вью в координаты этого ActionBar с учётом матриц родителей. */
+    private void mapFromDescendant(View view, float[] point) {
+        View v = view;
+        while (v != null && v != this) {
+            v.getMatrix().mapPoints(point);
+            point[0] += v.getLeft() - v.getScrollX();
+            point[1] += v.getTop() - v.getScrollY();
+            if (!(v.getParent() instanceof View)) {
+                break;
+            }
+            v = (View) v.getParent();
+        }
+    }
+
     protected boolean shouldClipChild(View child) {
         return clipContent && (child == titleTextView[0] || child == titleTextView[1] || child == subtitleTextView || child == menu || child == backButtonImageView || child == additionalSubtitleTextView || child == titlesContainer);
     }
@@ -602,32 +616,29 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             if (drawable != null) {
                 SimpleTextView titleView = child == titlesContainer ? titleTextView[0] : (SimpleTextView) child;
                 if (titleView != null && titleView.getVisibility() == View.VISIBLE && titleView.getText() != null && titleView.getText().length() > 0 && Character.isLetter(titleView.getText().charAt(titleView.getText().length() - 1))) {
-                    TextPaint textPaint = titleView.getTextPaint();
-                    textPaint.getFontMetricsInt(fontMetricsInt);
-                    final CharSequence titleText = titleView.getText();
-                    // titlesContainer есть не на всех экранах (например, «Внешний вид» его не создаёт)
-                    final View hatHost = titlesContainer != null ? titlesContainer : titleView;
-                    final int lastIndex = titleText.length() - 1;
-                    textPaint.getTextBounds(titleText.toString(), lastIndex, lastIndex + 1, rect);
-                    // шапочка лежит на верху двух последних букв («ss»): по центру и вровень с их шириной
-                    final int spanStart = Math.max(0, titleText.length() - 2);
-                    final float spanAdvance = textPaint.measureText(titleText, spanStart, titleText.length());
-                    // Ширина только текста: getTextWidth() прибавляет смайлик-статус справа от заголовка
-                    // и сдвигает шапочку вправо от «ss».
-                    final float textOnlyWidth = textPaint.measureText(titleText, 0, titleText.length());
-                    final float spanLeft = titleView.getTextStartX() + textOnlyWidth - spanAdvance;
-                    final float hatScale = spanAdvance * 1.05f / drawable.getIntrinsicWidth();
-                    final int hatW = Math.round(drawable.getIntrinsicWidth() * hatScale);
-                    final int hatH = Math.round(drawable.getIntrinsicHeight() * hatScale);
-                    final int x = Math.round(spanLeft + spanAdvance / 2f - hatW / 2f) + Theme.getCurrentHolidayDrawableXOffset();
-                    // низ шапочки = верх строчной «s» (rect.top отрицателен относительно базовой линии)
-                    final int y = titleView.getTextBaselineY() + rect.top + Theme.getCurrentHolidayDrawableYOffset() + (int) (dp(8) * (1f - hatHost.getScaleY()));
-                    drawable.setBounds(x, y - hatH, x + hatW, y);
-                    drawable.setAlpha((int) (255 * (titlesContainer != null ? titlesContainer.getAlpha() : 1f) * titleView.getAlpha()));
-                    drawable.draw(canvas);
-                    if (overlayTitleAnimationInProgress) {
-                        child.invalidate();
-                        invalidate();
+                    final float[] span = titleView.getLastTwoLettersSpan();
+                    if (span != null) {
+                        // Точки считаются в координатах ActionBar через матрицы всех родителей,
+                        // поэтому масштаб и сдвиг контейнера заголовка не смещают шапочку.
+                        final float[] left = {span[0], span[2]};
+                        final float[] right = {span[1], span[2]};
+                        mapFromDescendant(titleView, left);
+                        mapFromDescendant(titleView, right);
+                        final float spanW = Math.abs(right[0] - left[0]);
+                        final float hatScale = spanW * 1.05f / drawable.getIntrinsicWidth();
+                        final int hatW = Math.round(drawable.getIntrinsicWidth() * hatScale);
+                        final int hatH = Math.round(drawable.getIntrinsicHeight() * hatScale);
+                        final float centerX = (left[0] + right[0]) / 2f;
+                        final int x = Math.round(centerX - hatW / 2f) + Theme.getCurrentHolidayDrawableXOffset();
+                        // низ шапочки чуть заходит на верх строчной «s»
+                        final int y = Math.round(left[1]) + Math.round(hatH * 0.1f) + Theme.getCurrentHolidayDrawableYOffset();
+                        drawable.setBounds(x, y - hatH, x + hatW, y);
+                        drawable.setAlpha((int) (255 * (titlesContainer != null ? titlesContainer.getAlpha() : 1f) * titleView.getAlpha()));
+                        drawable.draw(canvas);
+                        if (overlayTitleAnimationInProgress) {
+                            child.invalidate();
+                            invalidate();
+                        }
                     }
                 }
             }
