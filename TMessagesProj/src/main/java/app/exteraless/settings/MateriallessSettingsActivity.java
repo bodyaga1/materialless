@@ -57,7 +57,6 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private int listDividerRow;
 
     private int hatRow;
-    private int hatDividerRow;
 
     private int pluginsHeaderRow;
     private int hideShortcutsRow;
@@ -67,6 +66,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private int inputPlateRow;
     private int inAppRow;
     private int inAppSettingsRow;
+    private int inAppDividerRow;
     private int pluginsDividerRow;
 
     private int badgesRow;
@@ -101,20 +101,20 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         }
         listDividerRow = addRow();
 
-        hatRow = addRow("newYearHat");
-        hatDividerRow = addRow();
-
-        pluginsHeaderRow = addRow("pluginsHeader");
-        hideShortcutsRow = addRow("hideShortcuts");
-        favStickersRow = addRow("favStickers");
-        pinnedRow = addRow("unlimitedPinnedDialogs");
-        unlinkedStickersRow = addRow("unlinkedStickers");
-        inputPlateRow = addRow("inputPlate");
         inAppRow = addRow("inAppNotifications");
         inAppSettingsRow = -1;
         if (BuiltInFeatures.inAppEnabled()) {
             inAppSettingsRow = addRow("inAppNotificationsSettings");
         }
+        inAppDividerRow = addRow();
+
+        pluginsHeaderRow = addRow("pluginsHeader");
+        hatRow = addRow("newYearHat");
+        hideShortcutsRow = addRow("hideShortcuts");
+        favStickersRow = addRow("favStickers");
+        pinnedRow = addRow("unlimitedPinnedDialogs");
+        unlinkedStickersRow = addRow("unlinkedStickers");
+        inputPlateRow = addRow("inputPlate");
         pluginsDividerRow = addRow();
 
         badgesRow = addRow("badges");
@@ -376,10 +376,10 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     } else if (position == listRow) {
                         cell.setTextAndCheck(tr("Список настроек", "Settings list"),
                                 MslConfig.enabled(), listSettingsRow != -1);
-                        cell.setIcon(R.drawable.msg_list);
+                        cell.setIcon(R.drawable.msg_reorder);
                     } else if (position == hatRow) {
                         cell.setTextAndCheck(tr("Новогодняя шапочка", "New Year hat"),
-                                NewYearHat.enabled(), false);
+                                NewYearHat.enabled(), true);
                         cell.setIcon(R.drawable.msg_emoji_smiles);
                     } else if (position == hideShortcutsRow) {
                         cell.setTextAndCheck(tr("Скрыть ярлыки", "Hide shortcuts"),
@@ -395,7 +395,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                         cell.setIcon(R.drawable.msg_sticker);
                     } else if (position == inputPlateRow) {
                         cell.setTextAndCheck(tr("Подложка панели ввода", "Input plate"),
-                                BuiltInFeatures.inputPlate(), true);
+                                BuiltInFeatures.inputPlate(), false);
                         cell.setIcon(R.drawable.msg_customize);
                     } else if (position == favStickersRow) {
                         cell.setTextAndCheck(tr("Безлимитные избранные стикеры", "Unlimited favorite stickers"),
@@ -411,11 +411,11 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 case TYPE_TEXT: {
                     TextCell cell = (TextCell) holder.itemView;
                     if (position == dockSettingsRow) {
-                        cell.setTextAndIcon(tr("Настройки дока", "Dock settings"),
+                        cell.setTextAndIcon(tr("Настройки dock", "Dock settings"),
                                 R.drawable.msg_settings, false);
                     } else if (position == listSettingsRow) {
                         cell.setTextAndIcon(tr("Настройки списка", "List settings"),
-                                R.drawable.msg_reorder, false);
+                                R.drawable.msg_settings, false);
                     } else if (position == inAppSettingsRow) {
                         cell.setTextAndIcon(tr("Настройки уведомлений", "Notification settings"),
                                 R.drawable.msg_settings, false);
@@ -463,7 +463,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     || position == unlinkedStickersRow || position == inputPlateRow) {
                 return TYPE_CHECK;
             } else if (position == dockDividerRow || position == listDividerRow
-                    || position == hatDividerRow || position == pluginsDividerRow
+                    || position == inAppDividerRow || position == pluginsDividerRow
                     || position == badgesDividerRow) {
                 return TYPE_SHADOW;
             } else if (position == linksDividerRow) {
