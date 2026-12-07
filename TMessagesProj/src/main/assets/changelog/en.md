@@ -1,3 +1,15 @@
+## 1.3.3
+**New**
+- “Message animations” in materialless settings (formerly the Message Motion plugin): effect and speed for incoming and own messages, a wave when a chat opens, an effect while scrolling and a preview
+- “Quick stickers” in materialless settings (formerly the QuickStickers plugin): hold the sticker button to open a fan of favorite and recent stickers
+- “Settings list”: a switch for the “Changelog” button
+
+**Fixed**
+- Input plate: the right button is the same size as the paperclip and mirrors its position
+- Input plate: buttons are no longer clipped
+- Input plate: the right button is opaque with a dark icon, the paperclip and emoji use the theme color
+- Input plate: the paperclip, text field and right button share one height and one line
+
 ## 1.3.2
 **New**
 - “Changelog” button at the very top of settings, separate from the other sections

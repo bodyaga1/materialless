@@ -74,6 +74,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private int inAppRow;
     private int inAppSettingsRow;
     private int inAppDividerRow;
+    private int motionRow;
+    private int motionSettingsRow;
+    private int motionDividerRow;
+    private int quickStickersRow;
+    private int quickStickersSettingsRow;
+    private int quickStickersDividerRow;
     private int pluginsDividerRow;
 
     private int badgesRow;
@@ -122,6 +128,20 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             inAppSettingsRow = addRow("inAppNotificationsSettings");
         }
         inAppDividerRow = addRow();
+
+        motionRow = addRow("messageMotion");
+        motionSettingsRow = -1;
+        if (app.exteraless.features.MessageMotion.enabled()) {
+            motionSettingsRow = addRow("messageMotionSettings");
+        }
+        motionDividerRow = addRow();
+
+        quickStickersRow = addRow("quickStickers");
+        quickStickersSettingsRow = -1;
+        if (app.exteraless.features.QuickStickers.enabled()) {
+            quickStickersSettingsRow = addRow("quickStickersSettings");
+        }
+        quickStickersDividerRow = addRow();
 
         pluginsHeaderRow = addRow("pluginsHeader");
         hatRow = addRow("newYearHat");
@@ -344,6 +364,24 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             rebuildAfterToggle(inAppRow, value);
         } else if (position == inAppSettingsRow) {
             presentFragment(new InAppNotificationsSettingsActivity());
+        } else if (position == motionRow) {
+            boolean value = !app.exteraless.features.MessageMotion.enabled();
+            BuiltInFeatures.setBool(app.exteraless.features.MessageMotion.ENABLED, value);
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(value);
+            }
+            rebuildAfterToggle(motionRow, value);
+        } else if (position == motionSettingsRow) {
+            presentFragment(new MessageMotionSettingsActivity());
+        } else if (position == quickStickersRow) {
+            boolean value = !app.exteraless.features.QuickStickers.enabled();
+            BuiltInFeatures.setBool(app.exteraless.features.QuickStickers.ENABLED, value);
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(value);
+            }
+            rebuildAfterToggle(quickStickersRow, value);
+        } else if (position == quickStickersSettingsRow) {
+            presentFragment(new QuickStickersSettingsActivity());
         } else if (position == badgesRow) {
             presentFragment(new BadgesAdminActivity());
         } else if (position == channelRow) {
@@ -473,6 +511,14 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                         cell.setTextAndCheck(tr("Уведомления в приложении", "In-app notifications"),
                                 BuiltInFeatures.inAppEnabled(), inAppSettingsRow != -1);
                         cell.setIcon(R.drawable.msg_notifications);
+                    } else if (position == motionRow) {
+                        cell.setTextAndCheck(tr("Анимации сообщений", "Message animations"),
+                                app.exteraless.features.MessageMotion.enabled(), motionSettingsRow != -1);
+                        cell.setIcon(R.drawable.msg_message);
+                    } else if (position == quickStickersRow) {
+                        cell.setTextAndCheck(tr("Быстрые стикеры", "Quick stickers"),
+                                app.exteraless.features.QuickStickers.enabled(), quickStickersSettingsRow != -1);
+                        cell.setIcon(R.drawable.msg_sticker);
                     }
                     break;
                 }
@@ -493,6 +539,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                                 R.drawable.msg_settings, false);
                     } else if (position == inAppSettingsRow) {
                         cell.setTextAndIcon(tr("Настройки уведомлений", "Notification settings"),
+                                R.drawable.msg_settings, false);
+                    } else if (position == motionSettingsRow) {
+                        cell.setTextAndIcon(tr("Настройки анимаций", "Animation settings"),
+                                R.drawable.msg_settings, false);
+                    } else if (position == quickStickersSettingsRow) {
+                        cell.setTextAndIcon(tr("Настройки стикеров", "Sticker settings"),
                                 R.drawable.msg_settings, false);
                     } else if (position == badgesRow) {
                         cell.setTextAndIcon(getString(R.string.OpenExteraBadges),
@@ -537,10 +589,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 return TYPE_TEXT;
             } else if (position == dockRow || position == listRow || position == hatRow || position == separateAyuRow || position == separateExteralessRow
                     || position == hideShortcutsRow || position == favStickersRow || position == pinnedRow || position == inAppRow
+                    || position == motionRow || position == quickStickersRow
                     || position == unlinkedStickersRow || position == inputPlateRow) {
                 return TYPE_CHECK;
             } else if (position == dockDividerRow || position == listDividerRow
-                    || position == inAppDividerRow || position == exteralessLinkDividerRow || position == pluginsDividerRow
+                    || position == inAppDividerRow || position == motionDividerRow || position == quickStickersDividerRow
+                    || position == exteralessLinkDividerRow || position == pluginsDividerRow
                     || position == badgesDividerRow) {
                 return TYPE_SHADOW;
             } else if (position == linksDividerRow) {

@@ -341,6 +341,7 @@ public class ChatListItemAnimator extends DefaultItemAnimator {
 
     public void animateAddImpl(final RecyclerView.ViewHolder holder, int addedItemsHeight) {
         final View view = holder.itemView;
+        app.exteraless.features.MessageMotion.prepare(view); // materialless: анимации сообщений
         final ViewPropertyAnimator animation = view.animate();
         mAddAnimations.add(holder);
         view.setTranslationY(addedItemsHeight);
@@ -395,6 +396,7 @@ public class ChatListItemAnimator extends DefaultItemAnimator {
                         }
                     }
                 }).start();
+        app.exteraless.features.MessageMotion.entered(view); // materialless: анимации сообщений
     }
 
     @Override
@@ -1228,6 +1230,7 @@ public class ChatListItemAnimator extends DefaultItemAnimator {
         } else {
             view.setTranslationX(0f);
         }
+        app.exteraless.features.MessageMotion.resume(view); // materialless: не сбивать идущую анимацию
     }
 
     @Override
@@ -1274,6 +1277,7 @@ public class ChatListItemAnimator extends DefaultItemAnimator {
             endChangeAnimationIfNecessary(mPendingChanges.get(i));
         }
         mPendingChanges.clear();
+        app.exteraless.features.MessageMotion.resumeAll(); // materialless
         if (!isRunning()) {
             return;
         }
@@ -1324,6 +1328,7 @@ public class ChatListItemAnimator extends DefaultItemAnimator {
         cancelAll(mChangeAnimations);
 
         dispatchAnimationsFinished();
+        app.exteraless.features.MessageMotion.resumeAll(); // materialless
     }
 
     protected boolean endChangeAnimationIfNecessary(ChangeInfo changeInfo, RecyclerView.ViewHolder item) {

@@ -810,9 +810,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         items.add(UItem.asCustomShadow(topView, 200 - 12));
 
         // «Лог изменений»: отдельная кнопка в самом верху, вне разделов и порядка кнопок
-        items.add(SettingCell.Factory.of(app.exteraless.settingslist.SettingsListTweaks.ID_CHANGELOG, 0xFF993C38, 0xFF993C38, R.drawable.msg_log,
-                app.exteraless.appearance.FloatingDockConfig.tr("Лог изменений", "Changelog")));
-        items.add(UItem.asShadow(null));
+        if (app.exteraless.settingslist.MslConfig.changelogButton()) {
+            items.add(SettingCell.Factory.of(app.exteraless.settingslist.SettingsListTweaks.ID_CHANGELOG, 0xFF993C38, 0xFF993C38, R.drawable.msg_log,
+                    app.exteraless.appearance.FloatingDockConfig.tr("Лог изменений", "Changelog")));
+            items.add(UItem.asShadow(null));
+        }
 
         accountNumbers.clear();
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {

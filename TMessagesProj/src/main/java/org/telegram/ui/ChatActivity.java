@@ -3773,6 +3773,8 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onFragmentDestroy() {
+        app.exteraless.features.MessageMotion.closed(this); // materialless
+        app.exteraless.features.QuickStickers.close(); // materialless
         app.exteraless.plugins.menus.MenuInjector.releaseMessageMenu(this);
         app.exteraless.plugins.PluginViewProxies.release(fragmentView);
         TranscribeButton.stopLocal(dialog_id); // [DICTATION] on-device transcriptions of this chat's voice messages
@@ -30110,6 +30112,9 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onTransitionAnimationStart(boolean isOpen, boolean backward) {
         super.onTransitionAnimationStart(isOpen, backward);
+        if (isOpen && !backward) {
+            app.exteraless.features.MessageMotion.opened(this); // materialless: волна при открытии и прокрутка
+        }
         startMs = System.currentTimeMillis();
         int[] alowedNotifications = null;
         if (isOpen) {
@@ -32836,6 +32841,7 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onResume() {
         super.onResume();
+        app.exteraless.features.QuickStickers.attach(this); // materialless: веер стикеров по долгому нажатию
         cachedIsGestureNavigation = AndroidUtil.isGestureNavigation(getContext());
         checkShowBlur(false);
         activityResumeTime = System.currentTimeMillis();
@@ -33066,6 +33072,7 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onPause() {
         super.onPause();
+        app.exteraless.features.QuickStickers.close(); // materialless: веер не висит после ухода из чата
         scrolling = false;
         if (scrimPopupWindow != null) {
             scrimPopupWindow.setPauseNotifications(false);

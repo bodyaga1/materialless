@@ -8,6 +8,8 @@ import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -33,7 +35,9 @@ import app.exteraless.features.BuiltInFeatures;
 /**
  * Общая подложка под панелью ввода: бывший плагин input_plate (@letzlarp).
  * Подложка от края до края с дугой к низу, круглые кнопки по бокам и «таблетка» поля ввода.
- * Координаты рассчитаны на экран шириной 1080 px и масштабируются.
+ * Координаты рассчитаны на экран шириной 1080 px и масштабируются: скрепка x 32..172, «таблетка»
+ * x 210..870, кнопка справа x 908..1048, все три высотой DIAM (140) на одной линии.
+ * Круг справа рисует ChatActivityEnterView (см. {@link #sendCircleRadius}), значок на нём родного размера.
  * Настройки плагина зафиксированы на его значениях по умолчанию, включается одним переключателем.
  * Панель пересылки (выбор чата) получает только подложку, без перекладки кнопок.
  */
@@ -58,6 +62,17 @@ public final class InputPlate {
     private static final float AV_CX = 270f;
     private static final float AV_DIAM = 96f;
     private static final float AV_SHIFT = 84f;
+
+    /** Насколько панель выше родной (px на 1080): подложка начинается выше, кнопкам хватает места. */
+    private static final float EXTRA_TOP = 18f;
+    /** Сдвиг центра строки кнопок относительно родного центра скрепки (px на 1080, вверх). */
+    private static final float CENTER_DY = -9f;
+    /** Центр круглой кнопки справа: симметрично скрепке (32 px от края). */
+    private static final float RIGHT_CX = 978f;
+    /** Иконки скрепки и эмодзи: цвет кнопки отправки, чуть темнее. */
+    private static final float ICON_DARKEN = 0.16f;
+    /** Значок на круглой кнопке справа: тёмный оттенок её цвета. */
+    private static final float ON_ACCENT_DARKEN = 0.72f;
 
     private static final WeakHashMap<View, State> STATES = new WeakHashMap<>();
     private static final HashMap<String, Field> FIELDS = new HashMap<>();
@@ -105,9 +120,16 @@ public final class InputPlate {
         GradientDrawable noattCircle;
         Drawable emoOrig;
 
-        // круг под голосовой/видео кнопкой
-        InsetDrawable avcBack;
-        String avcKey;
+        // раскладка кнопок применена: справа рисуется наш круг
+        boolean layoutOk;
+        boolean colorsNotified;
+        float cy;
+        boolean pillValid;
+        int pillW, pillH, pillTop, pillBottom, pillColor;
+        int sendSize = -1;
+        boolean scaleReset;
+        int tintColor;
+        PorterDuffColorFilter attFilter, emoFilter;
 
         ViewTreeObserver.OnPreDrawListener keeper;
     }
@@ -117,6 +139,110 @@ public final class InputPlate {
 
     public static boolean enabled() {
         return BuiltInFeatures.inputPlate();
+    }
+
+    /** Подложка разложила кнопки в этой панели (не панель пересылки). */
+    public static boolean styled(ChatActivityEnterView view) {
+        if (!enabled() || view == null) {
+            return false;
+        }
+        State st = STATES.get(view);
+        return st != null && st.layoutOk;
+    }
+
+    /** Радиус круга кнопки голосовых/отправки в px или -1, если подложка не активна. */
+    public static float sendCircleRadius(ChatActivityEnterView view) {
+        if (!styled(view) || view.getWidth() <= 0) {
+            return -1f;
+        }
+        return DIAM * (view.getWidth() / 1080f) / 2f;
+    }
+
+    /** Цвет значка на круге справа: тёмный оттенок цвета кнопки. */
+    public static int onAccentColor(int accent) {
+        return blend(accent | 0xFF000000, 0, ON_ACCENT_DARKEN);
+    }
+
+    /** Цвет иконок скрепки и эмодзи. */
+    private static int iconTint() {
+        int send;
+        try {
+            send = Theme.getColor(Theme.key_chat_messagePanelSend);
+        } catch (Throwable e) {
+            send = 0xFFEBBD88;
+        }
+        return blend(send | 0xFF000000, 0, ICON_DARKEN);
+    }
+
+    /** Вызывается из ChatActivityEnterView.updateColors: родные цвета иконок перекрашиваем обратно. */
+    public static void onColorsUpdated(ChatActivityEnterView view) {
+        if (!styled(view)) {
+            return;
+        }
+        State st = STATES.get(view);
+        if (st != null) {
+            st.attFilter = null;
+            st.emoFilter = null;
+            try {
+                tintIcons(st, true);
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+        }
+    }
+
+    private static void tintIcons(State st, boolean force) {
+        int tint = iconTint();
+        if (tint != st.tintColor) {
+            st.tintColor = tint;
+            st.attFilter = null;
+            st.emoFilter = null;
+            force = true;
+        }
+        if (st.attFilter == null) {
+            st.attFilter = new PorterDuffColorFilter(tint, PorterDuff.Mode.MULTIPLY);
+        }
+        if (st.emoFilter == null) {
+            st.emoFilter = new PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN);
+        }
+        ImageView att = st.att;
+        if (att != null && (force || att.getColorFilter() != st.attFilter)) {
+            att.setColorFilter(st.attFilter);
+        }
+        View emo = st.emo;
+        if (emo instanceof ImageView) {
+            if (force || ((ImageView) emo).getColorFilter() != st.emoFilter) {
+                ((ImageView) emo).setColorFilter(st.emoFilter);
+            }
+        } else if (emo instanceof app.exteraless.components.ChatActivityEnterViewStaticIconView && force) {
+            ((app.exteraless.components.ChatActivityEnterViewStaticIconView) emo).setColorFilter(st.emoFilter);
+        }
+    }
+
+    /** Снимает клиппинг у всех родителей child вплоть до view: увеличенные кнопки не обрезаются. */
+    private static void unclip(View child, ViewGroup view) {
+        ViewParent p = child == null ? null : child.getParent();
+        int guard = 0;
+        while (p instanceof ViewGroup && guard++ < 8) {
+            ViewGroup g = (ViewGroup) p;
+            if (g.getClipChildren()) {
+                g.setClipChildren(false);
+            }
+            if (g.getClipToPadding()) {
+                g.setClipToPadding(false);
+            }
+            if (g == view) {
+                break;
+            }
+            p = g.getParent();
+        }
+    }
+
+    /** Положение левого верхнего угла child в координатах view (без учёта translation). */
+    private static Rect posInView(ViewGroup view, View child) {
+        Rect r = new Rect(0, 0, child.getWidth(), child.getHeight());
+        view.offsetDescendantRectToMyCoords(child, r);
+        return r;
     }
 
     /** Родную заливку панели не рисуем, пока работает подложка: иначе она перекроет подложку. */
@@ -446,16 +572,35 @@ public final class InputPlate {
         circle.setColor(dark);
         att.setBackground(circle);
 
-        // «таблетка»: x 210..870, высота DIAM, по центру строки
-        int left = (int) (210 * s);
-        int right = Math.max(0, (int) (cont.getWidth() - 870 * s));
-        int bottomInset = (int) (7f * s);
-        GradientDrawable pill = new GradientDrawable();
-        pill.setColor(dark);
-        pill.setCornerRadius(DIAM * s / 2f);
-        cont.setBackground(new InsetDrawable(pill, left, 0, right, bottomInset));
+        // «таблетка» строится в place(): ей нужен центр строки кнопок
+        st.pillValid = false;
         cont.setPadding(0, 0, 0, 0);
-        st.pillCw = cont.getWidth();
+
+        // панель чуть выше родной: кнопки диаметром DIAM помещаются целиком
+        if (st.tfc != null) {
+            int want = AndroidUtilities.dp(1) + Math.round(EXTRA_TOP * s);
+            if (st.tfc.getPaddingTop() != want) {
+                st.tfc.setPadding(st.tfc.getPaddingLeft(), want, st.tfc.getPaddingRight(), st.tfc.getPaddingBottom());
+            }
+        }
+        unclip(att, view);
+        unclip(emo, view);
+        if (st.sc != null) {
+            st.sc.setClipChildren(false);
+            st.sc.setClipToPadding(false);
+            unclip(st.sc, view);
+        }
+        if (st.avc != null) {
+            st.avc.setClipChildren(false);
+            st.avc.setClipToPadding(false);
+        }
+        st.layoutOk = true;
+        tintIcons(st, true);
+        if (!st.colorsNotified) {
+            st.colorsNotified = true;
+            // значок и прозрачность кнопки справа зависят от styled()
+            view.onInputPlateApplied();
+        }
 
         // убираем возможные наложения поверх кнопок
         View[] clear = new View[]{att, emo, st.edit, st.sc, st.avc,
@@ -522,22 +667,118 @@ public final class InputPlate {
         }
     }
 
-    private static void ensurePill(State st, float s) {
+    /**
+     * «Таблетка»: x 210..870, высота DIAM по центру строки кнопок. Когда текст в несколько строк,
+     * верх растёт вместе с полем, низ остаётся на месте.
+     */
+    private static void ensurePill(ChatActivityEnterView view, State st, float s) {
         FrameLayout cont = st.cont;
         if (cont == null) {
             return;
         }
         int cw = cont.getWidth();
-        if (cw <= 0 || st.pillCw == cw) {
+        int ch = cont.getHeight();
+        if (cw <= 0 || ch <= 0) {
+            return;
+        }
+        float D = DIAM * s;
+        int contTop;
+        try {
+            contTop = posInView(view, cont).top;
+        } catch (Throwable e) {
+            contTop = cont.getTop();
+        }
+        int bottomY = Math.round(st.cy + D / 2f);
+        int topY = Math.round(Math.min(st.cy - D / 2f,
+                contTop + CENTER_DY * s - (D - AndroidUtilities.dp(44)) / 2f));
+        int insetTop = topY - contTop;
+        int insetBottom = ch - (bottomY - contTop);
+        int left = (int) (210 * s);
+        int right = Math.max(0, (int) (cw - 870 * s));
+        if (st.pillValid && st.pillW == cw && st.pillH == ch && st.pillTop == insetTop
+                && st.pillBottom == insetBottom && st.pillColor == st.dark) {
             return;
         }
         GradientDrawable pill = new GradientDrawable();
         pill.setColor(st.dark);
-        pill.setCornerRadius(DIAM * s / 2f);
-        cont.setBackground(new InsetDrawable(pill, (int) (210 * s), 0,
-                Math.max(0, (int) (cw - 870 * s)), (int) (7f * s)));
+        pill.setCornerRadius(D / 2f);
+        cont.setBackground(new InsetDrawable(pill, left, insetTop, right, insetBottom));
         cont.setPadding(0, 0, 0, 0);
+        st.pillValid = true;
+        st.pillW = cw;
+        st.pillH = ch;
+        st.pillTop = insetTop;
+        st.pillBottom = insetBottom;
+        st.pillColor = st.dark;
         st.pillCw = cw;
+    }
+
+    /** Центр строки кнопок по вертикали (в координатах view) по родному центру ref, без выхода за низ. */
+    private static float rowCenter(ChatActivityEnterView view, View ref, float s) {
+        float D = DIAM * s;
+        float cy;
+        try {
+            cy = centerInView(view, ref)[1] + CENTER_DY * s;
+        } catch (Throwable e) {
+            cy = view.getHeight() - AndroidUtilities.dp(22) + CENTER_DY * s;
+        }
+        float max = view.getHeight() - D / 2f - 1f;
+        float min = D / 2f + 1f;
+        if (max > min) {
+            cy = clamp(cy, min, max);
+        }
+        return cy;
+    }
+
+    /**
+     * Кнопка справа (голосовые/отправка): контейнер не масштабируем, значок остаётся родного
+     * размера. Круг диаметром DIAM рисует сам ChatActivityEnterView (см. sendCircleRadius),
+     * центр родного круга (w - 22dp, h - 22dp) ставим в (RIGHT_CX, cy).
+     */
+    private static void placeRight(ChatActivityEnterView view, State st, float s, float cy) {
+        FrameLayout sc = st.sc;
+        if (sc == null || sc.getWidth() <= 0) {
+            return;
+        }
+        float D = DIAM * s;
+        Rect r;
+        try {
+            r = posInView(view, sc);
+        } catch (Throwable e) {
+            return;
+        }
+        float ncx = r.left + sc.getWidth() - AndroidUtilities.dp(22);
+        float ncy = r.top + sc.getHeight() - AndroidUtilities.dp(22);
+        float tx = RIGHT_CX * s - ncx;
+        float ty = cy - ncy;
+        if (Math.abs(sc.getTranslationX() - tx) > 0.1f) {
+            sc.setTranslationX(tx);
+        }
+        if (Math.abs(sc.getTranslationY() - ty) > 0.1f) {
+            sc.setTranslationY(ty);
+        }
+        // старая раскладка масштабировала контейнер целиком вместе со значком
+        if (!st.scaleReset) {
+            st.scaleReset = true;
+            sc.setScaleX(1f);
+            sc.setScaleY(1f);
+        }
+        // круг кнопки отправки того же размера и с тем же центром
+        Object sb = field(view, "sendButton");
+        if (sb instanceof ChatActivityEnterView.SendButton) {
+            int size = Math.round(D);
+            if (st.sendSize != size) {
+                float pad = AndroidUtilities.dp(18) - size / 2f;
+                ChatActivityEnterView.SendButton b = (ChatActivityEnterView.SendButton) sb;
+                b.setCircleSize(size);
+                b.setCirclePadding(pad, pad);
+                b.invalidate();
+                st.sendSize = size;
+            }
+        }
+        if (st.avc != null) {
+            st.avc.invalidate();
+        }
     }
 
     /** Только геометрия (сдвиги и масштаб). Дёшево, вызывается каждый кадр. */
@@ -566,7 +807,6 @@ public final class InputPlate {
         if (st.noattActive) {
             leaveNoAttach(view, st);
         }
-        ensurePill(st, s);
 
         boolean busy = view.editingMessageObject != null || boolField(view, "recordingAudioVideo");
 
@@ -592,21 +832,22 @@ public final class InputPlate {
 
         att.setPivotX(att.getWidth() / 2f);
         att.setPivotY(att.getHeight() / 2f);
-        float f = D / att.getWidth();
+        float f = D / Math.max(att.getWidth(), att.getHeight());
         att.setScaleX(f);
         att.setScaleY(f);
-        att.setTranslationX(0f);
-        att.setTranslationY(0f);
-        Float attCy = null;
+        // общий центр строки: скрепка, «таблетка», эмодзи, текст и круг справа
+        final float cy = rowCenter(view, att, s);
+        st.cy = cy;
         try {
             float[] c = centerInView(view, att);
-            attCy = c[1];
             att.setTranslationX(101.5f * s - c[0]);
-            att.setTranslationY(-1.5f * s);
+            att.setTranslationY(cy - c[1]);
         } catch (Throwable e) {
             att.setTranslationX(101.5f * s - att.getWidth() / 2f - att.getLeft());
-            att.setTranslationY(-1.5f * s);
+            att.setTranslationY(CENTER_DY * s);
         }
+        ensurePill(view, st, s);
+        tintIcons(st, false);
 
         // аватарка «от имени»: со скрепки внутрь «таблетки», остальное сдвигаем
         float shift = 0f;
@@ -615,7 +856,7 @@ public final class InputPlate {
                 View sel = senderView(view, st);
                 if (sel != null && sel.getVisibility() == View.VISIBLE
                         && sel.getWidth() > 0 && sel.getAlpha() > 0.01f) {
-                    if (placeAvatar(view, sel, att, s, attCy)) {
+                    if (placeAvatar(view, sel, att, s, cy + 1.5f * s)) {
                         shift = AV_SHIFT;
                     }
                 }
@@ -626,7 +867,7 @@ public final class InputPlate {
 
         if (emo.getWidth() > 0) {
             emo.setTranslationX((291f + shift) * s - emo.getWidth() / 2f - emo.getLeft());
-            emo.setTranslationY(-1.5f * s);
+            emo.setTranslationY(att.getTranslationY() + 1.5f * s);
         }
 
         // колокольчик (канал) уезжает в правую часть таблетки
@@ -640,7 +881,7 @@ public final class InputPlate {
                     bell.setScaleY(1f);
                     bell.setTranslationX(0f);
                     bell.setTranslationY(0f);
-                    float cyT = attCy != null ? attCy - 1.5f * s : centerInView(view, bell)[1];
+                    float cyT = cy;
                     snapCenter(view, bell, 789f * s, cyT, 0.5f, false);
                     rightEdge = 745f;
                     bellShown = true;
@@ -667,7 +908,7 @@ public final class InputPlate {
                     float slot = bellShown ? 689f : 789f;
                     bot.setTranslationX(0f);
                     bot.setTranslationY(0f);
-                    float cyT = attCy != null ? attCy - 1.5f * s : centerInView(view, bot)[1];
+                    float cyT = cy;
                     snapCenter(view, bot, slot * s, cyT, 0.5f, false);
                     rightEdge = Math.min(rightEdge, slot - 44f);
                     ViewParent par = bot.getParent();
@@ -683,7 +924,7 @@ public final class InputPlate {
 
         if (edit != null) {
             edit.setTranslationX((367f + shift) * s - edit.getLeft());
-            edit.setTranslationY(-5.5f * s);
+            edit.setTranslationY(att.getTranslationY() - 2.5f * s);
             try {
                 fitEdit(st, edit, s, rightEdge, 367f + shift);
             } catch (Throwable e) {
@@ -691,29 +932,7 @@ public final class InputPlate {
             }
         }
 
-        if (sc != null && avc != null && avc.getWidth() > 0) {
-            float px = avc.getLeft() + avc.getWidth() / 2f;
-            float py = avc.getTop() + avc.getHeight() / 2f;
-            float fr = D / (120f * s);
-            sc.setPivotX(px);
-            sc.setPivotY(py);
-            sc.setScaleX(fr);
-            sc.setScaleY(fr);
-            float off = 11.6f * s * fr;
-            sc.setTranslationX(977.5f * s - (sc.getLeft() + px) - off);
-            sc.setTranslationY(-1.5f * s);
-            try {
-                if (busy) {
-                    if (st.avcBack != null && avc.getBackground() == st.avcBack) {
-                        avc.setBackground(null);
-                    }
-                } else {
-                    avcBacking(st, s);
-                }
-            } catch (Throwable e) {
-                FileLog.e(e);
-            }
-        }
+        placeRight(view, st, s, cy);
     }
 
     /** Итеративно подгоняет центр кнопки в точку (x, y) через translation. */
@@ -741,7 +960,9 @@ public final class InputPlate {
             return;
         }
         float D = DIAM * s;
-        ensurePill(st, s);
+        final float cy = rowCenter(view, emo, s);
+        st.cy = cy;
+        ensurePill(view, st, s);
 
         // эмодзи: тёмный круг на месте скрепки (центр 101.5)
         if (st.noattCircle == null) {
@@ -765,20 +986,19 @@ public final class InputPlate {
         float f = D / Math.max(emo.getWidth(), emo.getHeight());
         emo.setScaleX(f);
         emo.setScaleY(f);
-        emo.setTranslationX(0f);
-        emo.setTranslationY(0f);
         try {
             float[] c = centerInView(view, emo);
             emo.setTranslationX(101.5f * s - c[0]);
+            emo.setTranslationY(cy - c[1]);
         } catch (Throwable e) {
             emo.setTranslationX(101.5f * s - emo.getWidth() / 2f - emo.getLeft());
+            emo.setTranslationY(CENTER_DY * s);
         }
-        emo.setTranslationY(-1.5f * s);
 
         // текст внутри «таблетки», без эмодзи слева
         if (edit != null && edit.getWidth() > 0) {
             edit.setTranslationX(262f * s - edit.getLeft());
-            edit.setTranslationY(-5.5f * s);
+            edit.setTranslationY(emo.getTranslationY() - 4f * s);
             try {
                 fitEdit(st, edit, s, 848f, 262f);
             } catch (Throwable e) {
@@ -788,7 +1008,7 @@ public final class InputPlate {
 
         // кнопки «галочка» и отправки: круг с центром 977.5
         View[] buttons = new View[]{
-                (View) asType(field(view, "doneButton"), View.class), st.sc};
+                (View) asType(field(view, "doneButton"), View.class)};
         for (int i = 0; i < buttons.length; i++) {
             View c = buttons[i];
             if (c == null) {
@@ -800,18 +1020,18 @@ public final class InputPlate {
                 }
                 float px = c.getWidth() - 60f * s;
                 float py = c.getHeight() / 2f;
-                float dd = c != st.sc ? DONE_DIAM : DIAM;
-                float fr = dd * s / (120f * s);
+                float fr = DONE_DIAM * s / (120f * s);
                 c.setPivotX(px);
                 c.setPivotY(py);
                 c.setScaleX(fr);
                 c.setScaleY(fr);
-                c.setTranslationX(977.5f * s - (c.getLeft() + px));
-                c.setTranslationY(-1.5f * s);
+                c.setTranslationX(RIGHT_CX * s - (c.getLeft() + px));
+                c.setTranslationY(cy - (c.getTop() + py));
             } catch (Throwable e) {
                 FileLog.e(e);
             }
         }
+        placeRight(view, st, s, cy);
         st.noattActive = true;
     }
 
@@ -992,50 +1212,6 @@ public final class InputPlate {
             if (hide) {
                 ch.setVisibility(View.GONE);
             }
-        }
-    }
-
-    /**
-     * Круглая подложка под кнопкой голосовых и видео: в чатах, где их нельзя отправлять,
-     * родной круг не рисуется. В обычном состоянии наш круг чуть меньше родного.
-     */
-    private static void avcBacking(State st, float s) {
-        FrameLayout avc = st.avc;
-        if (avc == null || avc.getWidth() <= 0) {
-            return;
-        }
-        boolean restricted = Math.abs(avc.getAlpha() - 0.5f) < 0.08f;
-        String key = avc.getWidth() + "," + avc.getHeight() + "," + restricted;
-        if (st.avcBack == null || !key.equals(st.avcKey)) {
-            int tan;
-            try {
-                tan = Theme.getColor(Theme.key_chat_messagePanelSend);
-            } catch (Throwable e) {
-                tan = 0xFFEBBD88;
-            }
-            tan = (tan & 0xFFFFFF) | 0xFF000000;
-            GradientDrawable oval = new GradientDrawable();
-            oval.setShape(GradientDrawable.OVAL);
-            oval.setColor(tan);
-            float dd = restricted ? 120f * s : 116f * s;
-            float shift = restricted ? 0f : 11.6f * s;
-            int l = (int) (avc.getWidth() / 2f + shift - dd / 2f);
-            int t = (int) ((avc.getHeight() - dd) / 2f);
-            int r = (int) (avc.getWidth() - (l + dd));
-            st.avcBack = new InsetDrawable(oval, l, t, r, t);
-            st.avcKey = key;
-        }
-        if (avc.getBackground() != st.avcBack) {
-            avc.setBackground(st.avcBack);
-        }
-        // InsetDrawable подставляет отступы как padding и сдвигает значок
-        if (avc.getPaddingLeft() != 0 || avc.getPaddingTop() != 0
-                || avc.getPaddingRight() != 0 || avc.getPaddingBottom() != 0) {
-            avc.setPadding(0, 0, 0, 0);
-        }
-        float wantTx = restricted ? 11.6f * s : 0f;
-        if (Math.abs(avc.getTranslationX() - wantTx) > 0.1f) {
-            avc.setTranslationX(wantTx);
         }
     }
 }

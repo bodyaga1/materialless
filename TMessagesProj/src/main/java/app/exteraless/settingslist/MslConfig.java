@@ -21,6 +21,8 @@ public final class MslConfig {
     public static final String KEY_DIVIDERS_FROM_TEXT = "dividers_from_text";
     public static final String KEY_ORDER = "item_order";
     public static final String KEY_KNOWN = "known_items";
+    /** Кнопка «Лог изменений» в самом верху настроек. */
+    public static final String KEY_CHANGELOG_BUTTON = "changelog_button";
 
     public static final String DEBLOAT_PREMIUM = "debloat_prem";
     public static final String DEBLOAT_STARS = "debloat_stars";
@@ -55,6 +57,11 @@ public final class MslConfig {
 
     public static boolean enabled() {
         return bool(KEY_ENABLED, true);
+    }
+
+    /** Показывать кнопку «Лог изменений». Когда «Список настроек» выключен, кнопка видна всегда. */
+    public static boolean changelogButton() {
+        return !enabled() || bool(KEY_CHANGELOG_BUTTON, true);
     }
 
     public static boolean regroup() {

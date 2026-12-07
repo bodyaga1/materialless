@@ -4588,7 +4588,9 @@ public class ChatActivityEnterView extends FrameLayout implements
             @Override
             protected void dispatchDraw(@NonNull Canvas canvas) {
                 boolean isMenuState = isAudioVideoSendButtonInMenuState();
-                if (!audioVideoButtonContainerForbidden && !isMenuState) {
+                // materialless: подложка панели ввода рисует круг своего размера и в чатах без голосовых
+                final float plateRadius = app.exteraless.appearance.InputPlate.sendCircleRadius(ChatActivityEnterView.this);
+                if ((!audioVideoButtonContainerForbidden || plateRadius > 0) && !isMenuState) {
                     float s = 1;
                     if (expandStickersButton != null) {
                         if (expandStickersButton.getVisibility() == View.VISIBLE) {
@@ -4596,17 +4598,26 @@ public class ChatActivityEnterView extends FrameLayout implements
                         }
                     }
 
-                    final float r = dpf2(19);
-                    paint.setColor(getThemedColor(Theme.key_chat_messagePanelSend));
-                    final float margin = dpf2(3);
-                    final float height = dpf2(38);
-                    final float width = dpf2(38);
-                    backgroundRect.set(
-                            getMeasuredWidth() - width - margin,
-                            getMeasuredHeight() - height - margin,
-                            getMeasuredWidth() - margin,
-                            getMeasuredHeight() - margin
-                    );
+                    final float r;
+                    paint.setColor(getThemedColor(Theme.key_chat_messagePanelSend) | 0xFF000000);
+                    if (plateRadius > 0) {
+                        r = plateRadius;
+                        final float cx = getMeasuredWidth() - dpf2(22);
+                        final float cy = getMeasuredHeight() - dpf2(22);
+                        backgroundRect.set(cx - r, cy - r, cx + r, cy + r);
+                    } else {
+                        r = dpf2(19);
+                        paint.setColor(getThemedColor(Theme.key_chat_messagePanelSend));
+                        final float margin = dpf2(3);
+                        final float height = dpf2(38);
+                        final float width = dpf2(38);
+                        backgroundRect.set(
+                                getMeasuredWidth() - width - margin,
+                                getMeasuredHeight() - height - margin,
+                                getMeasuredWidth() - margin,
+                                getMeasuredHeight() - margin
+                        );
+                    }
 
                     canvas.save();
                     canvas.scale(s, s, backgroundRect.centerX(), backgroundRect.centerY());
@@ -4827,7 +4838,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                     if (drawDictHoldIcon(this, canvas)) {
                         return;
                     }
-                    if (audioVideoButtonContainerForbidden && !NekoConfig.useChatAttachMediaMenu.Bool()) {
+                    if (audioVideoButtonContainerForbidden && !NekoConfig.useChatAttachMediaMenu.Bool()
+                            && !app.exteraless.appearance.InputPlate.styled(ChatActivityEnterView.this)) {
                         tmpRectF.set(0, 0, getMeasuredWidth(), getMeasuredHeight());
                         tmpRectF.inset(dp(10f), dp(10f));
                         Drawable d = getCurrentState() == ChatActivityEnterViewStaticIconView.State.VIDEO ? cameraOutline : micOutline;
@@ -4846,7 +4858,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                     if (drawDictHoldIcon(this, canvas)) {
                         return;
                     }
-                    if (audioVideoButtonContainerForbidden && !NekoConfig.useChatAttachMediaMenu.Bool()) {
+                    if (audioVideoButtonContainerForbidden && !NekoConfig.useChatAttachMediaMenu.Bool()
+                            && !app.exteraless.appearance.InputPlate.styled(ChatActivityEnterView.this)) {
                         tmpRectF.set(0, 0, getMeasuredWidth(), getMeasuredHeight());
                         tmpRectF.inset(dp(7.5f), dp(7.5f));
                         Drawable d = getCurrentState() == ChatActivityEnterViewAnimatedIconView.State.VIDEO ? cameraOutline : micOutline;
@@ -11293,7 +11306,8 @@ public class ChatActivityEnterView extends FrameLayout implements
             org.telegram.ui.Dictation.Dictation.refreshModels();
         }
 
-        audioVideoButtonContainer.setAlpha(audioVideoButtonContainerForbidden ? 0.5f : 1.0f);
+        audioVideoButtonContainer.setAlpha(audioVideoButtonContainerForbidden
+                && !app.exteraless.appearance.InputPlate.styled(this) ? 0.5f : 1.0f);
         audioVideoButtonContainer.invalidate();
         updateAudioVideoSendButtonColor();
         audioVideoSendButton.invalidate();
@@ -13915,7 +13929,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     public boolean canShowMessageTransition() {
         boolean r = moveToSendStateRunnable != null && (messageSendPreview == null || !messageSendPreview.isShowing()) && System.currentTimeMillis() - sentFromPreview > 300;
         sentFromPreview = -1;
-        return r;
+        return app.exteraless.features.MessageMotion.onCanShowMessageTransition(this, r); // materialless: анимации сообщений
     }
 
     private int lastRecordState;
@@ -15630,6 +15644,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (emojiButton != null && !(emojiButton instanceof ImageView)) {
             setIconColorFilter(emojiButton, new PorterDuffColorFilter(getThemedColor(Theme.key_glass_defaultIcon), PorterDuff.Mode.SRC_IN));
         }
+        app.exteraless.appearance.InputPlate.onColorsUpdated(this); // materialless: цвета иконок подложки
         final int selectorColor = getThemedColor(Theme.key_listSelector);
         if (!emojiSelectorApplied || selectorColor != lastEmojiSelectorColor) {
             emojiSelectorApplied = true;
@@ -15685,6 +15700,21 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
     }
 
+    /** materialless: подложка панели ввода включилась: кнопка справа становится непрозрачной, значок тёмным. */
+    public void onInputPlateApplied() {
+        if (audioVideoButtonContainer == null) {
+            return;
+        }
+        if (audioVideoButtonContainerForbidden && Math.abs(audioVideoButtonContainer.getAlpha() - 0.5f) < 0.01f) {
+            audioVideoButtonContainer.setAlpha(1.0f);
+        }
+        updateAudioVideoSendButtonColor();
+        audioVideoButtonContainer.invalidate();
+        if (audioVideoSendButton != null) {
+            audioVideoSendButton.invalidate();
+        }
+    }
+
     private void updateAudioVideoSendButtonColor() {
         if (audioVideoSendButton == null || audioVideoButtonContainer == null) {
             return;
@@ -15693,6 +15723,10 @@ public class ChatActivityEnterView extends FrameLayout implements
         int color = audioVideoButtonContainerForbidden || isMenuState
                 ? getThemedColor(Theme.key_glass_defaultIcon)
                 : Color.WHITE;
+        if (!isMenuState && app.exteraless.appearance.InputPlate.styled(this)) {
+            // materialless: тёмный значок на светлом круге подложки
+            color = app.exteraless.appearance.InputPlate.onAccentColor(getThemedColor(Theme.key_chat_messagePanelSend));
+        }
         setIconColorFilter(audioVideoSendButton, new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
         audioVideoButtonContainer.setBackground(isMenuState
                 ? Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector))

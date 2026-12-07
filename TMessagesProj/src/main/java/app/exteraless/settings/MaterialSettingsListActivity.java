@@ -79,6 +79,8 @@ public class MaterialSettingsListActivity extends BaseFragment {
         add(T_SWITCH, MslConfig.KEY_DIVIDERS, tr("Разделители между пунктами", "Dividers between items"), null);
         add(T_SWITCH, MslConfig.KEY_DIVIDERS_FROM_TEXT, tr("Разделители от начала текста", "Dividers start at the text"),
                 tr("Линия начинается там же, где текст пункта, а не от иконки", "The line starts where the item text starts instead of at the icon"));
+        add(T_SWITCH, MslConfig.KEY_CHANGELOG_BUTTON, tr("Кнопка «Лог изменений»", "\"Changelog\" button"),
+                tr("Показывать кнопку в самом верху настроек", "Show the button at the very top of settings"));
         add(T_INFO, null, tr("Изменения видны на главном экране настроек.",
                 "Changes are visible on the main settings screen."), null);
 
@@ -106,6 +108,9 @@ public class MaterialSettingsListActivity extends BaseFragment {
         if (MslConfig.KEY_DIVIDERS_FROM_TEXT.equals(r.key)) {
             return MslConfig.dividersFromText();
         }
+        if (MslConfig.KEY_CHANGELOG_BUTTON.equals(r.key)) {
+            return MslConfig.changelogButton();
+        }
         return MslConfig.bool(r.key, false);
     }
 
@@ -127,7 +132,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
             if (view instanceof TextCheckCell) {
                 ((TextCheckCell) view).setChecked(value);
             }
-            if (r.key.startsWith("debloat_")) {
+            if (r.key.startsWith("debloat_") || MslConfig.KEY_CHANGELOG_BUTTON.equals(r.key)) {
                 // карточка порядка не должна показывать скрытые пункты
                 refresh();
             }
@@ -265,6 +270,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
         private final LinearLayout list;
         private final TextView empty;
         private final TextView reset;
+        private final LinearLayout changelogRow;
         private final ArrayList<View> rowViews = new ArrayList<>();
         private int fixedCount;
         private int drag = -1, target = -1;
@@ -298,6 +304,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
             LinearLayout.LayoutParams changelogLp = new LinearLayout.LayoutParams(-1, dp(ROW_DP));
             changelogLp.bottomMargin = dp(GAP_DP + 6);
             column.addView(changelog, changelogLp);
+            changelogRow = changelog;
 
             empty = new TextView(context);
             empty.setText(tr("Открой настройки Telegram один раз и вернись сюда: пункты появятся в этом списке.",
@@ -362,6 +369,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
         }
 
         void bindItems() {
+            changelogRow.setVisibility(MslConfig.changelogButton() ? VISIBLE : GONE);
             list.removeAllViews();
             rowViews.clear();
             fixedCount = accountTitles.size();
