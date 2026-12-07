@@ -270,23 +270,27 @@ public final class SettingsListTweaks {
     }
 
     private static List<UItem> applySectionsOfThree(List<UItem> list) {
-        int start = -1;
+        // Шапка профиля сверху тоже кастомная тень, поэтому версию ищем с конца (последняя такая тень).
         int versionIdx = list.size();
-        for (int i = 0; i < list.size(); i++) {
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (isVersionShadow(list.get(i))) {
+                versionIdx = i;
+                break;
+            }
+        }
+        int start = -1;
+        for (int i = 0; i < versionIdx; i++) {
             UItem it = list.get(i);
-            if (start < 0 && (isAccount(it) || (isOption(it) && it.id != ID_CHANGELOG))) {
+            if (isAccount(it) || (isOption(it) && it.id != ID_CHANGELOG)) {
                 start = i;
                 // заголовок «Аккаунты» остаётся над первым блоком
                 if (i > 0 && isHeader(list.get(i - 1))) {
                     start = i - 1;
                 }
-            }
-            if (isVersionShadow(it)) {
-                versionIdx = i;
                 break;
             }
         }
-        if (start < 0 || start >= versionIdx) {
+        if (start < 0) {
             return list;
         }
         List<UItem> out = new ArrayList<>(list.subList(0, start));

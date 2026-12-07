@@ -86,7 +86,7 @@ public final class ChangelogHelper {
                 if (body.isEmpty()) {
                     continue;
                 }
-                if (section.version.equals(BuildVars.BUILD_VERSION_STRING)) {
+                if (section.version.equals(normalize(BuildVars.BUILD_VERSION_STRING))) {
                     start = versions.size();
                 }
                 versions.add(section.version);
@@ -127,7 +127,7 @@ public final class ChangelogHelper {
         }
         int start = 0;
         for (int i = 0; i < sections.size(); i++) {
-            if (sections.get(i).version.equals(current)) {
+            if (sections.get(i).version.equals(normalize(current))) {
                 start = i;
                 break;
             }
@@ -161,12 +161,14 @@ public final class ChangelogHelper {
         }
         String version = null;
         StringBuilder body = new StringBuilder();
-        for (String line : text.replace("\r", "").split("\n")) {
-            if (line.startsWith("## ")) {
+        for (String raw : text.replace("\uFEFF", "").replace("\r", "").split("\n")) {
+            final String line = raw.trim();
+            // заголовок версии: «## 1.3.2», «# 1.3.2», «## v1.3.2», «## Версия 1.3.2»
+            if (line.matches("^#{1,2}(?!#).*")) {
                 if (version != null) {
                     list.add(new Section(version, body.toString()));
                 }
-                version = line.substring(3).trim();
+                version = normalize(line.replaceFirst("^#+", ""));
                 body = new StringBuilder();
             } else if (version != null) {
                 body.append(line).append('\n');
@@ -176,6 +178,17 @@ public final class ChangelogHelper {
             list.add(new Section(version, body.toString()));
         }
         return list;
+    }
+
+    /** «v1.3.2», «Версия 1.3.2», « 1.3.2 » → «1.3.2». */
+    private static String normalize(String version) {
+        if (version == null) {
+            return "";
+        }
+        String v = version.trim();
+        v = v.replaceFirst("(?iu)^(версия|version)\\s*", "");
+        v = v.replaceFirst("^[vV](?=\\d)", "");
+        return v.trim();
     }
 
     private static String read(String lang) {
