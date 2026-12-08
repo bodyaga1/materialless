@@ -57,7 +57,7 @@ public final class InputPlate {
     private static final float LIGHTEN = 10f;
 
     private static final float DIAM = 140f;
-    private static final float DONE_DIAM = 128f;
+    private static final float DONE_DIAM = DIAM;
     private static final float FWD_PLATE_UP = 20f;
     private static final float AV_CX = 270f;
     private static final float AV_DIAM = 96f;
@@ -1026,16 +1026,30 @@ public final class InputPlate {
         View done = (View) asType(field(view, "doneButton"), View.class);
         if (done != null && done.getVisibility() == View.VISIBLE && done.getWidth() > 0) {
             try {
+                // круг рисуется за пределы родных 44dp кнопки: родители не должны его обрезать
+                ViewParent doneParent = done.getParent();
+                while (doneParent instanceof ViewGroup && doneParent != view) {
+                    ((ViewGroup) doneParent).setClipChildren(false);
+                    ((ViewGroup) doneParent).setClipToPadding(false);
+                    doneParent = doneParent.getParent();
+                }
                 if (done instanceof ChatActivityEnterView.SendButton) {
+                    ChatActivityEnterView.SendButton b = (ChatActivityEnterView.SendButton) done;
                     int size = Math.round(DONE_DIAM * s);
                     if (st.doneSize != size) {
-                        ChatActivityEnterView.SendButton b = (ChatActivityEnterView.SendButton) done;
                         b.setCircleSize(size);
                         float pad = AndroidUtilities.dp(18) - size / 2f;
                         b.setCirclePadding(pad, pad);
-                        b.invalidate();
                         st.doneSize = size;
                     }
+                    // как у кнопки справа в обычном режиме: круг того же диаметра, что эмодзи, тёмный значок
+                    int accent;
+                    try {
+                        accent = Theme.getColor(Theme.key_chat_messagePanelSend);
+                    } catch (Throwable e) {
+                        accent = 0xFFEBBD88;
+                    }
+                    b.setPlate(size, onAccentColor(accent));
                 }
                 Rect r = posInView(view, done);
                 float ncx = r.left + done.getWidth() - AndroidUtilities.dp(22);
@@ -1057,6 +1071,13 @@ public final class InputPlate {
         View done = (View) asType(field(view, "doneButton"), View.class);
         if (done != null) {
             try {
+                if (done instanceof ChatActivityEnterView.SendButton) {
+                    ChatActivityEnterView.SendButton b = (ChatActivityEnterView.SendButton) done;
+                    b.setPlate(0, 0);
+                    b.setCircleSize(-1);
+                    b.setCirclePadding(0f, 0f);
+                    st.doneSize = -1;
+                }
                 done.setScaleX(1f);
                 done.setScaleY(1f);
                 done.setTranslationX(0f);
