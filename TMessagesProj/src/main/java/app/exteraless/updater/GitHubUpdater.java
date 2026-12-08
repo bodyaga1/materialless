@@ -31,6 +31,8 @@ import java.text.SimpleDateFormat;
 import java.util.Locale;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -228,30 +230,91 @@ public final class GitHubUpdater {
         return null;
     }
 
+    /**
+     * Выбирает файл релиза: сначала готовый .apk, а если его нет, то ZIP-архив с APK внутри
+     * (такой лежит у релизов сборки). Внутри каждой группы приоритет: своя архитектура, universal, любой.
+     */
     private static JSONObject pickAsset(JSONArray assets) {
         if (assets == null) {
             return null;
         }
-        JSONObject universal = null;
-        JSONObject any = null;
-        String abi = Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "";
+        String abi = Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0].toLowerCase(Locale.ROOT) : "";
+        JSONObject best = null;
+        int bestScore = -1;
         for (int i = 0; i < assets.length(); i++) {
             JSONObject asset = assets.optJSONObject(i);
             String name = asset == null ? "" : asset.optString("name").toLowerCase(Locale.ROOT);
-            if (!name.endsWith(".apk")) {
+            boolean apk = name.endsWith(".apk");
+            boolean zip = name.endsWith(".zip");
+            if (!apk && !zip) {
                 continue;
             }
-            if (!abi.isEmpty() && name.contains(abi.toLowerCase(Locale.ROOT))) {
-                return asset;
+            if (zip && (name.contains("mapping") || name.contains("symbols") || name.contains("source"))) {
+                continue;
             }
-            if (name.contains("universal") && universal == null) {
-                universal = asset;
+            int score;
+            if (!abi.isEmpty() && name.contains(abi)) {
+                score = 3;
+            } else if (name.contains("universal")) {
+                score = 2;
+            } else if (!name.contains("armeabi") && !name.contains("x86")) {
+                score = 1;
+            } else {
+                continue;
             }
-            if (any == null && !name.contains("armeabi") && !name.contains("x86")) {
-                any = asset;
+            // APK напрямую лучше архива: не нужна распаковка
+            score = score * 2 + (apk ? 1 : 0);
+            if (score > bestScore) {
+                bestScore = score;
+                best = asset;
             }
         }
-        return universal != null ? universal : any;
+        return best;
+    }
+
+    /** Достаёт из ZIP нужный APK (своя архитектура, потом universal, потом любой) в dir и возвращает его. */
+    private static File extractApk(File zip, File dir) throws Exception {
+        String abi = Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0].toLowerCase(Locale.ROOT) : "";
+        try (ZipFile archive = new ZipFile(zip)) {
+            ZipEntry best = null;
+            int bestScore = -1;
+            java.util.Enumeration<? extends ZipEntry> entries = archive.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                String name = entry.getName().toLowerCase(Locale.ROOT);
+                if (entry.isDirectory() || !name.endsWith(".apk") || name.contains("__macosx")) {
+                    continue;
+                }
+                int score;
+                if (!abi.isEmpty() && name.contains(abi)) {
+                    score = 3;
+                } else if (name.contains("universal")) {
+                    score = 2;
+                } else if (!name.contains("armeabi") && !name.contains("x86")) {
+                    score = 1;
+                } else {
+                    score = 0;
+                }
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = entry;
+                }
+            }
+            if (best == null) {
+                throw new IllegalStateException("No APK inside " + zip.getName());
+            }
+            // только имя файла, без путей из архива (защита от zip-slip)
+            String fileName = new File(best.getName()).getName().replaceAll("[^A-Za-z0-9._-]", "_");
+            File out = new File(dir, fileName);
+            try (InputStream input = archive.getInputStream(best); OutputStream output = new FileOutputStream(out)) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = input.read(buffer)) > 0) {
+                    output.write(buffer, 0, read);
+                }
+            }
+            return out;
+        }
     }
 
     private static int[] version(String... sources) {
@@ -385,6 +448,7 @@ public final class GitHubUpdater {
         download = call;
         new Thread(() -> {
             boolean ok = false;
+            File result = target;
             try (Response response = call.execute()) {
                 ResponseBody body = response.body();
                 if (!response.isSuccessful() || body == null) {
@@ -409,6 +473,11 @@ public final class GitHubUpdater {
                         }
                     }
                 }
+                if (target.getName().toLowerCase(Locale.ROOT).endsWith(".zip")) {
+                    // в релизе лежит ZIP с APK: распаковываем и ставим сам APK
+                    result = extractApk(target, dir);
+                    target.delete();
+                }
                 ok = true;
             } catch (Exception e) {
                 if (!call.isCanceled()) {
@@ -416,11 +485,12 @@ public final class GitHubUpdater {
                 }
             }
             final boolean success = ok;
+            final File apk = result;
             AndroidUtilities.runOnUIThread(() -> {
                 download = null;
                 if (success) {
                     listener.onFinished(true, false);
-                    install(activity, target);
+                    install(activity, apk);
                 } else {
                     target.delete();
                     listener.onFinished(false, call.isCanceled());

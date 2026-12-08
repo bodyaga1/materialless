@@ -40,8 +40,8 @@ public class AboutHeaderCell extends LinearLayout {
     /** Цвет подложки иконки приложения, как R.color.ic_background в exteraGram. */
     public static final int LOGO_BACKGROUND = 0xFF1B1A16;
 
-    /** Подложка иконки exteraless (набор ml_exteraless_old). */
-    public static final int EXTERALESS_LOGO_BACKGROUND = 0xFF161511;
+    /** Подложка светлой иконки exteraless (ml_exteraless_light_about). */
+    public static final int EXTERALESS_LOGO_BACKGROUND = 0xFFE9D4B7;
 
     /** Путь формы логотипа. Считается один раз, сбрасывается при смене режима. */
     private Path shapePath;
@@ -66,7 +66,7 @@ public class AboutHeaderCell extends LinearLayout {
      *                   и иконка exteraless вместо materialless.
      */
     public AboutHeaderCell(Context context, boolean exteraless) {
-        this(context, exteraless ? R.drawable.ml_exteraless_old_about
+        this(context, exteraless ? R.drawable.ml_exteraless_light_about
                         : org.telegram.ui.Components.SpinningLogoView.currentSet().about,
                 exteraless ? EXTERALESS_LOGO_BACKGROUND : LOGO_BACKGROUND,
                 LocaleController.getString(exteraless ? R.string.ExteralessName : R.string.OpenExtera), true);

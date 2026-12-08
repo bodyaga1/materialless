@@ -1,3 +1,17 @@
+## 1.4.2
+**Fixed**
+- Changelog: the plate has borders at the top and bottom, the text slides under them when scrolling and no longer reaches the very edge of the plate
+- Over-the-air update: if a release contains a ZIP archive with an APK, it is downloaded, the APK is extracted from it automatically and the install starts
+
+**Changed**
+- The “exteraless settings” and “ayugram settings” icons in the settings list now match materialless: a dark cookie on a light tile with a light glyph
+- The exteraless and Ayugram section headers inside settings: new icons, a light circle with a dark cookie and a light glyph
+
+## 1.4.1
+**Changed**
+- The exteraless and Ayugram section headers inside settings: light icons (a dark cookie on a beige background, like the light materialless icon)
+- Changelog: the plate has borders at the top and bottom, the text slides under them when scrolling
+
 ## 1.4.0
 **Fixed**
 - Input bar plate: when replying or editing, the top of the plate now sits right above the reply panel instead of leaving a large empty gap

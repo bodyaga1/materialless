@@ -650,7 +650,7 @@ public class OpenExteraAyuMomentsActivity extends BaseNekoSettingsActivity {
             View view;
             switch (viewType) {
                 case TYPE_ABOUT:
-                    view = new AboutHeaderCell(mContext, R.drawable.ml_ayugram_about, 0xFF171611, "Ayugram", false);
+                    view = new AboutHeaderCell(mContext, R.drawable.ml_ayugram_light_about, 0xFFE9D4B7, "Ayugram", false);
                     view.setTag(RecyclerListView.TAG_NOT_SECTION);
                     break;
                 case TYPE_EXPANDABLE_SWITCH:

@@ -1548,9 +1548,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             iconView.setImageResource(icon);
             applyIconColors(iconView, iconBackground, iconColorTop, iconColorBottom, resourcesProvider);
-            if (!mini && (icon == R.drawable.ml_tile_exteraless || icon == R.drawable.ml_tile_ayu_settings)) {
-                applyLightGlyph(iconView, iconBackground, iconColorTop, iconColorBottom, resourcesProvider);
-            }
             // строки «Настройки materialless / exteraless / ayugram»: плитка обычного размера,
             // увеличена только печенька с самолётиком внутри неё
             large = false;
@@ -1576,24 +1573,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             subtitleView.setText(subtitle);
             setValue(value);
             updateColors();
-        }
-
-        /** Значки «Настройки exteraless» и «Настройки ayugram»: светлая печенька на тёмной плитке (тональные режимы). */
-        private static void applyLightGlyph(
-                ImageView iconView,
-                Background iconBackground,
-                int iconColorTop,
-                int iconColorBottom,
-                Theme.ResourcesProvider resourcesProvider
-        ) {
-            final boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
-            if (app.exteraless.appearance.M3ListItems.enabled()) {
-                iconBackground.setMonetColor(app.exteraless.appearance.M3ListItems.tonalForeground(iconColorTop, iconColorBottom));
-                iconView.setColorFilter(app.exteraless.appearance.M3ListItems.tonalBackground(iconColorTop, iconColorBottom), PorterDuff.Mode.SRC_IN);
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && Theme.getActiveTheme().isMonet()) {
-                iconBackground.setMonetColor(MonetHelper.getColor(dark ? "a1_800" : "a1_600"));
-                iconView.setColorFilter(MonetHelper.getColor("a1_100"), PorterDuff.Mode.SRC_IN);
-            }
         }
 
         public static void applyIconColors(

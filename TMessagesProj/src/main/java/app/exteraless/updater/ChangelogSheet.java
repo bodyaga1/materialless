@@ -313,7 +313,10 @@ public class ChangelogSheet extends Dialog {
                 outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(22));
             }
         });
-        notesView.setPadding(dp(16), dp(14), dp(16), dp(14));
+        // границы подложки: текст уходит под линию в 10dp от верхнего и нижнего края (клип по отступу)
+        scrollView.setPadding(0, dp(10), 0, dp(10));
+        scrollView.setClipToPadding(true);
+        notesView.setPadding(dp(16), dp(4), dp(16), dp(4));
         scrollView.addView(notesView, new FrameLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         container.addView(scrollView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 14, 0, 14));
 
