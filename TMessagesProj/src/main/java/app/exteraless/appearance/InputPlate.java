@@ -127,6 +127,7 @@ public final class InputPlate {
         boolean pillValid;
         int pillW, pillH, pillTop, pillBottom, pillColor;
         int sendSize = -1;
+        int doneSize = -1;
         boolean scaleReset;
         int tintColor;
         PorterDuffColorFilter attFilter, emoFilter;
@@ -713,12 +714,26 @@ public final class InputPlate {
         st.pillCw = cw;
     }
 
+    /** Вертикальный центр child в координатах view: только layout-позиции, без матриц и translation. */
+    private static float nativeCenterY(ViewGroup view, View child) {
+        int y = child.getTop() + child.getHeight() / 2 - child.getScrollY();
+        View cur = child;
+        ViewParent p = child.getParent();
+        while (p instanceof ViewGroup && cur != view) {
+            ViewGroup g = (ViewGroup) p;
+            y += g.getTop() - g.getScrollY();
+            cur = g;
+            p = g.getParent();
+        }
+        return y;
+    }
+
     /** Центр строки кнопок по вертикали (в координатах view) по родному центру ref, без выхода за низ. */
     private static float rowCenter(ChatActivityEnterView view, View ref, float s) {
         float D = DIAM * s;
         float cy;
         try {
-            cy = centerInView(view, ref)[1] + CENTER_DY * s;
+            cy = nativeCenterY(view, ref) + CENTER_DY * s;
         } catch (Throwable e) {
             cy = view.getHeight() - AndroidUtilities.dp(22) + CENTER_DY * s;
         }
@@ -1006,31 +1021,32 @@ public final class InputPlate {
             }
         }
 
-        // кнопки «галочка» и отправки: круг с центром 977.5
-        View[] buttons = new View[]{
-                (View) asType(field(view, "doneButton"), View.class)};
-        for (int i = 0; i < buttons.length; i++) {
-            View c = buttons[i];
-            if (c == null) {
-                continue;
-            }
+        // «галочка» редактирования: круг DONE_DIAM с центром (RIGHT_CX, cy),
+        // тот же механизм, что у кнопки справа; масштаб не трогаем (у неё своя анимация входа)
+        View done = (View) asType(field(view, "doneButton"), View.class);
+        if (done != null && done.getVisibility() == View.VISIBLE && done.getWidth() > 0) {
             try {
-                if (c.getVisibility() != View.VISIBLE || c.getWidth() <= 0) {
-                    continue;
+                if (done instanceof ChatActivityEnterView.SendButton) {
+                    int size = Math.round(DONE_DIAM * s);
+                    if (st.doneSize != size) {
+                        ChatActivityEnterView.SendButton b = (ChatActivityEnterView.SendButton) done;
+                        b.setCircleSize(size);
+                        float pad = AndroidUtilities.dp(18) - size / 2f;
+                        b.setCirclePadding(pad, pad);
+                        b.invalidate();
+                        st.doneSize = size;
+                    }
                 }
-                float px = c.getWidth() - 60f * s;
-                float py = c.getHeight() / 2f;
-                float fr = DONE_DIAM * s / (120f * s);
-                c.setPivotX(px);
-                c.setPivotY(py);
-                c.setScaleX(fr);
-                c.setScaleY(fr);
-                c.setTranslationX(RIGHT_CX * s - (c.getLeft() + px));
-                c.setTranslationY(cy - (c.getTop() + py));
+                Rect r = posInView(view, done);
+                float ncx = r.left + done.getWidth() - AndroidUtilities.dp(22);
+                float ncy = r.top + done.getHeight() - AndroidUtilities.dp(22);
+                done.setTranslationX(RIGHT_CX * s - ncx);
+                done.setTranslationY(cy - ncy);
             } catch (Throwable e) {
                 FileLog.e(e);
             }
         }
+
         placeRight(view, st, s, cy);
         st.noattActive = true;
     }
