@@ -48,10 +48,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
 
     private int aboutRow;
 
+    private int dockHeaderRow;
     private int dockRow;
     private int dockSettingsRow;
     private int dockDividerRow;
 
+    private int listHeaderRow;
     private int listRow;
     private int listSettingsRow;
     private int listDividerRow;
@@ -60,8 +62,10 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private int exteralessLinkDividerRow;
 
     private int splashSpeedRow;
+    private int clientsHeaderRow;
     private int separateAyuRow;
     private int separateExteralessRow;
+    private int clientsDividerRow;
 
     private int hatRow;
 
@@ -71,12 +75,15 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private int pinnedRow;
     private int unlinkedStickersRow;
     private int inputPlateRow;
+    private int inAppHeaderRow;
     private int inAppRow;
     private int inAppSettingsRow;
     private int inAppDividerRow;
+    private int motionHeaderRow;
     private int motionRow;
     private int motionSettingsRow;
     private int motionDividerRow;
+    private int stickersHeaderRow;
     private int quickStickersRow;
     private int quickStickersSettingsRow;
     private int quickStickersDividerRow;
@@ -108,6 +115,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             exteralessLinkDividerRow = addRow();
         }
 
+        dockHeaderRow = addRow("dockHeader");
         dockRow = addRow("floatingDock");
         dockSettingsRow = -1;
         if (AppearanceConfig.floatingDock.Bool()) {
@@ -115,6 +123,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         }
         dockDividerRow = addRow();
 
+        listHeaderRow = addRow("settingsHeader");
         listRow = addRow("materialSettingsListSwitch");
         listSettingsRow = -1;
         if (MslConfig.enabled()) {
@@ -122,6 +131,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         }
         listDividerRow = addRow();
 
+        inAppHeaderRow = addRow("notificationsHeader");
         inAppRow = addRow("inAppNotifications");
         inAppSettingsRow = -1;
         if (BuiltInFeatures.inAppEnabled()) {
@@ -129,6 +139,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         }
         inAppDividerRow = addRow();
 
+        motionHeaderRow = addRow("messagesHeader");
         motionRow = addRow("messageMotion");
         motionSettingsRow = -1;
         if (app.exteraless.features.MessageMotion.enabled()) {
@@ -136,23 +147,27 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         }
         motionDividerRow = addRow();
 
+        stickersHeaderRow = addRow("stickersHeader");
         quickStickersRow = addRow("quickStickers");
         quickStickersSettingsRow = -1;
         if (app.exteraless.features.QuickStickers.enabled()) {
             quickStickersSettingsRow = addRow("quickStickersSettings");
         }
+        favStickersRow = addRow("favStickers");
+        unlinkedStickersRow = addRow("unlinkedStickers");
         quickStickersDividerRow = addRow();
+
+        clientsHeaderRow = addRow("clientsHeader");
+        separateAyuRow = addRow("separateAyuSettings");
+        separateExteralessRow = addRow("separateExteralessSettings");
+        clientsDividerRow = addRow();
 
         pluginsHeaderRow = addRow("pluginsHeader");
         hatRow = addRow("newYearHat");
         hideShortcutsRow = addRow("hideShortcuts");
-        favStickersRow = addRow("favStickers");
         pinnedRow = addRow("unlimitedPinnedDialogs");
-        unlinkedStickersRow = addRow("unlinkedStickers");
         inputPlateRow = addRow("inputPlate");
         splashSpeedRow = addRow("splashSpeed");
-        separateAyuRow = addRow("separateAyuSettings");
-        separateExteralessRow = addRow("separateExteralessSettings");
         pluginsDividerRow = addRow();
 
         badgesRow = addRow("badges");
@@ -457,6 +472,18 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                         cell.setText(getString(R.string.OpenExteraLinks));
                     } else if (position == pluginsHeaderRow) {
                         cell.setText(tr("Функции", "Features"));
+                    } else if (position == dockHeaderRow) {
+                        cell.setText("Dock");
+                    } else if (position == listHeaderRow) {
+                        cell.setText(tr("Настройки", "Settings"));
+                    } else if (position == inAppHeaderRow) {
+                        cell.setText(tr("Уведомления", "Notifications"));
+                    } else if (position == motionHeaderRow) {
+                        cell.setText(tr("Сообщения", "Messages"));
+                    } else if (position == stickersHeaderRow) {
+                        cell.setText(tr("Стикеры", "Stickers"));
+                    } else if (position == clientsHeaderRow) {
+                        cell.setText(tr("Клиенты", "Clients"));
                     }
                     break;
                 }
@@ -497,7 +524,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                         cell.setIcon(R.drawable.msg_pin);
                     } else if (position == unlinkedStickersRow) {
                         cell.setTextAndCheck(tr("Стикеры без привязки к паку", "Unlinked stickers"),
-                                BuiltInFeatures.unlinkedStickers(), true);
+                                BuiltInFeatures.unlinkedStickers(), false);
                         cell.setIcon(R.drawable.msg_sticker);
                     } else if (position == inputPlateRow) {
                         cell.setTextAndCheck(tr("Подложка панели ввода", "Input plate"),
@@ -517,7 +544,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                         cell.setIcon(R.drawable.msg_message);
                     } else if (position == quickStickersRow) {
                         cell.setTextAndCheck(tr("Быстрые стикеры", "Quick stickers"),
-                                app.exteraless.features.QuickStickers.enabled(), quickStickersSettingsRow != -1);
+                                app.exteraless.features.QuickStickers.enabled(), true);
                         cell.setIcon(R.drawable.msg_sticker);
                     }
                     break;
@@ -530,7 +557,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     } else if (position == splashSpeedRow) {
                         final String[] names = {tr("Быстро", "Fast"), tr("Обычно", "Normal"), tr("Медленно", "Slow")};
                         cell.setTextAndValueAndIcon(tr("Скорость анимации запуска", "Launch animation speed"),
-                                names[BuiltInFeatures.splashSpeed()], R.drawable.msg_autodelete, true);
+                                names[BuiltInFeatures.splashSpeed()], R.drawable.msg_autodelete, false);
                     } else if (position == dockSettingsRow) {
                         cell.setTextAndIcon(tr("Настройки dock", "Dock settings"),
                                 R.drawable.msg_settings, false);
@@ -545,7 +572,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                                 R.drawable.msg_settings, false);
                     } else if (position == quickStickersSettingsRow) {
                         cell.setTextAndIcon(tr("Настройки стикеров", "Sticker settings"),
-                                R.drawable.msg_settings, false);
+                                R.drawable.msg_settings, true);
                     } else if (position == badgesRow) {
                         cell.setTextAndIcon(getString(R.string.OpenExteraBadges),
                                 R.drawable.msg_emoji_gem, false);
@@ -583,7 +610,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         public int getItemViewType(int position) {
             if (position == aboutRow) {
                 return TYPE_ABOUT;
-            } else if (position == linksHeaderRow || position == pluginsHeaderRow) {
+            } else if (position == linksHeaderRow || position == pluginsHeaderRow || position == dockHeaderRow
+                    || position == listHeaderRow || position == inAppHeaderRow || position == motionHeaderRow
+                    || position == stickersHeaderRow || position == clientsHeaderRow) {
                 return TYPE_HEADER;
             } else if (position == splashSpeedRow || position == exteralessLinkRow) {
                 return TYPE_TEXT;
@@ -594,7 +623,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 return TYPE_CHECK;
             } else if (position == dockDividerRow || position == listDividerRow
                     || position == inAppDividerRow || position == motionDividerRow || position == quickStickersDividerRow
-                    || position == exteralessLinkDividerRow || position == pluginsDividerRow
+                    || position == exteralessLinkDividerRow || position == pluginsDividerRow || position == clientsDividerRow
                     || position == badgesDividerRow) {
                 return TYPE_SHADOW;
             } else if (position == linksDividerRow) {
