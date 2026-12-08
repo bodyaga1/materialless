@@ -299,6 +299,21 @@ public class ChangelogSheet extends Dialog {
         };
         notesScroll = scrollView;
         scrollView.setVerticalScrollBarEnabled(false);
+        // тёмная подложка под текстом: фон карточки, затемнённый к чёрному
+        final int cardColor = color(Theme.key_dialogBackground);
+        final int plateColor = android.graphics.Color.rgb(
+                Math.round(android.graphics.Color.red(cardColor) * 0.6f),
+                Math.round(android.graphics.Color.green(cardColor) * 0.6f),
+                Math.round(android.graphics.Color.blue(cardColor) * 0.6f));
+        scrollView.setBackground(Theme.createRoundRectDrawable(dp(22), plateColor));
+        scrollView.setClipToOutline(true);
+        scrollView.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(22));
+            }
+        });
+        notesView.setPadding(dp(16), dp(14), dp(16), dp(14));
         scrollView.addView(notesView, new FrameLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         container.addView(scrollView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 14, 0, 14));
 

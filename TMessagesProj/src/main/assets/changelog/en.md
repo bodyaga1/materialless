@@ -1,3 +1,12 @@
+## 1.4.0
+**Fixed**
+- Input bar plate: when replying or editing, the top of the plate now sits right above the reply panel instead of leaving a large empty gap
+- Input bar plate: after closing the reply the plate top returns to its place immediately, without leaving the screen
+
+**Changed**
+- Changelog: the text sits on a dark rounded plate
+- The “exteraless settings” and “ayugram settings” icons are light: a light cookie on a dark tile
+
 ## 1.3.9
 **Fixed**
 - Input bar plate: the paperclip, the input field and the right button are finally no longer clipped at the top (the native input row height, 44dp, was cutting them)

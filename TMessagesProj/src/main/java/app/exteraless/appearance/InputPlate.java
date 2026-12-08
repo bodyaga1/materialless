@@ -113,6 +113,7 @@ public final class InputPlate {
         int plateTopInset, plateExtra, plateArgb;
         int dynTop = -1;
         GradientDrawable plateBase;
+        PlateDrawable plateView;
         float[] plateRadii;
 
         // «таблетка» текста
@@ -478,6 +479,7 @@ public final class InputPlate {
         if (TRANSLUCENT && BLUR && !blurFailed) {
             view.setBackground(null);
             st.plateInDraw = true;
+            st.plateView = null;
             st.plateDrawable = d;
             st.plateTopInset = topInset;
             st.plateExtra = extra;
@@ -486,7 +488,8 @@ public final class InputPlate {
             view.setWillNotDraw(false);
         } else {
             st.plateInDraw = false;
-            view.setBackground(new InsetDrawable(d, 0, topInset, 0, -extra));
+            st.plateView = new PlateDrawable(d, topInset, extra);
+            view.setBackground(st.plateView);
         }
         view.setPadding(0, 0, 0, 0);
         view.setClipChildren(false);
@@ -749,16 +752,76 @@ public final class InputPlate {
         return y;
     }
 
+    /** Подложка с изменяемым верхним отступом: смена отступа не вызывает перерасчёт раскладки. */
+    private static final class PlateDrawable extends Drawable {
+        final GradientDrawable base;
+        int top;
+        final int bottom;
+
+        PlateDrawable(GradientDrawable base, int top, int bottom) {
+            this.base = base;
+            this.top = top;
+            this.bottom = bottom;
+        }
+
+        void setTopInset(int t) {
+            if (top != t) {
+                top = t;
+                invalidateSelf();
+            }
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            base.setBounds(b.left, b.top + top, b.right, b.bottom + bottom);
+            base.draw(canvas);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            base.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(android.graphics.ColorFilter colorFilter) {
+            base.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
+        }
+    }
+
     /**
-     * Верх подложки: в одну строку ровно на PLATE_R над центром кнопок, тогда дуга углов концентрична
-     * кнопкам и зазор до них везде одинаковый. Когда поле выросло вверх, подложка растёт вместе с ним.
+     * Верх подложки считается от реальной геометрии, а не от высоты вью: в одну строку ровно на PLATE_R над
+     * центром кнопок (дуга углов концентрична кнопкам, зазор везде 32 px), выросшее поле поднимает верх на тот
+     * же зазор над «таблеткой», панель ответа или правки (topView) поднимает его над своей верхней кромкой.
      */
     private static void updatePlateTop(ChatActivityEnterView view, State st, float s, float cy) {
         if (st.plateBase == null || isForwardBar(view, st)) {
             return;
         }
-        float exact = cy - PLATE_R * s;
-        int want = exact <= 10f * s ? Math.max(0, Math.round(exact)) : Math.round(4f * s);
+        float D = DIAM * s;
+        float top = cy - PLATE_R * s;
+        FrameLayout cont = st.cont;
+        if (cont != null && cont.getHeight() > 0) {
+            int contTop;
+            try {
+                contTop = posInView(view, cont).top;
+            } catch (Throwable e) {
+                contTop = cont.getTop();
+            }
+            float pillTop = Math.min(cy - D / 2f,
+                    contTop + CENTER_DY * s - (D - AndroidUtilities.dp(44)) / 2f);
+            top = Math.min(top, pillTop - (PLATE_R * s - D / 2f));
+        }
+        View tv = (View) asType(field(view, "topView"), View.class);
+        if (tv != null && tv.getVisibility() == View.VISIBLE && tv.getHeight() > 0) {
+            top = Math.min(top, tv.getTop() + tv.getTranslationY() - 12f * s);
+        }
+        int want = Math.max(0, Math.round(top));
         if (want == st.plateTopInset && want == st.dynTop) {
             return;
         }
@@ -766,9 +829,8 @@ public final class InputPlate {
         st.plateTopInset = want;
         if (st.plateInDraw) {
             view.invalidate();
-        } else {
-            view.setBackground(new InsetDrawable(st.plateBase, 0, want, 0, -st.plateExtra));
-            view.setPadding(0, 0, 0, 0);
+        } else if (st.plateView != null) {
+            st.plateView.setTopInset(want);
         }
     }
 
