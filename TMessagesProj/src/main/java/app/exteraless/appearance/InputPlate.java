@@ -155,6 +155,14 @@ public final class InputPlate {
         return st != null && st.layoutOk;
     }
 
+    /** На сколько px поднять клип контейнера полей: кнопки и «таблетка» выше родной строки ввода. */
+    public static int clipExtraTop(ChatActivityEnterView view) {
+        if (!styled(view) || view.getWidth() <= 0) {
+            return 0;
+        }
+        return Math.round(48f * view.getWidth() / 1080f);
+    }
+
     /** Радиус круга кнопки голосовых/отправки в px или -1, если подложка не активна. */
     public static float sendCircleRadius(ChatActivityEnterView view) {
         if (!styled(view) || view.getWidth() <= 0) {
