@@ -1,3 +1,7 @@
+## 1.3.9
+**Fixed**
+- Input bar plate: the paperclip, the input field and the right button are finally no longer clipped at the top (the native input row height, 44dp, was cutting them)
+
 ## 1.3.8
 **Fixed**
 - Input bar plate: the top corners now follow the paperclip and right button circles, the gap to the buttons is equal on every side, and the plate is lower and covers fewer messages
