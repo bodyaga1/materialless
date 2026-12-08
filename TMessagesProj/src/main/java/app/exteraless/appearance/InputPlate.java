@@ -64,7 +64,7 @@ public final class InputPlate {
     private static final float AV_SHIFT = 84f;
 
     /** Насколько панель выше родной (px на 1080): подложка начинается выше, кнопкам хватает места. */
-    private static final float EXTRA_TOP = 18f;
+    private static final float EXTRA_TOP = 54f;
     /** Сдвиг центра строки кнопок относительно родного центра скрепки (px на 1080, вверх). */
     private static final float CENTER_DY = -9f;
     /** Центр круглой кнопки справа: симметрично скрепке (32 px от края). */
