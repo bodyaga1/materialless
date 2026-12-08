@@ -1,3 +1,13 @@
+## 1.4.3
+**Fixed**
+- Input plate: the bottom edge of the message list is raised, the last messages no longer slide under the plate
+- Input plate: while it is enabled, the system navigation bar is hidden in chats (swipe from the edge to show it)
+
+**Changed**
+- The materialless screen: groups are labelled “Dock”, “Settings”, “Notifications”, “Messages” and “Stickers”
+- “Unlimited favorite stickers” and “Unlinked stickers” moved to the “Stickers” group
+- New “Clients” block: “ayugram settings” and “exteraless settings” switches, both on by default
+
 ## 1.4.2
 **Fixed**
 - Changelog: the plate has borders at the top and bottom, the text slides under them when scrolling and no longer reaches the very edge of the plate
