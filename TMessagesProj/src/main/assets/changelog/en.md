@@ -1,3 +1,8 @@
+## 1.3.8
+**Fixed**
+- Input bar plate: the top corners now follow the paperclip and right button circles, the gap to the buttons is equal on every side, and the plate is lower and covers fewer messages
+- Input bar plate: the input field, the paperclip and the right button are no longer clipped at the top (the panel container’s padding was cutting them)
+
 ## 1.3.7
 **Fixed**
 - The changelog is now shown on the first launch after an update: the app waits until the main screen is open and tries again if the window could not be shown
