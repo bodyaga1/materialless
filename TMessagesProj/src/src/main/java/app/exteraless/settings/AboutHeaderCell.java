@@ -1,0 +1,208 @@
+package app.exteraless.settings;
+
+import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.text.TextUtils;
+import android.graphics.Canvas;
+import android.graphics.Rect;
+import android.widget.FrameLayout;
+import android.graphics.Path;
+import android.view.HapticFeedbackConstants;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import app.exteraless.icons.IconPacksConfig;
+import app.exteraless.icons.IconShapeHelper;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.BuildVars;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.LayoutHelper;
+
+/**
+ * About-шапка корневого экрана exteraless.
+ * Порт HeaderSettingsCell из exteraGram 12.9.0: логотип 72dp,
+ * название 20sp bold, версия 15sp bold с кодом сборки в скобках.
+ *
+ * Форма логотипа — маска лаунчера, а не жёсткий круг: на прошивке со сквирклом
+ * или каплей иконка в настройках выглядит так же, как на рабочем столе
+ *. Переключается долгим
+ * нажатием по самому логотипу, отдельной строки нет и у exteraGram.
+ */
+public class AboutHeaderCell extends LinearLayout {
+
+    /** Цвет подложки иконки приложения, как R.color.ic_background в exteraGram. */
+    public static final int LOGO_BACKGROUND = 0xFF1B1A16;
+
+    /** Подложка светлой иконки exteraless (ml_exteraless_light_about). */
+    public static final int EXTERALESS_LOGO_BACKGROUND = 0xFFE9D4B7;
+
+    /** Путь формы логотипа. Считается один раз, сбрасывается при смене режима. */
+    private Path shapePath;
+    private final ImageView logo;
+    private ImageView hatView;
+    private boolean allowHat = true;
+
+    private Path shapePath() {
+        if (shapePath == null) {
+            shapePath = IconShapeHelper.getFinalIconShapePath(72, 72, 18);
+        }
+        return shapePath;
+    }
+
+    /** Шапка materialless: логотип и название выбранной иконки приложения. */
+    public AboutHeaderCell(Context context) {
+        this(context, false);
+    }
+
+    /**
+     * @param exteraless true — шапка раздела exteraless: название «exteraless»
+     *                   и иконка exteraless вместо materialless.
+     */
+    public AboutHeaderCell(Context context, boolean exteraless) {
+        this(context, exteraless ? R.drawable.ml_exteraless_light_about
+                        : org.telegram.ui.Components.SpinningLogoView.currentSet().about,
+                exteraless ? EXTERALESS_LOGO_BACKGROUND : LOGO_BACKGROUND,
+                LocaleController.getString(exteraless ? R.string.ExteralessName : R.string.OpenExtera), true);
+    }
+
+    /** Шапка произвольного раздела: свой логотип, подложка и название; шапочка Деда Мороза только у materialless. */
+    public AboutHeaderCell(Context context, int logoRes, int logoBackground, CharSequence titleText, boolean allowHat) {
+        super(context);
+        this.allowHat = allowHat;
+        setOrientation(VERTICAL);
+        setGravity(Gravity.CENTER);
+
+        logo = new ImageView(context) {
+            @Override
+            public void draw(Canvas canvas) {
+                canvas.save();
+                canvas.clipPath(shapePath());
+                super.draw(canvas);
+                canvas.restore();
+            }
+        };
+        logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        logo.setBackgroundColor(logoBackground);
+        logo.setImageResource(logoRes);
+        logo.setOnLongClickListener(v -> {
+            IconPacksConfig.toggleSystemIconShape();
+            IconShapeHelper.invalidate();
+            shapePath = null;
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS,
+                    HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+            v.invalidate();
+            return true;
+        });
+        addView(logo, LayoutHelper.createLinear(72, 72,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 40, 0, 0));
+
+        TextView title = new TextView(context);
+        title.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        title.setTypeface(AndroidUtilities.bold());
+        title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
+        title.setGravity(Gravity.CENTER);
+        title.setSingleLine(true);
+        title.setText(titleText);
+
+        // Шапка Деда Мороза стоит по центру над двумя последними буквами «ss».
+        // Позиция считается по метрикам текста, поэтому не зависит от шрифта и размера.
+        final ImageView hat = new ImageView(context);
+        hatView = hat;
+        hat.setVisibility(allowHat && app.exteraless.appearance.NewYearHat.enabled() ? VISIBLE : GONE);
+        hat.setImageResource(R.drawable.ml_title_hat);
+        hat.setScaleType(ImageView.ScaleType.FIT_XY);
+
+        FrameLayout titleHolder = new FrameLayout(context) {
+            @Override
+            protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                CharSequence text = title.getText();
+                int len = text == null ? 0 : text.length();
+                if (len < 2 || hat.getVisibility() == GONE) {
+                    return;
+                }
+                android.text.TextPaint paint = title.getPaint();
+                String str = text.toString();
+                // Горизонталь: середина между началом и концом последних двух букв.
+                float start = paint.measureText(str, 0, len - 2);
+                float end = paint.measureText(str, 0, len);
+                // ширина шапочки равна ширине «ss», пропорции сохраняются (PNG 66×61)
+                final int hatW = Math.round((end - start) * 1.05f);
+                final int hatH = Math.round(hatW * 61f / 66f);
+                float centerX = title.getLeft() + title.getPaddingLeft() + (start + end) / 2f;
+                // Вертикаль: верх строчной «s», шапка слегка заходит на неё.
+                Rect bounds = new Rect();
+                paint.getTextBounds("s", 0, 1, bounds);
+                float sTop = title.getTop() + title.getBaseline() + bounds.top;
+                int hatLeft = Math.round(centerX - hatW / 2f);
+                int hatBottom = Math.round(sTop) + Math.round(hatH * 0.1f);
+                hat.layout(hatLeft, hatBottom - hatH, hatLeft + hatW, hatBottom);
+            }
+        };
+        titleHolder.setClipChildren(false);
+        titleHolder.setClipToPadding(false);
+        titleHolder.addView(title, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+        titleHolder.addView(hat, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT));
+        setClipChildren(false);
+        setClipToPadding(false);
+        addView(titleHolder, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL, 50, 26, 50, 0));
+
+        TextView version = new TextView(context);
+        version.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+        version.setTypeface(AndroidUtilities.bold());
+        version.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+        version.setGravity(Gravity.CENTER);
+        version.setLineSpacing(AndroidUtilities.dp(2), 1f);
+        version.setText(buildVersionString());
+        addView(version, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL, 60, 2, 60, 28));
+    }
+
+    /** Показывает или прячет шапочку по переключателю; вызывается при каждой привязке ячейки. */
+    public void refreshHat() {
+        if (hatView == null) {
+            return;
+        }
+        int visibility = allowHat && app.exteraless.appearance.NewYearHat.enabled() ? VISIBLE : GONE;
+        if (hatView.getVisibility() != visibility) {
+            hatView.setVisibility(visibility);
+            requestLayout();
+            invalidate();
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        refreshHat();
+    }
+
+    public void setOnLogoClickListener(OnClickListener listener) {
+        logo.setOnClickListener(listener);
+    }
+
+    /** "12.9.2 (1258)" — версия плюс versionCode из PackageInfo, как в оригинале. */
+    public static String buildVersionString() {
+        StringBuilder sb = new StringBuilder(BuildVars.BUILD_VERSION_STRING);
+        try {
+            PackageInfo info = ApplicationLoader.applicationContext.getPackageManager()
+                    .getPackageInfo(ApplicationLoader.applicationContext.getPackageName(), 0);
+            if (info != null) {
+                sb.append(" (").append(info.versionCode).append(")");
+            }
+        } catch (Exception ignore) {
+        }
+        if (!TextUtils.isEmpty(BuildVars.BUILD_COMMIT_ID)) {
+            sb.append(" · ").append(BuildVars.BUILD_COMMIT_ID);
+        }
+        return sb.toString();
+    }
+}

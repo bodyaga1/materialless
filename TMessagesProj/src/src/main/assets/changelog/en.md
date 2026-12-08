@@ -1,0 +1,86 @@
+## 1.4.1
+**Changed**
+- The “materialless settings” icon is light, like exteraless and ayugram: a light cookie on a dark tile
+- The exteraless and Ayugram section headers inside settings: light icons (a dark cookie on a beige background, like the light materialless icon)
+- Changelog: the plate has borders at the top and bottom, the text slides under them when scrolling
+
+## 1.4.0
+**Fixed**
+- Input bar plate: when replying or editing, the top of the plate now sits right above the reply panel instead of leaving a large empty gap
+- Input bar plate: after closing the reply the plate top returns to its place immediately, without leaving the screen
+
+**Changed**
+- Changelog: the text sits on a dark rounded plate
+- The “exteraless settings” and “ayugram settings” icons are light: a light cookie on a dark tile
+
+## 1.3.9
+**Fixed**
+- Input bar plate: the paperclip, the input field and the right button are finally no longer clipped at the top (the native input row height, 44dp, was cutting them)
+
+## 1.3.8
+**Fixed**
+- Input bar plate: the top corners now follow the paperclip and right button circles, the gap to the buttons is equal on every side, and the plate is lower and covers fewer messages
+- Input bar plate: the input field, the paperclip and the right button are no longer clipped at the top (the panel container’s padding was cutting them)
+
+## 1.3.7
+**Fixed**
+- The changelog is now shown on the first launch after an update: the app waits until the main screen is open and tries again if the window could not be shown
+- The input bar plate is raised higher: the paperclip, the input field and the right button are no longer clipped at the top
+
+## 1.3.6
+**Fixed**
+- Input bar plate while editing a message: the check button now has the same size and shape as the emoji circle and sits on the same line
+- Input bar plate: the check icon is dark, like the right button in the normal mode
+- Input bar plate: the check button is no longer clipped at the edges
+
+## 1.3.5
+**New**
+- “materialless light” is now the default icon and sits second in the list, right after “Custom icon”
+- All icons except the New Year one are recolored in the “materialless light” palette: the light versions come right after the main ones, the old ones stay available below
+- “Changelog” is now a regular item of the “Settings list”: drag it around like any other button
+
+**Fixed**
+- A link copied by long-pressing an item in materialless settings now opens that setting instead of saying it doesn’t exist
+- The changelog is now shown after an update even when the app was restored without the splash screen
+
+## 1.3.4
+**New**
+- Over-the-air (OTA) updates: the app checks GitHub releases (bodyaga1/materialless) on its own, shows the changelog, downloads the APK and starts the installation
+- The “materialless light” icon now comes right after “Custom icon” and the main icon
+
+**Fixed**
+- Source links and request headers point to the materialless repository
+
+## 1.3.3
+**New**
+- “Message animations” in materialless settings (formerly the Message Motion plugin): effect and speed for incoming and own messages, a wave when a chat opens, an effect while scrolling and a preview
+- “Quick stickers” in materialless settings (formerly the QuickStickers plugin): hold the sticker button to open a fan of favorite and recent stickers
+- “Settings list”: a switch for the “Changelog” button
+
+**Fixed**
+- Input plate: the right button is the same size as the paperclip and mirrors its position
+- Input plate: buttons are no longer clipped
+- Input plate: the right button is opaque with a dark icon, the paperclip and emoji use the theme color
+- Input plate: the paperclip, text field and right button share one height and one line
+
+## 1.3.2
+**New**
+- “Changelog” button at the very top of settings, separate from the other sections
+- The changelog can be paged back to older versions with the “‹ Newer” / “Older ›” buttons or by swiping
+- Items on the main settings screen are grouped in blocks of 3. The second account joins the first block with two items
+- “Settings list”: second account, “Changelog” and sections of 3 items, including “Junk” items when they are not hidden
+- Icon picker: “Reset” on the left with a dark background, “Keep this one” on the right
+
+**Fixed**
+- The plus on “Custom icon” is centered
+- “Custom icon” no longer disappears when another icon is chosen. The photo is removed only with “Reset”
+- If a custom icon photo is already chosen, the app no longer asks to pick it again
+
+## 1.0.0
+**New**
+- Changelog shown after the app is updated: a centered window over a blurred background
+- “Separate Ayugram settings” switch in materialless settings: Ayumoments move to their own “Ayugram settings” tab under exteraless settings, with the same header as the other sections
+- Launch animation: the cookie and plane fade out, the background dissolves outward from the center. Speed is chosen in materialless settings
+- The materialless, exteraless and ayugram icons in the settings list are larger
+- Custom home screen icon: the “+” button comes first in the icon picker
+- exteraless settings can be moved out of the main settings with a switch in “Features”
