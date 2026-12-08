@@ -27,7 +27,7 @@ def commitId = System.getenv('COMMIT_ID')
 def shortCommit = commitId?.take(7) ?: ''
 def appVersionName = '1.3.5'
 def verName = "${appVersionName}${shortCommit ? "-${shortCommit}" : ''}"
-def verCode = 1286
+def verCode = 1287
 
 def officialVer = appVersionName
 def officialCode = APP_VERSION_CODE
