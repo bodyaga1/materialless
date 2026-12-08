@@ -1,3 +1,10 @@
+[Uploading en.md…]()
+## 1.3.6
+**Fixed**
+- Input bar plate while editing a message: the check button now has the same size and shape as the emoji circle and sits on the same line
+- Input bar plate: the check icon is dark, like the right button in the normal mode
+- Input bar plate: the check button is no longer clipped at the edges
+
 ## 1.3.5
 **New**
 - “materialless light” is now the default icon and sits second in the list, right after “Custom icon”
