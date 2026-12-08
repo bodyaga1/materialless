@@ -3,6 +3,7 @@ package app.exteraless.updater;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.view.View;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -10,6 +11,7 @@ import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
+import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.LaunchActivity;
 
 import java.io.ByteArrayOutputStream;
@@ -46,6 +48,11 @@ public final class ChangelogHelper {
 
     /** За этот запуск процесса вопрос «показывать ли ченжлог» уже решён. */
     private static boolean handled;
+    /** Уже запланирована повторная проверка: цепочки не плодим. */
+    private static boolean scheduled;
+    private static int attempts;
+    private static final int MAX_ATTEMPTS = 40;
+    private static final long RETRY_MS = 700;
 
     /**
      * Вызывается из onResume: после установки обновления система восстанавливает активити,
@@ -56,7 +63,40 @@ public final class ChangelogHelper {
         if (handled || activity == null) {
             return;
         }
-        AndroidUtilities.runOnUIThread(() -> maybeShow(activity), 2500);
+        schedule(activity, 2500);
+    }
+
+    private static void schedule(LaunchActivity activity, long delay) {
+        if (handled || scheduled) {
+            return;
+        }
+        scheduled = true;
+        AndroidUtilities.runOnUIThread(() -> {
+            scheduled = false;
+            maybeShow(activity);
+        }, delay);
+    }
+
+    /** Повтор, пока экран не готов или окно не удалось показать (первый запуск после обновления). */
+    private static void retry(LaunchActivity activity) {
+        if (handled || ++attempts > MAX_ATTEMPTS) {
+            return;
+        }
+        schedule(activity, RETRY_MS);
+    }
+
+    /** Окно приложения готово: размеры известны, фокус есть, главный экран уже открыт. */
+    private static boolean uiReady(LaunchActivity activity) {
+        try {
+            final View decor = activity.getWindow().getDecorView();
+            if (decor == null || decor.getWidth() <= 0 || decor.getHeight() <= 0 || !activity.hasWindowFocus()) {
+                return false;
+            }
+            final INavigationLayout layout = activity.getActionBarLayout();
+            return layout != null && layout.getFragmentStack() != null && !layout.getFragmentStack().isEmpty();
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     public static void maybeShow(LaunchActivity activity) {
@@ -83,21 +123,31 @@ public final class ChangelogHelper {
                     || SharedConfig.appLocked) {
                 return;
             }
+            // первый запуск после обновления: окно ещё не отрисовано, снимок для размытия не снять
+            if (!uiReady(activity)) {
+                retry(activity);
+                return;
+            }
             final String notes = collect(seen, current);
             if (notes == null || notes.isEmpty()) {
                 prefs.edit().putString(KEY_SEEN, current).apply();
                 handled = true;
                 return;
             }
-            handled = true;
             final ChangelogSheet sheet = new ChangelogSheet(activity, null,
                     FloatingDockConfig.tr("Что нового", "What’s new"),
                     FloatingDockConfig.tr("Версия ", "Version ") + current, notes);
             sheet.show();
-            // помечаем версию увиденной только после того, как окно действительно показано
+            if (!sheet.isShowing()) {
+                retry(activity);
+                return;
+            }
+            // версию помечаем увиденной и решённой только после того, как окно действительно показано
+            handled = true;
             prefs.edit().putString(KEY_SEEN, current).apply();
         } catch (Throwable t) {
             FileLog.e(t);
+            retry(activity);
         }
     }
 
