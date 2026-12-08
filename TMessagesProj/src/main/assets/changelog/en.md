@@ -1,4 +1,8 @@
-[Uploading en.md…]()
+## 1.3.7
+**Fixed**
+- The changelog is now shown on the first launch after an update: the app waits until the main screen is open and tries again if the window could not be shown
+- The input bar plate is raised higher: the paperclip, the input field and the right button are no longer clipped at the top
+
 ## 1.3.6
 **Fixed**
 - Input bar plate while editing a message: the check button now has the same size and shape as the emoji circle and sits on the same line
