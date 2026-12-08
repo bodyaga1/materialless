@@ -13688,6 +13688,11 @@ public class ChatActivity extends BaseFragment implements
         checkUi_chatListViewPaddings();
     }
 
+    /** materialless: подложка панели ввода применилась, пересчитываем нижнюю границу списка. */
+    public void refreshInputPlateInset() {
+        checkUi_chatListViewPaddings();
+    }
+
     private void checkUi_chatListViewPaddings() {
         if (chatListView == null) {
             return;
@@ -13700,7 +13705,8 @@ public class ChatActivity extends BaseFragment implements
             paddingBottom = blurredViewBottomOffset + dp(9 + 7)
                 + inputIslandHeightCurrent
                 + getTopicTabsSideSize(TopicsTabsView.Position.BOTTOM)
-                + windowInsetsStateHolder.getAnimatedMaxBottomInset();
+                + windowInsetsStateHolder.getAnimatedMaxBottomInset()
+                + app.exteraless.appearance.InputPlate.listBottomExtra(chatActivityEnterView); // materialless: сообщения не уходят под подложку
         }
 
         final int paddingTop = (int) chatListViewPaddingTop;
