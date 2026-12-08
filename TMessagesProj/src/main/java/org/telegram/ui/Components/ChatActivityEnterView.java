@@ -20889,6 +20889,17 @@ public class ChatActivityEnterView extends FrameLayout implements
             circlePadY = y;
         }
 
+        /** materialless: круглая подложка заданного диаметра (px) и цвет значка; size <= 0 возвращает родной вид. */
+        private int plateSize;
+        private int plateIconColor;
+        public void setPlate(int size, int iconColor) {
+            if (plateSize != size || plateIconColor != iconColor) {
+                plateSize = size;
+                plateIconColor = iconColor;
+                invalidate();
+            }
+        }
+
         private final ColoredImageSpan[] spans = new ColoredImageSpan[1];
         public void setStarsPrice(long price, int count) {
             setStarsPrice(price, count, true);
@@ -20998,7 +21009,8 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             if (aiFxOn) aiFx.drawGlow(canvas, backgroundRect, backgroundPaint.getColor());
             if (isNewDesignSendButton) {
-                canvas.drawRoundRect(backgroundRect, dp(RADIUS), dp(RADIUS), backgroundPaint);
+                final float bgRadius = plateSize > 0 ? backgroundRect.height() / 2f : dp(RADIUS);
+                canvas.drawRoundRect(backgroundRect, bgRadius, bgRadius, backgroundPaint);
             }
             if (aiFxOn) aiFx.drawUnder(canvas, backgroundRect, backgroundPaint.getColor());
 
@@ -21277,6 +21289,10 @@ public class ChatActivityEnterView extends FrameLayout implements
             int color = isNewDesignSendButton ? Color.WHITE : Theme.getColor(Theme.key_chat_messagePanelSend, resourcesProvider);
             int c = Theme.getColor(Theme.key_glass_defaultIcon, resourcesProvider);
             int inverseColor = Theme.getColor(Theme.key_chat_messagePanelVoicePressed, resourcesProvider);
+            if (plateIconColor != 0) {
+                color = plateIconColor;
+                inverseColor = plateIconColor;
+            }
             if (color != drawableColor || c != inactiveDrawableColor || inverseColor != drawableInverseColor) {
                 drawableColor = color;
                 inactiveDrawableColor = c;
@@ -21351,6 +21367,13 @@ public class ChatActivityEnterView extends FrameLayout implements
         private static final int RADIUS = 19;
 
         private void checkBackgroundRect() {
+            if (plateSize > 0 && isNewDesignSendButton) {
+                // materialless: круг подложки с центром в центре родной кнопки (22dp от правого и нижнего краёв)
+                final float cx = getMeasuredWidth() - dpf2(22);
+                final float cy = getMeasuredHeight() - dpf2(22);
+                backgroundRect.set(cx - plateSize / 2f, cy - plateSize / 2f, cx + plateSize / 2f, cy + plateSize / 2f);
+                return;
+            }
             final float margin = dpf2(3);
             final float height = dpf2(38);
             final float width = lerp(
