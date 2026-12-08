@@ -7125,7 +7125,8 @@ public class ChatActivityEnterView extends FrameLayout implements
             final float separatorY = getMeasuredHeight() - animatorInputFieldHeight.getFactor();
             canvas.save();
             if (child == textFieldContainer) {
-                canvas.clipRect(0, separatorY, getMeasuredWidth(), getMeasuredHeight());
+                // materialless: круги подложки (140 px) выше родной строки ввода (44dp), клип поднимаем
+                canvas.clipRect(0, separatorY - app.exteraless.appearance.InputPlate.clipExtraTop(this), getMeasuredWidth(), getMeasuredHeight());
             }
             if (child == topView) {
                 canvas.clipRect(0, 0, getMeasuredWidth(), separatorY);
