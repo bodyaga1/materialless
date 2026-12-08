@@ -4,9 +4,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.ui.LaunchActivity;
 
@@ -42,30 +44,58 @@ public final class ChangelogHelper {
         }
     }
 
+    /** За этот запуск процесса вопрос «показывать ли ченжлог» уже решён. */
+    private static boolean handled;
+
+    /**
+     * Вызывается из onResume: после установки обновления система восстанавливает активити,
+     * заставка при этом не играет, и показывать ченжлог из неё нельзя. Метод безопасно
+     * звать сколько угодно раз, пока вопрос не решён.
+     */
+    public static void scheduleCheck(LaunchActivity activity) {
+        if (handled || activity == null) {
+            return;
+        }
+        AndroidUtilities.runOnUIThread(() -> maybeShow(activity), 2500);
+    }
+
     public static void maybeShow(LaunchActivity activity) {
+        if (handled || activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            return;
+        }
         try {
             final SharedPreferences prefs = ApplicationLoader.applicationContext
                     .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             final String current = BuildVars.BUILD_VERSION_STRING;
             final String seen = prefs.getString(KEY_SEEN, null);
             if (current == null || current.equals(seen)) {
+                handled = true;
                 return;
             }
-            prefs.edit().putString(KEY_SEEN, current).apply();
             if (seen == null && !isUpdatedInstall()) {
-                return; // свежая установка: показывать нечего
+                // свежая установка: показывать нечего
+                prefs.edit().putString(KEY_SEEN, current).apply();
+                handled = true;
+                return;
             }
-            if (!UserConfig.getInstance(UserConfig.selectedAccount).isClientActivated()) {
+            // пока нет входа в аккаунт или включён код-пароль, ждём: версию не помечаем
+            if (!UserConfig.getInstance(UserConfig.selectedAccount).isClientActivated()
+                    || SharedConfig.appLocked) {
                 return;
             }
             final String notes = collect(seen, current);
             if (notes == null || notes.isEmpty()) {
+                prefs.edit().putString(KEY_SEEN, current).apply();
+                handled = true;
                 return;
             }
+            handled = true;
             final ChangelogSheet sheet = new ChangelogSheet(activity, null,
                     FloatingDockConfig.tr("Что нового", "What’s new"),
                     FloatingDockConfig.tr("Версия ", "Version ") + current, notes);
             sheet.show();
+            // помечаем версию увиденной только после того, как окно действительно показано
+            prefs.edit().putString(KEY_SEEN, current).apply();
         } catch (Throwable t) {
             FileLog.e(t);
         }

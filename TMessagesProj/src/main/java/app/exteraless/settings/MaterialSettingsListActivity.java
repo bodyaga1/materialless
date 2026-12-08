@@ -181,6 +181,17 @@ public class MaterialSettingsListActivity extends BaseFragment {
                 }
             }
         }
+        // «Лог изменений» теперь обычный пункт: показываем его в карточке, пока кнопка включена
+        final int changelogAt = ids.indexOf(SettingsListTweaks.ID_CHANGELOG);
+        if (!MslConfig.changelogButton()) {
+            if (changelogAt >= 0) {
+                ids.remove(changelogAt);
+                titles.remove(changelogAt);
+            }
+        } else if (changelogAt < 0) {
+            ids.add(0, SettingsListTweaks.ID_CHANGELOG);
+            titles.add(0, tr("Лог изменений", "Changelog"));
+        }
         int[] order = SettingsListTweaks.readOrder();
         ArrayList<Integer> slots = new ArrayList<>();
         ArrayList<Integer> slotIds = new ArrayList<>();
@@ -257,8 +268,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
 
     // ------------------------------------------------------------------ карточка порядка
     /**
-     * «Лог изменений» отдельной карточкой сверху (вне разделов, не перетаскивается),
-     * дальше другие аккаунты и пункты настроек, разбитые на разделы по 3 пункта.
+     * Другие аккаунты и пункты настроек (включая «Лог изменений»), разбитые на разделы по 3 пункта.
      * Аккаунты стоят на месте, пункты перетаскиваются через все разделы.
      */
     private final class OrderCard extends FrameLayout {
@@ -270,7 +280,6 @@ public class MaterialSettingsListActivity extends BaseFragment {
         private final LinearLayout list;
         private final TextView empty;
         private final TextView reset;
-        private final LinearLayout changelogRow;
         private final ArrayList<View> rowViews = new ArrayList<>();
         private int fixedCount;
         private int drag = -1, target = -1;
@@ -282,29 +291,6 @@ public class MaterialSettingsListActivity extends BaseFragment {
 
             LinearLayout column = new LinearLayout(context);
             column.setOrientation(LinearLayout.VERTICAL);
-
-            // «Лог изменений»: отдельно от разделов
-            LinearLayout changelog = new LinearLayout(context);
-            changelog.setOrientation(LinearLayout.HORIZONTAL);
-            changelog.setGravity(Gravity.CENTER_VERTICAL);
-            changelog.setBackground(sectionBg(true, true, false));
-            changelog.setPadding(dp(20), 0, dp(20), 0);
-            TextView changelogTitle = rowTitle(context, tr("Лог изменений", "Changelog"));
-            changelog.addView(changelogTitle, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView pinned = new TextView(context);
-            pinned.setText(tr("всегда сверху", "always on top"));
-            pinned.setTextSize(14);
-            pinned.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
-            changelog.addView(pinned, new LinearLayout.LayoutParams(-2, -2));
-            changelog.setOnClickListener(v -> {
-                if (getParentActivity() != null) {
-                    app.exteraless.updater.ChangelogHelper.showAll(getParentActivity());
-                }
-            });
-            LinearLayout.LayoutParams changelogLp = new LinearLayout.LayoutParams(-1, dp(ROW_DP));
-            changelogLp.bottomMargin = dp(GAP_DP + 6);
-            column.addView(changelog, changelogLp);
-            changelogRow = changelog;
 
             empty = new TextView(context);
             empty.setText(tr("Открой настройки Telegram один раз и вернись сюда: пункты появятся в этом списке.",
@@ -369,7 +355,6 @@ public class MaterialSettingsListActivity extends BaseFragment {
         }
 
         void bindItems() {
-            changelogRow.setVisibility(MslConfig.changelogButton() ? VISIBLE : GONE);
             list.removeAllViews();
             rowViews.clear();
             fixedCount = accountTitles.size();

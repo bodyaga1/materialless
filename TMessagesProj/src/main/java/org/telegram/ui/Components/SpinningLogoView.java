@@ -49,6 +49,10 @@ public class SpinningLogoView extends View {
     public static LogoSet currentSet() {
         try {
             LauncherIcon icon = AppIcons.current();
+            if (icon.isLightPalette()) {
+                // перекрашенные иконки в тех же цветах, что и «materialless light»
+                return MATERIALLESS_LIGHT;
+            }
             switch (icon) {
                 case MATERIALLESS_LIGHT:
                     return MATERIALLESS_LIGHT;

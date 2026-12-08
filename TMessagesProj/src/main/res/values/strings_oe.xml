@@ -38,6 +38,26 @@
     <string name="AppIconBlueprint" translatable="false">Blueprint</string>
     <string name="AppIconRed" translatable="false">Red</string>
     <string name="AppIconNya" translatable="false">Nya</string>
+    <string name="AppIconExteragramLight" translatable="false">exteragram light</string>
+    <string name="AppIconExteralessOldLight" translatable="false">exteraless light</string>
+    <string name="AppIconAyugramLight" translatable="false">ayugram light</string>
+    <string name="AppIconCherrygramLight" translatable="false">cherrygram light</string>
+    <string name="AppIconBlueprintLight" translatable="false">Blueprint light</string>
+    <string name="AppIconRedLight" translatable="false">Red light</string>
+    <string name="AppIconNyaLight" translatable="false">Nya light</string>
+    <string name="AppIconAyuLight" translatable="false">Ayu light</string>
+    <string name="AppIconQuackLight" translatable="false">Quack light</string>
+    <string name="AppIconGoLight" translatable="false">Go light</string>
+    <string name="AppIconHandLight" translatable="false">Hand light</string>
+    <string name="AppIconMonoLight" translatable="false">Mono light</string>
+    <string name="AppIconNothingLight" translatable="false">Nothing light</string>
+    <string name="AppIconPlusLight" translatable="false">Plus light</string>
+    <string name="AppIconTelegramOriginalLight" translatable="false">Original light</string>
+    <string name="AppIconVintageLight" translatable="false">Vintage light</string>
+    <string name="AppIconAquaLight" translatable="false">Aqua light</string>
+    <string name="AppIconPremiumLight" translatable="false">Premium light</string>
+    <string name="AppIconTurboLight" translatable="false">Turbo light</string>
+    <string name="AppIconNoxLight" translatable="false">Nox light</string>
     <string name="AppIconAyu" translatable="false">Ayu</string>
     <string name="AppIconQuack" translatable="false">Quack</string>
     <string name="AppIconGo" translatable="false">Go</string>

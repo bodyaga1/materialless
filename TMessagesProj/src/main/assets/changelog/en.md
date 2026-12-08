@@ -1,3 +1,13 @@
+## 1.3.5
+**New**
+- “materialless light” is now the default icon and sits second in the list, right after “Custom icon”
+- All icons except the New Year one are recolored in the “materialless light” palette: the light versions come right after the main ones, the old ones stay available below
+- “Changelog” is now a regular item of the “Settings list”: drag it around like any other button
+
+**Fixed**
+- A link copied by long-pressing an item in materialless settings now opens that setting instead of saying it doesn’t exist
+- The changelog is now shown after an update even when the app was restored without the splash screen
+
 ## 1.3.4
 **New**
 - Over-the-air (OTA) updates: the app checks GitHub releases (bodyaga1/materialless) on its own, shows the changelog, downloads the APK and starts the installation

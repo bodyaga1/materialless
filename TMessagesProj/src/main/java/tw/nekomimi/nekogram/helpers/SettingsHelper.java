@@ -145,7 +145,7 @@ public class SettingsHelper {
 
     private static final Set<String> EXTERALESS_SCREENS = new HashSet<>(Arrays.asList(
             "settings", "general", "appearance", "chats", "plugins", "pillstack", "other",
-            "ayumoments", "navigation", "menus", "media", "hiding"));
+            "ayumoments", "navigation", "menus", "media", "hiding", "materialless"));
 
     public static boolean isDeepLink(String path) {
         if (path == null) {
@@ -187,6 +187,8 @@ public class SettingsHelper {
                 return HOST_EXTERALESS + "/pillstack";
             case "exteraless_navigation":
                 return HOST_EXTERALESS + "/navigation";
+            case "materialless":
+                return HOST_EXTERALESS + "/materialless";
             default:
                 return HOST_NAGRAM + "/" + key;
         }
@@ -276,6 +278,9 @@ public class SettingsHelper {
                 case "navigation":
                     fragment = navigation_fragment = new OpenExteraAppNavigationActivity();
                     break;
+                case "materialless":
+                    fragment = neko_fragment = new MateriallessSettingsActivity();
+                    break;
                 case "privacy":
                     fragment = new PrivacySettingsActivity();
                     break;
@@ -303,6 +308,9 @@ public class SettingsHelper {
                     break;
                 case "exteraless":
                     fragment = neko_fragment = new OpenExteraSettingsActivity();
+                    break;
+                case "materialless":
+                    fragment = neko_fragment = new MateriallessSettingsActivity();
                     break;
                 case "exteraless_general":
                     if (TRANSLATOR_ROWS.containsKey(row)) {
