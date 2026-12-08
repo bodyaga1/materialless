@@ -10,6 +10,9 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.app.Activity;
+import android.content.Context;
+import android.content.ContextWrapper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -128,6 +131,7 @@ public final class InputPlate {
         // раскладка кнопок применена: справа рисуется наш круг
         boolean layoutOk;
         boolean colorsNotified;
+        boolean barWatcher;
         float cy;
         boolean pillValid;
         int pillW, pillH, pillTop, pillBottom, pillColor;
@@ -162,6 +166,80 @@ public final class InputPlate {
             return 0;
         }
         return Math.round(48f * view.getWidth() / 1080f);
+    }
+
+    /**
+     * На сколько px поднять нижнюю границу списка сообщений: подложка выше родной панели,
+     * и без этого последние сообщения оказываются под ней.
+     */
+    public static int listBottomExtra(ChatActivityEnterView view) {
+        if (!styled(view) || view.getWidth() <= 0) {
+            return 0;
+        }
+        return Math.round(EXTRA_TOP * view.getWidth() / 1080f);
+    }
+
+    private static Activity activityOf(View view) {
+        Context c = view.getContext();
+        while (c instanceof ContextWrapper) {
+            if (c instanceof Activity) {
+                return (Activity) c;
+            }
+            c = ((ContextWrapper) c).getBaseContext();
+        }
+        return null;
+    }
+
+    /** Системная панель навигации скрыта, пока в чате работает подложка (показывается жестом от края). */
+    private static void setSystemBarHidden(ChatActivityEnterView view, boolean hidden) {
+        try {
+            Activity activity = activityOf(view);
+            if (activity == null || activity.getWindow() == null) {
+                return;
+            }
+            androidx.core.view.WindowInsetsControllerCompat controller =
+                    androidx.core.view.WindowCompat.getInsetsController(activity.getWindow(), activity.getWindow().getDecorView());
+            if (controller == null) {
+                return;
+            }
+            if (hidden) {
+                controller.setSystemBarsBehavior(
+                        androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
+            } else {
+                controller.show(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
+            }
+        } catch (Throwable e) {
+            FileLog.e(e);
+        }
+    }
+
+    /** Один раз за панель: прячет системную панель при показе и возвращает при уходе из чата. */
+    private static void watchSystemBar(ChatActivityEnterView view, State st) {
+        if (st.barWatcher || isForwardBar(view, st)) {
+            return;
+        }
+        st.barWatcher = true;
+        view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                if (styled(view)) {
+                    setSystemBarHidden(view, true);
+                }
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                setSystemBarHidden(view, false);
+            }
+        });
+        // после диалогов и шторки окно получает фокус заново, а панель могла вернуться
+        view.getViewTreeObserver().addOnWindowFocusChangeListener(hasFocus -> {
+            if (hasFocus && styled(view)) {
+                setSystemBarHidden(view, true);
+            }
+        });
+        setSystemBarHidden(view, true);
     }
 
     /** Радиус круга кнопки голосовых/отправки в px или -1, если подложка не активна. */
@@ -619,8 +697,19 @@ public final class InputPlate {
             st.avc.setClipChildren(false);
             st.avc.setClipToPadding(false);
         }
+        boolean firstLayout = !st.layoutOk;
         st.layoutOk = true;
         tintIcons(st, true);
+        if (firstLayout) {
+            watchSystemBar(view, st);
+            try {
+                if (view.getParentFragment() != null) {
+                    view.getParentFragment().refreshInputPlateInset();
+                }
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+        }
         if (!st.colorsNotified) {
             st.colorsNotified = true;
             // значок и прозрачность кнопки справа зависят от styled()
