@@ -64,7 +64,9 @@ public final class InputPlate {
     private static final float AV_SHIFT = 84f;
 
     /** Насколько панель выше родной (px на 1080): подложка начинается выше, кнопкам хватает места. */
-    private static final float EXTRA_TOP = 54f;
+    private static final float EXTRA_TOP = 48f;
+    /** Радиус верхних углов подложки: центр дуги в центре кнопки (102 px от края), зазор до кнопок везде 32 px. */
+    private static final float PLATE_R = 102f;
     /** Сдвиг центра строки кнопок относительно родного центра скрепки (px на 1080, вверх). */
     private static final float CENTER_DY = -9f;
     /** Центр круглой кнопки справа: симметрично скрепке (32 px от края). */
@@ -109,6 +111,8 @@ public final class InputPlate {
         boolean plateInDraw;
         GradientDrawable plateDrawable;
         int plateTopInset, plateExtra, plateArgb;
+        int dynTop = -1;
+        GradientDrawable plateBase;
         float[] plateRadii;
 
         // «таблетка» текста
@@ -458,7 +462,11 @@ public final class InputPlate {
         int topInset = (int) (4 * s0);
         if (isForwardBar(view, st)) {
             topInset -= (int) (FWD_PLATE_UP * s0);
+        } else if (st.dynTop >= 0) {
+            topInset = st.dynTop;
         }
+        st.plateBase = d;
+        st.plateExtra = extra;
         if (TRANSLUCENT && BLUR && !blurFailed) {
             view.setBackground(null);
             st.plateInDraw = true;
@@ -564,8 +572,13 @@ public final class InputPlate {
 
         if (st.tfc != null) {
             st.tfc.setClipChildren(false);
+            // отступ сверху (подложка выше родной) иначе обрезает всё, что рисуется выше него
+            st.tfc.setClipToPadding(false);
         }
         cont.setClipChildren(false);
+        cont.setClipToPadding(false);
+        unclip(cont, view);
+        unclip(st.edit, view);
 
         // круг под скрепкой
         GradientDrawable circle = new GradientDrawable();
@@ -728,6 +741,29 @@ public final class InputPlate {
         return y;
     }
 
+    /**
+     * Верх подложки: в одну строку ровно на PLATE_R над центром кнопок, тогда дуга углов концентрична
+     * кнопкам и зазор до них везде одинаковый. Когда поле выросло вверх, подложка растёт вместе с ним.
+     */
+    private static void updatePlateTop(ChatActivityEnterView view, State st, float s, float cy) {
+        if (st.plateBase == null || isForwardBar(view, st)) {
+            return;
+        }
+        float exact = cy - PLATE_R * s;
+        int want = exact <= 10f * s ? Math.max(0, Math.round(exact)) : Math.round(4f * s);
+        if (want == st.plateTopInset && want == st.dynTop) {
+            return;
+        }
+        st.dynTop = want;
+        st.plateTopInset = want;
+        if (st.plateInDraw) {
+            view.invalidate();
+        } else {
+            view.setBackground(new InsetDrawable(st.plateBase, 0, want, 0, -st.plateExtra));
+            view.setPadding(0, 0, 0, 0);
+        }
+    }
+
     /** Центр строки кнопок по вертикали (в координатах view) по родному центру ref, без выхода за низ. */
     private static float rowCenter(ChatActivityEnterView view, View ref, float s) {
         float D = DIAM * s;
@@ -853,6 +889,7 @@ public final class InputPlate {
         // общий центр строки: скрепка, «таблетка», эмодзи, текст и круг справа
         final float cy = rowCenter(view, att, s);
         st.cy = cy;
+        updatePlateTop(view, st, s, cy);
         try {
             float[] c = centerInView(view, att);
             att.setTranslationX(101.5f * s - c[0]);
@@ -977,6 +1014,7 @@ public final class InputPlate {
         float D = DIAM * s;
         final float cy = rowCenter(view, emo, s);
         st.cy = cy;
+        updatePlateTop(view, st, s, cy);
         ensurePill(view, st, s);
 
         // эмодзи: тёмный круг на месте скрепки (центр 101.5)
