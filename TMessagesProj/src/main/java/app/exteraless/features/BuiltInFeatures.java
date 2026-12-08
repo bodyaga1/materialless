@@ -99,7 +99,7 @@ public final class BuiltInFeatures {
     }
 
     public static boolean separateAyuSettings() {
-        return bool(SEPARATE_AYU, false);
+        return bool(SEPARATE_AYU, true);
     }
 
     public static boolean inputPlate() {
