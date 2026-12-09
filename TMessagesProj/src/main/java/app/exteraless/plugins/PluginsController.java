@@ -667,7 +667,7 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
 
     /** Проверка __app_version__/__sdk_version__ (операторы >=, <=, ==, >, <; без оператора — >=). */
     private String checkVersionConstraints(Plugin p) {
-        if (p.appVersion != null && !checkVersionConstraint(p.appVersion, BuildVars.BUILD_VERSION_STRING)) {
+        if (p.appVersion != null && !checkVersionConstraint(p.appVersion, PluginsConstants.APP_COMPAT_VERSION)) {
             return "requires app " + p.appVersion;
         }
         if (p.sdkVersion != null && !checkVersionConstraint(p.sdkVersion, PluginsConstants.SDK_VERSION)) {

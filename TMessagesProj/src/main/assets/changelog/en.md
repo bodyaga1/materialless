@@ -1,3 +1,7 @@
+## 1.4.6
+**Fixed**
+- Plugins: the “required app version” check compared against the client version (1.4.x), so plugins with `__app_version__` / `__min_version__` such as `>=11.12.0` or `>=12.5.1` got a “requires app” error and could not be enabled. It now compares against exteraGram 12.9.2, the API the client is based on
+
 ## 1.4.5
 **Fixed**
 - Over-the-air updates: Actions build releases (a pre-release tagged ci-…) are now found on any update channel, the “Release” channel used to skip them

@@ -86,6 +86,15 @@ public final class PluginsConstants {
      */
     public static final String SDK_VERSION = "1.4.6.5";
 
+    /**
+     * Версия приложения, о которой мы заявляем плагинам в проверке {@code __app_version__} / {@code __min_version__}.
+     *
+     * Плагины пишутся под нумерацию exteraGram и просят, например, {@code >=11.12.0} или {@code >=12.5.1}.
+     * Своя версия клиента (1.4.x) для этой проверки не годится: все такие плагины получали
+     * «requires app …» и не включались. Значение — версия exteraGram, на API которой опирается клиент.
+     */
+    public static final String APP_COMPAT_VERSION = "12.9.2";
+
     /** Имя движка в карте getEngines(); плагины каталога берут его отсюда. */
     public static final String PYTHON = "python";
 
