@@ -25,9 +25,9 @@ idea {
 def buildTimestamp = System.getenv('BUILD_TIMESTAMP') ?: '0'
 def commitId = System.getenv('COMMIT_ID')
 def shortCommit = commitId?.take(7) ?: ''
-def appVersionName = '1.4.7'
+def appVersionName = '1.4.8'
 def verName = "${appVersionName}${shortCommit ? "-${shortCommit}" : ''}"
-def verCode = 1297
+def verCode = 1298
 
 def officialVer = appVersionName
 def officialCode = APP_VERSION_CODE
