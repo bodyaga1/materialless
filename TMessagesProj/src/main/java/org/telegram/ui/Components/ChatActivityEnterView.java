@@ -747,6 +747,27 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     /**
+     * Центр кнопки паузы / «продолжить» в координатах {@code v}: на уровне кругов вспышки и камеры, а когда их нет
+     * (запись на паузе, просмотр), над верхом подложки с тем же зазором, чтобы кнопка не лежала на подложке ввода.
+     */
+    private float plateVideoButtonsCenterOrAbovePlateIn(View v) {
+        final float y = plateVideoButtonsCenterIn(v);
+        if (!Float.isNaN(y)) {
+            return y;
+        }
+        if (v == null || !app.exteraless.appearance.InputPlate.styled(this)) {
+            return Float.NaN;
+        }
+        final int plateTop = app.exteraless.appearance.InputPlate.plateTopOnScreen(this);
+        if (plateTop < 0) {
+            return Float.NaN;
+        }
+        final int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        return plateTop - dp(10) - dp(22) - loc[1];
+    }
+
+    /**
      * 0 — обычная панель или запись удерживается, 1 — запись заблокирована: общая «таблетка» гаснет,
      * таймер и «Отмена» стоят каждый на своей маленькой.
      */
@@ -1859,7 +1880,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             float moveProgress = 1.0f - yAdd / dp(57);
             // materialless: запись кружка на подложке — пауза такого же размера, как вспышка и смена камеры, и на их уровне
-            final float platePauseCy = sendButtonVisible && isInVideoMode() ? plateVideoButtonsCenterIn(this) : Float.NaN;
+            final float platePauseCy = sendButtonVisible && isInVideoMode() ? plateVideoButtonsCenterOrAbovePlateIn(this) : Float.NaN;
             final float platePauseK = Float.isNaN(platePauseCy) ? 0f : Utilities.clamp(moveProgress, 1f, 0f);
             final int cx = Math.round(lerp(getMeasuredWidth() - AndroidUtilities.dp2(26), getMeasuredWidth() - dp(34), platePauseK));
             final float multilinTooltipOffset = getMeasuredHeight() - dp(194);
@@ -15926,10 +15947,15 @@ public class ChatActivityEnterView extends FrameLayout implements
                 : null);
     }
 
-    private void updateRecordedDeleteIconColors() {
+    public void updateRecordedDeleteIconColors() {
         int dotColor = getThemedColor(Theme.key_chat_recordedVoiceDot);
         int background = getThemedColor(Theme.key_chat_messagePanelBackground);
         int greyColor = getThemedColor(Theme.key_chat_messagePanelVoiceDelete);
+        if (app.exteraless.appearance.InputPlate.styled(this)) {
+            // materialless: мусорка стоит на круге подложки вместо скрепки, цвета только от темы
+            greyColor = app.exteraless.appearance.InputPlate.circleLightIconColor();
+            background = app.exteraless.appearance.InputPlate.circleColor();
+        }
 
         if (recordDeleteImageView != null) {
             recordDeleteImageView.setLayerColor("Cup Red", dotColor);
