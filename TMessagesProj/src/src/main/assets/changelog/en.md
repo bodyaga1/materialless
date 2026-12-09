@@ -1,3 +1,20 @@
+## 1.4.9
+**Fixed**
+- Input panel plate: the plate is now always opaque and follows the current theme colour, it no longer shows through while a round video is being recorded
+
+**Changed**
+- Round video recording: the once-view button is now the same size as the pause button, and both are light with dark icons
+- Round video recording: flash and camera-switch buttons are light circles with dark icons on one shared dark plate
+- Round video recording: the active zoom (1×) selector is light with a dark label, the zoom plate is dark
+- Round video recording: the timer sits on a dark plate
+
+## 1.4.8
+**Changed**
+- Round video recording: the pause button has the same size as the flash and camera-switch buttons and sits on their level
+- Round video recording: the lock, pause, flash, camera-switch and zoom icons are light
+- Round video recording: zoom 1×/2/5 sits on a dark plate with light labels
+- Round video recording: once the recording is locked, the timer and “Cancel” each sit on their own small plate
+
 ## 1.4.7
 **Fixed**
 - Input panel plate: the send button now has a circle of the same size as the attach and voice buttons instead of the small native one

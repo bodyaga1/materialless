@@ -758,28 +758,37 @@ public class ChatActivityEnterView extends FrameLayout implements
         return Math.max(0f, Math.min(1f, slideText.cancelToProgress));
     }
 
-    /** Маленькая «таблетка» под таймер: точка и время по центру, слева на уровне скрепки. */
+    /** Тёмная «таблетка» под таймер: точка и время по центру; при блокировке записи уезжает влево на уровень скрепки. */
     private void drawPlateTimerPill(LinearLayout box, Canvas canvas, Paint paint, RectF rect) {
+        if (recordPanel == null || recordPanel.getVisibility() != VISIBLE || dictHold()
+                || !app.exteraless.appearance.InputPlate.styled(this)) {
+            return;
+        }
         final float p = getPlateRecordPillProgress();
         if (recordDot == null || recordTimerView == null || box.getHeight() <= 0 || getWidth() <= 0) {
             return;
         }
+        final float padX = dp(14);
+        final float gap = Math.max(0, recordTimerView.getLeft() - recordDot.getRight());
+        final float textW = Math.max(dp(40), recordTimerView.getLeftProperty());
+        final float pillW = recordDot.getWidth() + gap + textW + padX * 2f;
         float shift = 0f;
+        float pillLeft = recordDot.getLeft() - padX;
         if (p > 0f) {
             final float s = getWidth() / 1080f;
             final int[] enterLoc = new int[2];
             final int[] boxLoc = new int[2];
             getLocationOnScreen(enterLoc);
             box.getLocationOnScreen(boxLoc);
-            final float padX = dp(14);
-            final float gap = Math.max(0, recordTimerView.getLeft() - recordDot.getRight());
-            final float textW = Math.max(dp(40), recordTimerView.getLeftProperty());
-            final float pillW = recordDot.getWidth() + gap + textW + padX * 2f;
-            final float pillLeft = enterLoc[0] + 32f * s - boxLoc[0];
+            final float lockedLeft = enterLoc[0] + 32f * s - boxLoc[0];
+            pillLeft = lerp(pillLeft, lockedLeft, p);
             shift = (pillLeft + padX - recordDot.getLeft()) * p;
-            rect.set(pillLeft, 0, pillLeft + pillW, box.getHeight());
-            paint.setColor(app.exteraless.appearance.InputPlate.circleColor());
-            paint.setAlpha(Math.round(255f * p));
+        }
+        rect.set(pillLeft, 0, pillLeft + pillW, box.getHeight());
+        // у удерживаемой записи под таймером уже стоит общая тёмная «таблетка»: рисуем свою только когда она гаснет
+        paint.setColor(app.exteraless.appearance.InputPlate.circleColor());
+        paint.setAlpha(Math.round(255f * (p > 0f ? 1f : 0f)));
+        if (paint.getAlpha() > 0) {
             canvas.drawRoundRect(rect, box.getHeight() / 2f, box.getHeight() / 2f, paint);
         }
         if (Math.abs(recordDot.getTranslationX() - shift) > 0.01f) {
@@ -2161,12 +2170,15 @@ public class ChatActivityEnterView extends FrameLayout implements
             drawDictationTarget(canvas, cx, multilinTooltipOffset, (1f - hidePause) * controlsScale * (1f - exitProgress2) * slideToCancelLockProgress, dy); // [DICTATION]
 
             final float cy = lerp(lockY, getMeasuredHeight() - dp(118), Math.max(exitTransition, Math.min(progressToSeekbarStep1, slideToCancelLockProgress))) + dy + dp(38) * hidePause;
-            rectF.set(cx - dpf2(18), cy, cx + dpf2(18), cy + lockSize);
+            // materialless: на подложке кнопка «один раз» такого же размера, как пауза (44dp), а не 36dp
+            final float onceHalfW = platePauseK > 0f ? pillHalfW : dpf2(18);
+            final float onceH = platePauseK > 0f ? lockSize : dpf2(36);
+            rectF.set(cx - onceHalfW, cy, cx + onceHalfW, cy + lockSize);
             onceVisible = delegate != null && delegate.onceVoiceAvailable() && !dictHold(); // [DICT-VOICE] text has no view-once
             if (onceVisible) {
                 final float onceOffset = dpf2(12);
                 rectF.set(
-                    rectF.left, rectF.top - dpf2(36) - onceOffset, rectF.right, rectF.top - onceOffset
+                    rectF.left, rectF.top - onceH - onceOffset, rectF.right, rectF.top - onceOffset
                 );
                 if (onceHint != null) {
                     onceHint.setJointPx(0, rectF.centerY());
@@ -2178,7 +2190,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 canvas.scale(s2, s2, rectF.centerX(), rectF.centerY());
 
                 if (useGlassDesign) { // [DICTATION]
-                    drawFloatPill(canvas, rectF, dpf2(18), 0, 0, 0, 1f, floatGlass(1));
+                    drawFloatPill(canvas, rectF, platePauseK > 0f ? onceHalfW : dpf2(18), 0, 0, 0, 1f, floatGlass(1));
                 } else if (periodBackgroundDrawable != null) {
                     periodBackgroundDrawable.setBounds(
                         (int) (rectF.left - dpf2(3)), (int) (rectF.top - dpf2(3)),
@@ -2599,20 +2611,27 @@ public class ChatActivityEnterView extends FrameLayout implements
         private void applyPlateLockColors() {
             final boolean on = app.exteraless.appearance.InputPlate.styled(ChatActivityEnterView.this);
             if (on) {
-                final int c = app.exteraless.appearance.InputPlate.circleIconColor();
-                // замок и пауза — светлые, как значки вспышки и смены камеры
+                // кнопки светлые, значки замка, паузы, «одного раза» и возобновления — тёмные
+                final int dark = app.exteraless.appearance.InputPlate.circleOnLightColor();
                 final int light = app.exteraless.appearance.InputPlate.circleLightIconColor();
-                if (plateLockFilter == null || c != plateLockColor) {
-                    plateLockColor = c;
-                    plateLockFilter = new PorterDuffColorFilter(c, PorterDuff.Mode.SRC_IN);
+                if (plateLockFilter == null || dark != plateLockColor) {
+                    plateLockColor = dark;
+                    plateLockFilter = new PorterDuffColorFilter(dark, PorterDuff.Mode.SRC_IN);
                 }
                 plateLockColorsOn = true;
                 // updateColors() при смене темы возвращает цвета темы, поэтому перекрашиваем при каждом отличии
-                if (lockPaint.getColor() != light) {
-                    lockPaint.setColor(light);
+                if (lockPaint.getColor() != dark) {
+                    lockPaint.setColor(dark);
                 }
-                if (lockOutlinePaint.getColor() != light) {
-                    lockOutlinePaint.setColor(light);
+                if (lockOutlinePaint.getColor() != dark) {
+                    lockOutlinePaint.setColor(dark);
+                }
+                if (lockBackgroundPaint.getColor() != light) {
+                    lockBackgroundPaint.setColor(light); // «замочная скважина» вырезается цветом кнопки
+                }
+                if (plateOnceColor != dark && periodDrawable != null) {
+                    plateOnceColor = dark;
+                    periodDrawable.updateColors(dark, dark, light);
                 }
                 if (micDrawable.getColorFilter() != plateLockFilter) {
                     micDrawable.setColorFilter(plateLockFilter);
@@ -2622,10 +2641,13 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
             } else if (plateLockColorsOn) {
                 plateLockColorsOn = false;
+                plateOnceColor = 0;
                 lockIconColorApplied = false;
                 updateColors(); // возвращаем цвета темы
             }
         }
+
+        private int plateOnceColor;
 
         /** [DICTATION] the hold-state pills (lock / pause / once / "→A"): a solid, slightly grey pill with a hairline rim
          *  and a soft shadow (light from the top — the offset is never rotated), so they read over white / green bubbles
@@ -2645,8 +2667,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                 floatPath.transform(floatMatrix);
             }
             if (app.exteraless.appearance.InputPlate.styled(ChatActivityEnterView.this)) {
-                // materialless: кнопки записи (замок, пауза, «один раз») на тёмной подложке, как скрепка
-                floatFill.setColor(app.exteraless.appearance.InputPlate.circleColor());
+                // materialless: кнопки записи (замок, пауза, «один раз») светлые, значки на них тёмные
+                floatFill.setColor(app.exteraless.appearance.InputPlate.circleLightIconColor());
                 floatFill.setAlpha((int) (255 * alpha));
                 canvas.drawPath(floatPath, floatFill);
                 return;

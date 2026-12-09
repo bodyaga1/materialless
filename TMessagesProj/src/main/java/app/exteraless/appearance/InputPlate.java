@@ -288,6 +288,11 @@ public final class InputPlate {
         return iconTint();
     }
 
+    /** Тёмный цвет значков на светлых кнопках записи (смена камеры, вспышка, пауза, «один раз», выбранный зум). */
+    public static int circleOnLightColor() {
+        return blend(plateColor(), 0, 0.72f);
+    }
+
     /** Светлый цвет значков и подписей на тёмных кругах записи (смена камеры, вспышка, пауза, зум): кремовый оттенок цвета кнопки. */
     public static int circleLightIconColor() {
         int send;
@@ -951,13 +956,17 @@ public final class InputPlate {
         @Override
         public void draw(Canvas canvas) {
             Rect b = getBounds();
+            // подложка плотная и всегда в цвет текущей темы: цвет берём заново при каждой отрисовке,
+            // а внешняя альфа (анимации записи, затухание родителя) её не просвечивает
+            base.setColor(0xFF000000 | plateColor());
+            base.setAlpha(255);
             base.setBounds(b.left, b.top + top, b.right, b.bottom + bottom);
             base.draw(canvas);
         }
 
         @Override
         public void setAlpha(int alpha) {
-            base.setAlpha(alpha);
+            // намеренно игнорируем: подложка не бывает прозрачной
         }
 
         @Override

@@ -572,9 +572,21 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         return circle;
     }
 
+    /** Единая тёмная подложка под вспышку и смену камеры. */
+    private android.graphics.drawable.GradientDrawable makePlatePill(int color) {
+        android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
+        pill.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        pill.setCornerRadius(dp(40));
+        pill.setColor(color);
+        return pill;
+    }
+
+    private int plateOnLightColor;
+
     private void stylePlateButton(FlashViews.ImageViewInvertable button, boolean on) {
         if (on) {
-            button.setBackground(makePlateCircle(plateCircleColor));
+            // кнопки светлые, значки на них тёмные
+            button.setBackground(makePlateCircle(plateIconColor));
             button.setColorFilter(plateIconFilter);
         } else {
             button.setBackground(null);
@@ -587,8 +599,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
     private void applyPlateButtons(boolean on) {
         if (on) {
-            buttonsLayout.setBackground(null);
-            buttonsLayout.setPadding(dp(11), dp(6), dp(6), dp(6));
+            buttonsLayout.setBackground(makePlatePill(plateCircleColor));
+            buttonsLayout.setPadding(dp(6), dp(6), dp(6), dp(6));
         } else {
             buttonsLayout.setBackground(buttonsGlass);
             buttonsLayout.setPadding(dp(6), dp(6), dp(6), dp(6));
@@ -608,17 +620,19 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         final int plateTop = plateTopProvider != null ? plateTopProvider.getAsInt() : -1;
         final boolean on = plateTop >= 0;
         if (on) {
+            // подложки (общая под вспышку и камеру, зум) тёмные, сами кнопки светлые, значки на них тёмные
             final int circle = app.exteraless.appearance.InputPlate.circleColor();
-            // значки на тёмных кругах светлые (не тёмно-кремовые, как у скрепки)
             final int icon = app.exteraless.appearance.InputPlate.circleLightIconColor();
-            final boolean colorsChanged = plateIconFilter == null || circle != plateCircleColor || icon != plateIconColor;
+            final int onLight = app.exteraless.appearance.InputPlate.circleOnLightColor();
+            final boolean colorsChanged = plateIconFilter == null || circle != plateCircleColor
+                || icon != plateIconColor || onLight != plateOnLightColor;
             if (colorsChanged) {
                 plateCircleColor = circle;
                 plateIconColor = icon;
-                plateIconFilter = new android.graphics.PorterDuffColorFilter(icon, android.graphics.PorterDuff.Mode.MULTIPLY);
+                plateOnLightColor = onLight;
+                plateIconFilter = new android.graphics.PorterDuffColorFilter(onLight, android.graphics.PorterDuff.Mode.MULTIPLY);
             }
-            // зум 1×/2/5 в стиле остальных кнопок: тёмная подложка и светлые подписи
-            zoomSlider.setPlateStyle(true, circle, icon);
+            zoomSlider.setPlateStyle(true, circle, icon, onLight);
             if (!plateButtonsOn || colorsChanged) {
                 plateButtonsOn = true;
                 applyPlateButtons(true);
@@ -641,7 +655,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         } else if (plateButtonsOn) {
             plateButtonsOn = false;
             applyPlateButtons(false);
-            zoomSlider.setPlateStyle(false, 0, 0);
+            zoomSlider.setPlateStyle(false, 0, 0, 0);
         }
     }
 

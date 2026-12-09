@@ -773,13 +773,14 @@ public class InstantCameraZoomSlider extends CameraZoomSliderView {
     private boolean plateStyled;
     private int plateCircle;
     private int plateLight;
+    private int plateOnLight;
     private final android.graphics.Paint platePillPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
 
     /**
-     * Стиль кнопок над подложкой панели ввода: тёмная плотная подложка вместо блюра, светлые подписи,
-     * выбранное деление — чуть более светлый тёмный круг. Без подложки возвращаются цвета темы.
+     * Стиль зума над подложкой панели ввода: тёмная плотная подложка вместо блюра, светлые подписи,
+     * активное деление — светлый круг с тёмной подписью. Без подложки возвращаются цвета темы.
      */
-    public void setPlateStyle(boolean on, int circle, int light) {
+    public void setPlateStyle(boolean on, int circle, int light, int onLight) {
         if (!on) {
             if (plateStyled) {
                 plateStyled = false;
@@ -788,14 +789,14 @@ public class InstantCameraZoomSlider extends CameraZoomSliderView {
             }
             return;
         }
-        if (plateStyled && plateCircle == circle && plateLight == light) {
+        if (plateStyled && plateCircle == circle && plateLight == light && plateOnLight == onLight) {
             return;
         }
         plateStyled = true;
         plateCircle = circle;
         plateLight = light;
-        final int selector = androidx.core.graphics.ColorUtils.blendARGB(circle, light, 0.26f);
-        setColors(circle, Theme.multAlpha(light, 0.55f), light, selector, light);
+        plateOnLight = onLight;
+        setColors(circle, Theme.multAlpha(light, 0.55f), light, light, onLight);
         setToggleTextColor(Theme.multAlpha(light, 0.8f));
         invalidate();
     }
