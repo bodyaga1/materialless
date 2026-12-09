@@ -59,7 +59,8 @@ public final class BadgesController {
             return getBadgeFor(((TLRPC.User) object).id);
         }
         if (object instanceof TLRPC.Chat) {
-            return getBadgeFor(((TLRPC.Chat) object).id);
+            // ключ канала или группы отрицательный, чтобы не совпасть с id пользователя
+            return getBadgeFor(-((TLRPC.Chat) object).id);
         }
         return null;
     }
@@ -70,7 +71,7 @@ public final class BadgesController {
         if (object instanceof TLRPC.User) {
             id = ((TLRPC.User) object).id;
         } else if (object instanceof TLRPC.Chat) {
-            id = ((TLRPC.Chat) object).id;
+            id = -((TLRPC.Chat) object).id;
         }
         if (id == 0) {
             return java.util.Collections.emptyList();

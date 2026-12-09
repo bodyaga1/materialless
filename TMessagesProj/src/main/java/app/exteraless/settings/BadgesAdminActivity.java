@@ -141,6 +141,10 @@ public class BadgesAdminActivity extends BaseFragment {
     }
 
     private CharSequence userTitle(long id) {
+        if (id < 0) {
+            TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-id);
+            return (chat != null ? chat.title + " " : "") + "(" + tr("канал", "channel") + " " + (-id) + ")";
+        }
         TLObject obj = MessagesController.getInstance(currentAccount).getUserOrChat(id);
         if (obj instanceof TLRPC.User) {
             return UserObject.getUserName((TLRPC.User) obj) + " (" + id + ")";
@@ -271,11 +275,11 @@ public class BadgesAdminActivity extends BaseFragment {
         if (!ready()) {
             return;
         }
-        prompt(tr("ID пользователя или @username", "User ID or @username"), "", false, input -> {
+        prompt(tr("ID или @username пользователя, канала, группы", "ID or @username of a user, channel or group"), "", false, input -> {
             long id = resolveUser(input.trim());
             if (id == 0) {
-                toast(false, tr("Не нашёл пользователя. Введи числовой ID или @username, которого клиент уже видел.",
-                        "User not found. Enter a numeric ID or a @username the client has already seen."));
+                toast(false, tr("Не нашёл. Введи числовой ID (для канала с минусом, можно -100…) или @username, который клиент уже видел.",
+                        "Not found. Enter a numeric ID (with a minus for a channel, -100… works too) or a @username the client has already seen."));
                 return;
             }
             BadgesRepository.Entry existing = BadgesRepository.INSTANCE.get(id);
@@ -307,10 +311,21 @@ public class BadgesAdminActivity extends BaseFragment {
         try {
             if (input.startsWith("@")) {
                 TLObject obj = MessagesController.getInstance(currentAccount).getUserOrChat(input.substring(1));
-                return obj instanceof TLRPC.User ? ((TLRPC.User) obj).id : 0;
+                if (obj instanceof TLRPC.User) {
+                    return ((TLRPC.User) obj).id;
+                }
+                // канал или группа хранятся с минусом
+                return obj instanceof TLRPC.Chat ? -((TLRPC.Chat) obj).id : 0;
             }
             long id = Long.parseLong(input);
-            return id > 0 ? id : 0;
+            if (id < 0) {
+                long chatId = -id;
+                if (chatId > 1000000000000L) {
+                    chatId -= 1000000000000L; // формат -100XXXXXXXXXX
+                }
+                return chatId > 0 ? -chatId : 0;
+            }
+            return id;
         } catch (NumberFormatException e) {
             return 0;
         }

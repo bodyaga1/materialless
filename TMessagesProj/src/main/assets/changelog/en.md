@@ -1,3 +1,10 @@
+## 1.4.4
+**Added**
+- Badges for channels and groups: the owner issues them in the “Badges” section by @username or by the channel ID (with a minus, the -100… format works too); the badge shows in the profile, the chat header and the chat list
+
+**Changed**
+- Input plate: the gap between the last message and the panel now matches the gap between messages
+
 ## 1.4.3
 **Fixed**
 - Input plate: the bottom edge of the message list is raised, the last messages no longer slide under the plate

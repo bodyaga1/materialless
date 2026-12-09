@@ -68,6 +68,7 @@ public final class InputPlate {
 
     /** Насколько панель выше родной (px на 1080): подложка начинается выше, кнопкам хватает места. */
     private static final float EXTRA_TOP = 48f;
+    private static final float LIST_GAP_TRIM = 15f;
     /** Радиус верхних углов подложки: центр дуги в центре кнопки (102 px от края), зазор до кнопок везде 32 px. */
     private static final float PLATE_R = 102f;
     /** Сдвиг центра строки кнопок относительно родного центра скрепки (px на 1080, вверх). */
@@ -176,7 +177,8 @@ public final class InputPlate {
         if (!styled(view) || view.getWidth() <= 0) {
             return 0;
         }
-        return Math.round(EXTRA_TOP * view.getWidth() / 1080f);
+        // зазор до последнего сообщения как между сообщениями: на 15 (из 1080) меньше высоты подложки
+        return Math.round((EXTRA_TOP - LIST_GAP_TRIM) * view.getWidth() / 1080f);
     }
 
     private static Activity activityOf(View view) {
