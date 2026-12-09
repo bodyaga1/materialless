@@ -166,11 +166,16 @@ public final class ChangelogHelper {
                 if (body.isEmpty()) {
                     continue;
                 }
-                if (section.version.equals(normalize(BuildVars.BUILD_VERSION_STRING))) {
-                    start = versions.size();
-                }
                 versions.add(section.version);
                 bodies.add(body);
+            }
+            // открываем на текущей версии, а если для неё записи нет, то на ближайшей старшей из имеющихся
+            final String currentVersion = normalize(BuildVars.BUILD_VERSION_STRING);
+            for (int i = 0; i < versions.size(); i++) {
+                if (compare(versions.get(i), currentVersion) <= 0) {
+                    start = i;
+                    break;
+                }
             }
             final ChangelogSheet sheet;
             if (versions.isEmpty()) {
@@ -199,39 +204,79 @@ public final class ChangelogHelper {
         }
     }
 
-    /** Разделы новее увиденной версии, но не больше MAX_SECTIONS; если версию не нашли, то только текущая. */
+    /**
+     * Разделы новее увиденной версии и не новее текущей, но не больше MAX_SECTIONS. Версии сравниваются по числам,
+     * поэтому запись не обязана совпадать с версией сборки: если для неё записи нет, берутся ближайшие старшие.
+     * Если увиденной версии нет (первый запуск), показывается только самый новый подходящий раздел.
+     */
     private static String collect(String seen, String current) {
         final List<Section> sections = parse(read(FloatingDockConfig.tr("ru", "en")));
         if (sections.isEmpty()) {
             return null;
         }
-        int start = 0;
-        for (int i = 0; i < sections.size(); i++) {
-            if (sections.get(i).version.equals(normalize(current))) {
-                start = i;
-                break;
-            }
-        }
+        final String cur = normalize(current);
+        final String prev = seen == null ? null : normalize(seen);
         final StringBuilder out = new StringBuilder();
         int count = 0;
-        for (int i = start; i < sections.size() && count < MAX_SECTIONS; i++) {
-            final Section section = sections.get(i);
-            if (section.version.equals(seen)) {
+        for (Section section : sections) {
+            if (compare(section.version, cur) > 0) {
+                continue;
+            }
+            if (prev != null && compare(section.version, prev) <= 0) {
                 break;
+            }
+            if (section.body.trim().isEmpty()) {
+                continue;
             }
             if (count > 0) {
                 out.append("\n\n");
             }
-            if (i != start || seen != null) {
+            if (prev != null) {
                 out.append("**").append(section.version).append("**\n");
             }
             out.append(section.body.trim());
             count++;
-            if (seen == null) {
+            if (prev == null || count >= MAX_SECTIONS) {
                 break;
             }
         }
         return out.toString();
+    }
+
+    /** Сравнение «1.4.10» и «1.5.0» по числам: <0, 0, >0. */
+    private static int compare(String a, String b) {
+        final int[] x = numbers(a);
+        final int[] y = numbers(b);
+        final int n = Math.max(x.length, y.length);
+        for (int i = 0; i < n; i++) {
+            final int p = i < x.length ? x[i] : 0;
+            final int q = i < y.length ? y[i] : 0;
+            if (p != q) {
+                return p < q ? -1 : 1;
+            }
+        }
+        return 0;
+    }
+
+    private static int[] numbers(String version) {
+        final String v = normalize(version).replaceFirst("[^0-9.].*$", "");
+        final String[] parts = v.split("\\.");
+        final List<Integer> list = new ArrayList<>();
+        for (String part : parts) {
+            if (part.isEmpty()) {
+                continue;
+            }
+            try {
+                list.add(Integer.parseInt(part));
+            } catch (NumberFormatException e) {
+                list.add(0);
+            }
+        }
+        final int[] out = new int[list.size()];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = list.get(i);
+        }
+        return out;
     }
 
     private static List<Section> parse(String text) {
