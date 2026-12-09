@@ -3,9 +3,9 @@ import org.gradle.internal.os.OperatingSystem
 
 plugins {
     id 'com.android.application'
-    id 'com.google.gms.google-services' version '4.5.0'
-    id 'com.google.firebase.crashlytics' version '3.0.8'
-    id 'com.chaquo.python' version '17.0.0'
+    id 'com.google.gms.google-services'
+    id 'com.google.firebase.crashlytics'
+    id 'com.chaquo.python'
     id 'org.telegram.lottie-meta'
     id 'idea'
 }
