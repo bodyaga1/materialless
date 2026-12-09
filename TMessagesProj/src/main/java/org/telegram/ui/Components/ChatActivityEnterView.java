@@ -1944,6 +1944,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             float s = (1f - hidePause) * controlsScale * (1f - exitProgress2) * slideToCancelLockProgress;
             canvas.scale(s, s, cx, lockMiddleY + dy);
+            applyPlateLockColors(); // materialless: значки замка и паузы в цвет подложки панели
 
             rectF.set(cx - dpf2(18), lockY + dy, cx + dpf2(18), lockY + dy + lockSize);
 
@@ -2514,6 +2515,40 @@ public class ChatActivityEnterView extends FrameLayout implements
         private final Path floatPath = new Path();
         private final Matrix floatMatrix = new Matrix();
 
+        private boolean plateLockColorsOn;
+        private int plateLockColor;
+        private PorterDuffColorFilter plateLockFilter;
+
+        /** materialless: пока подложка панели работает, замок, паузу и иконки возобновления красим цветом значков подложки. */
+        private void applyPlateLockColors() {
+            final boolean on = app.exteraless.appearance.InputPlate.styled(ChatActivityEnterView.this);
+            if (on) {
+                final int c = app.exteraless.appearance.InputPlate.circleIconColor();
+                if (plateLockFilter == null || c != plateLockColor) {
+                    plateLockColor = c;
+                    plateLockFilter = new PorterDuffColorFilter(c, PorterDuff.Mode.SRC_IN);
+                }
+                plateLockColorsOn = true;
+                // updateColors() при смене темы возвращает цвета темы, поэтому перекрашиваем при каждом отличии
+                if (lockPaint.getColor() != c) {
+                    lockPaint.setColor(c);
+                }
+                if (lockOutlinePaint.getColor() != c) {
+                    lockOutlinePaint.setColor(c);
+                }
+                if (micDrawable.getColorFilter() != plateLockFilter) {
+                    micDrawable.setColorFilter(plateLockFilter);
+                }
+                if (vidDrawable.getColorFilter() != plateLockFilter) {
+                    vidDrawable.setColorFilter(plateLockFilter);
+                }
+            } else if (plateLockColorsOn) {
+                plateLockColorsOn = false;
+                lockIconColorApplied = false;
+                updateColors(); // возвращаем цвета темы
+            }
+        }
+
         /** [DICTATION] the hold-state pills (lock / pause / once / "→A"): a solid, slightly grey pill with a hairline rim
          *  and a soft shadow (light from the top — the offset is never rotated), so they read over white / green bubbles
          *  and the wallpaper alike. {@code rotation} rotates the SHAPE about (px, py). */
@@ -2530,6 +2565,13 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (rotation != 0) {
                 floatMatrix.setRotate(rotation, px, py);
                 floatPath.transform(floatMatrix);
+            }
+            if (app.exteraless.appearance.InputPlate.styled(ChatActivityEnterView.this)) {
+                // materialless: кнопки записи (замок, пауза, «один раз») на тёмной подложке, как скрепка
+                floatFill.setColor(app.exteraless.appearance.InputPlate.circleColor());
+                floatFill.setAlpha((int) (255 * alpha));
+                canvas.drawPath(floatPath, floatFill);
+                return;
             }
             // 1. shadow only (outside the shape), so the glass inside stays see-through
             canvas.save();

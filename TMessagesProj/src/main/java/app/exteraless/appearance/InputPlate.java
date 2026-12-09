@@ -257,6 +257,33 @@ public final class InputPlate {
         return blend(accent | 0xFF000000, 0, ON_ACCENT_DARKEN);
     }
 
+    /** Цвет круглой подложки кнопок (как под скрепкой): затемнённый цвет подложки панели. */
+    public static int circleColor() {
+        return blend(plateColor(), 0, clamp(BUTTON_DARKEN, 0f, 95f) / 100f);
+    }
+
+    /** Цвет значков на тёмных кругах (как у скрепки и эмодзи). */
+    public static int circleIconColor() {
+        return iconTint();
+    }
+
+    /**
+     * Верх подложки в экранных координатах или -1, если подложка в этой панели не работает.
+     * Кнопки вспышки и смены камеры при записи кружка встают над этой границей.
+     */
+    public static int plateTopOnScreen(ChatActivityEnterView view) {
+        if (!styled(view) || view.getWidth() <= 0) {
+            return -1;
+        }
+        State st = STATES.get(view);
+        if (st == null) {
+            return -1;
+        }
+        int[] a = new int[2];
+        view.getLocationOnScreen(a);
+        return a[1] + st.plateTopInset;
+    }
+
     /** Цвет иконок скрепки и эмодзи. */
     private static int iconTint() {
         int send;
@@ -987,6 +1014,15 @@ public final class InputPlate {
                 b.invalidate();
                 st.sendSize = size;
             }
+            // подложка кнопки отправки: круг того же диаметра и цвета, что у кнопки голосовых справа
+            // (без setPlate круг рисовался родным размером 38dp и был меньше скрепки)
+            int accent;
+            try {
+                accent = Theme.getColor(Theme.key_chat_messagePanelSend);
+            } catch (Throwable e) {
+                accent = 0xFFEBBD88;
+            }
+            ((ChatActivityEnterView.SendButton) sb).setPlate(Math.round(D), onAccentColor(accent));
         }
         if (st.avc != null) {
             st.avc.invalidate();

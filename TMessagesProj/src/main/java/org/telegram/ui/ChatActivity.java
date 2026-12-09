@@ -12310,6 +12310,11 @@ public class ChatActivity extends BaseFragment implements
         );
         instantCameraView.setClipToPadding(false);
         instantCameraView.setButtonsBackground(glassBackgroundDrawableFactory, blurredBackgroundColorProvider);
+        if (instantCameraView instanceof InstantCameraView) {
+            // materialless: вспышка и смена камеры стоят над подложкой панели ввода и в её цветах
+            ((InstantCameraView) instantCameraView).setPlateTopProvider(() -> chatActivityEnterView != null
+                    ? app.exteraless.appearance.InputPlate.plateTopOnScreen(chatActivityEnterView) : -1);
+        }
 
         int index = contentView.indexOfChild(chatInputViewsContainer);
         if (index < 0) {

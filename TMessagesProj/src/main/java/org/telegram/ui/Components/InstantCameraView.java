@@ -305,6 +305,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     public InstantCameraView(Context context, Delegate delegate, Theme.ResourcesProvider resourcesProvider, boolean isNewDesign) {
         super(context);
         buttonsSizePx = dp(isNewDesign ? 24 : 28);
+        newDesignUi = isNewDesign;
 
         WRITE_TO_FILE_IN_BACKGROUND = false;//SharedConfig.deviceIsAboveAverage();
         this.resourcesProvider = resourcesProvider;
@@ -536,8 +537,108 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         BlurredBackgroundDrawable drawable = factory.create(buttonsLayout, colorProvider);
         drawable.setPadding(dp(6));
         drawable.setRadius(dp(21));
-        buttonsLayout.setBackground(drawable);
+        buttonsGlass = drawable;
+        // materialless: при работающей подложке панели ввода общая стеклянная плашка не нужна
+        if (!plateButtonsOn) {
+            buttonsLayout.setBackground(drawable);
+        }
         zoomSlider.setBlurBackground(factory.create(zoomSlider, colorProvider));
+    }
+
+    // ------------------------------------------------------------------ materialless: кнопки над подложкой панели ввода
+
+    private boolean newDesignUi;
+    private android.graphics.drawable.Drawable buttonsGlass;
+    private java.util.function.IntSupplier plateTopProvider;
+    private android.view.ViewTreeObserver.OnPreDrawListener plateLiftListener;
+    private boolean plateButtonsOn;
+    private int plateCircleColor;
+    private int plateIconColor;
+    private android.graphics.PorterDuffColorFilter plateIconFilter;
+
+    /**
+     * Источник верха подложки панели ввода в экранных координатах: -1, если подложка не работает.
+     * Вспышка и смена камеры встают над этой границей и рисуются на тёмных кругах, как скрепка.
+     */
+    public void setPlateTopProvider(java.util.function.IntSupplier provider) {
+        plateTopProvider = provider;
+        invalidate();
+    }
+
+    private android.graphics.drawable.GradientDrawable makePlateCircle(int color) {
+        android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
+        circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        circle.setColor(color);
+        return circle;
+    }
+
+    private void stylePlateButton(FlashViews.ImageViewInvertable button, boolean on) {
+        if (on) {
+            button.setBackground(makePlateCircle(plateCircleColor));
+            button.setColorFilter(plateIconFilter);
+        } else {
+            button.setBackground(null);
+            button.setColorFilter(null);
+            if (newDesignUi && !resourcesProvider.isDark()) {
+                button.setInvert(0.6f);
+            }
+        }
+    }
+
+    private void applyPlateButtons(boolean on) {
+        if (on) {
+            buttonsLayout.setBackground(null);
+            buttonsLayout.setPadding(dp(11), dp(6), dp(6), dp(6));
+        } else {
+            buttonsLayout.setBackground(buttonsGlass);
+            buttonsLayout.setPadding(dp(6), dp(6), dp(6), dp(6));
+            buttonsLayout.setTranslationY(0f);
+        }
+        stylePlateButton(switchCameraButton, on);
+        stylePlateButton(flashButton, on);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) flashButton.getLayoutParams();
+        if (lp != null) {
+            lp.leftMargin = on ? dp(8) : 0;
+            flashButton.setLayoutParams(lp);
+        }
+    }
+
+    /** Каждый кадр: стиль кнопок под тему панели ввода и подъём над верхом подложки. */
+    private void updatePlateButtons() {
+        final int plateTop = plateTopProvider != null ? plateTopProvider.getAsInt() : -1;
+        final boolean on = plateTop >= 0;
+        if (on) {
+            final int circle = app.exteraless.appearance.InputPlate.circleColor();
+            final int icon = app.exteraless.appearance.InputPlate.circleIconColor();
+            final boolean colorsChanged = plateIconFilter == null || circle != plateCircleColor || icon != plateIconColor;
+            if (colorsChanged) {
+                plateCircleColor = circle;
+                plateIconColor = icon;
+                plateIconFilter = new android.graphics.PorterDuffColorFilter(icon, android.graphics.PorterDuff.Mode.MULTIPLY);
+            }
+            if (!plateButtonsOn || colorsChanged) {
+                plateButtonsOn = true;
+                applyPlateButtons(true);
+            }
+            // flashViews при фронтальной вспышке перекрашивает значки: возвращаем цвет подложки
+            if (switchCameraButton.getColorFilter() != plateIconFilter) {
+                switchCameraButton.setColorFilter(plateIconFilter);
+            }
+            if (flashButton.getColorFilter() != plateIconFilter) {
+                flashButton.setColorFilter(plateIconFilter);
+            }
+            // низ кругов (без translation) должен быть выше верха подложки с зазором
+            final int[] loc = new int[2];
+            getLocationOnScreen(loc);
+            final float circlesBottom = loc[1] + buttonsLayout.getBottom() - dp(6);
+            final float lift = Math.max(0f, circlesBottom - (plateTop - dp(10)));
+            if (Math.abs(buttonsLayout.getTranslationY() + lift) > 0.5f) {
+                buttonsLayout.setTranslationY(-lift);
+            }
+        } else if (plateButtonsOn) {
+            plateButtonsOn = false;
+            applyPlateButtons(false);
+        }
     }
 
     private Boolean wasFlashing;
@@ -678,12 +779,27 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.fileUploaded);
+        if (plateLiftListener == null) {
+            plateLiftListener = () -> {
+                try {
+                    updatePlateButtons();
+                } catch (Throwable e) {
+                    FileLog.e(e);
+                }
+                return true;
+            };
+        }
+        getViewTreeObserver().removeOnPreDrawListener(plateLiftListener);
+        getViewTreeObserver().addOnPreDrawListener(plateLiftListener);
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.fileUploaded);
+        if (plateLiftListener != null) {
+            getViewTreeObserver().removeOnPreDrawListener(plateLiftListener);
+        }
         if (flashViews != null) {
             flashViews.flashOut();
         }

@@ -1,3 +1,11 @@
+## 1.4.7
+**Fixed**
+- Input panel plate: the send button now has a circle of the same size as the attach and voice buttons instead of the small native one
+- Input panel plate: while recording a round video, the flash and camera-switch buttons sit above the plate instead of under it
+
+**Changed**
+- Input panel plate: the flash, camera-switch and pause buttons (lock, “once”) are on dark circles with icons in the panel theme colour, like the attach button
+
 ## 1.4.1
 **Changed**
 - The “materialless settings” icon is light, like exteraless and ayugram: a light cookie on a dark tile
