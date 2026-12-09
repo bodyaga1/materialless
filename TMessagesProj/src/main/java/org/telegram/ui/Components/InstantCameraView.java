@@ -599,7 +599,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
     private void applyPlateButtons(boolean on) {
         if (on) {
-            buttonsLayout.setBackground(makePlatePill(plateCircleColor));
+            buttonsLayout.setBackground(null); // materialless: без общей подложки, только круглые кнопки
             buttonsLayout.setPadding(dp(6), dp(6), dp(6), dp(6));
         } else {
             buttonsLayout.setBackground(buttonsGlass);

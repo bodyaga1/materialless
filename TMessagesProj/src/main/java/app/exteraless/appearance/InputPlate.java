@@ -79,6 +79,8 @@ public final class InputPlate {
     private static final float ICON_DARKEN = 0.16f;
     /** Значок на круглой кнопке справа: тёмный оттенок её цвета. */
     private static final float ON_ACCENT_DARKEN = 0.72f;
+    /** Кнопки записи на тёмной теме: бежевый оттенок акцента (к белому лишь наполовину, иначе кнопки белые). */
+    private static final float BUTTON_LIGHTEN = 0.5f;
 
     private static final WeakHashMap<View, State> STATES = new WeakHashMap<>();
     private static final HashMap<String, Field> FIELDS = new HashMap<>();
@@ -342,7 +344,7 @@ public final class InputPlate {
      */
     public static int circleLightIconColor() {
         final int accent = accentColor();
-        return darkPanel() ? blend(accent, 255, 0.78f) : accent;
+        return darkPanel() ? blend(accent, 255, BUTTON_LIGHTEN) : accent;
     }
 
     /**
@@ -1239,7 +1241,7 @@ public final class InputPlate {
             if (rec) {
                 trash.setTranslationX(0f);
                 trash.setTranslationY(0f);
-                snapCenter(view, trash, 101.5f * s, cy, 0.5f, false);
+                snapOnScreen(view, trash, 101.5f * s, cy);
                 st.trashMoved = true;
             } else if (st.trashMoved && trash != null) {
                 trash.setTranslationX(0f);
@@ -1429,6 +1431,27 @@ public final class InputPlate {
         } catch (Throwable e) {
             FileLog.e(e);
         }
+    }
+
+    /** Ставит центр target в точку (x, y) координат view по экранным координатам: сдвиг считается от реального положения. */
+    private static void snapOnScreen(ChatActivityEnterView view, View target, float x, float y) {
+        final int[] vl = new int[2];
+        view.getLocationOnScreen(vl);
+        for (int i = 0; i < 4; i++) {
+            final int[] a = new int[2];
+            target.getLocationOnScreen(a);
+            final float cx = a[0] + target.getWidth() * target.getScaleX() / 2f;
+            final float cy = a[1] + target.getHeight() * target.getScaleY() / 2f;
+            final float dx = vl[0] + x - cx;
+            final float dy = vl[1] + y - cy;
+            if (Math.abs(dx) < 0.5f && Math.abs(dy) < 0.5f) {
+                break;
+            }
+            target.setTranslationX(target.getTranslationX() + dx);
+            target.setTranslationY(target.getTranslationY() + dy);
+        }
+        // мусорка стоит на круге вне строки ввода: клиппинг родителей снимаем
+        unclip(target, view);
     }
 
     /** Итеративно подгоняет центр кнопки в точку (x, y) через translation. */

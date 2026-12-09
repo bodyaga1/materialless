@@ -764,7 +764,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
         final int[] loc = new int[2];
         v.getLocationOnScreen(loc);
-        return plateTop - dp(10) - dp(22) - loc[1];
+        return plateTop - dp(36) - loc[1];
     }
 
     /**
@@ -2045,7 +2045,8 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (platePauseK > 0f) {
                 // центр круга паузы встаёт на центр кругов вспышки и смены камеры
                 final float restCenter = dp(60) + multilinTooltipOffset + dpf2(14f) + lockSize / 2f;
-                dy += (platePauseCy - restCenter) * platePauseK;
+                // на паузе dy ещё несёт сдвиг к полосе записи: кнопка встаёт ровно на уровень кнопки паузы
+                dy = lerp(dy, platePauseCy - restCenter, platePauseK);
             }
             final float pillHalfW = dpf2(18) + dpf2(4) * platePauseK;
             float s = (1f - hidePause) * controlsScale * (1f - exitProgress2) * slideToCancelLockProgress;
@@ -20273,6 +20274,26 @@ public class ChatActivityEnterView extends FrameLayout implements
         private final Paint platePillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF platePillRect = new RectF();
 
+        /** materialless: тёмная «таблетка» под точкой и таймером, такая же, как у «Отмена»; по реальному положению точки и времени. */
+        private void drawPlateTimerPillBehind(Canvas canvas, float h, float p) {
+            if (recordDot == null || recordTimerView == null || recordDot.getWidth() <= 0 || dictHold()) {
+                return;
+            }
+            final int[] me = new int[2];
+            final int[] dot = new int[2];
+            final int[] txt = new int[2];
+            getLocationOnScreen(me);
+            recordDot.getLocationOnScreen(dot);
+            recordTimerView.getLocationOnScreen(txt);
+            final float padX = dp(14);
+            final float left = dot[0] - me[0] - padX;
+            final float right = txt[0] - me[0] + Math.max(dp(40), recordTimerView.getLeftProperty()) + padX;
+            platePillRect.set(left, 0, right, h);
+            platePillPaint.setColor(app.exteraless.appearance.InputPlate.circleColor());
+            platePillPaint.setAlpha(Math.round(255f * p));
+            canvas.drawRoundRect(platePillRect, h / 2f, h / 2f, platePillPaint);
+        }
+
         /** materialless: «Отмена» на своей маленькой «таблетке» по размеру надписи, надпись точно по центру. */
         private boolean drawPlateCancelPill(Canvas canvas, float xi, float yi) {
             final float p = getPlateRecordPillProgress();
@@ -20288,6 +20309,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             platePillPaint.setColor(app.exteraless.appearance.InputPlate.circleColor());
             platePillPaint.setAlpha(Math.round(255f * p));
             canvas.drawRoundRect(platePillRect, h / 2f, h / 2f, platePillPaint);
+            drawPlateTimerPillBehind(canvas, h, p);
             return true;
         }
 

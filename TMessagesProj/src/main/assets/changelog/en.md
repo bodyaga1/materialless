@@ -1,3 +1,13 @@
+## 1.5.1
+**Changed**
+- Round video recording: the camera switch, flash and pause buttons are beige in the theme color (they used to look white) and adapt to light and dark themes
+- Round video recording: flash and camera switch no longer sit on a shared plate, only the round buttons remain
+- Round video recording: the timer has a dark plate, like “Cancel”
+
+**Fixed**
+- Recorded round video preview: the trash can sits on the plate circle in place of the paperclip
+- Recorded round video preview: the camera button sits in the same place as the pause button, above the input plate
+
 ## 1.5.0
 **Changed**
 - Round video recording buttons (camera switch, flash, pause, zoom), their plates and the icons on them now take their colors entirely from the theme: they adapt to light and dark themes instead of keeping one fixed set of colors
