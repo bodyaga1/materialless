@@ -59,6 +59,8 @@ public final class GitHubUpdater {
     private static volatile OkHttpClient client;
     private static volatile boolean checking;
     private static volatile Call download;
+    /** Почему проверка не нашла релиз: показывается при ручной проверке вместо «версия последняя». */
+    private static volatile String problem;
 
     private GitHubUpdater() {
     }
@@ -73,6 +75,13 @@ public final class GitHubUpdater {
         public long published;
 
         public String displayVersion() {
+            if (tag != null && tag.startsWith("ci-")) {
+                // тег ci-<коммит>: версию берём из имени файла или названия релиза
+                int[] v = version(apkName, name);
+                if (v != null) {
+                    return v[0] + "." + v[1] + "." + v[2] + " (" + tag.substring(3) + ")";
+                }
+            }
             String value = TextUtils.isEmpty(tag) ? name : tag;
             return value != null && value.startsWith("v") ? value.substring(1) : value;
         }
@@ -127,9 +136,14 @@ public final class GitHubUpdater {
             if (offer && (force || !TextUtils.equals(found.tag, prefs().getString(KEY_SKIPPED, null)))) {
                 show(found);
             } else if (force) {
-                bulletin(failed
-                        ? LocaleController.getString(R.string.OEUpdateCheckFailed)
-                        : LocaleController.getString(R.string.YourVersionIsLatestNax), failed);
+                if (found == null && !failed && problem != null) {
+                    // релиз не найден: говорим почему, а не «у вас последняя версия»
+                    bulletin(problem, true);
+                } else {
+                    bulletin(failed
+                            ? LocaleController.getString(R.string.OEUpdateCheckFailed)
+                            : LocaleController.getString(R.string.YourVersionIsLatestNax), failed);
+                }
             }
         });
     }
@@ -202,19 +216,41 @@ public final class GitHubUpdater {
         }
     }
 
+    private static String tr(String ru, String en) {
+        String lang = LocaleController.getInstance().getCurrentLocale().getLanguage();
+        return "ru".equals(lang) ? ru : en;
+    }
+
     private static Release latest(boolean prerelease) throws Exception {
+        problem = null;
         JSONObject wrapper = getJson(API + "/releases?per_page=10");
         JSONArray releases = wrapper == null ? null : wrapper.optJSONArray("items");
         if (releases == null) {
+            problem = tr("Репозиторий " + REPO + " не найден или закрыт: без токена GitHub отдаёт 404",
+                    "Repository " + REPO + " not found or private: GitHub returns 404 without a token");
             return null;
         }
+        if (releases.length() == 0) {
+            problem = tr("В репозитории нет ни одного GitHub Release: дождись, пока сборка в Actions опубликует релиз ci-…",
+                    "The repository has no GitHub Release yet: wait until the Actions build publishes a ci-… release");
+            return null;
+        }
+        boolean skippedPre = false;
+        boolean skippedAssets = false;
         for (int i = 0; i < releases.length(); i++) {
             JSONObject item = releases.optJSONObject(i);
-            if (item == null || item.optBoolean("draft") || item.optBoolean("prerelease") && !prerelease) {
+            if (item == null || item.optBoolean("draft")) {
+                continue;
+            }
+            // сборки из Actions выходят как pre-release с тегом ci-<коммит>: это единственный канал обновлений
+            boolean ciBuild = item.optString("tag_name").startsWith("ci-");
+            if (item.optBoolean("prerelease") && !prerelease && !ciBuild) {
+                skippedPre = true;
                 continue;
             }
             JSONObject asset = pickAsset(item.optJSONArray("assets"));
             if (asset == null) {
+                skippedAssets = true;
                 continue;
             }
             Release release = new Release();
@@ -226,6 +262,13 @@ public final class GitHubUpdater {
             release.apkSize = asset.optLong("size");
             release.published = parseDate(item.optString("published_at"));
             return release;
+        }
+        if (skippedAssets) {
+            problem = tr("У релизов нет файла .apk или .zip: прикрепи его к релизу (Assets)",
+                    "The releases have no .apk or .zip file: attach it to the release (Assets)");
+        } else if (skippedPre) {
+            problem = tr("Все релизы помечены как pre-release: сними пометку или включи канал бета-обновлений",
+                    "All releases are marked pre-release: unmark them or enable the beta update channel");
         }
         return null;
     }

@@ -1,3 +1,8 @@
+## 1.4.5
+**Fixed**
+- Over-the-air updates: Actions build releases (a pre-release tagged ci-…) are now found on any update channel, the “Release” channel used to skip them
+- Update check: when no release is found, the reason is shown (private repository, no GitHub Release, the release has no APK or ZIP file, every release is marked pre-release) instead of “you have the latest version”
+
 ## 1.4.4
 **Added**
 - Badges for channels and groups: the owner issues them in the “Badges” section by @username or by the channel ID (with a minus, the -100… format works too); the badge shows in the profile, the chat header and the chat list
