@@ -1,3 +1,12 @@
+## 1.5.0
+**Changed**
+- Round video recording buttons (camera switch, flash, pause, zoom), their plates and the icons on them now take their colors entirely from the theme: they adapt to light and dark themes instead of keeping one fixed set of colors
+- Recorded round video preview: a trash can replaces the paperclip on its circle, and the right button is raised so it no longer sits on the input plate
+- Channels: the bell is moved out above the plate and sits on its own round plate
+
+**Fixed**
+- Changelog: every version newer than the installed one is shown, not only 1.4.6; versions are compared numerically, and if there is no entry for the current one the window opens on the closest older one
+
 ## 1.4.6
 **Fixed**
 - Plugins: the “required app version” check compared against the client version (1.4.x), so plugins with `__app_version__` / `__min_version__` such as `>=11.12.0` or `>=12.5.1` got a “requires app” error and could not be enabled. It now compares against exteraGram 12.9.2, the API the client is based on
