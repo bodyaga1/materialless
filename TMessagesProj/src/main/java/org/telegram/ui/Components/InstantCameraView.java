@@ -609,13 +609,16 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         final boolean on = plateTop >= 0;
         if (on) {
             final int circle = app.exteraless.appearance.InputPlate.circleColor();
-            final int icon = app.exteraless.appearance.InputPlate.circleIconColor();
+            // значки на тёмных кругах светлые (не тёмно-кремовые, как у скрепки)
+            final int icon = app.exteraless.appearance.InputPlate.circleLightIconColor();
             final boolean colorsChanged = plateIconFilter == null || circle != plateCircleColor || icon != plateIconColor;
             if (colorsChanged) {
                 plateCircleColor = circle;
                 plateIconColor = icon;
                 plateIconFilter = new android.graphics.PorterDuffColorFilter(icon, android.graphics.PorterDuff.Mode.MULTIPLY);
             }
+            // зум 1×/2/5 в стиле остальных кнопок: тёмная подложка и светлые подписи
+            zoomSlider.setPlateStyle(true, circle, icon);
             if (!plateButtonsOn || colorsChanged) {
                 plateButtonsOn = true;
                 applyPlateButtons(true);
@@ -638,7 +641,21 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         } else if (plateButtonsOn) {
             plateButtonsOn = false;
             applyPlateButtons(false);
+            zoomSlider.setPlateStyle(false, 0, 0);
         }
+    }
+
+    /**
+     * Центр кругов вспышки и смены камеры по вертикали в экранных координатах или -1, если подложка не работает.
+     * По нему кнопка паузы встаёт на один уровень с ними.
+     */
+    public float getPlateButtonsCenterY() {
+        if (!plateButtonsOn || !isAttachedToWindow() || getVisibility() != VISIBLE) {
+            return -1f;
+        }
+        final int[] loc = new int[2];
+        getLocationOnScreen(loc);
+        return loc[1] + buttonsLayout.getTop() + buttonsLayout.getTranslationY() + dp(28);
     }
 
     private Boolean wasFlashing;

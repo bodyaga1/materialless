@@ -136,6 +136,7 @@ public final class InputPlate {
         float cy;
         boolean pillValid;
         int pillW, pillH, pillTop, pillBottom, pillColor;
+        int bigPillAlpha = 255;
         int sendSize = -1;
         int doneSize = -1;
         boolean scaleReset;
@@ -257,6 +258,26 @@ public final class InputPlate {
         return blend(accent | 0xFF000000, 0, ON_ACCENT_DARKEN);
     }
 
+    /**
+     * Центр круглой кнопки справа в экранных координатах (out[0], out[1]); false, если подложка в панели не работает.
+     * Заблокированная запись рисует на этом месте обычную кнопку отправки.
+     */
+    public static boolean sendCircleCenterOnScreen(ChatActivityEnterView view, float[] out) {
+        if (!styled(view) || view.getWidth() <= 0) {
+            return false;
+        }
+        State st = STATES.get(view);
+        if (st == null) {
+            return false;
+        }
+        final float s = view.getWidth() / 1080f;
+        final int[] a = new int[2];
+        view.getLocationOnScreen(a);
+        out[0] = a[0] + RIGHT_CX * s;
+        out[1] = a[1] + st.cy;
+        return true;
+    }
+
     /** Цвет круглой подложки кнопок (как под скрепкой): затемнённый цвет подложки панели. */
     public static int circleColor() {
         return blend(plateColor(), 0, clamp(BUTTON_DARKEN, 0f, 95f) / 100f);
@@ -265,6 +286,17 @@ public final class InputPlate {
     /** Цвет значков на тёмных кругах (как у скрепки и эмодзи). */
     public static int circleIconColor() {
         return iconTint();
+    }
+
+    /** Светлый цвет значков и подписей на тёмных кругах записи (смена камеры, вспышка, пауза, зум): кремовый оттенок цвета кнопки. */
+    public static int circleLightIconColor() {
+        int send;
+        try {
+            send = Theme.getColor(Theme.key_chat_messagePanelSend);
+        } catch (Throwable e) {
+            send = 0xFFEBBD88;
+        }
+        return blend(send | 0xFF000000, 255, 0.78f); // target — значение канала: 255 = к белому
     }
 
     /**
@@ -856,6 +888,33 @@ public final class InputPlate {
         st.pillCw = cw;
     }
 
+    /**
+     * Запись заблокирована: общая «таблетка» гаснет, вместо неё таймер и «Отмена» рисуют свои маленькие.
+     * Прогресс берём у панели ввода (0 — обычная панель или запись удерживается, 1 — запись заблокирована).
+     */
+    private static void fadeBigPill(ChatActivityEnterView view, State st) {
+        FrameLayout cont = st.cont;
+        if (cont == null) {
+            return;
+        }
+        Drawable bg = cont.getBackground();
+        if (bg == null) {
+            return;
+        }
+        float p;
+        try {
+            p = view.getPlateRecordPillProgress();
+        } catch (Throwable e) {
+            p = 0f;
+        }
+        int a = Math.round(255f * (1f - Math.max(0f, Math.min(1f, p))));
+        bg.setAlpha(a);
+        if (a != st.bigPillAlpha) {
+            st.bigPillAlpha = a;
+            cont.invalidate();
+        }
+    }
+
     /** Вертикальный центр child в координатах view: только layout-позиции, без матриц и translation. */
     private static float nativeCenterY(ViewGroup view, View child) {
         int y = child.getTop() + child.getHeight() / 2 - child.getScrollY();
@@ -1096,6 +1155,7 @@ public final class InputPlate {
             att.setTranslationY(CENTER_DY * s);
         }
         ensurePill(view, st, s);
+        fadeBigPill(view, st);
         tintIcons(st, false);
 
         // аватарка «от имени»: со скрепки внутрь «таблетки», остальное сдвигаем

@@ -770,8 +770,43 @@ public class InstantCameraZoomSlider extends CameraZoomSliderView {
         }
     }
 
+    private boolean plateStyled;
+    private int plateCircle;
+    private int plateLight;
+    private final android.graphics.Paint platePillPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+    /**
+     * Стиль кнопок над подложкой панели ввода: тёмная плотная подложка вместо блюра, светлые подписи,
+     * выбранное деление — чуть более светлый тёмный круг. Без подложки возвращаются цвета темы.
+     */
+    public void setPlateStyle(boolean on, int circle, int light) {
+        if (!on) {
+            if (plateStyled) {
+                plateStyled = false;
+                applyTelegramColors();
+                invalidate();
+            }
+            return;
+        }
+        if (plateStyled && plateCircle == circle && plateLight == light) {
+            return;
+        }
+        plateStyled = true;
+        plateCircle = circle;
+        plateLight = light;
+        final int selector = androidx.core.graphics.ColorUtils.blendARGB(circle, light, 0.26f);
+        setColors(circle, Theme.multAlpha(light, 0.55f), light, selector, light);
+        setToggleTextColor(Theme.multAlpha(light, 0.8f));
+        invalidate();
+    }
+
     @Override
     public boolean drawPillBackground(Canvas canvas, RectF bounds, float radius) {
+        if (plateStyled) {
+            platePillPaint.setColor(plateCircle);
+            canvas.drawRoundRect(bounds, radius, radius, platePillPaint);
+            return true;
+        }
         if (blurBackground == null) {
             return false;
         }

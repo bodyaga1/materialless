@@ -12314,6 +12314,11 @@ public class ChatActivity extends BaseFragment implements
             // materialless: вспышка и смена камеры стоят над подложкой панели ввода и в её цветах
             ((InstantCameraView) instantCameraView).setPlateTopProvider(() -> chatActivityEnterView != null
                     ? app.exteraless.appearance.InputPlate.plateTopOnScreen(chatActivityEnterView) : -1);
+            // пауза записи встаёт на один уровень с кругами вспышки и смены камеры
+            final InstantCameraView plateCamera = (InstantCameraView) instantCameraView;
+            if (chatActivityEnterView != null) {
+                chatActivityEnterView.setPlateVideoButtonsCenterProvider(plateCamera::getPlateButtonsCenterY);
+            }
         }
 
         int index = contentView.indexOfChild(chatInputViewsContainer);

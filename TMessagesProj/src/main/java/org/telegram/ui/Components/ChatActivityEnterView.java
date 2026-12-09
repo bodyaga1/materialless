@@ -723,6 +723,73 @@ public class ChatActivityEnterView extends FrameLayout implements
     private long sendAppearSuppressUntil; // [DICTATION] a morph lands on the send button: skip its own fly-in
 
     /** [DICTATION] the native send circle + icon in window coords: {cx, cy, r, iconLeft, iconTop}; false if unknown. */
+    // materialless: запись кружка на подложке панели ввода ---------------------------------------------------------
+
+    private java.util.function.DoubleSupplier plateVideoButtonsCenterY;
+
+    /** Экранный центр по вертикали кругов вспышки и смены камеры (-1, если их нет): по нему встаёт пауза. */
+    public void setPlateVideoButtonsCenterProvider(java.util.function.DoubleSupplier provider) {
+        plateVideoButtonsCenterY = provider;
+    }
+
+    /** Центр кругов вспышки и смены камеры по вертикали в координатах {@code v} или NaN, если подложка не работает. */
+    private float plateVideoButtonsCenterIn(View v) {
+        if (plateVideoButtonsCenterY == null || v == null || !app.exteraless.appearance.InputPlate.styled(this)) {
+            return Float.NaN;
+        }
+        final double y = plateVideoButtonsCenterY.getAsDouble();
+        if (y < 0) {
+            return Float.NaN;
+        }
+        final int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        return (float) (y - loc[1]);
+    }
+
+    /**
+     * 0 — обычная панель или запись удерживается, 1 — запись заблокирована: общая «таблетка» гаснет,
+     * таймер и «Отмена» стоят каждый на своей маленькой.
+     */
+    public float getPlateRecordPillProgress() {
+        if (slideText == null || recordPanel == null || recordPanel.getVisibility() != VISIBLE
+                || dictHold() || !app.exteraless.appearance.InputPlate.styled(this)) {
+            return 0f;
+        }
+        return Math.max(0f, Math.min(1f, slideText.cancelToProgress));
+    }
+
+    /** Маленькая «таблетка» под таймер: точка и время по центру, слева на уровне скрепки. */
+    private void drawPlateTimerPill(LinearLayout box, Canvas canvas, Paint paint, RectF rect) {
+        final float p = getPlateRecordPillProgress();
+        if (recordDot == null || recordTimerView == null || box.getHeight() <= 0 || getWidth() <= 0) {
+            return;
+        }
+        float shift = 0f;
+        if (p > 0f) {
+            final float s = getWidth() / 1080f;
+            final int[] enterLoc = new int[2];
+            final int[] boxLoc = new int[2];
+            getLocationOnScreen(enterLoc);
+            box.getLocationOnScreen(boxLoc);
+            final float padX = dp(14);
+            final float gap = Math.max(0, recordTimerView.getLeft() - recordDot.getRight());
+            final float textW = Math.max(dp(40), recordTimerView.getLeftProperty());
+            final float pillW = recordDot.getWidth() + gap + textW + padX * 2f;
+            final float pillLeft = enterLoc[0] + 32f * s - boxLoc[0];
+            shift = (pillLeft + padX - recordDot.getLeft()) * p;
+            rect.set(pillLeft, 0, pillLeft + pillW, box.getHeight());
+            paint.setColor(app.exteraless.appearance.InputPlate.circleColor());
+            paint.setAlpha(Math.round(255f * p));
+            canvas.drawRoundRect(rect, box.getHeight() / 2f, box.getHeight() / 2f, paint);
+        }
+        if (Math.abs(recordDot.getTranslationX() - shift) > 0.01f) {
+            recordDot.setTranslationX(shift);
+        }
+        if (Math.abs(recordTimerView.getTranslationX() - shift) > 0.01f) {
+            recordTimerView.setTranslationX(shift);
+        }
+    }
+
     public boolean getSendRestInWindow(float[] out) {
         if (!(sendButton instanceof SendButton) || !((SendButton) sendButton).restValid) return false;
         final SendButton b = (SendButton) sendButton;
@@ -1781,8 +1848,11 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
             }
 
-            final int cx = getMeasuredWidth() - AndroidUtilities.dp2(26);
             float moveProgress = 1.0f - yAdd / dp(57);
+            // materialless: запись кружка на подложке — пауза такого же размера, как вспышка и смена камеры, и на их уровне
+            final float platePauseCy = sendButtonVisible && isInVideoMode() ? plateVideoButtonsCenterIn(this) : Float.NaN;
+            final float platePauseK = Float.isNaN(platePauseCy) ? 0f : Utilities.clamp(moveProgress, 1f, 0f);
+            final int cx = Math.round(lerp(getMeasuredWidth() - AndroidUtilities.dp2(26), getMeasuredWidth() - dp(34), platePauseK));
             final float multilinTooltipOffset = getMeasuredHeight() - dp(194);
 
             float lockSize;
@@ -1793,7 +1863,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             float lockRotation;
             float transformToPauseProgress = 0;
             if (sendButtonVisible) {
-                lockSize = dp(36);
+                lockSize = dp(36) + dpf2(8) * platePauseK;
                 lockY = dp(60) + multilinTooltipOffset + dpf2(30) * (1.0f - sc) - yAdd + dpf2(14f) * moveProgress;
 
                 lockMiddleY = lockY + lockSize / 2f - dpf2(8) + dpf2(2);
@@ -1942,14 +2012,20 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (dy > maxTranslationDy) {
                 dy = maxTranslationDy;
             }
+            if (platePauseK > 0f) {
+                // центр круга паузы встаёт на центр кругов вспышки и смены камеры
+                final float restCenter = dp(60) + multilinTooltipOffset + dpf2(14f) + lockSize / 2f;
+                dy += (platePauseCy - restCenter) * platePauseK;
+            }
+            final float pillHalfW = dpf2(18) + dpf2(4) * platePauseK;
             float s = (1f - hidePause) * controlsScale * (1f - exitProgress2) * slideToCancelLockProgress;
             canvas.scale(s, s, cx, lockMiddleY + dy);
             applyPlateLockColors(); // materialless: значки замка и паузы в цвет подложки панели
 
-            rectF.set(cx - dpf2(18), lockY + dy, cx + dpf2(18), lockY + dy + lockSize);
+            rectF.set(cx - pillHalfW, lockY + dy, cx + pillHalfW, lockY + dy + lockSize);
 
             if (useGlassDesign) { // [DICTATION] floating-pill style that reads over light bubbles too
-                drawFloatPill(canvas, rectF, dpf2(18), 0, 0, 0, 1f);
+                drawFloatPill(canvas, rectF, pillHalfW, 0, 0, 0, 1f);
             } else if (lockBackgroundDrawable != null){
                 lockBackgroundDrawable.setBounds(
                         (int) (rectF.left - dpf2(3)), (int) (rectF.top - dpf2(3)),
@@ -1962,7 +2038,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                         (int) (rectF.right + dpf2(3)), (int) (rectF.bottom + dpf2(3))
                 );
                 lockShadowDrawable.draw(canvas);
-                canvas.drawRoundRect(rectF, dpf2(18), dpf2(18), lockBackgroundPaint);
+                canvas.drawRoundRect(rectF, pillHalfW, pillHalfW, lockBackgroundPaint);
             }
 
 
@@ -2524,17 +2600,19 @@ public class ChatActivityEnterView extends FrameLayout implements
             final boolean on = app.exteraless.appearance.InputPlate.styled(ChatActivityEnterView.this);
             if (on) {
                 final int c = app.exteraless.appearance.InputPlate.circleIconColor();
+                // замок и пауза — светлые, как значки вспышки и смены камеры
+                final int light = app.exteraless.appearance.InputPlate.circleLightIconColor();
                 if (plateLockFilter == null || c != plateLockColor) {
                     plateLockColor = c;
                     plateLockFilter = new PorterDuffColorFilter(c, PorterDuff.Mode.SRC_IN);
                 }
                 plateLockColorsOn = true;
                 // updateColors() при смене темы возвращает цвета темы, поэтому перекрашиваем при каждом отличии
-                if (lockPaint.getColor() != c) {
-                    lockPaint.setColor(c);
+                if (lockPaint.getColor() != light) {
+                    lockPaint.setColor(light);
                 }
-                if (lockOutlinePaint.getColor() != c) {
-                    lockOutlinePaint.setColor(c);
+                if (lockOutlinePaint.getColor() != light) {
+                    lockOutlinePaint.setColor(light);
                 }
                 if (micDrawable.getColorFilter() != plateLockFilter) {
                     micDrawable.setColorFilter(plateLockFilter);
@@ -2978,6 +3056,10 @@ public class ChatActivityEnterView extends FrameLayout implements
         BlobDrawable tinyWaveDrawable = new BlobDrawable(11, LiteMode.FLAGS_CHAT);
         BlobDrawable bigWaveDrawable = new BlobDrawable(12, LiteMode.FLAGS_CHAT);
 
+        private float platePlainK; // materialless: 0 — большой пульсирующий круг, 1 — обычная кнопка отправки
+        private boolean platePlaneTinted;
+        private final float[] platePlainTmp = new float[2];
+        private final int[] platePlainLoc = new int[2];
         private float circleRadius = dpf2(41);
         private float circleRadiusAmplitude = dp(30);
         RectF rectF = new RectF();
@@ -3209,6 +3291,29 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             float radius = (circleRadius + circleRadiusAmplitude * amplitude) * sc * slideToCancelScale;
 
+            // materialless: на подложке заблокированная запись — обычная кнопка отправки: её размер и место, без пульсации
+            final boolean platePlain = isSendButtonVisible() && !dictHold()
+                    && app.exteraless.appearance.InputPlate.styled(ChatActivityEnterView.this);
+            final float platePlainTarget = platePlain ? 1f : 0f;
+            if (platePlainK != platePlainTarget) {
+                final float step = Math.max(0, dt) / 180f;
+                platePlainK = platePlainTarget > platePlainK
+                        ? Math.min(platePlainTarget, platePlainK + step)
+                        : Math.max(platePlainTarget, platePlainK - step);
+                invalidate();
+            }
+            if (platePlainK > 0f && app.exteraless.appearance.InputPlate.sendCircleCenterOnScreen(ChatActivityEnterView.this, platePlainTmp)) {
+                getLocationOnScreen(platePlainLoc);
+                cx = Math.round(lerp(cx, Math.round(platePlainTmp[0] - platePlainLoc[0] - slideDelta), platePlainK));
+                cy = Math.round(lerp(cy, Math.round(platePlainTmp[1] - platePlainLoc[1]), platePlainK));
+                drawingCx = cx + slideDelta;
+                drawingCy = cy;
+                final float plateR = app.exteraless.appearance.InputPlate.sendCircleRadius(ChatActivityEnterView.this);
+                if (plateR > 0f) {
+                    radius = lerp(radius, plateR, platePlainK);
+                }
+            }
+
             final float dropBaseRadius = radius; // [DICTATION] drop effect starts from the live circle
             progressToSeekbarStep3 = 0f;
             float progressToSeekbarStep1 = 0f;
@@ -3270,6 +3375,20 @@ public class ChatActivityEnterView extends FrameLayout implements
                 paint.setColor(ColorUtils.blendARGB(getThemedColor(Theme.key_chat_messagePanelVoiceBackground), getThemedColor(Theme.key_chat_recordedVoiceBackground), progressToSeekbarStep3));
             } else {
                 paint.setColor(getThemedColor(Theme.key_chat_messagePanelVoiceBackground));
+            }
+            if (platePlainK > 0f) {
+                // цвет круга и значка как у обычной кнопки справа
+                paint.setColor(ColorUtils.blendARGB(paint.getColor(), getThemedColor(Theme.key_chat_messagePanelSend) | 0xFF000000, platePlainK));
+            }
+            final boolean planeTint = platePlainK > 0.5f;
+            if (planeTint != platePlaneTinted) {
+                platePlaneTinted = planeTint;
+                if (planeTint) {
+                    sendDrawable.setColorFilter(new PorterDuffColorFilter(
+                            app.exteraless.appearance.InputPlate.onAccentColor(getThemedColor(Theme.key_chat_messagePanelSend)), PorterDuff.Mode.SRC_IN));
+                } else {
+                    sendDrawable.setColorFilter(getThemedColor(Theme.key_chat_messagePanelVoicePressed), PorterDuff.Mode.MULTIPLY);
+                }
             }
 
             Drawable drawable;
@@ -3340,7 +3459,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 liveHoldK += ((voiceLiveMenuOpen ? 1f : 0f) - liveHoldK) * 0.18f;
                 if (Math.abs((voiceLiveMenuOpen ? 1f : 0f) - liveHoldK) > 0.01f) invalidate();
                 if (!voiceEnterTransitionInProgress && liveHoldK < 0.99f) {
-                    float enter = CubicBezierInterpolator.EASE_OUT.getInterpolation(wavesEnterAnimation) * (1f - liveHoldK);
+                    float enter = CubicBezierInterpolator.EASE_OUT.getInterpolation(wavesEnterAnimation) * (1f - liveHoldK) * (1f - platePlainK);
                     canvas.save();
                     float s = dictWaveK * scale * (1f - progressToSeekbarStep1) * slideToCancelProgress1 * enter * (BlobDrawable.SCALE_BIG_MIN + 1.4f * bigWaveDrawable.amplitude);
                     canvas.scale(s, s, cx + slideDelta, cy);
@@ -14985,7 +15104,16 @@ public class ChatActivityEnterView extends FrameLayout implements
         recordPanel.setOnTouchListener((v, event) -> true);
         recordPanel.addView(slideText = new SlideTextView(getContext()), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.NO_GRAVITY, 45, 0, 0, 0));
 
-        recordTimeContainer = new LinearLayout(getContext());
+        recordTimeContainer = new LinearLayout(getContext()) {
+            private final Paint platePillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF platePillRect = new RectF();
+
+            @Override
+            protected void dispatchDraw(Canvas canvas) {
+                drawPlateTimerPill(this, canvas, platePillPaint, platePillRect); // materialless
+                super.dispatchDraw(canvas);
+            }
+        };
         recordTimeContainer.setOrientation(LinearLayout.HORIZONTAL);
         recordTimeContainer.setPadding(dp(13), 0, 0, 0);
         recordTimeContainer.setFocusable(false);
@@ -20067,10 +20195,18 @@ public class ChatActivityEnterView extends FrameLayout implements
             cancelRect.set((int) xi, (int) yi, (int) (xi + cancelLayout.getWidth()), (int) (yi + cancelLayout.getHeight()));
             cancelRect.inset(-dp(16), -dp(16));
             if (cancelToProgress > 0) {
-                selectableBackground.setBounds(
-                        getMeasuredWidth() / 2 - w, getMeasuredHeight() / 2 - w,
-                        getMeasuredWidth() / 2 + w, getMeasuredHeight() / 2 + w
-                );
+                final boolean platePill = drawPlateCancelPill(canvas, xi, yi);
+                if (platePill) {
+                    selectableBackground.setBounds(
+                            (int) platePillRect.left, (int) platePillRect.top,
+                            (int) platePillRect.right, (int) platePillRect.bottom
+                    );
+                } else {
+                    selectableBackground.setBounds(
+                            getMeasuredWidth() / 2 - w, getMeasuredHeight() / 2 - w,
+                            getMeasuredWidth() / 2 + w, getMeasuredHeight() / 2 + w
+                    );
+                }
                 selectableBackground.draw(canvas);
 
                 canvas.save();
@@ -20084,6 +20220,27 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (cancelToProgress != 1 && !externalFrameClock) {
                 invalidate();
             }
+        }
+
+        private final Paint platePillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF platePillRect = new RectF();
+
+        /** materialless: «Отмена» на своей маленькой «таблетке» по размеру надписи, надпись точно по центру. */
+        private boolean drawPlateCancelPill(Canvas canvas, float xi, float yi) {
+            final float p = getPlateRecordPillProgress();
+            if (p <= 0f || cancelLayout == null) {
+                return false;
+            }
+            final float padX = dp(22);
+            final float textW = cancelLayout.getWidth();
+            final float h = getMeasuredHeight();
+            final float cx = xi + textW / 2f;
+            final float cy = yi + cancelLayout.getHeight() / 2f;
+            platePillRect.set(cx - textW / 2f - padX, cy - h / 2f, cx + textW / 2f + padX, cy + h / 2f);
+            platePillPaint.setColor(app.exteraless.appearance.InputPlate.circleColor());
+            platePillPaint.setAlpha(Math.round(255f * p));
+            canvas.drawRoundRect(platePillRect, h / 2f, h / 2f, platePillPaint);
+            return true;
         }
 
         @Keep
