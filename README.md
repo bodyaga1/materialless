@@ -221,4 +221,4 @@ artifacts.
 
 Icons and visual design inherited from exteraGram are the work of its designer,
 [@the8055u](https://t.me/the8055u), and the [@BlueprintDsgn](https://t.me/BlueprintDsgn)
-studio. Rights to those materials belong to their authors.
+studio. Rights to those materials belong to their authors
