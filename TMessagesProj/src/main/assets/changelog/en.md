@@ -3,6 +3,7 @@
 - Header plate: strong blur instead of near-plain transparency, like the input panel plate (uses the frosted blur source)
 - The native Telegram input “island” under the custom input panel plate is no longer drawn
 - Header plate: the blur no longer depends on the input panel blur switch
+- Input panel plate: real blur (frosted source, same as the header) instead of plain transparency
 
 ## 1.5.5
 **Added**

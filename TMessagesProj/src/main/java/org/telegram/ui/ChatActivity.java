@@ -8785,6 +8785,8 @@ public class ChatActivity extends BaseFragment implements
         };
         chatActivityEnterView.setVisibility(View.VISIBLE);
         chatActivityEnterView.getEditField().adaptiveCreateLinkDialog = true;
+        // materialless: подложка панели ввода размывается матовым источником, как подложка шапки
+        app.exteraless.appearance.InputPlate.setGlassFactory(chatActivityEnterView, glassBackgroundDrawableFactoryFrosted);
         if (chatMode == MODE_EDIT_BUSINESS_LINK) {
             chatActivityEnterView.setDelegate(new ChatActivityEnterView.ChatActivityEnterViewDelegate() {
                 @Override

@@ -11,8 +11,6 @@ import android.graphics.drawable.InsetDrawable;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.app.Activity;
-import android.animation.ValueAnimator;
-import org.telegram.ui.Components.CubicBezierInterpolator;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.view.View;
@@ -84,12 +82,16 @@ public final class InputPlate {
     private static final float ICON_DARKEN = 0.16f;
     /** Значок на круглой кнопке справа: тёмный оттенок её цвета. */
     private static final float ON_ACCENT_DARKEN = 0.72f;
-    /** Центр круга скрепки по x (на 1080). */
-    private static final float ATT_CX = 101.5f;
-    /** Кнопки записи на тёмной теме: бежевый оттенок акцента (к белому лишь наполовину, иначе кнопки белые). */
-    private static final float BUTTON_LIGHTEN = 0.5f;
 
     private static final WeakHashMap<View, State> STATES = new WeakHashMap<>();
+    private static final WeakHashMap<View, BlurredBackgroundDrawableViewFactory> FACTORIES = new WeakHashMap<>();
+
+    /** Источник блюра для подложки; если не задан, берётся родной из панели ввода. */
+    public static void setGlassFactory(ChatActivityEnterView view, BlurredBackgroundDrawableViewFactory factory) {
+        if (view != null && factory != null) {
+            FACTORIES.put(view, factory);
+        }
+    }
     private static final HashMap<String, Field> FIELDS = new HashMap<>();
     private static final Field NO_FIELD;
 
@@ -104,23 +106,13 @@ public final class InputPlate {
 
     private static boolean blurFailed = false;
 
-    /** Бесцветный провайдер: стекло даёт только размытие, заливку с прозрачностью рисуем сами. */
+    /** Бесцветный провайдер: стекло даёт только размытие, заливку и прозрачность рисуем сами. */
     private static final BlurredBackgroundColorProvider PLATE_GLASS_COLORS = new BlurredBackgroundColorProvider() {
         @Override public int getShadowColor() { return 0; }
         @Override public int getBackgroundColor() { return 0; }
         @Override public int getStrokeColorTop() { return 0; }
         @Override public int getStrokeColorBottom() { return 0; }
     };
-
-    /** Цвет подложки с прозрачностью OPACITY (цвет темы берём заново, чтобы смена темы подхватывалась). */
-    private static int plateArgbNow() {
-        int color = plateColor();
-        if (!TRANSLUCENT) {
-            return color;
-        }
-        int a = (int) (clamp(OPACITY, 10f, 100f) * 2.55f);
-        return (a << 24) | (color & 0xFFFFFF);
-    }
 
     private static final class State {
         // найденные виды панели
@@ -155,6 +147,7 @@ public final class InputPlate {
         // режим «скрепки нет» (редактирование сообщения с медиа)
         boolean noattActive;
         GradientDrawable noattCircle;
+        GradientDrawable bellCircle;
         Drawable emoOrig;
 
         // раскладка кнопок применена: справа рисуется наш круг
@@ -172,20 +165,6 @@ public final class InputPlate {
         PorterDuffColorFilter attFilter, emoFilter;
 
         ViewTreeObserver.OnPreDrawListener keeper;
-
-        // колокольчик канала вынесен над подложку (живёт в контейнере поверх чата)
-        ViewGroup bellHost, bellParent;
-        int bellIndex;
-        ViewGroup.LayoutParams bellLp;
-        GradientDrawable bellCircle;
-        int bellCircleColor, bellTint;
-        PorterDuffColorFilter bellFilter;
-        boolean trashMoved, timelineStyled;
-
-        // колокольчик по долгому нажатию на скрепку: появляется над скрепкой, палец можно отпустить на нём
-        boolean bellGesture, bellMode, bellHot;
-        float bellShow;
-        ValueAnimator bellAnim;
     }
 
     private InputPlate() {
@@ -295,37 +274,9 @@ public final class InputPlate {
         return DIAM * (view.getWidth() / 1080f) / 2f;
     }
 
-    /** Цвет значка на круге справа: читаемый на цвете кнопки (тёмный оттенок на светлой кнопке, светлый на тёмной). */
+    /** Цвет значка на круге справа: тёмный оттенок цвета кнопки. */
     public static int onAccentColor(int accent) {
-        return contrastOn(accent | 0xFF000000);
-    }
-
-    /** Читаемый цвет значка на заливке: тёмный оттенок самой заливки на светлой, почти белый на тёмной. */
-    private static int contrastOn(int fill) {
-        fill |= 0xFF000000;
-        if (AndroidUtilities.computePerceivedBrightness(fill) >= 0.5f) {
-            return blend(fill, 0, ON_ACCENT_DARKEN);
-        }
-        return blend(fill, 255, 0.9f);
-    }
-
-    private static int accentColor() {
-        try {
-            return Theme.getColor(Theme.key_chat_messagePanelSend) | 0xFF000000;
-        } catch (Throwable e) {
-            return 0xFFEBBD88;
-        }
-    }
-
-    /** Панель ввода тёмная в текущей теме. */
-    private static boolean darkPanel() {
-        int c;
-        try {
-            c = Theme.getColor(Theme.key_chat_messagePanelBackground);
-        } catch (Throwable e) {
-            c = 0xFF1C1C1E;
-        }
-        return AndroidUtilities.computePerceivedBrightness(c | 0xFF000000) < 0.5f;
+        return blend(accent | 0xFF000000, 0, ON_ACCENT_DARKEN);
     }
 
     /**
@@ -348,34 +299,36 @@ public final class InputPlate {
         return true;
     }
 
-    /**
-     * Цвет круглой подложки кнопок (как под скрепкой). Целиком от темы: в тёмной теме затемнённый цвет панели,
-     * в светлой цвет панели с лёгким оттенком акцента.
-     */
+    /** Цвет круглой подложки кнопок (как под скрепкой): затемнённый цвет подложки панели. */
     public static int circleColor() {
-        if (darkPanel()) {
-            return blend(plateColor(), 0, clamp(BUTTON_DARKEN, 0f, 95f) / 100f);
-        }
-        return blend(plateColor(), accentColor(), 0.14f);
+        return blend(plateColor(), 0, clamp(BUTTON_DARKEN, 0f, 95f) / 100f);
     }
 
-    /** Цвет значков на кругах-подложках (как у скрепки и эмодзи). */
+    /** Цвет значков на тёмных кругах (как у скрепки и эмодзи). */
     public static int circleIconColor() {
         return iconTint();
     }
 
-    /** Цвет значков на кнопках записи (смена камеры, вспышка, пауза, «один раз», выбранный зум): читаемый на цвете кнопки. */
+    /** Тёмный цвет значков на «светлых» кнопках записи (смена камеры, вспышка, пауза, «один раз», выбранный зум): тёмный оттенок акцента темы. */
     public static int circleOnLightColor() {
-        return contrastOn(circleLightIconColor());
+        int send;
+        try {
+            send = Theme.getColor(Theme.key_chat_messagePanelSend);
+        } catch (Throwable e) {
+            send = 0xFFEBBD88;
+        }
+        return onAccentColor(send);
     }
 
-    /**
-     * Цвет самих кнопок записи (смена камеры, вспышка, пауза, замок, выбранный зум) и подписей на подложках.
-     * От акцента темы: в тёмной теме светлый оттенок акцента, в светлой сам акцент.
-     */
+    /** Цвет «светлых» кругов записи (смена камеры, вспышка, пауза, зум) и подписей на тёмных кругах: акцент темы. */
     public static int circleLightIconColor() {
-        final int accent = accentColor();
-        return darkPanel() ? blend(accent, 255, BUTTON_LIGHTEN) : accent;
+        int send;
+        try {
+            send = Theme.getColor(Theme.key_chat_messagePanelSend);
+        } catch (Throwable e) {
+            send = 0xFFEBBD88;
+        }
+        return send | 0xFF000000;
     }
 
     /**
@@ -395,10 +348,15 @@ public final class InputPlate {
         return a[1] + st.plateTopInset;
     }
 
-    /** Цвет иконок скрепки и эмодзи: акцент темы, на светлой подложке темнее, на тёмной светлее. */
+    /** Цвет иконок скрепки и эмодзи. */
     private static int iconTint() {
-        final int accent = accentColor();
-        return darkPanel() ? blend(accent, 0, ICON_DARKEN) : blend(accent, 0, 0.25f);
+        int send;
+        try {
+            send = Theme.getColor(Theme.key_chat_messagePanelSend);
+        } catch (Throwable e) {
+            send = 0xFFEBBD88;
+        }
+        return blend(send | 0xFF000000, 0, ICON_DARKEN);
     }
 
     /** Вызывается из ChatActivityEnterView.updateColors: родные цвета иконок перекрашиваем обратно. */
@@ -435,6 +393,10 @@ public final class InputPlate {
         ImageView att = st.att;
         if (att != null && (force || att.getColorFilter() != st.attFilter)) {
             att.setColorFilter(st.attFilter);
+        }
+        ImageView bell = st.bell;
+        if (bell != null && (force || bell.getColorFilter() != st.attFilter)) {
+            bell.setColorFilter(st.attFilter);
         }
         View emo = st.emo;
         if (emo instanceof ImageView) {
@@ -544,11 +506,6 @@ public final class InputPlate {
 
     private static float clamp(float v, float lo, float hi) {
         return Math.max(lo, Math.min(v, hi));
-    }
-
-    /** Цвет общей подложки (тот же, что у панели ввода), от темы. */
-    public static int surfaceColor() {
-        return plateColor();
     }
 
     private static int plateColor() {
@@ -694,7 +651,7 @@ public final class InputPlate {
         }
         st.plateBase = d;
         st.plateExtra = extra;
-        if (TRANSLUCENT) {
+        if (TRANSLUCENT && BLUR && !blurFailed) {
             view.setBackground(null);
             st.plateInDraw = true;
             st.plateView = null;
@@ -738,13 +695,12 @@ public final class InputPlate {
             return;
         }
         int l = 0, t = st.plateTopInset, r = w, b = h + st.plateExtra;
-        final int argb = plateArgbNow();
-        st.plateArgb = argb;
-        st.plateDrawable.setColor(argb);
-        if (BLUR && !blurFailed && BuiltInFeatures.inputPlateBlur()) {
+        if (BLUR && !blurFailed) {
             try {
-                // blur3-«стекло», как у родной панели: размытие фона, обрезанное контуром подложки
-                Object f = field(view, "newVoiceGlassFactory");
+                Object f = FACTORIES.get(view);
+                if (f == null) {
+                    f = field(view, "newVoiceGlassFactory");
+                }
                 if (f instanceof BlurredBackgroundDrawableViewFactory) {
                     if (st.plateGlass == null) {
                         st.plateGlass = ((BlurredBackgroundDrawableViewFactory) f).create(view, PLATE_GLASS_COLORS);
@@ -758,7 +714,7 @@ public final class InputPlate {
                     st.plateGlass.setBounds(l, t, r, b);
                     st.plateGlass.draw(canvas);
                     Paint tint = new Paint();
-                    tint.setColor(argb);
+                    tint.setColor(st.plateArgb); // цвет темы с альфой OPACITY поверх размытия
                     canvas.drawPaint(tint);
                     canvas.restore();
                     return;
@@ -768,7 +724,6 @@ public final class InputPlate {
                 FileLog.e(e);
             }
         }
-        // без блюра: просто полупрозрачная заливка
         st.plateDrawable.setBounds(l, t, r, b);
         st.plateDrawable.draw(canvas);
     }
@@ -900,6 +855,11 @@ public final class InputPlate {
     }
 
     /** Чат, где скрепки нет (редактирование сообщения с файлом или медиа): эмодзи встаёт на её место. */
+    /** В панели предпросмотр записанного голосового (New Voice): слева мусорка, панель поднята над подложкой. */
+    private static boolean voicePreviewActive(ChatActivityEnterView view) {
+        return boolField(view, "newVoiceActive") && field(view, "audioToSend") != null;
+    }
+
     private static boolean noAttach(ChatActivityEnterView view, State st) {
         try {
             ImageView att = st.att;
@@ -969,8 +929,8 @@ public final class InputPlate {
     }
 
     /**
-     * Идёт запись (удержание или блокировка): общая «таблетка» гаснет, вместо неё таймер, подсказка и «Отмена» рисуют свои маленькие.
-     * Прогресс берём у панели ввода (0 — обычная панель, 1 — идёт запись).
+     * Запись заблокирована: общая «таблетка» гаснет, вместо неё таймер и «Отмена» рисуют свои маленькие.
+     * Прогресс берём у панели ввода (0 — обычная панель или запись удерживается, 1 — запись заблокирована).
      */
     private static void fadeBigPill(ChatActivityEnterView view, State st) {
         FrameLayout cont = st.cont;
@@ -983,7 +943,7 @@ public final class InputPlate {
         }
         float p;
         try {
-            p = view.getPlateRecordActive();
+            p = view.getPlateRecordPillProgress();
         } catch (Throwable e) {
             p = 0f;
         }
@@ -1175,10 +1135,6 @@ public final class InputPlate {
     /** Только геометрия (сдвиги и масштаб). Дёшево, вызывается каждый кадр. */
     public static void place(ChatActivityEnterView view) {
         if (!enabled()) {
-            State off = STATES.get(view);
-            if (off != null) {
-                unfloatBell(off);
-            }
             return;
         }
         State st = STATES.get(view);
@@ -1196,7 +1152,6 @@ public final class InputPlate {
         float D = DIAM * s;
 
         if (noAttach(view, st)) {
-            hideBell(st);
             placeNoAttach(view, st, s);
             return;
         }
@@ -1207,7 +1162,8 @@ public final class InputPlate {
         boolean busy = view.editingMessageObject != null || boolField(view, "recordingAudioVideo");
 
         // Telegram при наборе текста прячет, сдвигает и гасит контейнер скрепки: возвращаем
-        if (!busy) {
+        boolean preview = voicePreviewActive(view);
+        if (!busy && !preview) {
             LinearLayout al = st.al;
             if (al != null && (View) al != view) {
                 al.setClipChildren(false);
@@ -1221,6 +1177,10 @@ public final class InputPlate {
             }
             if (att.getVisibility() != View.VISIBLE) att.setVisibility(View.VISIBLE);
             if (att.getAlpha() != 1f) att.setAlpha(1f);
+        }
+        if (preview && att.getVisibility() != View.INVISIBLE) {
+            // в предпросмотре голосового слева мусорка: скрепку прячем
+            att.setVisibility(View.INVISIBLE);
         }
         if (att.getWidth() <= 0) {
             return;
@@ -1268,104 +1228,34 @@ public final class InputPlate {
             emo.setTranslationY(att.getTranslationY() + 1.5f * s);
         }
 
-        // просмотр записи: мусорка стоит на круге скрепки, самой скрепки не видно
-        try {
-            View panel = (View) asType(field(view, "recordedAudioPanel"), View.class);
-            View trash = (View) asType(field(view, "recordDeleteImageView"), View.class);
-            boolean rec = panel != null && trash != null && panel.getVisibility() == View.VISIBLE
-                    && panel.getAlpha() > 0.01f && trash.getVisibility() == View.VISIBLE && trash.getWidth() > 0;
-            att.setImageAlpha(rec ? 0 : 255);
-            if (rec) {
-                trash.setTranslationX(0f);
-                trash.setTranslationY(0f);
-                snapOnScreen(view, trash, 101.5f * s, cy);
-                st.trashMoved = true;
-            } else if (st.trashMoved && trash != null) {
-                trash.setTranslationX(0f);
-                trash.setTranslationY(0f);
-                st.trashMoved = false;
-            }
-        } catch (Throwable e) {
-            FileLog.e(e);
-        }
-
-        // полоса перемотки кружка: по размеру подложки (x 210..870, высота круга) вместо родной узкой
-        try {
-            View tl = (View) asType(field(view, "videoTimelineView"), View.class);
-            View panel2 = (View) asType(field(view, "recordedAudioPanel"), View.class);
-            if (tl instanceof org.telegram.ui.Components.VideoTimelineView && panel2 != null) {
-                ViewGroup.LayoutParams lp = tl.getLayoutParams();
-                boolean show = tl.getVisibility() == View.VISIBLE && panel2.getVisibility() == View.VISIBLE
-                        && lp instanceof ViewGroup.MarginLayoutParams && panel2.getWidth() > 0;
-                if (show) {
-                    final ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) lp;
-                    final int w = Math.round((870f - 210f) * s);
-                    final int h = Math.round(DIAM * s);
-                    final int[] vl = new int[2];
-                    final int[] pl = new int[2];
-                    view.getLocationOnScreen(vl);
-                    panel2.getLocationOnScreen(pl);
-                    final int left = Math.round(vl[0] + 210f * s - pl[0]);
-                    ((org.telegram.ui.Components.VideoTimelineView) tl).setStripHeight(h);
-                    if (m.width != w || m.height != h || m.leftMargin != left || m.rightMargin != 0) {
-                        m.width = w;
-                        m.height = h;
-                        m.leftMargin = left;
-                        m.rightMargin = 0;
-                        tl.setLayoutParams(m);
-                    }
-                    snapOnScreen(view, tl, 540f * s, cy);
-                    st.timelineStyled = true;
-                } else if (st.timelineStyled) {
-                    final ViewGroup.MarginLayoutParams m = lp instanceof ViewGroup.MarginLayoutParams ? (ViewGroup.MarginLayoutParams) lp : null;
-                    ((org.telegram.ui.Components.VideoTimelineView) tl).setStripHeight(-1);
-                    if (m != null) {
-                        m.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                        m.height = ViewGroup.LayoutParams.MATCH_PARENT;
-                        m.leftMargin = AndroidUtilities.dp(56);
-                        m.rightMargin = AndroidUtilities.dp(8);
-                        tl.setLayoutParams(m);
-                    }
-                    tl.setTranslationX(0f);
-                    tl.setTranslationY(0f);
-                    st.timelineStyled = false;
-                }
-            }
-            // подложки таймера и «Отмены» выше родной строки: клиппинг родителей снимаем
-            View slide = (View) asType(field(view, "slideText"), View.class);
-            if (slide != null && slide.getParent() instanceof ViewGroup && slide.getVisibility() == View.VISIBLE) {
-                unclip(slide, view);
-            }
-        } catch (Throwable e) {
-            FileLog.e(e);
-        }
-
-        // колокольчик (канал): над подложкой, на своей круглой подложке; если места для него нет, уезжает в правую часть таблетки
+        // колокольчик (канал): своя тёмная подложка-круг над подложкой панели, вне «таблетки»
         float rightEdge = 848f;
-        boolean bellShown = false;
         ImageView bell = st.bell;
-        if (bell != null) {
-            ensureBellGesture(view, st, att);
-            if (st.bellMode && (busy || !bellReady(st) && bell.getVisibility() != View.VISIBLE)) {
-                endBellMode(view, st, false);
-            }
-        }
-        if (bell != null && busy) {
-            hideBell(st);
-        }
         if (bell != null && !busy) {
             try {
-                if (floatBell(view, st, bell, s)) {
-                    // колокольчик вне панели: поле ввода занимает всё место до правого края
-                } else if (bell.getVisibility() == View.VISIBLE && bell.getWidth() > 0) {
-                    bell.setScaleX(1f);
-                    bell.setScaleY(1f);
-                    bell.setTranslationX(0f);
-                    bell.setTranslationY(0f);
-                    float cyT = cy;
-                    snapCenter(view, bell, 789f * s, cyT, 0.5f, false);
-                    rightEdge = 745f;
-                    bellShown = true;
+                if (bell.getVisibility() == View.VISIBLE && bell.getWidth() > 0) {
+                    bell.setPivotX(bell.getWidth() / 2f);
+                    bell.setPivotY(bell.getHeight() / 2f);
+                    float bf = D / Math.max(bell.getWidth(), bell.getHeight());
+                    if (Math.abs(bell.getScaleX() - bf) > 0.001f) {
+                        bell.setScaleX(bf);
+                        bell.setScaleY(bf);
+                    }
+                    if (st.bellCircle == null) {
+                        st.bellCircle = new GradientDrawable();
+                        st.bellCircle.setShape(GradientDrawable.OVAL);
+                    }
+                    if (bell.getBackground() != st.bellCircle) {
+                        bell.setBackground(st.bellCircle);
+                    }
+                    st.bellCircle.setColor(st.dark);
+                    unclip(bell, view);
+                    // над верхом подложки, с тем же зазором, что у кнопок записи;
+                    // верх подложки ещё не посчитан — оставляем колокольчик в старом месте
+                    float bellCy = st.plateTopInset > 0
+                            ? st.plateTopInset - AndroidUtilities.dp(8) - D / 2f
+                            : cy;
+                    snapCenter(view, bell, 789f * s, bellCy, 0.5f, false);
                 }
             } catch (Throwable e) {
                 FileLog.e(e);
@@ -1386,7 +1276,7 @@ public final class InputPlate {
         } else if (bot != null && !busy) {
             try {
                 if (bot.getVisibility() == View.VISIBLE && bot.getWidth() > 0 && bot.getAlpha() > 0.01f) {
-                    float slot = bellShown ? 689f : 789f;
+                    float slot = 789f;
                     bot.setTranslationX(0f);
                     bot.setTranslationY(0f);
                     float cyT = cy;
@@ -1413,247 +1303,13 @@ public final class InputPlate {
             }
         }
 
-        placeRight(view, st, s, cy);
-    }
-
-    /** Контейнер поверх чата, где колокольчик может стоять выше панели (у панели без него колокольчик остаётся внутри). */
-    private static ViewGroup findBellHost(ChatActivityEnterView view) {
-        ViewParent p = view.getParent();
-        while (p instanceof ViewGroup) {
-            if (p instanceof org.telegram.ui.Components.chat.ChatInputViewsContainer) {
-                return (ViewGroup) p;
-            }
-            p = p.getParent();
+        float cySend = cy;
+        if (preview && st.plateTopInset > 0) {
+            // кнопка отправки чуть выше подложки: круг целиком над её верхним краем
+            float lifted = st.plateTopInset - AndroidUtilities.dp(8) - D / 2f;
+            cySend = Math.max(Math.min(cy, lifted), 0f);
         }
-        return null;
-    }
-
-    /**
-     * Колокольчик канала над подложкой: тот же круг, что скрепка, на подложке цвета темы, над правой кнопкой.
-     * Сама кнопка и её обработчик те же, меняется только родитель. false, если контейнера для него нет.
-     */
-    private static boolean floatBell(ChatActivityEnterView view, State st, ImageView bell, float s) {
-        ViewGroup host = st.bellHost != null ? st.bellHost : findBellHost(view);
-        if (host == null || !host.isAttachedToWindow()) {
-            return false;
-        }
-        st.bellHost = host;
-        final int size = Math.round(DIAM * s);
-        if (bell.getParent() != host) {
-            if (bell.getParent() instanceof ViewGroup) {
-                if (st.bellParent == null) {
-                    st.bellParent = (ViewGroup) bell.getParent();
-                    st.bellIndex = st.bellParent.indexOfChild(bell);
-                    st.bellLp = bell.getLayoutParams();
-                }
-                st.bellParent.removeView(bell);
-            }
-            host.addView(bell, new android.widget.FrameLayout.LayoutParams(size, size,
-                    android.view.Gravity.TOP | android.view.Gravity.LEFT));
-        } else {
-            ViewGroup.LayoutParams lp = bell.getLayoutParams();
-            if (lp != null && (lp.width != size || lp.height != size)) {
-                lp.width = size;
-                lp.height = size;
-                bell.setLayoutParams(lp);
-            }
-        }
-        // подложка и значок только от темы
-        final int circle = st.bellHot ? blend(circleColor(), accentColor(), 0.35f) : circleColor();
-        if (st.bellCircle == null) {
-            st.bellCircle = new GradientDrawable();
-            st.bellCircle.setShape(GradientDrawable.OVAL);
-        }
-        if (st.bellCircleColor != circle || bell.getBackground() != st.bellCircle) {
-            st.bellCircleColor = circle;
-            st.bellCircle.setColor(circle);
-            bell.setBackground(st.bellCircle);
-        }
-        final int tint = iconTint();
-        if (st.bellFilter == null || st.bellTint != tint) {
-            st.bellTint = tint;
-            st.bellFilter = new PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN);
-        }
-        if (bell.getColorFilter() != st.bellFilter) {
-            bell.setColorFilter(st.bellFilter);
-        }
-        // место: над верхом подложки с зазором, по центру правой кнопки
-        final int plateTop = plateTopOnScreen(view);
-        if (plateTop < 0) {
-            hideBell(st);
-            return true;
-        }
-        final int[] vl = new int[2];
-        final int[] hl = new int[2];
-        view.getLocationOnScreen(vl);
-        host.getLocationOnScreen(hl);
-        final float D = DIAM * s;
-        final float show = st.bellShow;
-        final float sc = (0.6f + 0.4f * show) * (st.bellHot ? 1.12f : 1f);
-        // над скрепкой, как другие круги над подложкой; при появлении выезжает снизу
-        bell.setTranslationX(vl[0] + ATT_CX * s - hl[0] - D / 2f);
-        bell.setTranslationY(plateTop - hl[1] - AndroidUtilities.dp(10) - D + (1f - show) * AndroidUtilities.dp(14));
-        bell.setScaleX(sc);
-        bell.setScaleY(sc);
-        final float a = view.getVisibility() == View.VISIBLE ? view.getAlpha() * show : 0f;
-        bell.setAlpha(a);
-        // нажатия на сам колокольчик не нужны: переключение запускается жестом от скрепки через performClick()
-        bell.setClickable(false);
-        return true;
-    }
-
-    private static boolean bellReady(State st) {
-        final ImageView bell = st.bell;
-        return bell != null && st.bellHost != null && bell.getParent() == st.bellHost && bell.getVisibility() == View.VISIBLE;
-    }
-
-    /** Палец (экранные координаты) над колокольчиком; зона чуть шире самого круга. */
-    private static boolean overBell(State st, float rawX, float rawY) {
-        if (!bellReady(st) || st.bell.getWidth() <= 0) {
-            return false;
-        }
-        final ImageView bell = st.bell;
-        final int[] a = new int[2];
-        bell.getLocationOnScreen(a);
-        final float w = bell.getWidth() * bell.getScaleX();
-        final float h = bell.getHeight() * bell.getScaleY();
-        final float cx = a[0] + w / 2f;
-        final float cy = a[1] + h / 2f;
-        final float r = Math.max(w, h) / 2f * 1.35f + AndroidUtilities.dp(8);
-        return Math.hypot(rawX - cx, rawY - cy) <= r;
-    }
-
-    private static void animateBell(ChatActivityEnterView view, State st, float to, long duration) {
-        if (st.bellAnim != null) {
-            st.bellAnim.cancel();
-        }
-        final ValueAnimator anim = ValueAnimator.ofFloat(st.bellShow, to);
-        anim.setDuration(duration);
-        anim.setInterpolator(to > 0f ? CubicBezierInterpolator.EASE_OUT_QUINT : CubicBezierInterpolator.EASE_IN);
-        anim.addUpdateListener(a -> {
-            st.bellShow = (float) a.getAnimatedValue();
-            try {
-                place(view);
-            } catch (Throwable e) {
-                FileLog.e(e);
-            }
-        });
-        st.bellAnim = anim;
-        anim.start();
-    }
-
-    private static void endBellMode(ChatActivityEnterView view, State st, boolean toggle) {
-        if (!st.bellMode) {
-            return;
-        }
-        st.bellMode = false;
-        st.bellHot = false;
-        if (toggle && st.bell != null) {
-            st.bell.performClick();
-        }
-        animateBell(view, st, 0f, toggle ? 300 : 200);
-    }
-
-    /**
-     * Долгое нажатие на скрепку (в канале, где есть колокольчик): над ней плавно появляется колокольчик.
-     * Палец можно отпустить на нём: режим уведомлений переключится, а колокольчик плавно спрячется.
-     * Отпустили где-то ещё: колокольчик просто прячется.
-     */
-    @android.annotation.SuppressLint("ClickableViewAccessibility")
-    private static void ensureBellGesture(ChatActivityEnterView view, State st, ImageView att) {
-        if (st.bellGesture || att == null || st.bell == null) {
-            return;
-        }
-        st.bellGesture = true;
-        att.setOnLongClickListener(v -> {
-            if (!bellReady(st)) {
-                return false;
-            }
-            st.bellMode = true;
-            st.bellHot = false;
-            if (v.getParent() != null) {
-                v.getParent().requestDisallowInterceptTouchEvent(true);
-            }
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-            animateBell(view, st, 1f, 260);
-            return true;
-        });
-        att.setOnTouchListener((v, e) -> {
-            if (!st.bellMode) {
-                return false;
-            }
-            switch (e.getActionMasked()) {
-                case android.view.MotionEvent.ACTION_MOVE: {
-                    final boolean hot = overBell(st, e.getRawX(), e.getRawY());
-                    if (hot != st.bellHot) {
-                        st.bellHot = hot;
-                        if (hot) {
-                            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
-                        }
-                        place(view);
-                    }
-                    return true;
-                }
-                case android.view.MotionEvent.ACTION_UP:
-                    endBellMode(view, st, overBell(st, e.getRawX(), e.getRawY()));
-                    return false;
-                case android.view.MotionEvent.ACTION_CANCEL:
-                    endBellMode(view, st, false);
-                    return false;
-                default:
-                    return true;
-            }
-        });
-    }
-
-    private static void hideBell(State st) {
-        ImageView bell = st.bell;
-        if (bell != null && st.bellHost != null && bell.getParent() == st.bellHost) {
-            bell.setAlpha(0f);
-            bell.setClickable(false);
-        }
-    }
-
-    /** Возвращает колокольчик в панель, если подложку выключили. */
-    private static void unfloatBell(State st) {
-        ImageView bell = st.bell;
-        if (bell == null || st.bellHost == null || bell.getParent() != st.bellHost || st.bellParent == null) {
-            return;
-        }
-        try {
-            st.bellHost.removeView(bell);
-            bell.setTranslationX(0f);
-            bell.setTranslationY(0f);
-            bell.setAlpha(1f);
-            bell.setClickable(true);
-            bell.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector)));
-            bell.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_glass_defaultIcon), PorterDuff.Mode.MULTIPLY));
-            int index = Math.max(0, Math.min(st.bellIndex, st.bellParent.getChildCount()));
-            st.bellParent.addView(bell, index, st.bellLp);
-        } catch (Throwable e) {
-            FileLog.e(e);
-        }
-    }
-
-    /** Ставит центр target в точку (x, y) координат view по экранным координатам: сдвиг считается от реального положения. */
-    private static void snapOnScreen(ChatActivityEnterView view, View target, float x, float y) {
-        final int[] vl = new int[2];
-        view.getLocationOnScreen(vl);
-        for (int i = 0; i < 4; i++) {
-            final int[] a = new int[2];
-            target.getLocationOnScreen(a);
-            final float cx = a[0] + target.getWidth() * target.getScaleX() / 2f;
-            final float cy = a[1] + target.getHeight() * target.getScaleY() / 2f;
-            final float dx = vl[0] + x - cx;
-            final float dy = vl[1] + y - cy;
-            if (Math.abs(dx) < 0.5f && Math.abs(dy) < 0.5f) {
-                break;
-            }
-            target.setTranslationX(target.getTranslationX() + dx);
-            target.setTranslationY(target.getTranslationY() + dy);
-        }
-        // мусорка стоит на круге вне строки ввода: клиппинг родителей снимаем
-        unclip(target, view);
+        placeRight(view, st, s, cySend);
     }
 
     /** Итеративно подгоняет центр кнопки в точку (x, y) через translation. */
