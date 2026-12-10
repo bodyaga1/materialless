@@ -725,6 +725,8 @@ public class ChatActivityEnterView extends FrameLayout implements
     /** [DICTATION] the native send circle + icon in window coords: {cx, cy, r, iconLeft, iconTop}; false if unknown. */
     // materialless: запись кружка на подложке панели ввода ---------------------------------------------------------
 
+    private final float[] platePauseTmp = new float[2];
+    private final int[] platePauseLoc = new int[2];
     private java.util.function.DoubleSupplier plateVideoButtonsCenterY;
 
     /** Экранный центр по вертикали кругов вспышки и смены камеры (-1, если их нет): по нему встаёт пауза. */
@@ -765,6 +767,15 @@ public class ChatActivityEnterView extends FrameLayout implements
         final int[] loc = new int[2];
         v.getLocationOnScreen(loc);
         return plateTop - dp(36) - loc[1];
+    }
+
+    /** 1 — идёт запись на подложке (удержание или блокировка): общая «таблетка» гаснет, таймер и подсказка на своих маленьких. */
+    public float getPlateRecordActive() {
+        if (slideText == null || recordPanel == null || recordPanel.getVisibility() != VISIBLE
+                || dictHold() || !app.exteraless.appearance.InputPlate.styled(this)) {
+            return 0f;
+        }
+        return 1f;
     }
 
     /**
@@ -809,11 +820,12 @@ public class ChatActivityEnterView extends FrameLayout implements
                 || !app.exteraless.appearance.InputPlate.styled(this)) {
             return;
         }
-        final float p = getPlateRecordPillProgress();
+        final float p = getPlateRecordActive();
         if (recordDot == null || recordTimerView == null || box.getHeight() <= 0 || getWidth() <= 0) {
             return;
         }
-        final float padX = dp(14);
+        // отступ слева от края подложки до точки равен отступу справа от времени до края
+        final float padX = dp(20);
         float shift = 0f;
         float shiftY = 0f;
         if (p > 0f) {
@@ -1906,7 +1918,15 @@ public class ChatActivityEnterView extends FrameLayout implements
             // materialless: запись кружка на подложке — пауза такого же размера, как вспышка и смена камеры, и на их уровне
             final float platePauseCy = sendButtonVisible && isInVideoMode() ? plateVideoButtonsCenterOrAbovePlateIn(this) : Float.NaN;
             final float platePauseK = Float.isNaN(platePauseCy) ? 0f : Utilities.clamp(moveProgress, 1f, 0f);
-            final int cx = Math.round(lerp(getMeasuredWidth() - AndroidUtilities.dp2(26), getMeasuredWidth() - dp(34), platePauseK));
+            // пауза и «один раз» стоят колонкой прямо над кнопкой отправки: тот же центр по x и тот же диаметр
+            float platePauseCx = getMeasuredWidth() - dp(34);
+            float platePauseD = 0f;
+            if (platePauseK > 0f && app.exteraless.appearance.InputPlate.sendCircleCenterOnScreen(ChatActivityEnterView.this, platePauseTmp)) {
+                getLocationOnScreen(platePauseLoc);
+                platePauseCx = platePauseTmp[0] - platePauseLoc[0];
+                platePauseD = app.exteraless.appearance.InputPlate.sendCircleRadius(ChatActivityEnterView.this) * 2f;
+            }
+            final int cx = Math.round(lerp(getMeasuredWidth() - AndroidUtilities.dp2(26), platePauseCx, platePauseK));
             final float multilinTooltipOffset = getMeasuredHeight() - dp(194);
 
             float lockSize;
@@ -1917,7 +1937,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             float lockRotation;
             float transformToPauseProgress = 0;
             if (sendButtonVisible) {
-                lockSize = dp(36) + dpf2(8) * platePauseK;
+                lockSize = dp(36) + (platePauseD > 0f ? platePauseD - dp(36) : dpf2(8)) * platePauseK;
                 lockY = dp(60) + multilinTooltipOffset + dpf2(30) * (1.0f - sc) - yAdd + dpf2(14f) * moveProgress;
 
                 lockMiddleY = lockY + lockSize / 2f - dpf2(8) + dpf2(2);
@@ -2072,7 +2092,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 // на паузе dy ещё несёт сдвиг к полосе записи: кнопка встаёт ровно на уровень кнопки паузы
                 dy = lerp(dy, platePauseCy - restCenter, platePauseK);
             }
-            final float pillHalfW = dpf2(18) + dpf2(4) * platePauseK;
+            final float pillHalfW = lerp(dpf2(18), platePauseD > 0f ? platePauseD / 2f : dpf2(22), platePauseK);
             float s = (1f - hidePause) * controlsScale * (1f - exitProgress2) * slideToCancelLockProgress;
             canvas.scale(s, s, cx, lockMiddleY + dy);
             applyPlateLockColors(); // materialless: значки замка и паузы в цвет подложки панели
@@ -3360,7 +3380,8 @@ public class ChatActivityEnterView extends FrameLayout implements
             float radius = (circleRadius + circleRadiusAmplitude * amplitude) * sc * slideToCancelScale;
 
             // materialless: на подложке заблокированная запись — обычная кнопка отправки: её размер и место, без пульсации
-            final boolean platePlain = isSendButtonVisible() && !dictHold()
+            // и при удержании кнопки записи кружка: тоже обычная кнопка, а не большой пульсирующий круг
+            final boolean platePlain = (isSendButtonVisible() || isInVideoMode()) && !dictHold()
                     && app.exteraless.appearance.InputPlate.styled(ChatActivityEnterView.this);
             final float platePlainTarget = platePlain ? 1f : 0f;
             if (platePlainK != platePlainTarget) {
@@ -3378,7 +3399,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 drawingCy = cy;
                 final float plateR = app.exteraless.appearance.InputPlate.sendCircleRadius(ChatActivityEnterView.this);
                 if (plateR > 0f) {
-                    radius = lerp(radius, plateR, platePlainK);
+                    radius = lerp(radius, plateR * (isSendButtonVisible() ? 1f : Math.min(1f, sc)), platePlainK);
                 }
             }
 
@@ -3452,10 +3473,14 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (planeTint != platePlaneTinted) {
                 platePlaneTinted = planeTint;
                 if (planeTint) {
-                    sendDrawable.setColorFilter(new PorterDuffColorFilter(
-                            app.exteraless.appearance.InputPlate.onAccentColor(getThemedColor(Theme.key_chat_messagePanelSend)), PorterDuff.Mode.SRC_IN));
+                    final int onAccent = app.exteraless.appearance.InputPlate.onAccentColor(getThemedColor(Theme.key_chat_messagePanelSend));
+                    sendDrawable.setColorFilter(new PorterDuffColorFilter(onAccent, PorterDuff.Mode.SRC_IN));
+                    cameraDrawable.setColorFilter(new PorterDuffColorFilter(onAccent, PorterDuff.Mode.SRC_IN));
+                    micDrawable.setColorFilter(new PorterDuffColorFilter(onAccent, PorterDuff.Mode.SRC_IN));
                 } else {
                     sendDrawable.setColorFilter(getThemedColor(Theme.key_chat_messagePanelVoicePressed), PorterDuff.Mode.MULTIPLY);
+                    cameraDrawable.setColorFilter(getThemedColor(Theme.key_chat_messagePanelVoicePressed), PorterDuff.Mode.MULTIPLY);
+                    micDrawable.setColorFilter(getThemedColor(Theme.key_chat_messagePanelVoicePressed), PorterDuff.Mode.MULTIPLY);
                 }
             }
 
@@ -20238,6 +20263,26 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             float offsetY = enableTransition ? 0 : cancelToProgress * dp(12);
 
+            // materialless: на подложке у таймера и у подсказки «Влево — отмена» свои тёмные «таблетки» высотой с кнопку отправки
+            if (getPlateRecordActive() > 0f) {
+                final float[] pb = new float[2];
+                if (plateRecordPillBounds(this, pb)) {
+                    final float hintK = (1f - cancelToProgress) * slideProgress;
+                    if (hintK > 0.01f) {
+                        final int sd = (int) (-getMeasuredWidth() / 4 * (1f - slideProgress) + recordCircle.getTranslationX() * 0.3f);
+                        final float xb = x - xOffset * (1f - cancelToProgress) * slideProgress;
+                        final float pillL = xb - (smallSize ? dp(7) : dp(10)) + sd - dp(18);
+                        final float pillR = xb + sd + slideToCancelWidth + dp(18);
+                        final float ph = pb[1] - pb[0];
+                        platePillRect.set(pillL, pb[0], pillR, pb[1]);
+                        platePillPaint.setColor(app.exteraless.appearance.InputPlate.circleColor());
+                        platePillPaint.setAlpha(Math.round(255f * hintK));
+                        canvas.drawRoundRect(platePillRect, ph / 2f, ph / 2f, platePillPaint);
+                    }
+                    drawPlateTimerPillBehind(canvas, 1f);
+                }
+            }
+
             if (cancelToProgress != 1) {
                 int slideDelta = (int) (-getMeasuredWidth() / 4 * (1f - slideProgress) + recordCircle.getTranslationX() * 0.3f);
                 canvas.save();
@@ -20317,7 +20362,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             recordTimerView.getLocationOnScreen(txt);
             final float s = ChatActivityEnterView.this.getWidth() / 1080f;
             final float left = enter[0] + 32f * s - me[0];
-            final float right = txt[0] - me[0] + Math.max(dp(40), recordTimerView.getLeftProperty()) + dp(18);
+            final float right = txt[0] - me[0] + Math.max(dp(40), recordTimerView.getLeftProperty()) + dp(15);
             final float h = bounds[1] - bounds[0];
             platePillRect.set(left, bounds[0], right, bounds[1]);
             platePillPaint.setColor(app.exteraless.appearance.InputPlate.circleColor());
@@ -20346,7 +20391,6 @@ public class ChatActivityEnterView extends FrameLayout implements
             platePillPaint.setColor(app.exteraless.appearance.InputPlate.circleColor());
             platePillPaint.setAlpha(Math.round(255f * p));
             canvas.drawRoundRect(platePillRect, h / 2f, h / 2f, platePillPaint);
-            drawPlateTimerPillBehind(canvas, p);
             return true;
         }
 

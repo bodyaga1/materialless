@@ -932,8 +932,8 @@ public final class InputPlate {
     }
 
     /**
-     * Запись заблокирована: общая «таблетка» гаснет, вместо неё таймер и «Отмена» рисуют свои маленькие.
-     * Прогресс берём у панели ввода (0 — обычная панель или запись удерживается, 1 — запись заблокирована).
+     * Идёт запись (удержание или блокировка): общая «таблетка» гаснет, вместо неё таймер, подсказка и «Отмена» рисуют свои маленькие.
+     * Прогресс берём у панели ввода (0 — обычная панель, 1 — идёт запись).
      */
     private static void fadeBigPill(ChatActivityEnterView view, State st) {
         FrameLayout cont = st.cont;
@@ -946,7 +946,7 @@ public final class InputPlate {
         }
         float p;
         try {
-            p = view.getPlateRecordPillProgress();
+            p = view.getPlateRecordActive();
         } catch (Throwable e) {
             p = 0f;
         }

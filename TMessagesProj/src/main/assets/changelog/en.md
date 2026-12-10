@@ -3,6 +3,8 @@
 - Round video recording: the camera switch, flash and pause buttons are beige in the theme color (they used to look white) and adapt to light and dark themes
 - Round video recording: flash and camera switch no longer sit on a shared plate, only the round buttons remain
 - Round video recording: the timer has a dark plate, like “Cancel”; both plates are as tall as the send button and centered with it
+- Round video recording: while the record button is held it stays a regular button instead of a big pulsing circle; the timer has its own plate and “Slide to cancel” gets a plate fitted to the text instead of a long shared one
+- Round video recording: pause and “once” stand in a column right above the send button, with the same diameter and center; the timer plate's contents are evenly padded
 
 **Fixed**
 - Recorded round video preview: the trash can sits on the plate circle in place of the paperclip
