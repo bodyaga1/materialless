@@ -780,6 +780,30 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     /** Тёмная «таблетка» под таймер: точка и время по центру; при блокировке записи уезжает влево на уровень скрепки. */
+    /**
+     * Верх и низ подложек записи в координатах {@code local}: ровно по кругу кнопки отправки (тот же диаметр и тот же центр).
+     * false, если подложка панели не работает.
+     */
+    private boolean plateRecordPillBounds(View local, float[] out) {
+        final float[] c = new float[2];
+        if (local == null || !app.exteraless.appearance.InputPlate.sendCircleCenterOnScreen(this, c)) {
+            return false;
+        }
+        final float r = app.exteraless.appearance.InputPlate.sendCircleRadius(this);
+        if (r <= 0f) {
+            return false;
+        }
+        final int[] loc = new int[2];
+        local.getLocationOnScreen(loc);
+        out[0] = c[1] - r - loc[1];
+        out[1] = c[1] + r - loc[1];
+        return true;
+    }
+
+    /**
+     * Сама подложка таймера рисуется в SlideTextView (рядом с «Отмена»); здесь только сдвиг точки и времени внутрь неё:
+     * по горизонтали к левому краю, по вертикали на центр круга кнопки отправки.
+     */
     private void drawPlateTimerPill(LinearLayout box, Canvas canvas, Paint paint, RectF rect) {
         if (recordPanel == null || recordPanel.getVisibility() != VISIBLE || dictHold()
                 || !app.exteraless.appearance.InputPlate.styled(this)) {
@@ -790,11 +814,8 @@ public class ChatActivityEnterView extends FrameLayout implements
             return;
         }
         final float padX = dp(14);
-        final float gap = Math.max(0, recordTimerView.getLeft() - recordDot.getRight());
-        final float textW = Math.max(dp(40), recordTimerView.getLeftProperty());
-        final float pillW = recordDot.getWidth() + gap + textW + padX * 2f;
         float shift = 0f;
-        float pillLeft = recordDot.getLeft() - padX;
+        float shiftY = 0f;
         if (p > 0f) {
             final float s = getWidth() / 1080f;
             final int[] enterLoc = new int[2];
@@ -802,21 +823,24 @@ public class ChatActivityEnterView extends FrameLayout implements
             getLocationOnScreen(enterLoc);
             box.getLocationOnScreen(boxLoc);
             final float lockedLeft = enterLoc[0] + 32f * s - boxLoc[0];
-            pillLeft = lerp(pillLeft, lockedLeft, p);
+            final float pillLeft = lerp(recordDot.getLeft() - padX, lockedLeft, p);
             shift = (pillLeft + padX - recordDot.getLeft()) * p;
-        }
-        rect.set(pillLeft, 0, pillLeft + pillW, box.getHeight());
-        // у удерживаемой записи под таймером уже стоит общая тёмная «таблетка»: рисуем свою только когда она гаснет
-        paint.setColor(app.exteraless.appearance.InputPlate.circleColor());
-        paint.setAlpha(Math.round(255f * (p > 0f ? 1f : 0f)));
-        if (paint.getAlpha() > 0) {
-            canvas.drawRoundRect(rect, box.getHeight() / 2f, box.getHeight() / 2f, paint);
+            final float[] bounds = new float[2];
+            if (plateRecordPillBounds(box, bounds)) {
+                shiftY = ((bounds[0] + bounds[1]) / 2f - box.getHeight() / 2f) * p;
+            }
         }
         if (Math.abs(recordDot.getTranslationX() - shift) > 0.01f) {
             recordDot.setTranslationX(shift);
         }
         if (Math.abs(recordTimerView.getTranslationX() - shift) > 0.01f) {
             recordTimerView.setTranslationX(shift);
+        }
+        if (Math.abs(recordDot.getTranslationY() - shiftY) > 0.01f) {
+            recordDot.setTranslationY(shiftY);
+        }
+        if (Math.abs(recordTimerView.getTranslationY() - shiftY) > 0.01f) {
+            recordTimerView.setTranslationY(shiftY);
         }
     }
 
@@ -20259,7 +20283,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 selectableBackground.draw(canvas);
 
                 canvas.save();
-                canvas.translate(xi, yi);
+                canvas.translate(xi, yi + (platePill ? plateCancelDy : 0f));
                 cancelLayout.draw(canvas);
                 canvas.restore();
             } else {
@@ -20274,27 +20298,34 @@ public class ChatActivityEnterView extends FrameLayout implements
         private final Paint platePillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF platePillRect = new RectF();
 
-        /** materialless: тёмная «таблетка» под точкой и таймером, такая же, как у «Отмена»; по реальному положению точки и времени. */
-        private void drawPlateTimerPillBehind(Canvas canvas, float h, float p) {
+        private float plateCancelDy;
+
+        /** materialless: тёмная «таблетка» под точкой и таймером: левым краем как круги слева, высотой как кнопка отправки. */
+        private void drawPlateTimerPillBehind(Canvas canvas, float p) {
             if (recordDot == null || recordTimerView == null || recordDot.getWidth() <= 0 || dictHold()) {
                 return;
             }
+            final float[] bounds = new float[2];
+            if (!plateRecordPillBounds(this, bounds)) {
+                return;
+            }
             final int[] me = new int[2];
-            final int[] dot = new int[2];
+            final int[] enter = new int[2];
             final int[] txt = new int[2];
             getLocationOnScreen(me);
-            recordDot.getLocationOnScreen(dot);
+            ChatActivityEnterView.this.getLocationOnScreen(enter);
             recordTimerView.getLocationOnScreen(txt);
-            final float padX = dp(14);
-            final float left = dot[0] - me[0] - padX;
-            final float right = txt[0] - me[0] + Math.max(dp(40), recordTimerView.getLeftProperty()) + padX;
-            platePillRect.set(left, 0, right, h);
+            final float s = ChatActivityEnterView.this.getWidth() / 1080f;
+            final float left = enter[0] + 32f * s - me[0];
+            final float right = txt[0] - me[0] + Math.max(dp(40), recordTimerView.getLeftProperty()) + dp(18);
+            final float h = bounds[1] - bounds[0];
+            platePillRect.set(left, bounds[0], right, bounds[1]);
             platePillPaint.setColor(app.exteraless.appearance.InputPlate.circleColor());
             platePillPaint.setAlpha(Math.round(255f * p));
             canvas.drawRoundRect(platePillRect, h / 2f, h / 2f, platePillPaint);
         }
 
-        /** materialless: «Отмена» на своей маленькой «таблетке» по размеру надписи, надпись точно по центру. */
+        /** materialless: «Отмена» на своей «таблетке» высотой с кнопку отправки, надпись точно по центру. */
         private boolean drawPlateCancelPill(Canvas canvas, float xi, float yi) {
             final float p = getPlateRecordPillProgress();
             if (p <= 0f || cancelLayout == null) {
@@ -20302,14 +20333,20 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             final float padX = dp(22);
             final float textW = cancelLayout.getWidth();
-            final float h = getMeasuredHeight();
+            final float[] bounds = new float[2];
+            final boolean exact = plateRecordPillBounds(this, bounds);
+            if (!exact) {
+                bounds[0] = 0;
+                bounds[1] = getMeasuredHeight();
+            }
+            final float h = bounds[1] - bounds[0];
             final float cx = xi + textW / 2f;
-            final float cy = yi + cancelLayout.getHeight() / 2f;
-            platePillRect.set(cx - textW / 2f - padX, cy - h / 2f, cx + textW / 2f + padX, cy + h / 2f);
+            plateCancelDy = exact ? (bounds[0] + bounds[1]) / 2f - (yi + cancelLayout.getHeight() / 2f) : 0f;
+            platePillRect.set(cx - textW / 2f - padX, bounds[0], cx + textW / 2f + padX, bounds[1]);
             platePillPaint.setColor(app.exteraless.appearance.InputPlate.circleColor());
             platePillPaint.setAlpha(Math.round(255f * p));
             canvas.drawRoundRect(platePillRect, h / 2f, h / 2f, platePillPaint);
-            drawPlateTimerPillBehind(canvas, h, p);
+            drawPlateTimerPillBehind(canvas, p);
             return true;
         }
 

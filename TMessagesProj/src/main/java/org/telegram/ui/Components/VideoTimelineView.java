@@ -132,6 +132,21 @@ public class VideoTimelineView extends View {
         }
     }
 
+    private int stripHeightPx = -1;
+
+    /** Высота полосы кадров в px; -1 вернёт родные 32dp. Нужна, чтобы полоса вставала под размер подложки. */
+    public void setStripHeight(int px) {
+        if (stripHeightPx != px) {
+            stripHeightPx = px;
+            requestLayout();
+            invalidate();
+        }
+    }
+
+    private int stripH() {
+        return stripHeightPx > 0 ? stripHeightPx : AndroidUtilities.dp(32);
+    }
+
     public void setRoundFrames(boolean value) {
         isRoundFrames = value;
         if (isRoundFrames) {
@@ -419,9 +434,10 @@ public class VideoTimelineView extends View {
                 path = new Path();
             }
             path.rewind();
-            int topOffset = (getMeasuredHeight() - AndroidUtilities.dp(32)) >> 1;
+            int topOffset = (getMeasuredHeight() - stripH()) >> 1;
             AndroidUtilities.rectTmp.set(0, topOffset, getMeasuredWidth(), getMeasuredHeight() - topOffset);
-            path.addRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(7), AndroidUtilities.dp(7), Path.Direction.CCW);
+            final float clipR = stripHeightPx > 0 ? stripHeightPx / 2f : AndroidUtilities.dp(7);
+            path.addRoundRect(AndroidUtilities.rectTmp, clipR, clipR, Path.Direction.CCW);
         }
     }
 
@@ -436,7 +452,7 @@ public class VideoTimelineView extends View {
         int width = getMeasuredWidth() - AndroidUtilities.dp(24);
         int startX = (int) (width * progressLeft) + AndroidUtilities.dp(12);
         int endX = (int) (width * progressRight) + AndroidUtilities.dp(12);
-        int topOffset = (getMeasuredHeight() - AndroidUtilities.dp(32)) >> 1;
+        int topOffset = (getMeasuredHeight() - stripH()) >> 1;
 
 
         if (frames.isEmpty() && currentTask == null) {
@@ -452,7 +468,13 @@ public class VideoTimelineView extends View {
                 if (bitmap != null && !bitmap.isRecycled()) {
                     int x = offset * (isRoundFrames ? frameWidth / 2 : frameWidth);
                     if (isRoundFrames) {
-                        rect2.set(x, topOffset, x + AndroidUtilities.dp(28), topOffset + AndroidUtilities.dp(32));
+                        rect2.set(x, topOffset, x + AndroidUtilities.dp(28), topOffset + stripH());
+                        if (stripHeightPx > 0) {
+                            // выше полоса: берём из кадра пропорционально больше по высоте, чтобы не растягивать
+                            final int srcH = Math.min(bitmap.getHeight(), Math.round(AndroidUtilities.dp(28) * (stripH() / (float) AndroidUtilities.dp(32))));
+                            final int cy = bitmap.getHeight() / 2;
+                            rect1.set(AndroidUtilities.dp(14), cy - srcH / 2, AndroidUtilities.dp(14 + 28), cy - srcH / 2 + srcH);
+                        }
                         canvas.drawBitmap(bitmap, rect1, rect2, null);
                     } else {
                         canvas.drawBitmap(bitmap, x, topOffset, null);

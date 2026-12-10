@@ -154,7 +154,7 @@ public final class InputPlate {
         GradientDrawable bellCircle;
         int bellCircleColor, bellTint;
         PorterDuffColorFilter bellFilter;
-        boolean trashMoved;
+        boolean trashMoved, timelineStyled;
     }
 
     private InputPlate() {
@@ -1247,6 +1247,57 @@ public final class InputPlate {
                 trash.setTranslationX(0f);
                 trash.setTranslationY(0f);
                 st.trashMoved = false;
+            }
+        } catch (Throwable e) {
+            FileLog.e(e);
+        }
+
+        // полоса перемотки кружка: по размеру подложки (x 210..870, высота круга) вместо родной узкой
+        try {
+            View tl = (View) asType(field(view, "videoTimelineView"), View.class);
+            View panel2 = (View) asType(field(view, "recordedAudioPanel"), View.class);
+            if (tl instanceof org.telegram.ui.Components.VideoTimelineView && panel2 != null) {
+                ViewGroup.LayoutParams lp = tl.getLayoutParams();
+                boolean show = tl.getVisibility() == View.VISIBLE && panel2.getVisibility() == View.VISIBLE
+                        && lp instanceof ViewGroup.MarginLayoutParams && panel2.getWidth() > 0;
+                if (show) {
+                    final ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) lp;
+                    final int w = Math.round((870f - 210f) * s);
+                    final int h = Math.round(DIAM * s);
+                    final int[] vl = new int[2];
+                    final int[] pl = new int[2];
+                    view.getLocationOnScreen(vl);
+                    panel2.getLocationOnScreen(pl);
+                    final int left = Math.round(vl[0] + 210f * s - pl[0]);
+                    ((org.telegram.ui.Components.VideoTimelineView) tl).setStripHeight(h);
+                    if (m.width != w || m.height != h || m.leftMargin != left || m.rightMargin != 0) {
+                        m.width = w;
+                        m.height = h;
+                        m.leftMargin = left;
+                        m.rightMargin = 0;
+                        tl.setLayoutParams(m);
+                    }
+                    snapOnScreen(view, tl, 540f * s, cy);
+                    st.timelineStyled = true;
+                } else if (st.timelineStyled) {
+                    final ViewGroup.MarginLayoutParams m = lp instanceof ViewGroup.MarginLayoutParams ? (ViewGroup.MarginLayoutParams) lp : null;
+                    ((org.telegram.ui.Components.VideoTimelineView) tl).setStripHeight(-1);
+                    if (m != null) {
+                        m.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                        m.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                        m.leftMargin = AndroidUtilities.dp(56);
+                        m.rightMargin = AndroidUtilities.dp(8);
+                        tl.setLayoutParams(m);
+                    }
+                    tl.setTranslationX(0f);
+                    tl.setTranslationY(0f);
+                    st.timelineStyled = false;
+                }
+            }
+            // подложки таймера и «Отмены» выше родной строки: клиппинг родителей снимаем
+            View slide = (View) asType(field(view, "slideText"), View.class);
+            if (slide != null && slide.getParent() instanceof ViewGroup && slide.getVisibility() == View.VISIBLE) {
+                unclip(slide, view);
             }
         } catch (Throwable e) {
             FileLog.e(e);
