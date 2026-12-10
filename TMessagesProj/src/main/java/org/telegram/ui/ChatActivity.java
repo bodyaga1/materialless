@@ -8592,13 +8592,14 @@ public class ChatActivity extends BaseFragment implements
             contentView.addView(hashtagSearchTabs, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, 50, Gravity.FILL_HORIZONTAL | Gravity.TOP, 0, -dp(5), 0, 0));
         }
         headerPlate = null;
-        if (app.exteraless.appearance.HeaderPlate.enabled() && !app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() && parentChatActivity == null && !isInsideContainer && !inPreviewMode && !inBubbleMode) {
+        if (app.exteraless.appearance.HeaderPlate.enabled() && parentChatActivity == null && !isInsideContainer && !inPreviewMode && !inBubbleMode) {
             // materialless: одна подложка с блюром под всей шапкой, под панелью закрепа и кнопками;
             // берём «матовый» источник (как подложка под клавиатурой): у стеклянного блюр почти не виден
             headerPlate = new app.exteraless.appearance.HeaderPlate(context, glassBackgroundDrawableFactoryFrosted);
             contentView.addView(headerPlate, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             topPanelLayout.hideBackground = true;
-            actionBar.hideGlassPills = true;
+            // в стиле отдельных кнопок подложки кнопок рисуются поверх общей подложки шапки
+            actionBar.hideGlassPills = !app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
         }
         contentView.addView(topPanelLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
 
@@ -12982,7 +12983,7 @@ public class ChatActivity extends BaseFragment implements
         contentView.addView(topUndoView, 17, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 8, 8, 8, 0));
     }
 
-    private BlurredBackgroundDrawable pinnedButtonGlass;
+    private final Paint pinnedButtonPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     /** Круглая стеклянная подложка 46dp под кнопкой закрепа, такая же, как у кнопок шапки. */
     private void drawPinnedButtonGlass(Canvas canvas, View button) {
@@ -12990,18 +12991,12 @@ public class ChatActivity extends BaseFragment implements
                 || button.getVisibility() != View.VISIBLE || button.getAlpha() <= 0f) {
             return;
         }
-        if (pinnedButtonGlass == null) {
-            pinnedButtonGlass = glassBackgroundDrawableFactory.create(pinnedMessageView)
-                    .setColorProvider(BlurredBackgroundProviderImpl.topPanelChatActivity(themeDelegate))
-                    .setRadius(dp(23))
-                    .setPadding(dp(6));
-        }
+        final int color = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(themeDelegate);
+        pinnedButtonPaint.setColor(color);
+        pinnedButtonPaint.setAlpha(Math.round(Color.alpha(color) * Math.min(1f, button.getAlpha())));
         final float cx = button.getLeft() + button.getTranslationX() + button.getWidth() / 2f;
         final float cy = button.getTop() + button.getTranslationY() + button.getHeight() / 2f;
-        final float half = (dp(23) + dp(6)) * button.getScaleX();
-        pinnedButtonGlass.setBounds(Math.round(cx - half), Math.round(cy - half), Math.round(cx + half), Math.round(cy + half));
-        pinnedButtonGlass.setAlpha((int) (255 * button.getAlpha()));
-        pinnedButtonGlass.draw(canvas);
+        canvas.drawCircle(cx, cy, dp(23) * button.getScaleX(), pinnedButtonPaint);
     }
 
     /** Кнопка закрепа встаёт строго под правой кнопкой шапки («три точки»): общий центр по X. */
