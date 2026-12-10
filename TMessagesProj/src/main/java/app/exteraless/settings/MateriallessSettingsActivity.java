@@ -75,6 +75,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private int pinnedRow;
     private int unlinkedStickersRow;
     private int inputPlateRow;
+    private int inputPlateBlurRow;
     private int inAppHeaderRow;
     private int inAppRow;
     private int inAppSettingsRow;
@@ -167,6 +168,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         hideShortcutsRow = addRow("hideShortcuts");
         pinnedRow = addRow("unlimitedPinnedDialogs");
         inputPlateRow = addRow("inputPlate");
+        inputPlateBlurRow = addRow("inputPlateBlur");
         splashSpeedRow = addRow("splashSpeed");
         pluginsDividerRow = addRow();
 
@@ -364,6 +366,15 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             }
             BulletinFactory.of(this).createSimpleBulletin(R.raw.info,
                     tr("Переоткройте чат, чтобы применить", "Reopen the chat to apply")).show();
+        } else if (position == inputPlateBlurRow) {
+            // блюр под прозрачной подложкой панели ввода
+            boolean value = !BuiltInFeatures.inputPlateBlur();
+            BuiltInFeatures.setBool(BuiltInFeatures.INPUT_PLATE_BLUR, value);
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(value);
+            }
+            BulletinFactory.of(this).createSimpleBulletin(R.raw.info,
+                    tr("Переоткройте чат, чтобы применить", "Reopen the chat to apply")).show();
         } else if (position == favStickersRow) {
             // безлимитные избранные стикеры: бывший плагин favstickers
             boolean value = tw.nekomimi.nekogram.NekoConfig.unlimitedFavedStickers.toggleConfigBool();
@@ -530,6 +541,10 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                         cell.setTextAndCheck(tr("Подложка панели ввода", "Input plate"),
                                 BuiltInFeatures.inputPlate(), true);
                         cell.setIcon(R.drawable.msg_customize);
+                    } else if (position == inputPlateBlurRow) {
+                        cell.setTextAndCheck(tr("Блюр подложки", "Input plate blur"),
+                                BuiltInFeatures.inputPlateBlur(), true);
+                        cell.setIcon(R.drawable.msg_customize);
                     } else if (position == favStickersRow) {
                         cell.setTextAndCheck(tr("Безлимитные избранные стикеры", "Unlimited favorite stickers"),
                                 tw.nekomimi.nekogram.NekoConfig.unlimitedFavedStickers.Bool(), true);
@@ -619,7 +634,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             } else if (position == dockRow || position == listRow || position == hatRow || position == separateAyuRow || position == separateExteralessRow
                     || position == hideShortcutsRow || position == favStickersRow || position == pinnedRow || position == inAppRow
                     || position == motionRow || position == quickStickersRow
-                    || position == unlinkedStickersRow || position == inputPlateRow) {
+                    || position == unlinkedStickersRow || position == inputPlateRow || position == inputPlateBlurRow) {
                 return TYPE_CHECK;
             } else if (position == dockDividerRow || position == listDividerRow
                     || position == inAppDividerRow || position == motionDividerRow || position == quickStickersDividerRow

@@ -61,6 +61,7 @@
     <string name="AppIconAyu" translatable="false">Ayu</string>
     <string name="AppIconQuack" translatable="false">Quack</string>
     <string name="AppIconGo" translatable="false">Go</string>
+    <string name="AppIconPalms" translatable="false">Palms</string>
     <string name="AppIconHand" translatable="false">Hand</string>
     <string name="AppIconMono" translatable="false">Mono</string>
     <string name="AppIconNothing" translatable="false">Nothing</string>

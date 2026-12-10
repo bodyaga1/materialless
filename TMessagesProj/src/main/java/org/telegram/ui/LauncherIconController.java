@@ -80,6 +80,8 @@ public class LauncherIconController {
                 R.drawable.materialless_light_icon_foreground, R.string.AppIconMaterialessLight),
         EXTERALESS("ExteralessIcon", R.drawable.exteraless_icon_background,
                 R.drawable.exteraless_icon_foreground, R.string.AppIconExteraless),
+        PALMS("PalmsIcon", R.drawable.palms_icon_background,
+                R.drawable.app_icon_empty_foreground, R.string.AppIconPalms),
         EXTERAGRAM_LIGHT("ExteragramLightIcon", R.drawable.exteragram_light_icon_background,
                 R.drawable.app_icon_empty_foreground, R.string.AppIconExteragramLight),
         EXTERALESS_OLD_LIGHT("ExteralessOldLightIcon", R.drawable.exteraless_old_light_icon_background,

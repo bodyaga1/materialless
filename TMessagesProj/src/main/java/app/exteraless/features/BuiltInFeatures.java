@@ -37,6 +37,8 @@ public final class BuiltInFeatures {
     public static final String UNLINKED_STICKERS = "unlinked_stickers";
     /** Общая подложка под панелью ввода (бывший плагин input_plate). */
     public static final String INPUT_PLATE = "input_plate";
+    /** Блюр под прозрачной подложкой панели ввода (по умолчанию включён). */
+    public static final String INPUT_PLATE_BLUR = "input_plate_blur";
 
     /** Настройки Ayugram (Ayumoments) вынесены в отдельную вкладку главных настроек. */
     public static final String SEPARATE_AYU = "separate_ayu_settings";
@@ -104,6 +106,10 @@ public final class BuiltInFeatures {
 
     public static boolean inputPlate() {
         return bool(INPUT_PLATE, false);
+    }
+
+    public static boolean inputPlateBlur() {
+        return bool(INPUT_PLATE_BLUR, true);
     }
 
     public static boolean inAppEnabled() {
