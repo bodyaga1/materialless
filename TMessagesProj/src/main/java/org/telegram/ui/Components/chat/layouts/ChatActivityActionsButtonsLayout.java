@@ -5,6 +5,9 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.Drawable;
@@ -67,6 +70,56 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
 
         addView(replyButton.button, LayoutHelper.createLinear(0, 56, 1f, 1, 0, -1, 0));
         addView(forwardButton.button, LayoutHelper.createLinear(0, 56, 1f, -1, 0, 1, 0));
+        plateRadiusPaint.setStyle(Paint.Style.FILL);
+        applyPlateColors();
+    }
+
+    private final Paint plateRadiusPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF plateRect = new RectF();
+
+    /** materialless: кнопки непрозрачные и стоят на общей подложке, цвета из темы (как у панели ввода). */
+    private void applyPlateColors() {
+        final boolean on = app.exteraless.appearance.InputPlate.enabled();
+        final int fill = on ? app.exteraless.appearance.InputPlate.circleColor() : 0;
+        replyButton.button.setOpaqueFill(fill);
+        forwardButton.button.setOpaqueFill(fill);
+        plateRadiusPaint.setColor(on ? app.exteraless.appearance.InputPlate.surfaceColor() : 0);
+        invalidate();
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        if (app.exteraless.appearance.InputPlate.enabled()) {
+            drawCommonPlate(canvas);
+        }
+        super.dispatchDraw(canvas);
+    }
+
+    /** Общая подложка охватывает обе кнопки и едет вместе с ними, пока они выезжают. */
+    private void drawCommonPlate(Canvas canvas) {
+        final float margin = dp(6); // CLICK_ZONE_MARGIN: отступ видимой части кнопки внутри вью
+        float l = Float.MAX_VALUE, t = Float.MAX_VALUE, r = -Float.MAX_VALUE, b = -Float.MAX_VALUE, a = 0f;
+        for (ButtonHolder holder : new ButtonHolder[]{replyButton, forwardButton}) {
+            final View v = holder.button;
+            if (v.getVisibility() != VISIBLE || v.getAlpha() <= 0f) {
+                continue;
+            }
+            l = Math.min(l, v.getLeft() + v.getTranslationX() + margin);
+            r = Math.max(r, v.getRight() + v.getTranslationX() - margin);
+            t = Math.min(t, v.getTop() + v.getTranslationY() + margin);
+            b = Math.max(b, v.getBottom() + v.getTranslationY() - margin);
+            a = Math.max(a, v.getAlpha());
+        }
+        if (a <= 0f || l >= r) {
+            return;
+        }
+        final float pad = dp(6);
+        plateRect.set(l - pad, t - pad, r + pad, b + pad);
+        final float radius = plateRect.height() / 2f;
+        final int color = app.exteraless.appearance.InputPlate.surfaceColor();
+        plateRadiusPaint.setColor(color);
+        plateRadiusPaint.setAlpha(Math.round(android.graphics.Color.alpha(color) * a));
+        canvas.drawRoundRect(plateRect, radius, radius, plateRadiusPaint);
     }
 
     public void setReplyButtonOnClickListener(View.OnClickListener listener) {
@@ -158,6 +211,7 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
     public void updateColors() {
         replyButton.button.updateColors();
         forwardButton.button.updateColors();
+        applyPlateColors();
     }
 
     @Override

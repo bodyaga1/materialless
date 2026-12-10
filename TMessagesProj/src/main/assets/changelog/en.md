@@ -1,3 +1,8 @@
+## 1.5.3
+**Changed**
+- Channels: the bell no longer hangs above the panel all the time. Long-press the paperclip and it fades in above it; release your finger on the bell to switch the notification mode, and the bell fades away
+- “Without author” and “Forward” buttons: now opaque and placed on a common plate, colors come from the (monet) theme
+
 ## 1.5.2
 **Changed**
 - Launch splash: the spinning logo is the same size as the icon on the system splash screen, so the swap between them is not visible

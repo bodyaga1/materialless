@@ -11,6 +11,8 @@ import android.graphics.drawable.InsetDrawable;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.app.Activity;
+import android.animation.ValueAnimator;
+import org.telegram.ui.Components.CubicBezierInterpolator;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.view.View;
@@ -79,6 +81,8 @@ public final class InputPlate {
     private static final float ICON_DARKEN = 0.16f;
     /** Значок на круглой кнопке справа: тёмный оттенок её цвета. */
     private static final float ON_ACCENT_DARKEN = 0.72f;
+    /** Центр круга скрепки по x (на 1080). */
+    private static final float ATT_CX = 101.5f;
     /** Кнопки записи на тёмной теме: бежевый оттенок акцента (к белому лишь наполовину, иначе кнопки белые). */
     private static final float BUTTON_LIGHTEN = 0.5f;
 
@@ -155,6 +159,11 @@ public final class InputPlate {
         int bellCircleColor, bellTint;
         PorterDuffColorFilter bellFilter;
         boolean trashMoved, timelineStyled;
+
+        // колокольчик по долгому нажатию на скрепку: появляется над скрепкой, палец можно отпустить на нём
+        boolean bellGesture, bellMode, bellHot;
+        float bellShow;
+        ValueAnimator bellAnim;
     }
 
     private InputPlate() {
@@ -513,6 +522,11 @@ public final class InputPlate {
 
     private static float clamp(float v, float lo, float hi) {
         return Math.max(lo, Math.min(v, hi));
+    }
+
+    /** Цвет общей подложки (тот же, что у панели ввода), от темы. */
+    public static int surfaceColor() {
+        return plateColor();
     }
 
     private static int plateColor() {
@@ -1307,6 +1321,12 @@ public final class InputPlate {
         float rightEdge = 848f;
         boolean bellShown = false;
         ImageView bell = st.bell;
+        if (bell != null) {
+            ensureBellGesture(view, st, att);
+            if (st.bellMode && (busy || !bellReady(st) && bell.getVisibility() != View.VISIBLE)) {
+                endBellMode(view, st, false);
+            }
+        }
         if (bell != null && busy) {
             hideBell(st);
         }
@@ -1416,7 +1436,7 @@ public final class InputPlate {
             }
         }
         // подложка и значок только от темы
-        final int circle = circleColor();
+        final int circle = st.bellHot ? blend(circleColor(), accentColor(), 0.35f) : circleColor();
         if (st.bellCircle == null) {
             st.bellCircle = new GradientDrawable();
             st.bellCircle.setShape(GradientDrawable.OVAL);
@@ -1445,14 +1465,122 @@ public final class InputPlate {
         view.getLocationOnScreen(vl);
         host.getLocationOnScreen(hl);
         final float D = DIAM * s;
-        bell.setTranslationX(vl[0] + RIGHT_CX * s - hl[0] - D / 2f);
-        bell.setTranslationY(plateTop - hl[1] - AndroidUtilities.dp(10) - D);
-        bell.setScaleX(1f);
-        bell.setScaleY(1f);
-        final float a = view.getVisibility() == View.VISIBLE ? view.getAlpha() : 0f;
+        final float show = st.bellShow;
+        final float sc = (0.6f + 0.4f * show) * (st.bellHot ? 1.12f : 1f);
+        // над скрепкой, как другие круги над подложкой; при появлении выезжает снизу
+        bell.setTranslationX(vl[0] + ATT_CX * s - hl[0] - D / 2f);
+        bell.setTranslationY(plateTop - hl[1] - AndroidUtilities.dp(10) - D + (1f - show) * AndroidUtilities.dp(14));
+        bell.setScaleX(sc);
+        bell.setScaleY(sc);
+        final float a = view.getVisibility() == View.VISIBLE ? view.getAlpha() * show : 0f;
         bell.setAlpha(a);
-        bell.setClickable(a > 0.5f);
+        // нажатия на сам колокольчик не нужны: переключение запускается жестом от скрепки через performClick()
+        bell.setClickable(false);
         return true;
+    }
+
+    private static boolean bellReady(State st) {
+        final ImageView bell = st.bell;
+        return bell != null && st.bellHost != null && bell.getParent() == st.bellHost && bell.getVisibility() == View.VISIBLE;
+    }
+
+    /** Палец (экранные координаты) над колокольчиком; зона чуть шире самого круга. */
+    private static boolean overBell(State st, float rawX, float rawY) {
+        if (!bellReady(st) || st.bell.getWidth() <= 0) {
+            return false;
+        }
+        final ImageView bell = st.bell;
+        final int[] a = new int[2];
+        bell.getLocationOnScreen(a);
+        final float w = bell.getWidth() * bell.getScaleX();
+        final float h = bell.getHeight() * bell.getScaleY();
+        final float cx = a[0] + w / 2f;
+        final float cy = a[1] + h / 2f;
+        final float r = Math.max(w, h) / 2f * 1.35f + AndroidUtilities.dp(8);
+        return Math.hypot(rawX - cx, rawY - cy) <= r;
+    }
+
+    private static void animateBell(ChatActivityEnterView view, State st, float to, long duration) {
+        if (st.bellAnim != null) {
+            st.bellAnim.cancel();
+        }
+        final ValueAnimator anim = ValueAnimator.ofFloat(st.bellShow, to);
+        anim.setDuration(duration);
+        anim.setInterpolator(to > 0f ? CubicBezierInterpolator.EASE_OUT_QUINT : CubicBezierInterpolator.EASE_IN);
+        anim.addUpdateListener(a -> {
+            st.bellShow = (float) a.getAnimatedValue();
+            try {
+                place(view);
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+        });
+        st.bellAnim = anim;
+        anim.start();
+    }
+
+    private static void endBellMode(ChatActivityEnterView view, State st, boolean toggle) {
+        if (!st.bellMode) {
+            return;
+        }
+        st.bellMode = false;
+        st.bellHot = false;
+        if (toggle && st.bell != null) {
+            st.bell.performClick();
+        }
+        animateBell(view, st, 0f, toggle ? 300 : 200);
+    }
+
+    /**
+     * Долгое нажатие на скрепку (в канале, где есть колокольчик): над ней плавно появляется колокольчик.
+     * Палец можно отпустить на нём: режим уведомлений переключится, а колокольчик плавно спрячется.
+     * Отпустили где-то ещё: колокольчик просто прячется.
+     */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private static void ensureBellGesture(ChatActivityEnterView view, State st, ImageView att) {
+        if (st.bellGesture || att == null || st.bell == null) {
+            return;
+        }
+        st.bellGesture = true;
+        att.setOnLongClickListener(v -> {
+            if (!bellReady(st)) {
+                return false;
+            }
+            st.bellMode = true;
+            st.bellHot = false;
+            if (v.getParent() != null) {
+                v.getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            animateBell(view, st, 1f, 260);
+            return true;
+        });
+        att.setOnTouchListener((v, e) -> {
+            if (!st.bellMode) {
+                return false;
+            }
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    final boolean hot = overBell(st, e.getRawX(), e.getRawY());
+                    if (hot != st.bellHot) {
+                        st.bellHot = hot;
+                        if (hot) {
+                            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                        }
+                        place(view);
+                    }
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_UP:
+                    endBellMode(view, st, overBell(st, e.getRawX(), e.getRawY()));
+                    return false;
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    endBellMode(view, st, false);
+                    return false;
+                default:
+                    return true;
+            }
+        });
     }
 
     private static void hideBell(State st) {

@@ -7,6 +7,9 @@ import android.content.Context;
 import android.graphics.BlendMode;
 import android.graphics.BlendModeColorFilter;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.RippleDrawable;
@@ -57,9 +60,33 @@ public class ChatActivityBlurredRoundButton extends FrameLayout implements Facto
         backgroundDrawable.setBounds(0, 0, w, h);
     }
 
+    private int opaqueFill;
+    private final Paint opaquePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF opaqueRect = new RectF();
+
+    /**
+     * Непрозрачная заливка вместо стеклянного фона: цвет берётся из темы (monet), прозрачности и размытия нет.
+     * 0 возвращает стеклянный фон.
+     */
+    public void setOpaqueFill(int color) {
+        if (opaqueFill != color) {
+            opaqueFill = color;
+            opaquePaint.setColor(color);
+            invalidate();
+        }
+    }
+
     @Override
     public void draw(@NonNull Canvas canvas) {
-        backgroundDrawable.draw(canvas);
+        if (opaqueFill != 0) {
+            final float inset = dp(CLICK_ZONE_MARGIN);
+            opaqueRect.set(inset, inset, getWidth() - inset, getHeight() - inset);
+            // выключенная кнопка чуть бледнее, как и значок с текстом
+            opaquePaint.setAlpha(Math.round(Color.alpha(opaqueFill) * lerp(0.6f, 1f, animatorIsEnabled.getFloatValue())));
+            canvas.drawRoundRect(opaqueRect, dp(BUTTON_SIZE / 2f), dp(BUTTON_SIZE / 2f), opaquePaint);
+        } else {
+            backgroundDrawable.draw(canvas);
+        }
         super.draw(canvas);
     }
 
@@ -163,6 +190,9 @@ public class ChatActivityBlurredRoundButton extends FrameLayout implements Facto
         if (id == ANIMATOR_ID_IS_ENABLED) {
             checkUi_IconViewVisibility();
             checkUi_LoadingViewVisibility();
+            if (opaqueFill != 0) {
+                invalidate();
+            }
         }
     }
     public static ChatActivityBlurredRoundButton create(
