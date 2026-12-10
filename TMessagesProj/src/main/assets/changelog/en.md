@@ -1,3 +1,10 @@
+## 1.5.5
+**Added**
+- Chat header plate: one solid blurred plate for the whole header, from the top edge to the bottom of the pinned message panel, with rounded bottom corners. The blur is the same as on the glass header buttons, the color comes from the theme like the input panel plate. Turned on with the “Chat header plate” switch in settings, reopen the chat to apply
+
+**Changed**
+- While the header plate is on, the separate header “pills” (back, title, menu) and the pinned panel pill are not drawn, the common plate replaces them; the top fade of the message list under it is turned off
+
 ## 1.5.4
 **Changed**
 - Added blur for your input panel and switcher for this.

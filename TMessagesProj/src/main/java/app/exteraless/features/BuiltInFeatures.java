@@ -40,6 +40,9 @@ public final class BuiltInFeatures {
     /** Блюр под прозрачной подложкой панели ввода (по умолчанию включён). */
     public static final String INPUT_PLATE_BLUR = "input_plate_blur";
 
+    /** Общая подложка под всей шапкой чата с блюром. */
+    public static final String HEADER_PLATE = "header_plate";
+
     /** Настройки Ayugram (Ayumoments) вынесены в отдельную вкладку главных настроек. */
     public static final String SEPARATE_AYU = "separate_ayu_settings";
     public static final String SEPARATE_EXTERALESS = "separate_exteraless_settings";
@@ -106,6 +109,10 @@ public final class BuiltInFeatures {
 
     public static boolean inputPlate() {
         return bool(INPUT_PLATE, false);
+    }
+
+    public static boolean headerPlate() {
+        return bool(HEADER_PLATE, true);
     }
 
     public static boolean inputPlateBlur() {

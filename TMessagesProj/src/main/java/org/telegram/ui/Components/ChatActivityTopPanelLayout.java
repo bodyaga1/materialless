@@ -28,6 +28,8 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
     }
 
     BlurredBackgroundDrawable backgroundDrawable;
+    /** Общая подложка шапки включена: своя «таблетка» панели не рисуется. */
+    public boolean hideBackground;
 
     public void setBlurredBackground(BlurredBackgroundDrawable background) {
         backgroundDrawable = background;
@@ -106,7 +108,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
     protected void dispatchDraw(@NonNull Canvas canvas) {
         if (getMetadata().getTotalVisibility() == 0) return;
 
-        if (backgroundDrawable != null) {
+        if (backgroundDrawable != null && !hideBackground) {
             backgroundDrawable.draw(canvas);
         }
 

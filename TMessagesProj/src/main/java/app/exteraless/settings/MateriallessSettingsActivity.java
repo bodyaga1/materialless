@@ -76,6 +76,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private int unlinkedStickersRow;
     private int inputPlateRow;
     private int inputPlateBlurRow;
+    private int headerPlateRow;
     private int inAppHeaderRow;
     private int inAppRow;
     private int inAppSettingsRow;
@@ -169,6 +170,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         pinnedRow = addRow("unlimitedPinnedDialogs");
         inputPlateRow = addRow("inputPlate");
         inputPlateBlurRow = addRow("inputPlateBlur");
+        headerPlateRow = addRow("headerPlate");
         splashSpeedRow = addRow("splashSpeed");
         pluginsDividerRow = addRow();
 
@@ -366,6 +368,15 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             }
             BulletinFactory.of(this).createSimpleBulletin(R.raw.info,
                     tr("Переоткройте чат, чтобы применить", "Reopen the chat to apply")).show();
+        } else if (position == headerPlateRow) {
+            // общая подложка с блюром под всей шапкой чата
+            boolean value = !BuiltInFeatures.headerPlate();
+            BuiltInFeatures.setBool(BuiltInFeatures.HEADER_PLATE, value);
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(value);
+            }
+            BulletinFactory.of(this).createSimpleBulletin(R.raw.info,
+                    tr("Переоткройте чат, чтобы применить", "Reopen the chat to apply")).show();
         } else if (position == inputPlateBlurRow) {
             // блюр под прозрачной подложкой панели ввода
             boolean value = !BuiltInFeatures.inputPlateBlur();
@@ -541,6 +552,10 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                         cell.setTextAndCheck(tr("Подложка панели ввода", "Input plate"),
                                 BuiltInFeatures.inputPlate(), true);
                         cell.setIcon(R.drawable.msg_customize);
+                    } else if (position == headerPlateRow) {
+                        cell.setTextAndCheck(tr("Подложка шапки чата", "Chat header plate"),
+                                BuiltInFeatures.headerPlate(), true);
+                        cell.setIcon(R.drawable.msg_customize);
                     } else if (position == inputPlateBlurRow) {
                         cell.setTextAndCheck(tr("Блюр подложки", "Input plate blur"),
                                 BuiltInFeatures.inputPlateBlur(), true);
@@ -634,7 +649,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             } else if (position == dockRow || position == listRow || position == hatRow || position == separateAyuRow || position == separateExteralessRow
                     || position == hideShortcutsRow || position == favStickersRow || position == pinnedRow || position == inAppRow
                     || position == motionRow || position == quickStickersRow
-                    || position == unlinkedStickersRow || position == inputPlateRow || position == inputPlateBlurRow) {
+                    || position == unlinkedStickersRow || position == inputPlateRow || position == inputPlateBlurRow || position == headerPlateRow) {
                 return TYPE_CHECK;
             } else if (position == dockDividerRow || position == listDividerRow
                     || position == inAppDividerRow || position == motionDividerRow || position == quickStickersDividerRow

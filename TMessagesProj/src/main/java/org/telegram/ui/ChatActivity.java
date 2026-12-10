@@ -648,6 +648,7 @@ public class ChatActivity extends BaseFragment implements
     private HintView2 guestBotHintView;
     private HintView2 bottomSuggestHintView;
     private ChatActivityTopPanelLayout topPanelLayout;
+    private app.exteraless.appearance.HeaderPlate headerPlate; // materialless: общая подложка шапки
 
     private boolean ignoreItemAnimation;
     private ChatActivityChannelButtonsLayout bottomChannelButtonsLayout;
@@ -8590,6 +8591,14 @@ public class ChatActivity extends BaseFragment implements
 
             contentView.addView(hashtagSearchTabs, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, 50, Gravity.FILL_HORIZONTAL | Gravity.TOP, 0, -dp(5), 0, 0));
         }
+        headerPlate = null;
+        if (app.exteraless.appearance.HeaderPlate.enabled() && parentChatActivity == null && !isInsideContainer && !inPreviewMode && !inBubbleMode) {
+            // materialless: одна подложка с блюром под всей шапкой, под панелью закрепа и кнопками
+            headerPlate = new app.exteraless.appearance.HeaderPlate(context, glassBackgroundDrawableFactoryFrosted);
+            contentView.addView(headerPlate, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            topPanelLayout.hideBackground = true;
+            actionBar.hideGlassPills = true;
+        }
         contentView.addView(topPanelLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
 
         contentView.addView(actionBar);
@@ -13756,6 +13765,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void checkUi_topPanelPositions() {
+        checkUi_headerPlate();
         float ty = contentPanTranslation;
 
         if (actionBarSearchTags != null) {
@@ -20464,7 +20474,7 @@ public class ChatActivity extends BaseFragment implements
         private boolean isFullSizeIgnoreInsetsChild(View child) {
             return child != null && (child == backgroundView
                 || child == blurredView || child == searchViewPager
-                || child == fireworksOverlay || child == chatActivityFadeView
+                || child == fireworksOverlay || child == chatActivityFadeView || child == headerPlate
                 || child == messagesSearchListContainer
                 || child == topicsPanel // its dim over the cutout too, the panel under the navigation bar
                 || child instanceof SimpleActionBarMenuOverlay // over the header too: the menus grow out of its buttons
@@ -52251,6 +52261,24 @@ public class ChatActivity extends BaseFragment implements
 
         app.exteraless.appearance.ChatHeaderUiHelper.setupChatTopFade(chatActivityFadeView, actionBar,
             getThemedColor(app.exteraless.appearance.ChatHeaderUiHelper.getChatFadeColorKey()), (int) fadeHeight);
+        checkUi_headerPlate();
+    }
+
+    /** Высота общей подложки шапки: статус-бар и панель действий плюс панель закрепа (анимированная). */
+    private void checkUi_headerPlate() {
+        if (headerPlate == null) {
+            return;
+        }
+        float bottom = 0;
+        if (actionBar.getVisibility() == View.VISIBLE) {
+            bottom = actionBar.getTranslationY() + actionBar.getMeasuredHeight();
+            bottom += finalTopPanelHeight(getTopPanelHeightWithPadding(dp(7)));
+        }
+        headerPlate.setPlateBottom(bottom);
+        // верхний фейд под подложкой не нужен
+        if (chatActivityFadeView != null) {
+            chatActivityFadeView.setFadeTopAlpha(0);
+        }
     }
 
     private void checkUi_messagesSearchListPadding() {
