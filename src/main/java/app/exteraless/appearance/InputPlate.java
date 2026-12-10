@@ -28,6 +28,9 @@ import org.telegram.messenger.FileLog;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.ChatActivityEnterView;
 import org.telegram.ui.Components.SizeNotifierFrameLayout;
+import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
+import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
+import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundColorProvider;
 
 import java.lang.reflect.Field;
 import java.util.HashMap;
@@ -50,7 +53,7 @@ public final class InputPlate {
     private static final boolean FULL_WIDTH = true;
     private static final boolean TOP_LIKE_BUTTONS = true;
     private static final float TOP_RADIUS_DP = 18f;
-    private static final boolean TRANSLUCENT = false;
+    private static final boolean TRANSLUCENT = true;
     private static final float OPACITY = 78f;
     private static final boolean BLUR = true;
     private static final boolean CUSTOM_LAYOUT = true;
@@ -95,6 +98,14 @@ public final class InputPlate {
 
     private static boolean blurFailed = false;
 
+    /** Бесцветный провайдер: стекло даёт только размытие, заливку и прозрачность рисуем сами. */
+    private static final BlurredBackgroundColorProvider PLATE_GLASS_COLORS = new BlurredBackgroundColorProvider() {
+        @Override public int getShadowColor() { return 0; }
+        @Override public int getBackgroundColor() { return 0; }
+        @Override public int getStrokeColorTop() { return 0; }
+        @Override public int getStrokeColorBottom() { return 0; }
+    };
+
     private static final class State {
         // найденные виды панели
         boolean bound;
@@ -119,6 +130,7 @@ public final class InputPlate {
         GradientDrawable plateBase;
         PlateDrawable plateView;
         float[] plateRadii;
+        BlurredBackgroundDrawable plateGlass; // blur3-стекло под подложкой
 
         // «таблетка» текста
         int padBase = Integer.MIN_VALUE, padWant = Integer.MIN_VALUE;
@@ -676,31 +688,27 @@ public final class InputPlate {
         }
         int l = 0, t = st.plateTopInset, r = w, b = h + st.plateExtra;
         if (BLUR && !blurFailed) {
-            boolean saved = false;
             try {
-                SizeNotifierFrameLayout layout = (SizeNotifierFrameLayout) asType(field(view, "sizeNotifierLayout"), SizeNotifierFrameLayout.class);
-                Path path = new Path();
-                path.addRoundRect(new RectF(l, t, r, b), st.plateRadii, Path.Direction.CW);
-                Paint paint = new Paint();
-                paint.setColor(st.plateArgb);
-                int[] a1 = new int[2];
-                int[] a2 = new int[2];
-                view.getLocationOnScreen(a1);
-                layout.getLocationOnScreen(a2);
-                float y = a1[1] - a2[1];
-                canvas.save();
-                saved = true;
-                canvas.clipPath(path);
-                layout.drawBlurRect(canvas, y, new Rect(l, t, r, b), paint, false);
-                canvas.restore();
-                return;
-            } catch (Throwable e) {
-                if (saved) {
-                    try {
-                        canvas.restore();
-                    } catch (Throwable ignore) {
+                Object f = field(view, "newVoiceGlassFactory");
+                if (f instanceof BlurredBackgroundDrawableViewFactory) {
+                    if (st.plateGlass == null) {
+                        st.plateGlass = ((BlurredBackgroundDrawableViewFactory) f).create(view, PLATE_GLASS_COLORS);
+                        st.plateGlass.setRadius(0);
+                        st.plateGlass.setShadowAlpha(0f);
                     }
+                    Path path = new Path();
+                    path.addRoundRect(new RectF(l, t, r, b), st.plateRadii, Path.Direction.CW);
+                    canvas.save();
+                    canvas.clipPath(path);
+                    st.plateGlass.setBounds(l, t, r, b);
+                    st.plateGlass.draw(canvas);
+                    Paint tint = new Paint();
+                    tint.setColor(st.plateArgb); // цвет темы с альфой OPACITY поверх размытия
+                    canvas.drawPaint(tint);
+                    canvas.restore();
+                    return;
                 }
+            } catch (Throwable e) {
                 blurFailed = true;
                 FileLog.e(e);
             }
