@@ -8592,7 +8592,7 @@ public class ChatActivity extends BaseFragment implements
             contentView.addView(hashtagSearchTabs, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, 50, Gravity.FILL_HORIZONTAL | Gravity.TOP, 0, -dp(5), 0, 0));
         }
         headerPlate = null;
-        if (app.exteraless.appearance.HeaderPlate.enabled() && parentChatActivity == null && !isInsideContainer && !inPreviewMode && !inBubbleMode) {
+        if (app.exteraless.appearance.HeaderPlate.enabled() && !app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() && parentChatActivity == null && !isInsideContainer && !inPreviewMode && !inBubbleMode) {
             // materialless: одна подложка с блюром под всей шапкой, под панелью закрепа и кнопками;
             // берём «матовый» источник (как подложка под клавиатурой): у стеклянного блюр почти не виден
             headerPlate = new app.exteraless.appearance.HeaderPlate(context, glassBackgroundDrawableFactoryFrosted);
@@ -12982,6 +12982,50 @@ public class ChatActivity extends BaseFragment implements
         contentView.addView(topUndoView, 17, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 8, 8, 8, 0));
     }
 
+    private BlurredBackgroundDrawable pinnedButtonGlass;
+
+    /** Круглая стеклянная подложка 46dp под кнопкой закрепа, такая же, как у кнопок шапки. */
+    private void drawPinnedButtonGlass(Canvas canvas, View button) {
+        if (!app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
+                || button.getVisibility() != View.VISIBLE || button.getAlpha() <= 0f) {
+            return;
+        }
+        if (pinnedButtonGlass == null) {
+            pinnedButtonGlass = glassBackgroundDrawableFactory.create(pinnedMessageView)
+                    .setColorProvider(BlurredBackgroundProviderImpl.topPanelChatActivity(themeDelegate))
+                    .setRadius(dp(23))
+                    .setPadding(dp(6));
+        }
+        final float cx = button.getLeft() + button.getTranslationX() + button.getWidth() / 2f;
+        final float cy = button.getTop() + button.getTranslationY() + button.getHeight() / 2f;
+        final float half = (dp(23) + dp(6)) * button.getScaleX();
+        pinnedButtonGlass.setBounds(Math.round(cx - half), Math.round(cy - half), Math.round(cx + half), Math.round(cy + half));
+        pinnedButtonGlass.setAlpha((int) (255 * button.getAlpha()));
+        pinnedButtonGlass.draw(canvas);
+    }
+
+    /** Кнопка закрепа встаёт строго под правой кнопкой шапки («три точки»): общий центр по X. */
+    private void alignPinnedButtonsWithActionBarMenu() {
+        if (!app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
+                || actionBar == null || pinnedMessageView == null) {
+            return;
+        }
+        final float menuCenter = actionBar.getLastMenuItemCenterX();
+        if (menuCenter < 0) {
+            return;
+        }
+        final int[] a = new int[2];
+        final int[] p = new int[2];
+        actionBar.getLocationInWindow(a);
+        pinnedMessageView.getLocationInWindow(p);
+        final float target = a[0] + menuCenter;
+        for (View v : new View[]{pinnedListButton, closePinned, pinnedProgress}) {
+            if (v == null) continue;
+            final float current = p[0] + v.getLeft() + v.getWidth() / 2f;
+            v.setTranslationX(target - current);
+        }
+    }
+
     private void createPinnedMessageView() {
         if (currentEncryptedChat != null || pinnedMessageView != null || getContext() == null) {
             return;
@@ -13032,7 +13076,16 @@ public class ChatActivity extends BaseFragment implements
             }
 
             @Override
+            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                super.onLayout(changed, left, top, right, bottom);
+                alignPinnedButtonsWithActionBarMenu();
+            }
+
+            @Override
             protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                if (child == pinnedListButton || (child == closePinned && pinnedListButton.getVisibility() != View.VISIBLE)) {
+                    drawPinnedButtonGlass(canvas, child);
+                }
                 if (child == pinnedLineView) {
                     canvas.save();
                     canvas.clipRect(0, 0, getMeasuredWidth(), AndroidUtilities.dp(48));
@@ -13177,7 +13230,11 @@ public class ChatActivity extends BaseFragment implements
         pinnedListButton.setScaleX(0.4f);
         pinnedListButton.setScaleY(0.4f);
         ThemeBind.selectorBackground(pinnedListButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_inappPlayerClose) & 0x19ffffff), null, ThemeBind.alpha(Theme.key_inappPlayerClose, 0x19), getResourceProvider());
-        pinnedMessageView.addView(pinnedListButton, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 7, 0));
+        if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
+            pinnedMessageView.addView(pinnedListButton, LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.TOP, 0, 1, 7, 0));
+        } else {
+            pinnedMessageView.addView(pinnedListButton, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 7, 0));
+        }
         pinnedListButton.setOnClickListener(v -> openPinnedMessagesList(false));
 
         closePinned = new ImageView(getContext());
@@ -13192,10 +13249,18 @@ public class ChatActivity extends BaseFragment implements
         pinnedProgress.setSize(AndroidUtilities.dp(16));
         pinnedProgress.setStrokeWidth(2f);
         pinnedProgress.setProgressColor(getThemedColor(Theme.key_chat_topPanelLine));
-        pinnedMessageView.addView(pinnedProgress, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 2, 0));
+        if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
+            pinnedMessageView.addView(pinnedProgress, LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.TOP, 0, 1, 7, 0));
+        } else {
+            pinnedMessageView.addView(pinnedProgress, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 2, 0));
+        }
 
         ThemeBind.selectorBackground(closePinned, Theme.createSelectorDrawable(getThemedColor(Theme.key_inappPlayerClose) & 0x19ffffff, 1, AndroidUtilities.dp(14)), null, ThemeBind.alpha(Theme.key_inappPlayerClose, 0x19), getResourceProvider());
-        pinnedMessageView.addView(closePinned, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 2, 0));
+        if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
+            pinnedMessageView.addView(closePinned, LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.TOP, 0, 1, 7, 0));
+        } else {
+            pinnedMessageView.addView(closePinned, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 2, 0));
+        }
         closePinned.setOnClickListener(v -> {
             if (getParentActivity() == null) {
                 return;
