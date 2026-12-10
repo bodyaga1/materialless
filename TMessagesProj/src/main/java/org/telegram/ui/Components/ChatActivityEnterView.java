@@ -3470,6 +3470,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 paint.setColor(ColorUtils.blendARGB(paint.getColor(), getThemedColor(Theme.key_chat_messagePanelSend) | 0xFF000000, platePlainK));
             }
             final boolean planeTint = platePlainK > 0.5f;
+            checkDrawables(); // значки создаются лениво: при удержании кнопки они нужны уже в первом кадре
             if (planeTint != platePlaneTinted) {
                 platePlaneTinted = planeTint;
                 if (planeTint) {
