@@ -121,7 +121,7 @@ public final class ChatHeaderUiHelper {
      * поменять это условие.
      */
     public static boolean isSeparateButtonsStyle() {
-        return isMaterial3ChatHeaderStyle();
+        return app.exteraless.appearance.HeaderPlate.enabled() || isMaterial3ChatHeaderStyle();
     }
 
     public static void applyChatHeaderGlassStyle(ActionBar actionBar) {
