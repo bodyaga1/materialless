@@ -7,7 +7,6 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.view.View;
 
-import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
@@ -23,8 +22,8 @@ import app.exteraless.features.BuiltInFeatures;
  */
 public final class HeaderPlate extends View {
 
-    /** Радиус нижних углов подложки. */
-    private static final float BOTTOM_RADIUS_DP = 22f;
+    /** Радиус нижних углов подложки: как у подложки панели ввода (102 px на ширине 1080, круг кнопки). */
+    private static final float BOTTOM_RADIUS_PX_1080 = 102f;
     /** Прозрачность заливки (как у подложки панели ввода). */
     private static final int FILL_ALPHA = (int) (78f * 2.55f);
 
@@ -87,7 +86,7 @@ public final class HeaderPlate extends View {
         if (w <= 0 || plateBottom <= 0) {
             return;
         }
-        final float r = AndroidUtilities.dp(BOTTOM_RADIUS_DP);
+        final float r = BOTTOM_RADIUS_PX_1080 * w / 1080f;
         radii[0] = radii[1] = radii[2] = radii[3] = 0f;
         radii[4] = radii[5] = radii[6] = radii[7] = Math.min(r, plateBottom / 2f);
         rect.set(0, 0, w, plateBottom);

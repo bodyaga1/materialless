@@ -4,6 +4,10 @@
 
 **Changed**
 - While the header plate is on, the separate header “pills” (back, title, menu) and the pinned panel pill are not drawn, the common plate replaces them; the top fade of the message list under it is turned off
+- Header plate: the bottom corners are rounded the same way as on the input panel plate (the radius of the button circle)
+
+**Fixed**
+- Header plate: instead of plain transparency with the messages showing through, it now has a real blur, the same as the input panel plate
 
 ## 1.5.4
 **Changed**
