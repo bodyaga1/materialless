@@ -114,8 +114,22 @@ public final class ChatHeaderUiHelper {
         return AndroidUtilities.computePerceivedBrightness(color) > 0.721f;
     }
 
-    /** M3 убирает среднюю стеклянную плашку под заголовком и её тень. */
+    /**
+     * Стиль «отдельные круглые подложки»: у каждой кнопки шапки (назад, поиск, звонок, три точки,
+     * закреп) своя круглая стеклянная подложка 46dp, а заголовок лежит на вытянутой плашке
+     * между кнопками. Сейчас включён вместе с M3-стилем; чтобы вынести в настройку, достаточно
+     * поменять это условие.
+     */
+    public static boolean isSeparateButtonsStyle() {
+        return isMaterial3ChatHeaderStyle();
+    }
+
     public static void applyChatHeaderGlassStyle(ActionBar actionBar) {
+        if (isSeparateButtonsStyle()) {
+            actionBar.setSeparateGlassButtons(true);
+            return;
+        }
+        /* M3 без отдельных кнопок убирает среднюю стеклянную плашку под заголовком и её тень. */
         if (isMaterial3ChatHeaderStyle()) {
             actionBar.setDrawGlassMiddlePill(false);
             actionBar.setGlassShadowAlpha(0.0f);
