@@ -107,6 +107,12 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     private boolean drawGlassMiddlePill = true;
     private BlurredBackgroundDrawable glassDrawableBack;
     private BlurredBackgroundDrawable glassDrawableMenu;
+
+    // отдельные круглые подложки под каждую кнопку меню (стиль ChatHeaderUiHelper.isSeparateButtonsStyle)
+    private boolean separateGlassButtons;
+    private final ArrayList<BlurredBackgroundDrawable> glassButtonDrawables = new ArrayList<>();
+    private final float[] separateCx = new float[16];
+    private final float[] separateAlpha = new float[16];
     private INavigationLayout.BackButtonState backButtonState = INavigationLayout.BackButtonState.BACK;
     public UnreadImageView backButtonImageView;
     private BackupImageView avatarSearchImageView;
@@ -225,6 +231,29 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
     public void setGlassOnlyBack() {
         glassOnlyBack = true;
+    }
+
+    public void setSeparateGlassButtons(boolean value) {
+        if (separateGlassButtons == value) return;
+        separateGlassButtons = value;
+        if (menu != null) {
+            menu.setSeparateButtons(value);
+            // правый круг должен стоять на том же отступе от края, что и круг «назад» слева (6dp)
+            menu.setTranslationX(value ? -dp(3) : -dp(10));
+        }
+        invalidate();
+    }
+
+    /** X центра самой правой видимой кнопки меню в координатах ActionBar, либо -1. */
+    public float getLastMenuItemCenterX() {
+        if (menu == null) return -1;
+        float best = -1;
+        for (int i = 0, n = menu.getChildCount(); i < n; i++) {
+            final View item = menu.getChildAt(i);
+            if (!(item instanceof ActionBarMenuItem) || item.getVisibility() != VISIBLE || item.getWidth() <= 0) continue;
+            best = Math.max(best, menu.getX() + item.getX() + item.getWidth() / 2f);
+        }
+        return best;
     }
 
     public void setChatAvatarContainer(ChatAvatarContainer chatAvatarContainer) {
@@ -392,7 +421,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     public boolean getMenuItemGlassRect(ActionBarMenuItem item, RectF out) {
         final int p = dp(6);
         final int s = dp(46);
-        if (item.getParent() == menu && glassDrawableMenu != null && !doNotDrawGlassMenu && !glassOnlyBack
+        if (item.getParent() == menu && !separateGlassButtons && glassDrawableMenu != null && !doNotDrawGlassMenu && !glassOnlyBack
                 && searchFactor == 0 && getActionModeFactor() == 0 && !glassDrawableMenu.getBounds().isEmpty()) {
             out.set(glassDrawableMenu.getBounds());
             out.inset(p, p);
@@ -2732,6 +2761,26 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         final int t = getHeight() - extraHeight - (getCurrentActionBarHeight() + s) / 2 - p;
         final int b = t + s + p * 2;
 
+        // --- отдельные круглые подложки под кнопки меню ---
+        final boolean separate = separateGlassButtons && menu != null && searchFactor == 0 && actionModeFactor == 0
+                && !glassOnlyBack && !doNotDrawGlassMenu && !hideGlassPills;
+        int separateCount = 0;
+        int separateMinLeft = Integer.MAX_VALUE;
+        if (separate) {
+            for (int i = 0, n = menu.getChildCount(); i < n && separateCount < separateCx.length; i++) {
+                final View item = menu.getChildAt(i);
+                if (!(item instanceof ActionBarMenuItem) || item.getVisibility() != VISIBLE
+                        || item.getWidth() <= 0 || item.getAlpha() <= 0f) continue;
+                final float cx = menu.getX() + item.getX() + item.getWidth() / 2f;
+                separateCx[separateCount] = cx;
+                separateAlpha[separateCount] = item.getAlpha();
+                separateMinLeft = Math.min(separateMinLeft, Math.round(cx) - s / 2 - p);
+                separateCount++;
+            }
+        }
+        // правая граница вытянутой плашки заголовка: зазор до первого круга такой же, как у «назад»
+        final int stretchedRight = separateCount > 0 ? separateMinLeft + p : getWidth();
+
         if (glassDrawable != null && drawGlassMiddlePill && !glassOnlyBack && drawGlassTitle && !hideGlassPills) {
             if (centerTitleAndGlass && titleTextView[0] != null && titleTextView[0].getVisibility() == View.VISIBLE) {
                 int titleWidth = (int) Math.ceil(titleTextView[0].getTextWidth()) + p * 2 + dp(48);
@@ -2756,8 +2805,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     chatAvatarContainer.setTranslationX(0);
                     chatAvatarContainer.setPivotX(titleCenter);
                 } else if (chatAvatarContainer != null) {
-                    final int width = lerp(Math.min(widthDefault, (int) animatorAvatarContainerWidth.getFactor() + p * 2 + Math.round(glassAvatarGap)), widthDefault, Math.max(searchFactor, actionModeFactor));
-                    left = (rightDefault + leftDefault - width) / 2;
+                    final int width = separate
+                            ? Math.max(0, stretchedRight - leftDefault)
+                            : lerp(Math.min(widthDefault, (int) animatorAvatarContainerWidth.getFactor() + p * 2 + Math.round(glassAvatarGap)), widthDefault, Math.max(searchFactor, actionModeFactor));
+                    left = separate ? leftDefault : (rightDefault + leftDefault - width) / 2;
                     right = left + width;
 
                     final float translationX = left
@@ -2783,7 +2834,23 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 glassDrawableBack.draw(canvas);
             }
         }
-        if (glassDrawableMenu != null && menuWidth > 0 && !glassOnlyBack && !doNotDrawGlassMenu && !hideGlassPills && !isMenuPillInOverlay()) {
+        if (separate && glassFactory != null) {
+            final float hasItems = animatorHasMenuItems.getFloatValue();
+            for (int i = 0; i < separateCount; i++) {
+                while (glassButtonDrawables.size() <= i) {
+                    glassButtonDrawables.add(glassFactory.create(this)
+                            .setColorProvider(glassColorProvider)
+                            .setRadius(dp(23))
+                            .setPadding(p));
+                }
+                final BlurredBackgroundDrawable d = glassButtonDrawables.get(i);
+                final int cx = Math.round(separateCx[i]);
+                d.setBounds(cx - s / 2 - p, t, cx + s / 2 + p, b);
+                d.setAlpha((int) (255 * Math.min(1f, separateAlpha[i] * Math.max(hasItems, hasForcedMenuWidth ? 1f : 0f))));
+                d.draw(canvas);
+            }
+        }
+        if (!separate && glassDrawableMenu != null && menuWidth > 0 && !glassOnlyBack && !doNotDrawGlassMenu && !hideGlassPills && !isMenuPillInOverlay()) {
             int menuLeft = getWidth() - Math.max(s, menuWidth) - p * 2;
             int menuTop = t;
             int menuRight = getWidth();
@@ -2968,6 +3035,9 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         }
         if (glassDrawableBack != null) {
             glassDrawableBack.updateColors();
+        }
+        for (int i = 0; i < glassButtonDrawables.size(); i++) {
+            glassButtonDrawables.get(i).updateColors();
         }
         if (additionalSubTitleOverlayContainer != null) {
             additionalSubTitleOverlayContainer.updateColors();
