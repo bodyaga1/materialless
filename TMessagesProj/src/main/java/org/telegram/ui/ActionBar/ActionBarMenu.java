@@ -704,6 +704,16 @@ public class ActionBarMenu extends LinearLayout {
         this.glassMode = glassMode;
     }
 
+    private boolean separateButtons;
+
+    /** Каждая кнопка на своей круглой подложке: между кнопками зазор вместо перекрытия. */
+    public void setSeparateButtons(boolean value) {
+        if (separateButtons != value) {
+            separateButtons = value;
+            requestLayout();
+        }
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         if (glassMode) {
@@ -713,8 +723,10 @@ public class ActionBarMenu extends LinearLayout {
                     final ViewGroup.LayoutParams lp = view.getLayoutParams();
                     if (lp instanceof MarginLayoutParams) {
                         MarginLayoutParams mlp = (MarginLayoutParams) lp;
-                        mlp.leftMargin = -dp(5);
-                        mlp.rightMargin = -dp(5);
+                        // кнопка 48dp + 2*2dp = шаг 52dp при круге 46dp -> зазор 6dp между подложками
+                        final int m = separateButtons ? dp(2) : -dp(5);
+                        mlp.leftMargin = m;
+                        mlp.rightMargin = m;
                     }
                 }
             }
