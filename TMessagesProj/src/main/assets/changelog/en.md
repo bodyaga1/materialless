@@ -1,3 +1,8 @@
+## 1.5.4
+**Changed**
+- Added blur for your input panel and switcher for this.
+- New icon in the GTA VI style.
+
 ## 1.5.3
 **Changed**
 - Channels: the bell no longer hangs above the panel all the time. Long-press the paperclip and it fades in above it; release your finger on the bell to switch the notification mode, and the bell fades away
