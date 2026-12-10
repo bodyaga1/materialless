@@ -113,6 +113,19 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     private final ArrayList<BlurredBackgroundDrawable> glassButtonDrawables = new ArrayList<>();
     private final float[] separateCx = new float[16];
     private final float[] separateAlpha = new float[16];
+    private final android.graphics.Paint separatePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.RectF separateRect = new android.graphics.RectF();
+
+    /** Сплошная (непрозрачная) подложка цвета темы; bounds — как у стеклянной, с отступом p на тень. */
+    private void drawSolidShape(Canvas canvas, int left, int top, int right, int bottom, int inset, float alpha) {
+        if (right - inset * 2 <= left || alpha <= 0f) return;
+        final int color = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider);
+        separatePaint.setColor(color);
+        separatePaint.setAlpha(Math.round(android.graphics.Color.alpha(color) * Math.min(1f, alpha)));
+        separateRect.set(left + inset, top + inset, right - inset, bottom - inset);
+        final float r = separateRect.height() / 2f;
+        canvas.drawRoundRect(separateRect, r, r, separatePaint);
+    }
     private INavigationLayout.BackButtonState backButtonState = INavigationLayout.BackButtonState.BACK;
     public UnreadImageView backButtonImageView;
     private BackupImageView avatarSearchImageView;
@@ -2824,30 +2837,30 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
                 glassDrawable.setBounds(left, t, right, b);
                 if (!doNotDrawCenterGlass) {
-                    glassDrawable.draw(canvas);
+                    if (separate) {
+                        drawSolidShape(canvas, left, t, right, b, p, 1f);
+                    } else {
+                        glassDrawable.draw(canvas);
+                    }
                 }
             }
         }
         if (glassDrawableBack != null && hasBackButton) {
             glassDrawableBack.setBounds(0, t, s + p * 2, b);
             if (!hideGlassPills) {
-                glassDrawableBack.draw(canvas);
+                if (separate) {
+                    drawSolidShape(canvas, 0, t, s + p * 2, b, p, 1f);
+                } else {
+                    glassDrawableBack.draw(canvas);
+                }
             }
         }
-        if (separate && glassFactory != null) {
+        if (separate) {
             final float hasItems = animatorHasMenuItems.getFloatValue();
             for (int i = 0; i < separateCount; i++) {
-                while (glassButtonDrawables.size() <= i) {
-                    glassButtonDrawables.add(glassFactory.create(this)
-                            .setColorProvider(glassColorProvider)
-                            .setRadius(dp(23))
-                            .setPadding(p));
-                }
-                final BlurredBackgroundDrawable d = glassButtonDrawables.get(i);
                 final int cx = Math.round(separateCx[i]);
-                d.setBounds(cx - s / 2 - p, t, cx + s / 2 + p, b);
-                d.setAlpha((int) (255 * Math.min(1f, separateAlpha[i] * Math.max(hasItems, hasForcedMenuWidth ? 1f : 0f))));
-                d.draw(canvas);
+                drawSolidShape(canvas, cx - s / 2 - p, t, cx + s / 2 + p, b, p,
+                        separateAlpha[i] * Math.max(hasItems, hasForcedMenuWidth ? 1f : 0f));
             }
         }
         if (!separate && glassDrawableMenu != null && menuWidth > 0 && !glassOnlyBack && !doNotDrawGlassMenu && !hideGlassPills && !isMenuPillInOverlay()) {
