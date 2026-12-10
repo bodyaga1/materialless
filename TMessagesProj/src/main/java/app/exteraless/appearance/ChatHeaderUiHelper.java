@@ -124,6 +124,15 @@ public final class ChatHeaderUiHelper {
         return app.exteraless.appearance.HeaderPlate.enabled() || isMaterial3ChatHeaderStyle();
     }
 
+    /**
+     * Сплошной цвет подложек кнопок шапки (стрелка, поиск, три точки, закреп, плашка заголовка).
+     * Берётся из темы, поэтому сам подстраивается под Monet/любую тему.
+     * Если на панели ввода у вас другой ключ, поменяйте его здесь.
+     */
+    public static int getButtonFillColor(org.telegram.ui.ActionBar.Theme.ResourcesProvider provider) {
+        return org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_chat_messagePanelBackground, provider);
+    }
+
     public static void applyChatHeaderGlassStyle(ActionBar actionBar) {
         if (isSeparateButtonsStyle()) {
             actionBar.setSeparateGlassButtons(true);
