@@ -1,3 +1,11 @@
+## 1.5.2
+**Changed**
+- Launch splash: the spinning logo is the same size as the icon on the system splash screen, so the swap between them is not visible
+
+**Fixed**
+- Launch splash: the background no longer flashes when the static logo is replaced by the spinning one
+- Launch splash: no paper plane is left showing after the reveal ends
+
 ## 1.5.1
 **Changed**
 - Round video recording: the camera switch, flash and pause buttons are beige in the theme color (they used to look white) and adapt to light and dark themes

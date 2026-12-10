@@ -84,6 +84,10 @@ public class SplashRevealView extends FrameLayout {
             final float t = (float) a.getAnimatedValue();
             final float fade = Math.min(1f, t / FADE_END);
             logo.setLogoAlpha(1f - fade);
+            if (fade >= 1f && logo.getVisibility() == VISIBLE) {
+                // логотип погас: убираем совсем (и вращение останавливается), чтобы от самолётика ничего не осталось
+                logo.setVisibility(INVISIBLE);
+            }
             final float holeT = Math.max(0f, (t - HOLE_START) / (1f - HOLE_START));
             hole = holeEase.getInterpolation(holeT);
             invalidate();
@@ -102,6 +106,12 @@ public class SplashRevealView extends FrameLayout {
             @Override
             public void onAnimationEnd(Animator animation) {
                 setClickable(false);
+                hole = 1f;
+                logo.setLogoAlpha(0f);
+                logo.setVisibility(GONE);
+                removeAllViews();
+                setLayerType(LAYER_TYPE_NONE, null);
+                invalidate();
                 if (onEnd != null) {
                     onEnd.run();
                 }

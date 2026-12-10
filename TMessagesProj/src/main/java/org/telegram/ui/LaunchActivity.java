@@ -511,7 +511,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         setContentView(frameLayout);
         if (savedInstanceState == null && !startSplashShown) {
             startSplashShown = true;
-            frameLayout.post(this::showStartSplash);
+            // заставку ставим синхронно в onPostCreate, до первого кадра: через post() она появлялась уже после него,
+            // и на кадр между системной заставкой и нашей мелькал интерфейс под ней
+            pendingStartSplash = true;
         }
         rootAnimatedInsetsListener = new WindowAnimatedInsetsProvider(frameLayout);
         PipCoordinator.getInstance().onActivityCreate(this, createActivityVisibilityController(false));
@@ -1216,7 +1218,22 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private static boolean startSplashShown;
+    private boolean pendingStartSplash;
     private static final long START_SPLASH_MIN_MS = 1400;
+    /**
+     * Размер вращающегося логотипа, dp. Подобран так, чтобы печенька была того же размера, что значок на системной
+     * заставке (замер по записи: 327 px против 270 px при 160 dp, то есть 160 * 327 / 270), и переход между ними не был виден.
+     */
+    private static final int START_SPLASH_LOGO_DP = 194;
+
+    @Override
+    protected void onPostCreate(Bundle savedInstanceState) {
+        super.onPostCreate(savedInstanceState);
+        if (pendingStartSplash) {
+            pendingStartSplash = false;
+            showStartSplash();
+        }
+    }
 
     /** Заставка при запуске: логотип materialless, печенька вращается, пока приложение грузится. */
     private void showStartSplash() {
@@ -1229,7 +1246,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         logo.setDrawCircle(false);
         final app.exteraless.appearance.SplashRevealView splash =
                 new app.exteraless.appearance.SplashRevealView(this, logo, SpinningLogoView.currentBackground());
-        splash.addView(logo, LayoutHelper.createFrame(160, 160, Gravity.CENTER));
+        splash.addView(logo, LayoutHelper.createFrame(START_SPLASH_LOGO_DP, START_SPLASH_LOGO_DP, Gravity.CENTER));
         frameLayout.addView(splash, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         AndroidUtilities.runOnUIThread(() -> splash.playExit(() -> {
             if (splash.getParent() instanceof ViewGroup) {

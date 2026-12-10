@@ -122,6 +122,9 @@ public class SpinningLogoView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        if (logoAlpha <= 0f) {
+            return;
+        }
         float cx = getWidth() / 2f, cy = getHeight() / 2f;
         if (drawCircle) {
             canvas.drawCircle(cx, cy, Math.min(cx, cy), circlePaint);
