@@ -1,0 +1,300 @@
+--- a/ActionBar.java	2026-12-10 19:39:04.718606377 +0000
++++ b/ActionBar.java	2026-12-10 19:39:04.777075112 +0000
+@@ -107,6 +107,12 @@
+     private boolean drawGlassMiddlePill = true;
+     private BlurredBackgroundDrawable glassDrawableBack;
+     private BlurredBackgroundDrawable glassDrawableMenu;
++
++    // отдельные круглые подложки под каждую кнопку меню (стиль ChatHeaderUiHelper.isSeparateButtonsStyle)
++    private boolean separateGlassButtons;
++    private final ArrayList<BlurredBackgroundDrawable> glassButtonDrawables = new ArrayList<>();
++    private final float[] separateCx = new float[16];
++    private final float[] separateAlpha = new float[16];
+     private INavigationLayout.BackButtonState backButtonState = INavigationLayout.BackButtonState.BACK;
+     public UnreadImageView backButtonImageView;
+     private BackupImageView avatarSearchImageView;
+@@ -227,6 +233,29 @@
+         glassOnlyBack = true;
+     }
+ 
++    public void setSeparateGlassButtons(boolean value) {
++        if (separateGlassButtons == value) return;
++        separateGlassButtons = value;
++        if (menu != null) {
++            menu.setSeparateButtons(value);
++            // правый круг должен стоять на том же отступе от края, что и круг «назад» слева (6dp)
++            menu.setTranslationX(value ? -dp(3) : -dp(10));
++        }
++        invalidate();
++    }
++
++    /** X центра самой правой видимой кнопки меню в координатах ActionBar, либо -1. */
++    public float getLastMenuItemCenterX() {
++        if (menu == null) return -1;
++        float best = -1;
++        for (int i = 0, n = menu.getChildCount(); i < n; i++) {
++            final View item = menu.getChildAt(i);
++            if (!(item instanceof ActionBarMenuItem) || item.getVisibility() != VISIBLE || item.getWidth() <= 0) continue;
++            best = Math.max(best, menu.getX() + item.getX() + item.getWidth() / 2f);
++        }
++        return best;
++    }
++
+     public void setChatAvatarContainer(ChatAvatarContainer chatAvatarContainer) {
+         this.chatAvatarContainer = chatAvatarContainer;
+     }
+@@ -392,7 +421,7 @@
+     public boolean getMenuItemGlassRect(ActionBarMenuItem item, RectF out) {
+         final int p = dp(6);
+         final int s = dp(46);
+-        if (item.getParent() == menu && glassDrawableMenu != null && !doNotDrawGlassMenu && !glassOnlyBack
++        if (item.getParent() == menu && !separateGlassButtons && glassDrawableMenu != null && !doNotDrawGlassMenu && !glassOnlyBack
+                 && searchFactor == 0 && getActionModeFactor() == 0 && !glassDrawableMenu.getBounds().isEmpty()) {
+             out.set(glassDrawableMenu.getBounds());
+             out.inset(p, p);
+@@ -2732,6 +2761,26 @@
+         final int t = getHeight() - extraHeight - (getCurrentActionBarHeight() + s) / 2 - p;
+         final int b = t + s + p * 2;
+ 
++        // --- отдельные круглые подложки под кнопки меню ---
++        final boolean separate = separateGlassButtons && menu != null && searchFactor == 0 && actionModeFactor == 0
++                && !glassOnlyBack && !doNotDrawGlassMenu && !hideGlassPills;
++        int separateCount = 0;
++        int separateMinLeft = Integer.MAX_VALUE;
++        if (separate) {
++            for (int i = 0, n = menu.getChildCount(); i < n && separateCount < separateCx.length; i++) {
++                final View item = menu.getChildAt(i);
++                if (!(item instanceof ActionBarMenuItem) || item.getVisibility() != VISIBLE
++                        || item.getWidth() <= 0 || item.getAlpha() <= 0f) continue;
++                final float cx = menu.getX() + item.getX() + item.getWidth() / 2f;
++                separateCx[separateCount] = cx;
++                separateAlpha[separateCount] = item.getAlpha();
++                separateMinLeft = Math.min(separateMinLeft, Math.round(cx) - s / 2 - p);
++                separateCount++;
++            }
++        }
++        // правая граница вытянутой плашки заголовка: зазор до первого круга такой же, как у «назад»
++        final int stretchedRight = separateCount > 0 ? separateMinLeft + p : getWidth();
++
+         if (glassDrawable != null && drawGlassMiddlePill && !glassOnlyBack && drawGlassTitle && !hideGlassPills) {
+             if (centerTitleAndGlass && titleTextView[0] != null && titleTextView[0].getVisibility() == View.VISIBLE) {
+                 int titleWidth = (int) Math.ceil(titleTextView[0].getTextWidth()) + p * 2 + dp(48);
+@@ -2756,8 +2805,10 @@
+                     chatAvatarContainer.setTranslationX(0);
+                     chatAvatarContainer.setPivotX(titleCenter);
+                 } else if (chatAvatarContainer != null) {
+-                    final int width = lerp(Math.min(widthDefault, (int) animatorAvatarContainerWidth.getFactor() + p * 2 + Math.round(glassAvatarGap)), widthDefault, Math.max(searchFactor, actionModeFactor));
+-                    left = (rightDefault + leftDefault - width) / 2;
++                    final int width = separate
++                            ? Math.max(0, stretchedRight - leftDefault)
++                            : lerp(Math.min(widthDefault, (int) animatorAvatarContainerWidth.getFactor() + p * 2 + Math.round(glassAvatarGap)), widthDefault, Math.max(searchFactor, actionModeFactor));
++                    left = separate ? leftDefault : (rightDefault + leftDefault - width) / 2;
+                     right = left + width;
+ 
+                     final float translationX = left
+@@ -2783,7 +2834,23 @@
+                 glassDrawableBack.draw(canvas);
+             }
+         }
+-        if (glassDrawableMenu != null && menuWidth > 0 && !glassOnlyBack && !doNotDrawGlassMenu && !hideGlassPills && !isMenuPillInOverlay()) {
++        if (separate && glassFactory != null) {
++            final float hasItems = animatorHasMenuItems.getFloatValue();
++            for (int i = 0; i < separateCount; i++) {
++                while (glassButtonDrawables.size() <= i) {
++                    glassButtonDrawables.add(glassFactory.create(this)
++                            .setColorProvider(glassColorProvider)
++                            .setRadius(dp(23))
++                            .setPadding(p));
++                }
++                final BlurredBackgroundDrawable d = glassButtonDrawables.get(i);
++                final int cx = Math.round(separateCx[i]);
++                d.setBounds(cx - s / 2 - p, t, cx + s / 2 + p, b);
++                d.setAlpha((int) (255 * Math.min(1f, separateAlpha[i] * Math.max(hasItems, hasForcedMenuWidth ? 1f : 0f))));
++                d.draw(canvas);
++            }
++        }
++        if (!separate && glassDrawableMenu != null && menuWidth > 0 && !glassOnlyBack && !doNotDrawGlassMenu && !hideGlassPills && !isMenuPillInOverlay()) {
+             int menuLeft = getWidth() - Math.max(s, menuWidth) - p * 2;
+             int menuTop = t;
+             int menuRight = getWidth();
+@@ -2969,6 +3036,9 @@
+         if (glassDrawableBack != null) {
+             glassDrawableBack.updateColors();
+         }
++        for (int i = 0; i < glassButtonDrawables.size(); i++) {
++            glassButtonDrawables.get(i).updateColors();
++        }
+         if (additionalSubTitleOverlayContainer != null) {
+             additionalSubTitleOverlayContainer.updateColors();
+         }
+--- a/ActionBarMenu.java	2026-12-10 19:39:04.722355901 +0000
++++ b/ActionBarMenu.java	2026-12-10 19:39:04.772859798 +0000
+@@ -704,6 +704,16 @@
+         this.glassMode = glassMode;
+     }
+ 
++    private boolean separateButtons;
++
++    /** Каждая кнопка на своей круглой подложке: между кнопками зазор вместо перекрытия. */
++    public void setSeparateButtons(boolean value) {
++        if (separateButtons != value) {
++            separateButtons = value;
++            requestLayout();
++        }
++    }
++
+     @Override
+     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+         if (glassMode) {
+@@ -713,8 +723,10 @@
+                     final ViewGroup.LayoutParams lp = view.getLayoutParams();
+                     if (lp instanceof MarginLayoutParams) {
+                         MarginLayoutParams mlp = (MarginLayoutParams) lp;
+-                        mlp.leftMargin = -dp(5);
+-                        mlp.rightMargin = -dp(5);
++                        // кнопка 48dp + 2*2dp = шаг 52dp при круге 46dp -> зазор 6dp между подложками
++                        final int m = separateButtons ? dp(2) : -dp(5);
++                        mlp.leftMargin = m;
++                        mlp.rightMargin = m;
+                     }
+                 }
+             }
+--- a/ChatHeaderUiHelper.java	2026-12-10 19:39:04.725286860 +0000
++++ b/ChatHeaderUiHelper.java	2026-12-10 19:39:04.772436789 +0000
+@@ -114,8 +114,22 @@
+         return AndroidUtilities.computePerceivedBrightness(color) > 0.721f;
+     }
+ 
+-    /** M3 убирает среднюю стеклянную плашку под заголовком и её тень. */
++    /**
++     * Стиль «отдельные круглые подложки»: у каждой кнопки шапки (назад, поиск, звонок, три точки,
++     * закреп) своя круглая стеклянная подложка 46dp, а заголовок лежит на вытянутой плашке
++     * между кнопками. Сейчас включён вместе с M3-стилем; чтобы вынести в настройку, достаточно
++     * поменять это условие.
++     */
++    public static boolean isSeparateButtonsStyle() {
++        return isMaterial3ChatHeaderStyle();
++    }
++
+     public static void applyChatHeaderGlassStyle(ActionBar actionBar) {
++        if (isSeparateButtonsStyle()) {
++            actionBar.setSeparateGlassButtons(true);
++            return;
++        }
++        /* M3 без отдельных кнопок убирает среднюю стеклянную плашку под заголовком и её тень. */
+         if (isMaterial3ChatHeaderStyle()) {
+             actionBar.setDrawGlassMiddlePill(false);
+             actionBar.setGlassShadowAlpha(0.0f);
+--- a/ChatActivity.java	2026-12-10 19:39:04.729347254 +0000
++++ b/ChatActivity.java	2026-12-10 19:39:04.837347249 +0000
+@@ -8592,7 +8592,7 @@
+             contentView.addView(hashtagSearchTabs, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, 50, Gravity.FILL_HORIZONTAL | Gravity.TOP, 0, -dp(5), 0, 0));
+         }
+         headerPlate = null;
+-        if (app.exteraless.appearance.HeaderPlate.enabled() && parentChatActivity == null && !isInsideContainer && !inPreviewMode && !inBubbleMode) {
++        if (app.exteraless.appearance.HeaderPlate.enabled() && !app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() && parentChatActivity == null && !isInsideContainer && !inPreviewMode && !inBubbleMode) {
+             // materialless: одна подложка с блюром под всей шапкой, под панелью закрепа и кнопками;
+             // берём «матовый» источник (как подложка под клавиатурой): у стеклянного блюр почти не виден
+             headerPlate = new app.exteraless.appearance.HeaderPlate(context, glassBackgroundDrawableFactoryFrosted);
+@@ -12982,6 +12982,50 @@
+         contentView.addView(topUndoView, 17, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 8, 8, 8, 0));
+     }
+ 
++    private BlurredBackgroundDrawable pinnedButtonGlass;
++
++    /** Круглая стеклянная подложка 46dp под кнопкой закрепа, такая же, как у кнопок шапки. */
++    private void drawPinnedButtonGlass(Canvas canvas, View button) {
++        if (!app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
++                || button.getVisibility() != View.VISIBLE || button.getAlpha() <= 0f) {
++            return;
++        }
++        if (pinnedButtonGlass == null) {
++            pinnedButtonGlass = glassBackgroundDrawableFactory.create(pinnedMessageView)
++                    .setColorProvider(BlurredBackgroundProviderImpl.topPanelChatActivity(themeDelegate))
++                    .setRadius(dp(23))
++                    .setPadding(dp(6));
++        }
++        final float cx = button.getLeft() + button.getTranslationX() + button.getWidth() / 2f;
++        final float cy = button.getTop() + button.getTranslationY() + button.getHeight() / 2f;
++        final float half = (dp(23) + dp(6)) * button.getScaleX();
++        pinnedButtonGlass.setBounds(Math.round(cx - half), Math.round(cy - half), Math.round(cx + half), Math.round(cy + half));
++        pinnedButtonGlass.setAlpha((int) (255 * button.getAlpha()));
++        pinnedButtonGlass.draw(canvas);
++    }
++
++    /** Кнопка закрепа встаёт строго под правой кнопкой шапки («три точки»): общий центр по X. */
++    private void alignPinnedButtonsWithActionBarMenu() {
++        if (!app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
++                || actionBar == null || pinnedMessageView == null) {
++            return;
++        }
++        final float menuCenter = actionBar.getLastMenuItemCenterX();
++        if (menuCenter < 0) {
++            return;
++        }
++        final int[] a = new int[2];
++        final int[] p = new int[2];
++        actionBar.getLocationInWindow(a);
++        pinnedMessageView.getLocationInWindow(p);
++        final float target = a[0] + menuCenter;
++        for (View v : new View[]{pinnedListButton, closePinned, pinnedProgress}) {
++            if (v == null) continue;
++            final float current = p[0] + v.getLeft() + v.getWidth() / 2f;
++            v.setTranslationX(target - current);
++        }
++    }
++
+     private void createPinnedMessageView() {
+         if (currentEncryptedChat != null || pinnedMessageView != null || getContext() == null) {
+             return;
+@@ -13032,7 +13076,16 @@
+             }
+ 
+             @Override
++            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
++                super.onLayout(changed, left, top, right, bottom);
++                alignPinnedButtonsWithActionBarMenu();
++            }
++
++            @Override
+             protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
++                if (child == pinnedListButton || (child == closePinned && pinnedListButton.getVisibility() != View.VISIBLE)) {
++                    drawPinnedButtonGlass(canvas, child);
++                }
+                 if (child == pinnedLineView) {
+                     canvas.save();
+                     canvas.clipRect(0, 0, getMeasuredWidth(), AndroidUtilities.dp(48));
+@@ -13177,7 +13230,11 @@
+         pinnedListButton.setScaleX(0.4f);
+         pinnedListButton.setScaleY(0.4f);
+         ThemeBind.selectorBackground(pinnedListButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_inappPlayerClose) & 0x19ffffff), null, ThemeBind.alpha(Theme.key_inappPlayerClose, 0x19), getResourceProvider());
+-        pinnedMessageView.addView(pinnedListButton, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 7, 0));
++        if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
++            pinnedMessageView.addView(pinnedListButton, LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.TOP, 0, 1, 7, 0));
++        } else {
++            pinnedMessageView.addView(pinnedListButton, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 7, 0));
++        }
+         pinnedListButton.setOnClickListener(v -> openPinnedMessagesList(false));
+ 
+         closePinned = new ImageView(getContext());
+@@ -13192,10 +13249,18 @@
+         pinnedProgress.setSize(AndroidUtilities.dp(16));
+         pinnedProgress.setStrokeWidth(2f);
+         pinnedProgress.setProgressColor(getThemedColor(Theme.key_chat_topPanelLine));
+-        pinnedMessageView.addView(pinnedProgress, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 2, 0));
++        if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
++            pinnedMessageView.addView(pinnedProgress, LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.TOP, 0, 1, 7, 0));
++        } else {
++            pinnedMessageView.addView(pinnedProgress, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 2, 0));
++        }
+ 
+         ThemeBind.selectorBackground(closePinned, Theme.createSelectorDrawable(getThemedColor(Theme.key_inappPlayerClose) & 0x19ffffff, 1, AndroidUtilities.dp(14)), null, ThemeBind.alpha(Theme.key_inappPlayerClose, 0x19), getResourceProvider());
+-        pinnedMessageView.addView(closePinned, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 2, 0));
++        if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
++            pinnedMessageView.addView(closePinned, LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.TOP, 0, 1, 7, 0));
++        } else {
++            pinnedMessageView.addView(closePinned, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 2, 0));
++        }
+         closePinned.setOnClickListener(v -> {
+             if (getParentActivity() == null) {
+                 return;
