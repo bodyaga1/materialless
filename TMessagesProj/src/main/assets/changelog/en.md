@@ -1,3 +1,9 @@
+## 1.5.6
+**Fixed**
+- Header plate: strong blur instead of near-plain transparency, like the input panel plate (uses the frosted blur source)
+- The native Telegram input “island” under the custom input panel plate is no longer drawn
+- Header plate: the blur no longer depends on the input panel blur switch
+
 ## 1.5.5
 **Added**
 - Chat header plate: one solid blurred plate for the whole header, from the top edge to the bottom of the pinned message panel, with rounded bottom corners. The blur is the same as on the glass header buttons, the color comes from the theme like the input panel plate. Turned on with the “Chat header plate” switch in settings, reopen the chat to apply

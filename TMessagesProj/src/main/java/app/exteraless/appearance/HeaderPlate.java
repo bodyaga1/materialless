@@ -98,7 +98,7 @@ public final class HeaderPlate extends View {
 
         canvas.save();
         canvas.clipPath(path);
-        if (glass != null && !blurFailed && BuiltInFeatures.inputPlateBlur()) {
+        if (glass != null && !blurFailed) {
             try {
                 glass.setBounds(0, 0, w, (int) Math.ceil(plateBottom));
                 glass.draw(canvas);

@@ -284,12 +284,14 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
         tmpRect.offset(0, blurTop + (int) bubbleInputTranlationY);
 
         blurredBackgroundDrawable.setBounds(tmpRect);
-        if (drawInputBackground)
+        // materialless: пока работает своя подложка панели ввода, родной «остров» ввода не рисуем
+        final boolean drawNativeIsland = drawInputBackground && !app.exteraless.appearance.InputPlate.enabled();
+        if (drawNativeIsland)
             blurredBackgroundDrawable.draw(canvas);
-        if (dictationDrawer != null && drawInputBackground) { // [DICTATION] glow above the island's glass, under its content
+        if (dictationDrawer != null && drawNativeIsland) { // [DICTATION] glow above the island's glass, under its content
             dictationDrawer.draw(canvas, blurredBackgroundDrawable.getPaddedBounds());
         }
-        if (aiGlowDrawer != null && drawInputBackground) { // [AI-ALWAYS]
+        if (aiGlowDrawer != null && drawNativeIsland) { // [AI-ALWAYS]
             aiGlowDrawer.draw(canvas, blurredBackgroundDrawable.getPaddedBounds());
         }
 

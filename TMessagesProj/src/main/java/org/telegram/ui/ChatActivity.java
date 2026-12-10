@@ -8593,8 +8593,9 @@ public class ChatActivity extends BaseFragment implements
         }
         headerPlate = null;
         if (app.exteraless.appearance.HeaderPlate.enabled() && parentChatActivity == null && !isInsideContainer && !inPreviewMode && !inBubbleMode) {
-            // materialless: одна подложка с блюром под всей шапкой, под панелью закрепа и кнопками
-            headerPlate = new app.exteraless.appearance.HeaderPlate(context, glassBackgroundDrawableFactory);
+            // materialless: одна подложка с блюром под всей шапкой, под панелью закрепа и кнопками;
+            // берём «матовый» источник (как подложка под клавиатурой): у стеклянного блюр почти не виден
+            headerPlate = new app.exteraless.appearance.HeaderPlate(context, glassBackgroundDrawableFactoryFrosted);
             contentView.addView(headerPlate, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             topPanelLayout.hideBackground = true;
             actionBar.hideGlassPills = true;
