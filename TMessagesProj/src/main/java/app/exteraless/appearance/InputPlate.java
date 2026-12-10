@@ -299,6 +299,11 @@ public final class InputPlate {
         return true;
     }
 
+    /** Цвет подложки панели ввода (цвет темы с осветлением), без прозрачности: для шапки и кнопок действий. */
+    public static int surfaceColor() {
+        return 0xFF000000 | plateColor();
+    }
+
     /** Цвет круглой подложки кнопок (как под скрепкой): затемнённый цвет подложки панели. */
     public static int circleColor() {
         return blend(plateColor(), 0, clamp(BUTTON_DARKEN, 0f, 95f) / 100f);
