@@ -49,6 +49,13 @@ public class ChatReplyContainer extends FrameLayout {
         return layouts[0];
     }
 
+    /** Иконка ответа на круглой подложке (как кнопки нижней панели); fill = 0 возвращает обычный вид. */
+    public void setGlassIcon(boolean on, int fill, int iconColor) {
+        for (Layout l : layouts) {
+            l.setGlassIcon(on, fill, iconColor);
+        }
+    }
+
     public void switchLayouts() {
         switchLayouts(true);
     }
@@ -112,6 +119,39 @@ public class ChatReplyContainer extends FrameLayout {
 
         public boolean hasSpoiler;
         public boolean active;
+
+        private boolean glassIcon;
+        private int glassIconColor;
+
+        public void setGlassIcon(boolean on, int fill, int iconColor) {
+            if (on) {
+                if (!glassIcon) {
+                    glassIcon = true;
+                    icon.setLayoutParams(LayoutHelper.createFrame(46, 46, Gravity.TOP | Gravity.LEFT, 0, 1, 0, 0));
+                    final int left = 68;
+                    name.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 18, Gravity.TOP | Gravity.LEFT, left, 6, 0, 0));
+                    obj.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 18, Gravity.TOP | Gravity.LEFT, left, 24, 0, 0));
+                    objHint.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 18, Gravity.TOP | Gravity.LEFT, left, 24, 0, 0));
+                    image.setLayoutParams(LayoutHelper.createFrame(34, 34, Gravity.TOP | Gravity.LEFT, left, 6, 0, 0));
+                }
+                final android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
+                circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                circle.setColor(fill);
+                icon.setBackground(circle);
+                glassIconColor = iconColor;
+                icon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.MULTIPLY));
+            } else if (glassIcon) {
+                glassIcon = false;
+                icon.setBackground(null);
+                icon.setLayoutParams(LayoutHelper.createFrame(52, 46, Gravity.TOP | Gravity.LEFT));
+                name.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 18, Gravity.TOP | Gravity.LEFT, 52, 6, 0, 0));
+                obj.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 18, Gravity.TOP | Gravity.LEFT, 52, 24, 0, 0));
+                objHint.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 18, Gravity.TOP | Gravity.LEFT, 52, 24, 0, 0));
+                image.setLayoutParams(LayoutHelper.createFrame(34, 34, Gravity.TOP | Gravity.LEFT, 52, 6, 0, 0));
+                icon.setTranslationX(0);
+                updateColors();
+            }
+        }
 
         public Layout(Context context, Theme.ResourcesProvider resourcesProvider) {
             super(context);
@@ -177,7 +217,7 @@ public class ChatReplyContainer extends FrameLayout {
 
         @Override
         public void updateColors() {
-            icon.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_chat_replyPanelIcons, resourcesProvider), PorterDuff.Mode.MULTIPLY));
+            icon.setColorFilter(new PorterDuffColorFilter(glassIcon ? glassIconColor : Theme.getColor(Theme.key_chat_replyPanelIcons, resourcesProvider), PorterDuff.Mode.MULTIPLY));
             name.setTextColor(Theme.getColor(Theme.key_chat_replyPanelName, resourcesProvider));
             obj.setTextColor(Theme.getColor(Theme.key_glass_defaultText, resourcesProvider));
             obj.setLinkTextColor(Theme.getColor(Theme.key_chat_messageLinkIn, resourcesProvider));
