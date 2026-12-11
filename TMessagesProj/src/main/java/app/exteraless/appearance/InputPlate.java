@@ -84,14 +84,6 @@ public final class InputPlate {
     private static final float ON_ACCENT_DARKEN = 0.72f;
 
     private static final WeakHashMap<View, State> STATES = new WeakHashMap<>();
-    private static final WeakHashMap<View, BlurredBackgroundDrawableViewFactory> FACTORIES = new WeakHashMap<>();
-
-    /** Источник блюра для подложки; если не задан, берётся родной из панели ввода. */
-    public static void setGlassFactory(ChatActivityEnterView view, BlurredBackgroundDrawableViewFactory factory) {
-        if (view != null && factory != null) {
-            FACTORIES.put(view, factory);
-        }
-    }
     private static final HashMap<String, Field> FIELDS = new HashMap<>();
     private static final Field NO_FIELD;
 
@@ -299,9 +291,26 @@ public final class InputPlate {
         return true;
     }
 
-    /** Цвет подложки панели ввода (цвет темы с осветлением), без прозрачности: для шапки и кнопок действий. */
-    public static int surfaceColor() {
-        return 0xFF000000 | plateColor();
+    /** Центр круглой кнопки слева (скрепка) в экранных координатах: зеркально правому кругу. */
+    public static boolean leftCircleCenterOnScreen(ChatActivityEnterView view, float[] out) {
+        if (!styled(view) || view.getWidth() <= 0) {
+            return false;
+        }
+        State st = STATES.get(view);
+        if (st == null) {
+            return false;
+        }
+        final float s = view.getWidth() / 1080f;
+        final int[] a = new int[2];
+        view.getLocationOnScreen(a);
+        out[0] = a[0] + (1080f - RIGHT_CX) * s;
+        out[1] = a[1] + st.cy;
+        return true;
+    }
+
+    /** Диаметр круглых кнопок панели в px при ширине панели {@code viewWidth}. */
+    public static float circleDiameterPx(int viewWidth) {
+        return DIAM * (viewWidth / 1080f);
     }
 
     /** Цвет круглой подложки кнопок (как под скрепкой): затемнённый цвет подложки панели. */
@@ -702,10 +711,7 @@ public final class InputPlate {
         int l = 0, t = st.plateTopInset, r = w, b = h + st.plateExtra;
         if (BLUR && !blurFailed) {
             try {
-                Object f = FACTORIES.get(view);
-                if (f == null) {
-                    f = field(view, "newVoiceGlassFactory");
-                }
+                Object f = field(view, "newVoiceGlassFactory");
                 if (f instanceof BlurredBackgroundDrawableViewFactory) {
                     if (st.plateGlass == null) {
                         st.plateGlass = ((BlurredBackgroundDrawableViewFactory) f).create(view, PLATE_GLASS_COLORS);
