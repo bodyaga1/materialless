@@ -13217,7 +13217,7 @@ public class ChatActivity extends BaseFragment implements
 
         pinnedListButton = new ImageView(getContext());
         pinnedListButton.setImageResource(R.drawable.msg_pinnedlist);
-        ThemeBind.colorFilter(pinnedListButton, Theme.key_chat_topPanelClose, getResourceProvider(), PorterDuff.Mode.MULTIPLY);
+        ThemeBind.colorFilter(pinnedListButton, (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() ? Theme.key_chat_messagePanelIcons : Theme.key_chat_topPanelClose), getResourceProvider(), PorterDuff.Mode.MULTIPLY);
         pinnedListButton.setScaleType(ImageView.ScaleType.CENTER);
         pinnedListButton.setContentDescription(LocaleController.getString(R.string.AccPinnedMessagesList));
         pinnedListButton.setVisibility(View.INVISIBLE);
@@ -13234,7 +13234,7 @@ public class ChatActivity extends BaseFragment implements
 
         closePinned = new ImageView(getContext());
         closePinned.setImageResource(R.drawable.miniplayer_close);
-        ThemeBind.colorFilter(closePinned, Theme.key_chat_topPanelClose, getResourceProvider(), PorterDuff.Mode.MULTIPLY);
+        ThemeBind.colorFilter(closePinned, (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() ? Theme.key_chat_messagePanelIcons : Theme.key_chat_topPanelClose), getResourceProvider(), PorterDuff.Mode.MULTIPLY);
         closePinned.setScaleType(ImageView.ScaleType.CENTER);
         closePinned.setVisibility(View.GONE);
         closePinned.setContentDescription(LocaleController.getString(R.string.Close));
