@@ -202,7 +202,7 @@ public final class ExpressiveAbout {
                 tile(R.drawable.msg_share, 8, 0.07f, 1,
                         tr("Официальный канал", "Official channel"), tr("Новости, опросы и релизы", "News, polls and releases"), URL_CHANNEL));
         tilesRow(
-                tile(R.drawable.msg_folder, 5, 0.12f, 2,
+                tile(R.drawable.settings_folders, 5, 0.12f, 2,
                         "Discord", tr("Сообщество и поддержка", "Community and support"), URL_DISCORD),
                 tile(R.drawable.msg_language, 6, 0.10f, 0,
                         "TikTok", tr("Видео и новости проекта", "Videos and project news"), URL_TIKTOK));
