@@ -278,6 +278,43 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         return best;
     }
 
+    /**
+     * В стиле отдельных кнопок контейнер аватарки/названия сдвинут вправо вместе с плашкой, а плашка
+     * по ширине поля ввода. Чтобы длинное название не вылезало за плашку, ужимаем контейнер справа.
+     */
+    @Override
+    protected void measureChildWithMargins(View child, int parentWidthMeasureSpec, int widthUsed, int parentHeightMeasureSpec, int heightUsed) {
+        if (separateGlassButtons && child instanceof ChatAvatarContainer && chatAvatarContainer == null
+                && child.getLayoutParams() instanceof MarginLayoutParams
+                && menu != null && !isSearchFieldVisible && !menu.searchFieldVisible()) {
+            final MarginLayoutParams lp = (MarginLayoutParams) child.getLayoutParams();
+            if (avatarDefaultRightMargin < 0) {
+                avatarDefaultRightMargin = lp.rightMargin;
+            }
+            final int width = MeasureSpec.getSize(parentWidthMeasureSpec);
+            final int p = dp(6), s = dp(46);
+            final int edge = app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
+            final int gapL = app.exteraless.appearance.ChatHeaderUiHelper.getLeftGap();
+            final int gapR = app.exteraless.appearance.ChatHeaderUiHelper.getRightGap();
+            final boolean hasBack = backButtonImageView != null && backButtonImageView.getVisibility() == View.VISIBLE;
+            int visibleRight = width - edge - s - gapL;
+            final int menuW = menu.getVisibility() == VISIBLE ? menu.getMeasuredWidth() : 0;
+            if (menuW > 0) {
+                // левый край первого круга: край меню + отступ кнопки 2dp + 1dp зазор круга внутри кнопки
+                final int firstCircleLeft = Math.round(width + menu.getTranslationX() - menuW) + dp(3);
+                visibleRight = Math.min(visibleRight, firstCircleLeft - gapR);
+            }
+            final int shift = (hasBack ? edge + s + gapL - p : edge - p) - (hasBack ? s + p : 0);
+            lp.rightMargin = Math.max(0, width - visibleRight + shift);
+        } else if (child instanceof ChatAvatarContainer && avatarDefaultRightMargin >= 0
+                && child.getLayoutParams() instanceof MarginLayoutParams) {
+            ((MarginLayoutParams) child.getLayoutParams()).rightMargin = avatarDefaultRightMargin;
+        }
+        super.measureChildWithMargins(child, parentWidthMeasureSpec, widthUsed, parentHeightMeasureSpec, heightUsed);
+    }
+
+    private int avatarDefaultRightMargin = -1;
+
     public void setChatAvatarContainer(ChatAvatarContainer chatAvatarContainer) {
         this.chatAvatarContainer = chatAvatarContainer;
     }
@@ -2852,8 +2889,15 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     chatAvatarContainer.setTranslationX(translationX);
                     chatAvatarContainer.setPivotX((chatAvatarContainer.getMeasuredWidth()) / 2f - translationX );
                 } else {
-                    left = leftDefault;
-                    right = rightDefault;
+                    // обычные чаты: поле chatAvatarContainer пустое, контейнер находим среди детей
+                    left = separate ? stretchedLeft : leftDefault;
+                    right = separate ? stretchedRight : rightDefault;
+                    if (separate) {
+                        final ChatAvatarContainer glassAvatar = findGlassAvatarContainer();
+                        if (glassAvatar != null) {
+                            glassAvatar.setTranslationX(stretchedLeft - leftDefault);
+                        }
+                    }
                 }
 
                 glassDrawable.setBounds(left, t, right, b);
