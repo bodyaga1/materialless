@@ -128,14 +128,6 @@ public class TranslateButton extends FrameLayout implements Theme.Colorable {
 
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-        if (glassMenu && child == menuView && child.getVisibility() == VISIBLE && child.getAlpha() > 0f) {
-            final int color = getGlassMenuFillColor();
-            menuGlassPaint.setColor(color);
-            menuGlassPaint.setAlpha(Math.round(android.graphics.Color.alpha(color) * Math.min(1f, child.getAlpha())));
-            final float cx = child.getLeft() + child.getTranslationX() + child.getWidth() / 2f;
-            final float cy = child.getTop() + child.getTranslationY() + child.getHeight() / 2f;
-            canvas.drawCircle(cx, cy, dp(23) * child.getScaleX(), menuGlassPaint);
-        }
         return super.drawChild(canvas, child, drawingTime);
     }
 
