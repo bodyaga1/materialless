@@ -249,10 +249,16 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     public void setSeparateGlassButtons(boolean value) {
         if (separateGlassButtons == value) return;
         separateGlassButtons = value;
+        if (backButtonImageView != null) {
+            // иконка стрелки уезжает вместе с кругом: круг теперь начинается с getEdgeMargin(), а не с 6dp
+            backButtonImageView.setTranslationX(value
+                    ? dp(2) + app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() - dp(6)
+                    : dp(2));
+        }
         if (menu != null) {
             menu.setSeparateButtons(value);
             // правый круг должен стоять на том же отступе от края, что и круг «назад» слева (6dp)
-            menu.setTranslationX(value ? -dp(3) : -dp(10));
+            menu.setTranslationX(value ? dp(3) - app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() : -dp(10));
         }
         invalidate();
     }
@@ -2792,7 +2798,13 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             }
         }
         // правая граница вытянутой плашки заголовка: зазор до первого круга такой же, как у «назад»
-        final int stretchedRight = separateCount > 0 ? separateMinLeft + p : getWidth();
+        final int edgeMargin = app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
+        final int gapLeft = app.exteraless.appearance.ChatHeaderUiHelper.getLeftGap();
+        final int gapRight = app.exteraless.appearance.ChatHeaderUiHelper.getRightGap();
+        // видимый правый край плашки = видимый левый край первого круга - gapRight (+p на тень)
+        final int stretchedRight = separateCount > 0 ? separateMinLeft + p * 2 - gapRight : getWidth() - edgeMargin + p;
+        // видимый левый край плашки = правый край круга «назад» + gapLeft (-p на тень)
+        final int stretchedLeft = hasBackButton ? edgeMargin + s + gapLeft - p : edgeMargin - p;
 
         if (glassDrawable != null && drawGlassMiddlePill && !glassOnlyBack && drawGlassTitle && !hideGlassPills) {
             if (centerTitleAndGlass && titleTextView[0] != null && titleTextView[0].getVisibility() == View.VISIBLE) {
@@ -2819,9 +2831,9 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     chatAvatarContainer.setPivotX(titleCenter);
                 } else if (chatAvatarContainer != null) {
                     final int width = separate
-                            ? Math.max(0, stretchedRight - leftDefault)
+                            ? Math.max(0, stretchedRight - stretchedLeft)
                             : lerp(Math.min(widthDefault, (int) animatorAvatarContainerWidth.getFactor() + p * 2 + Math.round(glassAvatarGap)), widthDefault, Math.max(searchFactor, actionModeFactor));
-                    left = separate ? leftDefault : (rightDefault + leftDefault - width) / 2;
+                    left = separate ? stretchedLeft : (rightDefault + leftDefault - width) / 2;
                     right = left + width;
 
                     final float translationX = left
@@ -2846,10 +2858,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             }
         }
         if (glassDrawableBack != null && hasBackButton) {
-            glassDrawableBack.setBounds(0, t, s + p * 2, b);
+            glassDrawableBack.setBounds(separate ? edgeMargin - p : 0, t, (separate ? edgeMargin - p : 0) + s + p * 2, b);
             if (!hideGlassPills) {
                 if (separate) {
-                    drawSolidShape(canvas, 0, t, s + p * 2, b, p, 1f);
+                    drawSolidShape(canvas, edgeMargin - p, t, edgeMargin - p + s + p * 2, b, p, 1f);
                 } else {
                     glassDrawableBack.draw(canvas);
                 }
