@@ -69,6 +69,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
@@ -7953,7 +7955,25 @@ public class ChatActivity extends BaseFragment implements
         // topButtonsLayout.setGravity(Gravity.TOP | Gravity.RIGHT);
         // contentView.addView(topButtonsLayout, LayoutHelper.createFrame(57, 300, Gravity.RIGHT | Gravity.TOP));
 
-        sideControlsButtonsLayout = new ChatActivitySideControlsButtonsLayout(context, resourceProvider, blurredBackgroundButtonsColorProvider, glassBackgroundDrawableFactory);
+        final boolean plateSideButtons = app.exteraless.appearance.InputPlate.enabled();
+        BlurredBackgroundColorProviderThemed sideButtonsColorProvider = blurredBackgroundButtonsColorProvider;
+        if (plateSideButtons) {
+            // та же подложка, что у кругов нижней панели
+            sideButtonsColorProvider = new BlurredBackgroundColorProviderThemed(themeDelegate, Theme.key_chat_messagePanelBackground) {
+                @Override
+                public int getBackgroundColor() {
+                    return app.exteraless.appearance.InputPlate.circleColor();
+                }
+            }.setCompactOutlineKey(Theme.key_chat_compact_buttonGlassOutline);
+            sideButtonsPlateColorProvider = sideButtonsColorProvider;
+        }
+        sideControlsButtonsLayout = new ChatActivitySideControlsButtonsLayout(context, resourceProvider, sideButtonsColorProvider, glassBackgroundDrawableFactory);
+        if (plateSideButtons) {
+            // диаметр как у кругов панели ввода: 140/1080 её ширины (экран минус отступы 7dp)
+            final float dPx = app.exteraless.appearance.InputPlate.circleDiameterPx(AndroidUtilities.displaySize.x - dp(14));
+            sideControlsButtonsLayout.setButtonSizeDp(Math.round(dPx / AndroidUtilities.density));
+            sideControlsButtonsLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> alignSideButtonsWithSendCircle());
+        }
         sideControlsButtonsLayout.setOnClickListener(this::onSideControlButtonOnClick);
         sideControlsButtonsLayout.setOnLongClickListener(this::onSideControlButtonOnLongClick);
         {
@@ -8982,6 +9002,12 @@ public class ChatActivity extends BaseFragment implements
             }
 
             @Override
+            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                super.onLayout(changed, left, top, right, bottom);
+                alignReplyCloseWithSendCircle();
+            }
+
+            @Override
             public void setVisibility(int visibility) {
                 super.setVisibility(visibility);
                 if (visibility == GONE) {
@@ -8997,7 +9023,13 @@ public class ChatActivity extends BaseFragment implements
             chatActivityEnterView.setEditingBusinessLink(businessLink);
         }
 
-        replyLayout = new ChatReplyContainer(context, themeDelegate);
+        replyLayout = new ChatReplyContainer(context, themeDelegate) {
+            @Override
+            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                super.onLayout(changed, left, top, right, bottom);
+                alignReplyCloseWithSendCircle();
+            }
+        };
         chatActivityEnterTopView.addReplyView(replyLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.NO_GRAVITY, 0, 0, 52, 0));
 
         boolean[] byButtonPress = new boolean[1];
@@ -9068,7 +9100,13 @@ public class ChatActivity extends BaseFragment implements
         replyCloseImageView.setImageResource(R.drawable.input_clear);
         replyCloseImageView.setScaleType(ImageView.ScaleType.CENTER);
         ThemeBind.selectorBackground(replyCloseImageView, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, AndroidUtilities.dp(19)), null, ThemeBind.of(Theme.key_listSelector), getResourceProvider());
-        chatActivityEnterTopView.addView(replyCloseImageView, LayoutHelper.createFrame(52, 46, Gravity.RIGHT | Gravity.TOP, 0, 0.5f, 0, 0));
+        final boolean glassReplyClose = app.exteraless.appearance.InputPlate.styled(chatActivityEnterView);
+        if (glassReplyClose) {
+            chatActivityEnterTopView.addView(replyCloseImageView, LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.TOP, 0, 1, 7, 0));
+            updateReplyCloseGlass();
+        } else {
+            chatActivityEnterTopView.addView(replyCloseImageView, LayoutHelper.createFrame(52, 46, Gravity.RIGHT | Gravity.TOP, 0, 0.5f, 0, 0));
+        }
         replyCloseImageView.setOnClickListener(v -> {
             messageSuggestionParams = null;
             if (fieldPanelShown == 2) {
@@ -10867,8 +10905,24 @@ public class ChatActivity extends BaseFragment implements
                 MessagesController.getNotificationsSettings(currentAccount).edit().putInt("dialog_show_translate_count" + getDialogId(), 140).apply();
                 updateTopPanel(true);
             }
+
+            @Override
+            protected boolean useGlassMenu() {
+                return app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+            }
+
+            @Override
+            protected int getGlassMenuFillColor() {
+                return app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(themeDelegate);
+            }
+
+            @Override
+            protected void onMenuLaidOut() {
+                alignTranslateMenuWithActionBarMenu();
+            }
         };
-        topPanelLayout.addView(translateButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 36, Gravity.LEFT | Gravity.BOTTOM));
+        translateButton.applyGlassMenuStyle();
+        topPanelLayout.addView(translateButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() ? 46 : 36, Gravity.LEFT | Gravity.BOTTOM));
         topPanelLayout.setPriority(translateButton, 12);
         topPanelLayout.setDebugName(translateButton, "translate button");
     }
@@ -12486,7 +12540,32 @@ public class ChatActivity extends BaseFragment implements
         Theme.setSelectorDrawableColor(background, Theme.AdaptiveRipple.calcRippleColor(color), true);
     }
 
+    private BlurredBackgroundColorProviderThemed sideButtonsPlateColorProvider;
+
+    /** Стрелка вниз и @ встают в одну колонку с кнопкой микрофона/отправки. */
+    private void alignSideButtonsWithSendCircle() {
+        if (sideControlsButtonsLayout == null || chatActivityEnterView == null
+                || !app.exteraless.appearance.InputPlate.styled(chatActivityEnterView)
+                || sideControlsButtonsLayout.getWidth() <= 0) {
+            return;
+        }
+        final float[] c = new float[2];
+        if (!app.exteraless.appearance.InputPlate.sendCircleCenterOnScreen(chatActivityEnterView, c)) {
+            return;
+        }
+        final int[] loc = new int[2];
+        sideControlsButtonsLayout.getLocationOnScreen(loc);
+        // кнопки стоят у левого края контейнера (gravity LEFT), их центр — левый край + половина размера
+        final float current = loc[0] - sideControlsButtonsLayout.getTranslationX()
+                + dp(sideControlsButtonsLayout.getButtonSizeDp()) / 2f;
+        final float tx = c[0] - current;
+        if (Math.abs(sideControlsButtonsLayout.getTranslationX() - tx) > 0.5f) {
+            sideControlsButtonsLayout.setTranslationX(tx);
+        }
+    }
+
     private void updatePagedownButtonsPosition() {
+        alignSideButtonsWithSendCircle();
         if (sideControlsButtonsLayout != null) {
             float baseTranslationY2 = -windowInsetsStateHolder.getAnimatedMaxBottomInset()
                 - chatInputViewsContainer.getInputBubbleHeight()
@@ -13018,6 +13097,83 @@ public class ChatActivity extends BaseFragment implements
             if (v == null) continue;
             final float current = p[0] + v.getLeft() + v.getWidth() / 2f;
             v.setTranslationX(target - current);
+        }
+    }
+
+    /** Иконка настроек перевода встаёт в одну колонку с «тремя точками» и закрепом: общий центр по X. */
+    private void alignTranslateMenuWithActionBarMenu() {
+        if (!app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
+                || actionBar == null || translateButton == null) {
+            return;
+        }
+        final View menuView = translateButton.getMenuView();
+        final float menuCenter = actionBar.getLastMenuItemCenterX();
+        if (menuView == null || menuCenter < 0 || menuView.getWidth() <= 0) {
+            return;
+        }
+        final int[] a = new int[2];
+        final int[] p = new int[2];
+        actionBar.getLocationInWindow(a);
+        translateButton.getLocationInWindow(p);
+        final float target = a[0] + menuCenter;
+        final float current = p[0] + menuView.getLeft() + menuView.getWidth() / 2f;
+        menuView.setTranslationX(target - current);
+    }
+
+    private int replyCloseFillApplied;
+
+    /** Круглая подложка 46dp под крестиком ответа: тот же цвет, что у кнопок шапки. */
+    private void updateReplyCloseGlass() {
+        if (replyCloseImageView == null || chatActivityEnterView == null
+                || !app.exteraless.appearance.InputPlate.styled(chatActivityEnterView)) {
+            return;
+        }
+        final int fill = app.exteraless.appearance.InputPlate.circleColor();
+        final int iconColor = app.exteraless.appearance.InputPlate.circleIconColor();
+        if (fill == replyCloseFillApplied && replyCloseImageView.getBackground() instanceof LayerDrawable) {
+            return;
+        }
+        replyCloseFillApplied = fill;
+        replyCloseImageView.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.MULTIPLY));
+        if (replyLayout != null) {
+            replyLayout.setGlassIcon(true, fill, iconColor);
+        }
+        final GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(fill);
+        final Drawable ripple = Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, AndroidUtilities.dp(23));
+        replyCloseImageView.setBackground(new LayerDrawable(new Drawable[]{circle, ripple}));
+    }
+
+    /** Крестик встаёт в одну колонку с кнопкой микрофона / камеры / отправки (центр круга берём у InputPlate). */
+    private void alignReplyCloseWithSendCircle() {
+        if (replyCloseImageView == null || chatActivityEnterView == null || chatActivityEnterTopView == null
+                || !app.exteraless.appearance.InputPlate.styled(chatActivityEnterView)
+                || replyCloseImageView.getWidth() <= 0) {
+            return;
+        }
+        final float[] c = new float[2];
+        if (!app.exteraless.appearance.InputPlate.sendCircleCenterOnScreen(chatActivityEnterView, c)) {
+            return;
+        }
+        final int[] loc = new int[2];
+        chatActivityEnterTopView.getLocationOnScreen(loc);
+        final float current = loc[0] + replyCloseImageView.getLeft() + replyCloseImageView.getWidth() / 2f;
+        replyCloseImageView.setTranslationX(c[0] - current);
+        updateReplyCloseGlass();
+
+        // иконка ответа слева встаёт в колонку скрепки
+        final float[] l = new float[2];
+        if (replyLayout != null && app.exteraless.appearance.InputPlate.leftCircleCenterOnScreen(chatActivityEnterView, l)) {
+            for (ChatReplyContainer.Layout layout : replyLayout.layouts) {
+                final ImageView icon = layout.icon;
+                if (icon == null || icon.getWidth() <= 0) continue;
+                final int[] il = new int[2];
+                icon.getLocationOnScreen(il);
+                // il уже учитывает translationX самой иконки, а у контейнера Layout может идти анимация масштаба — берём без неё
+                final float base = il[0] - icon.getTranslationX();
+                icon.setTranslationX(l[0] - (base + icon.getWidth() / 2f));
+            }
         }
     }
 
@@ -53206,6 +53362,9 @@ public class ChatActivity extends BaseFragment implements
     private void selectedBackgroundDelegateThemeColors() {
         if (themeDelegate != null) {
             themeDelegate.updateCompactResources();
+        }
+        if (sideButtonsPlateColorProvider != null && sideButtonsPlateColorProvider != blurredBackgroundButtonsColorProvider) {
+            sideButtonsPlateColorProvider.updateColors();
         }
         if (blurredBackgroundButtonsColorProvider != null) {
             blurredBackgroundButtonsColorProvider.updateColors();
