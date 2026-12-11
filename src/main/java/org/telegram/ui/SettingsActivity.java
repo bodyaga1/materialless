@@ -270,7 +270,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
         };
         Bulletin.addDelegate(this, delegate);
-        if (pendingItemsUpdate) {
+        // вкладка настроек живёт вне стека фрагментов, поэтому переключатель Expressive подхватываем здесь
+        if (listView != null && listView.adapter != null
+                && app.exteraless.features.BuiltInFeatures.expressiveSettings() != (expressive != null)) {
+            setupExpressive(listView.getContext());
+            setInfo();
+            updateColors();
+            listView.adapter.update(false);
+        } else if (pendingItemsUpdate) {
             boolean animated = pendingItemsUpdateAnimated;
             pendingItemsUpdate = false;
             pendingItemsUpdateAnimated = false;
@@ -539,6 +546,24 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         navigationBar = new View(context);
 //        fragmentView.addView(navigationBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL));
 
+        setupExpressive(context);
+
+        updateActionBarVisible(true, false);
+        listView.adapter.update(false);
+        setInfo();
+        updateColors();
+        checkUi_menuItems();
+
+        simpleActionBar.setBackground(null);
+        updateActionBarFadeHeight(mSystemInsets.top);
+        updateActionBarVisible(true, false);
+
+        ViewCompat.setOnApplyWindowInsetsListener(contentView, this::onApplyWindowInsets);
+        return fragmentView = contentView;
+    }
+
+    /** Создаёт или убирает Expressive-шапку по переключателю в настройках materialless. */
+    private void setupExpressive(Context context) {
         expressive = null;
         if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
             expressive = new app.exteraless.settingslist.ExpressiveSettings(context, new app.exteraless.settingslist.ExpressiveSettings.Actions() {
@@ -586,20 +611,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             avatarGooey.setVisibility(View.GONE);
             cameraButton.setVisibility(View.GONE);
             app.exteraless.updater.GitHubUpdater.refreshAvailable(() -> scheduleItemsUpdate(true));
+        } else {
+            // обычный режим: возвращаем аватар над списком
+            avatarGooey.setVisibility(View.VISIBLE);
+            cameraButton.setVisibility(View.VISIBLE);
+            updateAvatarHide();
         }
-
-        updateActionBarVisible(true, false);
-        listView.adapter.update(false);
-        setInfo();
-        updateColors();
-        checkUi_menuItems();
-
-        simpleActionBar.setBackground(null);
-        updateActionBarFadeHeight(mSystemInsets.top);
-        updateActionBarVisible(true, false);
-
-        ViewCompat.setOnApplyWindowInsetsListener(contentView, this::onApplyWindowInsets);
-        return fragmentView = contentView;
     }
 
     @Override
