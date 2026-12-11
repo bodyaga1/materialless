@@ -1,5 +1,7 @@
 package org.telegram.ui;
 
+import app.exteraless.settings.MateriallessAboutActivity;
+
 import tw.nekomimi.nekogram.utils.ShareUtil;
 import app.exteraless.debug.EnergyProfiler;
 import app.exteraless.debug.JankProfiler;
@@ -523,7 +525,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         versionView.setPadding(dp(21), dp(10), dp(21), dp(10));
         versionView.setGravity(Gravity.CENTER);
         ThemeBind.selectorBackground(versionView, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL), null, ThemeBind.of(Theme.key_listSelector), getResourceProvider());
-        versionView.setOnClickListener(v -> showVersionMenu());
+        versionView.setOnClickListener(v -> presentFragment(new MateriallessAboutActivity());
         versionView.setOnLongClickListener(v -> {
             versionViewPressCount++;
             if (versionViewPressCount < 2 && !BuildVars.DEBUG_PRIVATE_VERSION) {
@@ -617,7 +619,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
                 @Override
                 public void openAbout() {
-                    showVersionMenu();
+                    presentFragment(new MateriallessAboutActivity());
                 }
 
                 @Override
