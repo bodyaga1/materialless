@@ -13136,11 +13136,11 @@ public class ChatActivity extends BaseFragment implements
         replyCloseFillApplied = fill;
         replyCloseImageView.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.MULTIPLY));
         if (replyLayout != null) {
-            replyLayout.setGlassIcon(true, fill, iconColor);
+            replyLayout.setGlassIcon(true, android.graphics.Color.TRANSPARENT, iconColor);
         }
         final GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(fill);
+        circle.setColor(android.graphics.Color.TRANSPARENT);
         final Drawable ripple = Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, AndroidUtilities.dp(23));
         replyCloseImageView.setBackground(new LayerDrawable(new Drawable[]{circle, ripple}));
     }
