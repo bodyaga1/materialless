@@ -61,8 +61,55 @@ public final class GitHubUpdater {
     private static volatile Call download;
     /** Почему проверка не нашла релиз: показывается при ручной проверке вместо «версия последняя». */
     private static volatile String problem;
+    /** Найденный более новый релиз: по нему настройки показывают баннер «Доступна версия». */
+    private static volatile Release available;
+    private static volatile boolean availableChecked;
+    private static volatile long availableAt;
 
     private GitHubUpdater() {
+    }
+
+    /** Более новый релиз, найденный последней проверкой (или null). */
+    public static Release available() {
+        return available;
+    }
+
+    /** Открывает лист обновления для найденного релиза (по нажатию на баннер в настройках). */
+    public static void showAvailable() {
+        final Release release = available;
+        if (release != null) {
+            show(release);
+        }
+    }
+
+    private static void rememberAvailable(Release found, Boolean isNewer, boolean failed) {
+        if (failed) {
+            return;
+        }
+        available = found != null && Boolean.TRUE.equals(isNewer) ? found : null;
+        availableChecked = true;
+        availableAt = System.currentTimeMillis();
+    }
+
+    /**
+     * Для баннера в настройках: узнаёт, есть ли более новый релиз, но лист обновления не показывает.
+     * Раз в {@link #AUTO_INTERVAL} за запуск, при выключенных обновлениях не делает ничего.
+     */
+    public static void refreshAvailable(Runnable changed) {
+        if (NaConfig.INSTANCE.getAutoUpdateChannel().Int() == UpdateHelper.UPDATE_OFF || checking) {
+            return;
+        }
+        if (availableChecked && Math.abs(System.currentTimeMillis() - availableAt) < AUTO_INTERVAL) {
+            return;
+        }
+        checking = true;
+        fetch((found, isNewer, failed) -> {
+            checking = false;
+            rememberAvailable(found, isNewer, failed);
+            if (changed != null) {
+                changed.run();
+            }
+        });
     }
 
     public static final class Release {
@@ -132,6 +179,7 @@ public final class GitHubUpdater {
         checking = true;
         fetch((found, isNewer, failed) -> {
             checking = false;
+            rememberAvailable(found, isNewer, failed);
             boolean offer = found != null && (Boolean.TRUE.equals(isNewer) || force && isNewer == null);
             if (offer && (force || !TextUtils.equals(found.tag, prefs().getString(KEY_SKIPPED, null)))) {
                 show(found);
