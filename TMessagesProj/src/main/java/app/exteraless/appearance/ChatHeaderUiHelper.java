@@ -139,9 +139,17 @@ public final class ChatHeaderUiHelper {
         return org.telegram.messenger.AndroidUtilities.dp(25) / 2;
     }
 
-    /** Зазор между плашкой заголовка и правыми кругами: как между полем ввода и кнопкой записи (15dp). */
+    /** Зазор между плашкой заголовка и правыми кругами: как между полем ввода и кнопкой записи (≈12.5dp). */
     public static int getRightGap() {
-        return org.telegram.messenger.AndroidUtilities.dp(15);
+        return org.telegram.messenger.AndroidUtilities.dp(25) / 2;
+    }
+
+    /**
+     * Цвет иконок на кнопках шапки: тот же ключ темы, что и у иконок панели ввода,
+     * поэтому подстраивается под Monet и любую тему.
+     */
+    public static int getButtonIconColor(org.telegram.ui.ActionBar.Theme.ResourcesProvider provider) {
+        return org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_chat_messagePanelIcons, provider);
     }
 
     public static int getButtonFillColor(org.telegram.ui.ActionBar.Theme.ResourcesProvider provider) {
