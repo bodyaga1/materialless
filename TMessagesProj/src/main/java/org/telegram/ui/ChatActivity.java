@@ -7972,7 +7972,7 @@ public class ChatActivity extends BaseFragment implements
             // диаметр как у кругов панели ввода: 140/1080 её ширины (экран минус отступы 7dp)
             final float dPx = app.exteraless.appearance.InputPlate.circleDiameterPx(AndroidUtilities.displaySize.x - dp(14));
             sideControlsButtonsLayout.setButtonSizeDp(Math.round(dPx / AndroidUtilities.density));
-            sideControlsButtonsLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> alignSideButtonsWithSendCircle());
+            sideControlsButtonsLayout.addOnLayoutChangeListener((v, l, tp, r, bt, ol, ot, or_, ob) -> alignSideButtonsWithSendCircle());
         }
         sideControlsButtonsLayout.setOnClickListener(this::onSideControlButtonOnClick);
         sideControlsButtonsLayout.setOnLongClickListener(this::onSideControlButtonOnLongClick);
