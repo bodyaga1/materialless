@@ -455,7 +455,7 @@ public final class ExpressiveSettings {
     }
 
     // ---------------------------------------------------------------- фигуры
-    private static void cookie(Path path, float cx, float cy, float r, int lobes, float amp) {
+    public static void cookie(Path path, float cx, float cy, float r, int lobes, float amp) {
         path.reset();
         final int steps = 240;
         for (int i = 0; i <= steps; i++) {
