@@ -1,4 +1,9 @@
-[en.md](https://github.com/user-attachments/files/36218511/en.md)
+[en.md](https://github.com/user-attachments/files/36231772/en.md)
+## 1.6.4
+**Changed**
+- Reply panel: the round plate behind the reply icon on the left and the close-reply cross is removed; the icons stay in place, in the paperclip and camera columns
+- Translate bar: the round plate behind the settings icon is removed; the icon stays in the “⋮” button column
+
 ## 1.6.3
 **Changed**
 - Reply panel: the reply icon on the left is now a 46dp circle in the input plate colour, with the icon in the paperclip icon colour; it sits in the same column as the paperclip
