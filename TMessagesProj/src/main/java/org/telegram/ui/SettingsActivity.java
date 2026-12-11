@@ -606,8 +606,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
 
                 @Override
-                public void openPlugins() {
-                    presentFragment(new app.exteraless.plugins.ui.PluginsActivity());
+                public void openExteraless() {
+                    presentFragment(new OpenExteraSettingsActivity());
                 }
 
                 @Override
@@ -982,13 +982,20 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (expressive == null) {
             items.add(SettingCell.Factory.of(-1, 0xFF993C38, 0xFF993C38, R.drawable.ml_tile_materialless, getString(R.string.OpenExteraPreferences), getString(R.string.OpenExteraInfo)));
         }
-        if (app.exteraless.features.BuiltInFeatures.separateExteralessSettings()) {
+        // в Expressive-режиме «Настройки exteraless» — плитка справа от materialless
+        if (expressive == null && app.exteraless.features.BuiltInFeatures.separateExteralessSettings()) {
             items.add(SettingCell.Factory.of(-2, 0xFF993C38, 0xFF993C38, R.drawable.ml_tile_exteraless, getString(R.string.ExteralessPreferences)));
         }
         if (app.exteraless.features.BuiltInFeatures.separateAyuSettings()) {
             // «Настройки ayugram»: Ayumoments отдельной вкладкой под настройками exteraless
             items.add(SettingCell.Factory.of(-3, 0xFF993C38, 0xFF993C38, R.drawable.ml_tile_ayu_settings,
                     app.exteraless.appearance.FloatingDockConfig.tr("Настройки ayugram", "Ayugram settings")));
+        }
+        // в Expressive-режиме «Плагины» — обычный пункт рядом с «Настройками ayugram»
+        if (expressive != null) {
+            items.add(SettingCell.Factory.of(app.exteraless.settingslist.SettingsListTweaks.ID_PLUGINS, 0xFF993C38, 0xFF993C38, R.drawable.msg_plugins,
+                    app.exteraless.appearance.FloatingDockConfig.tr("Плагины", "Plugins"),
+                    app.exteraless.appearance.FloatingDockConfig.tr("Оформление, безопасность и т.д.", "Appearance, security, etc.")));
         }
         items.add(UItem.asShadow(null));
         final boolean walletAbove = getConnectionsManager().getCurrentTime() - 1791538462 < 4 * 7 * 24 * 60 * 60;
@@ -1222,6 +1229,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
             case -3: {
                 presentFragment(new app.exteraless.settings.OpenExteraAyuMomentsActivity());
+                break;
+            }
+            case app.exteraless.settingslist.SettingsListTweaks.ID_PLUGINS: {
+                presentFragment(new app.exteraless.plugins.ui.PluginsActivity());
                 break;
             }
             case app.exteraless.settingslist.SettingsListTweaks.ID_CHANGELOG: {
