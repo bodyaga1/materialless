@@ -7,6 +7,7 @@ import android.view.View;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
@@ -351,6 +352,11 @@ public final class SettingsListTweaks {
         }
     }
 
+    /** Тонкий зазор между карточками одной группы (вместо стандартной тени высотой ~12dp). */
+    private static UItem gap() {
+        return UItem.asCustomShadow(new View(ApplicationLoader.applicationContext), 5);
+    }
+
     private static int groupOf(int id) {
         for (int g = 0; g < GROUPS.length; g++) {
             for (int v : GROUPS[g]) {
@@ -398,7 +404,7 @@ public final class SettingsListTweaks {
                 out.add(UItem.asHeader(groupTitle(group)));
                 lastGroup = group;
             } else if (!first) {
-                out.add(UItem.asShadow(null));
+                out.add(gap());
             }
             out.add(it);
             first = false;
