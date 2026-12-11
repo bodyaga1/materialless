@@ -86,7 +86,8 @@ public final class SettingsListTweaks {
             list = applyRegroup(list);
         }
         applyCustomOrder(list);
-        list = applySectionsOfThree(list);
+        list = app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                ? applyExpressiveSections(list) : applySectionsOfThree(list);
         list = cleanShadows(list);
         items.clear();
         items.addAll(list);
@@ -332,6 +333,75 @@ public final class SettingsListTweaks {
                 out.add(UItem.asShadow(null));
             }
             out.add(cells.get(i));
+        }
+        out.addAll(list.subList(versionIdx, list.size()));
+        return out;
+    }
+
+    // ------------------------------------------------------------------ Expressive: карточка на пункт
+    private static String groupTitle(int group) {
+        switch (group) {
+            case 0: return app.exteraless.appearance.FloatingDockConfig.tr("Клиент", "Client");
+            case 1: return app.exteraless.appearance.FloatingDockConfig.tr("Аккаунт и защита", "Account and security");
+            case 2: return app.exteraless.appearance.FloatingDockConfig.tr("Чаты", "Chats");
+            case 3: return app.exteraless.appearance.FloatingDockConfig.tr("Уведомления и данные", "Notifications and data");
+            case 4: return "Telegram";
+            case 5: return LocaleController.getString(R.string.SettingsHelp);
+            default: return LocaleController.getString(R.string.SettingsDebug);
+        }
+    }
+
+    private static int groupOf(int id) {
+        for (int g = 0; g < GROUPS.length; g++) {
+            for (int v : GROUPS[g]) {
+                if (v == id) return g;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Стиль Material 3 Expressive: каждый пункт отдельной карточкой, группы подписаны акцентными заголовками.
+     * Порядок пунктов остаётся прежним (стоковый, «перегруппировка» или свой порядок).
+     */
+    private static List<UItem> applyExpressiveSections(List<UItem> list) {
+        int versionIdx = list.size();
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (isVersionShadow(list.get(i))) {
+                versionIdx = i;
+                break;
+            }
+        }
+        int start = -1;
+        for (int i = 0; i < versionIdx; i++) {
+            if (isAccount(list.get(i)) || isOption(list.get(i))) {
+                start = i;
+                break;
+            }
+        }
+        if (start < 0) {
+            return list;
+        }
+        List<UItem> out = new ArrayList<>(list.subList(0, start));
+        int lastGroup = Integer.MIN_VALUE;
+        boolean first = true;
+        for (int i = start; i < versionIdx; i++) {
+            UItem it = list.get(i);
+            if (!isAccount(it) && !isOption(it)) {
+                continue;
+            }
+            final int group = groupOf(it.id);
+            if (group >= 0 && group != lastGroup) {
+                if (!first) {
+                    out.add(UItem.asShadow(null));
+                }
+                out.add(UItem.asHeader(groupTitle(group)));
+                lastGroup = group;
+            } else if (!first) {
+                out.add(UItem.asShadow(null));
+            }
+            out.add(it);
+            first = false;
         }
         out.addAll(list.subList(versionIdx, list.size()));
         return out;
