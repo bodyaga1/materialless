@@ -52337,6 +52337,10 @@ public class ChatActivity extends BaseFragment implements
             bottom = actionBar.getTranslationY() + actionBar.getMeasuredHeight();
             bottom += finalTopPanelHeight(getTopPanelHeightWithPadding(dp(7)));
         }
+        if (bottom > 0 && app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
+            // одинаковый отступ подложки от кругов кнопок снизу и с боков
+            bottom += app.exteraless.appearance.ChatHeaderUiHelper.getPlateBottomExtra(actionBar);
+        }
         headerPlate.setPlateBottom(bottom);
         // верхний фейд под подложкой не нужен
         if (chatActivityFadeView != null) {
