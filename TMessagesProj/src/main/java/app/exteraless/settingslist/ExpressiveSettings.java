@@ -323,10 +323,11 @@ public final class ExpressiveSettings {
         cardSurface.setBackground(round(cardBg, 32));
         nameView.setTextColor(onCard);
         subView.setTextColor(onCard);
-        accountsButton.setBackground(round(buttonBg, 22));
+        // «разрезная» кнопка как на референсе: внешние углы круглые, внутренние маленькие
+        accountsButton.setBackground(round(buttonBg, 22, 22, 6, 6));
         accountsText.setTextColor(onButton);
         tint(accountsIcon, onButton);
-        editButton.setBackground(round(buttonBg, 22));
+        editButton.setBackground(round(buttonBg, 6, 6, 22, 22));
         tint(editIcon, onButton);
         cameraButton.setBackground(round(buttonBg, 20));
         tint(cameraIcon, onButton);
@@ -383,6 +384,15 @@ public final class ExpressiveSettings {
         final GradientDrawable d = new GradientDrawable();
         d.setColor(color);
         d.setCornerRadius(dp(radiusDp));
+        return d;
+    }
+
+    /** Скругление по углам: слева-сверху/снизу и справа-сверху/снизу заданы отдельно (в dp). */
+    private static GradientDrawable round(int color, float leftDp, float leftDp2, float rightDp, float rightDp2) {
+        final GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        final float tl = dp(leftDp), bl = dp(leftDp2), tr = dp(rightDp), br = dp(rightDp2);
+        d.setCornerRadii(new float[]{tl, tl, tr, tr, br, br, bl, bl});
         return d;
     }
 
