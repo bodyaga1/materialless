@@ -285,6 +285,7 @@ public final class GitHubUpdater {
         }
         boolean skippedPre = false;
         boolean skippedAssets = false;
+        Release best = null;
         for (int i = 0; i < releases.length(); i++) {
             JSONObject item = releases.optJSONObject(i);
             if (item == null || item.optBoolean("draft")) {
@@ -309,7 +310,14 @@ public final class GitHubUpdater {
             release.apkName = asset.optString("name");
             release.apkSize = asset.optLong("size");
             release.published = parseDate(item.optString("published_at"));
-            return release;
+            // GitHub отдаёт релизы не по дате публикации (сортирует по дате коммита тега), поэтому первый в списке
+            // не обязательно новейший: берём лучший из всех подходящих
+            if (best == null || isBetter(release, best)) {
+                best = release;
+            }
+        }
+        if (best != null) {
+            return best;
         }
         if (skippedAssets) {
             problem = tr("У релизов нет файла .apk или .zip: прикрепи его к релизу (Assets)",
@@ -319,6 +327,20 @@ public final class GitHubUpdater {
                     "All releases are marked pre-release: unmark them or enable the beta update channel");
         }
         return null;
+    }
+
+    /** Новее ли релиз a, чем b: по версии, а при равных версиях по времени публикации. */
+    private static boolean isBetter(Release a, Release b) {
+        int[] va = version(a.tag, a.name, a.apkName);
+        int[] vb = version(b.tag, b.name, b.apkName);
+        if (va != null && vb != null) {
+            for (int i = 0; i < 3; i++) {
+                if (va[i] != vb[i]) {
+                    return va[i] > vb[i];
+                }
+            }
+        }
+        return a.published > b.published;
     }
 
     /**
