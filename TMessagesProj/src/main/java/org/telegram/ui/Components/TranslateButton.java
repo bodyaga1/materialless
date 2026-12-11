@@ -8,6 +8,7 @@ import static org.telegram.ui.Stars.StarGiftSheet.replaceUnderstood;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.Drawable;
@@ -76,6 +77,68 @@ public class TranslateButton extends FrameLayout implements Theme.Colorable {
 
     private ImageView menuView;
 
+    // --- стеклянная подложка под иконкой настроек перевода (как у кнопок шапки) ---
+    private final Paint menuGlassPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private boolean glassMenu;
+
+    /** true — иконка настроек стоит на круглой подложке 46dp, как правая колонка кнопок шапки. */
+    protected boolean useGlassMenu() {
+        return false;
+    }
+
+    /** Цвет подложки (тот же, что у кнопок шапки). */
+    protected int getGlassMenuFillColor() {
+        return 0;
+    }
+
+    /** Вызывается после layout: здесь ChatActivity выравнивает иконку по колонке кнопок шапки. */
+    protected void onMenuLaidOut() {
+    }
+
+    public ImageView getMenuView() {
+        return menuView;
+    }
+
+    /** Переключает размеры: подложка 46dp + капсула перевода 36dp по центру. Вызывать после создания. */
+    public void applyGlassMenuStyle() {
+        final boolean on = useGlassMenu();
+        if (glassMenu == on) {
+            return;
+        }
+        glassMenu = on;
+        if (on) {
+            textView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 36, Gravity.LEFT | Gravity.CENTER_VERTICAL, 0, 0, 60, 0));
+            menuView.setLayoutParams(LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.CENTER_VERTICAL, 0, 0, 7, 0));
+        } else {
+            textView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.LEFT, 0, 0, 34, 0));
+            menuView.setLayoutParams(LayoutHelper.createFrame(30, 30, Gravity.RIGHT | Gravity.CENTER_VERTICAL, 0, 0, 7, 0));
+        }
+        updateColors();
+        requestLayout();
+        invalidate();
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        if (glassMenu) {
+            onMenuLaidOut();
+        }
+    }
+
+    @Override
+    protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        if (glassMenu && child == menuView && child.getVisibility() == VISIBLE && child.getAlpha() > 0f) {
+            final int color = getGlassMenuFillColor();
+            menuGlassPaint.setColor(color);
+            menuGlassPaint.setAlpha(Math.round(android.graphics.Color.alpha(color) * Math.min(1f, child.getAlpha())));
+            final float cx = child.getLeft() + child.getTranslationX() + child.getWidth() / 2f;
+            final float cy = child.getTop() + child.getTranslationY() + child.getHeight() / 2f;
+            canvas.drawCircle(cx, cy, dp(23) * child.getScaleX(), menuGlassPaint);
+        }
+        return super.drawChild(canvas, child, drawingTime);
+    }
+
     private boolean[] accusative = new boolean[1];
 
     public TranslateButton(Context context, ChatActivity chatActivity, Theme.ResourcesProvider resourcesProvider) {
@@ -133,22 +196,26 @@ public class TranslateButton extends FrameLayout implements Theme.Colorable {
 
     private int appliedAddContactColor, appliedSelectorColor, appliedCloseColor;
     private boolean colorsApplied;
+    private boolean lastGlassMenuApplied;
 
     @Override
     public void updateColors() {
         final int addContact = Theme.getColor(Theme.key_chat_addContact, resourcesProvider);
         final int selector = Theme.getColor(Theme.key_listSelector, resourcesProvider);
         final int close = Theme.getColor(Theme.key_chat_topPanelClose, resourcesProvider);
-        if (colorsApplied && addContact == appliedAddContactColor && selector == appliedSelectorColor && close == appliedCloseColor) {
+        if (colorsApplied && lastGlassMenuApplied == glassMenu && addContact == appliedAddContactColor && selector == appliedSelectorColor && close == appliedCloseColor) {
             return; // nothing changed: skip re-creating the backgrounds and filters
         }
         colorsApplied = true;
+        lastGlassMenuApplied = glassMenu;
         appliedAddContactColor = addContact;
         appliedSelectorColor = selector;
         appliedCloseColor = close;
         textView.setTextColor(Theme.getColor(Theme.key_chat_addContact, resourcesProvider));
         textView.setBackground(Theme.createInsetRoundRectDrawable(Theme.getColor(Theme.key_chat_addContact, resourcesProvider) & 0x19ffffff, dp(15), dp(3)));
-        menuView.setBackground(Theme.createCircleSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), 0, 0));
+        menuView.setBackground(glassMenu
+                ? Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), 1, dp(23))
+                : Theme.createCircleSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), 0, 0));
         menuView.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_chat_topPanelClose, resourcesProvider), PorterDuff.Mode.MULTIPLY));
         translateDrawable.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_chat_addContact, resourcesProvider), PorterDuff.Mode.MULTIPLY));
     }
