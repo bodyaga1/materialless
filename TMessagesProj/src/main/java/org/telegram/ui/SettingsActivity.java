@@ -1664,6 +1664,25 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         private boolean twoLines;
         private boolean large;
+        /** Карточка в стиле Material 3 Expressive: большая «печенька», жирный заголовок, подпись до 2 строк. */
+        private boolean expressiveMode;
+        private static final int[] COOKIE_LOBES = {12, 8, 10, 6};
+
+        private static boolean expressiveOn() {
+            return app.exteraless.features.BuiltInFeatures.expressiveSettings();
+        }
+
+        private static boolean tonalItems() {
+            return app.exteraless.appearance.M3ListItems.enabled() || expressiveOn();
+        }
+
+        private static void setLeftMargin(View view, int px) {
+            final ViewGroup.LayoutParams lp = view.getLayoutParams();
+            if (lp instanceof ViewGroup.MarginLayoutParams) {
+                ((ViewGroup.MarginLayoutParams) lp).leftMargin = px;
+                view.setLayoutParams(lp);
+            }
+        }
 
         private static boolean isClientTile(int icon) {
             return icon == R.drawable.ml_tile_materialless
@@ -1677,6 +1696,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             CharSequence subtitle,
             CharSequence value
         ) {
+            expressiveMode = !mini && expressiveOn();
             hasBackground = iconColorTop != 0 || iconColorBottom != 0;
             iconLayout.setVisibility(icon != 0 ? View.VISIBLE : View.GONE);
             titleView.setTranslationX(icon == 0 ? dp(2) : 0);
@@ -1692,7 +1712,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             large = false;
             final boolean clientTile = !mini && isClientTile(icon);
             final boolean circleTile = iconBackground.isCircle() && !mini;
-            final int tileDp = circleTile ? 36 : 28;
+            final int tileDp = expressiveMode ? 56 : circleTile ? 36 : 28;
             final int iconSize = dp(tileDp);
             final ViewGroup.LayoutParams iconParams = iconLayout.getLayoutParams();
             if (iconParams != null && iconParams.width != iconSize) {
@@ -1700,12 +1720,24 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 iconParams.height = iconSize;
                 iconLayout.setLayoutParams(iconParams);
             }
-            final int glyph = dp(clientTile ? (circleTile ? 32 : 27) : 24);
+            final int glyph = dp(expressiveMode ? (clientTile ? 38 : 28) : clientTile ? (circleTile ? 32 : 27) : 24);
             final ViewGroup.LayoutParams glyphParams = iconView.getLayoutParams();
             if (glyphParams != null && glyphParams.width != glyph) {
                 glyphParams.width = glyph;
                 glyphParams.height = glyph;
                 iconView.setLayoutParams(glyphParams);
+            }
+            // стиль Expressive: печенька вместо круга, крупный жирный заголовок, подпись в 2 строки
+            iconBackground.setCookie(expressiveMode ? COOKIE_LOBES[Math.abs(icon) % COOKIE_LOBES.length] : 0, 0.07f);
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, expressiveMode ? 18 : 16);
+            titleView.setTypeface(expressiveMode ? AndroidUtilities.bold() : AndroidUtilities.regular());
+            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, expressiveMode ? 15 : 13);
+            subtitleView.setMaxLines(expressiveMode ? 2 : 1);
+            subtitleView.setEllipsize(TextUtils.TruncateAt.END);
+            setPadding(0, expressiveMode ? dp(14) : 0, 0, expressiveMode ? dp(14) : 0);
+            if (!LocaleController.isRTL) {
+                setLeftMargin(iconLayout, dp(expressiveMode ? 20 : 18));
+                setLeftMargin(textLayout, dp(expressiveMode ? 16 : 18));
             }
             titleView.setText(title);
             subtitleView.setVisibility((twoLines = !TextUtils.isEmpty(subtitle)) ? View.VISIBLE : View.GONE);
@@ -1723,7 +1755,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 Theme.ResourcesProvider resourcesProvider
         ) {
             final boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
-            if (app.exteraless.appearance.M3ListItems.enabled()) {
+            if (tonalItems()) {
                 iconBackground.setMonetColor(app.exteraless.appearance.M3ListItems.tonalForeground(iconColorTop, iconColorBottom));
                 iconView.setColorFilter(app.exteraless.appearance.M3ListItems.tonalBackground(iconColorTop, iconColorBottom), PorterDuff.Mode.SRC_IN);
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && Theme.getActiveTheme().isMonet()) {
@@ -1740,7 +1772,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 Theme.ResourcesProvider resourcesProvider
         ) {
             final boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
-            final boolean m3 = app.exteraless.appearance.M3ListItems.enabled();
+            final boolean m3 = tonalItems();
             iconBackground.setCircle(m3);
             if (m3) {
                 iconBackground.setMonetColor(app.exteraless.appearance.M3ListItems.tonalBackground(iconColorTop, iconColorBottom));
@@ -1762,6 +1794,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            if (expressiveMode) {
+                super.onMeasure(
+                    MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                );
+                setMeasuredDimension(getMeasuredWidth(), Math.max(dp(88), getMeasuredHeight()));
+                return;
+            }
             super.onMeasure(
                 MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(dp(mini ? 44 : large ? 62 : twoLines ? (iconBackground.isCircle() ? 64 : 60) : (iconBackground.isCircle() ? 52 : 50)), MeasureSpec.EXACTLY)
@@ -1800,6 +1840,21 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 this.border = drawBorder;
             }
 
+            private int cookieLobes;
+            private float cookieAmp;
+            private int cookieW = -1, cookieH = -1;
+            private final android.graphics.Path cookiePath = new android.graphics.Path();
+
+            /** Волнистая «печенька» вместо круга/квадрата; lobes = 0 выключает. */
+            public void setCookie(int lobes, float amp) {
+                if (cookieLobes != lobes || cookieAmp != amp) {
+                    cookieLobes = lobes;
+                    cookieAmp = amp;
+                    cookieW = -1;
+                    invalidateSelf();
+                }
+            }
+
             private boolean circle;
             public void setCircle(boolean circle) {
                 if (this.circle != circle) {
@@ -1814,6 +1869,17 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             @Override
             public void draw(@NonNull Canvas canvas) {
+                if (cookieLobes > 0) {
+                    final Rect b = getBounds();
+                    if (b.width() != cookieW || b.height() != cookieH) {
+                        cookieW = b.width();
+                        cookieH = b.height();
+                        app.exteraless.settingslist.ExpressiveSettings.cookie(cookiePath, b.exactCenterX(), b.exactCenterY(),
+                                Math.min(b.width(), b.height()) / 2f, cookieLobes, cookieAmp);
+                    }
+                    canvas.drawPath(cookiePath, paint);
+                    return;
+                }
                 if (circle) {
                     final Rect bounds = getBounds();
                     canvas.drawCircle(bounds.exactCenterX(), bounds.exactCenterY(), Math.min(bounds.width(), bounds.height()) / 2f, paint);
@@ -1881,7 +1947,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 item.id = id;
                 item.iconResId = icon;
                 item.text = title;
-                if (app.exteraless.appearance.M3ListItems.enabled()) {
+                if (tonalItems()) {
                     item.subtext = subtitle;
                 }
                 // Подпись намеренно отбрасывается — так же, как в exteraGram 12.9.0
