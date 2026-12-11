@@ -1,3 +1,8 @@
+[en.md](https://github.com/user-attachments/files/36218511/en.md)
+## 1.5.9
+**Fixed**
+- Over-the-air (OTA) updates: the app took the first release in the GitHub response, which is not always the newest, so a fresh version was not found and “up to date” was shown; now the newest release is chosen
+
 ## 1.5.0
 **Changed**
 - Round video recording: the buttons, their plates and the icons on them no longer have fixed colours — they follow the theme now (the light circles take the theme accent, the icons on them its dark tone)
