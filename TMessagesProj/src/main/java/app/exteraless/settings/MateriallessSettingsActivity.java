@@ -56,6 +56,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private int listHeaderRow;
     private int listRow;
     private int listSettingsRow;
+    private int expressiveRow;
     private int listDividerRow;
 
     private int exteralessLinkRow;
@@ -131,6 +132,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         if (MslConfig.enabled()) {
             listSettingsRow = addRow("materialSettingsList");
         }
+        expressiveRow = addRow("expressiveSettings");
         listDividerRow = addRow();
 
         inAppHeaderRow = addRow("notificationsHeader");
@@ -288,6 +290,16 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             rebuildAfterToggle(listRow, value);
         } else if (position == listSettingsRow) {
             presentFragment(new MaterialSettingsListActivity());
+        } else if (position == expressiveRow) {
+            boolean value = !BuiltInFeatures.expressiveSettings();
+            BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, value);
+            if (view instanceof TextCheckCell) {
+                ((TextCheckCell) view).setChecked(value);
+            }
+            // главный экран настроек уже построен: пересобираем вьюхи всего стека
+            if (getParentLayout() != null) {
+                getParentLayout().rebuildAllFragmentViews(false, false);
+            }
         } else if (position == splashSpeedRow) {
             final String[] options = {
                     tr("Быстро", "Fast"), tr("Обычно", "Normal"), tr("Медленно", "Slow")};
@@ -518,8 +530,14 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                         cell.setIcon(R.drawable.msg_home);
                     } else if (position == listRow) {
                         cell.setTextAndCheck(tr("Список настроек", "Settings list"),
-                                MslConfig.enabled(), listSettingsRow != -1);
+                                MslConfig.enabled(), true);
                         cell.setIcon(R.drawable.msg_reorder);
+                    } else if (position == expressiveRow) {
+                        cell.setTextAndValueAndCheck(tr("Material 3 Expressive", "Material 3 Expressive"),
+                                tr("Карточка профиля, плитки и баннер обновления на главном экране настроек",
+                                        "Profile card, tiles and update banner on the main settings screen"),
+                                BuiltInFeatures.expressiveSettings(), true, false);
+                        cell.setIcon(R.drawable.msg_customize);
                     } else if (position == separateAyuRow) {
                         cell.setTextAndValueAndCheck(tr("Настройки Ayugram отдельно", "Separate Ayugram settings"),
                                 tr("Вынести Ayumoments в отдельную вкладку «Настройки ayugram»",
@@ -593,7 +611,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                                 R.drawable.msg_settings, false);
                     } else if (position == listSettingsRow) {
                         cell.setTextAndIcon(tr("Настройки списка", "List settings"),
-                                R.drawable.msg_settings, false);
+                                R.drawable.msg_settings, true);
                     } else if (position == inAppSettingsRow) {
                         cell.setTextAndIcon(tr("Настройки уведомлений", "Notification settings"),
                                 R.drawable.msg_settings, false);
@@ -646,7 +664,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 return TYPE_HEADER;
             } else if (position == splashSpeedRow || position == exteralessLinkRow) {
                 return TYPE_TEXT;
-            } else if (position == dockRow || position == listRow || position == hatRow || position == separateAyuRow || position == separateExteralessRow
+            } else if (position == dockRow || position == listRow || position == expressiveRow || position == hatRow || position == separateAyuRow || position == separateExteralessRow
                     || position == hideShortcutsRow || position == favStickersRow || position == pinnedRow || position == inAppRow
                     || position == motionRow || position == quickStickersRow
                     || position == unlinkedStickersRow || position == inputPlateRow || position == inputPlateBlurRow || position == headerPlateRow) {
