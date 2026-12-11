@@ -131,6 +131,7 @@ public final class InputPlate {
         PlateDrawable plateView;
         float[] plateRadii;
         BlurredBackgroundDrawable plateGlass; // blur3-стекло под подложкой
+        BlurredBackgroundDrawableViewFactory glassFactory; // фабрика стекла, заданная из ChatActivity
 
         // «таблетка» текста
         int padBase = Integer.MIN_VALUE, padWant = Integer.MIN_VALUE;
@@ -160,6 +161,24 @@ public final class InputPlate {
     }
 
     private InputPlate() {
+    }
+
+    /** Задаёт фабрику стекла (блюр) для подложки панели ввода; если не задана, берётся родная newVoiceGlassFactory. */
+    public static void setGlassFactory(ChatActivityEnterView view, BlurredBackgroundDrawableViewFactory factory) {
+        if (view == null) {
+            return;
+        }
+        State st = state(view);
+        if (st.glassFactory != factory) {
+            st.glassFactory = factory;
+            st.plateGlass = null; // пересоздадим стекло из новой фабрики
+            view.invalidate();
+        }
+    }
+
+    /** Цвет поверхности подложки панели ввода (непрозрачный), чтобы шапка и кнопки совпадали с ней по цвету. */
+    public static int surfaceColor() {
+        return plateColor() | 0xFF000000;
     }
 
     public static boolean enabled() {
@@ -711,7 +730,7 @@ public final class InputPlate {
         int l = 0, t = st.plateTopInset, r = w, b = h + st.plateExtra;
         if (BLUR && !blurFailed) {
             try {
-                Object f = field(view, "newVoiceGlassFactory");
+                Object f = st.glassFactory != null ? st.glassFactory : field(view, "newVoiceGlassFactory");
                 if (f instanceof BlurredBackgroundDrawableViewFactory) {
                     if (st.plateGlass == null) {
                         st.plateGlass = ((BlurredBackgroundDrawableViewFactory) f).create(view, PLATE_GLASS_COLORS);
