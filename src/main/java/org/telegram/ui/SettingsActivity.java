@@ -213,6 +213,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private TextView titleView;
     private TextView subtitleView;
     private TextView versionView;
+    /** Главный экран в стиле Material 3 Expressive; null, пока переключатель в настройках materialless выключен. */
+    private app.exteraless.settingslist.ExpressiveSettings expressive;
     public boolean hasMainTabs;
 
     private View navigationBar;
@@ -436,20 +438,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
         };
         topView.addView(avatarTouchView, LayoutHelper.createFrame(120, 120, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 23 - 12, 0, 0));
-        avatarTouchView.setOnClickListener(v -> {
-            TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(UserConfig.getInstance(currentAccount).getClientUserId());
-            if (user == null) {
-                user = UserConfig.getInstance(currentAccount).getCurrentUser();
-            }
-            if (user == null) {
-                return;
-            }
-            imageUpdater.openMenu(user.photo != null && user.photo.photo_big != null && !(user.photo instanceof TLRPC.TL_userProfilePhotoEmpty), () -> {
-                MessagesController.getInstance(currentAccount).deleteUserPhoto(null);
-            }, dialog -> {
-
-            }, 0);
-        });
+        avatarTouchView.setOnClickListener(v -> openAvatarMenu());
         ScaleStateListAnimator.apply(avatarTouchView);
         topView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateAvatarHide());
 
@@ -550,6 +539,55 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         navigationBar = new View(context);
 //        fragmentView.addView(navigationBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL));
 
+        expressive = null;
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            expressive = new app.exteraless.settingslist.ExpressiveSettings(context, new app.exteraless.settingslist.ExpressiveSettings.Actions() {
+                @Override
+                public void openAvatarMenu() {
+                    SettingsActivity.this.openAvatarMenu();
+                }
+
+                @Override
+                public void showAccounts(View anchor) {
+                    showAccountsMenu(anchor);
+                }
+
+                @Override
+                public void editProfile() {
+                    presentSettingFragment(new UserInfoActivity());
+                }
+
+                @Override
+                public void openMaterialless() {
+                    presentFragment(new MateriallessSettingsActivity());
+                }
+
+                @Override
+                public void openPlugins() {
+                    presentFragment(new app.exteraless.plugins.ui.PluginsActivity());
+                }
+
+                @Override
+                public void openUpdate() {
+                    app.exteraless.updater.GitHubUpdater.showAvailable();
+                }
+
+                @Override
+                public void openAbout() {
+                    showVersionMenu();
+                }
+
+                @Override
+                public boolean aboutLongPress() {
+                    return versionView.performLongClick();
+                }
+            }, key -> getThemedColor(key));
+            // аватар живёт в карточке профиля, а не над списком
+            avatarGooey.setVisibility(View.GONE);
+            cameraButton.setVisibility(View.GONE);
+            app.exteraless.updater.GitHubUpdater.refreshAvailable(() -> scheduleItemsUpdate(true));
+        }
+
         updateActionBarVisible(true, false);
         listView.adapter.update(false);
         setInfo();
@@ -625,6 +663,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         subtitleView.setText(sb);
 
         versionView.setText(getVersionName());
+
+        if (expressive != null) {
+            expressive.avatarDrawable.setInfo(user);
+            expressive.avatarView.setImage(null, null, ImageLocation.getForUserOrChat(currentAccount, user, ImageLocation.TYPE_BIG), "90_90", ImageLocation.getForUserOrChat(currentAccount, user, ImageLocation.TYPE_SMALL), "50_50", expressive.avatarDrawable, user);
+            expressive.setTexts(UserObject.getUserName(user), sb, getVersionName());
+        }
     }
 
 
@@ -639,6 +683,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (navigationBar.getBackground() == null || navigationBarColor != lastNavigationBarColor) {
             lastNavigationBarColor = navigationBarColor;
             navigationBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { Theme.multAlpha(navigationBarColor, 0.0f), navigationBarColor }));
+        }
+
+        if (expressive != null) {
+            expressive.applyColors();
         }
 
         listView.invalidate();
@@ -713,7 +761,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
      * scrolls it up, as the profile does with its collapsing header.
      */
     private void updateAvatarHide() {
-        if (avatarGooey == null || avatarContainer == null) {
+        if (expressive != null || avatarGooey == null || avatarContainer == null) {
             return;
         }
         float y = avatarTouchView.getHeight() / 2f;
@@ -807,7 +855,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             return;
         }
 
-        items.add(UItem.asCustomShadow(topView, 200 - 12));
+        if (expressive != null) {
+            expressive.addTo(items);
+        } else {
+            items.add(UItem.asCustomShadow(topView, 200 - 12));
+        }
 
         // «Лог изменений»: обычный пункт, его можно переставлять в «Списке настроек»
         if (app.exteraless.settingslist.MslConfig.changelogButton()) {
@@ -874,7 +926,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items.add(UItem.asShadow(null));
         }
 
-        if (accountNumbers.size() > 0 && !NaConfig.INSTANCE.getHideAccountsSection().Bool()) {
+        // в Expressive-режиме аккаунты переключает кнопка «Аккаунты» в карточке профиля
+        if (accountNumbers.size() > 0 && !NaConfig.INSTANCE.getHideAccountsSection().Bool() && expressive == null) {
             items.add(UItem.asHeader(getString(R.string.SettingsAccounts)));
             for (int i = 0; i < accountNumbers.size(); ++i) {
                 items.add(AccountCell.Factory.of(i, accountNumbers.get(i)));
@@ -890,7 +943,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
         // Как в exteraGram 12.9.0 (SettingsActivity.java:899): знак приложения вместо
         // шестерёнки, акцент фирменного цвета на обе точки градиента.
-        items.add(SettingCell.Factory.of(-1, 0xFF993C38, 0xFF993C38, R.drawable.ml_tile_materialless, getString(R.string.OpenExteraPreferences), getString(R.string.OpenExteraInfo)));
+        // в Expressive-режиме вместо этой строки плитка «materialless» наверху
+        if (expressive == null) {
+            items.add(SettingCell.Factory.of(-1, 0xFF993C38, 0xFF993C38, R.drawable.ml_tile_materialless, getString(R.string.OpenExteraPreferences), getString(R.string.OpenExteraInfo)));
+        }
         if (app.exteraless.features.BuiltInFeatures.separateExteralessSettings()) {
             items.add(SettingCell.Factory.of(-2, 0xFF993C38, 0xFF993C38, R.drawable.ml_tile_exteraless, getString(R.string.ExteralessPreferences)));
         }
@@ -1194,6 +1250,51 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
         }
         return false;
+    }
+
+    private void openAvatarMenu() {
+        TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(UserConfig.getInstance(currentAccount).getClientUserId());
+        if (user == null) {
+            user = UserConfig.getInstance(currentAccount).getCurrentUser();
+        }
+        if (user == null) {
+            return;
+        }
+        imageUpdater.openMenu(user.photo != null && user.photo.photo_big != null && !(user.photo instanceof TLRPC.TL_userProfilePhotoEmpty), () -> {
+            MessagesController.getInstance(currentAccount).deleteUserPhoto(null);
+        }, dialog -> {
+
+        }, 0);
+    }
+
+    /** Кнопка «Аккаунты» в карточке профиля: другие аккаунты и «Добавить аккаунт». */
+    private void showAccountsMenu(View anchor) {
+        final ItemOptions options = ItemOptions.makeOptions(this, anchor);
+        for (int i = 0; i < accountNumbers.size(); i++) {
+            final int account = accountNumbers.get(i);
+            final TLRPC.User accountUser = UserConfig.getInstance(account).getCurrentUser();
+            final String name = accountUser != null ? UserObject.getUserName(accountUser) : String.valueOf(account + 1);
+            options.add(R.drawable.msg_openprofile, name, () -> {
+                if (LaunchActivity.instance != null) {
+                    LaunchActivity.instance.switchToAccount(account, true);
+                }
+            });
+        }
+        int freeAccount = -1;
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (!UserConfig.getInstance(a).isClientActivated()) {
+                freeAccount = a;
+                break;
+            }
+        }
+        if (freeAccount >= 0) {
+            final int free = freeAccount;
+            if (!accountNumbers.isEmpty()) {
+                options.addGap();
+            }
+            options.add(R.drawable.msg_contact_add, getString(R.string.AddAnotherAccount), () -> presentFragment(new LoginActivity(free)));
+        }
+        options.show();
     }
 
     private void showClearSearchHistoryDialog() {
@@ -2093,6 +2194,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 avatar = smallSize.location;
                 avatarBig = bigSize.location;
                 avatarView.setImage(ImageLocation.getForLocal(avatar), "90_90", avatarDrawable, null);
+                if (expressive != null) {
+                    expressive.avatarView.setImage(ImageLocation.getForLocal(avatar), "90_90", expressive.avatarDrawable, null);
+                }
                 showAvatarProgress(true, false);
             }
             simpleActionBar.createMenu().requestLayout();
