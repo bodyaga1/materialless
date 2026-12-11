@@ -1734,7 +1734,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, expressiveMode ? 15 : 13);
             subtitleView.setMaxLines(expressiveMode ? 2 : 1);
             subtitleView.setEllipsize(TextUtils.TruncateAt.END);
-            setPadding(0, expressiveMode ? dp(14) : 0, 0, expressiveMode ? dp(14) : 0);
+            setPadding(0, expressiveMode ? dp(10) : 0, 0, expressiveMode ? dp(10) : 0);
             if (!LocaleController.isRTL) {
                 setLeftMargin(iconLayout, dp(expressiveMode ? 20 : 18));
                 setLeftMargin(textLayout, dp(expressiveMode ? 16 : 18));
@@ -1799,7 +1799,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
                 );
-                setMeasuredDimension(getMeasuredWidth(), Math.max(dp(88), getMeasuredHeight()));
+                setMeasuredDimension(getMeasuredWidth(), Math.max(dp(80), getMeasuredHeight()));
                 return;
             }
             super.onMeasure(
