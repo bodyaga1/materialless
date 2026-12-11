@@ -1,4 +1,12 @@
 [en.md](https://github.com/user-attachments/files/36218511/en.md)
+## 1.6.0
+**Changed**
+- Reply panel: the reply icon on the left is now a 46dp circle in the input plate colour, with the icon in the paperclip icon colour; it sits in the same column as the paperclip
+- Reply panel: the “Replying to…” texts and the preview are shifted to the right so they no longer overlap the circle
+- Close-reply cross: its plate and icon colour now come from the input plate, and the button sits in the same column as the microphone and camera
+- Scroll-down arrow and “@” buttons: the same size as the input panel circles, the plate is in the colour of the bottom circles, and they are aligned to the microphone column
+- If the input plate style is turned off, all these buttons look as before
+  
 ## 1.5.9
 **Fixed**
 - Over-the-air (OTA) updates: the app took the first release in the GitHub response, which is not always the newest, so a fresh version was not found and “up to date” was shown; now the newest release is chosen
