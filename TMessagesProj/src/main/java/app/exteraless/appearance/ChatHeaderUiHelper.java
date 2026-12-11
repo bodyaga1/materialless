@@ -152,6 +152,23 @@ public final class ChatHeaderUiHelper {
         return org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_chat_messagePanelIcons, provider);
     }
 
+    /**
+     * Радиус нижних углов общей подложки шапки. Круг кнопки (23dp) + отступ до края подложки:
+     * так угол подложки концентричен кругам кнопок и отступы везде одинаковые, как у панели ввода.
+     */
+    public static int getPlateBottomRadius() {
+        return org.telegram.messenger.AndroidUtilities.dp(23) + getEdgeMargin();
+    }
+
+    /**
+     * На сколько опустить низ подложки, чтобы от нижнего края кругов кнопок (и круга закрепа)
+     * до низа подложки был тот же отступ, что и с боков (getEdgeMargin()).
+     */
+    public static float getPlateBottomExtra(ActionBar actionBar) {
+        final float gapNow = (ActionBar.getCurrentActionBarHeight() - org.telegram.messenger.AndroidUtilities.dp(46)) / 2f;
+        return Math.max(0f, getEdgeMargin() - gapNow);
+    }
+
     public static int getButtonFillColor(org.telegram.ui.ActionBar.Theme.ResourcesProvider provider) {
         return org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_chat_messagePanelBackground, provider);
     }
