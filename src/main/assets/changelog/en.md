@@ -1,5 +1,5 @@
 [en.md](https://github.com/user-attachments/files/36218511/en.md)
-## 1.6.0
+## 1.6.3
 **Changed**
 - Reply panel: the reply icon on the left is now a 46dp circle in the input plate colour, with the icon in the paperclip icon colour; it sits in the same column as the paperclip
 - Reply panel: the “Replying to…” texts and the preview are shifted to the right so they no longer overlap the circle
