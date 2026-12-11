@@ -79,6 +79,16 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
         this.resourcesProvider = resourcesProvider;
     }
 
+    private int sizeOverrideDp;
+    /** Размер кнопок (кроме скрепки) в dp, как у кругов нижней панели; 0 — штатные 56dp. Задавать до первого показа. */
+    public void setButtonSizeDp(int sizeDp) {
+        sizeOverrideDp = sizeDp;
+    }
+
+    public int getButtonSizeDp() {
+        return sizeOverrideDp > 0 ? sizeOverrideDp : 56;
+    }
+
     private int gravity = Gravity.LEFT | Gravity.BOTTOM;
     public void setGravity(int gravity) {
         this.gravity = gravity;
@@ -184,7 +194,7 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
                 holder.button.setTranslationY(dp(80) * (1f - visibility) - totalHeight);
             }
 
-            final int height = dp(44);
+            final int height = dp(sizeOverrideDp > 0 ? Math.max(44, sizeOverrideDp - 4) : 44);
             final int gap = dp(10 + 10 * counterVisibility);
 
             totalHeight += (height + gap) * visibility;
@@ -227,6 +237,9 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
             if (buttonId == BUTTON_ATTACH) {
                 size = 50;
                 iconSize = 32;
+            } else if (sizeOverrideDp > 0) {
+                size = sizeOverrideDp;
+                iconSize = Math.round(size * 48f / 56f);
             }
             final ChatActivityBlurredRoundPageDownButton button = ChatActivityBlurredRoundPageDownButton.create(
                 getContext(),
