@@ -30,6 +30,9 @@ public final class SettingsListTweaks {
     /** «Лог изменений»: обычный пункт списка, входит в разделы и переставляется вместе с остальными. */
     public static final int ID_CHANGELOG = -10;
 
+    /** «Плагины»: обычный пункт списка в Expressive-режиме (плитка «Плагины» заменена плиткой exteraless). */
+    public static final int ID_PLUGINS = -4;
+
     private static final int ID_PREMIUM = 11, ID_STARS = 12, ID_TON = 13, ID_BUSINESS = 15, ID_GIFT = 16, ID_WALLET = 25;
     private static final int[] HELP_IDS = {17, 18, 23, 19};
 
@@ -43,6 +46,29 @@ public final class SettingsListTweaks {
             {4, 17, 18, 23, 19},
             {24, 26, 20, 21, 22},
     };
+
+    /**
+     * Expressive: плитки materialless и exteraless наверху, под ними секция «Ayugram» с «Настройками ayugram»
+     * и «Плагинами», дальше остальные группы как раньше.
+     */
+    private static final int[][] GROUPS_EXPRESSIVE = {
+            {-3, ID_PLUGINS},
+            {ID_CHANGELOG, 7, -1, -2, 100},
+            {0, 1, 3, 8},
+            {2, 10, 101},
+            {5, 6, 9},
+            {ID_PREMIUM, ID_STARS, ID_TON, ID_WALLET, ID_BUSINESS, ID_GIFT},
+            {4, 17, 18, 23, 19},
+            {24, 26, 20, 21, 22},
+    };
+
+    private static boolean expressiveOn() {
+        return app.exteraless.features.BuiltInFeatures.expressiveSettings();
+    }
+
+    private static int[][] groups() {
+        return expressiveOn() ? GROUPS_EXPRESSIVE : GROUPS;
+    }
 
     private SettingsListTweaks() {
     }
@@ -203,7 +229,7 @@ public final class SettingsListTweaks {
         }
         List<UItem> out = new ArrayList<>(head);
         boolean wroteGroup = false;
-        for (int[] group : GROUPS) {
+        for (int[] group : groups()) {
             List<UItem> part = new ArrayList<>();
             for (int id : group) {
                 UItem it = options.remove(id);
@@ -341,6 +367,19 @@ public final class SettingsListTweaks {
 
     // ------------------------------------------------------------------ Expressive: карточка на пункт
     private static String groupTitle(int group) {
+        if (expressiveOn()) {
+            switch (group) {
+                case 0: return app.exteraless.features.BuiltInFeatures.separateAyuSettings()
+                        ? "Ayugram" : app.exteraless.appearance.FloatingDockConfig.tr("Плагины", "Plugins");
+                case 1: return app.exteraless.appearance.FloatingDockConfig.tr("Клиент", "Client");
+                case 2: return app.exteraless.appearance.FloatingDockConfig.tr("Аккаунт и защита", "Account and security");
+                case 3: return app.exteraless.appearance.FloatingDockConfig.tr("Чаты", "Chats");
+                case 4: return app.exteraless.appearance.FloatingDockConfig.tr("Уведомления и данные", "Notifications and data");
+                case 5: return "Telegram";
+                case 6: return LocaleController.getString(R.string.SettingsHelp);
+                default: return LocaleController.getString(R.string.SettingsDebug);
+            }
+        }
         switch (group) {
             case 0: return app.exteraless.appearance.FloatingDockConfig.tr("Клиент", "Client");
             case 1: return app.exteraless.appearance.FloatingDockConfig.tr("Аккаунт и защита", "Account and security");
@@ -358,8 +397,9 @@ public final class SettingsListTweaks {
     }
 
     private static int groupOf(int id) {
-        for (int g = 0; g < GROUPS.length; g++) {
-            for (int v : GROUPS[g]) {
+        final int[][] groups = groups();
+        for (int g = 0; g < groups.length; g++) {
+            for (int v : groups[g]) {
                 if (v == id) return g;
             }
         }
