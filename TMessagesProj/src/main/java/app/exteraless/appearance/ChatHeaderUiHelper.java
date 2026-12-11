@@ -129,6 +129,21 @@ public final class ChatHeaderUiHelper {
      * Берётся из темы, поэтому сам подстраивается под Monet/любую тему.
      * Если на панели ввода у вас другой ключ, поменяйте его здесь.
      */
+    /** Отступ кнопок от края экрана: как у кнопок панели ввода (≈10.5dp). */
+    public static int getEdgeMargin() {
+        return org.telegram.messenger.AndroidUtilities.dp(21) / 2;
+    }
+
+    /** Зазор между кругом «назад» и плашкой заголовка: как между скрепкой и полем ввода (≈12.5dp). */
+    public static int getLeftGap() {
+        return org.telegram.messenger.AndroidUtilities.dp(25) / 2;
+    }
+
+    /** Зазор между плашкой заголовка и правыми кругами: как между полем ввода и кнопкой записи (15dp). */
+    public static int getRightGap() {
+        return org.telegram.messenger.AndroidUtilities.dp(15);
+    }
+
     public static int getButtonFillColor(org.telegram.ui.ActionBar.Theme.ResourcesProvider provider) {
         return org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_chat_messagePanelBackground, provider);
     }
