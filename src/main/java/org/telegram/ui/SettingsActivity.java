@@ -271,12 +271,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         };
         Bulletin.addDelegate(this, delegate);
         // вкладка настроек живёт вне стека фрагментов, поэтому переключатель Expressive подхватываем здесь
-        if (listView != null && listView.adapter != null
-                && app.exteraless.features.BuiltInFeatures.expressiveSettings() != (expressive != null)) {
-            setupExpressive(listView.getContext());
-            setInfo();
-            updateColors();
-            listView.adapter.update(false);
+        if (syncExpressive()) {
         } else if (pendingItemsUpdate) {
             boolean animated = pendingItemsUpdateAnimated;
             pendingItemsUpdate = false;
@@ -560,6 +555,29 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         ViewCompat.setOnApplyWindowInsetsListener(contentView, this::onApplyWindowInsets);
         return fragmentView = contentView;
+    }
+
+    /** Приводит экран в соответствие с переключателем Expressive; true, если пришлось пересобрать. */
+    private boolean syncExpressive() {
+        if (listView == null || listView.adapter == null
+                || app.exteraless.features.BuiltInFeatures.expressiveSettings() == (expressive != null)) {
+            return false;
+        }
+        setupExpressive(listView.getContext());
+        setInfo();
+        updateColors();
+        listView.adapter.update(false);
+        return true;
+    }
+
+    @Override
+    public void onParentTabAppear() {
+        syncExpressive();
+    }
+
+    @Override
+    public void onParentBecomeFullyVisible() {
+        syncExpressive();
     }
 
     /** Создаёт или убирает Expressive-шапку по переключателю в настройках materialless. */
