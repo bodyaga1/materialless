@@ -255,6 +255,9 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     ? dp(2) + app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() - dp(6)
                     : dp(2));
         }
+        if (value) {
+            setItemsColor(itemsColor, false);
+        }
         if (menu != null) {
             menu.setSeparateButtons(value);
             // правый круг должен стоять на том же отступе от края, что и круг «назад» слева (6dp)
@@ -2239,6 +2242,9 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
     public void setItemsColor(int color, boolean isActionMode) {
+        if (!isActionMode && separateGlassButtons) {
+            color = app.exteraless.appearance.ChatHeaderUiHelper.getButtonIconColor(resourcesProvider);
+        }
         if (isActionMode) {
             itemsActionModeColor = color;
             if (actionMode != null) {
@@ -2802,7 +2808,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         final int gapLeft = app.exteraless.appearance.ChatHeaderUiHelper.getLeftGap();
         final int gapRight = app.exteraless.appearance.ChatHeaderUiHelper.getRightGap();
         // видимый правый край плашки = видимый левый край первого круга - gapRight (+p на тень)
-        final int stretchedRight = separateCount > 0 ? separateMinLeft + p * 2 - gapRight : getWidth() - edgeMargin + p;
+        // плашка ровно по ширине поля ввода: оно зеркально по краям (отступ + круг + зазор);
+        // если справа больше кнопок и они заходят на поле, плашка укорачивается до них
+        final int fieldRightVisible = getWidth() - edgeMargin - s - gapLeft;
+        final int stretchedRight = Math.min(fieldRightVisible, separateCount > 0 ? separateMinLeft + p - gapRight : fieldRightVisible) + p;
         // видимый левый край плашки = правый край круга «назад» + gapLeft (-p на тень)
         final int stretchedLeft = hasBackButton ? edgeMargin + s + gapLeft - p : edgeMargin - p;
 
@@ -2822,7 +2831,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 final int rightDefault = getWidth() - rightOffset;
                 final int widthDefault = rightDefault - leftDefault;
                 final int left, right;
-                if (chatAvatarContainer != null && chatAvatarContainer.isAvatarCentered()) {
+                if (!separate && chatAvatarContainer != null && chatAvatarContainer.isAvatarCentered()) {
                     final int width = lerp(Math.min(widthDefault, (int) animatorAvatarContainerWidth.getFactor() + p * 2 + Math.round(glassAvatarGap)), widthDefault, Math.max(searchFactor, actionModeFactor));
                     final float titleCenter = chatAvatarContainer.getTitleCenterX();
                     left = Math.max(leftDefault, Math.min(rightDefault - width, Math.round(chatAvatarContainer.getLeft() + titleCenter - width / 2f)));
