@@ -1,3 +1,14 @@
+## 1.6.2
+**Added**
+- Main settings screen in the Material 3 Expressive style: a profile card with a cookie-shaped avatar and “Accounts” and “Edit profile” buttons, an “Update available” banner, materialless and “Plugins” tiles, and an “About” card. Turned on with the “Material 3 Expressive” switch in materialless settings
+
+**Changed**
+- The rest of the settings in the Expressive style: every item is its own card with a cookie-shaped icon, a bold title and a subtitle of up to two lines; groups are labeled with accent headings
+- Thin gaps between settings cards instead of large spacing
+
+**Fixed**
+- The “Material 3 Expressive” switch applies as soon as you return to the Settings tab, without restarting the app
+
 ## 1.5.9
 **Fixed**
 - Over-the-air (OTA) updates: the app took the first release in the GitHub response, which is not always the newest, so a fresh version was not found and “up to date” was shown; now the newest release is chosen
