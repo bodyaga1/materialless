@@ -1,3 +1,7 @@
+##1.5.9
+**Fixed**
+- Over-the-air (OTA) updates: the app took the first release in the GitHub response, which is not always the newest, so a fresh version was not found and “up to date” was shown; now the newest release is chosen
+
 ## 1.5.6
 **Fixed**
 - Header plate: strong blur instead of near-plain transparency, like the input panel plate (uses the frosted blur source)
