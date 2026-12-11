@@ -61,7 +61,7 @@ public final class ExpressiveSettings {
 
         void openMaterialless();
 
-        void openPlugins();
+        void openExteraless();
 
         void openUpdate();
 
@@ -110,10 +110,10 @@ public final class ExpressiveSettings {
     private final Badge tileMlBadge;
     private final TextView tileMlTitle;
     private final TextView tileMlSub;
-    private final LinearLayout tilePlugins;
-    private final Badge tilePluginsBadge;
-    private final TextView tilePluginsTitle;
-    private final TextView tilePluginsSub;
+    private final LinearLayout tileExtra;
+    private final Badge tileExtraBadge;
+    private final TextView tileExtraTitle;
+    private final TextView tileExtraSub;
 
     private final LinearLayout aboutSurface;
     private final Badge aboutBadge;
@@ -238,21 +238,21 @@ public final class ExpressiveSettings {
         tileMl.setOnClickListener(v -> actions.openMaterialless());
         ScaleStateListAnimator.apply(tileMl);
 
-        tilePlugins = new LinearLayout(context);
-        tilePlugins.setOrientation(LinearLayout.VERTICAL);
-        tilePlugins.setPadding(dp(18), dp(16), dp(18), dp(16));
-        tilePluginsBadge = new Badge(R.drawable.msg_plugins, 4, 0.12f);
-        tilePlugins.addView(tilePluginsBadge.view, ll(dp(60), dp(60), 0, 0, 0, 0, 0));
-        tilePlugins.addView(new View(context), ll(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f, 0, 0, 0, 0));
-        tilePluginsTitle = text(20, true, 1);
-        tilePluginsTitle.setText(tr("Плагины", "Plugins"));
-        tilePlugins.addView(tilePluginsTitle, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
-        tilePluginsSub = text(15, false, 3);
-        tilePluginsSub.setText(tr("Расширения и их настройки", "Extensions and their settings"));
-        tilePlugins.addView(tilePluginsSub, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(2), 0, 0));
-        tiles.addView(tilePlugins, ll(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f, dp(4), 0, dp(4), 0));
-        tilePlugins.setOnClickListener(v -> actions.openPlugins());
-        ScaleStateListAnimator.apply(tilePlugins);
+        tileExtra = new LinearLayout(context);
+        tileExtra.setOrientation(LinearLayout.VERTICAL);
+        tileExtra.setPadding(dp(18), dp(16), dp(18), dp(16));
+        tileExtraBadge = new Badge(R.drawable.ml_tile_exteraless, 4, 0.12f);
+        tileExtra.addView(tileExtraBadge.view, ll(dp(60), dp(60), 0, 0, 0, 0, 0));
+        tileExtra.addView(new View(context), ll(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f, 0, 0, 0, 0));
+        tileExtraTitle = text(20, true, 1);
+        tileExtraTitle.setText("exteraless");
+        tileExtra.addView(tileExtraTitle, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
+        tileExtraSub = text(15, false, 3);
+        tileExtraSub.setText(tr("Родные настройки exteraless", "Native exteraless settings"));
+        tileExtra.addView(tileExtraSub, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(2), 0, 0));
+        tiles.addView(tileExtra, ll(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f, dp(4), 0, dp(4), 0));
+        tileExtra.setOnClickListener(v -> actions.openExteraless());
+        ScaleStateListAnimator.apply(tileExtra);
 
         // ------------------------------------------------------------ «О приложении»
         aboutBlock = new FrameLayout(context);
@@ -342,15 +342,15 @@ public final class ExpressiveSettings {
 
         // плитки
         final int tileMlColor = blend(surface, primary, dark ? 0.55f : 0.28f);
-        final int tilePluginsColor = blend(surface, tertiary, dark ? 0.50f : 0.28f);
+        final int tileExtraColor = blend(surface, tertiary, dark ? 0.50f : 0.28f);
         tileMl.setBackground(round(surface, 28));
-        tilePlugins.setBackground(round(surface, 28));
+        tileExtra.setBackground(round(surface, 28));
         tileMlBadge.setColors(tileMlColor, on(tileMlColor));
-        tilePluginsBadge.setColors(tilePluginsColor, on(tilePluginsColor));
+        tileExtraBadge.setColors(tileExtraColor, on(tileExtraColor));
         tileMlTitle.setTextColor(text);
-        tilePluginsTitle.setTextColor(text);
+        tileExtraTitle.setTextColor(text);
         tileMlSub.setTextColor(textVar);
-        tilePluginsSub.setTextColor(textVar);
+        tileExtraSub.setTextColor(textVar);
 
         // «О приложении»
         final int aboutBadgeColor = blend(surface, primary, dark ? 0.35f : 0.20f);
