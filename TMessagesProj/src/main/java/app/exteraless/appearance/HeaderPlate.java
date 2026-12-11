@@ -86,7 +86,9 @@ public final class HeaderPlate extends View {
         if (w <= 0 || plateBottom <= 0) {
             return;
         }
-        final float r = BOTTOM_RADIUS_PX_1080 * w / 1080f;
+        final float r = ChatHeaderUiHelper.isSeparateButtonsStyle()
+                ? ChatHeaderUiHelper.getPlateBottomRadius()
+                : BOTTOM_RADIUS_PX_1080 * w / 1080f;
         radii[0] = radii[1] = radii[2] = radii[3] = 0f;
         radii[4] = radii[5] = radii[6] = radii[7] = Math.min(r, plateBottom / 2f);
         rect.set(0, 0, w, plateBottom);
