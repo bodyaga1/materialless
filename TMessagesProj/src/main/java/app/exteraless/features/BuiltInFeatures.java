@@ -47,6 +47,9 @@ public final class BuiltInFeatures {
     public static final String SEPARATE_AYU = "separate_ayu_settings";
     public static final String SEPARATE_EXTERALESS = "separate_exteraless_settings";
 
+    /** Главный экран настроек в стиле Material 3 Expressive (карточка профиля, плитки, баннер). */
+    public static final String EXPRESSIVE_SETTINGS = "expressive_settings";
+
     /** Скорость исчезновения заставки: 0 быстро, 1 обычно, 2 медленно. */
     public static final String SPLASH_SPEED = "splash_speed";
     public static final int SPLASH_SPEED_DEFAULT = 1;
@@ -105,6 +108,11 @@ public final class BuiltInFeatures {
 
     public static boolean separateAyuSettings() {
         return bool(SEPARATE_AYU, true);
+    }
+
+    /** По умолчанию выключено: стоковая раскладка настроек, как раньше. */
+    public static boolean expressiveSettings() {
+        return bool(EXPRESSIVE_SETTINGS, false);
     }
 
     public static boolean inputPlate() {
