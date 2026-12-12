@@ -1,4 +1,15 @@
+[en.md](https://github.com/user-attachments/files/36258876/en.md)
 [en.md](https://github.com/user-attachments/files/36256154/en.md)
+## 1.6.8
+**Changed**
+- Reply panel: the “Replying to…” texts now start on the left edge of the input pill and end on its right edge (they used to start under the circles); the message preview picture stands on the same left edge, and the texts sit to the right of it
+- Reply panel: the reply circle and the cross are now separated from the circles below them (“Ai”, “expand”, paperclip, microphone) by the same gap as “Ai” and the paperclip, so they no longer touch or overlap, both with a single line and with a tall field
+- Input plate: with the “Ai” and “expand” circles shown, the margin from the plate's top edge to them is now equal to the side margins (it used to get smaller at the top when the field grew)
+- Scroll-down arrow, “@” and reactions: the size is now taken from the real width of the input panel (it was calculated from the screen width minus 7dp margins and came out about 4% smaller than the microphone circle)
+
+**Fixed**
+- Reply panel: the message preview picture no longer covers the beginning of the “Replying to…” texts
+
 ## 1.6.7
 **Changed**
 - Input field: the avatar now has the same margin to the left edge and to the bottom edge of the field; the emoji button and the text moved a little to the right to keep the gap after the avatar
