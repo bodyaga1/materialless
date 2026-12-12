@@ -145,6 +145,27 @@ public class VoiceFieldOverlay extends View {
     private StaticLayout layout, oldLayout, hintLayout, emptyLayout;
     private float sendT;
     private static final float SEND_R = AndroidUtilities.dp(19), SEND_IN = AndroidUtilities.dp(3);
+
+    // ---- materialless: the look of the input plate (dark opaque islands, columns and margins of the bottom buttons)
+    private final Paint platePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private boolean styled() { return app.exteraless.appearance.InputPlate.enabled(); }
+    private float ps() { return Math.max(getWidth(), 1) / 1080f; }
+    /** the row above the field (gear, language, Enhance, mic): 75% of the bottom circles */
+    private float rowH() { return styled() ? 105f * ps() : dp(36); }
+    private float gapY() { return styled() ? 24f * ps() : dp(8); }
+    private float sendR() { return styled() ? 50f * ps() : SEND_R; }
+    private float sendIn() { return styled() ? 20f * ps() : SEND_IN; }
+    private float fieldMargin() { return styled() ? 32f * ps() : 0f; }
+    private float baseH() { return styled() ? 140f * ps() : dp(44); }
+    private float padLv() { return styled() ? 40f * ps() : dp(16); }
+    private float gearW() { return styled() ? rowH() : GEAR_W; }
+    /** the gear sits in the paperclip's column (centre 101.5 of 1080) */
+    private float rowLeft0() { return styled() ? curL + 101.5f * ps() - rowH() / 2f : field.left + dp(2); }
+    private void islandFill(Canvas canvas, RectF r, float rad, float a) {
+        platePaint.setColor(app.exteraless.appearance.InputPlate.circleColor() | 0xFF000000);
+        platePaint.setAlpha((int) (255 * Math.max(0f, Math.min(1f, a))));
+        canvas.drawRoundRect(r, rad, rad, platePaint);
+    }
     private LinearGradient rimShader;
     private float rimShaderR;
     private final Matrix rimMatrix = new Matrix();
@@ -597,6 +618,13 @@ public class VoiceFieldOverlay extends View {
         frameNow = now;
         tintAccent = accent;
         tintText = textColor;
+        if (styled()) {
+            final int ic = app.exteraless.appearance.InputPlate.circleIconColor() | 0xFF000000;
+            if (labelPaint.getColor() != ic) {
+                labelPaint.setColor(ic);
+                aiIcon.setColorFilter(new PorterDuffColorFilter(ic, PorterDuff.Mode.SRC_IN));
+            }
+        }
 
         visT = shown ? Math.min(1f, visT + dt / .30f) : Math.max(0f, visT - dt / .17f); // user 11-14: a quicker collapse (cancel) — the fade lingered
         if (!shown && visT <= 0f) {
@@ -620,7 +648,7 @@ public class VoiceFieldOverlay extends View {
 
         // ---- geometry
         final boolean editingNow0 = delegate.getEditContentHeight() >= 0;
-        final float padTarget = dp(16) + (paused && (editingNow0 || !shownText.isEmpty()) ? SEND_IN + 2 * SEND_R + dp(8) - dp(16) : 0);
+        final float padTarget = padLv() + (paused && (editingNow0 || !shownText.isEmpty()) ? sendIn() + 2 * sendR() + (styled() ? 16f * ps() : dp(8)) - padLv() : 0);
         if (delegate.getFieldFrame(frame, paused)) {
             if (!haveFrame) {
                 curL = wToL = frame.left;
@@ -669,10 +697,10 @@ public class VoiceFieldOverlay extends View {
         // the button's room and the width follow the eased frame, so the text re-wraps as the field changes size (a
         // re-wrap to the final width at once made the field jump: user 11-14)
         final float pe = pausedT * pausedT * (3 - 2 * pausedT);
-        final float padL = dp(16), padR = curPadR;
+        final float padL = padLv(), padR = curPadR;
         // user 11-14: the text keeps its recording width when paused (the widened field's right part is the send
         // button's room anyway) — no re-wrap on pause / resume; narrower only if the paused room is really smaller
-        final float tgtW = wToR - wToL - padL - wToPad;
+        final float tgtW = wToR - wToL - padL - wToPad - fieldMargin() * (paused ? 2f : 1f);
         // user 11-14: on resume the first frames still carry the paused (wide) frame — taking it as the recording width
         // re-wrapped the text into long lines for a moment. The recording width is learnt only from a settled frame.
         final boolean settled = wStart == 0 || now - wStart >= GROW_MS;
@@ -693,11 +721,11 @@ public class VoiceFieldOverlay extends View {
             emptyLayout = build(org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.SpeechToTextNoText), emptyPaint);
         }
         final float lineH = hintLayout.getHeight();
-        final float padV = Math.max(dp(6), (dp(44) - lineH) / 2f);
+        final float padV = Math.max(dp(6), (baseH() - lineH) / 2f);
         final float editH = delegate.getEditContentHeight();
         final float textH = editH >= 0 ? Math.max(lineH, editH) : layout != null ? layout.getHeight() : lineH;
         final float visibleH = Math.min(textH, lineH * MAX_LINES);
-        final float targetH = Math.max(dp(44), visibleH + padV * 2);
+        final float targetH = Math.max(baseH(), visibleH + padV * 2);
         if (!haveFrame || hTo < 0) {
             curH = hFrom = hTo = targetH;
         } else if (Math.abs(targetH - hTo) > .5f) {
@@ -717,8 +745,8 @@ public class VoiceFieldOverlay extends View {
         final float targetScroll = Float.isNaN(manualScroll) ? maxScroll : Math.max(0, Math.min(maxScroll, manualScroll));
         scroll = dragging ? targetScroll : approach(scroll, targetScroll, dt, .12f);
 
-        field.set(curL, curB - curH, curR, curB);
-        final float rad = Math.min(dp(ChatInputViewsContainer.INPUT_BUBBLE_RADIUS), curH / 2f);
+        field.set(curL + fieldMargin(), curB - curH, curR - fieldMargin() * pe, curB);
+        final float rad = styled() ? Math.min(baseH() / 2f, curH / 2f) : Math.min(dp(ChatInputViewsContainer.INPUT_BUBBLE_RADIUS), curH / 2f);
 
         // ---- enter / exit: rises a little out of the bar, scales about its bottom-left
         final float ev = visT * visT * (3 - 2 * visT);
@@ -737,7 +765,9 @@ public class VoiceFieldOverlay extends View {
         }
 
         // 1. glass
-        if (fieldGlass != null) {
+        if (styled()) {
+            islandFill(canvas, field, rad, alpha);
+        } else if (fieldGlass != null) {
             if (Math.abs(fieldGlassRad - rad) > .5f) {
                 fieldGlassRad = rad;
                 fieldGlass.setRadius(rad);
@@ -911,8 +941,8 @@ public class VoiceFieldOverlay extends View {
             // user 11-14: pixel for pixel the voice preview's send button (measured on the device at 3x): a 38 dp circle
             // (114 px) 3 dp inside the 44 dp island, a light rim at its top and bottom only, the same 24 dp plane sitting
             // 4 px left / 2.5 px low of the centre
-            final float r = SEND_R;
-            final float cx = field.right - SEND_IN - r, cy = field.top + SEND_IN + r;
+            final float r = sendR();
+            final float cx = field.right - sendIn() - r, cy = field.top + sendIn() + r;
             send.set(cx - r, cy - r, cx + r, cy + r);
             final float s = (.6f + .4f * pt) * (1f - .08f * pressSend);
             canvas.save();
@@ -959,7 +989,7 @@ public class VoiceFieldOverlay extends View {
         canvas.restore();
 
         // 5. paused: "✦ Enhance" above the field (a liquid drop growing out of the field's corner, as the dictation's)
-        if (pausedT > 0f) delegate.onMicLine(field.top - dp(8) - dp(18), pe);
+        if (pausedT > 0f) delegate.onMicLine(field.top - gapY() - rowH() / 2f, pe);
         else delegate.onMicLine(Float.NaN, 0);
         if (pausedT > 0f && hasText && !pillHidden) {
             drawPill(canvas, alpha);
@@ -1010,18 +1040,18 @@ public class VoiceFieldOverlay extends View {
 
     private void drawPill(Canvas canvas, float alpha) {
         final float v = pausedT;
-        final float h = dp(36);
+        final float h = rowH();
         final String label = busy ? org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.SpeechToTextEnhancing) : org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.SpeechToTextEnhance);
         final float w = enhanceWidth();
         // user 11-14: Enhance comes to the right of the language pill (which stays put), above it if the row doesn't fit
         // beside the risen mic
-        float left = field.left + dp(2), bottom = field.top - dp(8);
+        float left = rowLeft0(), bottom = field.top - gapY();
         if (delegate.hasLanguagePill()) {
             // user 11-17: Enhance takes the row right after ⚙ (the language pill hides once paused) whenever it fits as
             // it is now (↶ only while offered); else the row above. A change of fit glides there instead of jumping.
-            final float rowLeft = left + GEAR_W + dp(8);
-            final float need = enhanceWidth() + (revertShown && !busy ? dp(6) + dp(36) : 0);
-            final boolean row = rowLeft + need <= field.right - dp(56);
+            final float rowLeft = left + gearW() + dp(8);
+            final float need = enhanceWidth() + (revertShown && !busy ? dp(6) + rowH() : 0);
+            final boolean row = rowLeft + need <= field.right - (styled() ? 128f * ps() : dp(56));
             final float tLeft = row ? rowLeft : left, tDy = row ? 0 : h + dp(8);
             if (Float.isNaN(enhLeft)) {
                 enhLeft = tLeft;
@@ -1047,7 +1077,9 @@ public class VoiceFieldOverlay extends View {
         canvas.save();
         canvas.scale(s, s, pill.left + dp(18), pill.bottom);
         final float rad = tmp.height() / 2f;
-        if (pillGlass != null) {
+        if (styled()) {
+            islandFill(canvas, tmp, rad, glassA);
+        } else if (pillGlass != null) {
             if (Math.abs(pillGlassRad - rad) > .5f) {
                 pillGlassRad = rad;
                 pillGlass.setRadius(rad);
@@ -1162,20 +1194,20 @@ public class VoiceFieldOverlay extends View {
         languageKnownT = approach(languageKnownT, languageName != null ? 1f : 0f, dt, .09f);
         languageShown = languageName;
         if (languageShort != null) { // [ASR-VARIANTS] the variant goes when the pill and Send don't fit beside ⚙
-            final float room = field.right - (field.left + dp(2) + GEAR_W + dp(8))
+            final float room = field.right - (rowLeft0() + gearW() + dp(8))
                 - (!paused && hasText ? dp(8) + dp(12) + dp(22) + dp(8) + labelPaint.measureText(org.telegram.messenger.LocaleController.getString(R.string.Send)) + dp(16) : 0);
             if (dp(12) + dp(18) + dp(6) + labelPaint.measureText(languageName) + dp(8) + dp(8) + dp(13) > room) languageShown = languageShort;
         }
         final String label = languageShown != null ? languageShown : DETECTING;
         final float lw = labelPaint.measureText(label);
         langLabelW = langLabelW <= 0 ? lw : approach(langLabelW, lw, dt, .11f);
-        final float h = dp(36);
-        final float bottom = field.top - dp(8);
+        final float h = rowH();
+        final float bottom = field.top - gapY();
         final float e = langT * langT * (3 - 2 * langT);
         final int fg = labelPaint.getColor();
         // (⚙)
-        final float gl = field.left + dp(2);
-        gearRect.set(gl, bottom - h, gl + GEAR_W, bottom);
+        final float gl = rowLeft0();
+        gearRect.set(gl, bottom - h, gl + gearW(), bottom);
         if (gearGlass == null) gearGlass = delegate.createGlass(this);
         canvas.save();
         canvas.translate(0, dp(6) * (1f - e));
@@ -1241,7 +1273,9 @@ public class VoiceFieldOverlay extends View {
     /** a glass island (or the plain fill without glass) */
     private void drawIsland(Canvas canvas, BlurredBackgroundDrawable glass, RectF r, float a) {
         final float rad = r.height() / 2f;
-        if (glass != null) {
+        if (styled()) {
+            islandFill(canvas, r, rad, a);
+        } else if (glass != null) {
             glass.setRadius(rad);
             glass.setBounds((int) r.left, (int) r.top, (int) r.right, (int) r.bottom);
             glass.setAlpha((int) (255 * a));
@@ -1446,7 +1480,7 @@ public class VoiceFieldOverlay extends View {
             revertGlass = delegate.createGlass(this);
             if (revertGlass != null) revertGlass.setRadius(dp(18));
         }
-        final float h = dp(36);
+        final float h = rowH();
         revert.set(pill.right + dp(6), pill.top, pill.right + dp(6) + h, pill.top + h);
         final float pv = Math.max(0f, Math.min(1f, (pausedT - .62f) / .38f)); // with the pill's content (resume: out first)
         final float a = revertT * alpha * pv;
@@ -1454,7 +1488,9 @@ public class VoiceFieldOverlay extends View {
         final float sc = (.7f + .3f * revertT * pv) * (1f - .06f * pressRevert);
         canvas.save();
         canvas.scale(sc, sc, revert.centerX(), revert.centerY());
-        if (revertGlass != null) {
+        if (styled()) {
+            islandFill(canvas, revert, h / 2f, a);
+        } else if (revertGlass != null) {
             revertGlass.setBounds((int) revert.left, (int) revert.top, (int) revert.right, (int) revert.bottom);
             revertGlass.setAlpha((int) (255 * a));
             revertGlass.draw(canvas);
