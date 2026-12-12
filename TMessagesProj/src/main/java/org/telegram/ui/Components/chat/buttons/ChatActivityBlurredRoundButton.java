@@ -68,6 +68,16 @@ public class ChatActivityBlurredRoundButton extends FrameLayout implements Facto
      * Непрозрачная заливка вместо стеклянного фона: цвет берётся из темы (monet), прозрачности и размытия нет.
      * 0 возвращает стеклянный фон.
      */
+    private boolean opaqueExact;
+
+    /** Сплошной круг ровно по размеру кнопки (без поля 6dp и фиксированного радиуса 22dp): для кнопок «вниз»/«@» с подложкой. */
+    public void setOpaqueExact(boolean exact) {
+        if (opaqueExact != exact) {
+            opaqueExact = exact;
+            invalidate();
+        }
+    }
+
     public void setOpaqueFill(int color) {
         if (opaqueFill != color) {
             opaqueFill = color;
@@ -79,11 +89,12 @@ public class ChatActivityBlurredRoundButton extends FrameLayout implements Facto
     @Override
     public void draw(@NonNull Canvas canvas) {
         if (opaqueFill != 0) {
-            final float inset = dp(CLICK_ZONE_MARGIN);
+            final float inset = opaqueExact ? 0f : dp(CLICK_ZONE_MARGIN);
             opaqueRect.set(inset, inset, getWidth() - inset, getHeight() - inset);
             // выключенная кнопка чуть бледнее, как и значок с текстом
             opaquePaint.setAlpha(Math.round(Color.alpha(opaqueFill) * lerp(0.6f, 1f, animatorIsEnabled.getFloatValue())));
-            canvas.drawRoundRect(opaqueRect, dp(BUTTON_SIZE / 2f), dp(BUTTON_SIZE / 2f), opaquePaint);
+            final float rr = opaqueExact ? Math.min(opaqueRect.width(), opaqueRect.height()) / 2f : dp(BUTTON_SIZE / 2f);
+            canvas.drawRoundRect(opaqueRect, rr, rr, opaquePaint);
         } else {
             backgroundDrawable.draw(canvas);
         }
