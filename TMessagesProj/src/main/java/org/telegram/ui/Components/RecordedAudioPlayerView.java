@@ -718,11 +718,13 @@ public class RecordedAudioPlayerView extends View {
         final float handlePress = handlePressT.set(trimming);
         progress = clamp01(progress);
 
-        final float capH = Math.min(rect.height(), dp(32));
+        // materialless: с подложкой панели ввода полоса занимает всю «таблетку» (раньше 32dp, из-за чего она торчала меньше подложки)
+        final boolean plateFull = app.exteraless.appearance.InputPlate.enabled();
+        final float capH = plateFull ? rect.height() : Math.min(rect.height(), dp(32));
         capRect.set(rect.left, rect.centerY() - capH / 2f, rect.right, rect.centerY() + capH / 2f);
         final float cy = capRect.centerY();
         // the recording circle stretches into the track: round at first, radius 9 once settled
-        final float r = lerp(capH / 2f, Math.min(dp(9), capH / 2f), clamp01((progress - 0.4f) / 0.6f));
+        final float r = plateFull ? capH / 2f : lerp(capH / 2f, Math.min(dp(9), capH / 2f), clamp01((progress - 0.4f) / 0.6f));
         final float contentAlpha = clamp01((progress - 0.35f) / 0.65f) * newContentAlpha;
 
         final float hw = dp(HANDLE_W);
