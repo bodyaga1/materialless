@@ -648,7 +648,7 @@ public class VoiceFieldOverlay extends View {
 
         // ---- geometry
         final boolean editingNow0 = delegate.getEditContentHeight() >= 0;
-        final float padTarget = padLv() + (paused && (editingNow0 || !shownText.isEmpty()) ? sendIn() + 2 * sendR() + (styled() ? 16f * ps() : dp(8)) - padLv() : 0);
+        final float padTarget = padLv() + (paused && !styled() && (editingNow0 || !shownText.isEmpty()) ? sendIn() + 2 * sendR() + (styled() ? 16f * ps() : dp(8)) - padLv() : 0);
         if (delegate.getFieldFrame(frame, paused)) {
             if (!haveFrame) {
                 curL = wToL = frame.left;
@@ -935,7 +935,7 @@ public class VoiceFieldOverlay extends View {
         }
         // 4. paused: the send-as-text button in the field's top-right corner (gone when no text is left)
         sendT = approach(sendT, paused && hasText ? 1f : 0f, dt, .06f);
-        if (pausedT > 0f && sendT > .01f && !previewSendHidden) {
+        if (pausedT > 0f && sendT > .01f && !previewSendHidden && !styled()) { // materialless: с подложкой отправка только внизу, сверху рядом с текстом круга нет
             final float pt0 = Math.min(pausedT, sendT);
             final float pt = pt0 * pt0 * (3 - 2 * pt0);
             // user 11-14: pixel for pixel the voice preview's send button (measured on the device at 3x): a 38 dp circle
