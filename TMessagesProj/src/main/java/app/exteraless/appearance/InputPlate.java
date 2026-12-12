@@ -121,6 +121,8 @@ public final class InputPlate {
         int selTry;
 
         boolean applied;
+        boolean plateTopInit;
+        float plateTopAnim;
         boolean hasDark;
         int dark;
         int pillCw = -1;
@@ -205,6 +207,12 @@ public final class InputPlate {
     public static int clipExtraTop(ChatActivityEnterView view) {
         if (!styled(view) || view.getWidth() <= 0) {
             return 0;
+        }
+        // пока на экране круги «Ai»/«развернуть», они стоят уже на конечном месте, а поле ещё растёт:
+        // клип снимаем сверху целиком, иначе круги обрезались по верху растущего поля
+        State st = STATES.get(view);
+        if (st != null && topButtonsShown(st)) {
+            return view.getMeasuredHeight();
         }
         return Math.round(48f * view.getWidth() / 1080f);
     }
@@ -341,7 +349,16 @@ public final class InputPlate {
 
     /** Цвет круглой подложки кнопок (как под скрепкой): затемнённый цвет подложки панели. */
     public static int circleColor() {
-        return blend(plateColor(), 0, clamp(BUTTON_DARKEN, 0f, 95f) / 100f);
+        return headerFill();
+    }
+
+    /** Цвет подложек как у кругов шапки (ChatHeaderUiHelper.getButtonFillColor): сплошной цвет панели из темы. */
+    private static int headerFill() {
+        try {
+            return Theme.getColor(Theme.key_chat_messagePanelBackground) | 0xFF000000;
+        } catch (Throwable e) {
+            return 0xFF1C1C1E;
+        }
     }
 
     /** Цвет значков на тёмных кругах (как у скрепки и эмодзи). */
@@ -784,8 +801,7 @@ public final class InputPlate {
             return;
         }
         float s = view.getWidth() / 1080f;
-        float k = clamp(BUTTON_DARKEN, 0f, 95f) / 100f;
-        int dark = blend(plateColor, 0, k);
+        int dark = headerFill();
 
         // панель выбора чата для пересылки: только подложка, кнопки не трогаем
         if (isForwardBar(view, st)) {
@@ -1090,15 +1106,29 @@ public final class InputPlate {
             top = Math.min(top, tv.getTop() + tv.getTranslationY() - 12f * s);
         }
         int want = Math.max(0, Math.round(top));
-        if (want == st.plateTopInset && want == st.dynTop) {
+        // верх подложки плавно догоняет цель (раньше прыгал на каждый шаг роста поля)
+        if (!st.plateTopInit) {
+            st.plateTopInit = true;
+            st.plateTopAnim = want;
+        } else if (Math.abs(want - st.plateTopAnim) < 1.5f) {
+            st.plateTopAnim = want;
+        } else {
+            st.plateTopAnim += (want - st.plateTopAnim) * 0.35f;
+        }
+        final int shown = Math.round(st.plateTopAnim);
+        final boolean moving = shown != want;
+        if (shown == st.plateTopInset && want == st.dynTop && !moving) {
             return;
         }
         st.dynTop = want;
-        st.plateTopInset = want;
+        st.plateTopInset = shown;
         if (st.plateInDraw) {
             view.invalidate();
         } else if (st.plateView != null) {
-            st.plateView.setTopInset(want);
+            st.plateView.setTopInset(shown);
+        }
+        if (moving) {
+            view.invalidate();
         }
     }
 
