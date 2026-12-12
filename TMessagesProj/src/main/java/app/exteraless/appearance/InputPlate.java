@@ -1590,9 +1590,14 @@ public final class InputPlate {
     }
 
     /**
-     * Панель ответа/правки (topView) над выросшим полем: круги «Ai» и «развернуть» стоят на верхнем краю «таблетки»,
-     * а та не ниже двух кругов, поэтому без запаса они наезжали на кнопки панели ответа. Добавляем сверху отступ
-     * ровно на нехватку (плюс зазор), когда нехватки нет — убираем.
+     * Место сверху для панели ответа/правки (topView) и для кругов «Ai»/«развернуть».
+     * <ul>
+     * <li>Панель ответа видна: самый верхний круг строки (скрепка или «Ai», «таблетка») стоит ниже круга ↶ / ✕ панели
+     * ровно на зазор между кругами (TOP_BTN_GAP), как между «Ai» и скрепкой; и при одной строке, и при выросшем поле.</li>
+     * <li>Панели нет, но «Ai» и «развернуть» на экране: верх подложки не меньше 0, чтобы отступ от её верхнего края до кругов
+     * оставался равным боковому (32 px), а не обрезался о верх вью.</li>
+     * </ul>
+     * Нужный отступ добавляем сверху ровно на нехватку, когда нехватки нет — убираем.
      */
     private static void adjustTopViewRoom(ChatActivityEnterView view, State st, float s, float cy) {
         final FrameLayout tfc = st.tfc;
@@ -1602,12 +1607,21 @@ public final class InputPlate {
         }
         int want = 0;
         View tv = (View) asType(field(view, "topView"), View.class);
-        if (tv != null && tv.getVisibility() == View.VISIBLE && tv.getHeight() > 0 && topButtonsShown(st)) {
+        final boolean tvOn = tv != null && tv.getVisibility() == View.VISIBLE && tv.getHeight() > 0;
+        float need = -1f;
+        if (tvOn) {
+            // круг ↶ / ✕ панели: сверху 32 px от её края, диаметр DIAM (см. ChatActivity.updateReplyCloseGlass)
+            final float replyCircleBottom = tv.getTop() + (32f + DIAM) * s;
+            need = Math.max(tv.getTop() + tv.getHeight(), replyCircleBottom + TOP_BTN_GAP * s);
+        } else if (topButtonsShown(st)) {
+            // верх подложки = верх кругов − 32 px; выше верха вью подложка не рисуется
+            need = 32f * s;
+        }
+        if (need >= 0f) {
             try {
                 int contTop = posInView(view, st.cont).top;
                 float pillTop = pillTop(st, s, cy, contTop);
-                float tvBottom = tv.getTop() + tv.getHeight();
-                want = Math.max(0, Math.round(st.topRoom + tvBottom + 32f * s - pillTop));
+                want = Math.max(0, Math.round(st.topRoom + need - pillTop));
             } catch (Throwable e) {
                 FileLog.e(e);
                 return;
