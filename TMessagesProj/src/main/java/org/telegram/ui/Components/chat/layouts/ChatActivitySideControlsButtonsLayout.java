@@ -79,6 +79,12 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
         this.resourcesProvider = resourcesProvider;
     }
 
+    private boolean solidButtons;
+    /** Кнопки с плотной (непрозрачной) подложкой цвета colorProvider. Задавать до первого показа. */
+    public void setSolidButtons(boolean solid) {
+        solidButtons = solid;
+    }
+
     private int sizeOverrideDp;
     /** Размер кнопок (кроме скрепки) в dp, как у кругов нижней панели; 0 — штатные 56dp. Задавать до первого показа. */
     public void setButtonSizeDp(int sizeDp) {
@@ -249,6 +255,10 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
                 colorProvider,
                 buttonIcons[buttonId]
             );
+
+            if (solidButtons && colorProvider != null) {
+                button.setSolidFill(colorProvider::getBackgroundColor);
+            }
 
             button.setPivotX(dp(size / 2f));
             button.setPivotY(dp(size / 2f + 8));
