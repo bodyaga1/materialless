@@ -64,6 +64,8 @@ public final class InputPlate {
 
     private static final float DIAM = 140f;
     private static final float DONE_DIAM = DIAM;
+    /** Зазор между кругами «Ai»/«развернуть» сверху и скрепкой/кнопкой справа снизу (px на 1080). */
+    private static final float TOP_BTN_GAP = 24f;
     private static final float FWD_PLATE_UP = 20f;
     private static final float AV_CX = 270f;
     private static final float AV_DIAM = 96f;
@@ -109,7 +111,7 @@ public final class InputPlate {
     private static final class State {
         // найденные виды панели
         boolean bound;
-        ImageView att, bell, bot;
+        ImageView att, bell, bot, ai, rich, sug;
         View emo;
         EditText edit;
         FrameLayout cont, tfc, sc, avc;
@@ -141,6 +143,8 @@ public final class InputPlate {
         boolean noattActive;
         GradientDrawable noattCircle;
         GradientDrawable bellCircle;
+        GradientDrawable aiCircle, richCircle;
+        boolean pillTopBtn;
         Drawable emoOrig;
 
         // раскладка кнопок применена: справа рисуется наш круг
@@ -431,6 +435,14 @@ public final class InputPlate {
         if (bell != null && (force || bell.getColorFilter() != st.attFilter)) {
             bell.setColorFilter(st.attFilter);
         }
+        ImageView ai = st.ai;
+        if (ai != null && (force || ai.getColorFilter() != st.attFilter)) {
+            ai.setColorFilter(st.attFilter);
+        }
+        ImageView rich = st.rich;
+        if (rich != null && (force || rich.getColorFilter() != st.attFilter)) {
+            rich.setColorFilter(st.attFilter);
+        }
         View emo = st.emo;
         if (emo instanceof ImageView) {
             if (force || ((ImageView) emo).getColorFilter() != st.emoFilter) {
@@ -591,6 +603,8 @@ public final class InputPlate {
             st.al = (LinearLayout) asType(field(view, "attachLayout"), LinearLayout.class);
             st.bell = (ImageView) asType(field(view, "notifyButton"), ImageView.class);
             st.bot = (ImageView) asType(field(view, "botButton"), ImageView.class);
+            st.ai = (ImageView) asType(field(view, "aiButton"), ImageView.class);
+            st.rich = (ImageView) asType(field(view, "richButton"), ImageView.class);
             if (st.att != null || st.emo != null) {
                 st.bound = true;
             }
@@ -934,14 +948,14 @@ public final class InputPlate {
             contTop = cont.getTop();
         }
         int bottomY = Math.round(st.cy + D / 2f);
-        int topY = Math.round(Math.min(st.cy - D / 2f,
-                contTop + CENTER_DY * s - (D - AndroidUtilities.dp(44)) / 2f));
+        boolean topBtn = topButtonsShown(st);
+        int topY = Math.round(pillTop(st, s, st.cy, contTop));
         int insetTop = topY - contTop;
         int insetBottom = ch - (bottomY - contTop);
         int left = (int) (210 * s);
         int right = Math.max(0, (int) (cw - 870 * s));
         if (st.pillValid && st.pillW == cw && st.pillH == ch && st.pillTop == insetTop
-                && st.pillBottom == insetBottom && st.pillColor == st.dark) {
+                && st.pillBottom == insetBottom && st.pillColor == st.dark && st.pillTopBtn == topBtn) {
             return;
         }
         GradientDrawable pill = new GradientDrawable();
@@ -955,6 +969,7 @@ public final class InputPlate {
         st.pillTop = insetTop;
         st.pillBottom = insetBottom;
         st.pillColor = st.dark;
+        st.pillTopBtn = topBtn;
         st.pillCw = cw;
     }
 
@@ -1064,8 +1079,7 @@ public final class InputPlate {
             } catch (Throwable e) {
                 contTop = cont.getTop();
             }
-            float pillTop = Math.min(cy - D / 2f,
-                    contTop + CENTER_DY * s - (D - AndroidUtilities.dp(44)) / 2f);
+            float pillTop = pillTop(st, s, cy, contTop);
             top = Math.min(top, pillTop - (PLATE_R * s - D / 2f));
         }
         View tv = (View) asType(field(view, "topView"), View.class);
@@ -1333,6 +1347,10 @@ public final class InputPlate {
             }
         }
 
+        placeTopButton(view, st, st.ai, false, s, cy, busy);
+        placeTopButton(view, st, st.rich, true, s, cy, busy);
+        placeSuggest(view, st, emo, busy);
+
         float cySend = cy;
         if (preview && st.plateTopInset > 0) {
             // кнопка отправки чуть выше подложки: круг целиком над её верхним краем
@@ -1340,6 +1358,99 @@ public final class InputPlate {
             cySend = Math.max(Math.min(cy, lifted), 0f);
         }
         placeRight(view, st, s, cySend);
+    }
+
+    /** Верх «таблетки» в координатах view; с кнопками «Ai»/«развернуть» она не ниже двух кругов друг над другом. */
+    private static float pillTop(State st, float s, float cy, int contTop) {
+        float D = DIAM * s;
+        float t = Math.min(cy - D / 2f, contTop + CENTER_DY * s - (D - AndroidUtilities.dp(44)) / 2f);
+        if (topButtonsShown(st)) {
+            t = Math.min(t, cy + D / 2f - (2f * D + TOP_BTN_GAP * s));
+        }
+        return t;
+    }
+
+    /** Кнопки «Ai» и «развернуть» сейчас на экране (поле выросло больше чем на две строки). */
+    private static boolean topButtonsShown(State st) {
+        return (st.ai != null && st.ai.getVisibility() == View.VISIBLE)
+                || (st.rich != null && st.rich.getVisibility() == View.VISIBLE);
+    }
+
+    private static ImageView suggestOf(ChatActivityEnterView view, State st) {
+        if (st.sug == null) {
+            st.sug = (ImageView) asType(field(view, "suggestButton"), ImageView.class);
+        }
+        return st.sug;
+    }
+
+    /**
+     * «Ai» и «развернуть»: круглые подложки как у скрепки (диаметр DIAM), «Ai» в колонке скрепки, «развернуть» в колонке
+     * кнопки справа; верх круга на одной линии с верхом «таблетки», отступ до краёв подложки тот же, что у нижних кнопок.
+     */
+    private static void placeTopButton(ChatActivityEnterView view, State st, ImageView b, boolean right, float s, float cy, boolean busy) {
+        if (b == null) {
+            return;
+        }
+        if (b.getVisibility() != View.VISIBLE || b.getWidth() <= 0 || busy) {
+            return;
+        }
+        float D = DIAM * s;
+        int contTop;
+        try {
+            contTop = posInView(view, st.cont).top;
+        } catch (Throwable e) {
+            contTop = st.cont != null ? st.cont.getTop() : 0;
+        }
+        float targetY = pillTop(st, s, cy, contTop) + D / 2f;
+        float targetX = (right ? RIGHT_CX : 101.5f) * s;
+
+        GradientDrawable circle = right ? st.richCircle : st.aiCircle;
+        if (circle == null) {
+            circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            if (right) {
+                st.richCircle = circle;
+            } else {
+                st.aiCircle = circle;
+            }
+        }
+        circle.setColor(st.dark);
+        if (b.getBackground() != circle) {
+            b.setBackground(circle);
+        }
+        unclip(b, view);
+        // у кнопок своя анимация появления (масштаб 0.6..1 вместе с альфой): держим её, но от размера DIAM
+        float appear = 0.6f + 0.4f * clamp(b.getAlpha(), 0f, 1f);
+        float f = D / Math.max(b.getWidth(), b.getHeight()) * appear;
+        b.setPivotX(b.getWidth() / 2f);
+        b.setPivotY(b.getHeight() / 2f);
+        if (Math.abs(b.getScaleX() - f) > 0.001f) {
+            b.setScaleX(f);
+            b.setScaleY(f);
+        }
+        try {
+            float[] c = centerInView(view, b);
+            b.setTranslationX(targetX - c[0]);
+            b.setTranslationY(targetY - c[1]);
+        } catch (Throwable e) {
+            FileLog.e(e);
+        }
+    }
+
+    /** Значок «$» (платные сообщения): по вертикали на одном уровне с эмодзи, по горизонтали на родном месте. */
+    private static void placeSuggest(ChatActivityEnterView view, State st, View emo, boolean busy) {
+        ImageView sug = suggestOf(view, st);
+        if (sug == null || emo == null || busy || sug.getVisibility() != View.VISIBLE
+                || sug.getWidth() <= 0 || emo.getWidth() <= 0) {
+            return;
+        }
+        try {
+            float emoY = centerInView(view, emo)[1] + emo.getTranslationY();
+            float[] c = centerInView(view, sug);
+            sug.setTranslationY(emoY - c[1]);
+        } catch (Throwable e) {
+            FileLog.e(e);
+        }
     }
 
     /** Итеративно подгоняет центр кнопки в точку (x, y) через translation. */
