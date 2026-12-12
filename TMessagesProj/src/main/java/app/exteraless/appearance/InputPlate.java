@@ -4,6 +4,7 @@ import android.graphics.Canvas;
 import android.graphics.Path;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.view.Gravity;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -143,7 +144,9 @@ public final class InputPlate {
         boolean noattActive;
         GradientDrawable noattCircle;
         GradientDrawable bellCircle;
-        GradientDrawable aiCircle, richCircle;
+        GradientDrawable aiCircle, richCircle, trashCircle;
+        android.graphics.drawable.Drawable trashOrig;
+        boolean trashStyled;
         boolean pillTopBtn;
         Drawable emoOrig;
 
@@ -1268,7 +1271,10 @@ public final class InputPlate {
         }
 
         if (emo.getWidth() > 0) {
-            emo.setTranslationX((291f + shift) * s - emo.getWidth() / 2f - emo.getLeft());
+            // отступы эмодзи до левого и до нижнего края «таблетки» равны: расстояние от центра до низа — D/2 - 1.5,
+            // столько же откладываем от левого края (210); так в любой высоте поля
+            final float emoGap = D / 2f - 1.5f * s;
+            emo.setTranslationX(210f * s + emoGap + shift * s - emo.getWidth() / 2f - emo.getLeft());
             emo.setTranslationY(att.getTranslationY() + 1.5f * s);
         }
 
@@ -1351,13 +1357,97 @@ public final class InputPlate {
         placeTopButton(view, st, st.rich, true, s, cy, busy);
         placeSuggest(view, st, emo, busy);
 
-        float cySend = cy;
-        if (preview && st.plateTopInset > 0) {
-            // кнопка отправки чуть выше подложки: круг целиком над её верхним краем
-            float lifted = st.plateTopInset - AndroidUtilities.dp(8) - D / 2f;
-            cySend = Math.max(Math.min(cy, lifted), 0f);
+        // предпросмотр голосового: мусорка на подложке слева, ползунок размером с «таблетку», отправка в баре на том же уровне
+        placePreview(view, st, s, cy, preview);
+        placeRight(view, st, s, cy);
+    }
+
+    /** Насколько подложка выше верха «таблетки» (зазор над кнопками): стрелку вниз и «@» ставят над подложкой. */
+    public static float plateOverhangPx(ChatActivityEnterView view) {
+        if (view == null || view.getWidth() <= 0) {
+            return 0f;
         }
-        placeRight(view, st, s, cySend);
+        return (PLATE_R - DIAM / 2f) * view.getWidth() / 1080f;
+    }
+
+    /**
+     * Предпросмотр голосового (New Voice): мусорка — круглая подложка в колонке скрепки, ползунок с таймером
+     * занимает «таблетку» (x 210..870, высота DIAM), кнопка отправки остаётся в баре. Вне предпросмотра возвращает
+     * мусорку как была.
+     */
+    private static void placePreview(ChatActivityEnterView view, State st, float s, float cy, boolean preview) {
+        final View trash = (View) asType(field(view, "recordDeleteImageView"), View.class);
+        if (trash == null) {
+            return;
+        }
+        if (!preview) {
+            if (st.trashStyled) {
+                st.trashStyled = false;
+                trash.setScaleX(1f);
+                trash.setScaleY(1f);
+                trash.setTranslationX(0f);
+                trash.setTranslationY(0f);
+                if (st.trashOrig != null && trash.getBackground() == st.trashCircle) {
+                    trash.setBackground(st.trashOrig);
+                }
+            }
+            return;
+        }
+        final float D = DIAM * s;
+        if (trash.getWidth() > 0) {
+            if (!st.trashStyled) {
+                st.trashStyled = true;
+                st.trashOrig = trash.getBackground();
+            }
+            if (st.trashCircle == null) {
+                st.trashCircle = new GradientDrawable();
+                st.trashCircle.setShape(GradientDrawable.OVAL);
+            }
+            st.trashCircle.setColor(st.dark);
+            if (trash.getBackground() != st.trashCircle) {
+                trash.setBackground(st.trashCircle);
+            }
+            unclip(trash, view);
+            trash.setPivotX(trash.getWidth() / 2f);
+            trash.setPivotY(trash.getHeight() / 2f);
+            final float f = D / Math.max(trash.getWidth(), trash.getHeight());
+            if (Math.abs(trash.getScaleX() - f) > 0.001f) {
+                trash.setScaleX(f);
+                trash.setScaleY(f);
+            }
+            try {
+                final float[] c = centerInView(view, trash);
+                trash.setTranslationX(101.5f * s - c[0]);
+                trash.setTranslationY(cy - c[1]);
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+        }
+        final View track = (View) asType(field(view, "audioTimelineView"), View.class);
+        final View panel = view.recordedAudioPanel;
+        if (track == null || panel == null || track.getWidth() <= 0 || panel.getWidth() <= 0
+                || !(track.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
+            return;
+        }
+        try {
+            final Rect pr = posInView(view, panel);
+            final int left = Math.round(210f * s - pr.left);
+            final int right = Math.round(pr.right - 870f * s);
+            final int h = Math.round(D);
+            final int bottom = Math.round(pr.bottom - (cy + D / 2f));
+            final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) track.getLayoutParams();
+            if (lp.leftMargin != left || lp.rightMargin != right || lp.height != h || lp.bottomMargin != bottom
+                    || lp.gravity != (Gravity.BOTTOM | Gravity.LEFT)) {
+                lp.gravity = Gravity.BOTTOM | Gravity.LEFT;
+                lp.leftMargin = left;
+                lp.rightMargin = right;
+                lp.height = h;
+                lp.bottomMargin = bottom;
+                track.setLayoutParams(lp);
+            }
+        } catch (Throwable e) {
+            FileLog.e(e);
+        }
     }
 
     /** Верх «таблетки» в координатах view; с кнопками «Ai»/«развернуть» она не ниже двух кругов друг над другом. */
