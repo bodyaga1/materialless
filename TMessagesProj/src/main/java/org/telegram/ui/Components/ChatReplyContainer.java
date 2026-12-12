@@ -49,6 +49,29 @@ public class ChatReplyContainer extends FrameLayout {
         return layouts[0];
     }
 
+    // размеры круглой подложки иконки ответа и сдвиг текстов, px; -1 — штатные (46dp круг, тексты от 68dp)
+    private int glassSizePx = -1, glassTopPx, glassTextLeftPx, glassTextTopPx;
+    private int glassVersion;
+
+    /** Размер круга иконки ответа, его отступ сверху и левый/верхний отступ текстов (всё в px). */
+    public void setGlassMetrics(int sizePx, int topPx, int textLeftPx, int textTopPx) {
+        if (glassSizePx == sizePx && glassTopPx == topPx && glassTextLeftPx == textLeftPx && glassTextTopPx == textTopPx) {
+            return;
+        }
+        glassSizePx = sizePx;
+        glassTopPx = topPx;
+        glassTextLeftPx = textLeftPx;
+        glassTextTopPx = textTopPx;
+        glassVersion++;
+    }
+
+    private static FrameLayout.LayoutParams px(int w, int h, int left, int top) {
+        final FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(w, h, Gravity.TOP | Gravity.LEFT);
+        p.leftMargin = left;
+        p.topMargin = top;
+        return p;
+    }
+
     /** Иконка ответа на круглой подложке (как кнопки нижней панели); fill = 0 возвращает обычный вид. */
     public void setGlassIcon(boolean on, int fill, int iconColor) {
         for (Layout l : layouts) {
@@ -122,17 +145,23 @@ public class ChatReplyContainer extends FrameLayout {
 
         private boolean glassIcon;
         private int glassIconColor;
+        private int glassAppliedVersion = -1;
 
         public void setGlassIcon(boolean on, int fill, int iconColor) {
             if (on) {
-                if (!glassIcon) {
+                if (!glassIcon || glassAppliedVersion != glassVersion) {
                     glassIcon = true;
-                    icon.setLayoutParams(LayoutHelper.createFrame(46, 46, Gravity.TOP | Gravity.LEFT, 0, 1, 0, 0));
-                    final int left = 68;
-                    name.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 18, Gravity.TOP | Gravity.LEFT, left, 6, 0, 0));
-                    obj.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 18, Gravity.TOP | Gravity.LEFT, left, 24, 0, 0));
-                    objHint.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 18, Gravity.TOP | Gravity.LEFT, left, 24, 0, 0));
-                    image.setLayoutParams(LayoutHelper.createFrame(34, 34, Gravity.TOP | Gravity.LEFT, left, 6, 0, 0));
+                    glassAppliedVersion = glassVersion;
+                    final boolean custom = glassSizePx > 0;
+                    final int size = custom ? glassSizePx : dp(46);
+                    final int top = custom ? glassTopPx : dp(1);
+                    final int left = custom ? glassTextLeftPx : dp(68);
+                    final int textTop = custom ? glassTextTopPx : dp(6);
+                    icon.setLayoutParams(px(size, size, 0, top));
+                    name.setLayoutParams(px(FrameLayout.LayoutParams.MATCH_PARENT, dp(18), left, textTop));
+                    obj.setLayoutParams(px(FrameLayout.LayoutParams.MATCH_PARENT, dp(18), left, textTop + dp(18)));
+                    objHint.setLayoutParams(px(FrameLayout.LayoutParams.MATCH_PARENT, dp(18), left, textTop + dp(18)));
+                    image.setLayoutParams(px(dp(34), dp(34), left, textTop));
                 }
                 final android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
                 circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
