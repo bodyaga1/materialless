@@ -147,6 +147,29 @@ public class ChatReplyContainer extends FrameLayout {
         private int glassIconColor;
         private int glassAppliedVersion = -1;
 
+        // у ответа на сообщение с медиа слева от текстов стоит превью-картинка
+        private boolean imageShown;
+
+        /** Превью-картинка показана: тексты стоят правее неё, сама картинка — на левой грани текстов. */
+        public void setImageShown(boolean shown) {
+            imageShown = shown;
+            if (glassIcon) {
+                relayoutGlassTexts();
+            }
+        }
+
+        /** Тексты и превью в режиме круглых подложек: левая грань задана снаружи (грань «таблетки» ввода). */
+        private void relayoutGlassTexts() {
+            final boolean custom = glassSizePx > 0;
+            final int left = custom ? glassTextLeftPx : dp(68);
+            final int textTop = custom ? glassTextTopPx : dp(6);
+            final int textLeft = left + (imageShown ? dp(34 + 8) : 0);
+            name.setLayoutParams(px(FrameLayout.LayoutParams.MATCH_PARENT, dp(18), textLeft, textTop));
+            obj.setLayoutParams(px(FrameLayout.LayoutParams.MATCH_PARENT, dp(18), textLeft, textTop + dp(18)));
+            objHint.setLayoutParams(px(FrameLayout.LayoutParams.MATCH_PARENT, dp(18), textLeft, textTop + dp(18)));
+            image.setLayoutParams(px(dp(34), dp(34), left, textTop + dp(1)));
+        }
+
         public void setGlassIcon(boolean on, int fill, int iconColor) {
             if (on) {
                 if (!glassIcon || glassAppliedVersion != glassVersion) {
@@ -155,13 +178,8 @@ public class ChatReplyContainer extends FrameLayout {
                     final boolean custom = glassSizePx > 0;
                     final int size = custom ? glassSizePx : dp(46);
                     final int top = custom ? glassTopPx : dp(1);
-                    final int left = custom ? glassTextLeftPx : dp(68);
-                    final int textTop = custom ? glassTextTopPx : dp(6);
                     icon.setLayoutParams(px(size, size, 0, top));
-                    name.setLayoutParams(px(FrameLayout.LayoutParams.MATCH_PARENT, dp(18), left, textTop));
-                    obj.setLayoutParams(px(FrameLayout.LayoutParams.MATCH_PARENT, dp(18), left, textTop + dp(18)));
-                    objHint.setLayoutParams(px(FrameLayout.LayoutParams.MATCH_PARENT, dp(18), left, textTop + dp(18)));
-                    image.setLayoutParams(px(dp(34), dp(34), left, textTop));
+                    relayoutGlassTexts();
                 }
                 final android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
                 circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
