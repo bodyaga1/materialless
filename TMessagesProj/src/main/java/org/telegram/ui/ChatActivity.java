@@ -1598,9 +1598,12 @@ public class ChatActivity extends BaseFragment implements
         });
     }
 
+    /** Скрепка в шапке (превращение «⋮» в скрепку при наборе текста) отключена. */
+    private static final boolean ALLOW_HEADER_ATTACH = false;
+
     public void showHeaderItem(boolean show) {
         if (show) {
-            if (chatActivityEnterView.hasText() && TextUtils.isEmpty(chatActivityEnterView.getSlowModeTimer()) && !isSidebarAttach()) {
+            if (ALLOW_HEADER_ATTACH && chatActivityEnterView.hasText() && TextUtils.isEmpty(chatActivityEnterView.getSlowModeTimer()) && !isSidebarAttach()) {
                 if (attachItem != null) {
                     attachItem.setVisibility(View.VISIBLE);
                 }
@@ -2659,7 +2662,7 @@ public class ChatActivity extends BaseFragment implements
                 return;
             }
             if (TextUtils.isEmpty(chatActivityEnterView.getSlowModeTimer())) {
-                boolean showAttachItem = !isTitleCentered();
+                boolean showAttachItem = ALLOW_HEADER_ATTACH && !isTitleCentered();
                 if (headerItem != null) {
                     headerItem.setVisibility(showAttachItem ? View.GONE : View.VISIBLE);
                 }
@@ -4708,7 +4711,7 @@ public class ChatActivity extends BaseFragment implements
             protected boolean onAvatarClick() {
                 if (isTitleCentered()) {
                     if (headerItem != null) {
-                        if (attachItem != null && chatActivityEnterView.hasText() && TextUtils.isEmpty(chatActivityEnterView.getSlowModeTimer()) && (currentChat == null || ChatObject.canSendPlain(currentChat))) {
+                        if (ALLOW_HEADER_ATTACH && attachItem != null && chatActivityEnterView.hasText() && TextUtils.isEmpty(chatActivityEnterView.getSlowModeTimer()) && (currentChat == null || ChatObject.canSendPlain(currentChat))) {
                             attachItem.createView().performClick();
                             return true;
                         }
@@ -4823,7 +4826,7 @@ public class ChatActivity extends BaseFragment implements
             searchIconItem = menu.addItem(search, isSupportedTags() ? R.drawable.navbar_search_tag : R.drawable.outline_header_search);
             searchIconItem.setContentDescription(LocaleController.getString(R.string.Search));
             searchItem = menu.addItem(chat_menu_search, R.drawable.outline_header_search, themeDelegate);
-            searchItem.setSearchPaddingStart(7);
+            searchItem.setSearchPaddingStart(app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() ? 23 : 7);
             searchItem.setIsSearchField(true);
             searchItem.setActionBarMenuItemSearchListener(getSearchItemListener());
             searchItem.setSearchFieldHint(isSupportedTags() ? LocaleController.getString(R.string.SavedTagSearchHint) : LocaleController.getString(R.string.Search));
@@ -43590,7 +43593,7 @@ public class ChatActivity extends BaseFragment implements
             searchItem.setSearchFieldCaption(null);
             animatorSearchFieldVisibility.setValue(false, true);
             animatorSearchHashtagHistoryVisibility.setValue(false, true);
-            if (chatActivityEnterView.hasText() && TextUtils.isEmpty(chatActivityEnterView.getSlowModeTimer()) && (currentChat == null || ChatObject.canSendPlain(currentChat)) && !isSidebarAttach()) {
+            if (ALLOW_HEADER_ATTACH && chatActivityEnterView.hasText() && TextUtils.isEmpty(chatActivityEnterView.getSlowModeTimer()) && (currentChat == null || ChatObject.canSendPlain(currentChat)) && !isSidebarAttach()) {
                 boolean showAttachItem = !isTitleCentered();
                 if (headerItem != null) {
                     headerItem.setVisibility(showAttachItem ? View.GONE : View.VISIBLE);
