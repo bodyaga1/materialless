@@ -68,9 +68,9 @@ public final class InputPlate {
     /** Зазор между кругами «Ai»/«развернуть» сверху и скрепкой/кнопкой справа снизу (px на 1080). */
     private static final float TOP_BTN_GAP = 24f;
     private static final float FWD_PLATE_UP = 20f;
-    private static final float AV_CX = 270f;
+    private static final float AV_CX = 280f; // 210 (левый край «таблетки») + 48 (радиус) + 22 (= отступ снизу: DIAM/2 - 48)
     private static final float AV_DIAM = 96f;
-    private static final float AV_SHIFT = 84f;
+    private static final float AV_SHIFT = 94f;
 
     /** Насколько панель выше родной (px на 1080): подложка начинается выше, кнопкам хватает места. */
     private static final float EXTRA_TOP = 48f;
@@ -159,6 +159,8 @@ public final class InputPlate {
         float cy;
         boolean pillValid;
         int pillW, pillH, pillTop, pillBottom, pillColor;
+        /** Сколько px добавлено сверху к отступу контейнера поля, чтобы круги «Ai»/«развернуть» не наезжали на панель ответа. */
+        int topRoom;
         int bigPillAlpha = 255;
         int sendSize = -1;
         int doneSize = -1;
@@ -840,7 +842,7 @@ public final class InputPlate {
 
         // панель чуть выше родной: кнопки диаметром DIAM помещаются целиком
         if (st.tfc != null) {
-            int want = AndroidUtilities.dp(1) + Math.round(EXTRA_TOP * s);
+            int want = AndroidUtilities.dp(1) + Math.round(EXTRA_TOP * s) + st.topRoom;
             if (st.tfc.getPaddingTop() != want) {
                 st.tfc.setPadding(st.tfc.getPaddingLeft(), want, st.tfc.getPaddingRight(), st.tfc.getPaddingBottom());
             }
@@ -1103,7 +1105,7 @@ public final class InputPlate {
         }
         View tv = (View) asType(field(view, "topView"), View.class);
         if (tv != null && tv.getVisibility() == View.VISIBLE && tv.getHeight() > 0) {
-            top = Math.min(top, tv.getTop() + tv.getTranslationY() - 12f * s);
+            top = Math.min(top, tv.getTop() + tv.getTranslationY());
         }
         int want = Math.max(0, Math.round(top));
         // верх подложки плавно догоняет цель (раньше прыгал на каждый шаг роста поля)
@@ -1271,6 +1273,7 @@ public final class InputPlate {
         // общий центр строки: скрепка, «таблетка», эмодзи, текст и круг справа
         final float cy = rowCenter(view, att, s);
         st.cy = cy;
+        adjustTopViewRoom(view, st, s, cy);
         updatePlateTop(view, st, s, cy);
         try {
             float[] c = centerInView(view, att);
@@ -1373,6 +1376,17 @@ public final class InputPlate {
             }
         }
 
+        // значок «$»: текст не заходит под него
+        try {
+            ImageView sugV = suggestOf(view, st);
+            if (sugV != null && !busy && emo.getWidth() > 0 && sugV.getVisibility() == View.VISIBLE && sugV.getWidth() > 0) {
+                float sugLeft = (suggestCenterX(s, emo, sugV) - sugV.getWidth() / 2f) / s;
+                rightEdge = Math.min(rightEdge, sugLeft - 8f);
+            }
+        } catch (Throwable e) {
+            FileLog.e(e);
+        }
+
         if (edit != null) {
             edit.setTranslationX((367f + shift) * s - edit.getLeft());
             edit.setTranslationY(att.getTranslationY() - 2.5f * s);
@@ -1385,7 +1399,7 @@ public final class InputPlate {
 
         placeTopButton(view, st, st.ai, false, s, cy, busy);
         placeTopButton(view, st, st.rich, true, s, cy, busy);
-        placeSuggest(view, st, emo, busy);
+        placeSuggest(view, st, emo, busy, s);
 
         // предпросмотр голосового: мусорка на подложке слева, ползунок размером с «таблетку», отправка в баре на том же уровне
         placePreview(view, st, s, cy, preview);
@@ -1558,7 +1572,7 @@ public final class InputPlate {
     }
 
     /** Значок «$» (платные сообщения): по вертикали на одном уровне с эмодзи, по горизонтали на родном месте. */
-    private static void placeSuggest(ChatActivityEnterView view, State st, View emo, boolean busy) {
+    private static void placeSuggest(ChatActivityEnterView view, State st, View emo, boolean busy, float s) {
         ImageView sug = suggestOf(view, st);
         if (sug == null || emo == null || busy || sug.getVisibility() != View.VISIBLE
                 || sug.getWidth() <= 0 || emo.getWidth() <= 0) {
@@ -1568,9 +1582,48 @@ public final class InputPlate {
             float emoY = centerInView(view, emo)[1] + emo.getTranslationY();
             float[] c = centerInView(view, sug);
             sug.setTranslationY(emoY - c[1]);
+            // справа от края «таблетки» (870) до значка тот же отступ, что слева до эмодзи
+            sug.setTranslationX(suggestCenterX(s, emo, sug) - c[0]);
         } catch (Throwable e) {
             FileLog.e(e);
         }
+    }
+
+    /**
+     * Панель ответа/правки (topView) над выросшим полем: круги «Ai» и «развернуть» стоят на верхнем краю «таблетки»,
+     * а та не ниже двух кругов, поэтому без запаса они наезжали на кнопки панели ответа. Добавляем сверху отступ
+     * ровно на нехватку (плюс зазор), когда нехватки нет — убираем.
+     */
+    private static void adjustTopViewRoom(ChatActivityEnterView view, State st, float s, float cy) {
+        final FrameLayout tfc = st.tfc;
+        // пока предыдущее изменение отступа не прошло раскладку, геометрия устарела: ждём
+        if (tfc == null || st.cont == null || tfc.isLayoutRequested() || isForwardBar(view, st)) {
+            return;
+        }
+        int want = 0;
+        View tv = (View) asType(field(view, "topView"), View.class);
+        if (tv != null && tv.getVisibility() == View.VISIBLE && tv.getHeight() > 0 && topButtonsShown(st)) {
+            try {
+                int contTop = posInView(view, st.cont).top;
+                float pillTop = pillTop(st, s, cy, contTop);
+                float tvBottom = tv.getTop() + tv.getHeight();
+                want = Math.max(0, Math.round(st.topRoom + tvBottom + 32f * s - pillTop));
+            } catch (Throwable e) {
+                FileLog.e(e);
+                return;
+            }
+        }
+        if (want != st.topRoom) {
+            st.topRoom = want;
+            tfc.setPadding(tfc.getPaddingLeft(), AndroidUtilities.dp(1) + Math.round(EXTRA_TOP * s) + want,
+                    tfc.getPaddingRight(), tfc.getPaddingBottom());
+        }
+    }
+
+    /** Центр значка «$» по X (px): зеркально эмодзи, отступ до правого края «таблетки» (870) как у эмодзи до левого (210). */
+    private static float suggestCenterX(float s, View emo, View sug) {
+        final float marginEmo = (DIAM / 2f - 1.5f) * s - emo.getWidth() / 2f;
+        return 870f * s - marginEmo - sug.getWidth() / 2f;
     }
 
     /** Итеративно подгоняет центр кнопки в точку (x, y) через translation. */
