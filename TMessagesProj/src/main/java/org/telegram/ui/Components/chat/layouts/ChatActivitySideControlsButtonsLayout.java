@@ -126,6 +126,10 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
     }
 
     public void showButton(final int buttonId, boolean show, boolean animated) {
+        if (solidButtons && buttonId == BUTTON_ATTACH) {
+            // со скрепкой в панели ввода отдельная скрепка над стрелками не нужна
+            show = false;
+        }
         if (buttonHolders[buttonId] == null && !show) {
             return;
         }
