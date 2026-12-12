@@ -54,14 +54,10 @@ public class ChatActivityBlurredRoundPageDownButton extends FrameLayout {
     @Override
     protected void dispatchDraw(Canvas canvas) {
         if (solidFill != null && buttonView != null && buttonView.getWidth() > 0) {
-            if (solidPaint == null) {
-                solidPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            }
-            solidPaint.setColor(solidFill.getAsInt() | 0xFF000000);
-            final float cx = (buttonView.getLeft() + buttonView.getRight()) / 2f;
-            final float cy = (buttonView.getTop() + buttonView.getBottom()) / 2f;
-            final float r = Math.min(buttonView.getWidth(), buttonView.getHeight()) / 2f;
-            canvas.drawCircle(cx, cy, r, solidPaint);
+            // один ровный сплошной круг на весь размер кнопки: раньше под стеклом лежал второй круг другого размера
+            // (стекло уже на 6dp и с радиусом 22dp), из-за чего кнопка казалась маленькой и с двойным ободком
+            buttonView.setOpaqueExact(true);
+            buttonView.setOpaqueFill(solidFill.getAsInt() | 0xFF000000);
         }
         super.dispatchDraw(canvas);
     }
