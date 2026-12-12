@@ -1,3 +1,15 @@
+[en.md](https://github.com/user-attachments/files/36256154/en.md)
+## 1.6.6
+**Changed**
+- Voice-to-text field (paused): the extra send plane in the field's top-right corner, next to the text, is gone; the field no longer reserves room for it, and sending stays on the bottom bar button
+- Plates now take the header's colour: the circles under the paperclip, trash, “Ai”, “expand”, the scroll-down arrow and “@”, the voice-to-text field with its gear, language, “Enhance” and ↶ pills, and the input pill all use the same fill as the header buttons
+- Scroll-down arrow and “@”: one even solid circle at 90% of the microphone circle (it was a smaller glass ring over a second circle, so it looked small and doubled); it now stands right above the real top of the input plate, so it no longer sits on it or gets cut by it when the field grows
+- Voice message preview: the timer strip now fills the whole pill, with fully rounded ends, instead of a thinner band inside a taller plate
+
+**Fixed**
+- The input plate's top edge now glides to its new height when the field grows or shrinks instead of jumping step by step
+- The “Ai” and “expand” circles are no longer cut off at the top while the field is growing
+
 ## 1.6.5
 **Changed**
 - Scroll-down arrow and “@” buttons: now 75% of the microphone circle, solid (no transparency), and centred exactly above the microphone button
