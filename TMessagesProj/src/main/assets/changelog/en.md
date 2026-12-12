@@ -1,4 +1,25 @@
-## 1.6.2
+## 1.6.5
+**Changed**
+- Scroll-down arrow and “@” buttons: now 75% of the microphone circle, solid (no transparency), and centred exactly above the microphone button
+- Input field: the “Ai” and “expand” buttons now sit on dark circles the same size as the paperclip and microphone buttons; “Ai” is in the paperclip column and “expand” in the microphone column, level with the top of the field, with the same margin to the plate edges as the bottom buttons
+- When these two buttons are shown, the field is at least as tall as two circles so they never overlap the paperclip and microphone
+- Paid-message “$” icon: now on the same level as the emoji button
+- Voice-to-text field (paused / listening): the field, the gear, the language and “Enhance” pills and the ↶ button are now solid dark plates in the input plate colour; the field has the same side margins as the bottom buttons and the height of the input pill, the gear sits in the paperclip column, the row above the field is 75% of the bottom circles and the send circle sits inside the field with an even margin
+  
+## 1.6.4
+**Changed**
+- Reply panel: the round plate behind the reply icon on the left and the close-reply cross is removed; the icons stay in place, in the paperclip and camera columns
+- Translate bar: the round plate behind the settings icon is removed; the icon stays in the “⋮” button column
+
+## 1.6.3
+**Changed**
+- Reply panel: the reply icon on the left is now a 46dp circle in the input plate colour, with the icon in the paperclip icon colour; it sits in the same column as the paperclip
+- Reply panel: the “Replying to…” texts and the preview are shifted to the right so they no longer overlap the circle
+- Close-reply cross: its plate and icon colour now come from the input plate, and the button sits in the same column as the microphone and camera
+- Scroll-down arrow and “@” buttons: the same size as the input panel circles, the plate is in the colour of the bottom circles, and they are aligned to the microphone column
+- If the input plate style is turned off, all these buttons look as before
+  
+## 1.6.2 
 **Added**
 - Main settings screen in the Material 3 Expressive style: a profile card with a cookie-shaped avatar and “Accounts” and “Edit profile” buttons, an “Update available” banner, materialless and “Plugins” tiles, and an “About” card. Turned on with the “Material 3 Expressive” switch in materialless settings
 
