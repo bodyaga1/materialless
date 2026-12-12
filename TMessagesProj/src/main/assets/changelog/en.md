@@ -5,6 +5,11 @@
 - When these two buttons are shown, the field is at least as tall as two circles so they never overlap the paperclip and microphone
 - Paid-message “$” icon: now on the same level as the emoji button
 - Voice-to-text field (paused / listening): the field, the gear, the language and “Enhance” pills and the ↶ button are now solid dark plates in the input plate colour; the field has the same side margins as the bottom buttons and the height of the input pill, the gear sits in the paperclip column, the row above the field is 75% of the bottom circles and the send circle sits inside the field with an even margin
+- Update banner: tapping it now opens a full “Update” page (version card, “What’s new” grouped from the GitHub changelog, “About the client”, a Download button at the bottom)
+- Update checks: you can now choose how often to check automatically (1, 3, 6, 12 or 24 hours) in the update sheet
+- Input plate: the extra paperclip above the arrow/@ buttons is gone, and the arrow and @ now sit above the plate instead of overlapping it
+- The emoji button now has the same margin to the left and to the bottom edge of the field, at any field height
+- Voice message preview: the bin is on a round plate like the other buttons, the send button stays in the bottom bar level with the bin, and the timer slider fills the dark input fieldmargin
   
 ## 1.6.4
 **Changed**
