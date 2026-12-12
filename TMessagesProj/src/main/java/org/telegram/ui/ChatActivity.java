@@ -7970,8 +7970,8 @@ public class ChatActivity extends BaseFragment implements
         sideControlsButtonsLayout = new ChatActivitySideControlsButtonsLayout(context, resourceProvider, sideButtonsColorProvider, glassBackgroundDrawableFactory);
         if (plateSideButtons) {
             sideControlsButtonsLayout.setSolidButtons(true);
-            // диаметр 75% от круга голосового: 140/1080 ширины панели ввода (экран минус отступы 7dp)
-            final float dPx = app.exteraless.appearance.InputPlate.circleDiameterPx(AndroidUtilities.displaySize.x - dp(14)) * 0.75f;
+            // диаметр 90% от круга голосового (75% было слишком мелко): 140/1080 ширины панели ввода (экран минус отступы 7dp)
+            final float dPx = app.exteraless.appearance.InputPlate.circleDiameterPx(AndroidUtilities.displaySize.x - dp(14)) * 0.9f;
             sideControlsButtonsLayout.setButtonSizeDp(Math.round(dPx / AndroidUtilities.density));
             sideControlsButtonsLayout.addOnLayoutChangeListener((v, l, tp, r, bt, ol, ot, or_, ob) -> alignSideButtonsWithSendCircle());
         }
@@ -12575,6 +12575,17 @@ public class ChatActivity extends BaseFragment implements
                 // подложка панели ввода выше «таблетки»: стрелка и @ встают над подложкой, а не на ней
                 - (app.exteraless.appearance.InputPlate.styled(chatActivityEnterView)
                     ? app.exteraless.appearance.InputPlate.plateOverhangPx(chatActivityEnterView) : 0f);
+            // materialless: низ круга стоит ровно над реальным верхом подложки (с запасом 8dp), а не по расчёту от высоты поля —
+            // при многострочном поле кнопка больше не заезжает на подложку и не обрезается ею
+            if (app.exteraless.appearance.InputPlate.styled(chatActivityEnterView) && sideControlsButtonsLayout.getHeight() > 0) {
+                final int plateTop = app.exteraless.appearance.InputPlate.plateTopOnScreen(chatActivityEnterView);
+                if (plateTop > 0) {
+                    final int[] sl = new int[2];
+                    sideControlsButtonsLayout.getLocationOnScreen(sl);
+                    final float bottomNoTranslation = sl[1] + sideControlsButtonsLayout.getHeight() - sideControlsButtonsLayout.getTranslationY();
+                    baseTranslationY2 = plateTop - dp(8) - bottomNoTranslation;
+                }
+            }
             sideControlsButtonsLayout.setTranslationY(baseTranslationY2);
         }
 
