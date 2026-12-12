@@ -5,11 +5,15 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 
 import androidx.annotation.DrawableRes;
+
+import java.util.function.IntSupplier;
 
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CounterView;
@@ -37,6 +41,30 @@ public class ChatActivityBlurredRoundPageDownButton extends FrameLayout {
         button.setIconPadding(dp(2));
     }
 
+
+    private IntSupplier solidFill;
+    private Paint solidPaint;
+
+    /** Плотная круглая заливка под стеклом: кнопка не просвечивает. Цвет берётся при каждой отрисовке; null — как раньше. */
+    public void setSolidFill(IntSupplier color) {
+        solidFill = color;
+        invalidate();
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        if (solidFill != null && buttonView != null && buttonView.getWidth() > 0) {
+            if (solidPaint == null) {
+                solidPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            }
+            solidPaint.setColor(solidFill.getAsInt() | 0xFF000000);
+            final float cx = (buttonView.getLeft() + buttonView.getRight()) / 2f;
+            final float cy = (buttonView.getTop() + buttonView.getBottom()) / 2f;
+            final float r = Math.min(buttonView.getWidth(), buttonView.getHeight()) / 2f;
+            canvas.drawCircle(cx, cy, r, solidPaint);
+        }
+        super.dispatchDraw(canvas);
+    }
 
     private boolean reversedCounter;
 
