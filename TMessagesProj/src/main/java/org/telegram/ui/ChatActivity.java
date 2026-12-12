@@ -7970,8 +7970,9 @@ public class ChatActivity extends BaseFragment implements
         sideControlsButtonsLayout = new ChatActivitySideControlsButtonsLayout(context, resourceProvider, sideButtonsColorProvider, glassBackgroundDrawableFactory);
         if (plateSideButtons) {
             sideControlsButtonsLayout.setSolidButtons(true);
-            // диаметр как у скрепки и остальных кругов панели: 140/1080 ширины панели ввода (экран минус отступы 7dp)
-            final float dPx = app.exteraless.appearance.InputPlate.circleDiameterPx(AndroidUtilities.displaySize.x - dp(14));
+            // диаметр как у кнопки голосового: 140/1080 ширины панели ввода (подложка на всю ширину, без отступов 7dp);
+            // после раскладки панели размер уточняется по её реальной ширине (alignSideButtonsWithSendCircle)
+            final float dPx = app.exteraless.appearance.InputPlate.circleDiameterPx(AndroidUtilities.displaySize.x);
             sideControlsButtonsLayout.setButtonSizeDp(Math.round(dPx / AndroidUtilities.density));
             sideControlsButtonsLayout.addOnLayoutChangeListener((v, l, tp, r, bt, ol, ot, or_, ob) -> alignSideButtonsWithSendCircle());
         }
@@ -12554,6 +12555,13 @@ public class ChatActivity extends BaseFragment implements
         if (!app.exteraless.appearance.InputPlate.sendCircleCenterOnScreen(chatActivityEnterView, c)) {
             return;
         }
+        // ширина кнопок = ширина круга голосового (по реальной ширине панели ввода)
+        if (chatActivityEnterView.getWidth() > 0) {
+            final int wantDp = Math.round(app.exteraless.appearance.InputPlate.circleDiameterPx(chatActivityEnterView.getWidth()) / AndroidUtilities.density);
+            if (sideControlsButtonsLayout.getButtonSizeDp() != wantDp) {
+                sideControlsButtonsLayout.setButtonSizeDp(wantDp);
+            }
+        }
         final int[] loc = new int[2];
         sideControlsButtonsLayout.getLocationOnScreen(loc);
         // кнопки стоят у левого края контейнера (gravity LEFT), их центр — левый край + половина размера
@@ -13155,12 +13163,12 @@ public class ChatActivity extends BaseFragment implements
         return Math.max(48, (int) Math.ceil((margin + d) / AndroidUtilities.density) + 3);
     }
 
-    /** Правый отступ текстов панели ответа, dp: не заходят под круг ✕ (его левый край в 172 из 1080 от правого края). */
+    /** Правый отступ текстов панели ответа, dp: тексты кончаются на правой грани «таблетки» ввода (210 из 1080 от правого края), левее круга ✕. */
     private int replyRightMarginDp() {
         if (!app.exteraless.appearance.InputPlate.enabled()) {
             return 52;
         }
-        return Math.max(52, (int) Math.ceil(172f * replyPlateWidth() / 1080f / AndroidUtilities.density) + 4);
+        return Math.max(52, (int) Math.ceil(210f * replyPlateWidth() / 1080f / AndroidUtilities.density));
     }
 
     /** Круглые подложки под ↶ и ✕ в панели ответа: тот же размер и цвет, что у кругов панели ввода, отступы сверху и по бокам равны. */
@@ -13182,8 +13190,8 @@ public class ChatActivity extends BaseFragment implements
             replyCloseImageView.setLayoutParams(lp);
         }
         if (replyLayout != null) {
-            // тексты правее круга ↶ (его центр в 102 из 1080 от левого края) и по вертикали по центру круга
-            replyLayout.setGlassMetrics(size, top, Math.round(102f * s + size / 2f + dp(10)), Math.round(top + size / 2f - dp(18)));
+            // тексты начинаются на левой грани «таблетки» ввода (210 из 1080 от левого края) и по вертикали по центру круга
+            replyLayout.setGlassMetrics(size, top, Math.round(210f * s), Math.round(top + size / 2f - dp(18)));
         }
         final int fill = app.exteraless.appearance.InputPlate.circleColor();
         final int iconColor = app.exteraless.appearance.InputPlate.circleIconColor();
@@ -17837,6 +17845,8 @@ public class ChatActivity extends BaseFragment implements
             replyNameTextView.setLayoutParams(layoutParams1);
             replyObjectTextView.setLayoutParams(layoutParams2);
             replyObjectTextView.setLayoutParams(layoutParams3);
+            // с круглыми подложками тексты и превью стоят от левой грани «таблетки»; превью не перекрывает тексты
+            replyLayout.current().setImageShown(replyImageView.getVisibility() == View.VISIBLE);
             chatActivityEnterView.showTopView(true, openKeyboard);
         } else {
             fieldPanelShown = 0;
