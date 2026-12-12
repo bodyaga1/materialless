@@ -1,4 +1,14 @@
 [en.md](https://github.com/user-attachments/files/36256154/en.md)
+## 1.6.7
+**Changed**
+- Input field: the avatar now has the same margin to the left edge and to the bottom edge of the field; the emoji button and the text moved a little to the right to keep the gap after the avatar
+- Scroll-down arrow and “@”: now the same size as the paperclip circle (they were 90% of it)
+- Reply panel: the reply icon on the left and the close cross are back on round plates, the same size and colour as the other circles of the input panel; the margin from the plate to them is equal on the left, on the right and on top. The “Replying to…” texts moved to fit
+- Paid-message “$” icon: the margin to the right edge of the field is now the same as the sticker button's margin to the left edge, and the text no longer goes under it
+
+**Fixed**
+- Reply panel with a tall field: the reply and close buttons no longer overlap the “Ai” and “expand” circles, and the text you reply to is no longer hidden under the field; the panel makes room above the field
+
 ## 1.6.6
 **Changed**
 - Voice-to-text field (paused): the extra send plane in the field's top-right corner, next to the text, is gone; the field no longer reserves room for it, and sending stays on the bottom bar button
