@@ -12571,7 +12571,10 @@ public class ChatActivity extends BaseFragment implements
             float baseTranslationY2 = -windowInsetsStateHolder.getAnimatedMaxBottomInset()
                 - chatInputViewsContainer.getInputBubbleHeight()
                 - getTopicTabsSideSize(TopicsTabsView.Position.BOTTOM)
-                - dp(ChatInputViewsContainer.INPUT_BUBBLE_BOTTOM + 4);
+                - dp(ChatInputViewsContainer.INPUT_BUBBLE_BOTTOM + 4)
+                // подложка панели ввода выше «таблетки»: стрелка и @ встают над подложкой, а не на ней
+                - (app.exteraless.appearance.InputPlate.styled(chatActivityEnterView)
+                    ? app.exteraless.appearance.InputPlate.plateOverhangPx(chatActivityEnterView) : 0f);
             sideControlsButtonsLayout.setTranslationY(baseTranslationY2);
         }
 
