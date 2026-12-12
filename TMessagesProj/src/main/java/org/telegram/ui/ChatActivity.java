@@ -7969,8 +7969,9 @@ public class ChatActivity extends BaseFragment implements
         }
         sideControlsButtonsLayout = new ChatActivitySideControlsButtonsLayout(context, resourceProvider, sideButtonsColorProvider, glassBackgroundDrawableFactory);
         if (plateSideButtons) {
-            // диаметр как у кругов панели ввода: 140/1080 её ширины (экран минус отступы 7dp)
-            final float dPx = app.exteraless.appearance.InputPlate.circleDiameterPx(AndroidUtilities.displaySize.x - dp(14));
+            sideControlsButtonsLayout.setSolidButtons(true);
+            // диаметр 75% от круга голосового: 140/1080 ширины панели ввода (экран минус отступы 7dp)
+            final float dPx = app.exteraless.appearance.InputPlate.circleDiameterPx(AndroidUtilities.displaySize.x - dp(14)) * 0.75f;
             sideControlsButtonsLayout.setButtonSizeDp(Math.round(dPx / AndroidUtilities.density));
             sideControlsButtonsLayout.addOnLayoutChangeListener((v, l, tp, r, bt, ol, ot, or_, ob) -> alignSideButtonsWithSendCircle());
         }
