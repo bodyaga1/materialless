@@ -7970,8 +7970,8 @@ public class ChatActivity extends BaseFragment implements
         sideControlsButtonsLayout = new ChatActivitySideControlsButtonsLayout(context, resourceProvider, sideButtonsColorProvider, glassBackgroundDrawableFactory);
         if (plateSideButtons) {
             sideControlsButtonsLayout.setSolidButtons(true);
-            // диаметр 90% от круга голосового (75% было слишком мелко): 140/1080 ширины панели ввода (экран минус отступы 7dp)
-            final float dPx = app.exteraless.appearance.InputPlate.circleDiameterPx(AndroidUtilities.displaySize.x - dp(14)) * 0.9f;
+            // диаметр как у скрепки и остальных кругов панели: 140/1080 ширины панели ввода (экран минус отступы 7dp)
+            final float dPx = app.exteraless.appearance.InputPlate.circleDiameterPx(AndroidUtilities.displaySize.x - dp(14));
             sideControlsButtonsLayout.setButtonSizeDp(Math.round(dPx / AndroidUtilities.density));
             sideControlsButtonsLayout.addOnLayoutChangeListener((v, l, tp, r, bt, ol, ot, or_, ob) -> alignSideButtonsWithSendCircle());
         }
@@ -9018,7 +9018,7 @@ public class ChatActivity extends BaseFragment implements
                 }
             }
         };
-        chatActivityEnterView.addTopView(chatActivityEnterTopView, 48);
+        chatActivityEnterView.addTopView(chatActivityEnterTopView, replyBarHeightDp());
 
         if (chatMode == MODE_EDIT_BUSINESS_LINK) {
             chatActivityEnterView.setEditingBusinessLink(businessLink);
@@ -9031,7 +9031,7 @@ public class ChatActivity extends BaseFragment implements
                 alignReplyCloseWithSendCircle();
             }
         };
-        chatActivityEnterTopView.addReplyView(replyLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.NO_GRAVITY, 0, 0, 52, 0));
+        chatActivityEnterTopView.addReplyView(replyLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.NO_GRAVITY, 0, 0, replyRightMarginDp(), 0));
 
         boolean[] byButtonPress = new boolean[1];
         replyLayout.setOnClickListener(v -> {
@@ -9103,7 +9103,7 @@ public class ChatActivity extends BaseFragment implements
         ThemeBind.selectorBackground(replyCloseImageView, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, AndroidUtilities.dp(19)), null, ThemeBind.of(Theme.key_listSelector), getResourceProvider());
         final boolean glassReplyClose = app.exteraless.appearance.InputPlate.styled(chatActivityEnterView);
         if (glassReplyClose) {
-            chatActivityEnterTopView.addView(replyCloseImageView, LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.TOP, 0, 1, 7, 0));
+            chatActivityEnterTopView.addView(replyCloseImageView, LayoutHelper.createFrame(52, 46, Gravity.RIGHT | Gravity.TOP, 0, 0, 0, 0));
             updateReplyCloseGlass();
         } else {
             chatActivityEnterTopView.addView(replyCloseImageView, LayoutHelper.createFrame(52, 46, Gravity.RIGHT | Gravity.TOP, 0, 0.5f, 0, 0));
@@ -13136,27 +13136,69 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private int replyCloseFillApplied;
+    private int replyCloseSizeApplied;
 
-    /** Круглая подложка 46dp под крестиком ответа: тот же цвет, что у кнопок шапки. */
+    /** Ширина панели ввода для расчёта размеров: реальная, а до первой раскладки — экран минус отступы 7dp. */
+    private int replyPlateWidth() {
+        return chatActivityEnterView != null && chatActivityEnterView.getWidth() > 0
+                ? chatActivityEnterView.getWidth() : AndroidUtilities.displaySize.x - dp(14);
+    }
+
+    /** Высота панели ответа, dp: отступ сверху (как сбоку у кругов, 32 из 1080) + круг + небольшой запас. */
+    private int replyBarHeightDp() {
+        if (!app.exteraless.appearance.InputPlate.enabled()) {
+            return 48;
+        }
+        final int w = replyPlateWidth();
+        final float margin = 32f * w / 1080f;
+        final float d = app.exteraless.appearance.InputPlate.circleDiameterPx(w);
+        return Math.max(48, (int) Math.ceil((margin + d) / AndroidUtilities.density) + 3);
+    }
+
+    /** Правый отступ текстов панели ответа, dp: не заходят под круг ✕ (его левый край в 172 из 1080 от правого края). */
+    private int replyRightMarginDp() {
+        if (!app.exteraless.appearance.InputPlate.enabled()) {
+            return 52;
+        }
+        return Math.max(52, (int) Math.ceil(172f * replyPlateWidth() / 1080f / AndroidUtilities.density) + 4);
+    }
+
+    /** Круглые подложки под ↶ и ✕ в панели ответа: тот же размер и цвет, что у кругов панели ввода, отступы сверху и по бокам равны. */
     private void updateReplyCloseGlass() {
         if (replyCloseImageView == null || chatActivityEnterView == null
                 || !app.exteraless.appearance.InputPlate.styled(chatActivityEnterView)) {
             return;
         }
+        final int w = replyPlateWidth();
+        final float s = w / 1080f;
+        final int size = Math.round(app.exteraless.appearance.InputPlate.circleDiameterPx(w));
+        final int top = Math.round(32f * s);
+        boolean metricsChanged = false;
+        if (size != replyCloseSizeApplied) {
+            replyCloseSizeApplied = size;
+            metricsChanged = true;
+            final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size, Gravity.RIGHT | Gravity.TOP);
+            lp.topMargin = top;
+            replyCloseImageView.setLayoutParams(lp);
+        }
+        if (replyLayout != null) {
+            // тексты правее круга ↶ (его центр в 102 из 1080 от левого края) и по вертикали по центру круга
+            replyLayout.setGlassMetrics(size, top, Math.round(102f * s + size / 2f + dp(10)), Math.round(top + size / 2f - dp(18)));
+        }
         final int fill = app.exteraless.appearance.InputPlate.circleColor();
         final int iconColor = app.exteraless.appearance.InputPlate.circleIconColor();
-        if (fill == replyCloseFillApplied && replyCloseImageView.getBackground() instanceof LayerDrawable) {
+        if (!metricsChanged && fill == replyCloseFillApplied && replyCloseImageView.getBackground() instanceof LayerDrawable) {
             return;
         }
         replyCloseFillApplied = fill;
         replyCloseImageView.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.MULTIPLY));
         if (replyLayout != null) {
-            replyLayout.setGlassIcon(true, android.graphics.Color.TRANSPARENT, iconColor);
+            replyLayout.setGlassIcon(true, fill, iconColor);
         }
         final GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(android.graphics.Color.TRANSPARENT);
-        final Drawable ripple = Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, AndroidUtilities.dp(23));
+        circle.setColor(fill);
+        final Drawable ripple = Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, size / 2);
         replyCloseImageView.setBackground(new LayerDrawable(new Drawable[]{circle, ripple}));
     }
 
@@ -17058,7 +17100,7 @@ public class ChatActivity extends BaseFragment implements
 //                openKeyboard = true;
 //            }
 
-            chatActivityEnterTopView.getReplyView().setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.NO_GRAVITY, 0, 0, 52, 0));
+            chatActivityEnterTopView.getReplyView().setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.NO_GRAVITY, 0, 0, replyRightMarginDp(), 0));
             chatActivityEnterTopView.getEditView().setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.NO_GRAVITY, 0, 0, 48, 0));
             chatActivityEnterTopView.setEditSuggestionMode(false);
             chatActivityEnterTopView.setEditMode(false);
@@ -17177,10 +17219,10 @@ public class ChatActivity extends BaseFragment implements
 
                     if (chatActivityEnterTopView.isEditMode()) {
                         chatActivityEnterTopView.setEditSuggestionMode(true);
-                        chatActivityEnterTopView.getReplyView().setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.NO_GRAVITY, 0, 0, 52 + 48 * 2, 0));
+                        chatActivityEnterTopView.getReplyView().setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.NO_GRAVITY, 0, 0, replyRightMarginDp() + 48 * 2, 0));
                         chatActivityEnterTopView.getEditView().setLayoutParams(LayoutHelper.createFrame(48 * 2, LayoutHelper.MATCH_PARENT, Gravity.RIGHT, 0, 0, 48, 0));
                     } else {
-                        chatActivityEnterTopView.getReplyView().setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.NO_GRAVITY, 0, 0, 52 + 48, 0));
+                        chatActivityEnterTopView.getReplyView().setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.NO_GRAVITY, 0, 0, replyRightMarginDp() + 48, 0));
                         chatActivityEnterTopView.getEditView().setLayoutParams(LayoutHelper.createFrame(48, LayoutHelper.MATCH_PARENT, Gravity.RIGHT, 0, 0, 48, 0));
 
                         chatActivityEnterTopView.setEditSuggestionMode(true);
