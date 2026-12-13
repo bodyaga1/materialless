@@ -90,6 +90,34 @@ namespace {
         std::lock_guard<std::mutex> lock(videoCapturePlatformContextsMutex);
         videoCapturePlatformContexts.erase(videoCapture);
     }
+    std::mutex descriptionTasksMutex;
+
+    void addDescriptionTask(
+            AndroidContext *context,
+            std::shared_ptr<RequestMediaChannelDescriptionTask> task) {
+        if (context == nullptr || task == nullptr) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(descriptionTasksMutex);
+        context->descriptionTasks.push_back(std::move(task));
+    }
+
+    std::shared_ptr<RequestMediaChannelDescriptionTask> takeDescriptionTask(
+            AndroidContext *context,
+            RequestMediaChannelDescriptionTask *task) {
+        if (context == nullptr || task == nullptr) {
+            return nullptr;
+        }
+        std::lock_guard<std::mutex> lock(descriptionTasksMutex);
+        for (auto iter = context->descriptionTasks.begin(); iter != context->descriptionTasks.end(); ++iter) {
+            if (iter->get() == task) {
+                auto result = std::move(*iter);
+                context->descriptionTasks.erase(iter);
+                return result;
+            }
+        }
+        return nullptr;
+    }
 }
 
 class RequestMediaChannelDescriptionTaskJava : public RequestMediaChannelDescriptionTask {
@@ -604,7 +632,7 @@ JNIEXPORT jlong JNICALL Java_org_telegram_messenger_voip_NativeInstance_makeGrou
         };
         descriptor.requestMediaChannelDescriptions = [platformContext](std::vector<uint32_t> const &ssrcs, std::function<void(std::vector<MediaChannelDescription> &&)> callback) -> std::shared_ptr<RequestMediaChannelDescriptionTask> {
             std::shared_ptr<RequestMediaChannelDescriptionTaskJava> task = std::make_shared<RequestMediaChannelDescriptionTaskJava>(platformContext, callback);
-            ((AndroidContext *) platformContext.get())->descriptionTasks.push_back(task);
+            addDescriptionTask((AndroidContext *) platformContext.get(), task);
             tgvoip::jni::DoWithJNI([platformContext, ssrcs, task](JNIEnv *env) {
                 unsigned int size = ssrcs.size();
                 jintArray intArray = env->NewIntArray(size);
@@ -1186,17 +1214,14 @@ JNIEXPORT void JNICALL Java_org_telegram_messenger_voip_NativeInstance_onStreamP
 extern "C"
 JNIEXPORT void JNICALL Java_org_telegram_messenger_voip_NativeInstance_onMediaDescriptionAvailable(JNIEnv *env, jobject obj, jlong taskPtr, jobjectArray arr) {
     InstanceHolder *instance = getInstanceHolder(env, obj);
-    if (instance->groupNativeInstance == nullptr) {
+    if (instance == nullptr || instance->groupNativeInstance == nullptr) {
         return;
     }
-    auto task = reinterpret_cast<RequestMediaChannelDescriptionTaskJava *>(taskPtr);
-    task->call(env, arr);
     auto context = (AndroidContext *) instance->_platformContext.get();
-    for (auto iter = context->descriptionTasks.begin(); iter != context->descriptionTasks.end(); iter++) {
-        if (reinterpret_cast<intptr_t>(iter->get()) == taskPtr) {
-            context->descriptionTasks.erase(iter);
-            break;
-        }
+    auto task = std::static_pointer_cast<RequestMediaChannelDescriptionTaskJava>(
+            takeDescriptionTask(context, reinterpret_cast<RequestMediaChannelDescriptionTask *>(taskPtr)));
+    if (task != nullptr) {
+        task->call(env, arr);
     }
 }
 
