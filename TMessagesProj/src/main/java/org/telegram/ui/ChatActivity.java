@@ -3077,6 +3077,7 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public boolean onFragmentCreate() {
+        app.exteraless.badges.BadgesRepository.INSTANCE.addListener(badgesListener);
         final long chatId = arguments.getLong("chat_id", 0);
         final long userId = arguments.getLong("user_id", 0);
         final int encId = arguments.getInt("enc_id", 0);
@@ -3609,7 +3610,6 @@ public class ChatActivity extends BaseFragment implements
             getMessagesController().getSavedMessagesController().checkSavedDialogCount(getTopicId());
         }
 
-        app.exteraless.badges.BadgesRepository.INSTANCE.addListener(badgesListener);
         return true;
     }
 
@@ -22410,20 +22410,15 @@ public class ChatActivity extends BaseFragment implements
             return;
         }
         {
-            TLObject owner = currentUser != null ? currentUser : currentChat;
-            if (chatMode == MODE_SAVED) {
-                owner = getMessagesController().getUserOrChat(threadMessageId);
-            } else if (chatMode == MODE_SUGGESTIONS && !isSubscriberSuggestions && ChatObject.isMonoForum(currentChat)) {
-                long peer = threadMessageId != 0 ? threadMessageId : -currentChat.linked_monoforum_id;
-                TLObject target = getMessagesController().getUserOrChat(peer);
-                owner = target == null ? currentChat : target;
-            }
-            final List<com.exteragram.messenger.api.dto.BadgeDTO> titleBadges = com.exteragram.messenger.badges.BadgesController.INSTANCE.getBadges(owner);
+            final com.exteragram.messenger.api.dto.BadgeDTO titleBadge = com.exteragram.messenger.badges.BadgesController.INSTANCE
+                    .getBadge(currentUser != null ? (org.telegram.tgnet.TLObject) currentUser : (org.telegram.tgnet.TLObject) currentChat);
+            final java.util.List<com.exteragram.messenger.api.dto.BadgeDTO> titleBadges = com.exteragram.messenger.badges.BadgesController.INSTANCE
+                    .getBadges(currentUser != null ? (org.telegram.tgnet.TLObject) currentUser : (org.telegram.tgnet.TLObject) currentChat);
             final long[] titleBadgeIds = new long[titleBadges.size()];
             for (int i = 0; i < titleBadgeIds.length; i++) {
                 titleBadgeIds[i] = titleBadges.get(i).getDocumentId();
             }
-            avatarContainer.setBadgeDocumentIds(titleBadgeIds);
+            avatarContainer.setBadgeDocumentIds(titleBadge != null && titleBadgeIds.length == 0 ? new long[]{titleBadge.getDocumentId()} : titleBadgeIds);
         }
         if (chatMode == MODE_SUGGESTIONS && currentChat != null) {
             if (isSubscriberSuggestions) {
@@ -22439,11 +22434,7 @@ public class ChatActivity extends BaseFragment implements
                     }
                 } else if (threadMessageId > 0) {
                     final TLRPC.User user = getMessagesController().getUser(threadMessageId);
-                    if (user != null) {
-                        avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(user))), user.scam, user.fake, user.verified, user.premium, user.emoji_status, animated);
-                    } else {
-                        avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(currentChat.title)), currentChat.scam, currentChat.fake, currentChat.verified, false, currentChat.emoji_status, animated);
-                    }
+                    avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(user))), user.scam, user.fake, user.verified, user.premium, user.emoji_status, animated);
                 } else {
                     TLRPC.Chat chat = getMessagesController().getChat(-threadMessageId);
                     if (chat == null) chat = currentChat;
@@ -44757,6 +44748,19 @@ public class ChatActivity extends BaseFragment implements
         @Override
         public void didPressSponsoredInfo(ChatMessageCell cell, float x, float y) {
             createMenu(cell, true, false, x, y, false, false);
+        }
+
+        @Override
+        public void didPressNameBadge(ChatMessageCell cell, TLRPC.User user, int index) {
+            if (user == null) {
+                return;
+            }
+            final java.util.List<com.exteragram.messenger.api.dto.BadgeDTO> list = com.exteragram.messenger.badges.BadgesController.INSTANCE.getBadges(user);
+            if (list == null || list.isEmpty()) {
+                return;
+            }
+            final com.exteragram.messenger.api.dto.BadgeDTO badge = list.get(Math.max(0, Math.min(index, list.size() - 1)));
+            com.exteragram.messenger.badges.BadgesController.INSTANCE.showBadgeBulletin(ChatActivity.this, badge, user, themeDelegate, currentAccount);
         }
 
         @Override
