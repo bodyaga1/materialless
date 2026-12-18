@@ -16,7 +16,7 @@ import java.util.List;
 
 public class InternalPathGuardTest {
 
-    private static final String PKG = "com.exteraless.app";
+    private static final String PKG = "com.materialless.app";
 
     @Rule
     public TemporaryFolder temp = new TemporaryFolder();
@@ -57,12 +57,14 @@ public class InternalPathGuardTest {
     }
 
     @Test
-    public void workFilesOutsideSecretsAreAllowed() {
-        assertFalse(blocked(dataData + "/files/downloader_tmp/video.mp4"));
-        assertFalse(blocked(dataData + "/files/camera_tmp.mp4"));
-        assertFalse(blocked(dataData + "/files/wallpaper/user.jpg"));
-        assertFalse(blocked(dataUser + "/files/plugins/.data/demo/out.png"));
-        assertFalse(blocked(dataData + "/app_demo/result.gif"));
+    public void nonCacheAppFilesStayPrivate() {
+        assertTrue(blocked(dataData + "/files/downloader_tmp/video.mp4"));
+        assertTrue(blocked(dataData + "/files/camera_tmp.mp4"));
+        assertTrue(blocked(dataUser + "/files/plugins/.data/demo/out.png"));
+        assertTrue(blocked(dataData + "/app_demo/result.gif"));
+        assertTrue(blocked(dataData + "/code_cache/result.gif"));
+        assertTrue(blocked(dataData + "/CACHE/result.gif"));
+        assertTrue(blocked(dataData + "/cache"));
     }
 
     @Test

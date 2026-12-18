@@ -1970,10 +1970,6 @@ public class AndroidUtilities {
             if (pathString == null) {
                 return false;
             }
-            // Allow sending VoIP logs from cache/voip_logs
-            if (pathString.matches(Pattern.quote(new File(ApplicationLoader.applicationContext.getCacheDir(), "voip_logs").getAbsolutePath()) + "/\\d+\\.log")) {
-                return false;
-            }
             int tries = 0;
             while (true) {
                 if (pathString != null && pathString.length() > 4096) {

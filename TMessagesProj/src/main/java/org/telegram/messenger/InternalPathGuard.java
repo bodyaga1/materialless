@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 public final class InternalPathGuard {
@@ -28,37 +27,8 @@ public final class InternalPathGuard {
     }
 
     static boolean isPrivateRelative(String relative) {
-        if (relative.isEmpty()) {
-            return true;
-        }
-        String[] parts = relative.split("/");
-        String top = parts[0];
-        switch (top) {
-            case "shared_prefs":
-            case "databases":
-            case "no_backup":
-            case "app_webview":
-                return true;
-            case "files":
-                return parts.length >= 2 && isPrivateFilesEntry(parts[1], parts.length == 2);
-            default:
-                return false;
-        }
-    }
-
-    private static boolean isPrivateFilesEntry(String name, boolean directChild) {
-        if (name.startsWith("account")) {
-            return true;
-        }
-        if (!directChild) {
-            return false;
-        }
-        return name.startsWith("tgnet")
-                || name.endsWith(".dat")
-                || name.endsWith(".db")
-                || name.endsWith(".db-wal")
-                || name.endsWith(".db-shm")
-                || name.endsWith(".db-journal");
+        // App data remains private. The upload exception is for files in the download and media cache.
+        return !relative.startsWith("cache/");
     }
 
     static List<String> resolveRoots(Collection<String> appRoots) {
@@ -82,10 +52,11 @@ public final class InternalPathGuard {
     }
 
     static String relativeTo(String path, String root) {
-        if (path.equals(root)) {
+        if (path.equalsIgnoreCase(root)) {
             return "";
         }
-        if (path.startsWith(root + "/")) {
+        if (path.length() > root.length() && path.charAt(root.length()) == '/'
+                && path.regionMatches(true, 0, root, 0, root.length())) {
             return path.substring(root.length() + 1);
         }
         return null;
@@ -117,6 +88,6 @@ public final class InternalPathGuard {
         for (String part : parts) {
             builder.append('/').append(part);
         }
-        return builder.length() == 0 ? "/" : builder.toString().toLowerCase(Locale.ROOT);
+        return builder.length() == 0 ? "/" : builder.toString();
     }
 }

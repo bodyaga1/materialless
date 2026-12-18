@@ -140,7 +140,7 @@ public class ImageLoader {
     private HashMap<String, Integer> forceLoadingImages = new HashMap<>();
     private static ThreadLocal<byte[]> bytesLocal = new ThreadLocal<>();
     private static ThreadLocal<byte[]> bytesThumbLocal = new ThreadLocal<>();
-    private static final int MAX_REUSABLE_BYTE_ARRAY_SIZE = 16 * 1024 * 1024;
+    private static final int MAX_REUSABLE_BYTE_ARRAY_SIZE = 2 * 1024 * 1024;
     private int currentHttpTasksCount = 0;
     private int currentArtworkTasksCount = 0;
     private boolean canForce8888;
@@ -786,7 +786,11 @@ public class ImageLoader {
                 return;
             }
             final String name = FileLoader.getAttachFileName(info.parentDocument);
-            imageLoadQueue.postRunnable(() -> thumbGenerateTasks.remove(name));
+            imageLoadQueue.postRunnable(() -> {
+                if (thumbGenerateTasks.get(name) == this) {
+                    thumbGenerateTasks.remove(name);
+                }
+            });
         }
 
         @Override
@@ -3034,8 +3038,9 @@ public class ImageLoader {
         }
         String name = FileLoader.getAttachFileName(info.parentDocument);
         ThumbGenerateTask task = thumbGenerateTasks.get(name);
-        if (task == null) {
+        if (task == null || task.info != info) {
             task = new ThumbGenerateTask(mediaType, originalPath, info);
+            thumbGenerateTasks.put(name, task);
             thumbGeneratingQueue.postRunnable(task);
         }
     }
@@ -4155,8 +4160,7 @@ public class ImageLoader {
             return;
         }
         File file = FileLoader.getInstance(UserConfig.selectedAccount).getPathToAttach(photoSize, true);
-        try {
-            RandomAccessFile f = new RandomAccessFile(file, "r");
+        try (RandomAccessFile f = new RandomAccessFile(file, "r")) {
             int len = (int) f.length();
             if (len < 20000) {
                 photoSize.bytes = new byte[(int) f.length()];
