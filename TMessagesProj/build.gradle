@@ -55,7 +55,7 @@ try {
     appSubVersion = Math.max(1, total)
 } catch (Exception ignored) {}
 def verName = "${appVersionName}${shortCommit ? "-${shortCommit}" : ''}"
-def verCode = 1334
+def verCode = 1335
 
 def releaseVersionLabel = "${appVersionName} v${appSubVersion}"
 tasks.register('writeReleaseMetadata') {

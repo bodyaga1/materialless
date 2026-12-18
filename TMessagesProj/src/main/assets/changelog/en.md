@@ -3,10 +3,14 @@
 - **List animation editor** A live scrollable preview with adjustable speed, travel, scale, spring and motion blur intensity, plus a reset to defaults.
 
 **Changed**
+- **Icons** Updated the Solar and Remix packs from open-source artwork. Solar adds icons for Telegram actions including quotes, stories, and translation.
 - **Context menus** Standard popup menu actions use tonal segmented surfaces and rounded press feedback when Material 3 Expressive is enabled.
 - **Chat and profile transitions** Refined timing, easing and the profile content reveal when opening and returning.
 
 **Fixed**
+- **Attachments** Cached media can be sent on devices where Android maps the app cache under `/data/data`.
+- **Group calls** Concurrent participant responses are handled without reusing the same request.
+- **Media and notifications** Reuse smaller image buffers, avoid duplicate thumbnail jobs, and clean up expired notification deferrals after animations.
 - **Composer** Updated the remaining top-space calculation for multiline input and reply controls.
 - **Profiles** Guard transitions when the previous chat header has no avatar container.
 
