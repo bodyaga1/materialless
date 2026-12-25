@@ -112,7 +112,7 @@ final class ExpressiveChangelog extends FrameLayout {
         subtitle = label(context, "", 13, colors.secondary, false);
         subtitle.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         LinearLayout subtitleRow = new LinearLayout(context);
-        subtitleRow.setOrientation(HORIZONTAL);
+        subtitleRow.setOrientation(LinearLayout.HORIZONTAL);
         subtitleRow.setGravity(Gravity.CENTER_VERTICAL);
         subtitleRow.addView(subtitle, row(WRAP_CONTENT, WRAP_CONTENT, 0, 0));
         betaBadge = label(context, "Beta", 11, ExpressiveStyle.ink(colors.primary), true);
