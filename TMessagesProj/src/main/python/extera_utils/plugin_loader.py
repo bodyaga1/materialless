@@ -63,6 +63,115 @@ def read_metadata_json(path: str) -> str:
             return '{"ok":false,"error":%s}' % __import__("json").dumps(str(e))
     return _read_metadata_json_py(path)
 
+def read_migration_metadata_json(path: str) -> str:
+    """Do not retain metadata for disposable migration staging paths."""
+    from .metadata_parser import discard_metadata_cache
+    try:
+        return read_metadata_json(path)
+    finally:
+        discard_metadata_cache(path)
+
+
+def is_migration_safe_archive(path: str) -> bool:
+    """Check all data files read by Elyx metadata scanning without running any.
+
+    The ordinary runtime deliberately supports Python metadata/localization
+    files, which execute while being read. An onboarding migration must not
+    execute those files, now or when the disabled plugin is scanned at startup.
+    Only packages with static data mappings are accepted by this extra path.
+    """
+    try:
+        import json
+        import yaml
+        from elyx_runtime.archive import open_archive, find_refmap_member, find_metainfo_member
+
+        static = (".yaml", ".yml", ".json")
+        supported = static + (".py",)
+        with open_archive(path) as archive:
+            names = archive.namelist()
+            if len(names) != len(set(names)):
+                return False
+            def read_static(name, limit):
+                info = archive.getinfo(name)
+                if info.is_dir() or info.file_size > limit:
+                    raise ValueError("migration metadata size")
+                text = archive.read(name).decode("utf-8")
+                if name.lower().endswith(".json"):
+                    parsed = json.loads(text)
+                    # JSON has no aliases, but still limit nested containers.
+                    pending = [(parsed, 1)]
+                    while pending:
+                        value, depth = pending.pop()
+                        if isinstance(value, (dict, list)):
+                            if depth > 32:
+                                raise ValueError("migration metadata nesting")
+                            children = value.values() if isinstance(value, dict) else value
+                            pending.extend((child, depth + 1) for child in children)
+                    return parsed
+                # safe_load prevents object construction but does not prevent
+                # exponentially amplified alias graphs when metadata is later
+                # stringified. Check tokens before loading any YAML mapping.
+                depth = 0
+                for token in yaml.scan(text, Loader=yaml.SafeLoader):
+                    if isinstance(token, yaml.tokens.AliasToken):
+                        raise ValueError("migration metadata aliases")
+                    if isinstance(token, (yaml.tokens.BlockMappingStartToken,
+                                          yaml.tokens.BlockSequenceStartToken,
+                                          yaml.tokens.FlowMappingStartToken,
+                                          yaml.tokens.FlowSequenceStartToken)):
+                        depth += 1
+                        if depth > 32:
+                            raise ValueError("migration metadata nesting")
+                    elif isinstance(token, (yaml.tokens.BlockEndToken,
+                                            yaml.tokens.FlowMappingEndToken,
+                                            yaml.tokens.FlowSequenceEndToken)):
+                        depth -= 1
+                return yaml.safe_load(text)
+
+            refmap_name = find_refmap_member(archive)
+            # Parse only a bounded static mapping. Reject non-string keys and
+            # values instead of coercing arbitrary nested YAML/JSON objects.
+            raw = read_static(refmap_name, 256 * 1024)
+            if not isinstance(raw, dict) or not raw or any(
+                    not isinstance(key, str)
+                    or (value is not None and not isinstance(value, str))
+                    for key, value in raw.items()):
+                return False
+            refmap = {key: value for key, value in raw.items() if value is not None}
+            meta = find_metainfo_member(archive, refmap)
+            if not meta.lower().endswith(static):
+                return False
+            read_static(meta, 512 * 1024)
+            declared = refmap.get("strings") or refmap.get("locales")
+            if not declared:
+                return True
+            prefix = declared.strip("/")
+            if prefix in names:
+                candidates = [prefix] if prefix.lower().endswith(supported) else []
+            else:
+                start = prefix + "/"
+                candidates = [name for name in names if name.startswith(start)
+                              and name[len(start):] and "/" not in name[len(start):]
+                              and name.lower().endswith(supported)]
+            # Mirror load_strings_from_zip precisely, rejecting any Python
+            # locale file that would otherwise be executed during metadata read.
+            if len(candidates) > 64:
+                return False
+            total = 0
+            for name in candidates:
+                if not name.lower().endswith(static):
+                    return False
+                info = archive.getinfo(name)
+                if info.is_dir() or info.file_size > 256 * 1024:
+                    return False
+                total += info.file_size
+                if total > 1024 * 1024:
+                    return False
+                read_static(name, 256 * 1024)
+            return True
+    except Exception:
+        return False
+
 __all__ = [
     "read_metadata_json", "load_plugin", "unload_plugin", "uninstall_plugin",
     "call_app_event",

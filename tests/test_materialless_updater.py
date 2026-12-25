@@ -539,6 +539,7 @@ public class SaveHeaderTest {
             }
             # The real manager is outside this account-free JDK harness.
             rows = rows.replace("new app.exteraless.plugins.ui.PluginsActivity()", "new PluginManager()")
+            rows = rows.replace("new app.exteraless.onboarding.MateriallessOnboardingActivity(true)", "new SetupWizard(true)")
             rows = rows.replace("app.exteraless.appearance.FloatingDockStudio", "FloatingDockStudio")
             harness = harness.replace("static class Fragment {", "static class PluginManager extends Fragment {}\n    static class Fragment {")
             harness = harness.replace("instanceof app.exteraless.plugins.ui.PluginsActivity", "instanceof PluginManager")

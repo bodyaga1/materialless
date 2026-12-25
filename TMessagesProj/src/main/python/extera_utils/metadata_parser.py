@@ -231,6 +231,16 @@ def _validate_permissions(declared: Any) -> list:
     return out
 
 
+def discard_metadata_cache(path: str) -> None:
+    """Drop cache entries for migration-owned temporary sources only."""
+    _metadata_cache.pop(path, None)
+    _roots_cache.pop(path, None)
+    try:
+        os.remove(_disk_cache_path(path))
+    except OSError:
+        pass
+
+
 def read_metadata(path: str) -> Dict[str, Any]:
     """Read and validate plugin metadata from *path* without executing the module.
 

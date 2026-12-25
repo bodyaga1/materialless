@@ -338,6 +338,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
 
     private void addMainRows() {
         header("Настройки клиента", "Client settings");
+        link("onboarding", tr("Мастер настройки", "Setup wizard"),
+                tr("Персонализация и импорт плагинов", "Personalization and plugin import"), R.drawable.msg_customize,
+                () -> presentFragment(new app.exteraless.onboarding.MateriallessOnboardingActivity(true)));
         link("interface", tr("Оформление и навигация", "Appearance and navigation"),
                 tr("Темы, Material, dock и список настроек", "Themes, Material, dock and settings list"), R.drawable.msg_theme,
                 () -> presentFragment(new MateriallessSettingsActivity(PAGE_INTERFACE)));

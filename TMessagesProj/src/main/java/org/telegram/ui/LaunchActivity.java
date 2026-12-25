@@ -285,6 +285,8 @@ import app.exteraless.appearance.FloatingDockConfig;
 import app.exteraless.badges.BadgesRepository;
 import app.exteraless.badges.ClientAccess;
 import app.exteraless.chats.UserLookup;
+import app.exteraless.onboarding.MateriallessOnboardingActivity;
+import app.exteraless.onboarding.OnboardingState;
 import app.exteraless.settingslist.ExpressiveStyle;
 import tw.nekomimi.nekogram.helpers.PasscodeHelper;
 import app.exteraless.contacts.SystemContacts;
@@ -464,6 +466,15 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         ApplicationLoader.postInitApplication();
         AndroidUtilities.checkDisplaySize(this, getResources().getConfiguration());
         currentAccount = UserConfig.selectedAccount;
+        cloudOrdinaryIntent = ordinaryCloudIntent(getIntent())
+                || savedInstanceState != null && savedInstanceState.getBoolean("onboarding_cloud_ordinary", false)
+                && getIntent() != null && getIntent().getAction() == null && getIntent().getData() == null
+                && getIntent().getClipData() == null && (getIntent().getExtras() == null || getIntent().getExtras().isEmpty());
+        OnboardingState.reconcileCloudStartup(this, cloudOrdinaryIntent, currentAccount);
+        if (UserConfig.getActivatedAccountsCount() > 0) {
+            // Retain only an explicit cloud request already bound to this authenticated user.
+            OnboardingState.completeActivatedStartup(this, currentAccount);
+        }
         if (BuildVars.DEBUG_VERSION || BuildVars.DEBUG_PRIVATE_VERSION) {
             registerDebugThemeReceiver();
         }
@@ -625,7 +636,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         LiteMode.addOnPowerSaverAppliedListener(onPowerSaverCallback = this::onPowerSaver);
         if (actionBarLayout.getFragmentStack().isEmpty() && (layersActionBarLayout == null || layersActionBarLayout.getFragmentStack().isEmpty())) {
             if (!UserConfig.getInstance(currentAccount).isClientActivated()) {
-                actionBarLayout.addFragmentToStack(getClientNotActivatedFragment());
+                BaseFragment initialFragment = getClientNotActivatedFragment();
+                if (savedInstanceState != null && initialFragment instanceof MateriallessOnboardingActivity) {
+                    initialFragment.restoreSelfArgs(savedInstanceState);
+                }
+                actionBarLayout.addFragmentToStack(initialFragment);
             } else {
                 MainTabsActivity mainTabsActivity = new MainTabsActivity();
                 actionBarLayout.addFragmentToStack(mainTabsActivity);
@@ -1240,7 +1255,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         super.onPostCreate(savedInstanceState);
         if (pendingStartSplash) {
             pendingStartSplash = false;
-            showStartSplash();
+            // Do not trap a first-launch or authentication screen behind a delayed decorative overlay.
+            boolean entering = !UserConfig.getInstance(currentAccount).isClientActivated()
+                    || OnboardingState.boundCloudToken(this, currentAccount,
+                            UserConfig.getInstance(currentAccount).getClientUserId()) != null;
+            boolean motion = app.exteraless.appearance.MaterialMotion.enabled()
+                    && (android.os.Build.VERSION.SDK_INT >= 26 || AndroidUtilities.getAnimatorDurationScale() > 0f);
+            if (!entering && motion) showStartSplash();
         }
     }
 
@@ -1269,9 +1290,128 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     private BaseFragment getClientNotActivatedFragment() {
         if (LoginActivity.loadCurrentState(false, currentAccount).getInt("currentViewNum", 0) != 0) {
-            return new LoginActivity();
+            return new LoginActivity().setOnboardingCloudToken(OnboardingState.resumeCloudLoginToken(this, cloudOrdinaryIntent, currentAccount));
+        }
+        if (OnboardingState.tryResumeLogin(this, getIntent())) {
+            OnboardingState.prepareLogin(currentAccount);
+            return new LoginActivity().setOnboardingCloudToken(OnboardingState.resumeCloudLoginToken(this, cloudOrdinaryIntent, currentAccount));
+        }
+        if (OnboardingState.tryStart(this, getIntent())) {
+            return new MateriallessOnboardingActivity();
         }
         return new IntroActivity();
+    }
+
+    private boolean cloudOrdinaryIntent, cloudOpenQueued;
+
+    private static boolean ordinaryCloudIntent(Intent intent) {
+        return intent != null && Intent.ACTION_MAIN.equals(intent.getAction()) && intent.getData() == null
+                && intent.getClipData() == null && (intent.getExtras() == null || intent.getExtras().isEmpty());
+    }
+
+    /** Called only when the authenticated main tabs are actually visible; no recurring timer. */
+    public void maybeOpenOnboardingCloud(MainTabsActivity main) {
+        if (cloudOpenQueued || !cloudOrdinaryIntent || main == null) return;
+        long user = UserConfig.getInstance(currentAccount).getClientUserId();
+        if (OnboardingState.boundCloudToken(this, currentAccount, user) == null) return;
+        cloudOpenQueued = true;
+        AndroidUtilities.runOnUIThread(() -> {
+            cloudOpenQueued = false;
+            BaseFragment currentTab = main.getCurrentVisibleFragment();
+            if (!cloudOrdinaryIntent || !isResumed || !hasWindowFocus() || isFinishing() || isDestroyed() || switchingAccount
+                    || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter
+                    || showingClientAccessScreen() || ClientAccess.isDenied(currentAccount)
+                    || UserConfig.getInstance(currentAccount).unacceptedTermsOfService != null
+                    || termsOfServiceView != null && termsOfServiceView.getVisibility() == View.VISIBLE
+                    || blockingUpdateView != null && blockingUpdateView.getVisibility() == View.VISIBLE
+                    || SharedConfig.pendingAppUpdate != null && SharedConfig.pendingAppUpdate.can_not_skip
+                    || passcodeDialog != null && passcodeDialog.passcodeView.getVisibility() == View.VISIBLE
+                    || hasVisibleOverlayPasscode()
+                    || getVisibleDialog() != null || main.getVisibleDialog() != null
+                    || !sheetFragmentsStack.isEmpty() || main.hasShownSheet() || BaseFragment.hasSheets(main)
+                    || currentTab != null && (BaseFragment.hasSheets(currentTab) || currentTab.getVisibleDialog() != null)
+                    || PasscodeHelper.isAccountHidden(currentAccount)
+                    || main.isFinished || main.isPaused() || actionBarLayout == null
+                    || actionBarLayout.getLastFragment() != main || !main.isLastFragment()
+                    || actionBarLayout.checkTransitionAnimation()
+                    || actionBarLayout.isSwipeInProgress() || actionBarLayout.isInPreviewMode()
+                    || layersActionBarLayout != null && !layersActionBarLayout.getFragmentStack().isEmpty()
+                    || rightActionBarLayout != null && !rightActionBarLayout.getFragmentStack().isEmpty()
+                    || main.getCurrentAccount() != currentAccount || currentAccount != UserConfig.selectedAccount
+                    || !UserConfig.getInstance(currentAccount).isClientActivated()) return;
+            final int account = currentAccount;
+            final long identity = UserConfig.getInstance(account).getClientUserId();
+            String token = OnboardingState.boundCloudToken(this, account, identity);
+            if (!OnboardingState.claimCloud(this, token, account, identity)) return;
+            boolean accepted = false;
+            app.exteraless.settings.OpenExteraCloudActivity cloud =
+                    new app.exteraless.settings.OpenExteraCloudActivity(account, identity);
+            try {
+                accepted = main.presentFragment(cloud);
+                // The tablet delegate may accept by presenting into layers and return false.
+                INavigationLayout destination = cloud.getParentLayout();
+                accepted = accepted || destination != null && destination.getFragmentStack().contains(cloud);
+            } catch (RuntimeException error) {
+                FileLog.e(error);
+            }
+            if (accepted) OnboardingState.finishCloudClaim(this, token);
+            else OnboardingState.retryRejectedCloud(this, token, account, identity);
+        });
+    }
+
+    private boolean hasVisibleOverlayPasscode() {
+        for (PasscodeView overlay : overlayPasscodeViews) {
+            if (overlay.getVisibility() == View.VISIBLE) return true;
+        }
+        return false;
+    }
+
+    /** Explicit first-run cloud selection must come from an ordinary launcher route. */
+    public boolean allowsOnboardingCloudLogin() {
+        return cloudOrdinaryIntent;
+    }
+
+    /** Settings-origin route pushes the existing cloud UI so Back keeps the staged wizard. */
+    public boolean openCloudSettingsFromSetup(MateriallessOnboardingActivity owner) {
+        if (owner == null || owner.getParentActivity() != this || owner.isFinished || owner.isPaused()
+                || !isResumed || isFinishing() || isDestroyed() || switchingAccount
+                || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter
+                || passcodeDialog != null && passcodeDialog.passcodeView.getVisibility() == View.VISIBLE
+                || hasVisibleOverlayPasscode() || showingClientAccessScreen() || getVisibleDialog() != null
+                || !sheetFragmentsStack.isEmpty() || owner.hasShownSheet()
+                || owner.getVisibleDialog() != null && owner.getVisibleDialog().isShowing()) return false;
+        int account = owner.getCurrentAccount();
+        INavigationLayout nav = owner.getParentLayout();
+        if (account != currentAccount || account != UserConfig.selectedAccount
+                || !UserConfig.getInstance(account).isClientActivated() || ClientAccess.isDenied(account)
+                || PasscodeHelper.isAccountHidden(account)
+                || UserConfig.getInstance(account).unacceptedTermsOfService != null
+                || termsOfServiceView != null && termsOfServiceView.getVisibility() == View.VISIBLE
+                || blockingUpdateView != null && blockingUpdateView.getVisibility() == View.VISIBLE
+                || SharedConfig.pendingAppUpdate != null && SharedConfig.pendingAppUpdate.can_not_skip
+                || nav == null || nav.getLastFragment() != owner || nav.isTransitionAnimationInProgress()
+                || nav.isSwipeInProgress() || nav.isInPreviewMode()) return false;
+        app.exteraless.settings.OpenExteraCloudActivity cloud = new app.exteraless.settings.OpenExteraCloudActivity(
+                account, UserConfig.getInstance(account).getClientUserId());
+        try {
+            boolean accepted = owner.presentFragment(cloud);
+            INavigationLayout destination = cloud.getParentLayout();
+            return accepted || destination != null && destination.getFragmentStack().contains(cloud);
+        } catch (RuntimeException error) {
+            FileLog.e(error);
+            return false;
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) retryVisibleOnboardingCloud();
+    }
+
+    private void retryVisibleOnboardingCloud() {
+        if (actionBarLayout != null && actionBarLayout.getLastFragment() instanceof MainTabsActivity)
+            maybeOpenOnboardingCloud((MainTabsActivity) actionBarLayout.getLastFragment());
     }
 
     public FireworksOverlay getFireworksOverlay() {
@@ -1495,6 +1635,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             Toast.makeText(this, clientAccessMessage(), Toast.LENGTH_SHORT).show();
             return;
         }
+        OnboardingState.cancelCloudRequest(this);
         switchingAccount = true;
 
         ConnectionsManager.getInstance(currentAccount).setAppPaused(true, false);
@@ -1560,6 +1701,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private void switchToAvailableAccountOrLogout() {
+        // A user who signed in through a normal login/deep-link flow has already entered the app.
+        OnboardingState.complete(this);
         updateClientAccess();
         int account = -1;
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
@@ -1727,7 +1870,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             .alpha(0f)
                             .setDuration(150)
                             .setInterpolator(AndroidUtilities.accelerateInterpolator)
-                            .withEndAction(() -> termsOfServiceView.setVisibility(View.GONE))
+                            .withEndAction(() -> {
+                                termsOfServiceView.setVisibility(View.GONE);
+                                retryVisibleOnboardingCloud();
+                            })
                             .start();
                 }
 
@@ -1818,6 +1964,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 }
             }
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.passcodeDismissed, view);
+            retryVisibleOnboardingCloud();
             try {
                 NotificationsController.getInstance(UserConfig.selectedAccount).showNotifications();
             } catch (Exception e) {
@@ -6749,6 +6896,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     public void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        cloudOrdinaryIntent = ordinaryCloudIntent(intent);
+        if (!cloudOrdinaryIntent) OnboardingState.cancelCloudRequest(this);
         // a fold / unfold in the background may already have switched isTablet() (the application gets the new
         // configuration first) while this activity's layouts are still the old ones: switch them before opening anything
         invalidateTabletMode();
@@ -6758,6 +6907,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     public void onNewIntent(Intent intent, Browser.Progress progress) {
         super.onNewIntent(intent);
+        cloudOrdinaryIntent = ordinaryCloudIntent(intent);
+        if (!cloudOrdinaryIntent) OnboardingState.cancelCloudRequest(this);
         invalidateTabletMode();
         checkLayout();
         handleIntent(intent, true, false, false, progress, true, false);
@@ -7848,6 +7999,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             // Re-check if the user updated their email from another client
             MessagesController.getInstance(currentAccount).checkPromoInfo(true);
         }
+        retryVisibleOnboardingCloud();
         //if (refreshRateController != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
         //    refreshRateController.start();
         //}
@@ -9071,6 +9223,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     protected void onSaveInstanceState(Bundle outState) {
         try {
             super.onSaveInstanceState(outState);
+            outState.putBoolean("onboarding_cloud_ordinary", cloudOrdinaryIntent);
             BaseFragment lastFragment = null;
             if (AndroidUtilities.isTablet()) {
                 if (layersActionBarLayout != null && !layersActionBarLayout.getFragmentStack().isEmpty()) {

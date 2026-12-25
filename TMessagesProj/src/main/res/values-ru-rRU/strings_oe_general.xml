@@ -195,4 +195,5 @@
     <string name="OEClearIncompleteDownloads">Очистить недокачанные файлы</string>
     <string name="OEClearIncompleteDownloadsTitle">Очистить недокачанные файлы?</string>
     <string name="OEClearIncompleteDownloadsMessage">Активные и приостановленные загрузки будут отменены, а недокачанные файлы удалены.</string>
+    <string name="OECloudUploadConfirm">Сохранить текущие переносимые настройки в облако Telegram? Это может заменить существующую облачную копию.</string>
 </resources>

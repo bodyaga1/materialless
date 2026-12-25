@@ -155,3 +155,9 @@ def test_manifest_permissions_reach_the_installer(metadata_module):
     with pytest.raises(metadata_module.MetainfoError):
         metadata_module.build_metadata({"id": "typo_plugin", "name": "Typo",
                                         "permissions": ["netwrok"]})
+
+
+def test_metadata_localization_cannot_amplify_without_bound(metadata_module):
+    assert metadata_module.resolve_placeholders("{hi}", lambda k: "Привет") == "Привет"
+    with pytest.raises(metadata_module.MetainfoError, match="size"):
+        metadata_module.resolve_placeholders("{large}" * 100, lambda k: "x" * 32768)

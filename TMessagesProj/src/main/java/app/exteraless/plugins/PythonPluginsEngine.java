@@ -250,6 +250,34 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
         }
     }
 
+    /** Migration sources are temporary and must not populate persistent or in-memory metadata caches. */
+    public String readMigrationMetadataJson(String path) {
+        if (!started || loader == null) return null;
+        try {
+            return loader.callAttr("read_migration_metadata_json", path).toJava(String.class);
+        } catch (Throwable t) {
+            FileLog.e("PluginsEngine: migration metadata failed", t);
+            return null;
+        }
+    }
+
+    /**
+     * Trusted preflight for imported Elyx/EAF packages before any metadata
+     * parsing. The legacy archive reader may execute Python metadata/locale
+     * files; this path accepts only static, bounded metadata and locale data.
+     */
+    public boolean isMigrationSafeArchive(String path) {
+        if (!started || loader == null) {
+            return false;
+        }
+        try {
+            return loader.callAttr("is_migration_safe_archive", path).toJava(Boolean.class);
+        } catch (Throwable t) {
+            FileLog.e("PluginsEngine: migration archive preflight failed", t);
+            return false;
+        }
+    }
+
     // ---------- жизненный цикл ----------
 
     /** Загрузить плагин (импорт модуля, инстанс BasePlugin, on_plugin_load). Синхронно. */

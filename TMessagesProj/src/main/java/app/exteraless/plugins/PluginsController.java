@@ -567,10 +567,15 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
     }
 
     private Plugin readPluginMetadata(File f) {
+        return readPluginMetadata(f, true);
+    }
+
+    private Plugin readPluginMetadata(File f, boolean cache) {
         final String path = f.getAbsolutePath();
         final String cacheKey = path + "|" + f.length() + "|" + f.lastModified();
-        String json = metadataJsonCache.get(cacheKey);
-        if (json == null) {
+        String json = cache ? metadataJsonCache.get(cacheKey)
+                : PythonPluginsEngine.getInstance().readMigrationMetadataJson(path);
+        if (cache && json == null) {
             json = readPersistedMetadata(path, cacheKey);
             if (json == null) {
                 json = PythonPluginsEngine.getInstance().readMetadataJson(path);
@@ -1070,6 +1075,123 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
             }
             if (callback != null) {
                 callback.run(plugin);
+            }
+        });
+    }
+
+    public static final String MIGRATION_ALREADY_PRESENT = "migration_already_present";
+
+    /**
+     * First-launch migration installs new code only, always disabled and
+     * isolated. Does not copy any grant/settings/enabled state from a backup.
+     * The same file executor as ordinary installs serializes the duplicate
+     * check and registration; the synchronized section also excludes a
+     * concurrent rescan seeing a half-installed or default-enabled file.
+     */
+    public void installPluginForMigration(File source, String expectedId, InstallCallback callback) {
+        if (PluginSinkGate.refuseFromPlugin("installPluginForMigration", false)
+                || source == null || !source.isFile() || preferences == null) {
+            deliver(callback, false, "migration unavailable", null);
+            return;
+        }
+        fileExecutor.execute(() -> {
+            File staged = null;
+            String reservedId = null;
+            boolean published = false;
+            try {
+                if (!awaitEngineStarted()) {
+                    deliver(callback, false, "Python engine failed to start", null);
+                    return;
+                }
+                String sourceName = source.getName().toLowerCase(java.util.Locale.ROOT);
+                final String ext;
+                if (sourceName.endsWith(PluginsConstants.PLUGIN_EXT_ELYX)) {
+                    ext = PluginsConstants.PLUGIN_EXT_ELYX;
+                } else if (sourceName.endsWith(PluginsConstants.PLUGIN_EXT_EAF)) {
+                    ext = PluginsConstants.PLUGIN_EXT_EAF;
+                } else if (sourceName.endsWith(PluginsConstants.PLUGIN_EXT)
+                        || sourceName.endsWith(PluginsConstants.PLUGIN_EXT_PY)) {
+                    ext = PluginsConstants.PLUGIN_EXT_PY;
+                } else {
+                    deliver(callback, false, "unsupported plugin format", null);
+                    return;
+                }
+                // Elyx's normal metadata reader allows executable Python data
+                // files. Migration may never invoke that reader until we know
+                // metadata and all referenced locale files are static.
+                if (!PluginsConstants.PLUGIN_EXT_PY.equals(ext)
+                        && !PythonPluginsEngine.getInstance().isMigrationSafeArchive(source.getAbsolutePath())) {
+                    deliver(callback, false, "archive metadata is not safe for migration", null);
+                    return;
+                }
+                Plugin plugin = readPluginMetadata(source, false);
+                if (plugin == null || plugin.loadError != null || plugin.id == null
+                        || !PLUGIN_ID.matcher(plugin.id).matches()
+                        || (expectedId != null && !expectedId.equals(plugin.id))) {
+                    deliver(callback, false, "invalid or incompatible plugin metadata", null);
+                    return;
+                }
+                final String id = plugin.id;
+                final String enabledKey = PluginsConstants.KEY_PLUGIN_ENABLED_PREFIX + id;
+                final String pendingKey = "migration_pending_" + id;
+                synchronized (this) {
+                    // Only remove an orphan reservation created by this migration protocol.
+                    // Never clear a real installed plugin or an existing grant.
+                    boolean hasGrant = PluginPermissions.hasRecord(id);
+                    java.util.List<String> storedGrants = hasGrant ? PluginPermissions.getStored(id) : null;
+                    boolean recoverReservation = preferences.getBoolean(pendingKey, false)
+                            && !preferences.getBoolean(enabledKey, true)
+                            && (!hasGrant || storedGrants != null && storedGrants.isEmpty()
+                                    && PluginTrustLevel.getLevel(id) == PluginTrustLevel.ISOLATED);
+                    // The disk check also covers an installed plugin whose
+                    // metadata was not scanned because its engine was off. An
+                    // owned reservation is retryable without clearing its marker
+                    // or disabled flag before the replacement is safely published.
+                    if (getPlugin(id) != null || hasCanonicalFile(id)
+                            || !recoverReservation && (preferences.contains(enabledKey) || hasGrant)) {
+                        deliver(callback, false, MIGRATION_ALREADY_PRESENT, null);
+                        return;
+                    }
+                    File dest = new File(getPluginsDir(), id + ext);
+                    if (dest.exists()) {
+                        deliver(callback, false, MIGRATION_ALREADY_PRESENT, null);
+                        return;
+                    }
+                    staged = File.createTempFile(".migration-", ".tmp", getPluginsDir());
+                    copyFile(source, staged);
+                    reservedId = id;
+                    // Persist disabled before the plugin file becomes visible.
+                    // rescanPlugins defaults missing enabled keys to true.
+                    if (!preferences.edit().putBoolean(enabledKey, false).putBoolean(pendingKey, true).commit()) {
+                        throw new java.io.IOException("could not save disabled state");
+                    }
+                    markUnconsented(id); // isolated level, no granted permissions
+                    if (!staged.renameTo(dest)) {
+                        throw new java.io.IOException("could not place migrated plugin");
+                    }
+                    published = true;
+                    preferences.edit().remove(pendingKey).apply();
+                    plugin.path = dest.getAbsolutePath();
+                    plugin.enabled = false;
+                    knownPaths.put(id, plugin.path);
+                    plugins.put(id, plugin);
+                    // Do not call loadPluginInternal, even when the engine is enabled.
+                }
+                deliver(callback, true, null, plugin);
+            } catch (Exception e) {
+                FileLog.e("PluginsController: migration install failed", e);
+                deliver(callback, false, "migration install failed", null);
+            } finally {
+                if (staged != null) {
+                    staged.delete();
+                }
+                if (!published && reservedId != null) {
+                    // Do not leave a failed migration marked as installed.
+                    PluginPermissions.clear(reservedId);
+                    PluginTrustLevel.clear(reservedId);
+                    preferences.edit().remove(PluginsConstants.KEY_PLUGIN_ENABLED_PREFIX + reservedId)
+                            .remove("migration_pending_" + reservedId).apply();
+                }
             }
         });
     }

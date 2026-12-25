@@ -1,6 +1,8 @@
 package tw.nekomimi.nekogram.helpers;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
 
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
@@ -37,16 +39,26 @@ public class CloudStorageHelper extends AccountInstance {
     }
 
     private void invokeWebViewCustomMethod(String method, String data, Utilities.Callback2<String, String> callback) {
-        invokeWebViewCustomMethod(method, data, true, callback);
+        final long expectedUser = getUserConfig().getClientUserId();
+        invokeWebViewCustomMethod(method, data, true, expectedUser, callback);
     }
 
-    private void invokeWebViewCustomMethod(String method, String data, boolean searchUser, Utilities.Callback2<String, String> callback) {
+    private boolean matchesCloudUser(long expectedUser) {
+        return expectedUser > 0 && getUserConfig().isClientActivated()
+                && getUserConfig().getClientUserId() == expectedUser;
+    }
+
+    private void invokeWebViewCustomMethod(String method, String data, boolean searchUser, long expectedUser, Utilities.Callback2<String, String> callback) {
+        if (!matchesCloudUser(expectedUser)) {
+            if (callback != null) callback.run(null, "ACCOUNT_CHANGED");
+            return;
+        }
         TLRPC.User user = getMessagesController().getUser(WEBVIEW_BOT_ID);
         if (user == null) {
             if (searchUser) {
-                getUserHelper().resolveUser(WEBVIEW_BOT, WEBVIEW_BOT_ID, arg -> invokeWebViewCustomMethod(method, data, false, callback));
+                getUserHelper().resolveUser(WEBVIEW_BOT, WEBVIEW_BOT_ID, arg -> invokeWebViewCustomMethod(method, data, false, expectedUser, callback));
             } else {
-                callback.run(null, "USER_NOT_FOUND");
+                if (callback != null) callback.run(null, "USER_NOT_FOUND");
             }
             return;
         }
@@ -57,12 +69,14 @@ public class CloudStorageHelper extends AccountInstance {
         req.params.data = data;
         getConnectionsManager().sendRequest(req, (res, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (callback != null) {
-                if (error != null) {
+                if (!matchesCloudUser(expectedUser)) {
+                    callback.run(null, "ACCOUNT_CHANGED");
+                } else if (error != null) {
                     callback.run(null, error.text);
                 } else if (res instanceof TLRPC.TL_dataJSON) {
                     callback.run(((TLRPC.TL_dataJSON) res).data, null);
                 } else {
-                    callback.run(null, null);
+                    callback.run(null, "EMPTY_RESPONSE");
                 }
             }
         }));
@@ -78,7 +92,7 @@ public class CloudStorageHelper extends AccountInstance {
     public void getItem(String key, Utilities.Callback2<String, String> callback) {
         getItems(new String[]{key}, (res, error) -> {
             if (error == null) {
-                callback.run(res.get(key), null);
+                callback.run(res != null ? res.get(key) : null, res == null ? "EMPTY_RESPONSE" : null);
             } else {
                 callback.run(null, error);
             }
@@ -89,12 +103,22 @@ public class CloudStorageHelper extends AccountInstance {
         HashMap<String, String[]> map = new HashMap<>();
         map.put("keys", keys);
         invokeWebViewCustomMethod("getStorageValues", gson.toJson(map), (res, error) -> {
-            if (error == null) {
-                //noinspection unchecked
-                callback.run(gson.fromJson(res, HashMap.class), null);
-            } else {
-                callback.run(null, error);
+            if (error != null) { callback.run(null, error); return; }
+            HashMap<String, String> values = new HashMap<>();
+            try {
+                JsonElement parsed = JsonParser.parseString(res);
+                if (!parsed.isJsonObject()) throw new IllegalArgumentException("Expected object");
+                for (java.util.Map.Entry<String, JsonElement> entry : parsed.getAsJsonObject().entrySet()) {
+                    JsonElement value = entry.getValue();
+                    if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString())
+                        throw new IllegalArgumentException("Expected string");
+                    values.put(entry.getKey(), value.getAsString());
+                }
+            } catch (RuntimeException invalid) {
+                callback.run(null, "INVALID_RESPONSE");
+                return;
             }
+            callback.run(values, null);
         });
     }
 
@@ -110,12 +134,23 @@ public class CloudStorageHelper extends AccountInstance {
 
     public void getKeys(Utilities.Callback2<String[], String> callback) {
         invokeWebViewCustomMethod("getStorageKeys", "{}", (res, error) -> {
-            if (error == null) {
-                String[] keys = gson.fromJson(res, String[].class);
-                callback.run(keys, null);
-            } else {
-                callback.run(null, error);
+            if (error != null) { callback.run(null, error); return; }
+            String[] values;
+            try {
+                JsonElement parsed = JsonParser.parseString(res);
+                if (!parsed.isJsonArray()) throw new IllegalArgumentException("Expected array");
+                values = new String[parsed.getAsJsonArray().size()];
+                for (int i = 0; i < values.length; i++) {
+                    JsonElement value = parsed.getAsJsonArray().get(i);
+                    if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString())
+                        throw new IllegalArgumentException("Expected string");
+                    values[i] = value.getAsString();
+                }
+            } catch (RuntimeException invalid) {
+                callback.run(null, "INVALID_RESPONSE");
+                return;
             }
+            callback.run(values, null);
         });
     }
 }

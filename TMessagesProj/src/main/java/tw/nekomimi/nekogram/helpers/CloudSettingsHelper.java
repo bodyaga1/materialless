@@ -66,8 +66,17 @@ public class CloudSettingsHelper {
     private static final String SETTINGS_ENCODING_GZIP_BASE64_V1 = "gzip_base64_v1";
     private static final int MAX_CHUNK_CHARS = 3000;
     private static final int RESTORE_BATCH_SIZE = 50;
+    private static final int MAX_CLOUD_PAYLOAD_CHARS = 8 * 1024 * 1024;
+    private static final int MAX_CLOUD_CHUNKS = (MAX_CLOUD_PAYLOAD_CHARS + MAX_CHUNK_CHARS - 1) / MAX_CHUNK_CHARS;
+    private static final int MAX_CLOUD_JSON_BYTES = 32 * 1024 * 1024;
+    private volatile CloudOperation pendingAutoSync;
+    private volatile boolean restoringCloudSettings;
 
-    private final Runnable cloudSyncRunnable = () -> CloudSettingsHelper.getInstance().syncToCloud((success, error) -> {
+    private final Runnable cloudSyncRunnable = () -> {
+        CloudOperation operation = pendingAutoSync;
+        pendingAutoSync = null;
+        if (!autoSync || operation == null || !operation.valid()) return;
+        syncToCloud(operation, (success, error) -> {
         if (!success) {
             var global = BulletinFactory.global();
             if (error == null) {
@@ -76,7 +85,8 @@ public class CloudSettingsHelper {
                 global.createSimpleBulletin(R.raw.error, getString(R.string.CloudConfigSyncFailed), error).show();
             }
         }
-    });
+        });
+    };
 
     public static CloudSettingsHelper getInstance() {
         return InstanceHolder.instance;
@@ -95,10 +105,15 @@ public class CloudSettingsHelper {
     }
 
     public void fetchCloudSyncedDate(Utilities.Callback<Long> callback) {
-        final int account = UserConfig.selectedAccount;
-        getCloudStorageHelper().getItem(SETTINGS_UPDATED_AT_KEY, (res, error) -> {
-            long date = error == null && AndroidUtilities.isNumeric(res) ? Long.parseLong(res) : -1L;
-            cloudSyncedDate.put(account, date);
+        CloudOperation operation = new CloudOperation();
+        if (!operation.valid()) { callback.run(-1L); return; }
+        operation.storage.getItem(SETTINGS_UPDATED_AT_KEY, (res, error) -> {
+            if (!operation.valid()) { callback.run(-1L); return; }
+            long date = -1L;
+            try {
+                if (error == null && res != null) date = Long.parseLong(res);
+            } catch (NumberFormatException ignored) {}
+            cloudSyncedDate.put(operation.account, date);
             callback.run(date);
         });
     }
@@ -117,6 +132,10 @@ public class CloudSettingsHelper {
 
     public void setAutoSync(boolean value) {
         autoSync = value;
+        if (!value) {
+            pendingAutoSync = null;
+            handler.removeCallbacks(cloudSyncRunnable);
+        }
         preferences.edit().putBoolean("auto_sync", value).apply();
     }
 
@@ -182,17 +201,12 @@ public class CloudSettingsHelper {
         restoreButton.setEnabled(false);
         restoreButton.setClickable(false);
 
-        var storageHelper = getCloudStorageHelper();
-        storageHelper.getItem(SETTINGS_UPDATED_AT_KEY, (res, error) -> {
-            if (error == null && AndroidUtilities.isNumeric(res)) {
-                cloudSyncedDate.put(selectedAccount, Long.parseLong(res));
-                restoreButton.setEnabled(true);
-                restoreButton.setClickable(true);
-            } else {
-                cloudSyncedDate.put(selectedAccount, -1L);
-                restoreButton.setEnabled(false);
-                restoreButton.setClickable(false);
-            }
+        final long dialogUser = UserConfig.getInstance(selectedAccount).getClientUserId();
+        fetchCloudSyncedDate(date -> {
+            if (selectedAccount != UserConfig.selectedAccount
+                    || UserConfig.getInstance(selectedAccount).getClientUserId() != dialogUser) return;
+            restoreButton.setEnabled(date > 0);
+            restoreButton.setClickable(date > 0);
             syncedDate.setText(formatSyncedDate());
         });
 
@@ -266,8 +280,7 @@ public class CloudSettingsHelper {
         MiniCheckBoxCell autoSyncCheck = new MiniCheckBoxCell(context, 8, resourcesProvider);
         autoSyncCheck.setTextAndValueAndCheck(getString(R.string.CloudConfigAutoSync), getString(R.string.CloudConfigAutoSyncDesc), autoSync);
         autoSyncCheck.setOnClickListener(view13 -> {
-            autoSync = !autoSync;
-            preferences.edit().putBoolean("auto_sync", autoSync).apply();
+            setAutoSync(!autoSync);
             autoSyncCheck.setChecked(autoSync);
         });
         linearLayout.addView(autoSyncCheck, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 8, 8, 8, 0));
@@ -288,38 +301,56 @@ public class CloudSettingsHelper {
     }
 
     public void doAutoSync() {
-        if (!autoSync) {
+        if (!autoSync || restoringCloudSettings) {
             return;
         }
+        CloudOperation operation = new CloudOperation();
+        if (!operation.valid()) return;
+        pendingAutoSync = operation;
         handler.removeCallbacks(cloudSyncRunnable);
         handler.postDelayed(cloudSyncRunnable, 1200);
     }
 
+    private static final class CloudOperation {
+        final int account = UserConfig.selectedAccount;
+        final long user = UserConfig.getInstance(account).getClientUserId();
+        final CloudStorageHelper storage = CloudStorageHelper.getInstance(account);
+        boolean valid() {
+            return user > 0 && account == UserConfig.selectedAccount
+                    && UserConfig.getInstance(account).isClientActivated()
+                    && UserConfig.getInstance(account).getClientUserId() == user
+                    && !app.exteraless.badges.ClientAccess.isDenied(account);
+        }
+    }
+
     private void syncToCloud(Utilities.Callback2<Boolean, String> callback) {
+        syncToCloud(new CloudOperation(), callback);
+    }
+
+    private void syncToCloud(CloudOperation operation, Utilities.Callback2<Boolean, String> callback) {
+        if (!operation.valid()) { callback.run(false, null); return; }
         try {
             String settingsJson = SettingsBackupHelper.backupSettingsJson(true, 0, includeApiKeys);
+            if (settingsJson.getBytes(StandardCharsets.UTF_8).length > MAX_CLOUD_JSON_BYTES) {
+                callback.run(false, "BACKUP_TOO_LARGE");
+                return;
+            }
             String payload = gzipBase64Encode(settingsJson);
+            if (payload.isEmpty() || payload.length() > MAX_CLOUD_PAYLOAD_CHARS) {
+                callback.run(false, "BACKUP_TOO_LARGE");
+                return;
+            }
             int numChunks = (int) Math.ceil((double) payload.length() / MAX_CHUNK_CHARS);
-            syncChunk(payload, 0, numChunks, MAX_CHUNK_CHARS, callback);
+            syncChunk(operation, payload, 0, numChunks, MAX_CHUNK_CHARS, callback);
         } catch (Exception error) {
             callback.run(false, error.toString());
         }
     }
 
-    private void syncChunk(String setting, int index, int numChunks, int chunkSize, Utilities.Callback2<Boolean, String> callback) {
+    private void syncChunk(CloudOperation operation, String setting, int index, int numChunks, int chunkSize, Utilities.Callback2<Boolean, String> callback) {
+        if (!operation.valid()) { callback.run(false, null); return; }
         if (index >= numChunks) {
-            getCloudStorageHelper().setItem(SETTINGS_CHUNKS_COUNT_KEY, String.valueOf(numChunks), (res, error) -> {
-                if (error == null) {
-                    localSyncedDate = System.currentTimeMillis();
-                    cloudSyncedDate.put(UserConfig.selectedAccount, localSyncedDate);
-                    getCloudStorageHelper().setItem(SETTINGS_UPDATED_AT_KEY, String.valueOf(localSyncedDate), null);
-                    getCloudStorageHelper().setItem(SETTINGS_ENCODING_KEY, SETTINGS_ENCODING_GZIP_BASE64_V1, null);
-                    preferences.edit().putLong("updated_at", localSyncedDate).apply();
-                    callback.run(true, null);
-                } else {
-                    callback.run(false, error);
-                }
-            });
+            finishCloudUpload(operation, numChunks, callback);
             return;
         }
 
@@ -328,39 +359,64 @@ public class CloudSettingsHelper {
         String chunk = setting.substring(startIndex, endIndex);
         String storageKey = SETTINGS_CHUNK_KEY_PREFIX + index;
 
-        getCloudStorageHelper().setItem(storageKey, chunk, (res, error) -> {
+        operation.storage.setItem(storageKey, chunk, (res, error) -> {
             if (error != null) {
                 callback.run(false, error);
             } else {
-                syncChunk(setting, index + 1, numChunks, chunkSize, callback);
+                syncChunk(operation, setting, index + 1, numChunks, chunkSize, callback);
             }
         });
     }
 
+    /** Publish the timestamp only once encoding and count are acknowledged. */
+    private void finishCloudUpload(CloudOperation operation, int numChunks, Utilities.Callback2<Boolean, String> callback) {
+        if (!operation.valid()) { callback.run(false, null); return; }
+        operation.storage.setItem(SETTINGS_ENCODING_KEY, SETTINGS_ENCODING_GZIP_BASE64_V1, (encodingResult, encodingError) -> {
+            if (!operation.valid() || encodingError != null) { callback.run(false, encodingError); return; }
+            operation.storage.setItem(SETTINGS_CHUNKS_COUNT_KEY, String.valueOf(numChunks), (countResult, countError) -> {
+                if (!operation.valid() || countError != null) { callback.run(false, countError); return; }
+                long updatedAt = System.currentTimeMillis();
+                operation.storage.setItem(SETTINGS_UPDATED_AT_KEY, String.valueOf(updatedAt), (dateResult, dateError) -> {
+                    if (!operation.valid() || dateError != null) { callback.run(false, dateError); return; }
+                    localSyncedDate = updatedAt;
+                    cloudSyncedDate.put(operation.account, updatedAt);
+                    preferences.edit().putLong("updated_at", localSyncedDate).apply();
+                    callback.run(true, null);
+                });
+            });
+        });
+    }
+
     private void restoreFromCloud(Utilities.Callback2<Boolean, String> callback) {
-        getCloudStorageHelper().getItems(new String[]{SETTINGS_CHUNKS_COUNT_KEY, SETTINGS_ENCODING_KEY}, (meta, metaError) -> {
+        CloudOperation operation = new CloudOperation();
+        if (!operation.valid()) { callback.run(false, null); return; }
+        operation.storage.getItems(new String[]{SETTINGS_CHUNKS_COUNT_KEY, SETTINGS_ENCODING_KEY}, (meta, metaError) -> {
+            if (!operation.valid()) { callback.run(false, null); return; }
             if (metaError != null || meta == null) {
                 callback.run(false, metaError);
                 return;
             }
             String countStr = meta.get(SETTINGS_CHUNKS_COUNT_KEY);
-            if (!AndroidUtilities.isNumeric(countStr)) {
+            if (countStr == null) {
                 callback.run(false, null);
                 return;
             }
-            int numChunks = 0;
+            int numChunks;
             try {
-                if (countStr != null) {
-                    numChunks = Integer.parseInt(countStr);
-                }
-            } catch (Exception e) {
+                numChunks = Integer.parseInt(countStr);
+            } catch (NumberFormatException e) {
                 FileLog.e(e);
                 callback.run(false, e.getLocalizedMessage());
                 return;
             }
+            if (numChunks <= 0 || numChunks > MAX_CLOUD_CHUNKS) {
+                callback.run(false, "INVALID_BACKUP_SIZE");
+                return;
+            }
             String encoding = meta.get(SETTINGS_ENCODING_KEY);
-            fetchChunksFromCloud(numChunks, 0, new StringBuilder(), (payload, chunksError) -> {
-                if (chunksError != null) {
+            fetchChunksFromCloud(operation, numChunks, 0, new StringBuilder(), (payload, chunksError) -> {
+                if (!operation.valid()) { callback.run(false, null); return; }
+                if (chunksError != null || payload == null) {
                     callback.run(false, chunksError);
                     return;
                 }
@@ -371,7 +427,15 @@ public class CloudSettingsHelper {
                     } else {
                         json = payload;
                     }
-                    SettingsBackupHelper.importSettings(GsonUtil.toJsonObject(json));
+                    if (!operation.valid()) { callback.run(false, null); return; }
+                    pendingAutoSync = null;
+                    handler.removeCallbacks(cloudSyncRunnable);
+                    restoringCloudSettings = true;
+                    try {
+                        SettingsBackupHelper.importCloudSettings(GsonUtil.toJsonObject(json));
+                    } finally {
+                        restoringCloudSettings = false;
+                    }
                     localSyncedDate = System.currentTimeMillis();
                     preferences.edit().putLong("updated_at", localSyncedDate).apply();
                     callback.run(true, null);
@@ -383,7 +447,8 @@ public class CloudSettingsHelper {
         });
     }
 
-    private void fetchChunksFromCloud(int numChunks, int offset, StringBuilder sb, Utilities.Callback2<String, String> callback) {
+    private void fetchChunksFromCloud(CloudOperation operation, int numChunks, int offset, StringBuilder sb, Utilities.Callback2<String, String> callback) {
+        if (!operation.valid()) { callback.run(null, "Account changed"); return; }
         if (offset >= numChunks) {
             callback.run(sb.toString(), null);
             return;
@@ -393,20 +458,21 @@ public class CloudSettingsHelper {
         for (int i = offset; i < end; i++) {
             keys[i - offset] = SETTINGS_CHUNK_KEY_PREFIX + i;
         }
-        getCloudStorageHelper().getItems(keys, (res, error) -> {
+        operation.storage.getItems(keys, (res, error) -> {
             if (error != null || res == null) {
                 callback.run(null, error);
                 return;
             }
             for (int i = offset; i < end; i++) {
                 String chunk = res.get(SETTINGS_CHUNK_KEY_PREFIX + i);
-                if (chunk == null) {
-                    callback.run(null, "Chunk " + i + " is missing");
+                if (chunk == null || chunk.length() > MAX_CHUNK_CHARS
+                        || sb.length() > MAX_CLOUD_PAYLOAD_CHARS - chunk.length()) {
+                    callback.run(null, "INVALID_BACKUP_CHUNK");
                     return;
                 }
                 sb.append(chunk);
             }
-            fetchChunksFromCloud(numChunks, end, sb, callback);
+            fetchChunksFromCloud(operation, numChunks, end, sb, callback);
         });
     }
 
@@ -421,12 +487,14 @@ public class CloudSettingsHelper {
 
     @SuppressWarnings("StringOperationCanBeSimplified") // API 33
     private static String gzipBase64Decode(String input) throws Exception {
+        if (input.length() > MAX_CLOUD_PAYLOAD_CHARS) throw new java.io.IOException("BACKUP_TOO_LARGE");
         byte[] compressed = Base64.decode(input, Base64.DEFAULT);
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (GZIPInputStream gzip = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
             byte[] buffer = new byte[8192];
             int read;
             while ((read = gzip.read(buffer)) != -1) {
+                if (baos.size() > MAX_CLOUD_JSON_BYTES - read) throw new java.io.IOException("BACKUP_TOO_LARGE");
                 baos.write(buffer, 0, read);
             }
         }
@@ -434,7 +502,10 @@ public class CloudSettingsHelper {
     }
 
     private void deleteCloudBackup(Utilities.Callback2<Boolean, String> callback) {
-        getCloudStorageHelper().getKeys((keys, error) -> {
+        CloudOperation operation = new CloudOperation();
+        if (!operation.valid()) { callback.run(false, null); return; }
+        operation.storage.getKeys((keys, error) -> {
+            if (!operation.valid()) { callback.run(false, null); return; }
             if (error != null) {
                 callback.run(false, error);
                 return;
@@ -456,9 +527,10 @@ public class CloudSettingsHelper {
                 return;
             }
 
-            getCloudStorageHelper().removeItems(nekoKeys.toArray(new String[0]), (res_, error_) -> {
+            operation.storage.removeItems(nekoKeys.toArray(new String[0]), (res_, error_) -> {
+                if (!operation.valid()) { callback.run(false, null); return; }
                 if (error_ == null) {
-                    cloudSyncedDate.put(UserConfig.selectedAccount, -1L);
+                    cloudSyncedDate.put(operation.account, -1L);
                     callback.run(true, null);
                 } else {
                     callback.run(false, error_);

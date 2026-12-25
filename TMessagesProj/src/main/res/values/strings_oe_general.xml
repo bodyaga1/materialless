@@ -198,4 +198,5 @@
     <string name="OEClearIncompleteDownloads">Clear Incomplete Downloads</string>
     <string name="OEClearIncompleteDownloadsTitle">Clear incomplete downloads?</string>
     <string name="OEClearIncompleteDownloadsMessage">Active and paused downloads will be cancelled and their incomplete files will be deleted.</string>
+    <string name="OECloudUploadConfirm">Save the current portable settings to Telegram cloud? This can replace an existing cloud backup.</string>
 </resources>

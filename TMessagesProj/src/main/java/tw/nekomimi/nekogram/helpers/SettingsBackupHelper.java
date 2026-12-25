@@ -58,81 +58,14 @@ public final class SettingsBackupHelper {
 
         JSONObject configJson = new JSONObject();
 
-        ArrayList<String> userconfig = new ArrayList<>();
-        userconfig.add("saveIncomingPhotos");
-        userconfig.add("passcodeHash");
-        userconfig.add("passcodeType");
-        userconfig.add("passcodeHash");
-        userconfig.add("autoLockIn");
-        userconfig.add("useFingerprint");
-        spToJSON("userconfing", configJson, userconfig::contains, isCloud);
-
-        ArrayList<String> mainconfig = new ArrayList<>();
-        mainconfig.add("saveToGallery");
-        mainconfig.add("autoplayGifs");
-        mainconfig.add("autoplayVideo");
-        mainconfig.add("mapPreviewType");
-        mainconfig.add("raiseToSpeak");
-        mainconfig.add("customTabs");
-        mainconfig.add("directShare");
-        mainconfig.add("shuffleMusic");
-        mainconfig.add("playOrderReversed");
-        mainconfig.add("inappCamera");
-        mainconfig.add("repeatMode");
-        mainconfig.add("fontSize");
-        mainconfig.add("bubbleRadius");
-        mainconfig.add("ivFontSize");
-        mainconfig.add("allowBigEmoji");
-        mainconfig.add("streamMedia");
-        mainconfig.add("saveStreamMedia");
-        mainconfig.add("smoothKeyboard");
-        mainconfig.add("pauseMusicOnRecord");
-        mainconfig.add("streamAllVideo");
-        mainconfig.add("streamMkv");
-        mainconfig.add("suggestStickers");
-        mainconfig.add("sortContactsByName");
-        mainconfig.add("sortFilesByName");
-        mainconfig.add("noSoundHintShowed");
-        mainconfig.add("directShareHash");
-        mainconfig.add("useThreeLinesLayout");
-        mainconfig.add("archiveHidden");
-        mainconfig.add("distanceSystemType");
-        mainconfig.add("loopStickers");
-        mainconfig.add("keepMedia");
-        mainconfig.add("noStatusBar");
-        mainconfig.add("lastKeepMediaCheckTime");
-        mainconfig.add("searchMessagesAsListHintShows");
-        mainconfig.add("searchMessagesAsListUsed");
-        mainconfig.add("stickersReorderingHintUsed");
-        mainconfig.add("textSelectionHintShows");
-        mainconfig.add("scheduledOrNoSoundHintShows");
-        mainconfig.add("lockRecordAudioVideoHint");
-        mainconfig.add("disableVoiceAudioEffects");
-        mainconfig.add("chatSwipeAction");
-
-        if (!isCloud) mainconfig.add("theme");
-        mainconfig.add("selectedAutoNightType");
-        mainconfig.add("autoNightScheduleByLocation");
-        mainconfig.add("autoNightBrighnessThreshold");
-        mainconfig.add("autoNightDayStartTime");
-        mainconfig.add("autoNightDayEndTime");
-        mainconfig.add("autoNightSunriseTime");
-        mainconfig.add("autoNightCityName");
-        mainconfig.add("autoNightSunsetTime");
-        mainconfig.add("autoNightLocationLatitude3");
-        mainconfig.add("autoNightLocationLongitude3");
-        mainconfig.add("autoNightLastSunCheckDay");
-
-        mainconfig.add("lang_code");
-
-        mainconfig.add("web_restricted_domains2");
-
-        spToJSON("mainconfig", configJson, mainconfig::contains);
+        spToJSON("userconfing", configJson, key -> SettingsBackupPolicy.allowsKey("userconfing", key, isCloud));
+        spToJSON("mainconfig", configJson, key -> SettingsBackupPolicy.allowsKey("mainconfig", key, isCloud));
         if (!isCloud) spToJSON("themeconfig", configJson, null);
-        spToJSON("nkmrcfg", configJson, null, includeApiKeys);
+        spToJSON("nkmrcfg", configJson, key -> SettingsBackupPolicy.allowsKey("nkmrcfg", key, isCloud), includeApiKeys);
         if (includeApiKeys) {
-            spToJSON("aiConfig", configJson, key -> !"history".equals(key));
+            spToJSON("aiConfig", configJson, key -> SettingsBackupPolicy.allowsKey("aiConfig", key, isCloud));
         }
+        exportPortableAppearance(configJson);
         if (!isCloud) {
             JSONObject faveStickers = app.exteraless.utils.FaveStickersBackup.export();
             if (faveStickers != null) {
@@ -141,6 +74,73 @@ public final class SettingsBackupHelper {
         }
 
         return configJson.toString(indentSpaces);
+    }
+
+    private static boolean portableFont(int family) {
+        return SettingsBackupPolicy.portableFont(family, app.exteraless.appearance.InterfaceFonts.CUSTOM,
+                app.exteraless.appearance.InterfaceFonts.LAST_CUSTOM, app.exteraless.appearance.InterfaceFonts.LAST_FAMILY);
+    }
+
+    private static void exportPortableAppearance(JSONObject target) throws JSONException {
+        Context context = ApplicationLoader.applicationContext;
+        JSONObject features = new JSONObject();
+        for (Map.Entry<String, ?> entry : context.getSharedPreferences("materialless_features", Context.MODE_PRIVATE).getAll().entrySet()) {
+            if (SettingsBackupPolicy.allowsKey("materialless_features", entry.getKey(), true) && entry.getValue() instanceof Boolean) {
+                features.put(entry.getKey(), entry.getValue());
+            }
+        }
+        target.put("materialless_features", features);
+        Map<String, ?> fonts = context.getSharedPreferences("materialless_fonts", Context.MODE_PRIVATE).getAll();
+        Object family = fonts.get("family");
+        if (family instanceof Integer && portableFont((Integer) family)) {
+            JSONObject font = new JSONObject();
+            font.put("family", family);
+            String weightKey = "weight_" + family;
+            Object weight = fonts.get(weightKey);
+            if (weight instanceof Integer && (Integer) weight >= app.exteraless.appearance.InterfaceFonts.REGULAR
+                    && (Integer) weight <= app.exteraless.appearance.InterfaceFonts.BOLD) {
+                font.put(weightKey, weight);
+            }
+            target.put("materialless_fonts", font);
+        }
+        // Local font file names/paths and file payloads are intentionally never included.
+    }
+
+    private static boolean isPortableFontEntry(JsonObject section, String key, JsonPrimitive value) {
+        try {
+            JsonElement family = section.get("family");
+            if (family == null || !family.isJsonPrimitive() || !family.getAsJsonPrimitive().isNumber()) return false;
+            int id = family.getAsBigDecimal().intValueExact();
+            if (!portableFont(id) || !value.isNumber()) return false;
+            int number = value.getAsBigDecimal().intValueExact();
+            return "family".equals(key) || ("weight_" + id).equals(key)
+                    && number >= app.exteraless.appearance.InterfaceFonts.REGULAR && number <= app.exteraless.appearance.InterfaceFonts.BOLD;
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
+    private static boolean isCompatibleRestoredValue(String section, String key, JsonPrimitive value) {
+        SettingsBackupPolicy.Kind kind = SettingsBackupPolicy.expectedKind(section, key);
+        boolean encodedLong = key.endsWith("_long"), encodedFloat = key.endsWith("_float");
+        switch (kind) {
+            case BOOL: if (!value.isBoolean() || encodedLong || encodedFloat) return false; break;
+            case INT: if (!value.isNumber() || encodedLong || encodedFloat) return false; break;
+            case LONG: if (!value.isNumber() || !encodedLong) return false; break;
+            case FLOAT: if (!value.isNumber() || !encodedFloat) return false; break;
+            case STRING: if (!value.isString() || encodedLong || encodedFloat) return false; break;
+            default: if (!value.isNumber() && (encodedLong || encodedFloat)) return false;
+        }
+        try {
+            if (value.isNumber()) {
+                if (encodedLong) value.getAsBigDecimal().longValueExact();
+                else if (encodedFloat) return Float.isFinite(value.getAsFloat());
+                else value.getAsBigDecimal().intValueExact();
+            }
+            return true;
+        } catch (RuntimeException error) {
+            return false;
+        }
     }
 
     private static void spToJSON(String sp, JSONObject object, Function<String, Boolean> filter) throws JSONException {
@@ -195,8 +195,17 @@ public final class SettingsBackupHelper {
         }
     }
 
-    @SuppressLint("ApplySharedPref")
     public static void importSettings(JsonObject configJson) throws JSONException {
+        importSettings(configJson, false);
+    }
+
+    public static void importCloudSettings(JsonObject configJson) throws JSONException {
+        importSettings(configJson, true);
+    }
+
+    @SuppressLint("ApplySharedPref")
+    private static void importSettings(JsonObject configJson, boolean cloud) throws JSONException {
+        if (configJson == null) throw new JSONException("Invalid settings backup");
         Map<String, Integer> configTypes = new HashMap<>();
         try {
             configTypes.putAll(NekoConfig.getConfigTypes());
@@ -228,20 +237,24 @@ public final class SettingsBackupHelper {
 
         for (Map.Entry<String, JsonElement> element : configJson.entrySet()) {
             String spName = element.getKey();
-            if (app.exteraless.utils.FaveStickersBackup.KEY.equals(spName) || !element.getValue().isJsonObject()) {
+            if (!SettingsBackupPolicy.allowsSection(spName, cloud) || !element.getValue().isJsonObject()) {
                 continue;
             }
             SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences(spName, Activity.MODE_PRIVATE);
             SharedPreferences.Editor editor = preferences.edit();
             for (Map.Entry<String, JsonElement> config : ((JsonObject) element.getValue()).entrySet()) {
                 String key = config.getKey();
-                if ("nkmrcfg".equals(spName) && isDeviceSpecificPushKey(key)) {
+                if (!SettingsBackupPolicy.allowsKey(spName, key, cloud)) continue;
+                if ("nkmrcfg".equals(spName) && isDeviceSpecificPushKey(SettingsBackupPolicy.baseKey(key))) {
                     continue;
                 }
                 if (!config.getValue().isJsonPrimitive()) {
                     continue;
                 }
                 JsonPrimitive value = config.getValue().getAsJsonPrimitive();
+                if (!isCompatibleRestoredValue(spName, key, value)) continue;
+                if ("materialless_fonts".equals(spName)
+                        && !isPortableFontEntry(element.getValue().getAsJsonObject(), key, value)) continue;
                 if ("nkmrcfg".equals(spName)) {
                     boolean shouldSkip = true;
                     for (String prefix : preservePrefixes) {
@@ -287,9 +300,9 @@ public final class SettingsBackupHelper {
                     editor.putString(key, value.getAsString());
                 }
             }
-            editor.commit();
+            if (!editor.commit()) throw new JSONException("Could not save settings");
         }
-        app.exteraless.utils.FaveStickersBackup.restore(configJson.get(app.exteraless.utils.FaveStickersBackup.KEY));
+        if (!cloud) app.exteraless.utils.FaveStickersBackup.restore(configJson.get(app.exteraless.utils.FaveStickersBackup.KEY));
         PushListenerController.reconcilePushRegistration();
     }
 

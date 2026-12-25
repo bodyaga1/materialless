@@ -508,6 +508,13 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         }
 }
 
+    private String onboardingCloudToken;
+
+    public LoginActivity setOnboardingCloudToken(String token) {
+        onboardingCloudToken = token;
+        return this;
+    }
+
     public LoginActivity() {
         super();
     }
@@ -1381,6 +1388,11 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     }
                 }
                 clearCurrentState();
+                if (onboardingCloudToken != null && !newAccount && activityMode == MODE_LOGIN
+                        && getParentActivity() instanceof LaunchActivity) {
+                    app.exteraless.onboarding.OnboardingState.cancelCloudRequest(getParentActivity());
+                    onboardingCloudToken = null;
+                }
             }
             return true;
         } else if (currentViewNum == VIEW_PASSWORD) {
@@ -1946,6 +1958,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         UserConfig.getInstance(currentAccount).syncContacts = syncContacts;
         UserConfig.getInstance(currentAccount).setCurrentUser(res.user);
         UserConfig.getInstance(currentAccount).saveConfig(true);
+        if (activityMode == MODE_LOGIN && !newAccount && getParentActivity() instanceof LaunchActivity) {
+            app.exteraless.onboarding.OnboardingState.bindCloudLogin(getParentActivity(), onboardingCloudToken,
+                    currentAccount, res.user.id);
+        }
         MessagesStorage.getInstance(currentAccount).cleanup(true);
         ArrayList<TLRPC.User> users = new ArrayList<>();
         users.add(res.user);

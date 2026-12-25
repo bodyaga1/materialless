@@ -107,6 +107,10 @@ public class SettingsNavigationTest {
     }
     static class MateriallessUpdateActivity extends Fragment {}
     static class MateriallessAboutActivity extends Fragment {}
+    static class SetupWizard extends Fragment {
+        final boolean fromSettings;
+        SetupWizard(boolean fromSettings) { this.fromSettings = fromSettings; }
+    }
     static class SharedLocalPremium {
         static boolean hasGiftSession(int account) { return false; }
         static boolean enabled(long userId) { return false; }
@@ -130,6 +134,9 @@ public class SettingsNavigationTest {
     static void expect(boolean result,String message){if(!result)throw new AssertionError(message);}
     public static void main(String[] args) {
         MateriallessSettingsActivity root=new MateriallessSettingsActivity();root.updateRows();root.verifyRows();
+        Fragment setup = root.open("onboarding");
+        expect(setup instanceof SetupWizard && ((SetupWizard) setup).fromSettings,
+                "setup wizard remains available from settings in manual mode");
         MateriallessSettingsActivity appearance=(MateriallessSettingsActivity)root.open("interface");appearance.updateRows();appearance.verifyRows();
         MateriallessSettingsActivity chats=(MateriallessSettingsActivity)root.open("messages");chats.updateRows();chats.verifyRows();
         expect(!chats.rowMap.containsKey("localPremiumReactions"), "reactions moved out of chat settings");

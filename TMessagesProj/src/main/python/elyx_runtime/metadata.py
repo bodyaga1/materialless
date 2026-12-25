@@ -145,12 +145,23 @@ def _parse_permissions(value: Any) -> list:
 
 def resolve_placeholders(text: str, lookup: Optional[Callable[[str], Any]]) -> str:
     """Replace {key} placeholders using *lookup* (falls back to the key name)."""
+    # Metadata is shown in UI and scanned even for disabled plugins. Never
+    # expand a small template into an unbounded allocation via locale strings.
+    limit = 1024 * 1024
+    expanded_size = len(text)
+    if expanded_size > limit:
+        raise MetainfoError("metadata text size limit")
     if lookup is None or "{" not in text:
         return text
 
     def _replace(match: "re.Match") -> str:
+        nonlocal expanded_size
         value = lookup(match.group(1))
-        return match.group(1) if value is None else str(value)
+        replacement = match.group(1) if value is None else str(value)
+        expanded_size += len(replacement) - len(match.group(0))
+        if expanded_size > limit:
+            raise MetainfoError("metadata text size limit")
+        return replacement
 
     return _PLACEHOLDER_PATTERN.sub(_replace, text)
 
