@@ -58,6 +58,20 @@ public final class PlayerColors {
                 primary, onPrimary, primaryContainer, onPrimaryContainer, secondaryContainer, onSecondaryContainer};
     }
 
+    private static int themeSeed;
+    private static PlayerColors themeColors;
+
+    /** Shared palette for short-lived Material surfaces on the UI thread. */
+    public static PlayerColors fromTheme(Theme.ResourcesProvider provider) {
+        int seed = noCoverSeed(provider);
+        boolean dark = isDark(provider);
+        if (themeColors == null || themeSeed != seed || themeColors.dark != dark) {
+            themeColors = fromSeed(seed, dark);
+            themeSeed = seed;
+        }
+        return themeColors;
+    }
+
     public static PlayerColors fromSeed(int seed, boolean dark) {
         DynamicScheme s = new SchemeTonalSpot(Hct.fromInt(seed), dark, 0.0);
         return new PlayerColors(dark, new int[]{

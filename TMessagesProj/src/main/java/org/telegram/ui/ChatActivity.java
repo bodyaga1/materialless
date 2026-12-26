@@ -2200,6 +2200,7 @@ public class ChatActivity extends BaseFragment implements
             } else {
                 return false;
             }
+            if (message == null) return false;
             var doubleTapAction = message.isOutOwner() ? NaConfig.INSTANCE.getDoubleTapActionOut().Int() : NaConfig.INSTANCE.getDoubleTapAction().Int();
             if (doubleTapAction == DoubleTap.DOUBLE_TAP_ACTION_NONE) {
                 return false;
@@ -2208,15 +2209,15 @@ public class ChatActivity extends BaseFragment implements
                 return false;
             }
             if (doubleTapAction == DoubleTap.DOUBLE_TAP_ACTION_SEND_REACTIONS || doubleTapAction == DoubleTap.DOUBLE_TAP_ACTION_SHOW_REACTIONS) {
-                String reactionStringSetting = getMediaDataController().getDoubleTapReaction();
-                TLRPC.TL_availableReaction reaction = getMediaDataController().getReactionsMap().get(reactionStringSetting);
-                if (reaction == null && (reactionStringSetting == null || !reactionStringSetting.startsWith("animated_"))) {
-                    return false;
+                if (!canUseDoubleTapReactions(message)) return false;
+                if (doubleTapAction == DoubleTap.DOUBLE_TAP_ACTION_SHOW_REACTIONS) {
+                    return org.telegram.messenger.DialogObject.isUserDialog(dialog_id)
+                            || message.isForwardedChannelPost()
+                            || chatInfo == null
+                            || !(chatInfo.available_reactions instanceof TLRPC.TL_chatReactionsNone)
+                            || chatInfo.paid_reactions_available;
                 }
-                if (!isDoubleTapReactionAvailable(message, reaction == null ? reactionStringSetting : reaction.reaction)) {
-                    return false;
-                }
-                return message != null && !message.isDateObject && !message.isSending() && message.canSetReaction() && !message.isEditing() && !actionBar.isActionModeShowed() && !isSecretChat() && !isInScheduleMode() && !message.isSponsored() && !message.isAyuDeleted();
+                return resolveDoubleTapReaction(message) != null;
             } else {
                 if (!(view instanceof ChatMessageCell)) {
                     return false;
@@ -2297,41 +2298,27 @@ public class ChatActivity extends BaseFragment implements
                 messageObject = ((ChatMessageCell) view).getPrimaryMessageObject();
             } else if (view instanceof ChatActionCell) {
                 messageObject = ((ChatActionCell) view).getMessageObject();
-                if (messageObject.isDateObject) {
+                if (messageObject == null || messageObject.isDateObject) {
                     return;
                 }
             } else {
                 return;
             }
+            if (messageObject == null || view instanceof ChatMessageCell && ((ChatMessageCell) view).isWidgetPress()) return;
             var doubleTapAction = messageObject.isOutOwner() ? NaConfig.INSTANCE.getDoubleTapActionOut().Int() : NaConfig.INSTANCE.getDoubleTapAction().Int();
             if (doubleTapAction == DoubleTap.DOUBLE_TAP_ACTION_NONE) {
                 return;
             }
             if (doubleTapAction == DoubleTap.DOUBLE_TAP_ACTION_SEND_REACTIONS) {
-                if (messageObject.isSecret() || !messageObject.canSetReaction() || messageObject.isExpiredStory() || messageObject.type == MessageObject.TYPE_JOINED_CHANNEL) {
-                    return;
-                }
-                if (!(currentChat == null || ChatObject.isChannelAndNotMegaGroup(currentChat) || ChatObject.canUserDoAction(currentChat, ChatObject.ACTION_SEND_REACTIONS))) {
-                return;
-            }ReactionsEffectOverlay.removeCurrent(false);
-                String reactionString = getMediaDataController().getDoubleTapReaction();
-                if (reactionString.startsWith("animated_")) {
-                    if (!isDoubleTapReactionAvailable(messageObject, reactionString)) {
-                        return;
-                    }
-                    selectReaction(view, messageObject, null, null, x, y, ReactionsLayoutInBubble.VisibleReaction.fromEmojicon(reactionString), true, false, false, false);
-                } else {
-                    TLRPC.TL_availableReaction reaction = getMediaDataController().getReactionsMap().get(reactionString);
-                    if (reaction == null || messageObject.isSponsored()) {
-                        return;
-                    }
-                    if (!isDoubleTapReactionAvailable(messageObject, reaction.reaction)) {
-                        return;
-                    }
-                    selectReaction(view, messageObject, null, null, x, y, ReactionsLayoutInBubble.VisibleReaction.fromEmojicon(reaction), true, false, false, false);
+                if (!canUseDoubleTapReactions(messageObject)) return;
+                ReactionsLayoutInBubble.VisibleReaction reaction = resolveDoubleTapReaction(messageObject);
+                if (reaction != null) {
+                    selectReaction(view, messageObject, null, null, x, y, reaction, true, false, false, false);
                 }
             } else if (doubleTapAction == DoubleTap.DOUBLE_TAP_ACTION_SHOW_REACTIONS) {
-                createMenu(view, true, false, x, y, true, false, false, true);
+                if (canUseDoubleTapReactions(messageObject)) {
+                    createMenu(view, true, false, x, y, true, false, false, true);
+                }
             } else {
                 if (!(view instanceof ChatMessageCell)) {
                     return;
@@ -12392,17 +12379,55 @@ public class ChatActivity extends BaseFragment implements
         dimBehindView(value, false, view != sideControlsButtonsLayout);
     }
 
-    private boolean isDoubleTapReactionAvailable(MessageObject messageObject, String reaction) {
-        if (messageObject != null && messageObject.isForwardedChannelPost()) {
-            final long channelId = -messageObject.getFromChatId();
-            final TLRPC.ChatFull channelInfo = getMessagesController().getChatFull(channelId);
-            if (channelInfo == null) {
-                getMessagesController().loadFullChat(channelId, classGuid, false);
-                return false;
-            }
-            return ChatObject.reactionIsAvailable(channelInfo, reaction);
+    private boolean canUseDoubleTapReactions(MessageObject message) {
+        return !message.isDateObject && !message.isSending() && !message.isEditing()
+                && !message.isSponsored() && !message.isAyuDeleted() && !message.isSecret()
+                && !message.isExpiredStory() && message.type != MessageObject.TYPE_JOINED_CHANNEL
+                && message.canSetReaction() && !isSecretChat() && !isInScheduleMode()
+                && !isInPreviewMode() && (actionBar == null || !actionBar.isActionModeShowed());
+    }
+
+    private ReactionsLayoutInBubble.VisibleReaction resolveDoubleTapReaction(MessageObject message) {
+        String emoji = getMediaDataController().getDoubleTapReaction();
+        if (TextUtils.isEmpty(emoji)) return null;
+
+        ReactionsLayoutInBubble.VisibleReaction reaction;
+        if (emoji.startsWith("animated_")) {
+            reaction = ReactionsLayoutInBubble.VisibleReaction.fromEmojicon(emoji);
+            if (reaction.documentId <= 0) return null;
+        } else {
+            TLRPC.TL_availableReaction available = getMediaDataController().getReactionsMap().get(emoji);
+            if (available == null) return null;
+            reaction = ReactionsLayoutInBubble.VisibleReaction.fromEmojicon(available);
         }
-        return dialog_id >= 0 || chatInfo != null && ChatObject.reactionIsAvailable(chatInfo, reaction);
+
+        TLRPC.ChatFull full = chatInfo;
+        if (message.isForwardedChannelPost()) {
+            long channelId = -message.getFromChatId();
+            full = getMessagesController().getChatFull(channelId);
+            if (full == null) {
+                getMessagesController().loadFullChat(channelId, classGuid, false);
+                return null;
+            }
+        } else if (dialog_id >= 0) {
+            return reaction;
+        }
+        if (full == null) return null;
+        if (reaction.documentId == 0) {
+            return ChatObject.reactionIsAvailable(full, reaction.emojicon) ? reaction : null;
+        }
+        if (full.available_reactions instanceof TLRPC.TL_chatReactionsAll) {
+            return ((TLRPC.TL_chatReactionsAll) full.available_reactions).allow_custom ? reaction : null;
+        }
+        if (full.available_reactions instanceof TLRPC.TL_chatReactionsSome) {
+            for (TLRPC.Reaction allowed : ((TLRPC.TL_chatReactionsSome) full.available_reactions).reactions) {
+                if (allowed instanceof TLRPC.TL_reactionCustomEmoji
+                        && ((TLRPC.TL_reactionCustomEmoji) allowed).document_id == reaction.documentId) {
+                    return reaction;
+                }
+            }
+        }
+        return null;
     }
 
     private void setScrimView(View scrimView) {
@@ -36251,7 +36276,9 @@ public class ChatActivity extends BaseFragment implements
             } else {
                 final boolean tags = getUserConfig().getClientUserId() == getDialogId();
                 reactionsLayout = new ReactionsContainerLayout(tags ? ReactionsContainerLayout.TYPE_TAGS : ReactionsContainerLayout.TYPE_DEFAULT, ChatActivity.this, contentView.getContext(), currentAccount, getResourceProvider());
-                reactionsLayout.setBackgroundFactory(scrimBlur3Factory, BlurredBackgroundProviderImpl.messageMenuReactionsBackground(resourceProvider));
+                if (tags || !app.exteraless.features.BuiltInFeatures.redesignsEnabled()) {
+                    reactionsLayout.setBackgroundFactory(scrimBlur3Factory, BlurredBackgroundProviderImpl.messageMenuReactionsBackground(resourceProvider));
+                }
                 if (tags) {
                     reactionsLayout.setHint(getUserConfig().isPremium() ? LocaleController.getString(R.string.SavedTagReactionsHint2) : AndroidUtilities.replaceSingleTag(LocaleController.getString(R.string.SavedTagReactionsPremiumHint), Theme.key_windowBackgroundWhiteBlueText2, 0, () -> {
                         closeMenu(false);
@@ -36952,7 +36979,6 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
-    Runnable updateReactionRunnable;
 
     private void showMultipleReactionsPromo(View cell, ReactionsLayoutInBubble.VisibleReaction visibleReaction, int currentChosenReactions) {
         if (SharedConfig.multipleReactionsPromoShowed || cell == null || visibleReaction == null || getUserConfig().isPremium()) {
@@ -37127,7 +37153,7 @@ public class ChatActivity extends BaseFragment implements
         if (added) {
             cell = findMessageCell(finalMessageIdForCell, true);
             showMultipleReactionsPromo(cell, visibleReaction, currentChosenReactions);
-            if (!fromDoubleTap) {
+            if (!fromDoubleTap && !withoutAnimation) {
                 ReactionsEffectOverlay.show(ChatActivity.this, reactionsLayout, cell, fromView, x, y, visibleReaction, currentAccount, reactionsLayout != null ? (bigEmoji ? ReactionsEffectOverlay.LONG_ANIMATION : ReactionsEffectOverlay.ONLY_MOVE_ANIMATION) : ReactionsEffectOverlay.SHORT_ANIMATION);
             }
         }
@@ -37136,48 +37162,29 @@ public class ChatActivity extends BaseFragment implements
         }
         ArrayList<ReactionsLayoutInBubble.VisibleReaction> visibleReactions = new ArrayList<>();
         visibleReactions.addAll(primaryMessage.getChoosenReactions());
-        getSendMessagesHelper().sendReaction(primaryMessage, visibleReactions, added ? visibleReaction : null, bigEmoji, addToRecent, ChatActivity.this, updateReactionRunnable = new Runnable() {
-            @Override
-            public void run() {
-                if (withoutAnimation) {
-                    return;
-                }
-                if (updateReactionRunnable != null) {
-                    updateReactionRunnable = null;
-                    if (fromDoubleTap) {
-                        doOnIdle(() -> {
-                            AndroidUtilities.runOnUIThread(() -> {
-                                BaseCell cell = findMessageCell(finalMessageIdForCell, true);
-                                if (added) {
-                                    ReactionsEffectOverlay.show(ChatActivity.this, reactionsLayout, cell, null, x, y, visibleReaction, currentAccount, ReactionsEffectOverlay.SHORT_ANIMATION);
-                                    ReactionsEffectOverlay.startAnimation();
-                                }
-                            }, 50);
-                        });
-                    } else {
-                        doOnIdle(() -> {
-                            MessageObject messageToUpdate = primaryMessage;
-                            MessageObject messageInDict = messagesDict[0].get(primaryMessage.getId());
-                            if (messageInDict != null && messageInDict != primaryMessage) {
-                                messageToUpdate = messagesDict[0].get(primaryMessage.getId());
-                                messageToUpdate.messageOwner.reactions = primaryMessage.messageOwner.reactions;
-                            }
-
-                            updateMessageAnimated(messageToUpdate, true);
-                            ReactionsEffectOverlay.startAnimation();
-                        });
-                    }
-                    closeMenu();
-                }
-            }
-        });
-
-        if (fromDoubleTap || withoutAnimation) {
-            updateMessageAnimated(primaryMessage, true);
-            updateReactionRunnable.run();
+        getSendMessagesHelper().sendReaction(primaryMessage, visibleReactions, added ? visibleReaction : null,
+                bigEmoji, addToRecent, ChatActivity.this, null);
+        MessageObject shownMessage = messagesDict[0].get(primaryMessage.getId());
+        if (shownMessage == null) {
+            shownMessage = primaryMessage;
+        } else if (shownMessage != primaryMessage) {
+            shownMessage.messageOwner.reactions = primaryMessage.messageOwner.reactions;
         }
+        updateMessageAnimated(shownMessage, true);
+        if (!withoutAnimation) closeMenu();
+
         if (!withoutAnimation) {
-            AndroidUtilities.runOnUIThread(updateReactionRunnable, 50);
+            if (fromDoubleTap && added && chatListView != null) {
+                chatListView.postOnAnimation(() -> {
+                    BaseCell target = findMessageCell(finalMessageIdForCell, true);
+                    if (target == null || !primaryMessage.hasChosenReaction(visibleReaction)) return;
+                    ReactionsEffectOverlay.show(ChatActivity.this, null, target, null, x, y,
+                            visibleReaction, currentAccount, ReactionsEffectOverlay.SHORT_ANIMATION);
+                    ReactionsEffectOverlay.startAnimation();
+                });
+            } else if (!fromDoubleTap && added) {
+                ReactionsEffectOverlay.startAnimation();
+            }
         }
     }
 
