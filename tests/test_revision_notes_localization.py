@@ -54,3 +54,16 @@ class RevisionNotesLocalizationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_published_legacy_revisions_have_bilingual_coverage():
+    import json
+    import re
+    coverage = json.loads((ROOT / 'tests/fixtures/localized_revision_coverage.json').read_text())
+    for lang, labels in coverage.items():
+        for label in labels:
+            body = revision_notes.curated_notes(label, lang)
+            assert body, (lang, label)
+            assert 'пока не переведено' not in body, (lang, label)
+            if lang == 'en':
+                assert not re.search('[А-Яа-яЁё]', body), label

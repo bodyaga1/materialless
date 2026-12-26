@@ -371,3 +371,63 @@
 - Beta switch labels keep their position. Sign-in header buttons use the same spacing as Proxy Settings.
 - Read notifications are cleared even when in-app notification banners are enabled.
 - The media selection toolbar starts with an album download action, including files that are not cached yet.
+
+## 1.7.7 v4
+**Build changes**
+- Fixed zoom, camera switching and video-message sending.
+
+## 1.7.7 v3
+**Build changes**
+- Updated the Material You profile, dock editor and chat actions.
+
+## 1.7.7 v2
+**Build changes**
+- Fixed CameraX settings and Material You previews.
+
+## 1.7.6 v12
+**Build changes**
+- Fixed Material profiles, chat input, forwarding, settings and the player.
+
+## 1.7.6 v11
+**Build changes**
+- Restored APK publication for in-app updates.
+
+## 1.6.9 v6
+**Build changes**
+- Updated google-services.json for notification checks.
+
+## 1.6.9 v5
+**Build changes**
+- Updated MessagesController.java for notification checks.
+
+## 1.6.9 v4
+**Build changes**
+- Updated PushListenerController.java for notification checks.
+
+## 1.6.9 v3
+**Build changes**
+- Updated MessagesController.java for notification checks.
+
+## 1.6.9 v2
+**Build changes**
+- Updated PushListenerController.java for notification checks.
+
+## 1.6.9 v1
+**Build changes**
+- Updated build configuration for behavior checks.
+
+## 1.6.8 v4
+**Build changes**
+- Updated MessagesController.java for behavior checks.
+
+## 1.6.8 v3
+**Build changes**
+- Checked notifications.
+
+## 1.6.8 v2
+**Build changes**
+- Checked notifications.
+
+## 1.5.3 v3
+**Build changes**
+- Checked backdrop blur.
