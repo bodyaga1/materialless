@@ -580,7 +580,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             for (int candidate = PAGE_MAIN; candidate <= PAGE_LOCAL_PREMIUM; candidate++) {
                 MateriallessSettingsActivity target = new MateriallessSettingsActivity(candidate);
                 target.buildRowsForSearch();
-                if (target.rowMap.containsKey(key)) return target;
+                if (target.rowMap.keySet().stream().anyMatch(candidateKey -> candidateKey.equalsIgnoreCase(key))) return target;
             }
         }
         return new MateriallessSettingsActivity();

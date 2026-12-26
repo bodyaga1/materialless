@@ -1,3 +1,9 @@
+## 1.9.2-beta.1
+- Updated account recovery sheets, themed actions and shaped icons.
+- Smoothed settings switches and made the forwarding copy button opaque.
+- Separated story reply controls and improved small profile avatar quality.
+- Fixed settings link recognition and card outline highlighting.
+
 ## 1.9.2
 - Aligned the sign-in header buttons with the edges used in proxy settings.
 - Restyled the phone-number confirmation, call permission, and official-app prompts in Material 3 Expressive with system fonts.

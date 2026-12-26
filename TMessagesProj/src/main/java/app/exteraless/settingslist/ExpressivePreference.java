@@ -96,12 +96,19 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
         bottom = last ? 26 : 6;
         this.style = style;
         setContentDescription(TextUtils.isEmpty(description) ? label : label + ", " + description);
-        if (toggle != null) toggle.setChecked(checked, false);
+        if (toggle != null) toggle.setChecked(checked, isAttachedToWindow() && MaterialMotion.enabled());
         updateColors();
     }
 
     public void setChecked(boolean checked) {
         if (toggle != null) toggle.setChecked(checked, isAttachedToWindow() && MaterialMotion.enabled());
+    }
+
+    public void drawLinkHighlight(android.graphics.Canvas canvas, int color) {
+        android.graphics.drawable.GradientDrawable outline = ExpressiveStyle.shape((color & 0xffffff) | 0x22000000, top, bottom);
+        outline.setStroke(dp(2), color);
+        outline.setBounds(body.getLeft(), body.getTop(), body.getRight(), body.getBottom());
+        outline.draw(canvas);
     }
 
     @Override public void updateColors() {

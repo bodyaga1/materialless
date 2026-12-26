@@ -343,7 +343,17 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
                 return;
             }
             if (!rowMap.containsKey(key) && expandGroupFor(key)) listAdapter.notifyDataSetChanged();
-            Integer position = rowMap.get(key);
+            String canonicalKey = key;
+            if (!rowMap.containsKey(canonicalKey)) {
+                for (String candidate : rowMap.keySet()) {
+                    if (candidate.equalsIgnoreCase(key)) {
+                        canonicalKey = candidate;
+                        break;
+                    }
+                }
+            }
+            final String resolvedKey = canonicalKey;
+            Integer position = rowMap.get(resolvedKey);
             if (position == null || position < 0 || position >= rowCount) {
                 if (unknown != null) unknown.run();
                 return;
@@ -351,7 +361,7 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
             int offset = materialHeader ? dp(12) : dp(60);
             manager.scrollToPositionWithOffset(position, offset);
             list.highlightRowAfterLayout(() -> {
-                Integer currentPosition = rowMap.get(key);
+                Integer currentPosition = rowMap.get(resolvedKey);
                 if (request != rowRequest || isFinished || isFinishing() || fragmentView == null
                         || listView != list || layoutManager != manager || currentPosition == null
                         || currentPosition < 0 || currentPosition >= rowCount) return RecyclerView.NO_POSITION;

@@ -326,11 +326,11 @@ public class Switch extends View implements Theme.Colorable {
             return;
         }
         if (isExteraSwitchStyle()) {
-            // exteraGram: SpringForce(target).setDampingRatio(0.9f).setStiffness(1400f), minimumVisibleChange 0.001f
+            // Keep the existing spring with a softer response.
             checkSpringAnimator = new SpringAnimation(this, PROGRESS_PROPERTY)
                     .setSpring(new SpringForce(newCheckedState ? 1f : 0f)
                             .setDampingRatio(0.9f)
-                            .setStiffness(1400f))
+                            .setStiffness(510f))
                     .setMinimumVisibleChange(0.001f)
                     .setStartValue(progress);
             checkSpringAnimator.start();

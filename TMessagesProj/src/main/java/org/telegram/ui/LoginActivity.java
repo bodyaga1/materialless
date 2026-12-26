@@ -5951,7 +5951,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
             FrameLayout lockFrameLayout = new FrameLayout(context);
             lockImageView = new RLottieImageView(context);
-            lockImageView.setAnimation(R.raw.tsv_setup_intro, 120, 120);
+            if (LoginTheme.isActive()) {
+                lockImageView.setImageResource(R.drawable.outline_shield_plain_24);
+                lockImageView.setBackground(ExpressiveStyle.settingsBadge(8, LoginTheme.primary()));
+                lockImageView.setColorFilter(LoginTheme.onPrimary());
+                lockImageView.setPadding(dp(36), dp(36), dp(36), dp(36));
+            } else {
+                lockImageView.setAnimation(R.raw.tsv_setup_intro, 120, 120);
+            }
             lockImageView.setAutoRepeat(false);
             lockFrameLayout.addView(lockImageView, LayoutHelper.createFrame(120, 120, Gravity.CENTER_HORIZONTAL));
             lockFrameLayout.setVisibility(AndroidUtilities.isSmallScreen() || (AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y && !AndroidUtilities.isTablet()) ? GONE : VISIBLE);
@@ -6046,7 +6053,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                             }
                             builder.setMessage(AndroidUtilities.formatSpannable(getString(R.string.RestoreEmailSent), emailPattern));
                             builder.setTitle(getString("RestoreEmailSentTitle", R.string.RestoreEmailSentTitle));
-                            builder.setPositiveButton(getString(R.string.Continue), (dialogInterface, i) -> {
+                            Runnable proceed = () -> {
                                 Bundle bundle = new Bundle();
                                 bundle.putString("email_unconfirmed_pattern", res.email_pattern);
                                 bundle.putString("password", passwordString);
@@ -6054,8 +6061,29 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                 bundle.putString("phoneHash", phoneHash);
                                 bundle.putString("phoneCode", phoneCode);
                                 setPage(VIEW_RECOVER, true, bundle, false);
-                            });
-                            Dialog dialog = showDialog(builder.create());
+                            };
+                            builder.setPositiveButton(getString(R.string.Continue), (dialogInterface, i) -> proceed.run());
+                            Dialog dialog;
+                            if (LoginTheme.isActive()) {
+                                LinearLayout card = createLoginDialogCard(getParentActivity());
+                                card.addView(loginDialogText(getParentActivity(), getString(R.string.RestoreEmailSentTitle), 28,
+                                        LoginTheme.onSurface(), true, Gravity.START));
+                                String body = LocaleController.formatString(R.string.RestoreEmailSent, "").trim();
+                                card.addView(loginDialogText(getParentActivity(), body, 16, LoginTheme.onSurfaceVariant(), false, Gravity.START),
+                                        LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 16, 0, 16));
+                                TextView address = loginDialogText(getParentActivity(), rawPattern, 18, LoginTheme.onSurface(), true, Gravity.START);
+                                address.setPadding(dp(16), dp(14), dp(16), dp(14));
+                                address.setBackground(Theme.createRoundRectDrawable(dp(18), loginTonalActionColor()));
+                                card.addView(address, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+                                Dialog recovery = createLoginDialog(getParentActivity(), card);
+                                addLoginDialogAction(card, getString(R.string.Continue), true, 24, () -> {
+                                    recovery.dismiss();
+                                    proceed.run();
+                                });
+                                dialog = showDialog(recovery);
+                            } else {
+                                dialog = showDialog(builder.create());
+                            }
                             if (dialog != null) {
                                 dialog.setCanceledOnTouchOutside(false);
                                 dialog.setCancelable(false);
@@ -6532,7 +6560,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
             FrameLayout inboxFrameLayout = new FrameLayout(context);
             inboxImageView = new RLottieImageView(context);
-            inboxImageView.setAnimation(R.raw.tsv_setup_mail, 120, 120);
+            if (LoginTheme.isActive()) {
+                inboxImageView.setImageResource(R.drawable.msg_email_solar);
+                inboxImageView.setBackground(ExpressiveStyle.settingsBadge(8, LoginTheme.primary()));
+                inboxImageView.setColorFilter(LoginTheme.onPrimary());
+                inboxImageView.setPadding(dp(36), dp(36), dp(36), dp(36));
+            } else {
+                inboxImageView.setAnimation(R.raw.tsv_setup_mail, 120, 120);
+            }
             inboxImageView.setAutoRepeat(false);
             inboxFrameLayout.addView(inboxImageView, LayoutHelper.createFrame(120, 120, Gravity.CENTER_HORIZONTAL));
             inboxFrameLayout.setVisibility(AndroidUtilities.isSmallScreen() || (AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y && !AndroidUtilities.isTablet()) ? GONE : VISIBLE);
@@ -7701,7 +7736,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
             FrameLayout inboxFrameLayout = new FrameLayout(context);
             inboxImageView = new RLottieImageView(context);
-            inboxImageView.setAnimation(R.raw.tsv_setup_mail, 120, 120);
+            if (LoginTheme.isActive()) {
+                inboxImageView.setImageResource(R.drawable.msg_email_solar);
+                inboxImageView.setBackground(ExpressiveStyle.settingsBadge(8, LoginTheme.primary()));
+                inboxImageView.setColorFilter(LoginTheme.onPrimary());
+                inboxImageView.setPadding(dp(36), dp(36), dp(36), dp(36));
+            } else {
+                inboxImageView.setAnimation(R.raw.tsv_setup_mail, 120, 120);
+            }
             inboxImageView.setAutoRepeat(false);
             inboxFrameLayout.addView(inboxImageView, LayoutHelper.createFrame(120, 120, Gravity.CENTER_HORIZONTAL));
             inboxFrameLayout.setVisibility(AndroidUtilities.isSmallScreen() || (AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y && !AndroidUtilities.isTablet()) ? GONE : VISIBLE);
@@ -7769,7 +7811,31 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                         .setMessage(getString("RestoreEmailTroubleText", R.string.RestoreEmailTroubleText))
                         .setPositiveButton(getString(R.string.OK), (dialogInterface, i) -> setPage(VIEW_PASSWORD, true, new Bundle(), true))
                         .setNegativeButton(getString(R.string.ResetAccount), (dialog, which) -> tryResetAccount(requestPhone, phoneHash, phoneCode));
-                Dialog dialog = showDialog(builder.create());
+                Dialog dialog;
+                if (LoginTheme.isActive()) {
+                    LinearLayout card = createLoginDialogCard(getParentActivity());
+                    card.addView(loginDialogText(getParentActivity(), getString(R.string.RestorePasswordNoEmailTitle), 28,
+                            LoginTheme.onSurface(), true, Gravity.START));
+                    card.addView(loginDialogText(getParentActivity(), getString(R.string.RestoreEmailTroubleText), 16,
+                            LoginTheme.onSurfaceVariant(), false, Gravity.START),
+                            LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 16, 0, 24));
+                    Dialog trouble = createLoginDialog(getParentActivity(), card);
+                    TextView reset = loginDialogAction(getParentActivity(), getString(R.string.ResetAccount), false, 16);
+                    reset.setTextColor(Theme.getColor(Theme.key_text_RedBold));
+                    reset.setOnClickListener(v -> {
+                        trouble.dismiss();
+                        tryResetAccount(requestPhone, phoneHash, phoneCode);
+                    });
+                    TextView ok = loginDialogAction(getParentActivity(), getString(R.string.OK), true, 28);
+                    ok.setOnClickListener(v -> {
+                        trouble.dismiss();
+                        setPage(VIEW_PASSWORD, true, new Bundle(), true);
+                    });
+                    addEqualLoginActions(card, reset, ok);
+                    dialog = showDialog(trouble);
+                } else {
+                    dialog = showDialog(builder.create());
+                }
                 if (dialog != null) {
                     dialog.setCanceledOnTouchOutside(false);
                     dialog.setCancelable(false);

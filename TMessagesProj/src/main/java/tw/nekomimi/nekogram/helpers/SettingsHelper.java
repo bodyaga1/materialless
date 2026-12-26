@@ -637,7 +637,7 @@ public class SettingsHelper {
         return items;
     }
     private static final Pattern LOCAL_SETTINGS_LINK = Pattern.compile(
-            "(?<![\\p{Alnum}_@/])https://materialless/materialless(?:/[a-z]+)?\\?r=[A-Za-z0-9._%~!()*'-]+(?:&v=[A-Za-z0-9._%~!()*'-]*)?",
+            "(?<![\\p{Alnum}_@/])https://materialless/materialless(?:/[A-Za-z0-9_]+)?\\?r=[A-Za-z0-9._%~!()*'-]+(?:&v=[A-Za-z0-9._%~!()*'-]*)?",
             Pattern.CASE_INSENSITIVE);
 
     public static boolean addLocalSettingsLinks(Spannable text) {

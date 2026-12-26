@@ -71,6 +71,14 @@ public class SettingsLinkLifecycleTest {
         }
         screen.create();
         switch(args[0]) {
+            case "case":
+                expect(MateriallessSettingsActivity.forRow("INPUTPLATE").page == 1);
+                screen.scrollToRow("INPUTPLATE", failure);
+                screen.listView.layout();
+                expect(screen.layoutManager.last == 2 && unknown[0] == 0);
+                screen.rowMap.put("inputPlate", 4);
+                expect(screen.listView.pending.getAsInt() == 4);
+                break;
             case "resolve":
                 int index=0;
                 for(String key:new String[]{"interface","inputPlate","messageMotion","pushServiceType","localPremium"}) {
