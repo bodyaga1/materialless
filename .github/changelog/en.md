@@ -326,3 +326,6 @@
 **Settings and updates**
 - Reordering the main menu keeps hidden entries in place. Resetting the menu order requires confirmation.
 - Revision notes for 1.9.0 v7–v11 now have Russian and English text. New Beta release notes describe the changes since the previous published build instead of repeating its full history.
+
+## 1.9.3-beta.5
+- Changelog tabs now label beta builds as v3, v4, and so on. The version number and update channel remain unchanged.

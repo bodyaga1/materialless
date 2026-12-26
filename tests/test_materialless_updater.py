@@ -36,6 +36,39 @@ class MateriallessUpdaterTests(unittest.TestCase):
         self.run_java("ReleaseChangelogTest", source,
                       JAVA / "app/exteraless/updater/ReleaseChangelog.java")
 
+    def test_history_revision_chips_use_v_numbers_for_beta_builds(self):
+        source = (JAVA / "app/exteraless/updater/ExpressiveChangelog.java").read_text(encoding="utf-8")
+        start = source.index("String chipTitle =")
+        end = source.index(";", start) + 1
+        expression = source[start:end]
+        self.run_java("RevisionChipTitleTest", """
+import app.exteraless.updater.ReleaseChangelog;
+public class RevisionChipTitleTest {
+    static String title(String choice) {
+        String base = ReleaseChangelog.base(choice);
+        // PRODUCTION_CHIP_TITLE
+        return chipTitle;
+    }
+    static void expect(String choice, String expected) {
+        String actual = title(choice);
+        if (!expected.equals(actual)) {
+            throw new AssertionError(choice + ": expected " + expected + ", got " + actual);
+        }
+    }
+    public static void main(String[] args) {
+        expect("1.9.3 v1", "v1");
+        expect("1.9.3 v2", "v2");
+        expect("1.9.3-beta.3", "v3");
+        expect("1.9.3-beta.12", "v12");
+        if (!ReleaseChangelog.isBeta("1.9.3-beta.3")
+                || ReleaseChangelog.betaNumber("1.9.3-beta.3") != 3) {
+            throw new AssertionError("Beta identity must remain unchanged");
+        }
+    }
+}
+""".replace("// PRODUCTION_CHIP_TITLE", expression),
+                      JAVA / "app/exteraless/updater/ReleaseChangelog.java")
+
     def test_centered_profile_keeps_portrait_clear_of_card_edge_and_actions(self):
         source = (JAVA / "app/exteraless/settingslist/ExpressiveProfile.java").read_text(encoding="utf-8")
         dimensions = re.findall(r"private static final int (?:CARD_TOP_GAP|CENTERED_\w+) = [^;]+;", source)
