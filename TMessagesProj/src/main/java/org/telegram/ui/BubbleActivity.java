@@ -39,7 +39,10 @@ import org.telegram.ui.Components.ThemeEditorView;
 
 import java.util.ArrayList;
 
-public class BubbleActivity extends BasePermissionsActivity implements INavigationLayout.INavigationLayoutDelegate {
+import app.exteraless.onboarding.OnboardingPickerOrigin;
+import tw.nekomimi.nekogram.helpers.SettingsBackupPickerOrigin;
+
+public class BubbleActivity extends BasePermissionsActivity implements INavigationLayout.INavigationLayoutDelegate, OnboardingPickerOrigin.Host {
 
     public static BubbleActivity instance;
 
@@ -231,6 +234,8 @@ public class BubbleActivity extends BasePermissionsActivity implements INavigati
 
     @Override
     protected void onDestroy() {
+        OnboardingPickerOrigin.onActivityDestroyed(this);
+        SettingsBackupPickerOrigin.onActivityDestroyed(this);
         app.exteraless.badges.BadgesRepository.INSTANCE.removeListener(clientAccessListener);
         super.onDestroy();
         if (currentAccount != -1) {
@@ -242,8 +247,32 @@ public class BubbleActivity extends BasePermissionsActivity implements INavigati
     }
 
     @Override
+    public boolean allowsOnboardingPickerResult(BaseFragment owner) {
+        // A system picker result can arrive before onResume. Validate the
+        // actual attached navigation owner, not Activity or fragment pause.
+        if (owner == null || owner.getParentActivity() != this || owner.isFinished
+                || owner.isRemovingFromStack() || isFinishing() || isDestroyed()
+                || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter
+                || finished || passcodeView != null && passcodeView.getVisibility() == View.VISIBLE
+                || BaseFragment.hasSheets(owner)
+                || owner.getVisibleDialog() != null && owner.getVisibleDialog().isShowing()) return false;
+        int account = owner.getCurrentAccount();
+        if (account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT
+                || account != currentAccount || account != UserConfig.selectedAccount
+                || !UserConfig.isValidAccount(currentAccount)
+                || app.exteraless.badges.ClientAccess.isDenied(account)) return false;
+        // A bubble for another account must not authorize this wizard.
+        INavigationLayout nav = owner.getParentLayout();
+        if (nav == null || nav.getLastFragment() != owner || nav.getView().getVisibility() != View.VISIBLE
+                || nav.isTransitionAnimationInProgress() || nav.isSwipeInProgress() || nav.isInPreviewMode()) return false;
+        return nav == actionBarLayout;
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (OnboardingPickerOrigin.dispatchActivityResult(this, requestCode, resultCode, data)) return;
+        if (SettingsBackupPickerOrigin.dispatchActivityResult(this, requestCode, resultCode, data)) return;
         ThemeEditorView editorView = ThemeEditorView.getInstance();
         if (editorView != null) {
             editorView.onActivityResult(requestCode, resultCode, data);

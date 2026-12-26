@@ -18,6 +18,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.Pattern;
+import java.util.function.BooleanSupplier;
 import java.util.zip.*;
 
 public class OnboardingMigrationTest {
@@ -83,6 +84,14 @@ public class OnboardingMigrationTest {
         copyBounded(new ByteArrayInputStream(content), out, content.length, budget);
         check(Arrays.equals(content, out.toByteArray()), "Exact limit should succeed without corrupting data");
         check(budget.consumed == content.length, "Track actual bytes read");
+        byte[] multipleChunks = new byte[8192 * 2 + 37];
+        for (int i = 0; i < multipleChunks.length; i++) multipleChunks[i] = (byte)(i % 251);
+        ByteArrayOutputStream multiOut = new ByteArrayOutputStream();
+        int[] checks = {0};
+        copyBounded(new ByteArrayInputStream(multipleChunks), multiOut, multipleChunks.length, budget, () -> {checks[0]++; return true;});
+        check(checks[0] > 1, "Normal multi-chunk copy observes live predicate throughout");
+        check(Arrays.equals(multipleChunks, multiOut.toByteArray()), "Normal multi-chunk copy preserves every byte");
+        check(budget.consumed == content.length + multipleChunks.length, "Normal sequential entries share same byte budget");
 
         Budget partial = new Budget();
         rejected(() -> copyBounded(new ByteArrayInputStream(content), new ByteArrayOutputStream(), 2, partial),
@@ -193,9 +202,51 @@ public class OnboardingMigrationTest {
         check(!new File(temp, "outside.py").exists(), "ZIP cannot escape staging");
     }
 
+    private static void ordinaryMultiBackup(File temp) throws Exception {
+        File session = new File(temp, "session");
+        check(session.mkdir(), "Create isolated backup session");
+        // Real ordinary ZIP members; opaque fixture bytes, never plugin code or execution.
+        String[] ids = {"python", "package", "legacy", "source"};
+        String[] exts = {".py", ".elyx", ".eaf", ".plugin"};
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        byte[] manifestBytes = "{}".getBytes(StandardCharsets.UTF_8);
+        files.put("manifest.json", manifestBytes);
+        JSONObject[] entries = new JSONObject[ids.length];
+        byte[][] payloads = new byte[ids.length][];
+        long expectedBytes = manifestBytes.length;
+        for (int i = 0; i < ids.length; i++) {
+            String name = "plugins/" + ids[i] + exts[i];
+            entries[i] = entry(ids[i], name);
+            payloads[i] = new byte[8192 * (i + 1) + i + 17];
+            for (int j = 0; j < payloads[i].length; j++) payloads[i][j] = (byte)((j + i) % 251);
+            expectedBytes += payloads[i].length;
+        }
+        // ZIP ordering and manifest ordering can both be ordinary and independent.
+        for (int i = ids.length - 1; i >= 0; i--) files.put("plugins/" + ids[i] + exts[i], payloads[i]);
+        JSONObject.fixture = manifest(entries);
+        File source = zip(temp, files);
+        byte[] unchangedSource = java.nio.file.Files.readAllBytes(source.toPath());
+        Budget budget = new Budget();
+        int[] checks = {0};
+        List<Candidate> result = extractBackup(source, session, ids.length, budget, () -> {checks[0]++; return true;});
+        check(checks[0] > ids.length, "Normal archive validates/copies while observing live predicate");
+        check(result.size() == ids.length, "All compatible members staged exactly once");
+        check(session.listFiles().length == ids.length, "No leaked intermediate staging file");
+        for (int i = 0; i < ids.length; i++) {
+            Candidate candidate = result.get(i);
+            check(ids[i].equals(candidate.expectedId), "Preserve manifest order and explicit expected ID");
+            check(candidate.file.getParentFile().getCanonicalFile().equals(session.getCanonicalFile()), "Keep generated staging destination isolated");
+            check(candidate.file.getName().startsWith("plugin-") && candidate.file.getName().endsWith(exts[i]), "Keep normal extension and generated destination");
+            check(Arrays.equals(payloads[i], java.nio.file.Files.readAllBytes(candidate.file.toPath())), "Actual multi-chunk ZIP member bytes match");
+        }
+        check(budget.consumed == expectedBytes, "Actual archive expanded-byte budget counts manifest and all members");
+        check(Arrays.equals(unchangedSource, java.nio.file.Files.readAllBytes(source.toPath())), "Never modify or remove the original archive");
+    }
+
     public static void main(String[] args) throws Exception {
         if ("extensions".equals(args[0])) extensions();
         else if ("limits".equals(args[0])) limits();
+        else if ("valid-multi".equals(args[0])) ordinaryMultiBackup(new File(args[1]));
         else archive(new File(args[1]), args[0]);
     }
 }
@@ -216,19 +267,26 @@ def migration_classes(tmp_path_factory):
         "private static final class Budget",
         "static String extensionOf(",
         "private static long pluginLimit(",
-        "private static List<Candidate> extractBackup(",
-        "private static void copyBounded(",
+        "private static List<Candidate> extractBackup(File archive, File session, int remaining,\n                                                 Budget budget) throws Exception",
+        "private static List<Candidate> extractBackup(File archive, File session, int remaining,\n                                                 Budget budget, BooleanSupplier mayCopy)",
+        "private static void requireCopying(",
+        "private static void copyBounded(InputStream in, OutputStream out, long limit, Budget budget)\n",
+        "private static void copyBounded(InputStream in, OutputStream out, long limit, Budget budget,\n",
     ))
     out = tmp_path_factory.mktemp("onboarding-migration")
     harness = out / "OnboardingMigrationTest.java"
     harness.write_text(HARNESS.replace("// PRODUCTION_FIELDS", fields).replace("// PRODUCTION_METHODS", methods),
                        encoding="utf-8")
-    subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(out), str(harness)], check=True)
+    # Compile the exact pure-Java guard with the extracted importer in the fixture's package.
+    guard_source = IMPORTER.with_name("ZipCentralDirectoryGuard.java").read_text(encoding="utf-8")
+    guard = out / "ZipCentralDirectoryGuard.java"
+    guard.write_text(re.sub(r"(?m)^package app\.exteraless\.onboarding;\n", "", guard_source, count=1), encoding="utf-8")
+    subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(out), str(harness), str(guard)], check=True)
     return out
 
 
 @pytest.mark.parametrize("scenario", [
-    "extensions", "limits", "valid", "traversal", "unreferenced", "duplicate-id",
+    "extensions", "limits", "valid", "valid-multi", "traversal", "unreferenced", "duplicate-id",
     "mismatched-id", "invalid-id", "missing-manifest", "wrong-version",
     "oversized-entry", "empty-entry", "too-many",
 ])

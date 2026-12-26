@@ -17,22 +17,27 @@ HARNESS = r"""
 public class MigrationUxTest {
     private static final int WELCOME = 0, APPEARANCE = 1, MIGRATE = 2, READY = 3;
     private int page = WELCOME;
-    private boolean directMigration, pickerOpen, pickerAwaiting, completing, isFinished, appearanceCommitAttempted;
+    private boolean directMigration, pickerOpen, pickerAwaiting, pickerNeedsRetry, completing, isFinished, appearanceCommitAttempted;
     private int reviewEditPage = -1, reviewOrigin = MIGRATE;
     private boolean draftChanges;
     private int completions;
     private boolean importBusy, importInterrupted, importCanceled;
-    private int imported, skipped, failed, seenImported, seenSkipped, seenFailed;
+    private int imported, skipped, failed, seenImported, seenSkipped, seenFailed, latestNotAttempted;
     private static class OnboardingImportSession {
-        enum State { COPYING, INSTALLING, STOPPING, FINALIZING, DONE, CANCELED, INTERRUPTED }
+        enum State { COPYING, INSTALLING, STOPPING, WAITING_INSTALLER, FINALIZING, DONE, CANCELED, INTERRUPTED, ENGINE_UNAVAILABLE }
     }
     private OnboardingImportSession.State importPhase;
     // RESOURCE_STUBS
     private static String getString(String value) { return value; }
     private static String formatString(String value, Object... args) { return String.format(java.util.Locale.US, value, args); }
     private void syncImport() {}
+    private void retirePicker(boolean needsRetry) { pickerOpen = pickerAwaiting = false; pickerNeedsRetry = needsRetry; }
     private void renderPage(boolean animate) {}
     private boolean hasDraftChanges() { return draftChanges; }
+    private static class ImportTransitionConsent {}
+    private boolean validateImportTransition(ImportTransitionConsent consent) { return true; }
+    private void complete(boolean skipSetup, boolean useClassicIntro, boolean cloudAfterLogin,
+            ImportTransitionConsent consent) { complete(skipSetup); }
     private void complete(boolean skipSetup) {
         check(!skipSetup, "optional setup unexpectedly discarded a draft");
         completions++;
@@ -69,7 +74,8 @@ public class MigrationUxTest {
         host.advanceFromAppearance();
         host.editReview(MIGRATE);
         host.advanceFromMigration();
-        check(host.page == READY && host.reviewOrigin == APPEARANCE, "review edit must not change its original back route");
+        check(host.page == READY && host.reviewOrigin == APPEARANCE && host.reviewEditPage == -1,
+                "review edit must retire its edit state and preserve its original back route");
         host.previousPage();
         check(host.page == APPEARANCE, "review edit preserved appearance origin");
         host.openMigrationFromAppearance();
@@ -93,7 +99,8 @@ public class MigrationUxTest {
         host.importPhase = OnboardingImportSession.State.INSTALLING;
         check(host.migrationStatus().contains("metadata") && host.migrationStatus().contains("disabled"), "install distinguishes stage");
         host.importPhase = OnboardingImportSession.State.STOPPING;
-        check(host.migrationStatus().contains("may still finish"), "honest stop");
+        check(host.migrationStatus().contains("already handed to the installer may finish later")
+                && host.migrationStatus().contains("You can leave"), "honest stop only warns about an admitted installer, not copying");
         host.importPhase = OnboardingImportSession.State.FINALIZING;
         check(host.migrationStatus().contains("temporary files"), "finishing != canceled");
         host.importBusy = false;
@@ -112,6 +119,11 @@ public class MigrationUxTest {
         host.seenSkipped = 0;
         host.seenImported = 1;
         check(host.migrationStatus().startsWith("Plugins added disabled.") && host.migrationStatus().contains("Known import totals"), "latest success despite historical failures");
+        host.importPhase = OnboardingImportSession.State.ENGINE_UNAVAILABLE;
+        host.latestNotAttempted = 7;
+        check(host.migrationStatus().startsWith("The plugin engine was not ready.")
+                && host.migrationStatus().contains("Not checked by the engine in this transfer: 7")
+                && host.migrationStatus().contains("Known import totals"), "engine unavailable is distinct from individual failures");
     }
 }
 """
@@ -129,6 +141,7 @@ def test_migration_route_and_phase_labels_run_actual_methods(tmp_path):
         "private boolean shouldReview()",
         "private void advanceFromAppearance()",
         "private void advanceFromMigration()",
+        "private void advanceFromMigration(ImportTransitionConsent consent)",
         "private static int validReviewOrigin(",
         "private void previousPage()",
         "private int latestFailed()",
@@ -156,12 +169,27 @@ def test_import_action_trust_and_disclosure_precede_art():
     assert "nothing is overwritten, no settings or permissions are copied" in trust
     assert "getString(R.string.OBChoosePluginFiles), true" in migration
     assert migration.index("picker = button") < migration.index("migrationHelp(context)") < migration.index("hero(context")
-    assert "bringPlugins.setOnClickListener(v -> openMigrationFromWelcome())" in source
+    bring = source.split("bringPlugins.setOnClickListener(v -> {", 1)[1].split("});", 1)[0]
+    assert bring.index("if (v != bringPlugins) return;") < bring.index("onExplicitReadingInteraction();") < bring.index("openMigrationFromWelcome();")
     assert "if (page == WELCOME) directMigration = false;" in source
     assert "args.putBoolean(STATE_DIRECT_MIGRATION, directMigration)" in source
     assert "args.putInt(STATE_REVIEW_ORIGIN, reviewOrigin)" in source
     assert "reviewOrigin = validReviewOrigin(args.getInt(STATE_REVIEW_ORIGIN, MIGRATE))" in source
-    assert "appearanceImport.setOnClickListener(v -> openMigrationFromAppearance())" in source
+    appearance = source.split("appearanceImport.setOnClickListener(v -> {", 1)[1].split("});", 1)[0]
+    assert appearance.index("if (v != appearanceImport || v.getParent() != body) return;") < appearance.index("onExplicitReadingInteraction();") < appearance.index("openMigrationFromAppearance();")
     next_page = java_block(source, "private void nextPage()")
     assert "if (page == APPEARANCE)" in next_page and "advanceFromAppearance();" in next_page
     assert "if (!status.contentEquals(importStatus.getText()))" in source
+
+
+def test_stop_copy_messages_only_warn_about_admitted_installer():
+    keys = ("OBStoppingRemainingFilesAnAdmitted", "OBTheCurrentFileMayFinish",
+            "OBWeLlStopRemainingImports", "OBYouCanLeaveWithoutWaiting")
+    for language, conditional in (
+        ("values", "already handed to the installer may finish later"),
+        ("values-ru-rRU", "Если файл уже передан установщику, его импорт может завершиться позже"),
+    ):
+        root = ET.parse(ROOT / "TMessagesProj/src/main/res" / language / "strings_oe_onboarding.xml").getroot()
+        values = {item.attrib["name"]: "".join(item.itertext()) for item in root.findall("string")}
+        for key in keys:
+            assert conditional in values[key], (language, key)

@@ -102,6 +102,9 @@ public final class MainMenuHelper {
      * @param skip пункты, которые в этом конкретном меню дублируют что-то другое
      */
     public static void addConfiguredItemOptions(ItemOptions io, MenuContext ctx, IntPredicate skip) {
+        if (io == null || io.getContext() == null) {
+            return;
+        }
         boolean hasAnyItem = false;
         boolean dividerPending = false;
         final List<Integer> layout = MainMenuLayout.getLayout();
@@ -119,17 +122,16 @@ public final class MainMenuHelper {
             if (skip.test(id)) {
                 continue;
             }
-            if (dividerPending) {
-                io.addGap();
-                dividerPending = false;
-            }
-            if (addConfiguredItemOption(io, ctx, id)) {
+            // An unavailable or skipped item must not consume a separator.
+            // Emit it only when the next real row/group is being added.
+            if (addConfiguredItemOption(io, ctx, id, dividerPending)) {
                 hasAnyItem = true;
+                dividerPending = false;
             }
         }
     }
 
-    private static boolean addConfiguredItemOption(ItemOptions io, MenuContext ctx, int id) {
+    private static boolean addConfiguredItemOption(ItemOptions io, MenuContext ctx, int id, boolean gapBefore) {
         final MainMenuItem item = MainMenuItem.getById(id);
         if (item == null) {
             return false;
@@ -138,27 +140,36 @@ public final class MainMenuHelper {
             return false;
         }
         if (item == MainMenuItem.BOTS) {
-            return addAttachMenuBotMenuItems(io, ctx);
+            return addAttachMenuBotMenuItems(io, ctx, gapBefore);
         }
         if (item == MainMenuItem.PLUGINS) {
-            return addPluginsMenuItem(io, ctx);
+            return addPluginsMenuItem(io, ctx, gapBefore);
         }
         final MenuItemInfo info = resolveMenuItem(id, ctx);
         if (info == null || info.onClick() == null) {
             return false;
         }
+        io.addGapIf(gapBefore);
         io.add(info.iconRes(), info.text(), info.onClick());
         bindLongClick(io, info.onLongClick());
         return true;
     }
 
     public static boolean addPluginsMenuItem(ItemOptions io, MenuContext ctx) {
+        return addPluginsMenuItem(io, ctx, false);
+    }
+
+    private static boolean addPluginsMenuItem(ItemOptions io, MenuContext ctx, boolean gapBefore) {
+        if (io == null || io.getContext() == null) {
+            return false;
+        }
         final MenuItemInfo info = resolveMenuItem(MainMenuItem.PLUGINS.getId(), ctx);
         if (info == null || info.onClick() == null) {
             return false;
         }
         final List<MenuItemInfo> plugins = app.exteraless.plugins.menus.MenuInjector.mainMenuItems(ctx.currentAccount(), ctx.fragment());
         if (plugins.isEmpty()) {
+            io.addGapIf(gapBefore);
             io.add(info.iconRes(), info.text(), info.onClick());
             return true;
         }
@@ -171,6 +182,7 @@ public final class MainMenuHelper {
                 plugin.onClick().run();
             });
         }
+        io.addGapIf(gapBefore);
         io.add(info.iconRes(), info.text(), () -> io.openSwipeback(swipeback));
         final ActionBarMenuSubItem last = io.getLast();
         if (last != null) {
@@ -184,11 +196,12 @@ public final class MainMenuHelper {
         return true;
     }
 
-    private static boolean addAttachMenuBotMenuItems(ItemOptions io, MenuContext ctx) {
+    private static boolean addAttachMenuBotMenuItems(ItemOptions io, MenuContext ctx, boolean gapBefore) {
         final List<AttachMenuBotInfo> bots = getAttachMenuBotItems(ctx);
         if (bots.isEmpty()) {
             return false;
         }
+        io.addGapIf(gapBefore);
         for (AttachMenuBotInfo bot : bots) {
             io.addBot(bot.bot(), bot.onClick(), bot.onLongClick());
         }

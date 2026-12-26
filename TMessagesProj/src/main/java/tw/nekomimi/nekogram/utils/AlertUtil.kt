@@ -17,6 +17,7 @@ import tw.nekomimi.nekogram.translate.Translator
 import tw.nekomimi.nekogram.ui.BottomBuilder
 import tw.nekomimi.nekogram.ui.PopupBuilder
 import java.util.concurrent.atomic.AtomicReference
+import java.util.function.BooleanSupplier
 
 object AlertUtil {
 
@@ -135,6 +136,25 @@ object AlertUtil {
         builder.addCancelItem()
         builder.show()
 
+    }
+
+    /** Same confirmation UI, but validate a deferred picker owner at display and click. */
+    @JvmStatic
+    fun showConfirmIf(ctx: Context, title: String, icon: Int, button: String, red: Boolean,
+                      stillCurrent: BooleanSupplier, listener: Runnable) =
+        showConfirmIf(ctx, title, null, icon, button, red, stillCurrent, listener)
+
+    @JvmStatic
+    fun showConfirmIf(ctx: Context, title: String, text: String?, icon: Int, button: String, red: Boolean,
+                      stillCurrent: BooleanSupplier, listener: Runnable) = AndroidUtilities.runOnUIThread {
+        if (!stillCurrent.getAsBoolean()) return@runOnUIThread
+        val builder = BottomBuilder(ctx)
+        if (text == null) builder.addTitle(title) else builder.addTitle(title, text)
+        builder.addItem(button, icon, red) {
+            if (stillCurrent.getAsBoolean()) listener.run()
+        }
+        builder.addCancelItem()
+        if (stillCurrent.getAsBoolean()) builder.show()
     }
 
     @JvmStatic

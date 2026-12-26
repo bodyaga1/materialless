@@ -161,6 +161,7 @@ def test_inline_deck_height_is_compact_then_measured_without_reparent_or_layout_
     assert "if (page == APPEARANCE && personalization != null && !pinPreview)" in adapt
     assert "personalization.setInlinePreviewViewport(availableHeight, fontScale);" in adapt
     methods = "\n".join(java_block(source, method) for method in (
+        "private static int inlinePreviewArtworkHeight(",
         "public void setInlinePreviewViewport(", "private void setPreviewArtworkHeight(",
         "public View placePreview("))
     constant = re.search(r"private static final int PREVIEW_INLINE_DP.*?;", source).group()

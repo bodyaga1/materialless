@@ -210,7 +210,10 @@ def test_beta_notes_do_not_mix_with_stable_changelog(monkeypatch):
     monkeypatch.setattr(release_notes, "curated_notes", curated)
     monkeypatch.setattr(release_notes, "section_range", fail)
     notes = release_notes.render("1.9.1-beta.1", "abcdef0", ["Fix beta"], "beta")
-    assert notes == "## 1.9.1-beta.1\n\n- Fix beta"
+    primary, english = notes.split("<details>", 1)
+    assert primary.startswith(f"{release_notes.BETA_NOTES_MARKER}\n## 1.9.1-beta.1")
+    assert "Описание изменений пока не переведено" in primary
+    assert "Fix beta" not in primary and "Fix beta" in english
 
 
 def test_exact_beta_curated_notes_require_both_languages(tmp_path, monkeypatch):
@@ -222,15 +225,17 @@ def test_exact_beta_curated_notes_require_both_languages(tmp_path, monkeypatch):
         "## 1.9.2 v1\n- Stable EN\n## 1.9.2-beta.4\n- Exact changes\n"
         "## 1.9.2-beta.40\n- Other EN\n", encoding="utf-8")
     notes = release_notes.render("1.9.2-beta.4", "abcdef0", ["Raw commit"], "beta")
-    assert notes == ("## 1.9.2-beta.4\n\n- Точные изменения\n\n<details>\n<summary>English</summary>"
+    assert notes == (f"{release_notes.BETA_NOTES_MARKER}\n## 1.9.2-beta.4\n\n- Точные изменения\n\n<details>\n<summary>English</summary>"
                      "\n\n- Exact changes\n\n</details>")
-    assert release_notes.render("1.9.2-beta.5", "abcdef0", ["Raw commit"], "beta") == (
-        "## 1.9.2-beta.5\n\n- Raw commit")
     # A tag with a missing translation stays on the commit fallback rather than silently mixing versions.
-    assert release_notes.render("1.9.2-beta.3", "abcdef0", ["Raw commit"], "beta") == (
-        "## 1.9.2-beta.3\n\n- Raw commit")
-    assert release_notes.render("1.9.2-beta.6", "abcdef0", [], "beta") == (
-        "## 1.9.2-beta.6\n\nCI build abcdef0")
+    for tag in ("1.9.2-beta.3", "1.9.2-beta.5"):
+        fallback = release_notes.render(tag, "abcdef0", ["Raw commit"], "beta")
+        primary, english = fallback.split("<details>", 1)
+        assert f"## {tag}" in primary and "Описание изменений пока не переведено" in primary
+        assert "Raw commit" not in primary and "Raw commit" in english
+        assert all(text not in fallback for text in ("Prior RU", "Stable RU", "Stable EN", "Other RU", "Other EN"))
+    empty = release_notes.render("1.9.2-beta.6", "abcdef0", [], "beta")
+    assert "В этой сборке нет новых коммитов." in empty and "No new commits in this build." in empty
 
 
 def test_current_beta_curated_notes_match_bundled_changelog_and_leave_stable_range_separate():

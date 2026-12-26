@@ -27,7 +27,7 @@ import tw.nekomimi.nekogram.helpers.PasscodeHelper;
 
 public class UserConfig extends BaseController {
 
-    public static int selectedAccount;
+    public static volatile int selectedAccount;
     public final static int MAX_ACCOUNT_DEFAULT_COUNT = 10;
     public final static int MAX_ACCOUNT_COUNT = 10;
     public final static int MAX_INSTANCE_COUNT = 16;
@@ -35,6 +35,8 @@ public class UserConfig extends BaseController {
     private final Object sync = new Object();
     private volatile boolean configLoaded;
     private TLRPC.User currentUser;
+    /** In-memory identity of this authorization, protected by sync. */
+    private AccountSession accountSession = new AccountSession(0L);
     public boolean registeredForPush;
     public int lastSendMessageId = -210000;
     public int lastBroadcastId = -1;
@@ -261,6 +263,41 @@ public class UserConfig extends BaseController {
         }
     }
 
+    /** Opaque process-local authorization identity, not a persisted login credential. */
+    public static final class AccountSession {
+        public final long userId;
+
+        private AccountSession(long userId) {
+            this.userId = userId;
+        }
+    }
+
+    /** Capture the UID and authorization identity together. An inactive token has UID zero. */
+    public AccountSession getAccountSession() {
+        synchronized (sync) {
+            return accountSession;
+        }
+    }
+
+    /** A profile refresh preserves identity; clearing/re-authorizing invalidates old work. */
+    public boolean matchesAccountSession(AccountSession expected) {
+        synchronized (sync) {
+            return expected != null && expected.userId > 0 && expected == accountSession
+                    && currentUser != null && currentUser.id == expected.userId;
+        }
+    }
+
+    // Only call under sync. Rotate on an identity change or explicit clear,
+    // never just because a profile update replaced the TLRPC.User object.
+    private void replaceCurrentUserLocked(TLRPC.User user, boolean forceNewSession) {
+        long userId = user == null ? 0L : user.id;
+        if (forceNewSession || (currentUser == null) != (user == null) || accountSession.userId != userId) {
+            accountSession = new AccountSession(userId);
+        }
+        currentUser = user;
+        clientUserId = userId;
+    }
+
     public String getClientPhone() {
         synchronized (sync) {
             return currentUser != null && currentUser.phone != null ? currentUser.phone : "";
@@ -274,10 +311,10 @@ public class UserConfig extends BaseController {
     }
 
     public void setCurrentUser(TLRPC.User user) {
+        if (user == null) throw new NullPointerException("user");
         synchronized (sync) {
             TLRPC.User oldUser = currentUser;
-            currentUser = user;
-            clientUserId = user.id;
+            replaceCurrentUserLocked(user, false);
             checkPremiumSelf(oldUser, user);
         }
     }
@@ -382,13 +419,12 @@ public class UserConfig extends BaseController {
                 byte[] bytes = Base64.decode(string, Base64.DEFAULT);
                 if (bytes != null) {
                     SerializedData data = new SerializedData(bytes);
-                    currentUser = TLRPC.User.TLdeserialize(data, data.readInt32(false), false);
+                    replaceCurrentUserLocked(TLRPC.User.TLdeserialize(data, data.readInt32(false), false), false);
                     data.cleanup();
                 }
             }
             if (currentUser != null) {
                 checkPremiumSelf(null, currentUser);
-                clientUserId = currentUser.id;
             }
             configLoaded = true;
         }
@@ -474,42 +510,45 @@ public class UserConfig extends BaseController {
     }
 
     public void clearConfig() {
-        getPreferences().edit().clear().apply();
+        synchronized (sync) {
+            // Invalidate queued work before preference listeners see the account clear.
+            replaceCurrentUserLocked(null, true);
+            getPreferences().edit().clear().apply();
 
-        sharingMyLocationUntil = 0;
-        lastMyLocationShareTime = 0;
-        currentUser = null;
-        clientUserId = 0;
-        registeredForPush = false;
-        contactsSavedCount = 0;
-        lastSendMessageId = -210000;
-        lastBroadcastId = -1;
-        notificationsSettingsLoaded = false;
-        notificationsSignUpSettingsLoaded = false;
-        migrateOffsetId = -1;
-        migrateOffsetDate = -1;
-        migrateOffsetUserId = -1;
-        migrateOffsetChatId = -1;
-        migrateOffsetChannelId = -1;
-        migrateOffsetAccess = -1;
-        ratingLoadTime = 0;
-        botRatingLoadTime = 0;
-        botGuestRatingLoadTime = 0;
-        webappRatingLoadTime = 0;
-        draftsLoaded = false;
-        contactsReimported = true;
-        syncContacts = true;
-        showCallsTab = false;
-        suggestContacts = true;
-        unreadDialogsLoaded = true;
-        hasValidDialogLoadIds = true;
-        unacceptedTermsOfService = null;
-        filtersLoaded = false;
-        hasSecureData = false;
-        loginTime = (int) (System.currentTimeMillis() / 1000);
-        lastContactsSyncTime = (int) (System.currentTimeMillis() / 1000) - 23 * 60 * 60;
-        lastHintsSyncTime = (int) (System.currentTimeMillis() / 1000) - 25 * 60 * 60;
-        resetSavedPassword();
+            sharingMyLocationUntil = 0;
+            lastMyLocationShareTime = 0;
+            registeredForPush = false;
+            contactsSavedCount = 0;
+            lastSendMessageId = -210000;
+            lastBroadcastId = -1;
+            notificationsSettingsLoaded = false;
+            notificationsSignUpSettingsLoaded = false;
+            migrateOffsetId = -1;
+            migrateOffsetDate = -1;
+            migrateOffsetUserId = -1;
+            migrateOffsetChatId = -1;
+            migrateOffsetChannelId = -1;
+            migrateOffsetAccess = -1;
+            ratingLoadTime = 0;
+            botRatingLoadTime = 0;
+            botGuestRatingLoadTime = 0;
+            webappRatingLoadTime = 0;
+            draftsLoaded = false;
+            contactsReimported = true;
+            syncContacts = true;
+            showCallsTab = false;
+            suggestContacts = true;
+            unreadDialogsLoaded = true;
+            hasValidDialogLoadIds = true;
+            unacceptedTermsOfService = null;
+            filtersLoaded = false;
+            hasSecureData = false;
+            loginTime = (int) (System.currentTimeMillis() / 1000);
+            lastContactsSyncTime = (int) (System.currentTimeMillis() / 1000) - 23 * 60 * 60;
+            lastHintsSyncTime = (int) (System.currentTimeMillis() / 1000) - 25 * 60 * 60;
+            resetSavedPassword();
+        }
+        // Do not hold this account's lock while acquiring other accounts' locks.
         boolean hasActivated = false;
         for (int a = 0; a < MAX_ACCOUNT_COUNT; a++) {
             if (AccountInstance.getInstance(a).getUserConfig().isClientActivated()) {

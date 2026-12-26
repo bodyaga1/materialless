@@ -3,6 +3,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import pytest
+from java_source import java_block
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "TMessagesProj/src/main/java/tw/nekomimi/nekogram/helpers"
@@ -63,6 +64,22 @@ public class BackupPolicyHarness {
         yes(SettingsBackupPolicy.portableFont(0, 5, 7, 18));
         yes(SettingsBackupPolicy.portableFont(8, 5, 7, 18));
         no(SettingsBackupPolicy.portableFont(19, 5, 7, 18));
+        // Exact endpoint values remain supported; only out-of-domain values are rejected.
+        yes(SettingsBackupPolicy.inNumericDomain("mainconfig", "selectedAutoNightType", new java.math.BigDecimal("0")));
+        yes(SettingsBackupPolicy.inNumericDomain("mainconfig", "selectedAutoNightType", new java.math.BigDecimal("3")));
+        no(SettingsBackupPolicy.inNumericDomain("mainconfig", "selectedAutoNightType", new java.math.BigDecimal("4")));
+        no(SettingsBackupPolicy.inNumericDomain("mainconfig", "selectedAutoNightType", new java.math.BigDecimal("-2147483648")));
+        yes(SettingsBackupPolicy.inNumericDomain("mainconfig", "autoNightDayStartTime", new java.math.BigDecimal("1439")));
+        no(SettingsBackupPolicy.inNumericDomain("mainconfig", "autoNightDayStartTime", new java.math.BigDecimal("1440")));
+        no(SettingsBackupPolicy.inNumericDomain("mainconfig", "autoNightDayEndTime", new java.math.BigDecimal("-1")));
+        yes(SettingsBackupPolicy.inNumericDomain("mainconfig", "autoNightBrighnessThreshold_float", new java.math.BigDecimal("1")));
+        no(SettingsBackupPolicy.inNumericDomain("mainconfig", "autoNightBrighnessThreshold_float", new java.math.BigDecimal("3.4028235e38")));
+        yes(SettingsBackupPolicy.inNumericDomain("mainconfig", "bubbleRadius", new java.math.BigDecimal("17")));
+        no(SettingsBackupPolicy.inNumericDomain("mainconfig", "bubbleRadius", new java.math.BigDecimal("-2147483648")));
+        yes(SettingsBackupPolicy.inNumericDomain("nkmrcfg", "OEAppearanceSectionRadius", new java.math.BigDecimal("28")));
+        no(SettingsBackupPolicy.inNumericDomain("nkmrcfg", "OEAppearanceSectionRadius", new java.math.BigDecimal("29")));
+        // Do not guess ranges for unrelated, supported historical fields.
+        yes(SettingsBackupPolicy.inNumericDomain("mainconfig", "autoNightLocationLatitude3_long", new java.math.BigDecimal("-46000000000000000")));
         no(SettingsBackupPolicy.allowsKey("aiConfig", "history", true));
         no(SettingsBackupPolicy.allowsKey("aiConfig", "services", true));
         yes(SettingsBackupPolicy.allowsKey("aiConfig", "services", false));
@@ -83,3 +100,38 @@ public class BackupPolicyHarness {
 ''', encoding="utf-8")
     subprocess.run([javac, "-d", str(tmp_path), str(BASE / "SettingsBackupPolicy.java"), str(harness)], check=True)
     subprocess.run([java, "-cp", str(tmp_path), "tw.nekomimi.nekogram.helpers.BackupPolicyHarness"], check=True)
+
+
+def test_restore_paths_have_distinct_admission_policies():
+    helper = (BASE / "SettingsBackupHelper.java").read_text(encoding="utf-8")
+    decode = java_block(helper, "static JsonObject parseCloudSettings(")
+    cloud = java_block(helper, "static synchronized void applyCloudSettings(")
+    local = java_block(helper, "private static int importPreferenceSections(")
+    # The worker handles raw JSON, including repeated keys; only the guarded
+    # continuation may apply the exact allowlist with freshly checked consent.
+    assert "reader.setStrictness(Strictness.STRICT)" in decode
+    assert "if (values.has(key))" in decode
+    assert "getSharedPreferences" not in decode and "applyCloudSettings(" not in decode
+    assert cloud.index("SettingsBackupPolicy.cloudKind") < cloud.index("preferences(entry.getKey())")
+    assert cloud.index("validCloudValue") < cloud.index("preferences(entry.getKey())")
+    assert cloud.index("staged.isEmpty()") < cloud.index("preferences(entry.getKey())")
+    assert "throw new CloudNoSupportedSettingsException()" in cloud
+    no_settings = java_block(helper, "static final class CloudNoSupportedSettingsException")
+    assert "R.string.CloudConfigNoSupportedSettings" in no_settings
+    assert "FaveStickersBackup.restore" not in cloud
+    assert "PushListenerController.reconcilePushRegistration()" not in cloud
+    assert "SettingsBackupPolicy.inNumericDomain(section, key" in helper
+    # Local files still accept known legacy keys, count unchanged valid
+    # preferences, and only await stickers through the separate dispatcher.
+    assert local.index("SettingsBackupPolicy.allowsSection") < local.index("getSharedPreferences(spName")
+    assert local.index("SettingsBackupPolicy.allowsKey") < local.index("editor.putBoolean")
+    assert "isCompatibleRestoredValue(spName, key, value)" in local
+    assert "isPortableFontEntry(element.getValue().getAsJsonObject(), key, value)" in local
+    assert "FaveStickersBackup.restore" not in local
+    assert "acceptedInSection++" in local
+    assert "if (acceptedInSection == 0) continue;" in local
+    assert "acceptedEntries += acceptedInSection;" in local
+    assert "exportPortableAppearance(configJson)" in helper
+    assert '"materialless_features"' in helper and '"materialless_fonts"' in helper
+    assert "SettingsBackupPolicy.portableFont" in helper
+    assert "weight_" in helper

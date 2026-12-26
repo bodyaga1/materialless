@@ -388,7 +388,7 @@ public class UpdaterSheet extends BottomSheet {
         statusSubtitle.setVisibility(TextUtils.isEmpty(subtitle) ? View.GONE : View.VISIBLE);
         boolean hasNotes = value == STATE_AVAILABLE && release != null && !TextUtils.isEmpty(release.notes());
         if (hasNotes) {
-            notesView.update(release.displayVersion(), release.notes(), release.revisionNotes, resourcesProvider);
+            notesView.update(release.displayVersion(), release.notes(), release.localizedRevisionNotes(), resourcesProvider);
             notesScroll.scrollTo(0, 0);
         }
         notesScroll.setVisibility(hasNotes ? View.VISIBLE : View.GONE);

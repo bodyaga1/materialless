@@ -3,19 +3,25 @@ package app.exteraless.settings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
+import android.app.Activity;
 import android.content.Context;
 import android.view.View;
 import android.widget.FrameLayout;
 
+import androidx.recyclerview.widget.RecyclerView;
+
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 import app.exteraless.appearance.AppearanceConfig;
 import app.exteraless.appearance.AvatarCornersSeekBar;
 import app.exteraless.drawer.MainMenuHelper;
 import app.exteraless.drawer.MainMenuItem;
 import app.exteraless.drawer.MainMenuLayout;
+import app.exteraless.drawer.MainMenuReorder;
 import app.exteraless.settings.utils.SettingsRowMenu;
 import app.exteraless.utils.UtilsConfig;
 
@@ -24,6 +30,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -75,16 +82,96 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
      * Разделителей в списке может быть несколько, а id у них общий (-1), поэтому адаптеру
      * нужны различимые: раздаём стабильные id от -2000 вниз.
      */
-    private static final int DIVIDER_ID_BASE = -2000;
+    private static final int DIVIDER_ID_BASE = MainMenuReorder.DIVIDER_ID_BASE;
 
     private UniversalRecyclerView listView;
     private ActionBarMenuItem resetItem;
 
     private final ArrayList<Integer> stableDividerIds = new ArrayList<>();
     private int nextDividerId = DIVIDER_ID_BASE;
+    private MenuRenderSnapshot menuRenderSnapshot;
+    private MenuRenderSnapshot dragRenderSnapshot;
+    private int dragSectionId = -1;
+    private boolean reorderRefreshPending;
+    private Object menuViewOwner;
+
+    // Capture full canonical storage, not merely rows available for display.
+    private static final class MenuState {
+        final List<Integer> visible = new ArrayList<>(MainMenuLayout.getLayout());
+        final List<Integer> hidden = new ArrayList<>(MainMenuLayout.getHiddenItems());
+        final boolean customized = MainMenuLayout.isCustomized();
+        final String raw = AppearanceConfig.mainMenuLayout.String();
+        final boolean bottomHidden = MainTabsLayout.isBottomNavigationHidden();
+        final int account;
+        final int selectedAccount = UserConfig.selectedAccount;
+        final UserConfig.AccountSession accountSession;
+        final UserConfig.AccountSession selectedSession;
+
+        MenuState(int account) {
+            this.account = account;
+            accountSession = session(account);
+            selectedSession = session(selectedAccount);
+        }
+
+        private static UserConfig.AccountSession session(int account) {
+            return account >= 0 && account < UserConfig.MAX_ACCOUNT_COUNT
+                    ? UserConfig.getInstance(account).getAccountSession() : null;
+        }
+
+        boolean sameContext(MenuState other) {
+            return account == other.account && selectedAccount == other.selectedAccount
+                    && accountSession == other.accountSession && selectedSession == other.selectedSession
+                    && bottomHidden == other.bottomHidden;
+        }
+
+        boolean sameState(MenuState other) {
+            return sameContext(other) && customized == other.customized && Objects.equals(raw, other.raw)
+                    && visible.equals(other.visible) && hidden.equals(other.hidden);
+        }
+    }
+
+    private static final class MenuSectionSnapshot {
+        final int sectionId;
+        final List<Integer> fullRowIds;
+        final List<Integer> renderedRowIds = new ArrayList<>();
+        final IdentityHashMap<UItem, Integer> renderedRows = new IdentityHashMap<>();
+
+        MenuSectionSnapshot(int sectionId, List<Integer> fullRowIds, List<UItem> rows) {
+            this.sectionId = sectionId;
+            this.fullRowIds = new ArrayList<>(fullRowIds);
+            for (UItem row : rows) {
+                renderedRowIds.add(row.id);
+                renderedRows.put(row, row.id);
+            }
+        }
+    }
+
+    private static final class MenuRenderSnapshot {
+        final MenuState state;
+        final MenuSectionSnapshot visible, hidden;
+
+        MenuRenderSnapshot(MenuState state, MenuSectionSnapshot visible, MenuSectionSnapshot hidden) {
+            this.state = state;
+            this.visible = visible;
+            this.hidden = hidden;
+        }
+
+        MenuSectionSnapshot section(int id) {
+            if (visible.sectionId == id) return visible;
+            if (hidden != null && hidden.sectionId == id) return hidden;
+            return null;
+        }
+    }
 
     @Override
     public View createView(Context context) {
+        final Object ownerToken = new Object();
+        menuViewOwner = ownerToken;
+        listView = null;
+        menuRenderSnapshot = null;
+        dragRenderSnapshot = null;
+        dragSectionId = -1;
+        reorderRefreshPending = false;
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(true);
         actionBar.setTitle(getString(R.string.OEAppNavigation));
@@ -100,19 +187,36 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
         final FrameLayout contentView = new FrameLayout(context);
         contentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
 
-        listView = new UniversalRecyclerView(this, this::fillItems, this::onItemClick, this::onItemLongClick);
+        listView = new UniversalRecyclerView(this, (items, adapter) -> {
+            // Its adapter can post a refill before this view is replaced; an
+            // old refill must not overwrite the new editor's render snapshot.
+            if (menuViewOwner == ownerToken && !isFinished) fillItems(items, adapter);
+        }, this::onItemClick, this::onItemLongClick) {
+            @Override
+            protected void onReorderStart(RecyclerView.ViewHolder holder) {
+                if (listView == this) beginMenuReorder(adapter.getReorderSectionId(holder.getAdapterPosition()));
+            }
+
+            @Override
+            protected void onReorderEnd(RecyclerView.ViewHolder holder) {
+                if (listView == this) finishMenuReorder();
+            }
+        };
         listView.setSettingsSections();
         listView.adapter.setApplyBackground(false);
         listView.allowReorder(true);
         // Именно на списке, а не на адаптере: ItemTouchHelper создаётся и цепляется
         // только здесь, у адаптера одноимённый метод лишь запоминает колбэк.
-        listView.listenReorder(this::onReordered);
+        final UniversalRecyclerView reorderOwner = listView;
+        listView.listenReorder((section, rows) -> {
+            if (listView == reorderOwner) onReordered(section, rows);
+        });
         listView.setReorderClampToSection(true);
         contentView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         if (!applyStandaloneSettingsHeader(listView)) actionBar.setAdaptiveBackground(listView);
 
-        // Кнопка сброса раскладки меню: появляется, только когда раскладка отличается
-        // от дефолтной, и гаснет обратно после сброса.
+        // Сброс доступен для любой явно сохранённой раскладки, даже если
+        // порядок видимых пунктов совпадает с дефолтом.
         resetItem = actionBar.createMenu().addItem(0, R.drawable.msg_reset);
         resetItem.setContentDescription(getString(R.string.Reset));
         resetItem.setOnClickListener(v -> resetMenuLayout());
@@ -133,7 +237,7 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
         if (resetItem == null) {
             return;
         }
-        final boolean show = !MainMenuLayout.getLayout().equals(MainMenuLayout.getDefaultLayout());
+        final boolean show = MainMenuLayout.isCustomized();
         if (show && resetItem.getVisibility() != View.VISIBLE) {
             AndroidUtilities.updateViewVisibilityAnimated(resetItem, true, 0.5f, animated);
         } else if (!show && resetItem.getVisibility() == View.VISIBLE) {
@@ -184,14 +288,22 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
         }
         items.add(UItem.asShadow(getString(R.string.OENavigationDrawerInfo)));
 
-        addMenuSection(items, adapter, getString(R.string.OEMainMenuItems), MainMenuLayout.getLayout(), true);
+        addMenuSections(items, adapter);
+    }
+
+    private void addMenuSections(ArrayList<UItem> items, UniversalAdapter adapter) {
+        final MenuState state = new MenuState(getCurrentAccount());
+        final MenuSectionSnapshot visible = addMenuSection(items, adapter,
+                getString(R.string.OEMainMenuItems), state.visible, true);
         items.add(UItem.asShadow(getString(R.string.OEMainMenuItemsInfo)));
 
-        final List<Integer> hidden = MainMenuLayout.getHiddenItems();
-        if (!hidden.isEmpty()) {
-            addMenuSection(items, adapter, getString(R.string.OEMainMenuHiddenItems), hidden, false);
+        MenuSectionSnapshot hidden = null;
+        if (!state.hidden.isEmpty()) {
+            hidden = addMenuSection(items, adapter, getString(R.string.OEMainMenuHiddenItems), state.hidden, false);
             items.add(UItem.asShadow(null));
         }
+        // A refill during a drag replaces this object, invalidating that drag.
+        menuRenderSnapshot = new MenuRenderSnapshot(state, visible, hidden);
     }
 
     /**
@@ -200,29 +312,39 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
      * @param reorderable для видимых пунктов true — им раздаются стабильные id разделителей
      *                    и добавляется кнопка «добавить разделитель»
      */
-    private void addMenuSection(ArrayList<UItem> items, UniversalAdapter adapter,
+    private MenuSectionSnapshot addMenuSection(ArrayList<UItem> items, UniversalAdapter adapter,
                                 String title, List<Integer> ids, boolean reorderable) {
         adapter.whiteSectionStart();
         items.add(UItem.asHeader(title));
-        adapter.reorderSectionStart();
+        final int sectionId = adapter.reorderSectionStart();
+        final ArrayList<Integer> fullRowIds = new ArrayList<>();
+        final ArrayList<UItem> renderedRows = new ArrayList<>();
 
         int dividerIndex = 0;
         for (int id : ids) {
             if (id == MainMenuItem.DIVIDER.getId()) {
-                if (reorderable) {
-                    while (stableDividerIds.size() <= dividerIndex) {
-                        stableDividerIds.add(nextDividerId--);
-                    }
-                    items.add(createMenuItem(stableDividerIds.get(dividerIndex), null));
-                } else {
-                    items.add(createMenuItem(MainMenuItem.DIVIDER.getId(), null));
+                if (!reorderable) continue; // Canonical hidden section has no dividers.
+                while (stableDividerIds.size() <= dividerIndex) {
+                    stableDividerIds.add(nextDividerId--);
                 }
-                dividerIndex++;
+                final int dividerId = stableDividerIds.get(dividerIndex++);
+                fullRowIds.add(dividerId);
+                final UItem row = createMenuItem(dividerId, null);
+                renderedRows.add(row);
+                items.add(row);
                 continue;
             }
+            fullRowIds.add(id);
             final MainMenuHelper.MenuItemInfo info = MainMenuHelper.describeItem(id);
             if (info != null) {
-                items.add(createMenuItem(id, info));
+                final UItem row = createMenuItem(id, info);
+                renderedRows.add(row);
+                items.add(row);
+            }
+        }
+        if (reorderable) {
+            while (stableDividerIds.size() > dividerIndex) {
+                stableDividerIds.remove(stableDividerIds.size() - 1);
             }
         }
 
@@ -232,6 +354,7 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
                     getString(R.string.OEMainMenuAddDivider)).accent());
         }
         adapter.whiteSectionEnd();
+        return new MenuSectionSnapshot(sectionId, fullRowIds, renderedRows);
     }
 
     /**
@@ -450,29 +573,131 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
         update();
     }
 
-    /**
-     * Перетаскивание. Адаптер отдаёт номер секции и её строки в новом порядке
-     *. Секция 0 — видимые пункты, 1 — скрытые.
-     */
-    private void onReordered(int section, ArrayList<UItem> reordered) {
-        final ArrayList<Integer> ids = new ArrayList<>(reordered.size());
-        for (UItem item : reordered) {
-            ids.add(item.id <= DIVIDER_ID_BASE ? MainMenuItem.DIVIDER.getId() : item.id);
-        }
-        if (section == 0) {
-            // Стабильные id разделителей раздаются заново по новому порядку.
-            stableDividerIds.clear();
-            for (UItem item : reordered) {
-                if (item.id <= DIVIDER_ID_BASE) {
-                    stableDividerIds.add(item.id);
+    private void beginMenuReorder(int section) {
+        dragRenderSnapshot = menuRenderSnapshot;
+        dragSectionId = section;
+    }
+
+    private void finishMenuReorder() {
+        dragRenderSnapshot = null;
+        dragSectionId = -1;
+        if (!reorderRefreshPending) return;
+        reorderRefreshPending = false;
+        final UniversalRecyclerView target = listView;
+        if (target != null) {
+            // reorderDone() invokes the callback before onReorderEnd(). Do not
+            // refill the adapter inside its in-progress callback or drag.
+            AndroidUtilities.runOnUIThread(() -> {
+                if (isFinished || listView != target || target.adapter == null) return;
+                if (target.isReordering()) {
+                    // A newer drag started before the posted refresh ran.
+                    // Let its end drain the refresh; never refill active rows.
+                    reorderRefreshPending = true;
+                    return;
                 }
-            }
-            MainMenuLayout.save(ids, MainMenuLayout.getHiddenItems());
-        } else {
-            MainMenuLayout.save(MainMenuLayout.getLayout(), ids);
+                if (getParentActivity() == null) return;
+                target.adapter.update(true);
+                updateResetButtonVisibility(true);
+            });
         }
-        updateResetButtonVisibility(true);
-        getNotificationCenter().postNotificationName(NotificationCenter.mainUserInfoChanged);
+    }
+
+    private void rejectMenuReorder() {
+        // The adapter may already show the rejected permutation. A second
+        // drag before the refresh must not treat that order as a fresh render.
+        menuRenderSnapshot = null;
+        dragRenderSnapshot = null;
+        dragSectionId = -1;
+        reorderRefreshPending = true;
+        if (listView == null || !listView.isReordering()) finishMenuReorder();
+    }
+
+    /** The callback contains only the rows actually rendered inside its reorder section. */
+    private void onReordered(int section, ArrayList<UItem> reordered) {
+        final MenuRenderSnapshot snapshot = dragRenderSnapshot;
+        final int expectedSection = dragSectionId;
+        dragRenderSnapshot = null;
+        dragSectionId = -1;
+        final Activity activity = getParentActivity();
+        if (isFinished || isPaused() || !isLastFragment() || activity == null
+                || activity.isFinishing() || activity.isDestroyed()
+                || snapshot == null || snapshot != menuRenderSnapshot || expectedSection != section || reordered == null) {
+            rejectMenuReorder();
+            return;
+        }
+        final MenuSectionSnapshot oldSection = snapshot.section(section);
+        final MenuState current = new MenuState(getCurrentAccount());
+        if (oldSection == null || !snapshot.state.sameState(current)) {
+            rejectMenuReorder();
+            return;
+        }
+
+        final ArrayList<Integer> reorderedIds = new ArrayList<>(reordered.size());
+        for (UItem row : reordered) {
+            final Integer renderedId = oldSection.renderedRows.get(row);
+            if (renderedId == null || renderedId != row.id) {
+                rejectMenuReorder();
+                return;
+            }
+            reorderedIds.add(renderedId);
+        }
+        final List<Integer> merged = MainMenuReorder.merge(oldSection.fullRowIds, oldSection.renderedRowIds, reorderedIds);
+        if (merged == null) {
+            rejectMenuReorder();
+            return;
+        }
+
+        final boolean visibleSection = oldSection == snapshot.visible;
+        final ArrayList<Integer> storedIds = new ArrayList<>(merged.size());
+        final ArrayList<Integer> dividerIds = new ArrayList<>();
+        for (int id : merged) {
+            if (id <= DIVIDER_ID_BASE) {
+                if (!visibleSection) {
+                    rejectMenuReorder();
+                    return;
+                }
+                storedIds.add(MainMenuItem.DIVIDER.getId());
+                dividerIds.add(id);
+            } else {
+                storedIds.add(id);
+            }
+        }
+        final List<Integer> visible = visibleSection ? storedIds : current.visible;
+        final List<Integer> hidden = visibleSection ? current.hidden : storedIds;
+        final boolean changed = !visible.equals(current.visible) || !hidden.equals(current.hidden);
+        MenuState next = current;
+        if (changed) {
+            try {
+                MainMenuLayout.save(visible, hidden);
+            } catch (RuntimeException failure) {
+                rejectMenuReorder();
+                return;
+            }
+            next = new MenuState(getCurrentAccount());
+            if (menuRenderSnapshot != snapshot || !current.sameContext(next)
+                    || !visible.equals(next.visible) || !hidden.equals(next.hidden)) {
+                rejectMenuReorder();
+                updateResetButtonVisibility(true);
+                getNotificationCenter().postNotificationName(NotificationCenter.mainUserInfoChanged);
+                return;
+            }
+        }
+
+        // Commit divider identities only after a valid full permutation. A
+        // swap of identical divider tokens is a logical storage no-op, but
+        // the adapter has still moved their distinct rows.
+        if (visibleSection) {
+            stableDividerIds.clear();
+            stableDividerIds.addAll(dividerIds);
+        }
+        final MenuSectionSnapshot newSection = new MenuSectionSnapshot(section, merged, reordered);
+        menuRenderSnapshot = new MenuRenderSnapshot(next,
+                visibleSection ? newSection : snapshot.visible,
+                visibleSection ? snapshot.hidden : newSection);
+        if (changed) {
+            updateResetButtonVisibility(true);
+            getNotificationCenter().postNotificationName(NotificationCenter.mainUserInfoChanged);
+        }
     }
 
     // ---- мелочи ----

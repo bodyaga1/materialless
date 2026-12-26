@@ -315,9 +315,21 @@ public final class GitHubUpdater {
         public String changelog;
         public String revisionNotes;
         private String revisionNotesEn, revisionNotesRu;
+        private String changelogLanguage, revisionNotesLanguage;
 
         public String notes() {
-            return TextUtils.isEmpty(changelog) ? body : changelog;
+            String lang = notesLanguage();
+            String asset = ReleaseChangelog.matchingLocale(changelog, changelogLanguage, lang);
+            if (!TextUtils.isEmpty(asset)) return asset;
+            String localized = ReleaseChangelog.localizedReleaseBody(body, "ru".equals(lang));
+            return TextUtils.isEmpty(localized)
+                    ? ("ru".equals(lang) ? "Описание обновления пока недоступно на русском."
+                    : "Release notes are not available in English yet.")
+                    : localized;
+        }
+
+        public String localizedRevisionNotes() {
+            return ReleaseChangelog.matchingLocale(revisionNotes, revisionNotesLanguage, notesLanguage());
         }
 
         public String displayVersion() {
@@ -504,6 +516,10 @@ public final class GitHubUpdater {
         return download != null;
     }
 
+    private static String notesLanguage() {
+        return "ru".equals(LocaleController.getInstance().getCurrentLocale().getLanguage()) ? "ru" : "en";
+    }
+
     /** Read the notes at the release tag, so a newer main branch cannot describe the wrong APK. */
     private static void loadRevisionNotes(Release release, String lang) {
         String url = "ru".equals(lang) ? release.revisionNotesRu : release.revisionNotesEn;
@@ -511,17 +527,24 @@ public final class GitHubUpdater {
         Request request = new Request.Builder().url(url).header("User-Agent", "materialless").build();
         try (Response response = client().newBuilder().callTimeout(15, TimeUnit.SECONDS).build().newCall(request).execute()) {
             ResponseBody body = response.body();
-            if (response.isSuccessful() && body != null) release.revisionNotes = body.string();
+            if (response.isSuccessful() && body != null) {
+                release.revisionNotes = body.string();
+                release.revisionNotesLanguage = lang;
+            }
         } catch (Exception e) {
             FileLog.e("GitHubUpdater: revision notes unavailable", e);
         }
     }
 
     private static void loadChangelog(Release release, AutomaticCheck automatic) {
-        final String lang = "ru".equals(LocaleController.getInstance().getCurrentLocale().getLanguage()) ? "ru" : "en";
+        final String lang = notesLanguage();
         if (automatic != null && !automaticCheckCurrent(automatic)) return;
         loadRevisionNotes(release, lang);
-        final String[] languages = "ru".equals(lang) ? new String[]{"ru", "en"} : new String[]{"en"};
+        // A beta tag uses a release version independent of the source tree's base version.
+        // Its localized release body describes this actual beta interval, not an old stable aggregate.
+        if (release.beta) return;
+        // A missing Russian summary falls back to the localized release body, never to raw English.
+        final String[] languages = {lang};
         for (String language : languages) {
             if (automatic != null && !automaticCheckCurrent(automatic)) return;
             final String url = "https://raw.githubusercontent.com/" + REPO + "/" + Uri.encode(release.tag)
@@ -537,6 +560,7 @@ public final class GitHubUpdater {
                 final String notes = ReleaseChangelog.collect(body.string(), BuildVars.BUILD_VERSION_STRING, targetVersion);
                 if (!TextUtils.isEmpty(notes)) {
                     release.changelog = notes;
+                    release.changelogLanguage = language;
                     return;
                 }
             } catch (Exception e) {
@@ -993,7 +1017,7 @@ public final class GitHubUpdater {
         String notes = TextUtils.isEmpty(release.notes()) ? release.tag : release.notes();
         String updateText = LocaleController.getString(R.string.OEUpdateInstall);
         new UpdateSheet(activity, fragment.getResourceProvider(), LocaleController.getString(R.string.OEUpdateTitle),
-                subtitle.toString(), notes, updateText, release.displayVersion(), release.revisionNotes, new UpdateSheet.Delegate() {
+                subtitle.toString(), notes, updateText, release.displayVersion(), release.localizedRevisionNotes(), new UpdateSheet.Delegate() {
             @Override
             public void onUpdate(UpdateSheet sheet) {
                 sheet.setDownloading(true);

@@ -13,13 +13,11 @@ import android.provider.OpenableColumns;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -32,7 +30,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -48,7 +47,6 @@ import app.exteraless.plugins.PluginSinkGate;
  */
 public final class OnboardingPluginImport {
     public static final int REQUEST_CODE = 27101;
-    private static final int REQUEST_END = 27356;
     private static final String BACKUP = ".plugins.zip";
     private static final Pattern ID = Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{1,31}$");
     private static final int MAX_DOCUMENTS = 32;
@@ -56,7 +54,9 @@ public final class OnboardingPluginImport {
     private static final long MAX_SOURCE = 4L * 1024 * 1024;
     private static final long MAX_PACKAGE = 32L * 1024 * 1024;
     private static final long MAX_MANIFEST = 1024L * 1024;
+    private static final long MAX_BACKUP_DIRECTORY_BYTES = 2L * 1024 * 1024;
     private static final long MAX_BATCH = 128L * 1024 * 1024;
+    private static final long INSTALL_WAIT_MILLIS = 60_000L;
     private static final String JOURNAL = "materialless_plugin_migration";
     private static OnboardingImportSession current;
     private static ImportIo currentIo;
@@ -88,7 +88,7 @@ public final class OnboardingPluginImport {
         OnboardingImportSession.Snapshot value = current.snapshot();
         if (!value.busy() && !terminalPublished) {
             return new OnboardingImportSession.Snapshot(value.id, OnboardingImportSession.State.FINALIZING,
-                    value.imported, value.skipped, value.failed);
+                    value.imported, value.skipped, value.failed, value.notAttempted);
         }
         return value;
     }
@@ -116,7 +116,8 @@ public final class OnboardingPluginImport {
             recovered = new OnboardingImportSession.Snapshot(id, state,
                     Math.max(0, prefs.getInt("imported", 0)),
                     Math.max(0, prefs.getInt("skipped", 0)),
-                    Math.max(0, prefs.getInt("failed", 0))).afterProcessDeath();
+                    Math.max(0, prefs.getInt("failed", 0)),
+                    Math.max(0, Math.min(MAX_PLUGINS, prefs.getInt("not_attempted", 0)))).afterProcessDeath();
         } catch (Exception e) {
             FileLog.e("OnboardingPluginImport: could not read previous import status", e);
         }
@@ -127,7 +128,8 @@ public final class OnboardingPluginImport {
             return context.getSharedPreferences(JOURNAL, Context.MODE_PRIVATE).edit()
                     .putString("id", value.id).putString("state", value.state.name())
                     .putInt("imported", value.imported).putInt("skipped", value.skipped)
-                    .putInt("failed", value.failed).commit();
+                    .putInt("failed", value.failed)
+                    .putInt("not_attempted", Math.max(0, Math.min(MAX_PLUGINS, value.notAttempted))).commit();
         } catch (Exception e) {
             FileLog.e("OnboardingPluginImport: could not record import status", e);
             return false;
@@ -160,17 +162,7 @@ public final class OnboardingPluginImport {
     }
 
     static boolean isPickerRequest(int code) {
-        return code >= REQUEST_CODE && code <= REQUEST_END;
-    }
-
-    /** Rotate a reserved request range; state also remembers the exact outstanding request. */
-    static synchronized int nextPickerRequest(Context context, int previous) {
-        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(JOURNAL, Context.MODE_PRIVATE);
-        int request = prefs.getInt("next_picker", REQUEST_CODE);
-        if (!isPickerRequest(request)) request = REQUEST_CODE;
-        if (request == previous) request = request == REQUEST_END ? REQUEST_CODE : request + 1;
-        prefs.edit().putInt("next_picker", request == REQUEST_END ? REQUEST_CODE : request + 1).apply();
-        return request;
+        return OnboardingPickerOrigin.isPickerRequest(code);
     }
 
     public static Intent createPickerIntent() {
@@ -208,13 +200,13 @@ public final class OnboardingPluginImport {
         final boolean tooMany = uris.size() > MAX_DOCUMENTS || (clip != null && clip.getItemCount() > MAX_DOCUMENTS);
         Runnable work = () -> {
             if (!persist(app, job.snapshot())) {
-                job.staged(Math.max(1, uris.size()), 0);
-                finish(app, null, job);
+                finishUnstaged(app, job, Math.max(1, uris.size()));
                 return;
             }
             if (tooMany) {
-                job.staged(Math.max(1, uris.size()), 0);
-                finish(app, null, job);
+                finishUnstaged(app, job, Math.max(1, uris.size()));
+            } else if (!job.mayCopy()) {
+                finishUnstaged(app, job, 0);
             } else {
                 stage(app, new ArrayList<>(uris), job, io);
             }
@@ -228,6 +220,16 @@ public final class OnboardingPluginImport {
             terminalPublished = true;
         }
         return visibleSnapshot();
+    }
+
+    private static void finishUnstaged(Context context, OnboardingImportSession job, int invalid) {
+        // Stop may win while the initial journal write is in flight. Count
+        // invalid admission only while still copying; never count unseen
+        // documents as failures of a canceled batch.
+        synchronized (job) {
+            job.staged(job.mayCopy() ? invalid : 0, 0);
+        }
+        finish(context, null, job);
     }
 
     private static void stage(Context context, List<Uri> uris, OnboardingImportSession job, ImportIo io) {
@@ -258,26 +260,32 @@ public final class OnboardingPluginImport {
                     if (!job.mayCopy()) break;
                     if (ext == null) throw new IOException("unsupported plugin format");
                     cached = File.createTempFile("document-", ext, session);
-                    try (AssetFileDescriptor descriptor = context.getContentResolver().openAssetFileDescriptor(uri, "r", io.signal);
-                         InputStream in = descriptor == null ? null : descriptor.createInputStream();
-                         OutputStream out = new FileOutputStream(cached)) {
-                        if (in == null) throw new IOException("document cannot be read");
-                        io.stream = in;
-                        if (!job.mayCopy()) throw new IOException("migration stopped");
-                        InputStream interruptible = new FilterInputStream(in) {
-                            @Override public int read(byte[] b, int off, int len) throws IOException {
-                                if (!job.mayCopy()) throw new IOException("migration stopped");
-                                return super.read(b, off, len);
+                    try {
+                        requireCopying(job::mayCopy);
+                        try (AssetFileDescriptor descriptor = context.getContentResolver().openAssetFileDescriptor(uri, "r", io.signal)) {
+                            requireCopying(job::mayCopy);
+                            try (InputStream in = descriptor == null ? null : descriptor.createInputStream()) {
+                                if (in == null) throw new IOException("document cannot be read");
+                                io.stream = in;
+                                requireCopying(job::mayCopy);
+                                try (OutputStream out = new FileOutputStream(cached)) {
+                                    copyBounded(in, out, BACKUP.equals(ext) ? MAX_BATCH : pluginLimit(ext), reads, job::mayCopy);
+                                }
                             }
-                        };
-                        copyBounded(interruptible, out, BACKUP.equals(ext) ? MAX_BATCH : pluginLimit(ext), reads);
+                        }
                     } finally {
                         io.stream = null;
                     }
                     if (!job.mayCopy()) break;
                     if (cached.length() == 0) throw new IOException("empty document");
                     if (BACKUP.equals(ext)) {
-                        files.addAll(extractBackup(cached, session, MAX_PLUGINS - files.size(), extracts));
+                        List<Candidate> extracted = extractBackup(cached, session, MAX_PLUGINS - files.size(),
+                                extracts, job::mayCopy);
+                        if (!job.mayCopy()) {
+                            for (Candidate candidate : extracted) candidate.file.delete();
+                            break;
+                        }
+                        files.addAll(extracted);
                     } else {
                         files.add(new Candidate(cached, null));
                         keep = true;
@@ -299,40 +307,118 @@ public final class OnboardingPluginImport {
         job.staged(failed, files.size());
         persist(context, job.snapshot());
         for (;;) {
+            if (Thread.interrupted()) {
+                try {
+                    job.stop();
+                    finish(context, session, job);
+                } finally {
+                    Thread.currentThread().interrupt();
+                }
+                return;
+            }
             int ticket = job.claimNext();
             if (ticket < 0) break;
             Candidate candidate = files.get(ticket);
-            CountDownLatch delivered = new CountDownLatch(1);
+            OnboardingInstallWait delivery = new OnboardingInstallWait();
+            PluginsController controller = null;
+            boolean uncertainSubmission = false;
             try {
-                PluginsController controller = PluginsController.getInstance();
-                controller.installPluginForMigration(candidate.file, candidate.expectedId, (ok, error, plugin) -> {
-                    if (job.record(ticket, ok, PluginsController.MIGRATION_ALREADY_PRESENT.equals(error))) {
-                        delivered.countDown();
-                    }
-                });
+                controller = PluginsController.getInstance();
             } catch (Throwable e) {
-                FileLog.e("OnboardingPluginImport: migration submission failed", e);
-                if (job.record(ticket, false, false)) delivered.countDown();
+                FileLog.e("OnboardingPluginImport: migration controller unavailable", e);
+                // No installer was called, so no task owns this source.
             }
-            boolean interrupted = false;
-            for (;;) {
+            if (controller == null) {
+                delivery.complete(false, false);
+            } else {
                 try {
-                    delivered.await();
-                    break;
-                } catch (InterruptedException e) {
-                    interrupted = true;
-                    job.stop();
+                    controller.installPluginForMigration(candidate.file, candidate.expectedId, (ok, error, plugin) ->
+                            delivery.complete(ok, PluginsController.MIGRATION_ALREADY_PRESENT.equals(error),
+                                    PluginsController.MIGRATION_ENGINE_UNAVAILABLE.equals(error)));
+                } catch (RejectedExecutionException e) {
+                    // The single-thread executor rejected this submission.
+                    FileLog.e("OnboardingPluginImport: migration submission rejected", e);
+                    delivery.complete(false, false);
+                } catch (Throwable e) {
+                    // An unexpected submission failure does not prove that the
+                    // installer never obtained the source. Keep ownership until
+                    // its actual callback (or process death).
+                    FileLog.e("OnboardingPluginImport: migration submission uncertain", e);
+                    uncertainSubmission = true;
                 }
             }
+
+            OnboardingInstallWait.Result result = null;
+            boolean interrupted = false;
+            if (!uncertainSubmission) {
+                try {
+                    result = delivery.await(INSTALL_WAIT_MILLIS);
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            // Also stop if interrupted concurrently with a completed wait.
+            // Restore the flag only after the journal/handoff work finishes.
+            interrupted |= Thread.interrupted();
+            if (result == null) {
+                try {
+                    handoffInstaller(context, session, job, ticket, delivery);
+                } finally {
+                    if (interrupted) Thread.currentThread().interrupt();
+                }
+                return;
+            }
+            if (interrupted) {
+                try {
+                    // A known receipt needs no handoff. Stop the remaining
+                    // candidates and settle this actual result on our worker.
+                    job.stop();
+                    finishInstaller(context, session, job, ticket, result);
+                } finally {
+                    Thread.currentThread().interrupt();
+                }
+                return;
+            }
+            if (!job.record(ticket, result.ok, result.duplicate, result.engineUnavailable)) return;
             persist(context, job.snapshot());
-            if (interrupted) Thread.currentThread().interrupt();
         }
         finish(context, session, job);
     }
 
+    private static void handoffInstaller(Context context, File cache, OnboardingImportSession job,
+                                         int ticket, OnboardingInstallWait delivery) {
+        if (!job.waitForInstaller(ticket)) return;
+        // Transfer ownership only after the waiting state has been journaled.
+        // Neither the active ticket nor any of its source files are released.
+        persist(context, job.snapshot());
+        OnboardingInstallWait.Result arrived = delivery.handoff(result -> {
+            try {
+                new Thread(() -> finishInstaller(context, cache, job, ticket, result),
+                        "onboarding-plugin-finalize").start();
+            } catch (Throwable e) {
+                // A background finalizer could not start. Do not do filesystem
+                // work on the callback (UI) thread or release the active source.
+                FileLog.e("OnboardingPluginImport: could not finalize migration", e);
+            }
+        });
+        // A callback won the timeout/handoff race: we still own its settlement
+        // on this worker. The mailbox will not schedule a second finalizer.
+        if (arrived != null) finishInstaller(context, cache, job, ticket, arrived);
+    }
+
+    private static void finishInstaller(Context context, File cache, OnboardingImportSession job,
+                                        int ticket, OnboardingInstallWait.Result result) {
+        if (!job.record(ticket, result.ok, result.duplicate, result.engineUnavailable)) return;
+        persist(context, job.snapshot());
+        finish(context, cache, job);
+    }
+
     private static void finish(Context context, File cache, OnboardingImportSession job) {
-        deleteTree(cache);
+        // A duplicate/invalid continuation must never delete an admitted
+        // installer's source. visibleSnapshot remains FINALIZING until both
+        // cleanup and terminal journal publication have completed.
         if (job.finish()) {
+            deleteTree(cache);
             persist(context, job.snapshot());
             terminalPublished = true;
         }
@@ -406,79 +492,107 @@ public final class OnboardingPluginImport {
      */
     private static List<Candidate> extractBackup(File archive, File session, int remaining,
                                                  Budget budget) throws Exception {
+        return extractBackup(archive, session, remaining, budget, () -> true);
+    }
+
+    private static List<Candidate> extractBackup(File archive, File session, int remaining,
+                                                 Budget budget, BooleanSupplier mayCopy) throws Exception {
         List<Candidate> extracted = new ArrayList<>();
         boolean success = false;
-        try (ZipFile zip = new ZipFile(archive)) {
-            if (zip.size() > MAX_PLUGINS + 2) {
-                throw new IOException("too many backup entries");
-            }
-            Set<String> names = new HashSet<>();
-            Enumeration<? extends ZipEntry> all = zip.entries();
-            while (all.hasMoreElements()) {
-                ZipEntry entry = all.nextElement();
-                String name = entry.getName();
-                if (!names.add(name)) {
-                    throw new IOException("duplicate ZIP member");
+        try {
+            requireCopying(mayCopy);
+            ZipCentralDirectoryGuard.validate(archive, MAX_PLUGINS + 2, MAX_BACKUP_DIRECTORY_BYTES);
+            requireCopying(mayCopy);
+            try (ZipFile zip = new ZipFile(archive)) {
+                requireCopying(mayCopy);
+                if (zip.size() > MAX_PLUGINS + 2) {
+                    throw new IOException("too many backup entries");
                 }
-                if (!"manifest.json".equals(name) && !"plugins/".equals(name)) {
+                Set<String> names = new HashSet<>();
+                requireCopying(mayCopy);
+                Enumeration<? extends ZipEntry> all = zip.entries();
+                while (true) {
+                    requireCopying(mayCopy);
+                    if (!all.hasMoreElements()) break;
+                    ZipEntry entry = all.nextElement();
+                    String name = entry.getName();
+                    if (!names.add(name)) {
+                        throw new IOException("duplicate ZIP member");
+                    }
+                    if (!"manifest.json".equals(name) && !"plugins/".equals(name)) {
+                        String ext = extensionOf(name);
+                        if (ext == null || BACKUP.equals(ext) || !name.startsWith("plugins/")
+                                || !name.endsWith(ext) || entry.isDirectory()) {
+                            throw new IOException("invalid backup member");
+                        }
+                        String id = name.substring("plugins/".length(), name.length() - ext.length());
+                        if (!ID.matcher(id).matches()) {
+                            throw new IOException("invalid backup member path");
+                        }
+                    }
+                }
+                requireCopying(mayCopy);
+                ZipEntry manifestFile = zip.getEntry("manifest.json");
+                if (manifestFile == null || manifestFile.isDirectory()) {
+                    throw new IOException("no backup manifest");
+                }
+                requireCopying(mayCopy);
+                ByteArrayOutputStream manifestBytes = new ByteArrayOutputStream();
+                try (InputStream in = zip.getInputStream(manifestFile)) {
+                    copyBounded(in, manifestBytes, MAX_MANIFEST, budget, mayCopy);
+                }
+                requireCopying(mayCopy);
+                JSONObject manifest = new JSONObject(new String(manifestBytes.toByteArray(), StandardCharsets.UTF_8));
+                requireCopying(mayCopy);
+                JSONArray entries = manifest.optJSONArray("plugins");
+                if (!"exteraless-plugins".equals(manifest.optString("format"))
+                        || manifest.optInt("version", -1) != 1
+                        || entries == null || entries.length() == 0 || entries.length() > remaining) {
+                    throw new IOException("unsupported or oversized plugin backup");
+                }
+                Set<String> ids = new HashSet<>();
+                Set<String> referenced = new HashSet<>();
+                for (int i = 0; i < entries.length(); i++) {
+                    requireCopying(mayCopy);
+                    JSONObject item = entries.getJSONObject(i);
+                    String id = item.optString("id");
+                    String name = item.optString("file");
                     String ext = extensionOf(name);
-                    if (ext == null || BACKUP.equals(ext) || !name.startsWith("plugins/")
-                            || !name.endsWith(ext) || entry.isDirectory()) {
-                        throw new IOException("invalid backup member");
+                    if (!ID.matcher(id).matches() || !ids.add(id) || ext == null || BACKUP.equals(ext)
+                            || !name.equals("plugins/" + id + ext) || !referenced.add(name)) {
+                        throw new IOException("invalid or duplicate plugin in backup manifest");
                     }
-                    String id = name.substring("plugins/".length(), name.length() - ext.length());
-                    if (!ID.matcher(id).matches()) {
-                        throw new IOException("invalid backup member path");
+                    requireCopying(mayCopy);
+                    ZipEntry member = zip.getEntry(name);
+                    long limit = pluginLimit(ext);
+                    if (member == null || member.isDirectory() || member.getSize() <= 0
+                            || member.getSize() > limit) {
+                        throw new IOException("missing or oversized plugin in backup");
+                    }
+                    requireCopying(mayCopy);
+                    File target = File.createTempFile("plugin-", ext, session);
+                    extracted.add(new Candidate(target, id));
+                    requireCopying(mayCopy);
+                    try (InputStream in = zip.getInputStream(member)) {
+                        requireCopying(mayCopy);
+                        try (OutputStream out = new FileOutputStream(target)) {
+                            copyBounded(in, out, limit, budget, mayCopy);
+                        }
+                    }
+                    requireCopying(mayCopy);
+                    if (target.length() != member.getSize()) {
+                        throw new IOException("truncated backup entry");
+                    }
+                }
+                for (String name : names) {
+                    requireCopying(mayCopy);
+                    if (!"manifest.json".equals(name) && !"plugins/".equals(name) && !referenced.contains(name)) {
+                        throw new IOException("unreferenced plugin in backup");
                     }
                 }
             }
-            ZipEntry manifestFile = zip.getEntry("manifest.json");
-            if (manifestFile == null || manifestFile.isDirectory()) {
-                throw new IOException("no backup manifest");
-            }
-            ByteArrayOutputStream manifestBytes = new ByteArrayOutputStream();
-            try (InputStream in = zip.getInputStream(manifestFile)) {
-                copyBounded(in, manifestBytes, MAX_MANIFEST, budget);
-            }
-            JSONObject manifest = new JSONObject(new String(manifestBytes.toByteArray(), StandardCharsets.UTF_8));
-            JSONArray entries = manifest.optJSONArray("plugins");
-            if (!"exteraless-plugins".equals(manifest.optString("format"))
-                    || manifest.optInt("version", -1) != 1
-                    || entries == null || entries.length() == 0 || entries.length() > remaining) {
-                throw new IOException("unsupported or oversized plugin backup");
-            }
-            Set<String> ids = new HashSet<>();
-            Set<String> referenced = new HashSet<>();
-            for (int i = 0; i < entries.length(); i++) {
-                JSONObject item = entries.getJSONObject(i);
-                String id = item.optString("id");
-                String name = item.optString("file");
-                String ext = extensionOf(name);
-                if (!ID.matcher(id).matches() || !ids.add(id) || ext == null || BACKUP.equals(ext)
-                        || !name.equals("plugins/" + id + ext) || !referenced.add(name)) {
-                    throw new IOException("invalid or duplicate plugin in backup manifest");
-                }
-                ZipEntry member = zip.getEntry(name);
-                long limit = pluginLimit(ext);
-                if (member == null || member.isDirectory() || member.getSize() <= 0
-                        || member.getSize() > limit) {
-                    throw new IOException("missing or oversized plugin in backup");
-                }
-                File target = File.createTempFile("plugin-", ext, session);
-                extracted.add(new Candidate(target, id));
-                try (InputStream in = zip.getInputStream(member);
-                     OutputStream out = new FileOutputStream(target)) {
-                    copyBounded(in, out, limit, budget);
-                }
-                if (target.length() != member.getSize()) {
-                    throw new IOException("truncated backup entry");
-                }
-            }
-            for (String name : names) {
-                if (!"manifest.json".equals(name) && !"plugins/".equals(name) && !referenced.contains(name)) {
-                    throw new IOException("unreferenced plugin in backup");
-                }
-            }
+            // Only a fully validated, closed archive can publish candidates.
+            requireCopying(mayCopy);
             success = true;
             return extracted;
         } finally {
@@ -490,16 +604,30 @@ public final class OnboardingPluginImport {
         }
     }
 
+    private static void requireCopying(BooleanSupplier mayCopy) throws IOException {
+        if (!mayCopy.getAsBoolean()) throw new IOException("migration stopped");
+    }
+
     private static void copyBounded(InputStream in, OutputStream out, long limit, Budget budget)
             throws IOException {
+        copyBounded(in, out, limit, budget, () -> true);
+    }
+
+    private static void copyBounded(InputStream in, OutputStream out, long limit, Budget budget,
+                                    BooleanSupplier mayCopy) throws IOException {
         byte[] buffer = new byte[8192];
         long count = 0;
-        int n;
-        while ((n = in.read(buffer)) != -1) {
+        while (true) {
+            requireCopying(mayCopy);
+            int n = in.read(buffer);
+            // A read already in flight may have completed after Stop. Its
+            // actual bytes still count, but must not be written afterward.
+            if (n > 0) budget.consume(n);
+            requireCopying(mayCopy);
+            if (n == -1) return;
             if (n <= 0) {
                 throw new IOException("invalid stream read");
             }
-            budget.consume(n);
             if (n > limit - count) {
                 throw new IOException("migration entry too large");
             }

@@ -47,8 +47,8 @@
     <string name="OEGeneralImportEtgSettings">导入设置</string>
     <string name="OEGeneralExportFormatFull">全部设置 (.json)</string>
     <string name="OEGeneralExportFormatExtera">exteraGram 格式 (.extera)</string>
-    <string name="OEGeneralImportEtgConfirm">该文件中的 %1$d 项设置将覆盖当前设置。</string>
-    <string name="OEGeneralImportEtgEmpty">该文件中没有找到 exteraGram 的设置。</string>
+    <string name="OEGeneralImportEtgConfirm">此文件中的兼容设置：%1$d 项。只会替换这些设置的当前值。</string>
+    <string name="OEGeneralImportEtgEmpty">此文件中没有找到兼容的 exteraGram 设置。</string>
     <string name="OEGeneralImportEtgDone">已导入设置：%1$d 项</string>
     <string name="OEGeneralResetSettings">重置设置</string>
     <string name="OEGeneralResetSettingsInfo">所有设置都将恢复为默认值，应用将重新启动。</string>

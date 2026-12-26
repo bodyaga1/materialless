@@ -2,7 +2,9 @@ package app.exteraless.drawer;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import app.exteraless.appearance.AppearanceConfig;
 
@@ -63,16 +65,45 @@ public final class MainMenuLayout {
         return parse()[1];
     }
 
+    /** Read both canonical halves together, without changing the saved layout. */
+    public static List<Integer>[] getSnapshot() {
+        return parse();
+    }
+
     /**
-     * Записывает раскладку. Перед записью прогоняется
-     * {@link #ensureSettingsVisibility(List, List)}: «Настройки» нельзя спрятать, когда
-     * нижняя панель выключена — иначе до них не добраться.
+     * Записывает нормализованную раскладку: все известные пункты находятся ровно
+     * в одном списке, а «Настройки» доступны при выключенной нижней панели.
      */
     public static void save(List<Integer> layout, List<Integer> hidden) {
-        final ArrayList<Integer> visibleCopy = new ArrayList<>(layout);
-        final ArrayList<Integer> hiddenCopy = new ArrayList<>(hidden);
-        ensureSettingsVisibility(visibleCopy, hiddenCopy);
-        AppearanceConfig.mainMenuLayout.setConfigString(serialize(visibleCopy, hiddenCopy));
+        final List<Integer>[] normalized = normalize(layout, hidden);
+        AppearanceConfig.mainMenuLayout.setConfigString(serialize(normalized[0], normalized[1]));
+    }
+
+    /**
+     * Import an explicitly supplied half or both halves together. A null half
+     * means it was absent/rejected, distinct from an explicitly empty list.
+     * With both halves, the imported visible order wins contradictory entries.
+     * With only hidden IDs, explicitly requested hiding takes precedence over
+     * the previous visible list; other visible IDs retain their order.
+     */
+    public static void saveImported(List<Integer> visibleOrNull, List<Integer> hiddenOrNull) {
+        if (visibleOrNull == null && hiddenOrNull == null) return;
+        if (visibleOrNull != null && hiddenOrNull != null) {
+            save(visibleOrNull, hiddenOrNull);
+            return;
+        }
+
+        final List<Integer>[] current = parse();
+        if (visibleOrNull != null) {
+            save(visibleOrNull, current[1]);
+        } else {
+            final Set<Integer> explicitlyHidden = new HashSet<>(hiddenOrNull);
+            // Dividers never belong to the hidden section.
+            explicitlyHidden.remove(MainMenuItem.DIVIDER.getId());
+            final ArrayList<Integer> visible = new ArrayList<>(current[0]);
+            visible.removeIf(explicitlyHidden::contains);
+            save(visible, hiddenOrNull);
+        }
     }
 
     /** Сбрасывает раскладку в дефолт (пустая строка = «не настраивали»). */
@@ -131,13 +162,58 @@ public final class MainMenuLayout {
             readIds(sections.length > 1 ? sections[1] : "", hidden, false);
         }
 
-        // Пункты, которых нет ни там, ни там, — скрыты.
-        for (Integer id : getAllItemIds()) {
-            if (!visible.contains(id) && !hidden.contains(id)) {
+        return normalize(visible, hidden);
+    }
+
+    /** Read-only canonical partition for stored text, editor saves, imports and plugin drafts. */
+    public static List<Integer>[] normalize(List<Integer> layout, List<Integer> hiddenItems) {
+        return normalize(layout, hiddenItems, isBottomNavigationBarHidden());
+    }
+
+    /** Compare two drafts under one navigation-policy snapshot, without writing either. */
+    public static boolean sameNormalizedLayout(List<Integer> firstVisible, List<Integer> firstHidden,
+            List<Integer> secondVisible, List<Integer> secondHidden) {
+        final boolean bottomBarHidden = isBottomNavigationBarHidden();
+        final List<Integer>[] first = normalize(firstVisible, firstHidden, bottomBarHidden);
+        final List<Integer>[] second = normalize(secondVisible, secondHidden, bottomBarHidden);
+        return first[0].equals(second[0]) && first[1].equals(second[1]);
+    }
+
+    private static List<Integer>[] normalize(List<Integer> layout, List<Integer> hiddenItems,
+            boolean bottomBarHidden) {
+        final ArrayList<Integer> visible = new ArrayList<>();
+        final ArrayList<Integer> hidden = new ArrayList<>();
+        final Set<Integer> seen = new HashSet<>();
+
+        // The plugin facade exposes mutable erased Java lists. Ignore wrong
+        // boxed types just as unknown IDs, instead of throwing on a cast.
+        for (Object value : layout) {
+            if (!(value instanceof Integer)) continue;
+            final Integer id = (Integer) value;
+            final MainMenuItem item = MainMenuItem.getById(id);
+            if (item == MainMenuItem.DIVIDER) {
+                visible.add(id);
+            } else if (item != null && seen.add(id)) {
+                visible.add(id);
+            }
+        }
+        // Visible wins if old or imported data contains an ordinary ID in
+        // both lists. Hidden items retain their first valid occurrence/order.
+        for (Object value : hiddenItems) {
+            if (!(value instanceof Integer)) continue;
+            final Integer id = (Integer) value;
+            final MainMenuItem item = MainMenuItem.getById(id);
+            if (item != null && item != MainMenuItem.DIVIDER && seen.add(id)) {
                 hidden.add(id);
             }
         }
-        ensureSettingsVisibility(visible, hidden);
+        // Missing/new ordinary items are hidden, in the stable registry order.
+        for (Integer id : getAllItemIds()) {
+            if (seen.add(id)) {
+                hidden.add(id);
+            }
+        }
+        ensureSettingsVisibility(visible, hidden, bottomBarHidden);
 
         @SuppressWarnings("unchecked") final List<Integer>[] result = new List[]{
                 Collections.unmodifiableList(visible),
@@ -173,8 +249,9 @@ public final class MainMenuLayout {
         }
     }
 
-    private static void ensureSettingsVisibility(List<Integer> visible, List<Integer> hidden) {
-        if (!isBottomNavigationBarHidden()) {
+    private static void ensureSettingsVisibility(List<Integer> visible, List<Integer> hidden,
+            boolean bottomBarHidden) {
+        if (!bottomBarHidden) {
             return;
         }
         final Integer settings = MainMenuItem.SETTINGS.getId();

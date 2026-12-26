@@ -66,9 +66,10 @@ def entries(notes):
     return result
 
 
-def changes(previous, current):
+def changes(previous, current, historical_notes=()):
     old = set(entries(previous))
-    added = [(heading, note) for heading, note in entries(current) if (heading, note) not in old]
+    added = [(heading, note) for heading, note in entries(current)
+             if (heading, note) not in old and note not in historical_notes]
     result, last = [], None
     for heading, note in added:
         if heading != last:
@@ -78,13 +79,29 @@ def changes(previous, current):
     return '\n'.join(result).strip()
 
 
-def generate(output):
+def fallback_notes(subject, sha, lang):
+    """Do not show untranslated or mixed-language subjects in Russian notes."""
+    heading = 'Изменения в сборке' if lang == 'ru' else 'Build changes'
+    if lang == 'ru':
+        letters = [char for char in subject if char.isalpha()]
+        if not letters or not all(re.fullmatch(r'[А-Яа-яЁё]', char) for char in letters):
+            commit_hint = f' (коммит {sha[:7]})' if sha else ''
+            subject = f'Описание изменений пока не переведено{commit_hint}.'
+    return f'**{heading}**\n- {subject}'
+
+
+def collect_revision_history():
+    """Collect first-parent revision notes and deltas for each contributing commit.
+
+    Keep per-commit deltas separate from the final curated revision overrides so
+    consumers can select only commits included in a release.
+    """
+    revisions = {lang: {} for lang in ('en', 'ru')}
+    commit_index = {}
+    head_label = None
     transitions = git('log', '--first-parent', '--reverse', '--format=%H', '-G', '^def appVersionName', '--', BUILD).splitlines()
-    output.mkdir(parents=True, exist_ok=True)
     if not transitions:
-        for lang in ('en', 'ru'):
-            (output / f'revisions-{lang}.md').write_text('', encoding='utf-8')
-        return
+        return revisions, commit_index, head_label
     initial = transitions[0]
     transition_set = set(transitions)
     reused = set(git('log', '--first-parent', '--format=%H', '--grep=^Release-Revision: reuse$').splitlines())
@@ -93,8 +110,9 @@ def generate(output):
                for lang, path in paths.items()}
     snapshots = {lang: git('show', f'{initial}:{path}') for lang, path in paths.items()}
     counts = defaultdict(int)
-    previous = {lang: {} for lang in ('en', 'ru')}
-    revisions = {lang: {} for lang in previous}
+    previous = {lang: {} for lang in revisions}
+    authored_cache = {}
+    backfill_cache = {}
     current = None
     # Sections beyond the first explicit appVersionName have no recoverable revision numbering.
     history = git('show', '-s', '--format=%H%x09%s', initial) + git('log', '--first-parent', '--reverse', '--format=%H%x09%s', f'{initial}..HEAD')
@@ -104,26 +122,58 @@ def generate(output):
             match = VERSION.search(git('show', f'{sha}:{BUILD}'))
             current = match[1] if match else None
         if current is None:
+            head_label = None
             continue
-        if sha in transition_set or sha not in reused:
+        starts_revision = sha in transition_set or sha not in reused
+        if starts_revision:
             counts[current] += 1
-        revision = counts[current]
+        label = f"{current} v{counts[current]}"
+        deltas = {}
         for lang in previous:
             if sha in changed[lang]:
                 snapshots[lang] = git('show', f'{sha}:{paths[lang]}')
             notes = section(snapshots[lang], current)
-            delta = changes(previous[lang].get(current, ''), notes)
+            historical_notes = ()
+            if not starts_revision:
+                # A maintenance commit may backfill the aggregate changelog for
+                # revisions which already occurred. Do not claim those exact
+                # authored entries again for the current revision. Match note
+                # text irrespective of its aggregate/curated heading.
+                cache_key = (label, lang)
+                if cache_key not in backfill_cache:
+                    prior_notes = set()
+                    for earlier_label in revisions[lang]:
+                        if earlier_label == label or not earlier_label.startswith(f'{current} v'):
+                            continue
+                        earlier_key = (earlier_label, lang)
+                        if earlier_key not in authored_cache:
+                            authored_cache[earlier_key] = {
+                                note for _, note in entries(curated_notes(earlier_label, lang))
+                            }
+                        prior_notes.update(authored_cache[earlier_key])
+                    backfill_cache[cache_key] = prior_notes
+                historical_notes = backfill_cache[cache_key]
+            delta = changes(previous[lang].get(current, ''), notes, historical_notes)
             previous[lang][current] = notes
             if not delta:
-                heading = 'Изменения в сборке' if lang == 'ru' else 'Build changes'
-                delta = f'**{heading}**\n- {subject}'
-            label = f"{current} v{revision}"
+                delta = fallback_notes(subject, sha, lang)
             existing = revisions[lang].get(label)
             revisions[lang][label] = f'{existing}\n\n{delta}' if existing else delta
+            deltas[lang] = delta
+        commit_index[sha] = {'label': label, 'starts_revision': starts_revision, 'delta': deltas}
+        head_label = label
+    return revisions, commit_index, head_label
+
+
+def generate(output):
+    revisions, _, head_label = collect_revision_history()
     output.mkdir(parents=True, exist_ok=True)
     for lang, notes in revisions.items():
         sections = [f'## {label}\n{curated_notes(label, lang) or notes[label]}' for label in reversed(notes)]
-        (output / f'revisions-{lang}.md').write_text('\n\n'.join(sections) + '\n', encoding='utf-8')
+        if head_label is not None:
+            sections.insert(0, f'<!-- materialless-revision-head: {head_label} -->')
+        text = '\n\n'.join(sections)
+        (output / f'revisions-{lang}.md').write_text(text + '\n' if text else '', encoding='utf-8')
 
 
 if __name__ == '__main__':

@@ -84,6 +84,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 import javax.net.ssl.SSLException;
 
@@ -449,6 +450,42 @@ public class ConnectionsManager extends BaseController {
     }
 
     private void sendRequestInternal(TLObject object, RequestDelegate onCompleteOrig, RequestDelegateTimestamp onCompleteTimestamp, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket, int flags, int datacenterId, int connectionType, boolean immediate, int requestToken) {
+        sendRequestInternal(object, onCompleteOrig, onCompleteTimestamp, onQuickAck, onWriteToSocket,
+                flags, datacenterId, connectionType, immediate, requestToken, null, null, null);
+    }
+
+    /** A cloud request is authorized for a login, not merely a reusable account slot. */
+    public int sendRequestForAccountSession(TLObject object, UserConfig.AccountSession expected,
+            RequestDelegate completion, Runnable onDefinitelyUnsent) {
+        return sendRequestForAccountSession(object, expected, () -> true, completion, onDefinitelyUnsent);
+    }
+
+    /** The optional predicate must be read-only and safe on both dispatch threads. */
+    public int sendRequestForAccountSession(TLObject object, UserConfig.AccountSession expected,
+            BooleanSupplier stillAllowed, RequestDelegate completion, Runnable onDefinitelyUnsent) {
+        Objects.requireNonNull(stillAllowed);
+        Objects.requireNonNull(onDefinitelyUnsent);
+        final int requestToken = lastRequestToken.getAndIncrement();
+        Utilities.stageQueue.postRunnable(() -> {
+            if (!getUserConfig().matchesAccountSession(expected) || !checkRequestPredicate(stillAllowed)) {
+                onDefinitelyUnsent.run();
+                return;
+            }
+            sendRequestInternal(object, completion, null, null, null, 0, DEFAULT_DATACENTER_ID,
+                    ConnectionTypeGeneric, true, requestToken, expected, stillAllowed, onDefinitelyUnsent);
+        });
+        return requestToken;
+    }
+
+    private static boolean checkRequestPredicate(BooleanSupplier stillAllowed) {
+        try {
+            return stillAllowed.getAsBoolean();
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    private void sendRequestInternal(TLObject object, RequestDelegate onCompleteOrig, RequestDelegateTimestamp onCompleteTimestamp, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket, int flags, int datacenterId, int connectionType, boolean immediate, int requestToken, UserConfig.AccountSession accountSession, BooleanSupplier stillAllowed, Runnable onDefinitelyUnsent) {
         if (BuildVars.LOGS_ENABLED) {
             FileLog.d("send request " + object + " with token = " + requestToken);
         }
@@ -457,6 +494,7 @@ public class ConnectionsManager extends BaseController {
         AyuGhostUtils.InterceptResult interceptResult = AyuGhostUtils.interceptRequest(currentAccount, object, onCompleteOrig);
         if (interceptResult.blockRequest()) {
             FileLog.d("GhostMode: Request " + object.getClass().getSimpleName() + " blocked by handler.");
+            if (onDefinitelyUnsent != null) onDefinitelyUnsent.run();
             return;
         }
         final var onComplete = interceptResult.effectiveOnComplete();
@@ -469,6 +507,7 @@ public class ConnectionsManager extends BaseController {
                     .executePreRequestHook(currentAccount, app.exteraless.plugins.PluginsController.hookName(object), object);
             if (preHook.isCancel()) {
                 FileLog.d("Plugins: request " + object.getClass().getSimpleName() + " cancelled by plugin");
+                if (onDefinitelyUnsent != null) onDefinitelyUnsent.run();
                 return;
             }
             TLObject replacement = preHook.replacement(TLObject.class);
@@ -478,6 +517,13 @@ public class ConnectionsManager extends BaseController {
         }
         // --- exteraless plugins ---
 
+        // A pre-request hook can take time; recheck after it, before serialization/handoff.
+        if (accountSession != null && (!getUserConfig().matchesAccountSession(accountSession)
+                || !checkRequestPredicate(stillAllowed))) {
+            onDefinitelyUnsent.run();
+            return;
+        }
+        boolean handingOff = false;
         try {
             final TLObject normalizedObject = FeedRequestNormalizer.normalize(currentAccount, pluginRequest);
             NativeByteBuffer buffer = new NativeByteBuffer(normalizedObject.getObjectSize());
@@ -526,7 +572,7 @@ public class ConnectionsManager extends BaseController {
                         final long delta = Math.max(0, (System.currentTimeMillis() - finalStartRequestTime) - ping_time);
                         DefaultBandwidthMeter.getSingletonInstance(ApplicationLoader.applicationContext).onTransfer(size, delta);
                     }
-                    if (BuildVars.DEBUG_PRIVATE_VERSION && !getUserConfig().isClientActivated() && error != null && error.code == 400 && Objects.equals(error.text, "CONNECTION_NOT_INITED")) {
+                    if (accountSession == null && BuildVars.DEBUG_PRIVATE_VERSION && !getUserConfig().isClientActivated() && error != null && error.code == 400 && Objects.equals(error.text, "CONNECTION_NOT_INITED")) {
                         if (BuildVars.LOGS_ENABLED) {
                             FileLog.d("Cleanup keys for " + currentAccount + " because of CONNECTION_NOT_INITED");
                         }
@@ -539,7 +585,10 @@ public class ConnectionsManager extends BaseController {
                     }
                     if (BuildVars.LOGS_ENABLED) {
                         FileLog.d("java received " + resp + (error != null ? " error = " + error : "") + " messageId = 0x" + Long.toHexString(requestMsgId));
-                        FileLog.dumpResponseAndRequest(currentAccount, normalizedObject, resp, error, requestMsgId, finalStartRequestTime, requestToken);
+                        // A cloud request or response may carry opted-in API keys.
+                        if (accountSession == null) {
+                            FileLog.dumpResponseAndRequest(currentAccount, normalizedObject, resp, error, requestMsgId, finalStartRequestTime, requestToken);
+                        }
                     }
                     final TLObject finalResponse = resp;
                     final TLRPC.TL_error finalError = error;
@@ -587,7 +636,7 @@ public class ConnectionsManager extends BaseController {
                 } catch (Exception e) {
                     FileLog.e(e);
                 }
-            }, onQuickAck, onWriteToSocket);
+            }, onQuickAck, onWriteToSocket, accountSession, stillAllowed, onDefinitelyUnsent);
             int downloadSize = 0;
             // Only FileLoadOperation opts in. Live call segments retain their existing scheduling.
             if ((flags & RequestFlagDownloadByteBudget) != 0 && (connectionType & 0xffff) == ConnectionTypeDownload) {
@@ -599,9 +648,19 @@ public class ConnectionsManager extends BaseController {
                     downloadSize = ((TLRPC.TL_upload_getCdnFile) object).limit;
                 }
             }
-            native_sendRequest(currentAccount, buffer.address, flags, datacenterId, connectionType, immediate, requestToken, downloadSize);
+            handingOff = true;
+            if (accountSession == null) {
+                native_sendRequest(currentAccount, buffer.address, flags, datacenterId, connectionType, immediate, requestToken, downloadSize);
+            } else {
+                native_sendRequestForAccountSession(currentAccount, buffer.address, flags, datacenterId, connectionType,
+                        immediate, requestToken, downloadSize, accountSession.userId);
+            }
         } catch (Exception e) {
             FileLog.e(e);
+            if (!handingOff && onDefinitelyUnsent != null) {
+                requestCallbacks.remove(requestToken);
+                onDefinitelyUnsent.run();
+            }
         }
     }
 
@@ -611,15 +670,21 @@ public class ConnectionsManager extends BaseController {
         public QuickAckDelegate onQuickAck;
         public WriteToSocketDelegate onWriteToSocket;
         public Runnable onCancelled;
-        public RequestCallbacks(RequestDelegateInternal onComplete, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket) {
+        final UserConfig.AccountSession accountSession;
+        final BooleanSupplier stillAllowed;
+        final Runnable onDefinitelyUnsent;
+        public RequestCallbacks(RequestDelegateInternal onComplete, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket, UserConfig.AccountSession accountSession, BooleanSupplier stillAllowed, Runnable onDefinitelyUnsent) {
             this.onComplete = onComplete;
             this.onQuickAck = onQuickAck;
             this.onWriteToSocket = onWriteToSocket;
+            this.accountSession = accountSession;
+            this.stillAllowed = stillAllowed;
+            this.onDefinitelyUnsent = onDefinitelyUnsent;
         }
     }
 
-    private void listen(int requestToken, RequestDelegateInternal onComplete, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket) {
-        requestCallbacks.put(requestToken, new RequestCallbacks(onComplete, onQuickAck, onWriteToSocket));
+    private void listen(int requestToken, RequestDelegateInternal onComplete, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket, UserConfig.AccountSession accountSession, BooleanSupplier stillAllowed, Runnable onDefinitelyUnsent) {
+        requestCallbacks.put(requestToken, new RequestCallbacks(onComplete, onQuickAck, onWriteToSocket, accountSession, stillAllowed, onDefinitelyUnsent));
 //        FileLog.d("{rc} listen(" + currentAccount + ", " + requestToken + "): " + requestCallbacks.size() + " requests' callbacks");
     }
 
@@ -631,6 +696,22 @@ public class ConnectionsManager extends BaseController {
         } else {
 //            FileLog.d("{rc} listenCancel(" + currentAccount + ", " + requestToken + "): callback not found, " + requestCallbacks.size() + " requests' callbacks");
         }
+    }
+
+    @Keep
+    public static boolean isRequestAccountSessionCurrent(int currentAccount, int requestToken, boolean checkConsent) {
+        ConnectionsManager self = getInstance(currentAccount);
+        RequestCallbacks callbacks = self.requestCallbacks.get(requestToken);
+        return callbacks != null && callbacks.accountSession != null
+                && self.getUserConfig().matchesAccountSession(callbacks.accountSession)
+                && (!checkConsent || checkRequestPredicate(callbacks.stillAllowed));
+    }
+
+    @Keep
+    public static void onRequestDefinitelyUnsent(int currentAccount, int requestToken) {
+        ConnectionsManager self = getInstance(currentAccount);
+        RequestCallbacks callbacks = self.requestCallbacks.remove(requestToken);
+        if (callbacks != null && callbacks.onDefinitelyUnsent != null) callbacks.onDefinitelyUnsent.run();
     }
 
     public static void onRequestClear(int currentAccount, int requestToken, boolean cancelled) {
@@ -1171,6 +1252,7 @@ public class ConnectionsManager extends BaseController {
     public static native long native_getCurrentAuthKeyId(int currentAccount);
     public static native int native_getTimeDifference(int currentAccount);
     public static native void native_sendRequest(int currentAccount, long object, int flags, int datacenterId, int connectionType, boolean immediate, int requestToken, int downloadSize);
+    private static native void native_sendRequestForAccountSession(int currentAccount, long object, int flags, int datacenterId, int connectionType, boolean immediate, int requestToken, int downloadSize, long expectedUserId);
     public static native void native_cancelRequest(int currentAccount, int token, boolean notifyServer);
     public static native void native_cleanUp(int currentAccount, boolean resetKeys);
     public static native void native_cancelRequestsForGuid(int currentAccount, int guid);

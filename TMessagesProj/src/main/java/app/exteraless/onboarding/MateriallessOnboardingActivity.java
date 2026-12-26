@@ -9,12 +9,16 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -27,12 +31,15 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.IntroActivity;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.LoginActivity;
+
+import java.util.ArrayList;
 
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.settingslist.ExpressiveStyle;
@@ -57,7 +64,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     private static final String STATE_IMPORT_ACTIVE = "materialless_onboarding_import_active";
     private static final String STATE_IMPORT_INTERRUPTED = "materialless_onboarding_import_interrupted";
     private static final String STATE_PICKER_PENDING = "materialless_onboarding_picker_pending";
-    private static final String STATE_PICKER_CODE = "materialless_onboarding_picker_code";
+    private static final String STATE_PICKER_RETRY = "materialless_onboarding_picker_retry";
     private static final String STATE_DIRECT_MIGRATION = "materialless_onboarding_direct_migration";
     private static final String STATE_MIGRATION_HELP = "materialless_onboarding_migration_help";
     private static final String STATE_REVIEW_EDIT = "materialless_onboarding_review_edit";
@@ -65,8 +72,14 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     private static final String STATE_APPLY_ATTEMPTED = "materialless_onboarding_apply_attempted";
     private static final String STATE_APPLY_PARTIAL = "materialless_onboarding_apply_partial";
     private static final String STATE_APPLY_RESTART = "materialless_onboarding_apply_restart";
+    private static final String STATE_READING = "materialless_onboarding_reading";
+    private static final int MAX_READING_DP = 100000;
+    private static final int MAX_READING_ANCHOR = 255;
+    private static final int MAX_READING_RESTORE_WAITS = 12;
 
     private final boolean fromSettings;
+    private int cloudSetupAccount = -1;
+    private UserConfig.AccountSession cloudSetupSession;
     private boolean directMigration, migrationHelpExpanded;
     private int reviewEditPage = -1;
     private int reviewOrigin = MIGRATE;
@@ -77,25 +90,46 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     private int page = WELCOME;
     private int imported, skipped, failed;
     private boolean pickerOpen, pickerAwaiting, importBusy, completing;
-    private int pickerRequestCode = -1;
+    private OnboardingPickerOrigin pickerOrigin;
+    private boolean pickerNeedsRetry;
     private String importId;
     private int seenImported, seenSkipped, seenFailed;
+    private int latestNotAttempted;
     private boolean importStopping, importInterrupted, importCanceled;
+    private boolean displayedChoosePlugins;
+    private String displayedStopImportId;
+    private Activity displayedPickerActivity;
+    private int displayedPickerAccount = -1;
+    private UserConfig.AccountSession displayedPickerSession;
+    private ImportTransitionConsent activeTransitionConsent;
     private final Runnable importPoll = new Runnable() {
         @Override public void run() {
             if (isFinished || isPaused) return;
             syncImport();
             updateChrome();
-            if (importBusy) AndroidUtilities.runOnUIThread(this, 400);
+            if (importBusy) AndroidUtilities.runOnUIThread(this, importPollDelay());
         }
     };
 
     private ExpressiveStyle colors;
-    private LinearLayout screen, body, scrollContent, footer, welcomeArt, appearancePreviewSlot;
+    private LinearLayout screen, header, body, scrollContent, footer, welcomeArt, appearancePreviewSlot;
     private ScrollView scroll;
     private TextView jumpToActions;
     private boolean previewPinned, adaptiveQueued;
     private int renderedPage = -1;
+    private int renderedContentGeneration;
+    private int renderedReviewEditPage = -1;
+    private boolean renderedDirectMigration, renderedAppearanceCommitAttempted;
+    private ReadingPosition pendingReadingPosition;
+    private ViewTreeObserver readingRestoreObserver;
+    private ViewTreeObserver.OnPreDrawListener readingRestoreListener;
+    private int readingRestoreGeneration;
+    private boolean readingTouchActive;
+    private ShortcutReveal pendingShortcutReveal;
+    private ViewTreeObserver shortcutRevealObserver;
+    private ViewTreeObserver.OnPreDrawListener shortcutRevealListener;
+    private int shortcutRevealGeneration;
+    private boolean shortcutRevealExecuting;
     private Runnable adaptLayout;
     private View adaptiveOwner;
     private int adaptiveGeneration;
@@ -121,6 +155,9 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
             // The original IntroActivity also prepares the data centers and locale catalog.
             // Do this before the fast auth handoff without waiting for either request.
             OnboardingState.prepareLogin(currentAccount);
+        } else if (cloudSetupAccount == -1) {
+            cloudSetupAccount = currentAccount;
+            cloudSetupSession = UserConfig.getInstance(currentAccount).getAccountSession();
         }
         return super.onFragmentCreate();
     }
@@ -128,13 +165,24 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     @Override
     public void onResume() {
         super.onResume();
+        // Returning to the wizard unlocks its controls, but a delayed
+        // result from this exact live ticket can still be accepted. A new
+        // selection or leaving the page explicitly retires that ticket.
         pickerOpen = false;
+        if (pickerAwaiting && (pickerOrigin == null || pickerOrigin.currentActivity() == null
+                || page != MIGRATE || completing || !canChoosePluginsForSession())) {
+            retirePicker(page == MIGRATE && !completing);
+        }
         refreshImport();
         queueAdaptiveLayout();
     }
 
     @Override
     public void onPause() {
+        activeTransitionConsent = null;
+        readingTouchActive = false;
+        abandonShortcutReveal();
+        cancelReadingRestore();
         AndroidUtilities.cancelRunOnUIThread(importPoll);
         cancelAdaptiveLayout();
         cancelPageMotion();
@@ -143,10 +191,14 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
 
     @Override
     public void onFragmentDestroy() {
+        activeTransitionConsent = null;
+        readingTouchActive = false;
+        onExplicitReadingInteraction();
+        retirePicker(pickerNeedsRetry || pickerAwaiting);
         AndroidUtilities.cancelRunOnUIThread(importPoll);
         cancelAdaptiveLayout();
         cancelPageMotion();
-        if (personalization != null) personalization.setOnDraftChanged(null);
+        if (personalization != null) clearPersonalizationCallbacks();
         super.onFragmentDestroy();
     }
 
@@ -154,7 +206,11 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         AndroidUtilities.cancelRunOnUIThread(importPoll);
         syncImport();
         updateChrome();
-        if (importBusy && !isPaused && !isFinished) AndroidUtilities.runOnUIThread(importPoll, 400);
+        if (importBusy && !isPaused && !isFinished) AndroidUtilities.runOnUIThread(importPoll, importPollDelay());
+    }
+
+    private long importPollDelay() {
+        return importPhase == OnboardingImportSession.State.WAITING_INSTALLER ? 1500L : 400L;
     }
 
     private void syncImport() {
@@ -162,13 +218,16 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         if (activity == null) return;
         OnboardingImportSession.Snapshot value = OnboardingPluginImport.latest(activity);
         // Reopening setup is a new wizard, not a replay of a historic successful import.
-        // Active/interrupted work and a restored matching ID are still recoverable.
+        // Active or incomplete work (including an unavailable engine) and a
+        // restored matching ID are still recoverable.
         if (value != null && fromSettings && importId == null && !value.busy()
-                && value.state != OnboardingImportSession.State.INTERRUPTED) return;
+                && value.state != OnboardingImportSession.State.INTERRUPTED
+                && value.state != OnboardingImportSession.State.ENGINE_UNAVAILABLE) return;
         if (value == null || ((importBusy || importInterrupted) && importId != null && !importId.equals(value.id) && !value.busy())) {
             if (importBusy) importInterrupted = true;
             importBusy = importStopping = false;
             importPhase = null;
+            latestNotAttempted = 0;
             return;
         }
         if (!value.id.equals(importId)) {
@@ -181,18 +240,229 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         seenImported = Math.max(seenImported, value.imported);
         seenSkipped = Math.max(seenSkipped, value.skipped);
         seenFailed = Math.max(seenFailed, value.failed);
+        // Unlike the confirmed totals, this is a count for the latest transfer
+        // only; a later retry can attempt exactly those same files.
+        latestNotAttempted = Math.max(0, value.notAttempted);
         importPhase = value.state;
         importBusy = value.busy();
         importStopping = value.state == OnboardingImportSession.State.STOPPING
+                || value.state == OnboardingImportSession.State.WAITING_INSTALLER
                 || value.state == OnboardingImportSession.State.FINALIZING;
         importInterrupted = value.state == OnboardingImportSession.State.INTERRUPTED;
         importCanceled = value.state == OnboardingImportSession.State.CANCELED;
     }
 
-    private void stopImport() {
+    private void stopImport(String expectedId) {
         Activity activity = getParentActivity();
-        if (activity != null && importId != null) OnboardingPluginImport.stopRemaining(activity, importId);
+        if (activity != null && expectedId != null) OnboardingPluginImport.stopRemaining(activity, expectedId);
         refreshImport();
+    }
+
+    private void reviewChangedImport() {
+        refreshImport();
+        Activity activity = getParentActivity();
+        if (activity != null && !activity.isFinishing() && !activity.isDestroyed()
+                && !isFinished && !isPaused() && isLastFragment()) {
+            Toast.makeText(activity, getString(R.string.OBImportChangedReviewAgain), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /**
+     * A warning describes one exact transfer (or no active transfer). Its
+     * authorization is local to this wizard, view, page and account session.
+     */
+    private final class ImportTransitionConsent {
+        final Activity activity;
+        final INavigationLayout nav = getParentLayout();
+        final View view = fragmentView;
+        final int warnedPage = page;
+        final int warnedReviewPage = reviewEditPage;
+        final boolean warnedDirectMigration = directMigration;
+        final boolean warnedCommitAttempted = appearanceCommitAttempted;
+        final boolean warnedDraftChanges = hasDraftChanges();
+        final OnboardingPickerOrigin warnedPicker = pickerOrigin;
+        final boolean warnedPickerAwaiting = pickerAwaiting;
+        final int account = currentAccount;
+        final int selectedAccount = UserConfig.selectedAccount;
+        final UserConfig.AccountSession session;
+        final String warnedImportId = importBusy ? importId : null;
+        final boolean cloudRoute;
+        AlertDialog dialog;
+        boolean used, accepted;
+
+        ImportTransitionConsent(Activity activity, boolean cloudRoute) {
+            this.activity = activity;
+            this.cloudRoute = cloudRoute;
+            session = account >= 0 && account < UserConfig.MAX_ACCOUNT_COUNT
+                    ? UserConfig.getInstance(account).getAccountSession() : null;
+        }
+
+        boolean matchesOwner() {
+            if (activity == null || activity != getParentActivity() || activity.isFinishing() || activity.isDestroyed()
+                    || isFinished || isRemovingFromStack() || isPaused() || !isLastFragment() || completing
+                    || nav == null || nav != getParentLayout() || view != fragmentView
+                    || warnedPage != page || warnedReviewPage != reviewEditPage
+                    || warnedDirectMigration != directMigration || warnedCommitAttempted != appearanceCommitAttempted
+                    || warnedDraftChanges != hasDraftChanges() || warnedPicker != pickerOrigin
+                    || warnedPickerAwaiting != pickerAwaiting || account != currentAccount
+                    || account != selectedAccount || selectedAccount != UserConfig.selectedAccount
+                    || session == null || !canChoosePluginsForSession()) return false;
+            if (cloudRoute && (!(activity instanceof LaunchActivity)
+                    || !fromSettings && !((LaunchActivity) activity).allowsOnboardingCloudLogin())) return false;
+            UserConfig config = UserConfig.getInstance(account);
+            return session.userId == 0L
+                    ? config.getAccountSession() == session && config.getClientUserId() == 0L
+                    : config.matchesAccountSession(session);
+        }
+
+        boolean matchesActiveImport() {
+            return warnedImportId != null && warnedImportId.equals(importId);
+        }
+    }
+
+    private ImportTransitionConsent beginImportConsent(Activity activity, boolean cloudRoute) {
+        activeTransitionConsent = null;
+        ImportTransitionConsent consent = new ImportTransitionConsent(activity, cloudRoute);
+        if (!consent.matchesOwner()) return null;
+        activeTransitionConsent = consent;
+        return consent;
+    }
+
+    private void retireImportConsent(ImportTransitionConsent consent) {
+        if (activeTransitionConsent == consent) activeTransitionConsent = null;
+    }
+
+    private void showImportConsent(ImportTransitionConsent consent, AlertDialog dialog) {
+        consent.dialog = dialog;
+        if (showDialog(dialog, d -> {
+            // Positive callbacks post before AlertDialog dismisses itself.
+            // Retire an ordinary dismissal, but not its accepted pending action.
+            if (!consent.used) retireImportConsent(consent);
+        }) == null) retireImportConsent(consent);
+    }
+
+    private boolean isCurrentImportConsent(ImportTransitionConsent consent, boolean uncovered) {
+        if (activeTransitionConsent != consent || !consent.matchesOwner()) return false;
+        if (!uncovered) return true;
+        try {
+            // Once our own dialog is dismissed, use the exact host's
+            // navigation/passcode/overlay checks from the picker route.
+            if (!(consent.activity instanceof OnboardingPickerOrigin.Host)
+                    || !((OnboardingPickerOrigin.Host) consent.activity).allowsOnboardingPickerResult(this)) return false;
+            // Settings-origin cloud navigation has stricter requirements than
+            // picker delivery (e.g. resumed host, no sheets, visible account).
+            // Verify them after dismissal and before any authorized stop.
+            if (consent.cloudRoute && fromSettings
+                    && !((LaunchActivity) consent.activity).canOpenCloudSettingsFromSetup(this)) {
+                Toast.makeText(consent.activity, getString(R.string.OBCloudOpenLater), Toast.LENGTH_LONG).show();
+                return false;
+            }
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private void rejectChangedImport(ImportTransitionConsent consent) {
+        retireImportConsent(consent);
+        reviewChangedImport();
+    }
+
+    private void acceptImportConsent(ImportTransitionConsent consent, AlertDialog dialog, Runnable action) {
+        if (consent.used || consent.dialog != dialog || !dialog.isShowing()
+                || getVisibleDialog() != null && getVisibleDialog() != dialog
+                || !isCurrentImportConsent(consent, false)) return;
+        consent.used = true;
+
+        // A positive listener runs before the dialog dismisses. Defer the
+        // actual stop/navigation until the original wizard is uncovered.
+        AndroidUtilities.runOnUIThread(() -> {
+            try {
+                if (!isCurrentImportConsent(consent, true)) return;
+                syncImport();
+                if (!isCurrentImportConsent(consent, true)) return;
+                if (importBusy && !consent.matchesActiveImport()) {
+                    rejectChangedImport(consent);
+                    return;
+                }
+                if (importBusy && !importStopping) {
+                    // stopRemaining itself checks this exact ID under its lock.
+                    stopImport(consent.warnedImportId);
+                } else {
+                    refreshImport();
+                }
+                if (!isCurrentImportConsent(consent, true)) return;
+                if (importBusy && (!consent.matchesActiveImport() || !importStopping)) {
+                    rejectChangedImport(consent);
+                    return;
+                }
+                consent.accepted = true;
+                action.run();
+            } finally {
+                retireImportConsent(consent);
+            }
+        });
+    }
+
+    /** Recheck after the transition's own final sync, with no second stop. */
+    private boolean validateImportTransition(ImportTransitionConsent consent) {
+        if (consent == null) return true;
+        if (!consent.accepted || !isCurrentImportConsent(consent, true)) {
+            retireImportConsent(consent);
+            return false;
+        }
+        if (importBusy && (!consent.matchesActiveImport() || !importStopping)) {
+            rejectChangedImport(consent);
+            return false;
+        }
+        return true;
+    }
+
+    private boolean isDirectPickerOwner(View clicked, Activity activity, int account,
+            UserConfig.AccountSession session) {
+        if (clicked == null || clicked != picker || page != MIGRATE || completing || isFinished
+                || isRemovingFromStack() || isPaused() || !isLastFragment()
+                || activity == null || activity != getParentActivity() || activity.isFinishing() || activity.isDestroyed()
+                || account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT || account != currentAccount
+                || account != UserConfig.selectedAccount || session == null
+                || !canChoosePluginsForSession() || !(activity instanceof OnboardingPickerOrigin.Host)) return false;
+        UserConfig config = UserConfig.getInstance(account);
+        boolean sameSession = session.userId == 0L
+                ? config.getAccountSession() == session && config.getClientUserId() == 0L
+                : config.matchesAccountSession(session);
+        if (!sameSession) return false;
+        try {
+            return ((OnboardingPickerOrigin.Host) activity).allowsOnboardingPickerResult(this);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private void onPickerAction(View clicked) {
+        // Pin the action the user actually saw, not a possibly newer batch
+        // adopted by syncImport() while its label is still on screen.
+        final boolean choose = displayedChoosePlugins;
+        final String stopId = displayedStopImportId;
+        final Activity activity = displayedPickerActivity;
+        final int account = displayedPickerAccount;
+        final UserConfig.AccountSession session = displayedPickerSession;
+        if ((!choose && stopId == null) || !isDirectPickerOwner(clicked, activity, account, session)) return;
+        syncImport();
+        if (!isDirectPickerOwner(clicked, activity, account, session)) return;
+        if (choose) {
+            if (importBusy || pickerOpen) {
+                reviewChangedImport();
+                return;
+            }
+            pickPlugins();
+        } else {
+            if (!importBusy || importStopping || !stopId.equals(importId)) {
+                reviewChangedImport();
+                return;
+            }
+            stopImport(stopId);
+            if (importBusy && (!stopId.equals(importId) || !importStopping)) reviewChangedImport();
+        }
     }
 
     @Override public boolean isSupportEdgeToEdge() { return true; }
@@ -211,12 +481,20 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
 
     @Override
     public View createView(Context context) {
+        activeTransitionConsent = null;
+        // The previous measured tree can already be detached during a view
+        // rebuild. Capture its logical location before replacing any fields.
+        abandonShortcutReveal();
+        ReadingPosition reading = readingForReplacement();
+        cancelReadingRestore();
+        pendingReadingPosition = reading;
+        readingTouchActive = false;
         cancelAdaptiveLayout();
         cancelPageMotion();
         renderedPage = -1;
         if (personalization != null) {
             draft = personalization.snapshot();
-            personalization.setOnDraftChanged(null);
+            clearPersonalizationCallbacks();
             personalization = null;
         }
         actionBar.setAddToContainer(false);
@@ -232,12 +510,55 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                 int width = Math.min(MeasureSpec.getSize(widthMeasureSpec), dp(520));
                 super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightMeasureSpec);
             }
+
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent event) {
+                int action = event.getActionMasked();
+                if (this == screen) {
+                    if (action == MotionEvent.ACTION_DOWN) readingTouchActive = true;
+                    if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE
+                            && (pendingReadingPosition != null || pendingShortcutReveal != null)) {
+                        onExplicitReadingInteraction();
+                    }
+                }
+                boolean handled = super.dispatchTouchEvent(event);
+                if (this == screen && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+                    readingTouchActive = false;
+                }
+                return handled;
+            }
+
+            @Override
+            public boolean dispatchGenericMotionEvent(MotionEvent event) {
+                if (this == screen && event.getActionMasked() == MotionEvent.ACTION_SCROLL) onExplicitReadingInteraction();
+                return super.dispatchGenericMotionEvent(event);
+            }
+
+            @Override
+            public boolean dispatchKeyEvent(KeyEvent event) {
+                if (this == screen && event.getAction() == KeyEvent.ACTION_DOWN) onExplicitReadingInteraction();
+                return super.dispatchKeyEvent(event);
+            }
+
+            @Override
+            public boolean onRequestSendAccessibilityEvent(View child, AccessibilityEvent event) {
+                // A new TalkBack focus may be already visible, so it need
+                // not involve any scrolling, key or touch event at all.
+                ShortcutReveal pending = this == screen && !shortcutRevealExecuting
+                        && event.getEventType() == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED
+                        ? pendingShortcutReveal : null;
+                boolean accepted = super.onRequestSendAccessibilityEvent(child, event);
+                if (accepted && this == screen && pending != null && pending == pendingShortcutReveal) {
+                    abandonShortcutReveal();
+                }
+                return accepted;
+            }
         };
         screen.setOrientation(LinearLayout.VERTICAL);
         screen.setLayoutDirection(root.getLayoutDirection());
         root.addView(screen, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER));
 
-        LinearLayout header = vertical(context);
+        header = vertical(context);
         header.setPaddingRelative(dp(20), dp(2), dp(20), dp(8));
         // Header, body and optional artwork can all scroll: a landscape/large-text
         // window must never lose its usable reading area to a fixed header.
@@ -255,7 +576,11 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         back.setContentDescription(getString(R.string.OBBack));
         back.setFocusable(true);
         back.setScaleX(LocaleController.isRTL ? -1f : 1f);
-        back.setOnClickListener(v -> previousPage());
+        back.setOnClickListener(v -> {
+            if (v != back) return;
+            onExplicitReadingInteraction();
+            previousPage();
+        });
         LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(dp(48), dp(48));
         backParams.setMarginEnd(dp(10));
         topRow.addView(back, backParams);
@@ -278,12 +603,27 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         jumpToActions = button(context, getString(R.string.OBGoToFinishOrExit), false);
         jumpToActions.setVisibility(View.GONE);
         jumpToActions.setOnClickListener(v -> {
-            View action = primary.isEnabled() ? primary : skip;
-            action.requestFocus();
-            action.requestRectangleOnScreen(new android.graphics.Rect(0, 0, action.getWidth(), action.getHeight()), true);
+            if (v != jumpToActions) return;
+            requestShortcutReveal(v, currentActionShortcutTarget(), null);
         });
         header.addView(jumpToActions, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 6));
-        scroll = new ScrollView(context);
+        scroll = new ScrollView(context) {
+            @Override
+            public boolean requestChildRectangleOnScreen(View child, Rect rectangle, boolean immediate) {
+                boolean revealed = super.requestChildRectangleOnScreen(child, rectangle, immediate);
+                if (this == scroll && revealed) {
+                    abandonReadingPosition();
+                    if (!shortcutRevealExecuting) abandonShortcutReveal();
+                }
+                return revealed;
+            }
+
+            @Override
+            public boolean performAccessibilityAction(int action, Bundle arguments) {
+                if (this == scroll && isReadingScrollAction(action)) onExplicitReadingInteraction();
+                return super.performAccessibilityAction(action, arguments);
+            }
+        };
         scroll.setVerticalScrollBarEnabled(true);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         body = vertical(context);
@@ -309,6 +649,8 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         primary = button(context, "", true);
         primary.setMinHeight(dp(56));
         primary.setOnClickListener(v -> {
+            if (v != primary) return;
+            onExplicitReadingInteraction();
             if (page == WELCOME && !fromSettings) requestExit(false);
             else nextPage();
         });
@@ -317,6 +659,8 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         skip.setMinHeight(dp(48));
         skip.setPaddingRelative(dp(14), dp(8), dp(14), dp(8));
         skip.setOnClickListener(v -> {
+            if (v != skip) return;
+            onExplicitReadingInteraction();
             if (page == WELCOME && !fromSettings) nextPage();
             else requestExit(false);
         });
@@ -346,17 +690,32 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         entryUtilities.setGravity(Gravity.CENTER_VERTICAL);
         footer.addView(entryUtilities, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 10));
         bringPlugins = utilityButton(context, getString(R.string.OBImportPlugins));
-        bringPlugins.setOnClickListener(v -> openMigrationFromWelcome());
+        bringPlugins.setOnClickListener(v -> {
+            if (v != bringPlugins) return;
+            if (page != WELCOME || !v.isShown() || !v.isEnabled()) return;
+            onExplicitReadingInteraction();
+            openMigrationFromWelcome();
+        });
         entryUtilities.addView(bringPlugins, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
         cloudSettings = utilityButton(context, getString(fromSettings ? R.string.OBFlowCloudTools : R.string.OBFlowCloudAfterLogin));
         cloudSettings.setContentDescription(getString(fromSettings ? R.string.OBCloudTools : R.string.OBCloudRestoreAfterLogin));
-        cloudSettings.setOnClickListener(v -> requestCloudSettings());
+        cloudSettings.setOnClickListener(v -> {
+            if (v != cloudSettings) return;
+            if (page != WELCOME || !v.isShown() || !v.isEnabled()) return;
+            onExplicitReadingInteraction();
+            requestCloudSettings();
+        });
         LinearLayout.LayoutParams cloudButtonParams = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1);
         cloudButtonParams.setMarginStart(dp(8));
         entryUtilities.addView(cloudSettings, cloudButtonParams);
         classicIntro = utilityButton(context, getString(R.string.OBLanguageIntro));
         classicIntro.setContentDescription(getString(R.string.OBUseTelegramSClassicWelcome));
-        classicIntro.setOnClickListener(v -> requestExit(true));
+        classicIntro.setOnClickListener(v -> {
+            if (v != classicIntro) return;
+            if (page != WELCOME || fromSettings || !v.isShown() || !v.isEnabled()) return;
+            onExplicitReadingInteraction();
+            requestExit(true);
+        });
         footer.addView(classicIntro, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 4));
         exitHint = ExpressiveStyle.label(context, "", 12, colors.secondary, false);
         exitHint.setGravity(Gravity.CENTER);
@@ -426,8 +785,473 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         if (body.getAlpha() != 1f) body.setAlpha(1f);
     }
 
+    /** Saved reading position is passive UI state, never an action or picker authorization. */
+    private static final class ReadingPosition {
+        final int page, reviewEditPage, anchorIndex, anchorOffsetDp, scrollDp;
+        final boolean directMigration, appearanceCommitAttempted;
+
+        ReadingPosition(int page, int reviewEditPage, boolean directMigration, boolean appearanceCommitAttempted,
+                int anchorIndex, int anchorOffsetDp, int scrollDp) {
+            this.page = page;
+            this.reviewEditPage = reviewEditPage;
+            this.directMigration = directMigration;
+            this.appearanceCommitAttempted = appearanceCommitAttempted;
+            this.scrollDp = Math.max(0, Math.min(MAX_READING_DP, scrollDp));
+            this.anchorIndex = this.scrollDp == 0 || anchorIndex < 0 || anchorIndex > MAX_READING_ANCHOR
+                    ? -1 : anchorIndex;
+            this.anchorOffsetDp = this.anchorIndex < 0 ? 0
+                    : Math.max(-MAX_READING_DP, Math.min(MAX_READING_DP, anchorOffsetDp));
+        }
+
+        boolean matches(int page, int reviewEditPage, boolean directMigration, boolean appearanceCommitAttempted) {
+            return this.page == page && this.reviewEditPage == reviewEditPage
+                    && this.directMigration == directMigration
+                    && this.appearanceCommitAttempted == appearanceCommitAttempted;
+        }
+
+        Bundle toBundle() {
+            Bundle state = new Bundle();
+            state.putInt("page", page);
+            state.putInt("review", reviewEditPage);
+            state.putBoolean("direct", directMigration);
+            state.putBoolean("applied", appearanceCommitAttempted);
+            state.putInt("anchor", anchorIndex);
+            state.putInt("offset", anchorOffsetDp);
+            state.putInt("scroll", scrollDp);
+            return state;
+        }
+
+        static ReadingPosition fromBundle(Bundle state) {
+            if (state == null || !state.containsKey("page") || !state.containsKey("scroll")) return null;
+            try {
+                int page = state.getInt("page", -1);
+                int review = state.getInt("review", -1);
+                boolean applied = state.getBoolean("applied", false);
+                if (page < WELCOME || page > READY || review != -1
+                        && (review != page || page != APPEARANCE && page != MIGRATE)
+                        || applied && page != READY) return null;
+                return new ReadingPosition(page, review, state.getBoolean("direct", false), applied,
+                        state.getInt("anchor", -1), state.getInt("offset", 0), state.getInt("scroll", 0));
+            } catch (RuntimeException ignored) {
+                return null;
+            }
+        }
+    }
+
+    private boolean renderedReadingContextMatches() {
+        return renderedPage == page && renderedReviewEditPage == reviewEditPage
+                && renderedDirectMigration == directMigration
+                && renderedAppearanceCommitAttempted == appearanceCommitAttempted;
+    }
+
+    private boolean readingContextMatches(ReadingPosition position) {
+        return position != null && position.matches(page, reviewEditPage, directMigration, appearanceCommitAttempted);
+    }
+
+    private boolean readingHierarchyMeasured() {
+        return screen != null && header != null && scroll != null && scrollContent != null && body != null
+                && scroll.getParent() == screen && scrollContent.getParent() == scroll
+                && body.getParent() == scrollContent && scroll.getWidth() > 0 && scroll.getHeight() > 0
+                && scrollContent.getHeight() > 0;
+    }
+
+    private ArrayList<View> readingAnchors() {
+        ArrayList<View> anchors = new ArrayList<>();
+        anchors.add(header);
+        for (int i = 0; i < body.getChildCount(); i++) {
+            View row = body.getChildAt(i);
+            if (personalization != null && row == personalization.getView()) {
+                anchors.addAll(personalization.getReadingAnchors());
+            } else {
+                anchors.add(row);
+            }
+        }
+        // Keep ordinal identity independent of where the adaptive footer lives.
+        anchors.add(footer);
+        anchors.add(welcomeArt);
+        return anchors;
+    }
+
+    private Rect readingBounds(View anchor) {
+        if (anchor == null || anchor.getWidth() <= 0 || anchor.getHeight() <= 0) return null;
+        View child = anchor;
+        while (child != scrollContent) {
+            if (child.getVisibility() != View.VISIBLE || !(child.getParent() instanceof View)) return null;
+            child = (View) child.getParent();
+        }
+        if (scrollContent.getVisibility() != View.VISIBLE) return null;
+        Rect bounds = new Rect(0, 0, anchor.getWidth(), anchor.getHeight());
+        scrollContent.offsetDescendantRectToMyCoords(anchor, bounds);
+        return bounds;
+    }
+
+    private int readingPxToDp(int pixels) {
+        return Math.round(pixels / Math.max(0.01f, scroll.getResources().getDisplayMetrics().density));
+    }
+
+    private int readingDpToPx(int value) {
+        return Math.round(value * Math.max(0.01f, scroll.getResources().getDisplayMetrics().density));
+    }
+
+    private ReadingPosition captureReadingPosition() {
+        if (!renderedReadingContextMatches() || !readingHierarchyMeasured()) return null;
+        int y = Math.max(0, scroll.getScrollY());
+        int anchorIndex = -1, offset = 0;
+        if (y > 0) {
+            ArrayList<View> anchors = readingAnchors();
+            long bestDistance = Long.MAX_VALUE;
+            for (int i = 0; i < anchors.size() && i <= MAX_READING_ANCHOR; i++) {
+                Rect bounds = readingBounds(anchors.get(i));
+                if (bounds == null || bounds.height() <= 0) continue;
+                long distance = y < bounds.top ? (long) bounds.top - y
+                        : y >= bounds.bottom ? (long) y - bounds.bottom + 1 : 0;
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    anchorIndex = i;
+                    offset = readingPxToDp(y - bounds.top);
+                }
+            }
+        }
+        return new ReadingPosition(page, reviewEditPage, directMigration, appearanceCommitAttempted,
+                anchorIndex, offset, readingPxToDp(y));
+    }
+
+    private ReadingPosition readingForReplacement() {
+        return readingContextMatches(pendingReadingPosition) ? pendingReadingPosition : captureReadingPosition();
+    }
+
+    private void cancelReadingRestore() {
+        readingRestoreGeneration++;
+        if (readingRestoreObserver != null && readingRestoreObserver.isAlive() && readingRestoreListener != null) {
+            readingRestoreObserver.removeOnPreDrawListener(readingRestoreListener);
+        }
+        readingRestoreObserver = null;
+        readingRestoreListener = null;
+    }
+
+    private void abandonReadingPosition() {
+        pendingReadingPosition = null;
+        cancelReadingRestore();
+    }
+
+    /** A revealed destination is authorized only by a current explicit shortcut click. */
+    private static final class ShortcutReveal {
+        final Activity activity;
+        final View owner, ownerContent, source, target, preferredArea;
+        final ScrollView ownerScroll;
+        final int renderGeneration, actionGeneration;
+
+        ShortcutReveal(Activity activity, View owner, ScrollView ownerScroll, View ownerContent, View source,
+                View target, View preferredArea, int renderGeneration, int actionGeneration) {
+            this.activity = activity;
+            this.owner = owner;
+            this.ownerScroll = ownerScroll;
+            this.ownerContent = ownerContent;
+            this.source = source;
+            this.target = target;
+            this.preferredArea = preferredArea;
+            this.renderGeneration = renderGeneration;
+            this.actionGeneration = actionGeneration;
+        }
+    }
+
+    private View currentActionShortcutTarget() {
+        if (footer == null) return null;
+        if (primary != null && primary.isShown() && primary.isEnabled() && isReadingDescendant(primary, footer)) {
+            return primary;
+        }
+        if (skip != null && skip.isShown() && skip.isEnabled() && isReadingDescendant(skip, footer)) {
+            return skip;
+        }
+        return null;
+    }
+
+    private void updateJumpToActionsEnabled() {
+        if (jumpToActions == null) return;
+        // The layout decides whether the shortcut is needed; current actions
+        // decide whether it can do anything, without another layout change.
+        boolean enabled = page != WELCOME && currentActionShortcutTarget() != null;
+        jumpToActions.setEnabled(enabled);
+        jumpToActions.setAlpha(enabled ? 1f : .45f);
+    }
+
+    private boolean isShortcutView(View view, View ancestor) {
+        return view != null && ancestor != null && view.isAttachedToWindow()
+                && view.isShown() && view.isEnabled() && isReadingDescendant(view, ancestor);
+    }
+
+    private boolean isShortcutDestinationCurrent(View source, View target, View preferredArea) {
+        Activity activity = getParentActivity();
+        if (activity == null || activity.isFinishing() || activity.isDestroyed() || isFinished || isPaused
+                || isRemovingFromStack() || !isLastFragment() || !renderedReadingContextMatches()
+                || screen == null || scroll == null || scrollContent == null
+                || !isShortcutView(source, scrollContent) || !isShortcutView(target, scrollContent)) return false;
+        try {
+            // The currently managed, unobscured navigation owner matters
+            // even though the shortcut itself has no picker authorization.
+            if (activity instanceof OnboardingPickerOrigin.Host) {
+                if (!((OnboardingPickerOrigin.Host) activity).allowsOnboardingPickerResult(this)) return false;
+            } else if (BaseFragment.hasSheets(this) || getVisibleDialog() != null && getVisibleDialog().isShowing()) {
+                return false;
+            }
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+        if (source == jumpToActions) {
+            return page != WELCOME && preferredArea == null && footer != null && footer.getParent() == scrollContent
+                    && isReadingDescendant(source, header) && target == currentActionShortcutTarget();
+        }
+        return page == APPEARANCE && personalization != null && personalization.getView().getParent() == body
+                && personalization.isPreviewReturnSource(source) && target == personalization.getPreviewLabel()
+                && preferredArea == personalization.getPreviewPanel() && isShortcutView(preferredArea, scrollContent);
+    }
+
+    private boolean isShortcutRevealCurrent(ShortcutReveal reveal) {
+        return reveal == pendingShortcutReveal && reveal.actionGeneration == shortcutRevealGeneration
+                && reveal.activity == getParentActivity()
+                && reveal.renderGeneration == renderedContentGeneration && reveal.owner == screen
+                && reveal.ownerScroll == scroll && reveal.ownerContent == scrollContent
+                && reveal.owner.isAttachedToWindow()
+                && isShortcutDestinationCurrent(reveal.source, reveal.target, reveal.preferredArea);
+    }
+
+    private void removeShortcutRevealListener() {
+        if (shortcutRevealObserver != null && shortcutRevealObserver.isAlive() && shortcutRevealListener != null) {
+            shortcutRevealObserver.removeOnPreDrawListener(shortcutRevealListener);
+        }
+        shortcutRevealObserver = null;
+        shortcutRevealListener = null;
+    }
+
+    private void abandonShortcutReveal() {
+        shortcutRevealGeneration++;
+        pendingShortcutReveal = null;
+        removeShortcutRevealListener();
+    }
+
+    private void onExplicitReadingInteraction() {
+        abandonReadingPosition();
+        abandonShortcutReveal();
+    }
+
+    private void requestShortcutReveal(View source, View target, View preferredArea) {
+        if (!isShortcutDestinationCurrent(source, target, preferredArea)) return;
+        onExplicitReadingInteraction();
+        final ShortcutReveal reveal = new ShortcutReveal(getParentActivity(), screen, scroll, scrollContent,
+                source, target, preferredArea, renderedContentGeneration, shortcutRevealGeneration);
+        final ViewTreeObserver observer = reveal.owner.getViewTreeObserver();
+        if (!observer.isAlive()) return;
+        pendingShortcutReveal = reveal;
+        shortcutRevealObserver = observer;
+        shortcutRevealListener = new ViewTreeObserver.OnPreDrawListener() {
+            private int waits;
+
+            @Override
+            public boolean onPreDraw() {
+                if (shortcutRevealListener != this || !isShortcutRevealCurrent(reveal) || readingTouchActive) {
+                    if (shortcutRevealListener == this) abandonShortcutReveal();
+                    else if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+                    return true;
+                }
+                // Follow real reflow and current destination geometry, not an
+                // interim inline layout or its transient scroll range.
+                if (adaptiveQueued || reveal.owner.isLayoutRequested() || reveal.ownerScroll.isLayoutRequested()
+                        || reveal.ownerContent.isLayoutRequested() || reveal.target.isLayoutRequested()
+                        || !readingHierarchyMeasured() || reveal.target.getWidth() <= 0
+                        || reveal.target.getHeight() <= 0 || reveal.preferredArea != null
+                            && (reveal.preferredArea.isLayoutRequested() || reveal.preferredArea.getWidth() <= 0
+                                || reveal.preferredArea.getHeight() <= 0)) {
+                    if (++waits >= MAX_READING_RESTORE_WAITS) abandonShortcutReveal();
+                    else reveal.owner.postInvalidateOnAnimation();
+                    return true;
+                }
+                removeShortcutRevealListener();
+                shortcutRevealExecuting = true;
+                try {
+                    performShortcutReveal(reveal);
+                } finally {
+                    shortcutRevealExecuting = false;
+                    if (pendingShortcutReveal == reveal) abandonShortcutReveal();
+                }
+                return true;
+            }
+        };
+        observer.addOnPreDrawListener(shortcutRevealListener);
+        reveal.owner.invalidate();
+    }
+
+    private boolean shortcutRectVisible(View view, Rect rectangle) {
+        Rect visible = new Rect();
+        return view.getLocalVisibleRect(visible) && visible.width() > 0
+                && visible.top <= rectangle.top && visible.bottom >= rectangle.bottom;
+    }
+
+    private boolean shortcutLeadingVisible(View view, Rect rectangle) {
+        if (view.getHeight() <= rectangle.height()) return shortcutRectVisible(view, rectangle);
+        // An oversized target cannot be fully shown; allow accessibility
+        // focus once a useful leading portion is actually visible, even
+        // when an inset/fading edge clips the last pixels of the request.
+        Rect visible = new Rect();
+        return view.getLocalVisibleRect(visible) && visible.width() > 0
+                && visible.top <= rectangle.top
+                && visible.bottom >= rectangle.top + Math.min(rectangle.height(), dp(48));
+    }
+
+    private void performShortcutReveal(ShortcutReveal reveal) {
+        if (!isShortcutRevealCurrent(reveal)) return;
+        int viewport = reveal.ownerScroll.getHeight() - reveal.ownerScroll.getPaddingTop()
+                - reveal.ownerScroll.getPaddingBottom();
+        if (viewport <= 0) return;
+        AccessibilityManager manager = (AccessibilityManager) reveal.target.getContext()
+                .getSystemService(Context.ACCESSIBILITY_SERVICE);
+        boolean exploration = manager != null && manager.isTouchExplorationEnabled();
+        boolean keyboard = !exploration && !reveal.target.isInTouchMode();
+        // Keyboard focus may itself request a large rectangle. Do that
+        // before the final bounded reveal, not after it.
+        if (keyboard) {
+            if (!reveal.target.isFocusable()) {
+                reveal.target.setFocusable(true);
+                if (!isShortcutRevealCurrent(reveal)) return;
+            }
+            reveal.target.requestFocus();
+            if (!isShortcutRevealCurrent(reveal)) return;
+            viewport = reveal.ownerScroll.getHeight() - reveal.ownerScroll.getPaddingTop()
+                    - reveal.ownerScroll.getPaddingBottom();
+            if (viewport <= 0) return;
+        }
+        View preferred = reveal.preferredArea;
+        if (preferred != null && preferred.getHeight() <= viewport) {
+            Rect whole = new Rect(0, 0, preferred.getWidth(), preferred.getHeight());
+            if (!shortcutRectVisible(preferred, whole)) preferred.requestRectangleOnScreen(new Rect(whole), true);
+            if (!isShortcutRevealCurrent(reveal)) return;
+        }
+        // On touch, visually return to the sample. For keyboard/TalkBack the
+        // meaningful summary label is the destination even in a short window.
+        View destination = !keyboard && !exploration && preferred != null ? preferred : reveal.target;
+        Rect leading = new Rect(0, 0, destination.getWidth(), Math.min(viewport, destination.getHeight()));
+        if (!shortcutRectVisible(destination, leading)) destination.requestRectangleOnScreen(new Rect(leading), true);
+        if (!isShortcutRevealCurrent(reveal) || !shortcutLeadingVisible(destination, leading)) return;
+        if (exploration && manager.isTouchExplorationEnabled()) {
+            reveal.target.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+        }
+    }
+
+    private boolean isReadingScrollAction(int action) {
+        return action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                || android.os.Build.VERSION.SDK_INT >= 23
+                && (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.getId()
+                    || action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.getId()
+                    || action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+    }
+
+    private void rememberReadingBeforeAdaptive() {
+        if (!readingTouchActive && pendingShortcutReveal == null && pendingReadingPosition == null) {
+            ReadingPosition reading = captureReadingPosition();
+            if (reading != null && reading.scrollDp > 0) pendingReadingPosition = reading;
+        }
+    }
+
+    private void restoreReadingPosition(ReadingPosition position) {
+        long target = readingDpToPx(position.scrollDp);
+        if (position.anchorIndex >= 0) {
+            ArrayList<View> anchors = readingAnchors();
+            if (position.anchorIndex < anchors.size()) {
+                Rect bounds = readingBounds(anchors.get(position.anchorIndex));
+                if (bounds != null && bounds.height() > 0) {
+                    int offset = readingDpToPx(position.anchorOffsetDp);
+                    target = (long) bounds.top + Math.min(offset, bounds.height() - 1);
+                }
+            }
+        }
+        // ScrollView clamps against the actual measured viewport/content range.
+        scroll.scrollTo(0, (int) Math.max(0, Math.min(Integer.MAX_VALUE, target)));
+    }
+
+    private void queueReadingRestore() {
+        if (!readingContextMatches(pendingReadingPosition) || screen == null || scroll == null
+                || isFinished || isPaused) return;
+        if (readingRestoreListener != null) {
+            screen.invalidate();
+            return;
+        }
+        final View owner = screen;
+        final ScrollView ownerScroll = scroll;
+        final View ownerContent = scrollContent;
+        final ReadingPosition position = pendingReadingPosition;
+        final int generation = ++readingRestoreGeneration;
+        final ViewTreeObserver observer = owner.getViewTreeObserver();
+        if (!observer.isAlive()) return;
+        readingRestoreObserver = observer;
+        readingRestoreListener = new ViewTreeObserver.OnPreDrawListener() {
+            private int waits;
+
+            @Override
+            public boolean onPreDraw() {
+                if (readingRestoreListener != this || generation != readingRestoreGeneration
+                        || owner != screen || ownerScroll != scroll || ownerContent != scrollContent
+                        || position != pendingReadingPosition || !readingContextMatches(position)
+                        || !renderedReadingContextMatches()) {
+                    if (readingRestoreListener == this) cancelReadingRestore();
+                    else if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+                    return true;
+                }
+                if (!owner.isAttachedToWindow() || isFinished || isPaused) {
+                    cancelReadingRestore();
+                    return true;
+                }
+                if (readingTouchActive) {
+                    abandonReadingPosition();
+                    return true;
+                }
+                // Follow the measured adaptive layout, not the provisional
+                // inline arrangement or a layout-triggered ScrollView clamp.
+                if (adaptiveQueued || owner.isLayoutRequested() || ownerScroll.isLayoutRequested()
+                        || ownerContent.isLayoutRequested() || !readingHierarchyMeasured()) {
+                    if (++waits >= MAX_READING_RESTORE_WAITS) abandonReadingPosition();
+                    return true;
+                }
+                abandonReadingPosition();
+                restoreReadingPosition(position);
+                return true;
+            }
+        };
+        observer.addOnPreDrawListener(readingRestoreListener);
+        owner.invalidate();
+    }
+
+    private View visibleInputFocus(View container) {
+        View focus = container.findFocus();
+        Rect visible = new Rect();
+        return focus != null && focus.isFocused() && focus.isShown() && focus.getGlobalVisibleRect(visible)
+                && visible.width() > 0 && visible.height() > 0 ? focus : null;
+    }
+
+    private static boolean isReadingDescendant(View view, View ancestor) {
+        for (View child = view; child != null;
+                child = child.getParent() instanceof View ? (View) child.getParent() : null) {
+            if (child == ancestor) return true;
+        }
+        return false;
+    }
+
+    private void restoreMovedInputFocus(View focus, View movedContainer, View owner, int generation, boolean pinned) {
+        if (focus == null || owner != screen || generation != renderedContentGeneration
+                || !renderedReadingContextMatches() || !focus.isShown() || !focus.isEnabled() || !focus.isFocusable()
+                || !isReadingDescendant(focus, movedContainer) || !isReadingDescendant(movedContainer, owner)) return;
+        // Android may assign a fallback input focus synchronously during
+        // removal. The original, visible focused control is still the target.
+        if (focus.requestFocus() && !pinned && owner == screen && generation == renderedContentGeneration
+                && renderedReadingContextMatches()) {
+            // Revealing the user's actual focused control takes precedence
+            // over passive reading restoration. Never synthesize TalkBack focus.
+            abandonReadingPosition();
+        }
+    }
+
     private void adaptToWindow() {
         if (screen == null || footer == null || screen.getWidth() <= 0 || screen.getHeight() <= 0 || isFinished) return;
+        final View focusOwner = screen;
+        final int focusGeneration = renderedContentGeneration;
         int availableWidth = screen.getWidth() - screen.getPaddingLeft() - screen.getPaddingRight();
         int availableHeight = screen.getHeight() - screen.getPaddingTop() - screen.getPaddingBottom();
         float fontScale = screen.getResources().getConfiguration().fontScale;
@@ -438,36 +1262,56 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         // Leave at least a useful reading/interaction viewport; the entire footer
         // belongs to the scroll stream when native wrapping or a small window makes it tall.
         boolean pinFooter = canPinFooter(availableWidth, availableHeight, footerHeight, fontScale);
-        jumpToActions.setVisibility(!pinFooter && page != WELCOME ? View.VISIBLE : View.GONE);
+        int jumpVisibility = !pinFooter && page != WELCOME ? View.VISIBLE : View.GONE;
         ViewGroup target = pinFooter ? screen : scrollContent;
         boolean artFirst = page == WELCOME && shouldPutWelcomeArtBeforeActions(availableHeight, fontScale);
         boolean reorderInlineFooter = !pinFooter && footer.getParent() == scrollContent
                 && artFirst != (scrollContent.indexOfChild(welcomeArt) < scrollContent.indexOfChild(footer));
-        if (footer.getParent() != target || reorderInlineFooter) {
-            View focused = footer.findFocus();
-            ((ViewGroup) footer.getParent()).removeView(footer);
-            if (pinFooter) screen.addView(footer, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-            else scrollContent.addView(footer, scrollContent.indexOfChild(welcomeArt) + (artFirst ? 1 : 0),
-                    new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-            if (focused != null) focused.requestFocus();
-        }
         // Preview pinning is stricter than footer pinning. Never trade away
         // access to choices for a decorative sample; use the actual inset viewport.
         boolean pinPreview = pinFooter && page == APPEARANCE && personalization != null
                 && canPinPreview(availableWidth, availableHeight, footerHeight)
                 && availableHeight - footerHeight - personalization.measurePinnedPreview(
                         Math.max(0, availableWidth - dp(40))) - dp(8) >= dp(360);
-        if (page == APPEARANCE && personalization != null && pinPreview != previewPinned) {
+        boolean movePreview = page == APPEARANCE && personalization != null && pinPreview != previewPinned;
+        if (focusOwner != screen || focusGeneration != renderedContentGeneration || !renderedReadingContextMatches()) return;
+        boolean resizeInlinePreview = page == APPEARANCE && personalization != null && !pinPreview
+                && personalization.needsInlinePreviewViewport(availableHeight, fontScale);
+        if (jumpToActions.getVisibility() != jumpVisibility || footer.getParent() != target || reorderInlineFooter
+                || movePreview || resizeInlinePreview) {
+            rememberReadingBeforeAdaptive();
+        }
+        jumpToActions.setVisibility(jumpVisibility);
+        updateJumpToActionsEnabled();
+        if (footer.getParent() != target || reorderInlineFooter) {
+            View movedFooter = footer;
+            View focused = visibleInputFocus(movedFooter);
+            ((ViewGroup) footer.getParent()).removeView(footer);
+            if (pinFooter) screen.addView(footer, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            else scrollContent.addView(footer, scrollContent.indexOfChild(welcomeArt) + (artFirst ? 1 : 0),
+                    new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            restoreMovedInputFocus(focused, movedFooter, focusOwner, focusGeneration, pinFooter);
+        }
+        // A real focus listener can synchronously render a newer page/tree.
+        // Never continue with the old adaptive decisions after such a change.
+        if (focusOwner != screen || focusGeneration != renderedContentGeneration || !renderedReadingContextMatches()) return;
+        if (movePreview) {
+            View movedPreview = personalization.getPreviewPanel();
+            View focused = visibleInputFocus(movedPreview);
             previewPinned = pinPreview;
             View previewPanel = personalization.placePreview(pinPreview);
             if (pinPreview) {
                 appearancePreviewSlot.addView(previewPanel, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
                 appearancePreviewSlot.setVisibility(View.VISIBLE);
             } else appearancePreviewSlot.setVisibility(View.GONE);
+            restoreMovedInputFocus(focused, movedPreview, focusOwner, focusGeneration, pinPreview);
         }
+        if (focusOwner != screen || focusGeneration != renderedContentGeneration || !renderedReadingContextMatches()) return;
         if (page == APPEARANCE && personalization != null && !pinPreview) {
             personalization.setInlinePreviewViewport(availableHeight, fontScale);
         }
+        if (focusOwner != screen || focusGeneration != renderedContentGeneration || !renderedReadingContextMatches()) return;
+        queueReadingRestore();
     }
 
     private static boolean canPinFooter(int width, int height, int footerHeight, float fontScale) {
@@ -572,6 +1416,8 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
             }
         };
         disclosure.setOnClickListener(v -> {
+            if (page != MIGRATE || disclosure.getParent() != body) return;
+            onExplicitReadingInteraction();
             migrationHelpExpanded = !migrationHelpExpanded;
             update.run();
         });
@@ -590,18 +1436,49 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         body.addView(card, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, top));
     }
 
+    private void clearPersonalizationCallbacks() {
+        personalization.setOnDraftChanged(null);
+        personalization.setReadingInteractionCallback(null);
+        personalization.setPreviewReturnCallback(null);
+    }
+
     private void ensurePersonalization(Context context) {
         if (personalization == null) {
             personalization = new OnboardingPersonalization(context, getResourceProvider(), draft);
-            personalization.setOnDraftChanged(this::updateChrome);
+            final OnboardingPersonalization owner = personalization;
+            owner.setOnDraftChanged(() -> {
+                if (personalization == owner && page == APPEARANCE && owner.getView().getParent() == body) {
+                    updateChrome();
+                    queueAdaptiveLayout();
+                }
+            });
+            owner.setReadingInteractionCallback(() -> {
+                if (personalization == owner && page == APPEARANCE && owner.getView().getParent() == body) {
+                    onExplicitReadingInteraction();
+                }
+            });
+            owner.setPreviewReturnCallback(source -> {
+                if (personalization == owner && page == APPEARANCE && owner.getView().getParent() == body) {
+                    requestShortcutReveal(source, owner.getPreviewLabel(), owner.getPreviewPanel());
+                }
+            });
         }
     }
 
     private void renderPage(boolean animate) {
+        activeTransitionConsent = null;
+        abandonShortcutReveal();
         Context context = body.getContext();
         cancelPageMotion();
+        ReadingPosition reading = readingForReplacement();
+        cancelReadingRestore();
+        pendingReadingPosition = reading;
         boolean pageChanged = renderedPage != page;
+        renderedContentGeneration++;
         renderedPage = page;
+        renderedReviewEditPage = reviewEditPage;
+        renderedDirectMigration = directMigration;
+        renderedAppearanceCommitAttempted = appearanceCommitAttempted;
         body.removeAllViews();
         appearancePreviewSlot.removeAllViews();
         appearancePreviewSlot.setVisibility(View.GONE);
@@ -627,7 +1504,11 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                 body.addView(choices, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 16));
                 if (reviewEditPage != APPEARANCE) {
                     appearanceImport = utilityButton(context, getString(R.string.OBFlowOptionalImport));
-                    appearanceImport.setOnClickListener(v -> openMigrationFromAppearance());
+                    appearanceImport.setOnClickListener(v -> {
+                        if (v != appearanceImport || v.getParent() != body) return;
+                        onExplicitReadingInteraction();
+                        openMigrationFromAppearance();
+                    });
                     body.addView(appearanceImport, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 16));
                 }
                 break;
@@ -639,9 +1520,9 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                         getString(R.string.OBImportTrust), 12);
                 picker = button(context, getString(R.string.OBChoosePluginFiles), true);
                 picker.setOnClickListener(v -> {
-                    syncImport();
-                    if (importBusy) stopImport();
-                    else pickPlugins();
+                    if (v != picker) return;
+                    onExplicitReadingInteraction();
+                    onPickerAction(v);
                 });
                 body.addView(picker, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 14));
                 importStatus = ExpressiveStyle.label(context, "", 14, colors.text, true);
@@ -664,7 +1545,11 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                         : getString(R.string.OBAppearanceToSave), appearance, 12);
                 if (!appearanceCommitAttempted) {
                     TextView editAppearance = button(context, getString(R.string.OBEditAppearance), false);
-                    editAppearance.setOnClickListener(v -> editReview(APPEARANCE));
+                    editAppearance.setOnClickListener(v -> {
+                        if (v.getParent() != body || page != READY) return;
+                        onExplicitReadingInteraction();
+                        editReview(APPEARANCE);
+                    });
                     body.addView(editAppearance, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 6));
                 }
 
@@ -682,7 +1567,11 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                 if (!appearanceCommitAttempted) {
                     TextView editPlugins = utilityButton(context, getString(hasImportReceipt() ?
                             R.string.OBReviewOrChoosePlugins : R.string.OBFlowOptionalImport));
-                    editPlugins.setOnClickListener(v -> editReview(MIGRATE));
+                    editPlugins.setOnClickListener(v -> {
+                        if (v.getParent() != body || page != READY) return;
+                        onExplicitReadingInteraction();
+                        editReview(MIGRATE);
+                    });
                     body.addView(editPlugins, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 12));
                 }
                 break;
@@ -716,7 +1605,10 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         }
 
         updateChrome();
-        scroll.scrollTo(0, 0);
+        if (reading == null || reading.scrollDp == 0) {
+            pendingReadingPosition = null;
+            scroll.scrollTo(0, 0);
+        }
         if (android.os.Build.VERSION.SDK_INT >= 28 &&
                 !android.text.TextUtils.equals(body.getAccessibilityPaneTitle(), pageTitle.getText())) {
             body.setAccessibilityPaneTitle(pageTitle.getText());
@@ -752,8 +1644,8 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     }
 
     private boolean preferPicker() {
-        return !importBusy && (importInterrupted || latestFailed() > 0
-                || (importPhase == null ? imported + skipped : seenImported + seenSkipped) == 0);
+        return !importBusy && (pickerNeedsRetry || pickerAwaiting || importInterrupted || importPhase == OnboardingImportSession.State.ENGINE_UNAVAILABLE
+                || latestFailed() > 0 || (importPhase == null ? imported + skipped : seenImported + seenSkipped) == 0);
     }
 
     private static void setTextIfChanged(TextView view, String text) {
@@ -761,6 +1653,11 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     }
 
     private void updateChrome() {
+        displayedChoosePlugins = false;
+        displayedStopImportId = null;
+        displayedPickerActivity = null;
+        displayedPickerAccount = -1;
+        displayedPickerSession = null;
         if (primary == null) return;
         boolean atEntry = page == WELCOME;
         boolean available = !importBusy && !pickerOpen && !completing;
@@ -834,24 +1731,44 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         boolean canExit = !completing;
         skip.setEnabled(canExit);
         skip.setAlpha(canExit ? 1f : .45f);
+        updateJumpToActionsEnabled();
 
-        exitHint.setVisibility(imported > 0 || importBusy || importInterrupted ? View.VISIBLE : View.GONE);
+        exitHint.setVisibility(imported > 0 || importBusy || importInterrupted
+                || importPhase == OnboardingImportSession.State.ENGINE_UNAVAILABLE ? View.VISIBLE : View.GONE);
+        // The detailed status is already a polite live region on migration and review.
+        // On the other pages announce the exit hint instead, without two announcements.
+        exitHint.setAccessibilityLiveRegion(importStatus == null
+                ? View.ACCESSIBILITY_LIVE_REGION_POLITE : View.ACCESSIBILITY_LIVE_REGION_NONE);
         setTextIfChanged(exitHint, importBusy
-                ? getString(R.string.OBYouCanLeaveWithoutWaiting)
-                : importInterrupted
-                    ? getString(R.string.OBImportWasInterruptedCheckPlugins)
+                ? getString(importPhase == OnboardingImportSession.State.WAITING_INSTALLER
+                    ? R.string.OBWaitingInstallerExitHint : R.string.OBYouCanLeaveWithoutWaiting)
+                : importPhase == OnboardingImportSession.State.ENGINE_UNAVAILABLE
+                    ? getString(R.string.OBImportEngineUnavailableHint)
+                    : importInterrupted ? getString(R.string.OBImportWasInterruptedCheckPlugins)
                     : getString(R.string.OBAddedDisabledHint));
 
         if (picker != null) {
             setProminent(picker, preferPicker());
             boolean canPick = available || (importBusy && !importStopping && !completing);
+            displayedChoosePlugins = page == MIGRATE && available;
+            displayedStopImportId = page == MIGRATE && importBusy && !importStopping && !completing
+                    ? importId : null;
+            if (displayedChoosePlugins || displayedStopImportId != null) {
+                displayedPickerActivity = getParentActivity();
+                displayedPickerAccount = currentAccount;
+                displayedPickerSession = currentAccount >= 0 && currentAccount < UserConfig.MAX_ACCOUNT_COUNT
+                        ? UserConfig.getInstance(currentAccount).getAccountSession() : null;
+            }
             picker.setEnabled(canPick);
             picker.setAlpha(canPick ? 1f : .45f);
             setTextIfChanged(picker, importBusy
                     ? importStopping
-                        ? importPhase == OnboardingImportSession.State.FINALIZING ? getString(R.string.OBFinishing) : getString(R.string.OBStopping)
+                        ? importPhase == OnboardingImportSession.State.FINALIZING ? getString(R.string.OBFinishing)
+                            : importPhase == OnboardingImportSession.State.WAITING_INSTALLER ? getString(R.string.OBWaitingForInstaller)
+                            : getString(R.string.OBStopping)
                         : getString(R.string.OBStopRemainingImport)
-                    : latestFailed() > 0 || importInterrupted ? getString(R.string.OBChooseFilesAgain)
+                    : pickerNeedsRetry || pickerAwaiting || latestFailed() > 0 || importInterrupted || importPhase == OnboardingImportSession.State.ENGINE_UNAVAILABLE
+                        ? getString(R.string.OBChooseFilesAgain)
                     : imported > 0 || skipped > 0 ? getString(R.string.OBChooseMoreFiles) : getString(R.string.OBChoosePluginFiles));
         }
         if (importStatus != null) {
@@ -872,7 +1789,9 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     private String migrationStatus() {
         String status;
         if (importBusy) {
-            if (importPhase == OnboardingImportSession.State.STOPPING) {
+            if (importPhase == OnboardingImportSession.State.WAITING_INSTALLER) {
+                status = getString(R.string.OBWaitingForInstallerResult);
+            } else if (importPhase == OnboardingImportSession.State.STOPPING) {
                 status = getString(R.string.OBStoppingRemainingFilesAnAdmitted);
             } else if (importPhase == OnboardingImportSession.State.FINALIZING) {
                 status = getString(R.string.OBFinishingAndReleasingTemporaryFiles);
@@ -881,12 +1800,14 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
             } else {
                 status = getString(R.string.OBReadingAndCheckingSelectedFiles);
             }
+        } else if (pickerOpen || pickerAwaiting) {
+            status = getString(R.string.OBWaitingForFileSelection);
         } else if (importInterrupted) {
             status = getString(R.string.OBImportWasInterruptedTheResult);
         } else if (importCanceled) {
             status = getString(R.string.OBRemainingTransferStoppedAddedPlugins);
-        } else if (pickerOpen) {
-            status = getString(R.string.OBWaitingForFileSelection);
+        } else if (importPhase == OnboardingImportSession.State.ENGINE_UNAVAILABLE) {
+            status = getString(R.string.OBImportEngineUnavailable);
         } else if (latestFailed() > 0) {
             status = getString(R.string.OBSomeItemsCouldNotBe);
         } else if ((importPhase == null ? skipped : seenSkipped) > 0) {
@@ -896,8 +1817,19 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         } else {
             status = getString(R.string.OBImportIsOptionalYouCan);
         }
-        if (imported + skipped + failed > 0 || importInterrupted || importCanceled) {
+        if (imported + skipped + failed > 0 || importInterrupted || importCanceled
+                || importPhase == OnboardingImportSession.State.WAITING_INSTALLER
+                || importPhase == OnboardingImportSession.State.ENGINE_UNAVAILABLE || latestNotAttempted > 0) {
             status += "\n" + knownImportCounts();
+        }
+        if (importPhase == OnboardingImportSession.State.ENGINE_UNAVAILABLE || latestNotAttempted > 0) {
+            status += "\n" + formatString(R.string.OBImportNotAttempted, latestNotAttempted);
+        }
+        if (!importBusy && pickerNeedsRetry && !pickerAwaiting) {
+            // No plugin import was necessarily admitted. Keep an existing
+            // receipt and explain only that a file selection must be repeated.
+            String retry = getString(R.string.OBPickerSelectionInterrupted);
+            status = hasImportReceipt() ? status + "\n\n" + retry : retry;
         }
         return status;
     }
@@ -906,51 +1838,111 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         return formatString(R.string.OBKnownImportReceipt, imported, skipped, failed);
     }
 
+    /** A settings wizard belongs to its original login; first run has no active account. */
+    private boolean canChoosePluginsForSession() {
+        if (fromSettings) return getCloudSetupSession() != null;
+        if (currentAccount < 0 || currentAccount >= UserConfig.MAX_ACCOUNT_COUNT
+                || currentAccount != UserConfig.selectedAccount || UserConfig.getActivatedAccountsCount() != 0) {
+            return false;
+        }
+        UserConfig.AccountSession session = UserConfig.getInstance(currentAccount).getAccountSession();
+        return session != null && session.userId == 0L;
+    }
+
+    private void retirePicker(boolean needsRetry) {
+        if (pickerOrigin != null) pickerOrigin.releaseRequest();
+        pickerOrigin = null;
+        pickerOpen = pickerAwaiting = false;
+        pickerNeedsRetry = needsRetry;
+    }
+
     private void pickPlugins() {
         syncImport();
-        if (page != MIGRATE || importBusy || pickerOpen || completing || getParentActivity() == null || getParentLayout() == null) return;
+        Activity activity = getParentActivity();
+        if (page != MIGRATE || pickerOpen || completing || isFinished
+                || activity == null || getParentLayout() == null) return;
+        if (importBusy) {
+            reviewChangedImport();
+            return;
+        }
+        // If Android resumed the wizard before its result, an explicit
+        // reselect supersedes the older ticket rather than reusing it.
+        retirePicker(false);
+        if (!canChoosePluginsForSession()) {
+            pickerNeedsRetry = true;
+            updateChrome();
+            Toast.makeText(activity, getString(R.string.OBPickerSessionChanged), Toast.LENGTH_LONG).show();
+            return;
+        }
+        OnboardingPickerOrigin origin = new OnboardingPickerOrigin(this);
+        int requestCode = origin.registerRequest();
+        if (requestCode < 0 || origin.currentActivity() != activity || !canChoosePluginsForSession()) {
+            origin.releaseRequest();
+            pickerNeedsRetry = true;
+            updateChrome();
+            Toast.makeText(activity, getString(R.string.OBPickerUnavailableRetry), Toast.LENGTH_LONG).show();
+            return;
+        }
+        pickerOrigin = origin;
+        pickerOpen = pickerAwaiting = true;
         try {
-            pickerOpen = true;
-            pickerAwaiting = true;
-            pickerRequestCode = OnboardingPluginImport.nextPickerRequest(getParentActivity(), pickerRequestCode);
             updateChrome();
-            startActivityForResult(OnboardingPluginImport.createPickerIntent(), pickerRequestCode);
-        } catch (RuntimeException e) {
-            FileLog.e(e);
-            pickerOpen = false;
-            pickerAwaiting = false;
+            if (origin.currentActivity() != activity || !canChoosePluginsForSession()) {
+                throw new IllegalStateException("Picker owner changed");
+            }
+            activity.startActivityForResult(OnboardingPluginImport.createPickerIntent(), requestCode);
+        } catch (RuntimeException ignored) {
+            FileLog.e("Onboarding file picker could not be opened");
+            retirePicker(true);
             updateChrome();
-            Activity activity = getParentActivity();
-            if (activity != null) Toast.makeText(activity, getString(R.string.OBCouldNotOpenTheFile), Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, getString(R.string.OBPickerUnavailableRetry), Toast.LENGTH_LONG).show();
         }
     }
 
     @Override
     public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
-        if (!OnboardingPluginImport.isPickerRequest(requestCode)) {
+        if (!OnboardingPickerOrigin.isPickerRequest(requestCode)) {
             super.onActivityResultFragment(requestCode, resultCode, data);
             return;
         }
-        if (!pickerAwaiting || requestCode != pickerRequestCode) return;
-        boolean expected = true;
-        pickerOpen = pickerAwaiting = false;
-        Activity activity = getParentActivity();
+        OnboardingPickerOrigin origin = pickerOrigin;
+        if (!pickerAwaiting || origin == null || !origin.matchesDispatchedResult(requestCode)) return;
+        Activity activity = origin.currentActivity();
+        boolean abandoned = origin.wasAbandoned() || resultCode == Activity.RESULT_OK && activity == null;
+        retirePicker(abandoned && page == MIGRATE && !completing && !isFinished);
         syncImport();
-        if (!expected || page != MIGRATE || isFinished || resultCode != Activity.RESULT_OK || data == null || activity == null || importBusy || completing) {
+        if (page != MIGRATE || isFinished || completing) {
+            updateChrome();
+            return;
+        }
+        if (resultCode != Activity.RESULT_OK) {
+            // An ordinary cancellation in the live chooser is not a failed
+            // import, unlike a ticket retired by host destruction.
+            updateChrome();
+            return;
+        }
+        if (activity == null || origin.currentActivity() != activity || !canChoosePluginsForSession()
+                || data == null || importBusy) {
+            pickerNeedsRetry = true;
             updateChrome();
             return;
         }
         try {
             OnboardingImportSession.Snapshot started = OnboardingPluginImport.importResult(activity, data);
-            if (started != null && !started.id.equals(importId)) {
+            if (started == null) {
+                pickerNeedsRetry = true;
+            } else if (!started.id.equals(importId)) {
                 importId = started.id;
                 seenImported = seenSkipped = seenFailed = 0;
+                latestNotAttempted = 0;
                 importInterrupted = false;
             }
             refreshImport();
-        } catch (RuntimeException e) {
-            FileLog.e(e);
-            failed++;
+        } catch (RuntimeException ignored) {
+            // Selection/admission can fail before a job has any per-file
+            // receipts. Do not invent a failed plugin or expose provider data.
+            FileLog.e("Onboarding plugin selection failed");
+            pickerNeedsRetry = true;
             refreshImport();
         }
     }
@@ -958,7 +1950,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     private void openMigrationFromWelcome() {
         syncImport();
         if (page != WELCOME || pickerOpen || completing || isFinished) return;
-        pickerAwaiting = false;
+        retirePicker(false);
         directMigration = true;
         page = MIGRATE;
         renderPage(true);
@@ -967,7 +1959,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     private void openMigrationFromAppearance() {
         syncImport();
         if (page != APPEARANCE || reviewEditPage != -1 || pickerOpen || completing || isFinished) return;
-        pickerAwaiting = false;
+        retirePicker(false);
         directMigration = false;
         page = MIGRATE;
         renderPage(true);
@@ -977,7 +1969,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         if (page != READY || completing || appearanceCommitAttempted || pickerOpen || isFinished) return;
         if (target != APPEARANCE && target != MIGRATE) return;
         reviewEditPage = target;
-        pickerAwaiting = false;
+        retirePicker(false);
         page = target;
         renderPage(true);
     }
@@ -992,20 +1984,28 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     }
 
     private void advanceFromMigration() {
-        pickerAwaiting = false;
+        advanceFromMigration(null);
+    }
+
+    private void advanceFromMigration(ImportTransitionConsent consent) {
+        if (consent != null) {
+            syncImport();
+            if (!validateImportTransition(consent)) return;
+        }
         boolean returning = reviewEditPage == MIGRATE;
-        reviewEditPage = -1;
         if (!returning && !shouldReview()) {
-            complete(false);
+            complete(false, false, false, consent);
             return;
         }
+        retirePicker(false);
+        reviewEditPage = -1;
         if (!returning) reviewOrigin = MIGRATE;
         page = READY;
         renderPage(true);
     }
 
     private void advanceFromAppearance() {
-        pickerAwaiting = false;
+        retirePicker(false);
         if (reviewEditPage == APPEARANCE) {
             reviewEditPage = -1;
         } else {
@@ -1027,21 +2027,23 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
             advanceFromAppearance();
             return;
         }
-        if (page == MIGRATE) pickerAwaiting = false;
+        if (page == MIGRATE && pickerAwaiting) retirePicker(false);
         if ((page == MIGRATE || page == READY) && importBusy && !importStopping) {
             Activity activity = getParentActivity();
             if (activity == null) return;
             final boolean finish = page == READY;
-            showDialog(new AlertDialog.Builder(activity, getResourceProvider())
+            ImportTransitionConsent consent = beginImportConsent(activity, false);
+            if (consent == null) return;
+            AlertDialog dialog = new AlertDialog.Builder(activity, getResourceProvider())
                     .setTitle(getString(R.string.OBStopRemainingImport2))
                     .setMessage(getString(R.string.OBTheCurrentFileMayFinish))
                     .setNegativeButton(getString(R.string.OBStay), null)
-                    .setPositiveButton(getString(R.string.OBContinue), (d, which) -> {
-                        if (isFinished || completing || page != (finish ? READY : MIGRATE)) return;
-                        stopImport();
-                        if (finish) complete(false);
-                        else advanceFromMigration();
-                    }).create());
+                    .setPositiveButton(getString(R.string.OBContinue), (d, which) ->
+                        acceptImportConsent(consent, d, () -> {
+                            if (finish) complete(false, false, false, consent);
+                            else advanceFromMigration(consent);
+                        })).create();
+            showImportConsent(consent, dialog);
             return;
         }
         if (page == READY) complete(false);
@@ -1054,7 +2056,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
 
     private void previousPage() {
         if (pickerOpen || completing || appearanceCommitAttempted || page <= WELCOME) return;
-        pickerAwaiting = false;
+        retirePicker(false);
         if (reviewEditPage == page) {
             reviewEditPage = -1;
             page = READY;
@@ -1067,6 +2069,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
 
     @Override
     public boolean onBackPressed(boolean invoked) {
+        if (invoked) onExplicitReadingInteraction();
         if (completing) return false;
         if (appearanceCommitAttempted) {
             // Save was explicit; never return to stale editable pre-save controls.
@@ -1096,69 +2099,97 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         if (activity == null) return;
         syncImport();
         if (!hasDraftChanges() && !importBusy) {
-            complete(true, classic);
+            // Even the no-dialog departure is consent to the current
+            // no-transfer state, not to a newly admitted active transfer.
+            ImportTransitionConsent consent = beginImportConsent(activity, false);
+            if (consent == null) return;
+            consent.used = consent.accepted = true;
+            try {
+                complete(true, classic, false, consent);
+            } finally {
+                retireImportConsent(consent);
+            }
             return;
         }
         String message = hasDraftChanges()
                 ? getString(R.string.OBYourAppearanceChangesWonT) : "";
         if (importBusy) {
             if (!message.isEmpty()) message += "\n\n";
-            message += getString(R.string.OBWeLlStopRemainingImports);
+            message += getString(importPhase == OnboardingImportSession.State.WAITING_INSTALLER
+                    ? R.string.OBWaitingForInstallerResult : R.string.OBWeLlStopRemainingImports);
         }
         if (imported > 0 || importBusy) {
             if (!message.isEmpty()) message += "\n\n";
             message += getString(R.string.OBAlreadyImportedPluginsWillStay);
         }
-        showDialog(new AlertDialog.Builder(activity, getResourceProvider())
+        ImportTransitionConsent consent = beginImportConsent(activity, false);
+        if (consent == null) return;
+        AlertDialog dialog = new AlertDialog.Builder(activity, getResourceProvider())
                 .setTitle(getString(R.string.OBLeaveWithoutSaving))
                 .setMessage(message)
                 .setNegativeButton(getString(R.string.OBStay), null)
                 .setPositiveButton(fromSettings ? getString(R.string.OBLeave)
                                 : classic ? getString(R.string.OBOpenIntro) : getString(R.string.OBSignIn),
-                        (d, which) -> {
-                            if (isFinished || completing) return;
-                            stopImport();
-                            complete(true, classic);
-                        })
-                .create());
+                        (d, which) -> acceptImportConsent(consent, d,
+                                () -> complete(true, classic, false, consent)))
+                .create();
+        showImportConsent(consent, dialog);
+    }
+
+    /** Settings-origin cloud handoff is tied to the session that opened this wizard. */
+    public UserConfig.AccountSession getCloudSetupSession() {
+        if (!fromSettings || cloudSetupAccount < 0 || currentAccount != cloudSetupAccount
+                || UserConfig.selectedAccount != cloudSetupAccount) return null;
+        return UserConfig.getInstance(cloudSetupAccount).matchesAccountSession(cloudSetupSession)
+                ? cloudSetupSession : null;
     }
 
     private void requestCloudSettings() {
         Activity activity = getParentActivity();
-        if (activity == null || page != WELCOME || completing || pickerOpen || isFinished) return;
-        if (!fromSettings && (!(activity instanceof LaunchActivity)
-                || !((LaunchActivity) activity).allowsOnboardingCloudLogin())) {
+        if (activity == null || page != WELCOME || completing || pickerOpen || isFinished
+                || fromSettings && getCloudSetupSession() == null) return;
+        // Only LaunchActivity can perform either actual cloud handoff.
+        // Never stop an import for a route this host cannot open.
+        if (!(activity instanceof LaunchActivity)
+                || !fromSettings && !((LaunchActivity) activity).allowsOnboardingCloudLogin()) {
             Toast.makeText(activity, getString(R.string.OBCloudOpenLater), Toast.LENGTH_LONG).show();
             return;
         }
         syncImport();
+        if (fromSettings && !((LaunchActivity) activity).canOpenCloudSettingsFromSetup(this)) {
+            Toast.makeText(activity, getString(R.string.OBCloudOpenLater), Toast.LENGTH_LONG).show();
+            return;
+        }
         String message = getString(fromSettings ? R.string.OBCloudToolsDescription : R.string.OBCloudRestoreDescription);
         if (hasDraftChanges()) message += "\n\n" + getString(fromSettings
                 ? R.string.OBCloudDraftRestart : R.string.OBYourAppearanceChangesWonT);
-        if (importBusy) message += "\n\n" + getString(R.string.OBWeLlStopRemainingImports);
+        if (importBusy) {
+            message += "\n\n" + getString(importPhase == OnboardingImportSession.State.WAITING_INSTALLER
+                    ? R.string.OBWaitingForInstallerResult : R.string.OBWeLlStopRemainingImports);
+            message += "\n\n" + getString(R.string.OBCloudPendingImportWarning);
+        }
         if (imported > 0 || importBusy) message += "\n\n" + getString(R.string.OBAlreadyImportedPluginsWillStay);
-        showDialog(new AlertDialog.Builder(activity, getResourceProvider())
+        ImportTransitionConsent consent = beginImportConsent(activity, true);
+        if (consent == null) return;
+        AlertDialog dialog = new AlertDialog.Builder(activity, getResourceProvider())
                 .setTitle(getString(R.string.OBCloudTools))
                 .setMessage(message)
                 .setNegativeButton(getString(R.string.OBStay), null)
                 .setPositiveButton(getString(fromSettings ? R.string.OBCloudOpen : R.string.OBCloudSignIn),
-                        (d, which) -> {
-                            if (isFinished || completing || page != WELCOME || pickerOpen) return;
-                            if (!fromSettings && (!(activity instanceof LaunchActivity)
-                                    || !((LaunchActivity) activity).allowsOnboardingCloudLogin())) return;
-                            stopImport();
+                        (d, which) -> acceptImportConsent(consent, d, () -> {
                             if (!fromSettings) {
-                                complete(true, false, true);
+                                complete(true, false, true, consent);
                                 return;
                             }
-                            if (!(activity instanceof LaunchActivity)) return;
-                            AndroidUtilities.runOnUIThread(() -> {
-                                if (isFinished || page != WELCOME) return;
-                                if (!((LaunchActivity) activity).openCloudSettingsFromSetup(this)) {
-                                    Toast.makeText(activity, getString(R.string.OBCloudOpenLater), Toast.LENGTH_LONG).show();
-                                }
-                            });
-                        }).create());
+                            // The accepted action is already posted after
+                            // dismissal; check again at the actual cloud open.
+                            syncImport();
+                            if (!validateImportTransition(consent)) return;
+                            if (!((LaunchActivity) activity).openCloudSettingsFromSetup(this)) {
+                                Toast.makeText(activity, getString(R.string.OBCloudOpenLater), Toast.LENGTH_LONG).show();
+                            }
+                        })).create();
+        showImportConsent(consent, dialog);
     }
 
     private void complete(boolean skipSetup) {
@@ -1170,9 +2201,16 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     }
 
     private void complete(boolean skipSetup, boolean useClassicIntro, boolean cloudAfterLogin) {
+        complete(skipSetup, useClassicIntro, cloudAfterLogin, null);
+    }
+
+    private void complete(boolean skipSetup, boolean useClassicIntro, boolean cloudAfterLogin,
+            ImportTransitionConsent consent) {
         syncImport();
+        if (!validateImportTransition(consent)) return;
         if (completing || isFinished || (!skipSetup && (pickerOpen || (importBusy && !importStopping)))) return;
-        pickerOpen = pickerAwaiting = false;
+        activeTransitionConsent = null;
+        retirePicker(false);
         Activity activity = getParentActivity();
         if (activity == null) return;
         completing = true;
@@ -1184,16 +2222,24 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         if (!skipSetup && !appearanceCommitAttempted && current != null && current.hasChanges()) {
             appearanceCommitAttempted = true;
             appearanceCommitPartial = true; // until the apply call actually returns
-            appearanceCommitRestart = current.snapshot().needsNavigationRestart();
+            // The preview is only a prediction. Never offer a process restart
+            // based on an unconfirmed or interrupted appearance save.
+            appearanceCommitRestart = false;
             try {
                 appearanceCommitRestart = current.apply();
-                appearanceCommitPartial = current.didFontApplyFail();
+                appearanceCommitPartial = current.didApplyFail();
                 if (appearanceCommitPartial) {
-                    Toast.makeText(activity, getString(R.string.OBCouldNotApplyTheSelected), Toast.LENGTH_LONG).show();
+                    Toast.makeText(activity, getString(current.didBooleanApplyFail() || current.didThemeApplyFail()
+                            || current.didFontApplyUnconfirmed()
+                            ? R.string.OBAppearanceSavePartial : R.string.OBCouldNotApplyTheSelected), Toast.LENGTH_LONG).show();
                 }
             } catch (RuntimeException e) {
+                appearanceCommitRestart = false;
+                appearanceCommitPartial = true;
                 FileLog.e(e);
-                Toast.makeText(activity, getString(R.string.OBSomeSettingsCouldNotBe), Toast.LENGTH_LONG).show();
+                Toast.makeText(activity, getString(current.didBooleanApplyFail() || current.didThemeApplyFail()
+                        || current.didFontApplyUnconfirmed()
+                        ? R.string.OBAppearanceSavePartial : R.string.OBSomeSettingsCouldNotBe), Toast.LENGTH_LONG).show();
             }
         }
         boolean changed = appearanceCommitAttempted;
@@ -1232,11 +2278,18 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         if (restart) {
             // The navigation dock is constructed by MainTabsActivity. When re-running setup
             // from Settings, a structural change needs the same normal restart as its settings toggle.
+            // The restart kills the process. Warn before a user chooses to restart
+            // while a migration result is still pending; Later remains available.
+            syncImport();
+            final boolean warnedImport = importBusy;
+            final String warnedImportId = importId;
+            String restartMessage = getString(R.string.OBSomeInterfaceChangesTakeEffect);
+            if (warnedImport) restartMessage += "\n\n" + getString(R.string.OBRestartPendingImportWarning);
             boolean[] handled = {false};
             AlertDialog dialog = new AlertDialog.Builder(activity, getResourceProvider())
                      .setTitle(appearanceCommitPartial ? getString(R.string.OBSomeSettingsCouldNotBe2)
                             : getString(R.string.OBSettingsApplied))
-                    .setMessage(getString(R.string.OBSomeInterfaceChangesTakeEffect))
+                    .setMessage(restartMessage)
                     .setNegativeButton(getString(R.string.OBLater), (d, which) -> {
                         if (handled[0]) return;
                         handled[0] = true;
@@ -1246,6 +2299,15 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                     .setPositiveButton(getString(R.string.OBRestart), (d, which) -> {
                         if (handled[0]) return;
                         handled[0] = true;
+                        // A newer pending session may have started while this dialog was open.
+                        // Do not restart it without the warning the user actually saw.
+                        syncImport();
+                        if (importBusy && (!warnedImport || !java.util.Objects.equals(warnedImportId, importId))) {
+                            appearanceCommitRestart = false;
+                            Toast.makeText(activity, getString(R.string.OBRestartDeferredImport), Toast.LENGTH_LONG).show();
+                            closeSettings(changed);
+                            return;
+                        }
                         try {
                             AppRestartHelper.triggerRebirth(activity, new Intent(activity, LaunchActivity.class));
                         } catch (RuntimeException error) {
@@ -1301,8 +2363,10 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         args.putIntArray(STATE_IMPORT_SEEN, new int[]{seenImported, seenSkipped, seenFailed});
         args.putBoolean(STATE_IMPORT_ACTIVE, importBusy);
         args.putBoolean(STATE_IMPORT_INTERRUPTED, importInterrupted);
+        // A saved pending bit is only a retry hint for a recreated wizard.
+        // The exact process-local authorization and request ID never persist.
         args.putBoolean(STATE_PICKER_PENDING, pickerAwaiting);
-        args.putInt(STATE_PICKER_CODE, pickerRequestCode);
+        args.putBoolean(STATE_PICKER_RETRY, pickerNeedsRetry);
         args.putInt(STATE_PAGE, page);
         args.putInt(STATE_REVIEW_EDIT, reviewEditPage);
         args.putInt(STATE_REVIEW_ORIGIN, reviewOrigin);
@@ -1311,6 +2375,9 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         args.putBoolean(STATE_APPLY_RESTART, appearanceCommitRestart);
         args.putBoolean(STATE_DIRECT_MIGRATION, directMigration);
         args.putBoolean(STATE_MIGRATION_HELP, migrationHelpExpanded);
+        ReadingPosition reading = readingForReplacement();
+        if (readingContextMatches(reading)) args.putBundle(STATE_READING, reading.toBundle());
+        else args.remove(STATE_READING);
         OnboardingPersonalization.Draft state = personalization == null ? draft : personalization.snapshot();
         if (state != null) args.putBundle(STATE_DRAFT, state.toBundle());
         args.putInt(STATE_IMPORTED, imported);
@@ -1324,6 +2391,8 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
 
     @Override
     public void restoreSelfArgs(Bundle args) {
+        activeTransitionConsent = null;
+        onExplicitReadingInteraction();
         super.restoreSelfArgs(args);
         if (args == null) return;
         page = Math.max(WELCOME, Math.min(READY, args.getInt(STATE_PAGE, WELCOME)));
@@ -1339,6 +2408,12 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         }
         directMigration = (page >= MIGRATE || reviewEditPage == APPEARANCE)
                 && args.getBoolean(STATE_DIRECT_MIGRATION, false);
+        try {
+            ReadingPosition reading = ReadingPosition.fromBundle(args.getBundle(STATE_READING));
+            if (readingContextMatches(reading)) pendingReadingPosition = reading;
+        } catch (RuntimeException ignored) {
+            // The optional numeric location cannot authorize or block setup.
+        }
         migrationHelpExpanded = args.getBoolean(STATE_MIGRATION_HELP, false);
         draft = OnboardingPersonalization.Draft.fromBundle(args.getBundle(STATE_DRAFT));
         imported = Math.max(0, args.getInt(STATE_IMPORTED, 0));
@@ -1353,7 +2428,8 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         }
         importBusy = args.getBoolean(STATE_IMPORT_ACTIVE, false);
         importInterrupted = args.getBoolean(STATE_IMPORT_INTERRUPTED, false);
-        pickerRequestCode = args.getInt(STATE_PICKER_CODE, -1);
-        pickerAwaiting = args.getBoolean(STATE_PICKER_PENDING, false) && OnboardingPluginImport.isPickerRequest(pickerRequestCode);
+        retirePicker(false);
+        pickerNeedsRetry = page == MIGRATE && (args.getBoolean(STATE_PICKER_RETRY, false)
+                || args.getBoolean(STATE_PICKER_PENDING, false));
     }
 }

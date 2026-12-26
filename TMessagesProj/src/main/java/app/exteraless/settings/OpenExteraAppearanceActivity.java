@@ -42,6 +42,7 @@ import app.exteraless.appearance.AvatarCornersSeekBar;
 import app.exteraless.appearance.ChatListPreviewCell;
 import app.exteraless.appearance.FabShapeCell;
 import app.exteraless.appearance.FoldersPreviewCell;
+import app.exteraless.appearance.InterfaceFonts;
 import app.exteraless.icons.IconPacksActivity;
 import app.exteraless.pillstack.PillStackSettingsActivity;
 import tw.nekomimi.nekogram.NekoConfig;
@@ -870,11 +871,50 @@ public class OpenExteraAppearanceActivity extends BaseNekoSettingsActivity {
             return;
         }
 
-        boolean value = item.toggleConfigBool();
+        Boolean value = null;
         if (clearTypefaces) {
-            app.exteraless.appearance.InterfaceFonts.apply(app.exteraless.appearance.InterfaceFonts.DEFAULT, null);
+            boolean toggleConfirmed = false;
+            try {
+                toggleConfirmed = item.setConfigBoolChecked(!item.Bool());
+            } catch (RuntimeException ignored) {
+                // A failed commit may still have changed the live value.
+            }
+            try {
+                value = item.Bool();
+            } catch (RuntimeException ignored) {
+                // If even the observed value is unavailable, keep the row
+                // unchanged rather than displaying a guessed toggle state.
+                toggleConfirmed = false;
+            }
+            InterfaceFonts.ApplyResult reset = InterfaceFonts.ApplyResult.UNCONFIRMED;
+            if (toggleConfirmed) {
+                try {
+                    reset = InterfaceFonts.applyChecked(InterfaceFonts.DEFAULT, InterfaceFonts.weight(InterfaceFonts.DEFAULT), null);
+                } catch (RuntimeException ignored) {
+                    // The mode was confirmed, but the default-font reset was not.
+                }
+            }
+            if (!toggleConfirmed || reset != InterfaceFonts.ApplyResult.APPLIED) {
+                // Never erase the explicit font choice after an unconfirmed
+                // mode write, or offer a restart after either uncertain save.
+                restart = false;
+                // The checked mode write may have updated memory even when
+                // it failed, and the default-font reset may not have reached
+                // its own refresh. Reconcile rendering without another write.
+                try {
+                    AndroidUtilities.clearTypefaceCache();
+                    Theme.refreshInterfaceFonts();
+                } catch (RuntimeException ignored) {
+                    // Still report an unconfirmed save and leave restart off.
+                }
+                if (!isFinished && getParentActivity() != null) {
+                    BulletinFactory.of(this).createErrorBulletin(getString(R.string.OBAppearanceSavePartial)).show();
+                }
+            }
+        } else {
+            value = item.toggleConfigBool();
         }
-        if (view instanceof TextCheckCell) {
+        if (value != null && view instanceof TextCheckCell) {
             ((TextCheckCell) view).setChecked(value);
         }
         if (rebuild) {

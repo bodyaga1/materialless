@@ -59,6 +59,20 @@ void Request::onComplete(TLObject *result, TL_error *error, int32_t networkType,
     }
 }
 
+#ifdef ANDROID
+void Request::rejectAccountSession(int32_t dcId) {
+    if (!accountRequestMayBeSent) {
+        disableClearCallback = true;
+        if (onAccountRequestDefinitelyUnsent) onAccountRequestDefinitelyUnsent();
+    } else {
+        // A previous attempt may already have reached the server; never signal definitely unsent.
+        TL_error error;
+        error.code = -1000;
+        onComplete(nullptr, &error, 0, 0, messageId, dcId);
+    }
+}
+#endif
+
 void Request::onWriteToSocket() {
     if (onWriteToSocketCallback != nullptr) {
         onWriteToSocketCallback();

@@ -146,6 +146,25 @@ public final class BuiltInFeatures {
         prefs().edit().putBoolean(key, value).apply();
     }
 
+    /** Checked onboarding-only batch; null leaves a raw preference untouched. */
+    public static boolean commitAppearanceBooleans(Boolean redesigns, Boolean expressive,
+            Boolean motion, Boolean large) {
+        if (redesigns == null && expressive == null && motion == null && large == null) return true;
+        SharedPreferences preferences = prefs();
+        SharedPreferences.Editor editor = preferences.edit();
+        if (redesigns != null) editor.putBoolean(MATERIALLESS_REDESIGNS, redesigns);
+        if (expressive != null) editor.putBoolean(EXPRESSIVE_SETTINGS, expressive);
+        if (motion != null) editor.putBoolean(MATERIAL_MOTION, motion);
+        if (large != null) editor.putBoolean(LARGE_CARDS, large);
+        if (!editor.commit()) return false;
+        // Observe only the explicitly written keys, using an opposite
+        // fallback so a missing key cannot masquerade as a successful write.
+        return (redesigns == null || preferences.getBoolean(MATERIALLESS_REDESIGNS, !redesigns) == redesigns)
+                && (expressive == null || preferences.getBoolean(EXPRESSIVE_SETTINGS, !expressive) == expressive)
+                && (motion == null || preferences.getBoolean(MATERIAL_MOTION, !motion) == motion)
+                && (large == null || preferences.getBoolean(LARGE_CARDS, !large) == large);
+    }
+
     public static int integer(String key, int def) {
         return prefs().getInt(key, def);
     }

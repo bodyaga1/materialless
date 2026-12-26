@@ -31,6 +31,8 @@ import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -39,6 +41,7 @@ import java.util.function.IntSupplier;
 import app.exteraless.appearance.AppearanceConfig;
 import app.exteraless.appearance.ChatCardStyle;
 import app.exteraless.appearance.InterfaceFonts;
+import app.exteraless.appearance.MainTabsUiHelper;
 import app.exteraless.features.BuiltInFeatures;
 import app.exteraless.settingslist.ExpressiveStyle;
 
@@ -159,13 +162,17 @@ public final class OnboardingPersonalization {
     private final Theme.ResourcesProvider provider;
     private final OnboardingPreferenceDraft draft;
     private final LinearLayout root, previewPanel, advancedOptions, appearanceOptions;
+    private final List<View> readingAnchors;
+    private Runnable readingInteractionCallback;
+    private Consumer<View> previewReturnCallback;
     private final MiniPreview preview;
     private final TextView restartHint, advancedToggle, layoutHint, previewLabel, fontSample;
     private final TextView quickPreviewLink, advancedPreviewLink;
     private final ArrayList<Choice> choices = new ArrayList<>();
     private final ArrayList<LayoutChoice> layoutChoices = new ArrayList<>();
     private final ArrayList<Runnable> toggleRefreshers = new ArrayList<>();
-    private boolean advancedExpanded, refreshing, applied, restartRequired, fontApplyFailed;
+    private boolean advancedExpanded, refreshing, applied, restartRequired, fontApplyFailed, booleanApplyFailed, themeApplyFailed;
+    private boolean fontApplyUnconfirmed;
     private int previewTab = PREVIEW_CHATS;
     private Runnable onDraftChanged;
 
@@ -237,6 +244,7 @@ public final class OnboardingPersonalization {
             }
         });
         advancedToggle.setOnClickListener(v -> {
+            readingInteraction();
             advancedExpanded = !advancedExpanded;
             refresh(false);
         });
@@ -288,6 +296,41 @@ public final class OnboardingPersonalization {
         restartHint = label(getString(R.string.OBChangingTheNavigationBarMay), 13, colors.secondary, false);
         add(root, restartHint, 12);
         refresh(false);
+        ArrayList<View> anchors = new ArrayList<>();
+        collectReadingAnchors(root, anchors);
+        readingAnchors = Collections.unmodifiableList(anchors);
+    }
+
+    private void collectReadingAnchors(LinearLayout container, List<View> anchors) {
+        for (int i = 0; i < container.getChildCount(); i++) {
+            View row = container.getChildAt(i);
+            if (row == advancedOptions || row == appearanceOptions) {
+                collectReadingAnchors((LinearLayout) row, anchors);
+            } else {
+                anchors.add(row);
+            }
+        }
+    }
+
+    // Fixed construction order, including currently hidden rows. Adaptive
+    // preview reparenting cannot change ordinal identity.
+    List<View> getReadingAnchors() { return readingAnchors; }
+
+    View getPreviewPanel() { return previewPanel; }
+
+    View getPreviewLabel() { return previewLabel; }
+
+    void setPreviewReturnCallback(Consumer<View> callback) { previewReturnCallback = callback; }
+
+    boolean isPreviewReturnSource(View source) {
+        return (source == quickPreviewLink || source == advancedPreviewLink) && source != null
+                && source.isShown() && source.isEnabled() && previewPanel.getParent() == root;
+    }
+
+    void setReadingInteractionCallback(Runnable callback) { readingInteractionCallback = callback; }
+
+    private void readingInteraction() {
+        if (readingInteractionCallback != null) readingInteractionCallback.run();
     }
 
     private static int validFont(int id, int fallback) {
@@ -313,8 +356,7 @@ public final class OnboardingPersonalization {
 
     public View getView() { return root; }
 
-    /** One preview instance; the host can pin it on tall windows or return it to scrolling. */
-    /** Natural wrapped label height at the actual pinned panel width, not the current preview height. */
+    /** Natural wrapped panel height at the actual pinned width, not the current artwork height. */
     public int measurePinnedPreview(int width) {
         // Count the entire deck, including native tabs and wrapped caption, not just its artwork.
         int innerWidth = Math.max(0, width - previewPanel.getPaddingLeft() - previewPanel.getPaddingRight());
@@ -337,11 +379,18 @@ public final class OnboardingPersonalization {
     }
 
     /** Use the inset window height, not the scroll body's changing content height. */
+    private static int inlinePreviewArtworkHeight(int availableHeight, float fontScale) {
+        return availableHeight >= dp(780) && fontScale <= 1.15f ? PREVIEW_INLINE_DP : PREVIEW_COMPACT_DP;
+    }
+
+    boolean needsInlinePreviewViewport(int availableHeight, float fontScale) {
+        return previewPanel.getParent() == root
+                && preview.getLayoutParams().height != dp(inlinePreviewArtworkHeight(availableHeight, fontScale));
+    }
+
     public void setInlinePreviewViewport(int availableHeight, float fontScale) {
         if (previewPanel.getParent() != root) return;
-        int height = availableHeight >= dp(780) && fontScale <= 1.15f
-                ? PREVIEW_INLINE_DP : PREVIEW_COMPACT_DP;
-        setPreviewArtworkHeight(height);
+        setPreviewArtworkHeight(inlinePreviewArtworkHeight(availableHeight, fontScale));
     }
 
     private void setPreviewArtworkHeight(int heightDp) {
@@ -355,7 +404,6 @@ public final class OnboardingPersonalization {
 
     public View placePreview(boolean pinned) {
         if (!pinned && previewPanel.getParent() == root) return previewPanel;
-        View focused = previewPanel.findFocus();
         if (previewPanel.getParent() instanceof android.view.ViewGroup) {
             ((android.view.ViewGroup) previewPanel.getParent()).removeView(previewPanel);
         }
@@ -363,12 +411,6 @@ public final class OnboardingPersonalization {
         quickPreviewLink.setVisibility(pinned ? View.GONE : View.VISIBLE);
         advancedPreviewLink.setVisibility(pinned ? View.GONE : View.VISIBLE);
         if (!pinned) root.addView(previewPanel, 0, new LinearLayout.LayoutParams(-1, -2));
-        if (focused != null) {
-            // The host may not have reattached the pinned panel yet.
-            previewPanel.post(() -> {
-                if (previewPanel.isAttachedToWindow()) focused.requestFocus();
-            });
-        }
         return previewPanel;
     }
 
@@ -386,14 +428,7 @@ public final class OnboardingPersonalization {
             }
         });
         link.setOnClickListener(v -> {
-            previewLabel.setFocusable(true);
-            previewLabel.requestFocus();
-            previewPanel.requestRectangleOnScreen(new android.graphics.Rect(0, 0, previewPanel.getWidth(),
-                    previewPanel.getHeight()), true);
-            android.view.accessibility.AccessibilityManager manager =
-                    (android.view.accessibility.AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
-            if (manager != null && manager.isTouchExplorationEnabled())
-                previewLabel.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+            if (isPreviewReturnSource(v) && previewReturnCallback != null) previewReturnCallback.accept(v);
         });
         add(parent, link, 6);
         return link;
@@ -404,65 +439,97 @@ public final class OnboardingPersonalization {
     public boolean hasChanges() { return draft.hasChanges(); }
     public boolean allowsMotion() { return draft.appearanceOptionsEnabled() && draft.motion; }
     public boolean didFontApplyFail() { return fontApplyFailed; }
+    public boolean didFontApplyUnconfirmed() { return fontApplyUnconfirmed; }
+    public boolean didBooleanApplyFail() { return booleanApplyFailed; }
+    public boolean didThemeApplyFail() { return themeApplyFailed; }
+    public boolean didApplyFail() { return booleanApplyFailed || fontApplyFailed || themeApplyFailed; }
 
-    /** @return true only if changing the effective dock requires restarting navigation. */
+    private boolean checkedBooleanWrite(BooleanSupplier write) {
+        try {
+            if (write.getAsBoolean()) return true;
+        } catch (RuntimeException error) {
+            org.telegram.messenger.FileLog.e(error);
+        }
+        booleanApplyFailed = true;
+        return false;
+    }
+
+    /** @return true only for a confirmed effective dock change safe for optional restart. */
     public boolean apply() {
         if (applied) return restartRequired;
         applied = true;
-        restartRequired = draft.dockChanges();
-        if (!draft.hasChanges()) return false;
-        if (draft.style != draft.initialStyle) {
-            BuiltInFeatures.setBool(BuiltInFeatures.MATERIALLESS_REDESIGNS, draft.appearanceOptionsEnabled());
-            // Do not touch the user's stored Expressive choice when they hide redesigns.
-            if (draft.appearanceOptionsEnabled()) {
-                BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, draft.style == STYLE_EXPRESSIVE);
-            }
+        int changes = draft.changeMask();
+        if (changes == 0) return false;
+        boolean dockRelevant = (changes & (CHANGE_STYLE | CHANGE_DOCK)) != 0;
+        boolean dockBefore = dockRelevant && MainTabsUiHelper.isFloatingDock();
+        boolean styleChanged = (changes & CHANGE_STYLE) != 0;
+        boolean optionsEnabled = draft.appearanceOptionsEnabled();
+        // One editor for the master style and its related feature switches.
+        // Classic and unchanged raw values must not be written.
+        if ((changes & (CHANGE_STYLE | CHANGE_MOTION | CHANGE_LARGE)) != 0) {
+            checkedBooleanWrite(() -> BuiltInFeatures.commitAppearanceBooleans(
+                    styleChanged ? optionsEnabled : null,
+                    styleChanged && optionsEnabled ? draft.style == STYLE_EXPRESSIVE : null,
+                    (changes & CHANGE_MOTION) != 0 ? draft.motion : null,
+                    (changes & CHANGE_LARGE) != 0 ? draft.large : null));
+        }
+        if ((changes & CHANGE_DOCK) != 0) {
+            checkedBooleanWrite(() -> AppearanceConfig.floatingDock.setConfigBoolChecked(draft.dock));
+        }
+        if ((changes & CHANGE_CARDS) != 0) {
+            checkedBooleanWrite(() -> ChatCardStyle.setEnabledChecked(draft.cards));
+        }
+        if (styleChanged) {
             AndroidUtilities.clearTypefaceCache();
             Theme.refreshInterfaceFonts();
         }
-        // Classic hides these controls but keeps their last values for re-enabling.
-        if (draft.appearanceOptionsEnabled()) {
-            if (draft.dock != draft.initialDock) AppearanceConfig.floatingDock.setConfigBool(draft.dock);
-            if (draft.cards != draft.initialCards) ChatCardStyle.setEnabled(draft.cards);
-            if (draft.motion != draft.initialMotion) BuiltInFeatures.setBool(BuiltInFeatures.MATERIAL_MOTION, draft.motion);
-            if (draft.large != draft.initialLarge) BuiltInFeatures.setBool(BuiltInFeatures.LARGE_CARDS, draft.large);
-            if (draft.fontChanges()) {
-                int family = draft.font;
-                try {
-                    fontApplyFailed = !InterfaceFonts.apply(family, InterfaceFonts.weight(family), null);
-                } catch (RuntimeException e) {
-                    org.telegram.messenger.FileLog.e(e);
-                    fontApplyFailed = true;
-                }
+        if (draft.fontChanges()) {
+            int family = draft.font;
+            try {
+                InterfaceFonts.ApplyResult result = InterfaceFonts.applyChecked(family, InterfaceFonts.weight(family), null);
+                fontApplyFailed = result != InterfaceFonts.ApplyResult.APPLIED;
+                fontApplyUnconfirmed = result == InterfaceFonts.ApplyResult.UNCONFIRMED;
+            } catch (RuntimeException e) {
+                org.telegram.messenger.FileLog.e(e);
+                fontApplyFailed = true;
+                fontApplyUnconfirmed = true;
             }
         }
-        applyThemeChoice(draft.theme);
+        try {
+            themeApplyFailed = !applyThemeChoice(draft.theme);
+        } catch (RuntimeException error) {
+            org.telegram.messenger.FileLog.e(error);
+            themeApplyFailed = true;
+        }
+        // commit(false) is not proof of persistence, even if the new value is
+        // live in memory. Do not offer an intentional process kill when any
+        // boolean, theme or font persistence was unconfirmed; independent accepted changes remain.
+        // A known pre-write font rejection does not invalidate a verified dock save.
+        restartRequired = !booleanApplyFailed && !themeApplyFailed && !fontApplyUnconfirmed && dockRelevant
+                && dockBefore != MainTabsUiHelper.isFloatingDock();
         return restartRequired;
     }
 
-    private static void applyThemeChoice(int choice) {
-        if (choice == THEME_KEEP) return;
+    private static boolean applyThemeChoice(int choice) {
+        if (choice == THEME_KEEP) return true;
         if (choice == THEME_SYSTEM) {
-            Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_SYSTEM;
-            Theme.saveAutoNightThemeConfig();
-            Theme.checkAutoNightThemeConditions(true);
-            return;
+            boolean saved = Theme.setAutoNightThemeModeChecked(Theme.AUTO_NIGHT_TYPE_SYSTEM);
+            // The normal condition check may legitimately defer a visual
+            // switch during a preview or wallpaper change.
+            if (Theme.selectedAutoNightType == Theme.AUTO_NIGHT_TYPE_SYSTEM) Theme.checkAutoNightThemeConditions(true);
+            return saved && Theme.isOnboardingThemeModeCurrent(Theme.AUTO_NIGHT_TYPE_SYSTEM);
         }
+        if (!Theme.canApplyOnboardingTheme()) return false;
         boolean dark = choice == THEME_DARK;
         // Prefer a configured theme of the requested brightness over a new default theme.
         Theme.ThemeInfo active = Theme.getActiveTheme();
         Theme.ThemeInfo target = active != null && active.isDark() == dark ? active :
                 dark ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
         if (target == null || target.isDark() != dark) target = Theme.getTheme(dark ? "Night" : "Blue");
-        // A missing theme must be reported as a failed/partial save, not silently
-        // counted as a completed appearance change in the host.
-        if (target == null) throw new IllegalStateException("Requested theme unavailable");
-        Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE;
-        Theme.saveAutoNightThemeConfig();
-        Theme.cancelAutoNightThemeCallbacks();
-        // Synchronous persistence before the host optionally restarts to recreate the dock.
-        // The host rebuilds fragment views after Apply, as the normal settings screen does.
-        if (target != active || Theme.isCurrentThemeNight()) Theme.applyTheme(target, true, false);
+        if (target == null || target.isDark() != dark) return false;
+        // One checked mode+theme commit, then the existing visual apply when
+        // needed. Even an already-live manual day theme gets its key checked.
+        return Theme.applyThemeCheckedForOnboarding(target);
     }
 
     private static void setTextIfChanged(TextView view, String value) {
@@ -581,6 +648,7 @@ public final class OnboardingPersonalization {
         description.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         add(card, description, 4);
         card.setOnClickListener(v -> {
+            readingInteraction();
             draft.chooseLayoutPreset(preset);
             refresh(true);
         });
@@ -725,6 +793,7 @@ public final class OnboardingPersonalization {
         });
         text.setFocusable(true);
         text.setOnClickListener(v -> {
+            readingInteraction();
             selection.accept(value);
             refresh(changesDraft);
         });
@@ -777,6 +846,7 @@ public final class OnboardingPersonalization {
         });
         toggle.setOnCheckedChangeListener((button, checked) -> {
             if (refreshing) return;
+            readingInteraction();
             setter.accept(checked);
             refresh(true);
         });

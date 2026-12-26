@@ -4587,6 +4587,126 @@ public class Theme {
         editor.commit();
     }
 
+    /**
+     * The onboarding choice changes only the mode (and for a manual choice,
+     * the explicit day theme). Do not overwrite cached schedule/location or
+     * night theme settings, which the user did not edit here.
+     */
+    private static boolean commitOnboardingThemeSelection(int mode, ThemeInfo dayTheme,
+            OnboardingThemeSource source) {
+        SharedPreferences preferences = null;
+        String dayKey = source != null ? source.dayKey : null;
+        boolean committed = false;
+        try {
+            if (dayTheme != null) {
+                if (source == null || !source.matches(dayTheme)) return false;
+                if (source.hasFile()) {
+                    if (TextUtils.isEmpty(dayKey)) return false;
+                } else if (dayTheme != defaultTheme) {
+                    // An absent theme key reloads the actual default, not an
+                    // arbitrary pathless ThemeInfo.
+                    return false;
+                }
+            }
+            preferences = MessagesController.getGlobalMainSettings();
+            SharedPreferences.Editor editor = preferences.edit().putInt("selectedAutoNightType", mode);
+            if (dayTheme != null) {
+                if (dayKey == null) editor.remove("theme");
+                else editor.putString("theme", dayKey);
+            }
+            committed = editor.commit();
+        } catch (RuntimeException error) {
+            FileLog.e(error);
+        }
+        if (preferences == null) return false;
+        try {
+            // commit(false) or an exception can still have changed memory.
+            // Reconcile the live mode if observed; never treat it as a save
+            // acknowledgement, and do not roll back another preference write.
+            int observed = preferences.getInt("selectedAutoNightType", Integer.MIN_VALUE);
+            if (observed < AUTO_NIGHT_TYPE_NONE || observed > AUTO_NIGHT_TYPE_SYSTEM) return false;
+            selectedAutoNightType = observed;
+            if (!committed || observed != mode) return false;
+            return dayTheme == null || (dayKey == null
+                    ? !preferences.contains("theme")
+                    : dayKey.equals(preferences.getString("theme", null)));
+        } catch (RuntimeException error) {
+            FileLog.e(error);
+            return false;
+        }
+    }
+
+    /** Checked explicit mode change. The caller retains normal condition handling. */
+    public static boolean setAutoNightThemeModeChecked(int mode) {
+        if (mode < AUTO_NIGHT_TYPE_NONE || mode > AUTO_NIGHT_TYPE_SYSTEM) return false;
+        return commitOnboardingThemeSelection(mode, null, null);
+    }
+
+    /** Verify the observed mode after normal System condition handling (which may defer rendering). */
+    public static boolean isOnboardingThemeModeCurrent(int mode) {
+        return matchesOnboardingThemeSelection(mode, null, null) && selectedAutoNightType == mode;
+    }
+
+    private static String onboardingDayKey(ThemeInfo themeInfo) {
+        return themeInfo.pathToFile != null || themeInfo.assetName != null ? themeInfo.getKey() : null;
+    }
+
+    /** Pin the selected local backing and exact storage key across parsing and callbacks. */
+    private static final class OnboardingThemeSource {
+        final String pathToFile;
+        final String assetName;
+        final String dayKey;
+
+        OnboardingThemeSource(ThemeInfo themeInfo) {
+            pathToFile = themeInfo.pathToFile;
+            assetName = themeInfo.assetName;
+            dayKey = hasFile() ? themeInfo.getKey() : null;
+        }
+
+        boolean hasFile() {
+            return pathToFile != null || assetName != null;
+        }
+
+        boolean matches(ThemeInfo themeInfo) {
+            return Objects.equals(pathToFile, themeInfo.pathToFile)
+                    && Objects.equals(assetName, themeInfo.assetName)
+                    && Objects.equals(dayKey, onboardingDayKey(themeInfo));
+        }
+    }
+
+    // Only re-observe the explicitly selected settings; this is not a new
+    // persistence acknowledgement and must never write other preferences.
+    private static boolean matchesOnboardingThemeSelection(int mode, ThemeInfo dayTheme,
+            OnboardingThemeSource source) {
+        try {
+            SharedPreferences preferences = MessagesController.getGlobalMainSettings();
+            if (preferences.getInt("selectedAutoNightType", Integer.MIN_VALUE) != mode) return false;
+            if (dayTheme == null) return true;
+            if (source == null) return false;
+            boolean matchesKey = source.dayKey == null
+                    ? dayTheme == defaultTheme && !source.hasFile() && !preferences.contains("theme")
+                    : !TextUtils.isEmpty(source.dayKey) && source.dayKey.equals(preferences.getString("theme", null));
+            return matchesKey && source.matches(dayTheme);
+        } catch (RuntimeException error) {
+            FileLog.e(error);
+            return false;
+        }
+    }
+
+    /** A manual onboarding choice must not turn a temporary preview into a saved theme. */
+    public static boolean canApplyOnboardingTheme() {
+        return previousTheme == null && !changingWallpaper && !switchingNightTheme;
+    }
+
+    private static boolean commitOnboardingManualTheme(ThemeInfo themeInfo, OnboardingThemeSource source) {
+        boolean saved = commitOnboardingThemeSelection(AUTO_NIGHT_TYPE_NONE, themeInfo, source);
+        // Keep callback state consistent with the observed live mode, even
+        // when a disk commit was not confirmed.
+        if (selectedAutoNightType == AUTO_NIGHT_TYPE_NONE) cancelAutoNightThemeCallbacks();
+        return saved && source.matches(themeInfo) && canApplyOnboardingTheme()
+                && selectedAutoNightType == AUTO_NIGHT_TYPE_NONE;
+    }
+
     @SuppressLint("PrivateApi")
     private static Drawable getStateDrawable(Drawable drawable, int index) {
         if (Build.VERSION.SDK_INT >= 29 && drawable instanceof StateListDrawable) {
@@ -5871,24 +5991,83 @@ public class Theme {
     private static int applyThemeGeneration;
 
     private static void applyTheme(ThemeInfo themeInfo, boolean save, boolean removeWallpaperOverride, final boolean nightTheme) {
-        if (themeInfo == null) {
-            return;
+        applyThemeInternal(themeInfo, save, removeWallpaperOverride, nightTheme, false);
+    }
+
+    /** Checked local manual choice from onboarding; preserves normal rendering and server dispatch on success. */
+    public static boolean applyThemeCheckedForOnboarding(ThemeInfo themeInfo) {
+        if (themeInfo == null || !canApplyOnboardingTheme()) return false;
+        // A system-mode day fallback can be active without being currentDayTheme.
+        // Persist without reapplying only if the actual saved day target is already live.
+        if (themeInfo == currentTheme && themeInfo == getCurrentTheme() && !isCurrentThemeNight()) {
+            int generation = applyThemeGeneration;
+            OnboardingThemeSource source = new OnboardingThemeSource(themeInfo);
+            // The currently loaded colors do not prove the backing file can
+            // still be opened at the next startup. Validate without rendering.
+            if (source.hasFile() && readOnboardingThemeColors(source, new String[1]) == null) return false;
+            if (!canApplyOnboardingTheme() || generation != applyThemeGeneration
+                    || !source.matches(themeInfo)
+                    || !commitOnboardingManualTheme(themeInfo, source)
+                    || !isCurrentOnboardingTheme(themeInfo, generation, source)) return false;
+            // Supersede an older background apply without re-rendering or
+            // dispatching an unnecessary server save for the already-live theme.
+            applyThemeGeneration++;
+            return true;
         }
-        applyThemeGeneration++;
+        return applyThemeInternal(themeInfo, true, true, false, true);
+    }
+
+    private static SparseIntArray readOnboardingThemeColors(OnboardingThemeSource source, String[] wallpaperLink) {
+        boolean[] completed = new boolean[1];
+        SparseIntArray colors = source.assetName != null
+                ? getThemeFileValues(null, source.assetName, null, completed)
+                : getThemeFileValues(new File(source.pathToFile), null, wallpaperLink, completed);
+        return completed[0] ? colors : null;
+    }
+
+    private static boolean applyThemeInternal(ThemeInfo themeInfo, boolean save, boolean removeWallpaperOverride,
+            final boolean nightTheme, boolean checkedOnboarding) {
+        if (themeInfo == null || checkedOnboarding && !canApplyOnboardingTheme()) {
+            return false;
+        }
+        int generation = checkedOnboarding ? applyThemeGeneration : ++applyThemeGeneration;
+        OnboardingThemeSource source = checkedOnboarding ? new OnboardingThemeSource(themeInfo) : null;
         ThemeEditorView editorView = ThemeEditorView.getInstance();
-        if (editorView != null) {
+        if (!checkedOnboarding && editorView != null) {
             editorView.destroy();
         }
+        boolean applied = false;
         try {
-            if (themeInfo.pathToFile != null || themeInfo.assetName != null) {
-                if (!nightTheme && save) {
+            boolean fileTheme = checkedOnboarding ? source.hasFile() : themeInfo.pathToFile != null || themeInfo.assetName != null;
+            String[] wallpaperLink = fileTheme ? new String[1] : null;
+            SparseIntArray preparedColors = null;
+            if (checkedOnboarding) {
+                // Use the ordinary parser once, but require its actual completion
+                // receipt before persisting a file/asset selection.
+                if (fileTheme) {
+                    preparedColors = readOnboardingThemeColors(source, wallpaperLink);
+                    if (preparedColors == null) return false;
+                }
+                if (!canApplyOnboardingTheme() || generation != applyThemeGeneration
+                        || !source.matches(themeInfo)
+                        || !commitOnboardingManualTheme(themeInfo, source) || generation != applyThemeGeneration) return false;
+                generation = ++applyThemeGeneration;
+                editorView = ThemeEditorView.getInstance();
+                if (editorView != null) editorView.destroy();
+                if (!matchesOnboardingThemeSelection(AUTO_NIGHT_TYPE_NONE, themeInfo, source)
+                        || !canApplyOnboardingTheme() || generation != applyThemeGeneration
+                        || selectedAutoNightType != AUTO_NIGHT_TYPE_NONE) return false;
+            }
+            if (fileTheme) {
+                if (!checkedOnboarding && !nightTheme && save) {
                     SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                     SharedPreferences.Editor editor = preferences.edit();
                     editor.putString("theme", themeInfo.getKey());
                     editor.apply();
                 }
-                String[] wallpaperLink = new String[1];
-                if (themeInfo.assetName != null) {
+                if (checkedOnboarding) {
+                    currentColorsNoAccent = preparedColors;
+                } else if (themeInfo.assetName != null) {
                     currentColorsNoAccent = getThemeFileValues(null, themeInfo.assetName, null);
                 } else {
                     currentColorsNoAccent = getThemeFileValues(new File(themeInfo.pathToFile), null, wallpaperLink);
@@ -5965,7 +6144,7 @@ public class Theme {
                     themedWallpaperLink = null;
                 }
             } else {
-                if (!nightTheme && save) {
+                if (!checkedOnboarding && !nightTheme && save) {
                     SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                     SharedPreferences.Editor editor = preferences.edit();
                     editor.remove("theme");
@@ -5987,13 +6166,24 @@ public class Theme {
             }
             currentTheme = themeInfo;
             refreshThemeColors();
+            applied = true;
         } catch (Exception e) {
             FileLog.e(e);
         }
+        if (checkedOnboarding && (!applied || !isCurrentOnboardingTheme(themeInfo, generation, source))) return false;
         BlurSettingsBottomSheet.onThemeApplyed();
+        if (checkedOnboarding && !isCurrentOnboardingTheme(themeInfo, generation, source)) return false;
         if (previousTheme == null && save && !switchingNightTheme) {
             MessagesController.getInstance(themeInfo.account).saveTheme(themeInfo, themeInfo.getAccent(false), nightTheme, false);
         }
+        return applied && (!checkedOnboarding || isCurrentOnboardingTheme(themeInfo, generation, source));
+    }
+
+    private static boolean isCurrentOnboardingTheme(ThemeInfo themeInfo, int generation, OnboardingThemeSource source) {
+        return matchesOnboardingThemeSelection(AUTO_NIGHT_TYPE_NONE, themeInfo, source)
+                && generation == applyThemeGeneration && canApplyOnboardingTheme()
+                && selectedAutoNightType == AUTO_NIGHT_TYPE_NONE
+                && currentTheme == themeInfo && getCurrentTheme() == themeInfo;
     }
 
     private static void applyThemeInBackground(ThemeInfo themeInfo, boolean save, boolean removeWallpaperOverride, final boolean nightTheme, Runnable onDone) {
@@ -7813,6 +8003,12 @@ public class Theme {
     }
 
     public static SparseIntArray getThemeFileValues(File file, String assetName, String[] wallpaperLink) {
+        return getThemeFileValues(file, assetName, wallpaperLink, null);
+    }
+
+    private static SparseIntArray getThemeFileValues(File file, String assetName, String[] wallpaperLink,
+            boolean[] completed) {
+        if (completed != null) completed[0] = false;
         FileInputStream stream = null;
         SparseIntArray stringMap = new SparseIntArray();
         try {
@@ -7820,6 +8016,9 @@ public class Theme {
             int currentPosition = 0;
             if (assetName != null) {
                 file = getAssetFile(assetName);
+                // getAssetFile tolerates a failed copy; checked onboarding
+                // must not claim that a stale/truncated asset was loaded.
+                if (completed != null && !AndroidUtil.hasSameAssetContent(assetName, file)) return stringMap;
             }
             stream = new FileInputStream(file);
             int idx;
@@ -7886,6 +8085,7 @@ public class Theme {
                 MonetHelper.enforceLinkContrast(stringMap);
             }
             stringMap.put(key_wallpaperFileOffset, wallpaperFileOffset);
+            if (completed != null) completed[0] = true;
         } catch (Throwable e) {
             FileLog.e(e);
         } finally {
@@ -7894,6 +8094,7 @@ public class Theme {
                     stream.close();
                 }
             } catch (Exception e) {
+                if (completed != null) completed[0] = false;
                 FileLog.e(e);
             }
         }

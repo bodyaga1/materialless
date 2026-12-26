@@ -49,7 +49,10 @@ public class UpdaterSheetChannelTest extends SheetBase {
         void setImageResource(int id) {}
         void setColorFilter(Object o) {}
     }
-    static class Notes { String text=""; void update(String v,String n,String r,int provider) { text=n; } }
+    static class Notes {
+        String text="", revisions="";
+        void update(String v,String n,String r,int provider) { text=n; revisions=r; }
+    }
     static class ScrollView extends View { void scrollTo(int x,int y) {} }
     static class LineProgressView extends View { float value; void setProgress(float v,boolean animate) { value=v; } }
     static class Fragment { Activity getParentActivity() { return new Activity(); } }
@@ -122,10 +125,10 @@ public class UpdaterSheetChannelTest extends SheetBase {
             final boolean beta;
             final String v;
             long apkSize=100,published;
-            String revisionNotes="";
             Release(ChannelSelection selection,String name) { channelGeneration=selection.generation();beta=selection.beta();v=name; }
             String displayVersion() { return v; }
             String notes() { return v+" notes"; }
+            String localizedRevisionNotes() { return v+" revisions"; }
         }
         // PRODUCTION_RELEASE_GENERATION
         static void fetchDetailed(DetailedCheckCallback callback) { checks.add(callback);selections.add(channelSelection()); }
@@ -161,7 +164,8 @@ public class UpdaterSheetChannelTest extends SheetBase {
     static void assertTrue(boolean b,String detail) { if(!b)throw new AssertionError(detail); }
     static void assertOffer(UpdaterSheetChannelTest sheet,String v) {
         assertTrue(sheet.state==STATE_AVAILABLE&&sheet.release!=null&&v.equals(sheet.release.v)
-            &&sheet.notesScroll.visibility==View.VISIBLE&&sheet.notesView.text.equals(v+" notes")&&sheet.actionButton.enabled,"missing current "+v+" offer");
+            &&sheet.notesScroll.visibility==View.VISIBLE&&sheet.notesView.text.equals(v+" notes")
+            &&sheet.notesView.revisions.equals(v+" revisions")&&sheet.actionButton.enabled,"missing current "+v+" offer");
     }
     static void assertChecking(UpdaterSheetChannelTest sheet) {
         assertTrue(sheet.state==STATE_CHECKING&&sheet.release==null&&sheet.notesScroll.visibility==View.GONE

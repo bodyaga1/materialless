@@ -18,10 +18,8 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
-import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.LocaleController;
-import org.telegram.messenger.MediaController;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
@@ -33,14 +31,8 @@ import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.LaunchActivity;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.Locale;
-import java.util.UUID;
 
-import app.exteraless.backup.EtgBackup;
 import app.exteraless.backup.EtgBackupUi;
 import app.exteraless.general.GeneralConfig;
 import com.google.firebase.crashlytics.FirebaseCrashlytics;
@@ -50,6 +42,7 @@ import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.config.ConfigItem;
 import tw.nekomimi.nekogram.helpers.AppRestartHelper;
 import tw.nekomimi.nekogram.helpers.SettingsBackupHelper;
+import tw.nekomimi.nekogram.helpers.SettingsBackupPickerOrigin;
 import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
 import xyz.nextalone.nagram.NaConfig;
 import tw.nekomimi.nekogram.ui.cells.HeaderCell;
@@ -64,8 +57,6 @@ public class OpenExteraOtherActivity extends BaseNekoSettingsActivity {
 
     /** Кнопка удаления остаётся заблокированной 30 секунд. */
     private static final long DELETE_ACCOUNT_DELAY = 30_000L;
-
-    private static final int ETG_IMPORT_REQUEST_CODE = 22;
 
     private int googleHeaderRow;
     private int crashReportsRow;
@@ -96,6 +87,9 @@ public class OpenExteraOtherActivity extends BaseNekoSettingsActivity {
     private int bottomDividerRow;
 
     private CountDownTimer deleteAccountTimer;
+    private SettingsBackupPickerOrigin<OpenExteraOtherActivity> pendingEtgPicker;
+    private SettingsBackupPickerOrigin<OpenExteraOtherActivity> etgImportRoute;
+    private SettingsBackupPickerOrigin<OpenExteraOtherActivity> etgPreparedRoute;
 
     public OpenExteraOtherActivity() {
         super();
@@ -115,6 +109,9 @@ public class OpenExteraOtherActivity extends BaseNekoSettingsActivity {
 
     @Override
     public void onFragmentDestroy() {
+        clearPendingEtgPicker();
+        etgImportRoute = null;
+        etgPreparedRoute = null;
         cancelDeleteAccountTimer();
         super.onFragmentDestroy();
     }
@@ -313,55 +310,70 @@ public class OpenExteraOtherActivity extends BaseNekoSettingsActivity {
     }
 
     private void openEtgFilePicker() {
+        if (pendingEtgPicker != null) {
+            if (pendingEtgPicker.currentActivity() != null) return;
+            clearPendingEtgPicker();
+        }
+        SettingsBackupPickerOrigin<OpenExteraOtherActivity> origin = new SettingsBackupPickerOrigin<>(this);
+        Activity activity = origin.currentActivity();
+        if (activity == null) return;
         Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
         intent.setType("*/*");
         intent.addCategory(Intent.CATEGORY_OPENABLE);
+        // A newly requested picker supersedes earlier, unconfirmed routing.
+        etgImportRoute = null;
+        etgPreparedRoute = null;
+        int requestCode = origin.registerRequest();
+        if (requestCode < 0) {
+            AlertUtil.showSimpleAlert(activity, getString(R.string.LocalConfigRestorePickerUnavailable));
+            return;
+        }
+        pendingEtgPicker = origin;
         try {
-            startActivityForResult(intent, ETG_IMPORT_REQUEST_CODE);
+            activity.startActivityForResult(intent, requestCode);
         } catch (Exception e) {
-            AlertUtil.showSimpleAlert(getParentActivity(), e);
+            clearPendingEtgPicker();
+            AlertUtil.showSimpleAlert(activity, e);
         }
     }
 
-    /**
-     * Выбранный файл копируется в кэш под своим расширением: провайдер отдаёт content://,
-     * а читать бэкап удобнее обычным файлом.
-     */
+    private void clearPendingEtgPicker() {
+        if (pendingEtgPicker != null) pendingEtgPicker.releaseRequest();
+        pendingEtgPicker = null;
+    }
+
     @Override
     public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
-        if (requestCode != ETG_IMPORT_REQUEST_CODE) {
+        if (!SettingsBackupPickerOrigin.isPickerRequest(requestCode)) {
             super.onActivityResultFragment(requestCode, resultCode, data);
             return;
         }
+        SettingsBackupPickerOrigin<OpenExteraOtherActivity> origin = pendingEtgPicker;
+        if (origin == null || !origin.matchesRequest(requestCode)) return;
+        clearPendingEtgPicker();
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
             return;
         }
-        Uri uri = data.getData();
-        String name = MediaController.getFileName(uri);
-        boolean json = name != null && name.toLowerCase(Locale.ROOT).endsWith(".json");
-        File file = new File(AndroidUtilities.getCacheDir(),
-                UUID.randomUUID().toString().replace("-", "") + (json ? ".nekox-settings.json" : EtgBackup.EXTENSION));
-        try (InputStream input = ApplicationLoader.applicationContext.getContentResolver().openInputStream(uri)) {
-            if (input == null) {
-                return;
-            }
-            try (OutputStream output = new FileOutputStream(file)) {
-                byte[] buffer = new byte[4096];
-                int read;
-                while ((read = input.read(buffer)) != -1) {
-                    output.write(buffer, 0, read);
-                }
-                output.flush();
-            }
-        } catch (Exception e) {
-            AlertUtil.showSimpleAlert(getParentActivity(), e);
-            return;
-        }
-        if (json) {
-            SettingsBackupHelper.importSettings(getParentActivity(), file);
-        } else {
-            EtgBackupUi.confirmImport(this, file);
-        }
+        Activity activity = origin.currentActivity();
+        if (activity == null) return;
+        etgImportRoute = origin;
+        etgPreparedRoute = null;
+        // Only a weak picker ticket is captured by the worker/confirmation callbacks.
+        SettingsBackupHelper.routeSettingsFromUri(activity, data.getData(),
+                () -> isCurrentEtgRoute(origin), uri -> confirmRoutedEtgImport(origin, uri));
+    }
+
+    private static boolean isCurrentEtgRoute(SettingsBackupPickerOrigin<OpenExteraOtherActivity> origin) {
+        OpenExteraOtherActivity owner = origin.currentFragment();
+        return owner != null && owner.etgImportRoute == origin;
+    }
+
+    private static void confirmRoutedEtgImport(SettingsBackupPickerOrigin<OpenExteraOtherActivity> origin, Uri uri) {
+        OpenExteraOtherActivity owner = origin.currentFragment();
+        if (owner == null || owner.etgImportRoute != origin || owner.etgPreparedRoute == origin) return;
+        owner.etgPreparedRoute = origin;
+        // Keep the original route through background validation, consent and restart.
+        EtgBackupUi.confirmImportAsync(origin, uri, () -> isCurrentEtgRoute(origin));
     }
 
     private void showResetSettingsDialog() {

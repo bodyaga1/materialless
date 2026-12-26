@@ -43,8 +43,15 @@ def test_welcome_actions_are_persistent_and_art_is_an_illustration():
     assert "entryUtilities.addView(cloudSettings" in create
     assert "if (page == WELCOME && !fromSettings) requestExit(false)" in create
     assert "if (page == WELCOME && !fromSettings) nextPage()" in create
-    assert "cloudSettings.setOnClickListener(v -> requestCloudSettings())" in create
-    assert "bringPlugins.setOnClickListener(v -> openMigrationFromWelcome())" in create
+    bring = create.split("bringPlugins.setOnClickListener(v -> {", 1)[1].split("});", 1)[0]
+    assert bring.index("if (v != bringPlugins) return;") < bring.index("onExplicitReadingInteraction();") < bring.index("openMigrationFromWelcome();")
+    cloud = create.split("cloudSettings.setOnClickListener(v -> {", 1)[1].split("});", 1)[0]
+    assert cloud.index("if (v != cloudSettings) return;") < cloud.index("onExplicitReadingInteraction();") < cloud.index("requestCloudSettings();")
+    classic = create.split("classicIntro.setOnClickListener(v -> {", 1)[1].split("});", 1)[0]
+    assert classic.index("if (v != classicIntro) return;") < classic.index("onExplicitReadingInteraction();") < classic.index("requestExit(true);")
+    for listener in (bring, cloud, classic):
+        assert listener.index("page != WELCOME") < listener.index("onExplicitReadingInteraction();")
+        assert listener.index("!v.isShown() || !v.isEnabled()") < listener.index("onExplicitReadingInteraction();")
     assert "bringPlugins.setVisibility(atEntry ? View.VISIBLE : View.GONE)" in chrome
     assert "R.string.OBFlowArtCaption" in source
     assert "A glimpse of materialless" in (ROOT / "TMessagesProj/src/main/res/values/strings_oe_onboarding_flow.xml").read_text()

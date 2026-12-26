@@ -2,7 +2,9 @@ package app.exteraless.backup;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ContentResolver;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.text.TextUtils;
 
 import com.google.gson.Gson;
@@ -16,17 +18,19 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.Utilities;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileReader;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 
 import app.exteraless.OpenExteraConfig;
 import app.exteraless.appearance.AppearanceConfig;
 import app.exteraless.chats.ChatsConfig;
+import app.exteraless.drawer.MainMenuItem;
 import app.exteraless.drawer.MainMenuLayout;
 import app.exteraless.general.GeneralConfig;
 import app.exteraless.icons.IconPacksConfig;
@@ -66,8 +70,6 @@ public final class EtgBackup {
     private static final int RECENT_STICKERS_DEFAULT = 20;
     private static final int RECENT_STICKERS_MAX = 200;
 
-    private static final long MAX_BACKUP_BYTES = 32L * 1024 * 1024;
-
     private static List<Entry> entries;
 
     private EtgBackup() {
@@ -88,17 +90,24 @@ public final class EtgBackup {
         final double min;
         final double max;
         final Predicate<String> stringCheck;
+        final IntPredicate importIntCheck;
         final Reader reader;
         final Applier applier;
 
         Entry(String section, String key, int kind, double min, double max,
               Predicate<String> stringCheck, Reader reader, Applier applier) {
+            this(section, key, kind, min, max, stringCheck, null, reader, applier);
+        }
+
+        Entry(String section, String key, int kind, double min, double max,
+              Predicate<String> stringCheck, IntPredicate importIntCheck, Reader reader, Applier applier) {
             this.section = section;
             this.key = key;
             this.kind = kind;
             this.min = min;
             this.max = max;
             this.stringCheck = stringCheck;
+            this.importIntCheck = importIntCheck;
             this.reader = reader;
             this.applier = applier;
         }
@@ -118,7 +127,9 @@ public final class EtgBackup {
                 FileLog.e(e);
                 continue;
             }
-            if (value == null || !isExpected(entry, value)) {
+            // The writer's toEtg table is independent of supported import
+            // values, including intentional lossy aliases. Keep its old policy.
+            if (value == null || !isExpected(entry, value, false)) {
                 continue;
             }
             JsonObject section = root.getAsJsonObject(entry.section);
@@ -147,16 +158,144 @@ public final class EtgBackup {
 
     public static JsonObject readBackup(File file) {
         try {
-            String content = readAndDecrypt(file);
-            if (TextUtils.isEmpty(content)) {
-                return null;
-            }
-            JsonElement parsed = GSON.fromJson(content, JsonElement.class);
-            return parsed != null && parsed.isJsonObject() ? parsed.getAsJsonObject() : null;
-        } catch (Exception e) {
-            FileLog.e(e);
+            return readBackupForImport(file);
+        } catch (Exception ignored) {
+            // A selected backup can contain private values. Do not log paths,
+            // parser exceptions or contents, even on this legacy null-result API.
             return null;
         }
+    }
+
+    /** Pure worker entry point; no config loading or writes. */
+    public static JsonObject readBackupForImport(File file) throws IOException {
+        return EtgBackupReader.read(file, GSON);
+    }
+
+    /** Pure worker entry point for a selected content URI. */
+    public static JsonObject readBackupForImport(ContentResolver resolver, Uri uri) throws IOException {
+        return EtgBackupReader.read(resolver, uri, GSON);
+    }
+
+    /** Capture the existing table on main; the resulting validation is read-only. */
+    public static ImportValidation captureImportValidation() {
+        return new ImportValidation(entries());
+    }
+
+    private static final class AcceptedEntry {
+        final Entry entry;
+        final JsonPrimitive value;
+
+        AcceptedEntry(Entry entry, JsonPrimitive value) {
+            this.entry = entry;
+            this.value = value;
+        }
+    }
+
+    public static final class ImportValidation {
+        private final List<Entry> validationEntries;
+
+        private ImportValidation(List<Entry> entries) {
+            validationEntries = Collections.unmodifiableList(new ArrayList<>(entries));
+        }
+
+        /** Pure worker validation. Never call an Entry reader or applier here. */
+        public PreparedImport prepare(JsonObject root) {
+            List<AcceptedEntry> accepted = new ArrayList<>();
+            for (Entry entry : validationEntries) {
+                JsonElement value = valueOf(root, entry);
+                if (value != null && isExpected(entry, value)) {
+                    JsonPrimitive primitive = value.getAsJsonPrimitive();
+                    // Use the same getters as the existing appliers. This
+                    // avoids parsing a large accepted numeric spelling again
+                    // on main, without changing range/rounding/remap behavior.
+                    if (entry.kind == KIND_INT) {
+                        primitive = new JsonPrimitive(primitive.getAsInt());
+                    } else if (entry.kind == KIND_FLOAT) {
+                        primitive = new JsonPrimitive(primitive.getAsFloat());
+                    } else if (SECTION_EXTERA.equals(entry.section)
+                            && ("mainMenuLayout".equals(entry.key) || "mainMenuHiddenItems".equals(entry.key))) {
+                        // These two appliers parse an ID array, not its literal
+                        // spelling. Keep the same IDs/order, but no large input
+                        // string for their later bounded parse on main.
+                        primitive = new JsonPrimitive(GSON.toJson(parseIds(primitive.getAsString())));
+                    }
+                    accepted.add(new AcceptedEntry(entry, primitive));
+                }
+            }
+            return new PreparedImport(accepted);
+        }
+    }
+
+    /** Opaque set of validated values, independent of the parsed input tree. */
+    public static final class PreparedImport {
+        private final List<AcceptedEntry> accepted;
+
+        private PreparedImport(List<AcceptedEntry> accepted) {
+            this.accepted = Collections.unmodifiableList(new ArrayList<>(accepted));
+        }
+
+        public int countKnownKeys() {
+            return accepted.size();
+        }
+    }
+
+    /**
+     * The two ETG menu keys describe one local preference. Collect accepted
+     * halves (null means absent/rejected, an empty list is explicit), then
+     * apply them together after the final bottom navigation mode is known.
+     */
+    private static final class MenuImport {
+        private List<Integer> visible;
+        private List<Integer> hidden;
+
+        boolean collect(Entry entry, JsonElement value) {
+            if (!SECTION_EXTERA.equals(entry.section)) {
+                return false;
+            }
+            if ("mainMenuLayout".equals(entry.key)) {
+                visible = parseIds(value.getAsString());
+                return true;
+            }
+            if ("mainMenuHiddenItems".equals(entry.key)) {
+                hidden = parseIds(value.getAsString());
+                return true;
+            }
+            return false;
+        }
+
+        int apply() {
+            if (visible == null && hidden == null) {
+                return 0;
+            }
+            try {
+                MainMenuLayout.saveImported(visible, hidden);
+                return (visible != null ? 1 : 0) + (hidden != null ? 1 : 0);
+            } catch (Exception ignored) {
+                // Do not count either half of a failed combined save, or log
+                // potentially private input values.
+                return 0;
+            }
+        }
+    }
+
+    /** Main only, after confirmation; apply both menu halves as one setting. */
+    public static int applyPreparedImport(PreparedImport prepared) {
+        if (prepared == null || prepared.accepted.isEmpty()) return 0;
+        ensureConfigsLoaded();
+        int applied = 0;
+        MenuImport menu = new MenuImport();
+        for (AcceptedEntry accepted : prepared.accepted) {
+            try {
+                if (menu.collect(accepted.entry, accepted.value)) {
+                    continue;
+                }
+                accepted.entry.applier.apply(accepted.value);
+                applied++;
+            } catch (Exception ignored) {
+                // An applier exception may contain a private backup value.
+            }
+        }
+        return applied + menu.apply();
     }
 
     /** Сколько настроек в файле мы понимаем — заодно проверка, что файл вообще наш. */
@@ -175,36 +314,23 @@ public final class EtgBackup {
     public static int applyBackup(JsonObject root) {
         ensureConfigsLoaded();
         int applied = 0;
+        MenuImport menu = new MenuImport();
         for (Entry entry : entries()) {
             JsonElement value = valueOf(root, entry);
             if (value == null || !isExpected(entry, value)) {
                 continue;
             }
             try {
+                if (menu.collect(entry, value)) {
+                    continue;
+                }
                 entry.applier.apply(value);
                 applied++;
             } catch (Exception e) {
                 FileLog.e(e);
             }
         }
-        return applied;
-    }
-
-    // ---- Чтение файла ----
-
-    private static String readAndDecrypt(File file) throws Exception {
-        if (file.length() > MAX_BACKUP_BYTES) {
-            return null;
-        }
-        StringBuilder builder = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                builder.append(line);
-            }
-        }
-        String content = builder.toString();
-        return InvisibleEncryptor.isEncrypted(content) ? InvisibleEncryptor.decode(content) : content;
+        return applied + menu.apply();
     }
 
     private static JsonElement valueOf(JsonObject root, Entry entry) {
@@ -237,6 +363,10 @@ public final class EtgBackup {
     // ---- Проверка значений ----
 
     private static boolean isExpected(Entry entry, JsonElement element) {
+        return isExpected(entry, element, true);
+    }
+
+    private static boolean isExpected(Entry entry, JsonElement element, boolean importing) {
         if (element == null || !element.isJsonPrimitive()) {
             return false;
         }
@@ -246,7 +376,8 @@ public final class EtgBackup {
                 return primitive.isBoolean();
             case KIND_INT: {
                 Integer value = exactInteger(primitive);
-                return value != null && value >= entry.min && value <= entry.max;
+                return value != null && value >= entry.min && value <= entry.max
+                        && (!importing || entry.importIntCheck == null || entry.importIntCheck.test(value));
             }
             case KIND_FLOAT: {
                 if (!primitive.isNumber()) {
@@ -562,11 +693,11 @@ public final class EtgBackup {
         list.add(new Entry(SECTION_EXTERA, "mainMenuLayout", KIND_STRING, 0, 0,
                 value -> isIdArray(value, true),
                 () -> new JsonPrimitive(GSON.toJson(MainMenuLayout.getLayout())),
-                value -> MainMenuLayout.save(parseIds(value.getAsString()), MainMenuLayout.getHiddenItems())));
+                value -> MainMenuLayout.saveImported(parseIds(value.getAsString()), null)));
         list.add(new Entry(SECTION_EXTERA, "mainMenuHiddenItems", KIND_STRING, 0, 0,
                 value -> isIdArray(value, false),
                 () -> new JsonPrimitive(GSON.toJson(MainMenuLayout.getHiddenItems())),
-                value -> MainMenuLayout.save(MainMenuLayout.getLayout(), parseIds(value.getAsString()))));
+                value -> MainMenuLayout.saveImported(null, parseIds(value.getAsString()))));
     }
 
     private static void addPluginEntries(List<Entry> list) {
@@ -631,7 +762,11 @@ public final class EtgBackup {
      */
     private static void remap(List<Entry> list, String key, ConfigItem item, int min, int max,
                               int[] toOurs, int[][] toEtg) {
-        list.add(new Entry(SECTION_EXTERA, key, KIND_INT, min, max, null,
+        // Negative entries deliberately have no local equivalent. Validation
+        // and application share this immutable mapping, including on the worker.
+        final int[] importMap = toOurs.clone();
+        IntPredicate supported = index -> index >= 0 && index < importMap.length && importMap[index] >= 0;
+        list.add(new Entry(SECTION_EXTERA, key, KIND_INT, min, max, null, supported,
                 () -> {
                     int current = item.Int();
                     for (int[] pair : toEtg) {
@@ -643,9 +778,10 @@ public final class EtgBackup {
                 },
                 value -> {
                     int index = value.getAsInt();
-                    if (index >= 0 && index < toOurs.length && toOurs[index] >= 0) {
-                        item.setConfigInt(toOurs[index]);
+                    if (!supported.test(index)) {
+                        throw new IllegalArgumentException("Unsupported mapped setting");
                     }
+                    item.setConfigInt(importMap[index]);
                 }));
     }
 
@@ -712,6 +848,7 @@ public final class EtgBackup {
                 return false;
             }
             ArrayList<Integer> seen = new ArrayList<>();
+            boolean compatible = parsed.getAsJsonArray().size() == 0;
             for (JsonElement element : parsed.getAsJsonArray()) {
                 if (!element.isJsonPrimitive()) {
                     return false;
@@ -720,17 +857,21 @@ public final class EtgBackup {
                 if (id == null) {
                     return false;
                 }
-                if (id == -1) {
+                if (id == MainMenuItem.DIVIDER.getId()) {
                     if (!allowDivider) {
                         return false;
                     }
+                    compatible = true;
                 } else if (seen.contains(id)) {
                     return false;
                 } else {
                     seen.add(id);
+                    compatible |= MainMenuItem.getById(id) != null;
                 }
             }
-            return true;
+            // An explicit empty list is meaningful; a nonempty list made
+            // entirely of foreign IDs cannot express a compatible layout.
+            return compatible;
         } catch (Exception e) {
             return false;
         }
@@ -748,8 +889,8 @@ public final class EtgBackup {
                     }
                 }
             }
-        } catch (Exception e) {
-            FileLog.e(e);
+        } catch (Exception ignored) {
+            // Do not log selected backup contents during preparation or apply.
         }
         return ids;
     }

@@ -95,6 +95,39 @@ public class ConfigItem {
         saveConfig();
     }
 
+    /**
+     * Checked synchronous write for callers that may restart the process.
+     * A failed commit can still have changed SharedPreferences in memory:
+     * reconcile the cached value, but never count that as durable success.
+     */
+    public boolean setConfigBoolChecked(boolean v) {
+        synchronized (NekoConfig.sync) {
+            if (type != configTypeBool) return false;
+            SharedPreferences preferences;
+            try {
+                preferences = NekoConfig.getPreferences();
+            } catch (RuntimeException error) {
+                FileLog.e(error);
+                return false;
+            }
+            boolean committed = false;
+            try {
+                committed = preferences.edit().putBoolean(key, v).commit();
+            } catch (RuntimeException error) {
+                FileLog.e(error);
+            }
+            try {
+                boolean observed = preferences.getBoolean(key, (boolean) defaultValue);
+                value = observed;
+                return committed && preferences.contains(key) && observed == v;
+            } catch (RuntimeException error) {
+                // Keep the last known cache if even the memory read fails.
+                FileLog.e(error);
+                return false;
+            }
+        }
+    }
+
     public void setConfigInt(int v) {
         value = v;
         saveConfig();

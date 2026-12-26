@@ -3,11 +3,14 @@
 Host-only: CLOUD_SETTINGS_TEST_CLASSPATH can supply the project's Gson and a JVM org.json jar.
 """
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
 
 import pytest
+
+from java_source import java_block
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPERS = ROOT / "TMessagesProj/src/main/java/tw/nekomimi/nekogram/helpers"
@@ -81,7 +84,7 @@ def test_cloud_settings_commit_and_privacy(tmp_path):
         public class R {
             public static class string {
                 public static int ImportSettingsAlert, Import, NagramX, RestartAppToTakeEffect, OK, BackupSettings,
-                    ExportSettingsIncludeApiKeys, ExportTheme, Cancel;
+                    ExportSettingsIncludeApiKeys, ExportTheme, Cancel, CloudConfigNoSupportedSettings;
             }
             public static class drawable { public static int msg_photo_settings_solar; }
         }
@@ -158,7 +161,7 @@ def test_cloud_settings_commit_and_privacy(tmp_path):
         "xyz.nextalone.nagram.helper.LocalPremiumStatusHelper": 'public static final String KEY_PREFIX="useLocalEmojiStatusData_";',
         "app.exteraless.appearance.InterfaceFonts": "public static final int CUSTOM=5, LAST_CUSTOM=7, LAST_FAMILY=18, REGULAR=0, BOLD=2;",
         "app.exteraless.utils.FaveStickersBackup":
-            'public static final String KEY="fave"; public static int restores; public static org.json.JSONObject export() { return new org.json.JSONObject(); } public static void restore(com.google.gson.JsonElement e) { restores++; }',
+            'public static final String KEY="fave"; public static int restores; public static org.json.JSONObject export() { return new org.json.JSONObject(); } public static int restore(com.google.gson.JsonElement e, java.util.function.Consumer<Boolean> done) { restores++; return 0; }',
     }.items():
         stub(cls, f"public class {cls.split('.')[-1]} {{ {fields} }}")
     stub("tw.nekomimi.nekogram.utils.AlertUtil", """
@@ -188,9 +191,70 @@ def test_cloud_settings_commit_and_privacy(tmp_path):
             public static void triggerRebirth(android.content.Context c, android.content.Intent i) {}
         }
     """)
+    # Compile the exact production settings paths, without unrelated Android
+    # picker, restart, or URI/worker UI methods in the same source class.
+    helper = (HELPERS / "SettingsBackupHelper.java").read_text(encoding="utf-8")
+    methods = "\n".join(java_block(helper, signature) for signature in (
+        "public static String backupSettingsJson(boolean isCloud, int indentSpaces)",
+        "public static String backupSettingsJson(boolean isCloud, int indentSpaces, boolean includeApiKeys)",
+        "private static SharedPreferences preferences(",
+        "private static boolean validCloudValue(",
+        "private static boolean validCloudFont(",
+        "public static void importCloudSettings(String json, boolean includeApiKeys)",
+        "static JsonObject parseCloudSettings(",
+        "public static void importCloudSettings(JsonObject configJson)",
+        "static final class CloudNoSupportedSettingsException",
+        "public static final class CloudRestoreException",
+        "static synchronized void applyCloudSettings(",
+        "private static void putPreference(",
+        "private static boolean portableFont(",
+        "static final class CloudBackupSnapshot",
+        "static CloudBackupSnapshot captureCloudBackup(",
+        "static String serializeCloudBackup(CloudBackupSnapshot snapshot)",
+        "private static String serializeCloudBackup(CloudBackupSnapshot snapshot, int indentSpaces)",
+        "private static Map<String, Object> captureSection(",
+        "private static Map<String, Map<String, Object>> capturePortableAppearance(",
+        "private static void exportPortableAppearance(",
+        "private static void writeSnapshotSection(",
+        "private static boolean isPortableFontEntry(",
+        "private static boolean isCompatibleRestoredValue(",
+        "private static void spToJSON(String sp, JSONObject object, Function<String, Boolean> filter)",
+        "private static void spToJSON(String sp, JSONObject object, Function<String, Boolean> filter, boolean includeApiKeys)",
+        "private static boolean allowsExportEntry(",
+        "private static String encodedBackupKey(",
+        "public static void importSettings(JsonObject configJson)",
+        "private static int importPreferenceSections(",
+        "private static boolean isCompatibleConfigValue(",
+        "private static boolean isDeviceSpecificPushKey(",
+    ))
+    methods += "\n" + re.search(r"(?m)^    private record CloudChange\([^\n]+\) \{\}$", helper).group(0)
+    imports = """import static org.telegram.messenger.LocaleController.getString;
+import android.app.Activity;
+import android.content.Context;
+import android.content.SharedPreferences;
+import com.google.gson.*;
+import com.google.gson.stream.*;
+import com.radolyn.ayugram.messages.AyuSavePreferences;
+import com.radolyn.ayugram.utils.AyuGhostPreferences;
+import java.io.*;
+import java.math.BigDecimal;
+import java.util.*;
+import java.util.function.Function;
+import kotlin.text.StringsKt;
+import org.json.*;
+import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.PushListenerController;
+import org.telegram.messenger.R;
+import tw.nekomimi.nekogram.DialogConfig;
+import tw.nekomimi.nekogram.NekoConfig;
+import tw.nekomimi.nekogram.config.ConfigItem;
+import xyz.nextalone.nagram.NaConfig;
+import xyz.nextalone.nagram.helper.*;
+"""
+    stub("tw.nekomimi.nekogram.helpers.SettingsBackupHelper",
+         imports + "public final class SettingsBackupHelper {\n" + methods + "\n}\n")
     harness = Path(__file__).with_name("CloudSettingsRestoreHarness.java")
     subprocess.run([javac, "-cp", deps, "-d", str(tmp_path), *map(str, stubs.values()),
-                    str(HELPERS / "SettingsBackupPolicy.java"), str(HELPERS / "SettingsBackupHelper.java"),
-                    str(harness)], check=True)
+                    str(HELPERS / "SettingsBackupPolicy.java"), str(harness)], check=True)
     subprocess.run([java, "-cp", os.pathsep.join((str(tmp_path), deps)),
                     "tw.nekomimi.nekogram.helpers.CloudSettingsRestoreHarness"], check=True)

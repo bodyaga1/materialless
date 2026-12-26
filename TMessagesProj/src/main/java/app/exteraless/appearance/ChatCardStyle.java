@@ -1,5 +1,6 @@
 package app.exteraless.appearance;
 
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -10,6 +11,7 @@ import android.view.ViewGroup;
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessagesController;
 import org.telegram.ui.ActionBar.Theme;
 
@@ -53,6 +55,32 @@ public final class ChatCardStyle {
     public static void setEnabled(boolean value) {
         enabled = value;
         MessagesController.getGlobalMainSettings().edit().putBoolean(PREF_KEY, value).apply();
+    }
+
+    /** Checked write; a failed disk commit may still update the in-memory preference. */
+    public static boolean setEnabledChecked(boolean value) {
+        SharedPreferences preferences;
+        try {
+            preferences = MessagesController.getGlobalMainSettings();
+        } catch (RuntimeException error) {
+            FileLog.e(error);
+            return false;
+        }
+        boolean committed = false;
+        try {
+            committed = preferences.edit().putBoolean(PREF_KEY, value).commit();
+        } catch (RuntimeException error) {
+            FileLog.e(error);
+        }
+        try {
+            boolean observed = preferences.getBoolean(PREF_KEY, true);
+            enabled = observed;
+            return committed && preferences.contains(PREF_KEY) && observed == value;
+        } catch (RuntimeException error) {
+            // Keep the last known cache if even the memory read fails.
+            FileLog.e(error);
+            return false;
+        }
     }
 
     public static int getBackdropPreset() {

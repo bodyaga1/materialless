@@ -47,8 +47,8 @@
     <string name="OEGeneralImportEtgSettings">استيراد الإعدادات</string>
     <string name="OEGeneralExportFormatFull">جميع الإعدادات (.json)</string>
     <string name="OEGeneralExportFormatExtera">صيغة exteraGram (.extera)</string>
-    <string name="OEGeneralImportEtgConfirm">ستحل %1$d من الإعدادات في هذا الملف محل الإعدادات الحالية.</string>
-    <string name="OEGeneralImportEtgEmpty">لم يُعثر على إعدادات exteraGram في هذا الملف.</string>
+    <string name="OEGeneralImportEtgConfirm">عدد الإعدادات المتوافقة في هذا الملف: %1$d. ستُستبدل قيمها الحالية فقط.</string>
+    <string name="OEGeneralImportEtgEmpty">لم يُعثر على إعدادات exteraGram متوافقة في هذا الملف.</string>
     <string name="OEGeneralImportEtgDone">تم استيراد الإعدادات: %1$d</string>
     <string name="OEGeneralResetSettings">إعادة تعيين الإعدادات</string>
     <string name="OEGeneralResetSettingsInfo">ستُعاد جميع الإعدادات إلى قيمها الافتراضية وسيُعاد تشغيل التطبيق.</string>

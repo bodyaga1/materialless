@@ -143,24 +143,33 @@ jobs:
         run: |
           CHANGELOG_FILE="$RUNNER_TEMP/ci-commits.txt"
           : > "$CHANGELOG_FILE"
-          PREV_TAG=""
-          if [ "$CHANNEL" = "beta" ] && [ -n "$RELEASE_TAG" ]; then
-            PREV_TAG=$(git tag -l "${VERSION_BASE}-beta.*" | grep -vx "$RELEASE_TAG" | sort -V | tail -1 || true)
-          elif [ "$CHANNEL" = "stable" ] && [ -n "$RELEASE_TAG" ]; then
-            PREV_TAG=$(git tag --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$RELEASE_TAG" | head -1 || true)
-          fi
-          if [ -z "$PREV_TAG" ] && [ "$CHANNEL" = "beta" ]; then
-            PREV_TAG=$(gh release list --limit 100 --json tagName,publishedAt \
-              -q 'sort_by(.publishedAt) | reverse | .[0].tagName // empty' 2>/dev/null || true)
-          fi
-          if [ -n "$PREV_TAG" ]; then
-            git log --format=%s "${PREV_TAG}..${GITHUB_SHA}" > "$CHANGELOG_FILE" 2>/dev/null || : > "$CHANGELOG_FILE"
-          fi
-          if [ ! -s "$CHANGELOG_FILE" ]; then
-            jq -r '(.commits // []) | map(.message | split("\n")[0]) | .[]' "$GITHUB_EVENT_PATH" > "$CHANGELOG_FILE" 2>/dev/null || true
-          fi
-          if [ ! -s "$CHANGELOG_FILE" ]; then
-            git log -1 --format=%s "$GITHUB_SHA" > "$CHANGELOG_FILE"
+          if [ "$CHANNEL" = "beta" ]; then
+            PUBLISHED_FILE="$RUNNER_TEMP/ci-published-releases.json"
+            PUBLISHED_ARGS=()
+            if gh release list --limit 100 --json tagName,publishedAt,isDraft > "$PUBLISHED_FILE"; then
+              PUBLISHED_ARGS=(--published-releases "$PUBLISHED_FILE")
+            fi
+            BEFORE=""
+            if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+              BEFORE=$(jq -r '.before // empty' "$GITHUB_EVENT_PATH" 2>/dev/null || true)
+            fi
+            python3 .github/scripts/beta_commit_range.py \
+              --head "$GITHUB_SHA" --release-tag "$RELEASE_TAG" \
+              "${PUBLISHED_ARGS[@]}" --push-before "$BEFORE" > "$CHANGELOG_FILE"
+          else
+            PREV_TAG=""
+            if [ "$CHANNEL" = "stable" ] && [ -n "$RELEASE_TAG" ]; then
+              PREV_TAG=$(git tag --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$RELEASE_TAG" | head -1 || true)
+            fi
+            if [ -n "$PREV_TAG" ]; then
+              git log --format=%s "${PREV_TAG}..${GITHUB_SHA}" > "$CHANGELOG_FILE" 2>/dev/null || : > "$CHANGELOG_FILE"
+            fi
+            if [ ! -s "$CHANGELOG_FILE" ]; then
+              jq -r '(.commits // []) | map(.message | split("\n")[0]) | .[]' "$GITHUB_EVENT_PATH" > "$CHANGELOG_FILE" 2>/dev/null || true
+            fi
+            if [ ! -s "$CHANGELOG_FILE" ]; then
+              git log -1 --format=%s "$GITHUB_SHA" > "$CHANGELOG_FILE"
+            fi
           fi
           echo "CI_COMMITS_FILE=$CHANGELOG_FILE" >> "$GITHUB_ENV"
       - name: Verify published release APK

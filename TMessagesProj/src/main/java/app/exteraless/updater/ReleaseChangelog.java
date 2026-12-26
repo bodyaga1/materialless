@@ -11,7 +11,78 @@ public final class ReleaseChangelog {
     private static final Pattern BETA = Pattern.compile("(?i)(\\d+\\.\\d+\\.\\d+)-beta\\.(\\d+)");
     private static final Pattern HEADING = Pattern.compile("^#{1,2}\\s+(?:(?:Версия|Version)\\s+)?[vV]?(\\d+\\.\\d+\\.\\d+(?:-beta\\.\\d+)?)\\s*#*\\s*$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
+    private static final Pattern BETA_NOTES_MARKER = Pattern.compile("(?m)^[ \\t]*<!-- materialless-beta-notes:v1 -->[ \\t]*$");
+    private static final Pattern RELEASE_DRAFT_MARKER = Pattern.compile(
+            "(?m)^[ \\t]*<!-- materialless-release-tag:(?:v?\\d+\\.\\d+\\.\\d+-beta\\.\\d+|v\\d+\\.\\d+\\.\\d+|\\d+\\.\\d+\\.\\d+-v[1-9]\\d*) -->[ \\t]*\\z");
+    private static final Pattern ENGLISH_DETAILS = Pattern.compile(
+            "(?ims)^\\s*<details>\\s*<summary>\\s*English\\s*</summary>\\s*(.*?)\\s*</details>\\s*\\z");
+    private static final Pattern ENGLISH_SUMMARY = Pattern.compile("(?i)<summary>\\s*English\\s*</summary>");
+    private static final Pattern MARKDOWN_HEADING = Pattern.compile("^#{1,6}(?:\\s+.*)?$");
+    private static final Pattern REVISION_HEAD = Pattern.compile(
+            "(?m)^[ \\t]*<!-- materialless-revision-head: (\\d+\\.\\d+\\.\\d+) v(\\d+) -->[ \\t]*$");
+
     private ReleaseChangelog() {
+    }
+
+    /** Cached assets are readable only in the locale in which they were fetched. */
+    public static String matchingLocale(String text, String loadedLanguage, String currentLanguage) {
+        return currentLanguage != null && currentLanguage.equals(loadedLanguage) ? text : null;
+    }
+
+    /** Extract a single language before the Markdown renderer sees the release body. */
+    public static String localizedReleaseBody(String markdown, boolean russian) {
+        if (markdown == null) return "";
+        String text = markdown.replace("\uFEFF", "").replace("\r", "").trim();
+        // The workflow retains this draft identity comment on publication. Only
+        // remove an exact final workflow marker, never unrelated trailing content.
+        text = RELEASE_DRAFT_MARKER.matcher(text).replaceFirst("").trim();
+        boolean betaNotes = BETA_NOTES_MARKER.matcher(text).find();
+        text = BETA_NOTES_MARKER.matcher(text).replaceAll("").trim();
+        Matcher english = ENGLISH_DETAILS.matcher(text);
+        if (english.find()) {
+            String ru = text.substring(0, english.start()).trim();
+            String en = english.group(1).trim();
+            if (russian) return hasNoteContent(ru) ? ru : "";
+            if (!hasNoteContent(en)) return "";
+            // The new beta format uses a neutral release label instead of a Russian heading.
+            String first = ru.split("\n", 2)[0].trim();
+            return betaNotes && HEADING.matcher(first).matches() ? first + "\n\n" + en : en;
+        }
+        // An English disclosure that is not the expected complete final block is not safe to split.
+        if (ENGLISH_SUMMARY.matcher(text).find() || !hasNoteContent(text)) return "";
+        if (betaNotes) return russian ? text : "";
+        // Legacy releases did not tag language. Never silently display an English-only
+        // or mixed development subject in the Russian UI; retain clearly Russian prose.
+        return !russian || clearlyRussian(text) ? text : "";
+    }
+
+    private static boolean hasNoteContent(String text) {
+        for (String raw : text.split("\n")) {
+            String line = raw.trim();
+            if (!line.isEmpty() && !MARKDOWN_HEADING.matcher(line).matches() && !line.startsWith("<!--")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean clearlyRussian(String text) {
+        boolean found = false;
+        for (String raw : text.split("\n")) {
+            String line = raw.trim();
+            if (line.isEmpty() || HEADING.matcher(line).matches()) continue;
+            for (int i = 0; i < line.length();) {
+                int cp = line.codePointAt(i);
+                i += Character.charCount(cp);
+                if (!Character.isLetter(cp)) continue;
+                // Russian alphabet and Cyrillic supplement, without new Android UnicodeScript APIs.
+                // Russian-led subjects may contain technical English names, never English-led subjects.
+                if (cp < 0x0400 || cp > 0x052f) return false;
+                found = true;
+                break;
+            }
+        }
+        return found;
     }
 
     public static String collect(String markdown, String installed, String target) {
@@ -104,6 +175,37 @@ public final class ReleaseChangelog {
             return order != 0 ? order : Integer.compare(b.number, a.number);
         });
         return result;
+    }
+
+    /** New revision assets declare the actual source revision, independent of the beta release tag. */
+    private static Revision revisionHead(String markdown) {
+        if (markdown == null) return null;
+        Matcher matcher = REVISION_HEAD.matcher(markdown.replace("\uFEFF", "").replace("\r", ""));
+        if (!matcher.find()) return null;
+        try {
+            int number = Integer.parseInt(matcher.group(2));
+            if (number > 0 && version(matcher.group(1)) != null) {
+                return new Revision(matcher.group(1), number, "");
+            }
+        } catch (NumberFormatException ignored) {
+        }
+        return null;
+    }
+
+    public static List<Revision> revisionsForRelease(String markdown, String release) {
+        List<Revision> result = revisions(markdown);
+        Revision head = isBeta(release) ? revisionHead(markdown) : null;
+        String sourceBase = head == null ? base(release) : head.base;
+        result.removeIf(entry -> !entry.base.equals(sourceBase) || entry.body.isEmpty()
+                || head != null && entry.number > head.number);
+        return result;
+    }
+
+    public static boolean hasRevision(String markdown, String sourceBase, int number) {
+        for (Revision entry : revisions(markdown)) {
+            if (entry.base.equals(sourceBase) && entry.number == number && !entry.body.isEmpty()) return true;
+        }
+        return false;
     }
 
     public static boolean isBeta(String version) {

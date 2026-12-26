@@ -66,8 +66,9 @@
     <string name="OEGeneralImportEtgSettings">Import settings</string>
     <string name="OEGeneralExportFormatFull">All settings (.json)</string>
     <string name="OEGeneralExportFormatExtera">exteraGram format (.extera)</string>
-    <string name="OEGeneralImportEtgConfirm">%1$d settings from this file will replace the current ones.</string>
-    <string name="OEGeneralImportEtgEmpty">No exteraGram settings found in this file.</string>
+    <string name="OEGeneralImportEtgConfirm">Compatible settings in this file: %1$d. Only their current values will be replaced.</string>
+    <string name="OEGeneralImportEtgEmpty">No compatible exteraGram settings found in this file.</string>
+    <string name="OEGeneralImportEtgSwitchAccount">To import this backup, switch to the account for this chat in the main app and open the file again.</string>
     <string name="OEGeneralImportEtgDone">Settings imported: %1$d</string>
     <string name="OEGeneralResetSettings">Reset Settings</string>
     <string name="OEGeneralResetSettingsInfo">All settings will be reset to their default values, and the app will restart.</string>

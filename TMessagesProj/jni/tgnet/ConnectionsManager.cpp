@@ -647,6 +647,13 @@ void ConnectionsManager::cleanUp(bool resetKeys, int32_t datacenterId) {
                 iter++;
                 continue;
             }
+#ifdef ANDROID
+            if (request->accountSessionGuard && !request->accountRequestMayBeSent) {
+                request->rejectAccountSession(currentDatacenterId);
+                iter = requestsQueue.erase(iter);
+                continue;
+            }
+#endif
             if (request->onCompleteRequestCallback != nullptr) {
                 auto error = new TL_error();
                 error->code = -1000;
@@ -1995,10 +2002,24 @@ int32_t ConnectionsManager::sendRequest(TLObject *object, onCompleteFunc onCompl
 }
 
 #ifdef ANDROID
-void ConnectionsManager::sendRequest(TLObject *object, onCompleteFunc onComplete, onQuickAckFunc onQuickAck, onWriteToSocketFunc onWriteToSocket, onRequestClearFunc onClear, uint32_t flags, uint32_t datacenterId, ConnectionType connectionType, bool immediate, int32_t requestToken) {
-    scheduleTask([&, requestToken, object, onComplete, onQuickAck, onWriteToSocket, onClear, flags, datacenterId, connectionType, immediate] {
+void ConnectionsManager::sendRequest(TLObject *object, onCompleteFunc onComplete, onQuickAckFunc onQuickAck, onWriteToSocketFunc onWriteToSocket, onRequestClearFunc onClear, uint32_t flags, uint32_t datacenterId, ConnectionType connectionType, bool immediate, int32_t requestToken,
+                                     int64_t expectedUserId, std::function<bool(bool)> canEnqueue, std::function<void()> onDefinitelyUnsent) {
+    scheduleTask([&, requestToken, object, onComplete, onQuickAck, onWriteToSocket, onClear, flags, datacenterId, connectionType, immediate, expectedUserId, canEnqueue, onDefinitelyUnsent] {
+        // Never defer a request belonging to an exact authorization into waitingLoginRequests.
+        // The Java check also rejects the same UID after re-authorization, not just another UID.
+        if (canEnqueue && (expectedUserId <= 0 || currentUserId != expectedUserId || !canEnqueue(true))) {
+            delete object;
+            if (onDefinitelyUnsent) onDefinitelyUnsent();
+            return;
+        }
         if (LOGS_ENABLED) DEBUG_D("send request %p - %s", object, typeid(*object).name());
         auto request = new Request(instanceNum, requestToken, connectionType, flags, datacenterId, onComplete, onQuickAck, onWriteToSocket, onClear);
+        if (canEnqueue) {
+            request->accountSessionGuard = [this, expectedUserId, canEnqueue](bool checkConsent) {
+                return currentUserId == expectedUserId && canEnqueue(checkConsent);
+            };
+            request->onAccountRequestDefinitelyUnsent = onDefinitelyUnsent;
+        }
         request->rawRequest = object;
         request->rpcRequest = wrapInLayer(object, getDatacenterWithId(datacenterId), request);
         if (LOGS_ENABLED) DEBUG_D("send request wrapped %p - %s", request->rpcRequest.get(), typeid(*(request->rpcRequest.get())).name());
@@ -2006,6 +2027,7 @@ void ConnectionsManager::sendRequest(TLObject *object, onCompleteFunc onComplete
         if (cancelledIterator != tokensToBeCancelled.end()) {
             if (LOGS_ENABLED) DEBUG_D("(2) request is cancelled before sending, token %d", requestToken);
             tokensToBeCancelled.erase(cancelledIterator);
+            if (request->accountSessionGuard) request->rejectAccountSession(currentDatacenterId);
             delete request;
             return;
         }
@@ -2535,6 +2557,13 @@ void ConnectionsManager::processRequestQueue(uint32_t connectionTypes, uint32_t 
 
     for (auto iter = runningRequests.begin(); iter != runningRequests.end();) {
         Request *request = iter->get();
+#ifdef ANDROID
+        if (request->accountSessionGuard && !request->accountSessionGuard(false)) {
+            request->rejectAccountSession(currentDatacenterId);
+            iter = runningRequests.erase(iter);
+            continue;
+        }
+#endif
         if (request->cancelled) {
             if (request->doNotClearOnDrop && currentTime > request->clearAfter) {
                 DEBUG_D("16) erase request %d 0x%" PRIx64, request->requestToken, request->messageId);
@@ -2812,6 +2841,13 @@ void ConnectionsManager::processRequestQueue(uint32_t connectionTypes, uint32_t 
 
     for (auto iter = requestsQueue.begin(); iter != requestsQueue.end();) {
         Request *request = iter->get();
+#ifdef ANDROID
+        if (request->accountSessionGuard && !request->accountSessionGuard(!request->accountRequestMayBeSent)) {
+            request->rejectAccountSession(currentDatacenterId);
+            iter = requestsQueue.erase(iter);
+            continue;
+        }
+#endif
         if (request->cancelled) {
             iter = requestsQueue.erase(iter);
             if (LOGS_ENABLED)
@@ -3041,6 +3077,9 @@ void ConnectionsManager::processRequestQueue(uint32_t connectionTypes, uint32_t 
         if (!hasPendingRequestsForConnection(connection)) {
             connection->resetLastEventTime();
         }
+#ifdef ANDROID
+        if (request->accountSessionGuard) request->accountRequestMayBeSent = true;
+#endif
         runningRequests.push_back(std::move(*iter));
 
         switch (request->connectionType & 0x0000ffff) {

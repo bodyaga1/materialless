@@ -15,7 +15,6 @@ import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
-import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
@@ -28,17 +27,14 @@ import org.telegram.ui.DocumentSelectActivity;
 import org.telegram.ui.LaunchActivity;
 
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.ArrayList;
-import java.util.UUID;
 
 import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.helpers.AppRestartHelper;
 import tw.nekomimi.nekogram.helpers.CloudSettingsHelper;
 import tw.nekomimi.nekogram.helpers.PasscodeHelper;
 import tw.nekomimi.nekogram.helpers.SettingsBackupHelper;
+import tw.nekomimi.nekogram.helpers.SettingsBackupPickerOrigin;
 import tw.nekomimi.nekogram.utils.AlertUtil;
 
 public class NekoSettingsActivity extends BaseNekoSettingsActivity {
@@ -61,6 +57,8 @@ public class NekoSettingsActivity extends BaseNekoSettingsActivity {
 
 
     private int aboutRow;
+    private SettingsBackupPickerOrigin<NekoSettingsActivity> pendingBackupPicker;
+    private SettingsBackupPickerOrigin<NekoSettingsActivity> backupImportRoute;
 
     @Override
     protected void updateRows() {
@@ -249,42 +247,61 @@ public class NekoSettingsActivity extends BaseNekoSettingsActivity {
     }
 
     private void openFilePicker() {
+        if (pendingBackupPicker != null) {
+            if (pendingBackupPicker.currentActivity() != null) return;
+            clearPendingBackupPicker();
+        }
+        SettingsBackupPickerOrigin<NekoSettingsActivity> origin = new SettingsBackupPickerOrigin<>(this);
+        Activity activity = origin.currentActivity();
+        if (activity == null) return;
         Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
         intent.setType("application/json");
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        try {
-            startActivityForResult(intent, 21);
-        } catch (android.content.ActivityNotFoundException ex) {
-            AlertUtil.showSimpleAlert(getParentActivity(), ex);
+        backupImportRoute = null;
+        int requestCode = origin.registerRequest();
+        if (requestCode < 0) {
+            AlertUtil.showSimpleAlert(activity, getString(R.string.LocalConfigRestorePickerUnavailable));
+            return;
         }
+        pendingBackupPicker = origin;
+        try {
+            activity.startActivityForResult(intent, requestCode);
+        } catch (RuntimeException ex) {
+            clearPendingBackupPicker();
+            AlertUtil.showSimpleAlert(activity, ex);
+        }
+    }
+
+    private void clearPendingBackupPicker() {
+        if (pendingBackupPicker != null) pendingBackupPicker.releaseRequest();
+        pendingBackupPicker = null;
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        clearPendingBackupPicker();
+        backupImportRoute = null;
+        super.onFragmentDestroy();
     }
 
     @Override
     public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
-        if (requestCode == 21 && resultCode == Activity.RESULT_OK && data != null) {
+        SettingsBackupPickerOrigin<NekoSettingsActivity> origin = pendingBackupPicker;
+        if (origin == null || !origin.matchesRequest(requestCode)) return;
+        clearPendingBackupPicker();
+        if (resultCode == Activity.RESULT_OK && data != null) {
             Uri uri = data.getData();
-            if (uri != null) {
-                File cacheDir = AndroidUtilities.getCacheDir();
-                String tempFile = UUID.randomUUID().toString().replace("-", "") + ".nekox-settings.json";
-                File file = new File(cacheDir.getPath(), tempFile);
-                try {
-                    final InputStream inputStream = ApplicationLoader.applicationContext.getContentResolver().openInputStream(uri);
-                    if (inputStream != null) {
-                        OutputStream outputStream = new FileOutputStream(file);
-                        final byte[] buffer = new byte[4 * 1024];
-                        int read;
-                        while ((read = inputStream.read(buffer)) != -1) {
-                            outputStream.write(buffer, 0, read);
-                        }
-                        inputStream.close();
-                        outputStream.flush();
-                        outputStream.close();
-                        SettingsBackupHelper.importSettings(getParentActivity(), file);
-                    }
-                } catch (Exception ignore) {
-                }
+            Activity activity = origin.currentActivity();
+            if (uri != null && activity != null) {
+                backupImportRoute = origin;
+                SettingsBackupHelper.importSettingsFromUri(activity, uri, () -> isCurrentBackupRoute(origin));
             }
             super.onActivityResultFragment(requestCode, resultCode, data);
         }
+    }
+
+    private static boolean isCurrentBackupRoute(SettingsBackupPickerOrigin<NekoSettingsActivity> origin) {
+        NekoSettingsActivity owner = origin.currentFragment();
+        return owner != null && owner.backupImportRoute == origin;
     }
 }

@@ -51,15 +51,32 @@ public final class InvisibleEncryptor {
     }
 
     public static String decode(String text) {
+        if (text == null) return null;
         try {
-            String[] parts = text.replaceFirst("^" + PREFIX, "").split(SEPARATOR);
-            byte[] bytes = new byte[parts.length];
-            for (int i = 0; i < parts.length; i++) {
-                bytes[i] = (byte) toNum(parts[i]);
+            // The old split(SEPARATOR) created a String for every byte. Even
+            // a bounded encoded backup can have millions of tokens.
+            int start = text.startsWith(PREFIX) ? PREFIX.length() : 0;
+            int end = text.length();
+            // Java split with its default zero limit discards all trailing
+            // empty tokens, except that an empty input yields one empty token.
+            while (end > start && text.charAt(end - 1) == SEPARATOR.charAt(0)) end--;
+            if (end == start && text.length() != start) return "";
+            int count = 1;
+            for (int i = start; i < end; i++) {
+                if (text.charAt(i) == SEPARATOR.charAt(0)) count++;
+            }
+            byte[] bytes = new byte[count];
+            int tokenStart = start;
+            int index = 0;
+            for (int i = start; i <= end; i++) {
+                if (i == end || text.charAt(i) == SEPARATOR.charAt(0)) {
+                    bytes[index++] = (byte) toNum(text, tokenStart, i);
+                    tokenStart = i + 1;
+                }
             }
             return new String(bytes, StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            FileLog.e(e);
+        } catch (Exception ignored) {
+            // Preserve the old fallback without exposing selected input.
             return text;
         }
     }
@@ -71,12 +88,16 @@ public final class InvisibleEncryptor {
         return text.matches(PATTERN);
     }
 
-    private static int toNum(String text) {
+    private static int toNum(String text, int start, int end) {
         int value = 0;
-        for (int i = 0; i < text.length(); i++) {
-            int position = text.length() - i;
-            int digit = ALPHABET.indexOf(text.substring(position - 1, position));
-            value += (int) (digit * Math.pow(BASE, i));
+        for (int position = end - 1, i = 0; position >= start; position--, i++) {
+            int digit = ALPHABET.indexOf(text.charAt(position));
+            // 11^9 exceeds Integer.MAX_VALUE. Match the old double-to-int
+            // saturation for malformed overlong tokens without repeated pow;
+            // zero remains zero even when the old product became NaN.
+            value += i >= 9
+                    ? digit > 0 ? Integer.MAX_VALUE : digit < 0 ? Integer.MIN_VALUE : 0
+                    : (int) (digit * Math.pow(BASE, i));
         }
         return value;
     }

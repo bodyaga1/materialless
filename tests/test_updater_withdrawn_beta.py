@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 @unittest.skipUnless(shutil.which("javac"), "JDK required")
 class UpdaterWithdrawnBetaTests(unittest.TestCase):
     def test_withdrawn_betas_and_corrective_upgrade(self):
+        from java_source import java_block
+
         path = ROOT / "TMessagesProj/src/main/java/app/exteraless/updater/GitHubUpdater.java"
         source = path.read_text(encoding="utf-8")
         harness = (ROOT / "tests/updater/UpdaterWithdrawnBetaTest.java").read_text(encoding="utf-8")
@@ -39,8 +41,11 @@ class UpdaterWithdrawnBetaTests(unittest.TestCase):
                         "static Boolean newer(Release r, boolean beta) throws Exception {return isNewer(r);}")
         harness = (harness.replace("// PRODUCTION_RELEASE", section("    public static final class Release", "    public interface CheckCallback"))
                    .replace("// PRODUCTION_SELECTION", selection).replace("// PRODUCTION_ADAPTERS", adapters))
+        if "private static String notesLanguage(" in source:
+            harness = harness.replace("// PRODUCTION_NOTES_LANGUAGE", java_block(source, "private static String notesLanguage("))
         with tempfile.TemporaryDirectory() as directory:
             test = Path(directory) / "UpdaterWithdrawnBetaTest.java"
             test.write_text(harness, encoding="utf-8")
-            subprocess.run(["javac", "-encoding", "UTF-8", "-d", directory, str(test)], check=True)
+            subprocess.run(["javac", "-encoding", "UTF-8", "-d", directory,
+                            str(path.with_name("ReleaseChangelog.java")), str(test)], check=True)
             subprocess.run(["java", "-cp", directory, "UpdaterWithdrawnBetaTest"], check=True)

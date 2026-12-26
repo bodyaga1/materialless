@@ -355,7 +355,10 @@ public class MediaDataController extends BaseController {
     private boolean[] emojiStatusesFromCacheFetched = new boolean[4];
     private boolean[] emojiStatusesFetching = new boolean[4];
 
+    private final java.util.concurrent.atomic.AtomicLong faveStickerImportGeneration = new java.util.concurrent.atomic.AtomicLong();
+
     public void cleanup() {
+        faveStickerImportGeneration.incrementAndGet();
         for (int a = 0; a < recentStickers.length; a++) {
             if (recentStickers[a] != null) {
                 recentStickers[a].clear();
@@ -940,67 +943,163 @@ public class MediaDataController extends BaseController {
     }
 
     public void importFaveStickers(ArrayList<TLRPC.Document> documents) {
-        if (documents == null || documents.isEmpty()) {
+        importFaveStickers(documents, getUserConfig().getClientUserId(), null);
+    }
+
+    public long getFaveStickerImportGeneration() {
+        return faveStickerImportGeneration.get();
+    }
+
+    public boolean isFaveStickerImportCurrent(long expectedUserId, long generation) {
+        return expectedUserId != 0 && faveStickerImportGeneration.get() == generation
+                && getUserConfig().getClientUserId() == expectedUserId;
+    }
+
+    // The existing JNI begin/commit wrappers discard SQLite's result code.
+    // These checked SQL statements run only on this account's storage queue.
+    private static void executeFaveStickerImportSql(SQLiteDatabase database, String sql) throws SQLiteException {
+        SQLitePreparedStatement statement = database.executeFast(sql);
+        try {
+            // JNI step: 1 = SQLITE_DONE, 0 = SQLITE_ROW, -1 = SQLITE_BUSY.
+            if (statement.step() != 1) {
+                throw new SQLiteException("Favorite stickers SQL did not finish: " + sql);
+            }
+        } finally {
+            statement.dispose();
+        }
+    }
+
+    private static void writeImportedFaveSticker(SQLiteDatabase database, TLRPC.Document document, long date) throws Exception {
+        NativeByteBuffer data = new NativeByteBuffer(document.getObjectSize());
+        SQLitePreparedStatement state = null;
+        try {
+            document.serializeToStream(data);
+            state = database.executeFast("REPLACE INTO web_recent_v3 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            state.bindString(1, String.valueOf(document.id));
+            state.bindInteger(2, 5);
+            state.bindString(3, "");
+            state.bindString(4, "");
+            state.bindString(5, "");
+            state.bindInteger(6, 0);
+            state.bindInteger(7, 0);
+            state.bindInteger(8, 0);
+            state.bindLong(9, date);
+            state.bindByteBuffer(10, data);
+            if (state.step() != 1) {
+                throw new SQLiteException("Favorite sticker write did not finish");
+            }
+        } finally {
+            // JNI binds the byte buffer with SQLITE_STATIC: finalize first.
+            if (state != null) state.dispose();
+            data.reuse();
+        }
+    }
+
+    /**
+     * Reports success on the UI thread after a checked local DB commit, also
+     * when all supplied valid documents were already present. No network write.
+     */
+    public void importFaveStickers(ArrayList<TLRPC.Document> documents, long expectedUserId,
+                                   java.util.function.Consumer<Boolean> completion) {
+        importFaveStickers(documents, expectedUserId, getFaveStickerImportGeneration(), completion);
+    }
+
+    /**
+     * The caller may pin this generation when admitting a multi-account restore.
+     * A same-UID logout/relogin must not revive an earlier admitted batch.
+     */
+    public void importFaveStickers(ArrayList<TLRPC.Document> documents, long expectedUserId, long generation,
+                                   java.util.function.Consumer<Boolean> completion) {
+        final java.util.concurrent.atomic.AtomicBoolean delivered = new java.util.concurrent.atomic.AtomicBoolean();
+        final java.util.function.Consumer<ArrayList<TLRPC.Document>> finish = added -> AndroidUtilities.runOnUIThread(() -> {
+            if (!delivered.compareAndSet(false, true)) return;
+            boolean success = added != null && isFaveStickerImportCurrent(expectedUserId, generation);
+            if (success && !added.isEmpty()) {
+                try {
+                    HashSet<Long> present = new HashSet<>();
+                    for (TLRPC.Document document : recentStickers[TYPE_FAVE]) {
+                        present.add(document.id);
+                    }
+                    for (TLRPC.Document document : added) {
+                        if (present.add(document.id)) {
+                            recentStickers[TYPE_FAVE].add(document);
+                        }
+                    }
+                    getNotificationCenter().postNotificationName(NotificationCenter.recentDocumentsDidLoad, false, TYPE_FAVE);
+                } catch (Exception e) {
+                    // The disk commit has already completed. Do not lose the
+                    // result due to a cache or notification observer exception.
+                    FileLog.e(e);
+                }
+            }
+            if (completion != null) completion.accept(success && isFaveStickerImportCurrent(expectedUserId, generation));
+        });
+
+        if (documents == null || documents.isEmpty() || !isFaveStickerImportCurrent(expectedUserId, generation)) {
+            finish.accept(null);
             return;
         }
-        getMessagesStorage().getStorageQueue().postRunnable(() -> {
-            final ArrayList<TLRPC.Document> added = new ArrayList<>();
-            SQLiteDatabase database = getMessagesStorage().getDatabase();
-            try {
-                HashSet<String> known = new HashSet<>();
-                int date = Integer.MAX_VALUE;
-                SQLiteCursor cursor = database.queryFinalized("SELECT id, date FROM web_recent_v3 WHERE type = 5");
-                while (cursor.next()) {
-                    known.add(cursor.stringValue(0));
-                    date = Math.min(date, cursor.intValue(1));
-                }
-                cursor.dispose();
-                date = date == Integer.MAX_VALUE ? documents.size() : date - 1;
-                database.beginTransaction();
-                SQLitePreparedStatement state = database.executeFast("REPLACE INTO web_recent_v3 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-                for (TLRPC.Document document : documents) {
-                    if (!(document instanceof TLRPC.TL_document) || !known.add("" + document.id)) {
-                        continue;
+
+        final ArrayList<TLRPC.Document> snapshot = new ArrayList<>(documents);
+        try {
+            boolean posted = getMessagesStorage().getStorageQueue().postRunnable(() -> {
+                SQLiteDatabase database = null;
+                boolean ownTransaction = false;
+                ArrayList<TLRPC.Document> committed = null;
+                try {
+                    if (!isFaveStickerImportCurrent(expectedUserId, generation)) return;
+                    database = getMessagesStorage().getDatabase();
+                    if (database == null) throw new SQLiteException("Favorite stickers database unavailable");
+                    // Refuse to join/commit an unrelated open transaction.
+                    // Roll back only a transaction whose BEGIN actually succeeded.
+                    executeFaveStickerImportSql(database, "BEGIN IMMEDIATE");
+                    ownTransaction = true;
+
+                    final HashSet<String> known = new HashSet<>();
+                    long date = Long.MAX_VALUE;
+                    SQLiteCursor cursor = database.queryFinalized("SELECT id, date FROM web_recent_v3 WHERE type = 5");
+                    try {
+                        while (cursor.next()) {
+                            known.add(cursor.stringValue(0));
+                            date = Math.min(date, cursor.longValue(1));
+                        }
+                    } finally {
+                        cursor.dispose();
                     }
-                    state.requery();
-                    state.bindString(1, "" + document.id);
-                    state.bindInteger(2, 5);
-                    state.bindString(3, "");
-                    state.bindString(4, "");
-                    state.bindString(5, "");
-                    state.bindInteger(6, 0);
-                    state.bindInteger(7, 0);
-                    state.bindInteger(8, 0);
-                    state.bindInteger(9, date--);
-                    NativeByteBuffer data = new NativeByteBuffer(document.getObjectSize());
-                    document.serializeToStream(data);
-                    state.bindByteBuffer(10, data);
-                    state.step();
-                    data.reuse();
-                    added.add(document);
-                }
-                state.dispose();
-                database.commitTransaction();
-            } catch (Exception e) {
-                FileLog.e(e);
-                database.commitTransaction();
-            }
-            if (added.isEmpty()) {
-                return;
-            }
-            AndroidUtilities.runOnUIThread(() -> {
-                HashSet<Long> present = new HashSet<>();
-                for (TLRPC.Document document : recentStickers[TYPE_FAVE]) {
-                    present.add(document.id);
-                }
-                for (TLRPC.Document document : added) {
-                    if (present.add(document.id)) {
-                        recentStickers[TYPE_FAVE].add(document);
+                    date = known.isEmpty() ? snapshot.size() : Math.max(Long.MIN_VALUE + 1, date) - 1;
+
+                    boolean accepted = false;
+                    final ArrayList<TLRPC.Document> added = new ArrayList<>();
+                    for (TLRPC.Document document : snapshot) {
+                        if (!(document instanceof TLRPC.TL_document)) continue;
+                        accepted = true;
+                        if (!known.add(String.valueOf(document.id))) continue;
+                        writeImportedFaveSticker(database, document, date);
+                        if (date > Long.MIN_VALUE) date--;
+                        added.add(document);
                     }
+                    if (!accepted || !isFaveStickerImportCurrent(expectedUserId, generation)) return;
+                    executeFaveStickerImportSql(database, "COMMIT");
+                    ownTransaction = false;
+                    committed = added;
+                } catch (Exception e) {
+                    FileLog.e(e);
+                } finally {
+                    if (ownTransaction) {
+                        try {
+                            executeFaveStickerImportSql(database, "ROLLBACK");
+                        } catch (Exception e) {
+                            FileLog.e(e);
+                        }
+                    }
+                    finish.accept(committed);
                 }
-                getNotificationCenter().postNotificationName(NotificationCenter.recentDocumentsDidLoad, false, TYPE_FAVE);
             });
-        });
+            if (!posted) finish.accept(null);
+        } catch (Exception e) {
+            FileLog.e(e);
+            finish.accept(null);
+        }
     }
 
     public boolean isStickerInFavorites(TLRPC.Document document) {

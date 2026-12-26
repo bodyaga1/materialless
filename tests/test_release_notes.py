@@ -71,3 +71,16 @@ class ReleaseNotesTests(unittest.TestCase):
         )
         self.assertIn("Intermediate", notes)
         self.assertNotIn("Old stable", notes)
+
+    def test_beta_section_between_stable_sections_does_not_leak_into_stable_notes(self):
+        notes = self.render_stable(
+            "1.9.3 v2", ["v1.9.1"],
+            {
+                "ru": "## 1.9.3\n- Новое\n## 1.9.3-beta.1\n- Только бета\n## 1.9.2\n- Далее\n",
+                "en": "## 1.9.3\n- Current\n## 1.9.3-beta.1\n- Beta only\n## 1.9.2\n- Earlier\n",
+            },
+        )
+        for expected in ("Новое", "Current", "Далее", "Earlier"):
+            self.assertIn(expected, notes)
+        for beta_only in ("Только бета", "Beta only", "1.9.3-beta.1"):
+            self.assertNotIn(beta_only, notes)

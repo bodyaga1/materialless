@@ -21,6 +21,8 @@ jmethodID jclass_RequestTimeDelegate_run;
 jclass jclass_ConnectionsManager;
 jmethodID jclass_ConnectionsManager_onRequestClear;
 jmethodID jclass_ConnectionsManager_onRequestComplete;
+jmethodID jclass_ConnectionsManager_isRequestAccountSessionCurrent;
+jmethodID jclass_ConnectionsManager_onRequestDefinitelyUnsent;
 jmethodID jclass_ConnectionsManager_onRequestQuickAck;
 jmethodID jclass_ConnectionsManager_onRequestWriteToSocket;
 jmethodID jclass_ConnectionsManager_onUnparsedMessageReceived;
@@ -106,10 +108,20 @@ jint getTimeDifference(JNIEnv *env, jclass c, jint instanceNum) {
     return ConnectionsManager::getInstance(instanceNum).getTimeDifference();
 }
 
-void sendRequest(JNIEnv *env, jclass c, jint instanceNum, jlong object, jint flags, jint datacenterId, jint connectionType, jboolean immediate, jint token, jint downloadSize) {
+static void sendRequestImpl(jint instanceNum, jlong object, jint flags, jint datacenterId, jint connectionType, jboolean immediate, jint token, jint downloadSize, bool guarded, jlong expectedUserId) {
     TL_api_request *request = new TL_api_request();
     request->request = (NativeByteBuffer *) (intptr_t) object;
     request->downloadSize = downloadSize > 0 ? (uint32_t) downloadSize : 0;
+    std::function<bool(bool)> canEnqueue;
+    std::function<void()> onDefinitelyUnsent;
+    if (guarded) {
+        canEnqueue = [instanceNum, token](bool checkConsent) {
+            return jniEnv[instanceNum]->CallStaticBooleanMethod(jclass_ConnectionsManager, jclass_ConnectionsManager_isRequestAccountSessionCurrent, instanceNum, token, static_cast<jboolean>(checkConsent)) == JNI_TRUE;
+        };
+        onDefinitelyUnsent = [instanceNum, token] {
+            jniEnv[instanceNum]->CallStaticVoidMethod(jclass_ConnectionsManager, jclass_ConnectionsManager_onRequestDefinitelyUnsent, instanceNum, token);
+        };
+    }
     ConnectionsManager::getInstance(instanceNum).sendRequest(request, ([instanceNum, token](TLObject *response, TL_error *error, int32_t networkType, int64_t responseTime, int64_t msgId, int32_t dcId) {
         TL_api_response *resp = (TL_api_response *) response;
         jlong ptr = 0;
@@ -137,7 +149,15 @@ void sendRequest(JNIEnv *env, jclass c, jint instanceNum, jlong object, jint fla
         jniEnv[instanceNum]->CallStaticVoidMethod(jclass_ConnectionsManager, jclass_ConnectionsManager_onRequestWriteToSocket, instanceNum, token);
     }), ([instanceNum, token] {
         jniEnv[instanceNum]->CallStaticVoidMethod(jclass_ConnectionsManager, jclass_ConnectionsManager_onRequestClear, instanceNum, token, false);
-    }), (uint32_t) flags, (uint32_t) datacenterId, (ConnectionType) connectionType, immediate, token);
+    }), (uint32_t) flags, (uint32_t) datacenterId, (ConnectionType) connectionType, immediate, token, expectedUserId, canEnqueue, onDefinitelyUnsent);
+}
+
+void sendRequest(JNIEnv *env, jclass c, jint instanceNum, jlong object, jint flags, jint datacenterId, jint connectionType, jboolean immediate, jint token, jint downloadSize) {
+    sendRequestImpl(instanceNum, object, flags, datacenterId, connectionType, immediate, token, downloadSize, false, 0);
+}
+
+void sendRequestForAccountSession(JNIEnv *env, jclass c, jint instanceNum, jlong object, jint flags, jint datacenterId, jint connectionType, jboolean immediate, jint token, jint downloadSize, jlong expectedUserId) {
+    sendRequestImpl(instanceNum, object, flags, datacenterId, connectionType, immediate, token, downloadSize, true, expectedUserId);
 }
 
 void cancelRequest(JNIEnv *env, jclass c, jint instanceNum, jint token, jboolean notifyServer) {
@@ -532,6 +552,7 @@ static JNINativeMethod ConnectionsManagerMethods[] = {
         {"native_isTestBackend", "(I)I", (void *) isTestBackend},
         {"native_getTimeDifference", "(I)I", (void *) getTimeDifference},
         {"native_sendRequest", "(IJIIIZII)V", (void *) sendRequest},
+        {"native_sendRequestForAccountSession", "(IJIIIZIIJ)V", (void *) sendRequestForAccountSession},
         {"native_cancelRequest", "(IIZ)V", (void *) cancelRequest},
         {"native_cleanUp", "(IZ)V", (void *) cleanUp},
         {"native_cancelRequestsForGuid", "(II)V", (void *) cancelRequestsForGuid},
@@ -616,6 +637,14 @@ extern "C" int registerNativeTgNetFunctions(JavaVM *vm, JNIEnv *env) {
     }
     jclass_ConnectionsManager_onRequestClear = env->GetStaticMethodID(jclass_ConnectionsManager, "onRequestClear", "(IIZ)V");
     if (jclass_ConnectionsManager_onRequestClear == 0) {
+        return JNI_FALSE;
+    }
+    jclass_ConnectionsManager_isRequestAccountSessionCurrent = env->GetStaticMethodID(jclass_ConnectionsManager, "isRequestAccountSessionCurrent", "(IIZ)Z");
+    if (jclass_ConnectionsManager_isRequestAccountSessionCurrent == 0) {
+        return JNI_FALSE;
+    }
+    jclass_ConnectionsManager_onRequestDefinitelyUnsent = env->GetStaticMethodID(jclass_ConnectionsManager, "onRequestDefinitelyUnsent", "(II)V");
+    if (jclass_ConnectionsManager_onRequestDefinitelyUnsent == 0) {
         return JNI_FALSE;
     }
     jclass_ConnectionsManager_onRequestComplete = env->GetStaticMethodID(jclass_ConnectionsManager, "onRequestComplete", "(IIJILjava/lang/String;IJJI)V");

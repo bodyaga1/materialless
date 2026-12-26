@@ -304,6 +304,8 @@ public class AndroidUtilities {
     }
 
     public static Typeface bold() {
+        app.exteraless.appearance.InterfaceFonts.recoverPendingSelection();
+        if (app.exteraless.appearance.InterfaceFonts.takePendingSelectionCacheClear()) clearTypefaceCache();
         if (mediumTypeface == null) {
             if (SharedConfig.useSystemBoldFont && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                     && app.exteraless.appearance.InterfaceFonts.selected() == 0) {
@@ -2584,6 +2586,10 @@ public class AndroidUtilities {
     }
 
     public static Typeface getTypeface(String assetPath) {
+        // Resolve an unreadable font selection receipt before a cache hit
+        // or a Hashtable mapping callback, never by mutating the map inside it.
+        app.exteraless.appearance.InterfaceFonts.recoverPendingSelection();
+        if (app.exteraless.appearance.InterfaceFonts.takePendingSelectionCacheClear()) clearTypefaceCache();
         return typefaceCache.computeIfAbsent(assetPath, path -> {
             try {
                 Typeface selected = app.exteraless.appearance.InterfaceFonts.resolve(path);

@@ -27,30 +27,28 @@ public class UserHelper extends BaseController {
         return localInstance;
     }
 
-    void resolveUser(String userName, long userId, Utilities.Callback<TLRPC.User> callback) {
-        resolvePeer(userName, peer -> {
-            if (peer instanceof TLRPC.TL_peerUser) {
-                callback.run(peer.user_id == userId ? getMessagesController().getUser(userId) : null);
-            } else {
-                callback.run(null);
-            }
-        });
-    }
-
-    private void resolvePeer(String userName, Utilities.Callback<TLRPC.Peer> callback) {
+    void resolveUser(String userName, long userId, UserConfig.AccountSession session,
+                     Utilities.Callback<TLRPC.User> callback) {
+        if (!getUserConfig().matchesAccountSession(session)) {
+            callback.run(null);
+            return;
+        }
         TLRPC.TL_contacts_resolveUsername req = new TLRPC.TL_contacts_resolveUsername();
         req.username = userName;
-        getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (response != null) {
-                TLRPC.TL_contacts_resolvedPeer res = (TLRPC.TL_contacts_resolvedPeer) response;
-                getMessagesController().putUsers(res.users, false);
-                getMessagesController().putChats(res.chats, false);
-                getMessagesStorage().putUsersAndChats(res.users, res.chats, true, true);
-                callback.run(res.peer);
-            } else {
-                callback.run(null);
-            }
-        }));
+        getConnectionsManager().sendRequestForAccountSession(req, session, (response, error) ->
+                AndroidUtilities.runOnUIThread(() -> {
+                    // A prior login's bot lookup must not populate a replacement session's caches.
+                    if (error != null || !getUserConfig().matchesAccountSession(session)
+                            || !(response instanceof TLRPC.TL_contacts_resolvedPeer resolved)
+                            || !(resolved.peer instanceof TLRPC.TL_peerUser)
+                            || resolved.peer.user_id != userId) {
+                        callback.run(null);
+                        return;
+                    }
+                    getMessagesController().putUsers(resolved.users, false);
+                    getMessagesController().putChats(resolved.chats, false);
+                    getMessagesStorage().putUsersAndChats(resolved.users, resolved.chats, true, true);
+                    callback.run(getMessagesController().getUser(userId));
+                }), () -> AndroidUtilities.runOnUIThread(() -> callback.run(null)));
     }
-
 }

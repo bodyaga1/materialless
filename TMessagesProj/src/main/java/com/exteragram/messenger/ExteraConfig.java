@@ -64,6 +64,8 @@ public final class ExteraConfig {
     private static volatile SharedPreferences preferences;
     private static final ArrayList<Integer> mainMenuLayout = new ArrayList<>();
     private static final ArrayList<Integer> mainMenuHiddenItems = new ArrayList<>();
+    // Canonical native pair represented by the facade before explicit plugin edits.
+    private static List<Integer>[] lastSyncedMenu;
     private static final ArrayList<String> iconPacksLayout = new ArrayList<>();
     private static final ArrayList<String> iconPacksHidden = new ArrayList<>();
     private static final ArrayList<String> doNotMarkAsNew = new ArrayList<>();
@@ -1926,13 +1928,15 @@ public final class ExteraConfig {
         return new ArrayList<>(MainMenuLayout.getDefaultLayout());
     }
 
-    public static ArrayList<Integer> getMainMenuLayout() {
+    public static synchronized ArrayList<Integer> getMainMenuLayout() {
         loadMenu();
+        refreshMenuIfClean();
         return mainMenuLayout;
     }
 
-    public static ArrayList<Integer> getMainMenuHiddenItems() {
+    public static synchronized ArrayList<Integer> getMainMenuHiddenItems() {
         loadMenu();
+        refreshMenuIfClean();
         return mainMenuHiddenItems;
     }
 
@@ -1944,47 +1948,98 @@ public final class ExteraConfig {
             if (menuLoaded) {
                 return;
             }
-            mainMenuLayout.clear();
-            mainMenuLayout.addAll(MainMenuLayout.getLayout());
-            mainMenuHiddenItems.clear();
-            mainMenuHiddenItems.addAll(MainMenuLayout.getHiddenItems());
+            replaceMenuSnapshot(MainMenuLayout.getSnapshot());
             iconPacksLayout.clear();
             iconPacksLayout.addAll(IconPacksConfig.getActivePackIds());
             menuLoaded = true;
         }
     }
 
-    public static void saveMainMenuLayout() {
-        loadMenu();
-        MainMenuLayout.save(new ArrayList<>(mainMenuLayout), new ArrayList<>(mainMenuHiddenItems));
+    private static boolean sameMenu(List<Integer>[] first, List<Integer>[] second) {
+        return first[0].equals(second[0]) && first[1].equals(second[1]);
     }
 
-    public static void sanitizeMenu() {
-        loadMenu();
-        List<Integer> known = MainMenuLayout.getAllItemIds();
-        boolean changed = mainMenuLayout.retainAll(known);
-        changed |= mainMenuHiddenItems.retainAll(known);
-        for (Integer id : known) {
-            if (id == MainMenuItem.DIVIDER.getId()) {
-                continue;
-            }
-            if (!mainMenuLayout.contains(id) && !mainMenuHiddenItems.contains(id)) {
-                mainMenuHiddenItems.add(id);
-                changed = true;
-            }
+    private static boolean matchesMenuLists(List<Integer>[] snapshot) {
+        return mainMenuLayout.equals(snapshot[0]) && mainMenuHiddenItems.equals(snapshot[1]);
+    }
+
+    private static void replaceMenuLists(List<Integer>[] snapshot) {
+        // Preserve the actual ArrayList references held by plugins, and avoid
+        // invalidating their iterators when contents have not changed.
+        if (!mainMenuLayout.equals(snapshot[0])) {
+            mainMenuLayout.clear();
+            mainMenuLayout.addAll(snapshot[0]);
         }
-        if (changed) {
+        if (!mainMenuHiddenItems.equals(snapshot[1])) {
+            mainMenuHiddenItems.clear();
+            mainMenuHiddenItems.addAll(snapshot[1]);
+        }
+    }
+
+    private static void replaceMenuSnapshot(List<Integer>[] snapshot) {
+        replaceMenuLists(snapshot);
+        lastSyncedMenu = snapshot;
+    }
+
+    private static boolean isMenuDirty() {
+        if (lastSyncedMenu == null || matchesMenuLists(lastSyncedMenu)) {
+            return false;
+        }
+        // Compare effective edits under the same current navigation policy.
+        // Foreign IDs, duplicates and a forced Settings row alone are not a
+        // reason to materialize the default or replace a newer native layout.
+        return !MainMenuLayout.sameNormalizedLayout(mainMenuLayout, mainMenuHiddenItems,
+                lastSyncedMenu[0], lastSyncedMenu[1]);
+    }
+
+    private static void refreshMenuIfClean() {
+        if (!isMenuDirty()) {
+            replaceMenuSnapshot(MainMenuLayout.getSnapshot());
+        }
+    }
+
+    public static synchronized void saveMainMenuLayout() {
+        loadMenu();
+        final List<Integer>[] current = MainMenuLayout.getSnapshot();
+        if (!isMenuDirty()) {
+            replaceMenuSnapshot(current);
+            return;
+        }
+
+        final List<Integer>[] draft = MainMenuLayout.normalize(mainMenuLayout, mainMenuHiddenItems);
+        if (!sameMenu(draft, current)) {
+            // An explicit effective plugin edit still saves the whole draft,
+            // as in the legacy facade. Clean saves never replace native edits.
+            MainMenuLayout.save(draft[0], draft[1]);
+            replaceMenuSnapshot(MainMenuLayout.getSnapshot());
+        } else {
+            replaceMenuSnapshot(current);
+        }
+    }
+
+    public static synchronized void sanitizeMenu() {
+        loadMenu();
+        refreshMenuIfClean();
+        final List<Integer>[] normalized = MainMenuLayout.normalize(mainMenuLayout, mainMenuHiddenItems);
+        if (!matchesMenuLists(normalized)) {
+            // Preserve legacy auto-save for actual repairs, not for an intact
+            // unsaved draft. saveMainMenuLayout also handles effective no-ops.
+            replaceMenuLists(normalized);
             saveMainMenuLayout();
         }
     }
 
-    public static void ensureSettingsVisibility() {
+    public static synchronized void ensureSettingsVisibility() {
         loadMenu();
+        refreshMenuIfClean();
         Integer id = MainMenuItem.SETTINGS.getId();
         if (mainMenuLayout.contains(id)) {
+            if (mainMenuHiddenItems.removeAll(Collections.singleton(id))) {
+                refreshMenuIfClean();
+            }
             return;
         }
-        mainMenuHiddenItems.remove(id);
+        mainMenuHiddenItems.removeAll(Collections.singleton(id));
         mainMenuLayout.add(id);
         saveMainMenuLayout();
     }
@@ -2026,7 +2081,10 @@ public final class ExteraConfig {
 
     public static void loadConfig() {
         ensureLoaded();
-        loadMenu();
+        synchronized (ExteraConfig.class) {
+            loadMenu();
+            refreshMenuIfClean();
+        }
         migrateProxyConditions();
     }
 

@@ -65,6 +65,7 @@ public final class CloudSettingsRestoreHarness {
 
     private static FakeContext reset() {
         PushListenerController.reconciliations = 0;
+        app.exteraless.utils.FaveStickersBackup.restores = 0;
         var context = new FakeContext();
         ApplicationLoader.applicationContext = context;
         return context;
@@ -178,12 +179,17 @@ public final class CloudSettingsRestoreHarness {
                 "{\"mainconfig\":{\"autoplayGifs\":false},\"nkmrcfg\":{\"DisableVibration\":1}}",
                 "{\"mainconfig\":{\"autoplayGifs\":false,\"autoplayGifs\":true}}",
                 "{\"mainconfig\":{\"autoplayGifs\":false},\"mainconfig\":{}}",
-                "{\"mainconfig\":{\"autoplayGifs\":false}} []", "{}", "[]",
+                "{\"mainconfig\":{\"autoplayGifs\":false}} []", "[]",
                 "{\"mainconfig\":{\"bubbleRadius\":12.5}}", "{\"mainconfig\":{\"fons_size\":200}}"
         }) {
             check(expectFailure(invalid).getClass() == JSONException.class, "invalid input not distinguished from persistence failure");
             check(main.writes == 0 && Boolean.TRUE.equals(main.memory.get("autoplayGifs")), "invalid input changed preferences");
         }
+
+        check("CloudNoSupportedSettingsException".equals(expectFailure("{}").getClass().getSimpleName()),
+                "valid backup with no portable settings should not be classified as corrupt");
+        check(main.writes == 0 && Boolean.TRUE.equals(main.memory.get("autoplayGifs")),
+                "empty backup changed preferences");
 
         neko = ctx.getSharedPreferences("nkmrcfg", 0);
         var fonts = ctx.getSharedPreferences("materialless_fonts", 0);
@@ -235,7 +241,8 @@ public final class CloudSettingsRestoreHarness {
         check(Boolean.FALSE.equals(features.memory.get("header_surface")) && Boolean.TRUE.equals(features.memory.get("dialogs_ghost_button")),
                 "feature section failed to preserve portable vs security boundary");
         check(!ctx.prefs.containsKey("userconfig1") && "private endpoints and API keys".equals(ai.memory.get("services"))
-                && PushListenerController.reconciliations == 0, "cloud restore touched account/AI/push state");
+                && PushListenerController.reconciliations == 0 && app.exteraless.utils.FaveStickersBackup.restores == 0,
+                "cloud restore touched account/AI/push/sticker state");
         restore("{\"nkmrcfg\":{\"" + GEMINI + "\":\"replacement-Key\"}}", true);
         check("replacement-Key".equals(neko.memory.get(GEMINI)), "consented credential restore failed");
 

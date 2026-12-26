@@ -46,17 +46,64 @@ public class CloudStorageHelper extends AccountInstance {
         return localInstance;
     }
 
-    private void invokeWebViewCustomMethod(String method, String data, boolean searchUser, BooleanSupplier isCurrent, Utilities.Callback2<String, String> callback) {
-        if (!isCurrent.getAsBoolean()) {
-            callback.run(null, "ACCOUNT_CHANGED");
+    @FunctionalInterface
+    interface GuardedCallback<T> {
+        void run(T value, String error, boolean positiveAck);
+        default void definitelyUnsent(String error) { run(null, error, false); }
+        default boolean stillAllowed() { return true; }
+    }
+
+    private static final class GuardedRequest {
+        final BooleanSupplier dispatch;
+        final GuardedCallback<String> result;
+        boolean consumed;
+        boolean delivered;
+
+        GuardedRequest(BooleanSupplier dispatch, GuardedCallback<String> result) {
+            this.dispatch = dispatch;
+            this.result = result;
+        }
+
+        void run(String value, String error, boolean positiveAck) {
+            if (delivered) return;
+            delivered = true;
+            if (result != null) result.run(value, error, positiveAck);
+        }
+
+        boolean stillAllowed() { return result == null || result.stillAllowed(); }
+
+        void definitelyUnsent(String error) {
+            if (delivered) return;
+            delivered = true;
+            if (result != null) result.definitelyUnsent(error);
+        }
+    }
+
+    private void invokeWebViewCustomMethod(String method, String data, UserConfig.AccountSession expectedSession,
+            BooleanSupplier dispatch, GuardedCallback<String> result) {
+        invokeWebViewCustomMethod(method, data, true, expectedSession, new GuardedRequest(dispatch, result));
+    }
+
+    private boolean matchesCloudSession(UserConfig.AccountSession expectedSession) {
+        return expectedSession != null && expectedSession.userId > 0
+                && getUserConfig().matchesAccountSession(expectedSession);
+    }
+
+    private void invokeWebViewCustomMethod(String method, String data, boolean searchUser, UserConfig.AccountSession expectedSession, GuardedRequest callback) {
+        if (callback.consumed) return;
+        if (!matchesCloudSession(expectedSession)) {
+            callback.consumed = true;
+            callback.run(null, "ACCOUNT_CHANGED", false);
             return;
         }
         TLRPC.User user = getMessagesController().getUser(WEBVIEW_BOT_ID);
         if (user == null) {
             if (searchUser) {
-                getUserHelper().resolveUser(WEBVIEW_BOT, WEBVIEW_BOT_ID, arg -> invokeWebViewCustomMethod(method, data, false, isCurrent, callback));
+                getUserHelper().resolveUser(WEBVIEW_BOT, WEBVIEW_BOT_ID, expectedSession,
+                        arg -> invokeWebViewCustomMethod(method, data, false, expectedSession, callback));
             } else {
-                callback.run(null, "USER_NOT_FOUND");
+                callback.consumed = true;
+                callback.run(null, "USER_NOT_FOUND", false);
             }
             return;
         }
@@ -65,70 +112,106 @@ public class CloudStorageHelper extends AccountInstance {
         req.custom_method = method;
         req.params = new TLRPC.TL_dataJSON();
         req.params.data = data;
-        getConnectionsManager().sendRequest(req, (res, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (!isCurrent.getAsBoolean()) {
-                callback.run(null, "ACCOUNT_CHANGED");
-            } else if (error != null) {
-                callback.run(null, error.text == null ? "REQUEST_FAILED" : error.text);
-            } else if (res instanceof TLRPC.TL_dataJSON && ((TLRPC.TL_dataJSON) res).data != null) {
-                callback.run(((TLRPC.TL_dataJSON) res).data, null);
-            } else {
-                callback.run(null, "EMPTY_RESPONSE");
-            }
-        }));
+
+        // A bot lookup may finish after the operation's watchdog or account change.
+        // Consume this dispatch attempt once, even if a resolver invokes its callback twice.
+        callback.consumed = true;
+        if (!matchesCloudSession(expectedSession)) {
+            callback.run(null, "ACCOUNT_CHANGED", false);
+            return;
+        }
+        if (!callback.dispatch.getAsBoolean()) {
+            callback.run(null, "REQUEST_EXPIRED", false);
+            return;
+        }
+        try {
+            getConnectionsManager().sendRequestForAccountSession(req, expectedSession, callback::stillAllowed, (res, error) -> {
+                // Capture data before the network delegate returns and releases the TL object.
+                final String dataResult = error == null && res instanceof TLRPC.TL_dataJSON
+                        ? ((TLRPC.TL_dataJSON) res).data : null;
+                final boolean positiveAck = dataResult != null;
+                final String errorText = error == null ? null
+                        : error.text != null && !error.text.isEmpty() ? error.text : "EMPTY_ERROR";
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (!matchesCloudSession(expectedSession)) {
+                        // The old operation cannot consume this value, but its
+                        // physical ACK must still retire any admitted mutation.
+                        callback.run(null, "ACCOUNT_CHANGED", positiveAck);
+                    } else if (errorText != null) {
+                        callback.run(null, errorText, false);
+                    } else if (positiveAck) {
+                        callback.run(dataResult, null, true);
+                    } else {
+                        callback.run(null, "EMPTY_RESPONSE", false);
+                    }
+                });
+            }, () -> AndroidUtilities.runOnUIThread(() -> callback.definitelyUnsent(
+                    matchesCloudSession(expectedSession) ? "REQUEST_NOT_SENT" : "ACCOUNT_CHANGED")));
+        } catch (RuntimeException dispatchError) {
+            // Dispatch was admitted, so the caller must treat this mutation as uncertain.
+            callback.run(null, "DISPATCH_ERROR", false);
+        }
     }
 
-    void setItem(BooleanSupplier isCurrent, String key, String value, Utilities.Callback2<String, String> callback) {
+    void setItem(String key, String value, UserConfig.AccountSession expectedSession, BooleanSupplier dispatch, GuardedCallback<String> callback) {
         HashMap<String, String> map = new HashMap<>();
         map.put("key", key);
         map.put("value", value);
-        invokeWebViewCustomMethod("saveStorageValue", gson.toJson(map), true, isCurrent, callback);
+        invokeWebViewCustomMethod("saveStorageValue", gson.toJson(map), expectedSession, dispatch, callback);
     }
 
-    void getItem(BooleanSupplier isCurrent, String key, Utilities.Callback2<String, String> callback) {
-        getItems(isCurrent, new String[]{key}, (res, error) -> {
-            if (error == null) {
-                callback.run(res != null ? res.get(key) : null, res == null ? "EMPTY_RESPONSE" : null);
-            } else {
-                callback.run(null, error);
-            }
-        });
+    void getItem(String key, UserConfig.AccountSession expectedSession, BooleanSupplier dispatch, GuardedCallback<String> callback) {
+        getItems(new String[]{key}, expectedSession, dispatch, mapResult(callback, values -> values.get(key)));
     }
 
-    void getItems(BooleanSupplier isCurrent, String[] keys, Utilities.Callback2<HashMap<String, String>, String> callback) {
+    void getItems(String[] keys, UserConfig.AccountSession expectedSession, BooleanSupplier dispatch, GuardedCallback<HashMap<String, String>> callback) {
+        String[] requested = keys.clone();
+        HashMap<String, String[]> map = new HashMap<>();
+        map.put("keys", requested);
+        invokeWebViewCustomMethod("getStorageValues", gson.toJson(map), expectedSession, dispatch,
+                mapResult(callback, response -> readValues(response, requested)));
+    }
+
+    void removeItems(String[] keys, UserConfig.AccountSession expectedSession, BooleanSupplier dispatch, GuardedCallback<String> callback) {
         HashMap<String, String[]> map = new HashMap<>();
         map.put("keys", keys);
-        invokeWebViewCustomMethod("getStorageValues", gson.toJson(map), true, isCurrent, (res, error) -> {
-            if (error != null) { callback.run(null, error); return; }
-            HashMap<String, String> values;
-            try {
-                values = readValues(res, keys);
-            } catch (IOException | RuntimeException invalid) {
-                callback.run(null, "INVALID_RESPONSE");
-                return;
-            }
-            callback.run(values, null);
-        });
+        invokeWebViewCustomMethod("deleteStorageValues", gson.toJson(map), expectedSession, dispatch, callback);
     }
 
-    void removeItems(BooleanSupplier isCurrent, String[] keys, Utilities.Callback2<String, String> callback) {
-        HashMap<String, String[]> map = new HashMap<>();
-        map.put("keys", keys);
-        invokeWebViewCustomMethod("deleteStorageValues", gson.toJson(map), true, isCurrent, callback);
+    void getKeys(UserConfig.AccountSession expectedSession, BooleanSupplier dispatch, GuardedCallback<String[]> callback) {
+        invokeWebViewCustomMethod("getStorageKeys", "{}", expectedSession, dispatch,
+                mapResult(callback, CloudStorageHelper::readKeys));
     }
 
-    void getKeys(BooleanSupplier isCurrent, Utilities.Callback2<String[], String> callback) {
-        invokeWebViewCustomMethod("getStorageKeys", "{}", true, isCurrent, (res, error) -> {
-            if (error != null) { callback.run(null, error); return; }
-            String[] values;
-            try {
-                values = readKeys(res);
-            } catch (IOException | RuntimeException invalid) {
-                callback.run(null, "INVALID_RESPONSE");
-                return;
+    @FunctionalInterface
+    private interface ResultMapper<S, T> {
+        T map(S value) throws IOException;
+    }
+
+    private static <S, T> GuardedCallback<S> mapResult(GuardedCallback<T> callback, ResultMapper<S, T> mapper) {
+        return new GuardedCallback<S>() {
+            @Override
+            public void run(S value, String error, boolean ack) {
+                if (error != null) {
+                    callback.run(null, error, ack);
+                    return;
+                }
+                final T mapped;
+                try {
+                    mapped = mapper.map(value);
+                } catch (IOException | RuntimeException invalid) {
+                    callback.run(null, "INVALID_RESPONSE", ack);
+                    return;
+                }
+                callback.run(mapped, null, ack);
             }
-            callback.run(values, null);
-        });
+
+            @Override
+            public void definitelyUnsent(String error) { callback.definitelyUnsent(error); }
+
+            @Override
+            public boolean stillAllowed() { return callback.stillAllowed(); }
+        };
     }
 
     private static JsonReader readResponse(String response) throws IOException {

@@ -72,6 +72,15 @@
 - The Select Range button no longer falls back to Reply and shows a hint when a range cannot be selected yet.
 
 ## 1.9.0
+- Added a first-launch screen for choosing the client's appearance and settings.
+- Plugins from another client can be imported in a disabled state and enabled manually after review.
+- After signing in, settings can be restored from your Telegram cloud backup.
+- Fixed the layout of the Beta badge beside the version number in the changelog.
+- Fixed the Select Range action in message selection: it no longer turns into Reply when only one message is selected.
+- An explanatory hint appears when the action is unavailable, rather than performing a different action.
+- Stable and beta releases are now published separately.
+- Redesigned the account switcher in the bottom navigation, aligning avatars, icons and labels.
+- The active account has an accent ring and highlighted row. The menu anchors to the Profile button, and Add Account fits on one line.
 - Added an opaque themed background to the chat mini-player so messages no longer show through it.
 - The mini-player now applies appearance settings for shape, cover, colors, compact mode, artist visibility and buttons.
 - Fixed the download speed boost slider in Network and downloads: Fast and Ultra can now be selected by tap or drag and are saved.

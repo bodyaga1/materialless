@@ -269,6 +269,25 @@
 - Added an opaque themed background to the chat mini-player so messages no longer show through it.
 - The mini-player now applies appearance settings for shape, cover, colors, compact mode, artist visibility and buttons.
 
+## 1.9.0 v7
+- Redesigned the account switcher in the bottom navigation, aligning avatars, icons and labels.
+- The active account has an accent ring and highlighted row. The menu anchors to the Profile button, and Add Account fits on one line.
+
+## 1.9.0 v8
+- Stable and beta releases are now published separately.
+
+## 1.9.0 v9
+- Fixed the Select Range action in message selection: it no longer turns into Reply when only one message is selected.
+- An explanatory hint appears when the action is unavailable, rather than performing a different action.
+
+## 1.9.0 v10
+- Fixed the layout of the Beta badge beside the version number in the changelog.
+
+## 1.9.0 v11
+- Added a first-launch screen for choosing the client's appearance and settings.
+- Plugins from another client can be imported in a disabled state and enabled manually after review.
+- After signing in, settings can be restored from your Telegram cloud backup.
+
 ## 1.9.1 v1
 - Updates are split into Stable and Beta channels: update settings now include a “Get beta updates” switch.
 - Beta builds are published as pre-releases, show a Beta badge in the changelog, and are excluded from the stable channel while the switch is off.
@@ -293,3 +312,17 @@
 **Updates**
 - Switching between Stable and Beta during an update check retries the active check for the selected channel.
 - Stable GitHub release notes now cover changes since the last published stable release, in both Russian and English.
+
+## 1.9.3 v2
+**First launch**
+- Polished setup when returning from file pickers, rotating the screen or resuming after Android recreates it. Import progress and interrupted-file results are clearer, and migrating plugins still does not enable them automatically.
+- Previewing a font does not replace the active font. Theme, card and font choices are applied when saved, with existing settings preserved when you cancel.
+
+**Backups and plugins**
+- Local backup files are checked and prepared before applying changes. Restore stays tied to the account that started it, and interrupted or partial restores are reported more clearly.
+- Cloud backup work no longer blocks the settings screen while preparing or reading the backup. The client checks the selected account throughout an operation.
+- Plugin and settings archives are checked before files are imported, and partial imports can be inspected before retrying.
+
+**Settings and updates**
+- Reordering the main menu keeps hidden entries in place. Resetting the menu order requires confirmation.
+- Revision notes for 1.9.0 v7–v11 now have Russian and English text. New Beta release notes describe the changes since the previous published build instead of repeating its full history.

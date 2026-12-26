@@ -2256,35 +2256,34 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
     private boolean awaitEngineStarted() {
         if (isReplacementRecoveryUnavailable()) return false;
         PythonPluginsEngine engine = PythonPluginsEngine.getInstance();
+        if (Thread.currentThread().isInterrupted()) {
+            return false;
+        }
         if (engine.isStarted()) {
             return true;
         }
-        final Object lock = new Object();
-        final boolean[] started = {false};
-        final boolean[] done = {false};
+
+        // Measure the deadline before submitting startup, not after it.
+        final long deadline = android.os.SystemClock.elapsedRealtime() + 30_000L;
+        final java.util.concurrent.CountDownLatch delivered = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicReference<Boolean> result = new java.util.concurrent.atomic.AtomicReference<>();
         engine.ensureStarted(appContext, ok -> {
-            synchronized (lock) {
-                started[0] = ok;
-                done[0] = true;
-                lock.notify();
+            // Only the first receipt counts, and a late success cannot revive
+            // this wait. A timely callback remains valid if the waiter is
+            // scheduled after the deadline.
+            boolean timelySuccess = ok && android.os.SystemClock.elapsedRealtime() < deadline;
+            if (result.compareAndSet(null, timelySuccess)) {
+                delivered.countDown();
             }
         });
-        synchronized (lock) {
-            long deadline = System.currentTimeMillis() + 30_000;
-            while (!done[0]) {
-                long wait = deadline - System.currentTimeMillis();
-                if (wait <= 0) {
-                    break;
-                }
-                try {
-                    lock.wait(wait);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
-            }
+        try {
+            long remaining = Math.max(0L, deadline - android.os.SystemClock.elapsedRealtime());
+            delivered.await(remaining, java.util.concurrent.TimeUnit.MILLISECONDS);
+            return Boolean.TRUE.equals(result.get());
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+            return false;
         }
-        return started[0];
     }
 
     /**
@@ -2333,6 +2332,7 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
     }
 
     public static final String MIGRATION_ALREADY_PRESENT = "migration_already_present";
+    public static final String MIGRATION_ENGINE_UNAVAILABLE = "Python engine failed to start";
 
     /**
      * First-launch migration installs new code only, always disabled and
@@ -2353,8 +2353,17 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
             boolean published = false;
             boolean lockHeld = false;
             try {
-                if (!awaitEngineStarted()) {
-                    deliver(callback, false, "Python engine failed to start", null);
+                boolean engineReady;
+                try {
+                    engineReady = awaitEngineStarted();
+                } catch (RuntimeException startupError) {
+                    // Startup could not be scheduled. No candidate metadata,
+                    // source copy or reservation has been touched yet.
+                    FileLog.e("PluginsController: migration engine startup unavailable", startupError);
+                    engineReady = false;
+                }
+                if (!engineReady) {
+                    deliver(callback, false, MIGRATION_ENGINE_UNAVAILABLE, null);
                     return;
                 }
                 String sourceName = source.getName().toLowerCase(java.util.Locale.ROOT);

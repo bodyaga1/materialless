@@ -59,23 +59,29 @@ def test_review_edit_and_commit_are_not_false_success():
     assert "importStatus.setAccessibilityLiveRegion" in review
     assert "editReview(APPEARANCE)" in review and "editReview(MIGRATE)" in review
     assert "You're all set" not in review
-    route = java_block(host, "private void advanceFromMigration()")
-    assert "!returning && !shouldReview()" in route and "complete(false);" in route
+    route = java_block(host, "private void advanceFromMigration(ImportTransitionConsent consent)")
+    assert "!returning && !shouldReview()" in route and "complete(false, false, false, consent);" in route
     back = java_block(host, "private void previousPage()")
     assert "if (reviewEditPage == page)" in back and "page = READY;" in back
     assert "args.putInt(STATE_REVIEW_EDIT, reviewEditPage)" in host
     assert "reviewEditPage == APPEARANCE" in java_block(host, "public void restoreSelfArgs(Bundle args)")
-    complete = java_block(host, "private void complete(boolean skipSetup, boolean useClassicIntro, boolean cloudAfterLogin)")
+    complete = java_block(host, "private void complete(boolean skipSetup, boolean useClassicIntro, boolean cloudAfterLogin,")
     assert "!appearanceCommitAttempted && current != null && current.hasChanges()" in complete
     assert complete.index("appearanceCommitAttempted = true") < complete.index("current.apply()")
+    assert complete.index("appearanceCommitRestart = false;") < complete.index("current.apply()")
+    assert "appearanceCommitPartial = current.didApplyFail()" in complete
+    assert "current.didBooleanApplyFail()" in complete and "current.didThemeApplyFail()" in complete and "current.didFontApplyUnconfirmed()" in complete and "R.string.OBAppearanceSavePartial" in complete
+    assert "current.snapshot().needsNavigationRestart()" not in complete
     assert "if (appearanceCommitAttempted) renderPage(false)" in complete
     assert "args.putBoolean(STATE_APPLY_ATTEMPTED, appearanceCommitAttempted)" in host
 
 
 def test_review_handoff_recovery_and_live_receipt():
     host = (BASE / "MateriallessOnboardingActivity.java").read_text(encoding="utf-8")
-    complete = java_block(host, "private void complete(boolean skipSetup, boolean useClassicIntro, boolean cloudAfterLogin)")
+    complete = java_block(host, "private void complete(boolean skipSetup, boolean useClassicIntro, boolean cloudAfterLogin,")
     assert "appearanceCommitPartial = true" in complete
+    failure = complete.split("} catch (RuntimeException e) {", 1)[1].split("\n            }", 1)[0]
+    assert "appearanceCommitRestart = false;" in failure and "appearanceCommitPartial = true;" in failure
     assert "if (!handled[0] && !isFinished) recoverCompletion();" in complete
     assert "appearanceCommitRestart = false;" in complete
     recovery = java_block(host, "private void recoverCompletion()")

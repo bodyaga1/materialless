@@ -130,7 +130,10 @@ public final class ChangelogHelper {
                 return;
             }
             final String notes = collect(seen, current);
-            if ((notes == null || notes.isEmpty()) && (seen == null || compare(seen, current) != 0)) {
+            final boolean betaRevision = ReleaseChangelog.isBeta(current)
+                    && ReleaseChangelog.hasRevision(read("revisions-" + FloatingDockConfig.tr("ru", "en")),
+                    BuildConfig.OFFICIAL_VERSION, BuildConfig.BUILD_SUB_VERSION);
+            if ((notes == null || notes.isEmpty()) && (seen == null || compare(seen, current) != 0) && !betaRevision) {
                 prefs.edit().putString(KEY_SEEN, current).apply();
                 handled = true;
                 return;
@@ -163,30 +166,40 @@ public final class ChangelogHelper {
     private static boolean showHistory(android.app.Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return false;
         List<String> versions = new ArrayList<>(), bodies = new ArrayList<>();
-        String current = BuildVars.BUILD_VERSION_STRING;
+        String current = BuildConfig.OFFICIAL_VERSION;
         String lang = FloatingDockConfig.tr("ru", "en");
         List<ReleaseChangelog.Revision> revisions = ReleaseChangelog.revisions(read("revisions-" + lang));
+        List<Section> sections = parse(read(lang));
+        // A curated revision can exist before a matching base-version aggregate was written.
+        // Keep it visible, including in an APK with a different public beta version.
+        for (ReleaseChangelog.Revision revision : revisions) {
+            if (sections.stream().noneMatch(section -> section.version.equals(revision.base))) {
+                sections.add(new Section(revision.base, ""));
+            }
+        }
+        sections.sort((a, b) -> compare(b.version, a.version));
         int start = -1;
-        for (Section section : parse(read(lang))) {
+        for (Section section : sections) {
             String body = section.body.trim();
-            if (body.isEmpty()) continue;
-            if (start < 0 && compare(section.version, current) <= 0) start = versions.size();
+            int first = versions.size();
             boolean hasRevisions = false;
             for (ReleaseChangelog.Revision revision : revisions) {
-                if (revision.base.equals(section.version) && (!section.version.equals(current) || revision.number <= BuildConfig.BUILD_SUB_VERSION)) {
+                if (revision.base.equals(section.version) && !revision.body.isEmpty()
+                        && (!section.version.equals(current) || revision.number <= BuildConfig.BUILD_SUB_VERSION)) {
                     versions.add(revision.label);
                     bodies.add(revision.body);
                     hasRevisions = true;
                 }
             }
-            if (!hasRevisions) {
+            if (!hasRevisions && !body.isEmpty()) {
                 versions.add(section.version);
                 bodies.add(body);
             }
+            if (start < 0 && versions.size() > first && compare(section.version, current) <= 0) start = first;
         }
         String title = FloatingDockConfig.tr("Лог изменений", "Changelog");
         if (versions.isEmpty()) {
-            versions.add(current);
+            versions.add(BuildVars.BUILD_VERSION_STRING);
             bodies.add(FloatingDockConfig.tr("Список изменений пуст.", "The changelog is empty."));
         }
         if (activity instanceof LaunchActivity launch) {

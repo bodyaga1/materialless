@@ -1,6 +1,7 @@
 """Run production cloud-settings entry points with queued, account-addressed storage callbacks."""
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -10,6 +11,7 @@ from java_source import java_block
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "TMessagesProj/src/main/java/tw/nekomimi/nekogram/helpers/CloudSettingsHelper.java"
+GATE = HELPER.with_name("CloudOperationGate.java")
 ACTIVITY = ROOT / "TMessagesProj/src/main/java/app/exteraless/settings/OpenExteraCloudActivity.java"
 
 HARNESS = r"""
@@ -17,6 +19,8 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.*;
+import java.util.concurrent.Callable;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.*;
 import java.util.regex.*;
 import java.util.zip.*;
@@ -75,17 +79,59 @@ public class CloudTransportHarness {
         }
     }
     static final class Looper {
-        static Looper MAIN = new Looper();
-        static Looper myLooper() { return MAIN; }
+        static final Looper MAIN = new Looper(), WORKER = new Looper();
+        static Looper current = MAIN;
+        static Looper myLooper() { return current; }
         static Looper getMainLooper() { return MAIN; }
     }
+    static final class SystemClock {
+        static long now;
+        static long elapsedRealtime() { return now; }
+    }
     static final class Handler {
-        final ArrayList<Runnable> jobs = new ArrayList<>();
+        final Queue<Runnable> ready = new ArrayDeque<>();
+        final Map<Runnable, Long> delayed = new LinkedHashMap<>();
         Handler(Looper ignored) {}
-        void post(Runnable job) { jobs.add(job); }
-        void postDelayed(Runnable job, int ms) { jobs.add(job); }
-        void removeCallbacks(Runnable job) { jobs.removeIf(p -> p == job); }
-        void step() { jobs.remove(0).run(); }
+        void post(Runnable job) { ready.add(job); }
+        void postDelayed(Runnable job, long ms) { delayed.put(job, SystemClock.now + ms); }
+        void removeCallbacks(Runnable job) { ready.removeIf(p -> p == job); delayed.remove(job); }
+        void advance(long ms) {
+            SystemClock.now += ms;
+            delayed.entrySet().removeIf(entry -> {
+                if (entry.getValue() > SystemClock.now) return false;
+                ready.add(entry.getKey());
+                return true;
+            });
+            while (!ready.isEmpty()) ready.remove().run();
+        }
+    }
+    static final class SparseArray<T> {
+        final Map<Integer, T> entries = new HashMap<>();
+        T get(int key) { return entries.get(key); }
+        void put(int key, T value) { entries.put(key, value); }
+    }
+    static final class FileLog {
+        static void e(Throwable error) { throw new AssertionError("unexpected logged error", error); }
+    }
+    // The executor itself is covered by CloudPayloadWorkerFixture. Keep this worker
+    // manually scheduled so process death and watchdog/transport ordering are exact.
+    static final class CloudPayloadWorker {
+        final Queue<Runnable> jobs = new ArrayDeque<>();
+        <T> Runnable submit(Callable<T> work, BiConsumer<T, Throwable> completion) {
+            Runnable job = () -> {
+                Looper.current = Looper.WORKER;
+                try {
+                    T value = null;
+                    Throwable failure = null;
+                    try { value = work.call(); } catch (Exception error) { failure = error; }
+                    completion.accept(value, failure);
+                } finally {
+                    Looper.current = Looper.MAIN;
+                }
+            };
+            jobs.add(job);
+            return () -> jobs.remove(job);
+        }
     }
     static final class NotificationCenter {
         static final int activeAccountChanged = 1, appDidLogout = 2;
@@ -105,13 +151,18 @@ public class CloudTransportHarness {
         static final int MAX_ACCOUNT_COUNT = 2;
         static int selectedAccount;
         static final UserConfig[] USERS = {new UserConfig(100), new UserConfig(101)};
-        long userId;
+        static final class AccountSession {
+            final long userId;
+            AccountSession(long userId) { this.userId = userId; }
+        }
+        AccountSession session;
         int loginTime = 5000;
         Object unacceptedTermsOfService;
-        UserConfig(long userId) { this.userId = userId; }
+        UserConfig(long userId) { authorize(userId); }
         static UserConfig getInstance(int slot) { return USERS[slot]; }
-        long getClientUserId() { return userId; }
-        boolean isClientActivated() { return userId > 0; }
+        void authorize(long userId) { session = new AccountSession(userId); }
+        AccountSession getAccountSession() { return session; }
+        boolean matchesAccountSession(AccountSession expected) { return expected == session && session.userId > 0; }
         static void select(int slot) {
             selectedAccount = slot;
             NotificationCenter.GLOBAL.post(NotificationCenter.activeAccountChanged, slot);
@@ -122,13 +173,7 @@ public class CloudTransportHarness {
         interface Callback<T> { void run(T value); }
         interface Callback2<T, U> { void run(T value, U error); }
     }
-    static final class R {
-        static final class raw { static final int error = 1; }
-        static final class string {
-            static final int CloudConfigSyncFailed = 1, CloudConfigRestoreFailed = 2,
-                    OECloudRestoreRollbackIncomplete = 3, OECloudRestoreApplyFailed = 4, OK = 5;
-        }
-    }
+    // RESOURCE_IDS
     static String getString(int n) { return "resource-" + n; }
     static final class BulletinFactory {
         static BulletinFactory global() { return new BulletinFactory(); }
@@ -140,55 +185,85 @@ public class CloudTransportHarness {
         static String encodeToString(byte[] b, int flags) { return java.util.Base64.getEncoder().encodeToString(b); }
         static byte[] decode(String b, int flags) { return java.util.Base64.getDecoder().decode(b); }
     }
+    // Settings transaction/parser behavior is covered separately; this fixture
+    // observes the unmodified payload and main/worker boundary at that API.
+    record JsonObject(String json) {}
     static final class SettingsBackupHelper {
         static String export = "{\"version\":\"new\"}";
         static String imported;
-        static boolean exportedSecrets, importedSecrets;
+        static boolean exportedSecrets, parsedSecrets, importedSecrets;
         static Boolean rollbackIncomplete;
         static final class CloudRestoreException extends RuntimeException {
             final boolean rollbackIncomplete;
             CloudRestoreException(boolean incomplete) { rollbackIncomplete = incomplete; }
         }
+        static final class CloudNoSupportedSettingsException extends RuntimeException {}
         static int exports, imports;
-        static String backupSettingsJson(boolean cloud, int mode, boolean secrets) {
+        record CloudBackupSnapshot(String json) {}
+        static CloudBackupSnapshot captureCloudBackup(boolean secrets) {
+            check(Looper.myLooper() == Looper.MAIN, "settings not captured on main");
             exportedSecrets = secrets;
             exports++;
-            return export;
+            return new CloudBackupSnapshot(export);
         }
-        static void importCloudSettings(String json, boolean secrets) {
+        static String serializeCloudBackup(CloudBackupSnapshot snapshot) {
+            check(Looper.myLooper() == Looper.WORKER, "settings serialized on main");
+            return snapshot.json();
+        }
+        static JsonObject parseCloudSettings(String json, boolean secrets) {
+            check(Looper.myLooper() == Looper.WORKER, "settings parsed on main");
+            parsedSecrets = secrets;
+            return new JsonObject(json);
+        }
+        static void applyCloudSettings(JsonObject parsed, boolean secrets) {
+            check(Looper.myLooper() == Looper.MAIN, "settings not applied on main");
             if (rollbackIncomplete != null) throw new CloudRestoreException(rollbackIncomplete);
-            imported = json;
+            imported = parsed.json();
             importedSecrets = secrets;
             imports++;
         }
     }
 
     static final class CloudStorageHelper {
-        static final CloudStorageHelper[] ACCOUNT = {new CloudStorageHelper(), new CloudStorageHelper()};
+        interface GuardedCallback<T> {
+            void run(T value, String error, boolean positiveAck);
+            default void definitelyUnsent(String error) { run(null, error, false); }
+            default boolean stillAllowed() { return true; }
+        }
+        static final CloudStorageHelper[] ACCOUNT = {new CloudStorageHelper(0), new CloudStorageHelper(1)};
         static final Queue<Runnable> queue = new ArrayDeque<>();
         static CloudStorageHelper getInstance(int account) { return ACCOUNT[account]; }
+        final int account;
         final Map<String, String> remote = new HashMap<>();
         int chunkRequests;
         boolean secondChunkFails, loseManifestAck, silentlyDiscardChunk, ignoreDelete, deferManifest;
         String deferredManifest;
         final List<String> writes = new ArrayList<>();
-        <T> void dispatch(BooleanSupplier current, Supplier<T> action, Utilities.Callback2<T, String> result) {
-            if (!current.getAsBoolean()) { result.run(null, "ACCOUNT_CHANGED"); return; }
+        CloudStorageHelper(int account) { this.account = account; }
+        <T> void dispatch(UserConfig.AccountSession expected, BooleanSupplier admitted, Supplier<T> action,
+                          GuardedCallback<T> result) {
+            check(Looper.myLooper() == Looper.MAIN, "transport enqueued off main");
+            UserConfig config = UserConfig.getInstance(account);
+            if (!config.matchesAccountSession(expected)) { result.run(null, "ACCOUNT_CHANGED", false); return; }
+            if (!admitted.getAsBoolean()) { result.run(null, "REQUEST_EXPIRED", false); return; }
             queue.add(() -> {
                 T value = action.get(); // A request already in flight can reach its original destination.
-                if (!current.getAsBoolean()) result.run(null, "ACCOUNT_CHANGED");
-                else if (value == null) result.run(null, "MOCK_TRANSPORT_FAILURE");
-                else result.run(value, null);
+                if (!config.matchesAccountSession(expected)) result.run(null, "ACCOUNT_CHANGED", value != null);
+                else if (value == null) result.run(null, "MOCK_TRANSPORT_FAILURE", false);
+                else result.run(value, null, true);
             });
         }
-        void setItem(BooleanSupplier current, String key, String value, Utilities.Callback2<String, String> result) {
-            dispatch(current, () -> {
+        void setItem(String key, String value, UserConfig.AccountSession expected, BooleanSupplier admitted,
+                     GuardedCallback<String> result) {
+            // A definitive pre-enqueue failure is recoverable; opaque post-enqueue
+            // failures exercised below deliberately keep the process lane locked.
+            if (key.startsWith(PREFIX) && ++chunkRequests == 2 && secondChunkFails) {
+                result.run(null, "MOCK_PREFLIGHT_FAILURE", false);
+                return;
+            }
+            dispatch(expected, admitted, () -> {
                 writes.add(key);
-                if (key.startsWith(PREFIX)) {
-                    chunkRequests++;
-                    if (secondChunkFails && chunkRequests == 2) return null;
-                    if (silentlyDiscardChunk) return "ok";
-                }
+                if (key.startsWith(PREFIX) && silentlyDiscardChunk) return "ok";
                 if (deferManifest && MANIFEST.equals(key)) {
                     deferredManifest = value;
                     return null;
@@ -197,21 +272,24 @@ public class CloudTransportHarness {
                 return loseManifestAck && MANIFEST.equals(key) ? null : "ok";
             }, result);
         }
-        void getItem(BooleanSupplier current, String key, Utilities.Callback2<String, String> result) {
-            getItems(current, new String[]{key}, (values, error) -> result.run(values == null ? null : values.get(key), error));
+        void getItem(String key, UserConfig.AccountSession expected, BooleanSupplier admitted, GuardedCallback<String> result) {
+            getItems(new String[]{key}, expected, admitted,
+                    (values, error, ack) -> result.run(values == null ? null : values.get(key), error, ack));
         }
-        void getItems(BooleanSupplier current, String[] keys, Utilities.Callback2<HashMap<String, String>, String> result) {
-            dispatch(current, () -> {
+        void getItems(String[] keys, UserConfig.AccountSession expected, BooleanSupplier admitted,
+                      GuardedCallback<HashMap<String, String>> result) {
+            dispatch(expected, admitted, () -> {
                 var response = new HashMap<String, String>();
                 for (String key : keys) if (remote.containsKey(key)) response.put(key, remote.get(key));
                 return response;
             }, result);
         }
-        void getKeys(BooleanSupplier current, Utilities.Callback2<String[], String> result) {
-            dispatch(current, () -> remote.keySet().toArray(String[]::new), result);
+        void getKeys(UserConfig.AccountSession expected, BooleanSupplier admitted, GuardedCallback<String[]> result) {
+            dispatch(expected, admitted, () -> remote.keySet().toArray(String[]::new), result);
         }
-        void removeItems(BooleanSupplier current, String[] keys, Utilities.Callback2<String, String> result) {
-            dispatch(current, () -> {
+        void removeItems(String[] keys, UserConfig.AccountSession expected, BooleanSupplier admitted,
+                         GuardedCallback<String> result) {
+            dispatch(expected, admitted, () -> {
                 if (!ignoreDelete) for (String key : keys) remote.remove(key);
                 return "ok";
             }, result);
@@ -248,7 +326,21 @@ public class CloudTransportHarness {
         check(!CloudStorageHelper.queue.isEmpty(), "expected queued work");
         CloudStorageHelper.queue.remove().run();
     }
-    static void drain() { while (!CloudStorageHelper.queue.isEmpty()) step(); }
+    static void finishPayload() {
+        check(!helper.payloadWorker.jobs.isEmpty(), "expected queued payload work");
+        helper.payloadWorker.jobs.remove().run();
+        check(!helper.handler.ready.isEmpty(), "payload did not return to main");
+        helper.handler.ready.remove().run();
+    }
+    static void drain() {
+        for (int steps = 0; steps < 1000; steps++) {
+            if (!helper.handler.ready.isEmpty()) helper.handler.ready.remove().run();
+            else if (!helper.payloadWorker.jobs.isEmpty()) finishPayload();
+            else if (!CloudStorageHelper.queue.isEmpty()) step();
+            else return;
+        }
+        throw new AssertionError("queue did not settle");
+    }
     static Outcome upload() { Outcome result = new Outcome(); helper.sync(result); drain(); return result; }
     static Outcome restore() { Outcome result = new Outcome(); helper.restore(result); drain(); return result; }
     static Outcome erase() { Outcome result = new Outcome(); helper.delete(result); drain(); return result; }
@@ -263,12 +355,21 @@ public class CloudTransportHarness {
         return "{\"text\":\"" + java.util.Base64.getEncoder().encodeToString(bytes) + "\"}";
     }
     static String chunkKey(String pointer) { return PREFIX + pointer.split(":")[1] + "_0"; }
+    static long localDate() { return helper.getLocalSyncedDate(); }
+    static String unknownOutcome() { return getString(R.string.CloudConfigOperationUnknown); }
+    static void restartProcess() {
+        CloudStorageHelper.queue.clear(); // Dead process will never receive its queued callbacks.
+        CloudSettingsHelper.preferences.crash();
+        helper = new CloudSettingsHelper();
+    }
     static void reset() {
-        UserConfig.getInstance(0).userId = 100;
-        UserConfig.getInstance(1).userId = 101;
+        UserConfig.getInstance(0).authorize(100);
+        UserConfig.getInstance(1).authorize(101);
         UserConfig.select(0);
         Application.name = "app.test";
         helper = new CloudSettingsHelper();
+        SystemClock.now = 0;
+        CloudStorageHelper.queue.clear();
         main.reset();
         CloudStorageHelper.ACCOUNT[1].reset();
         CloudSettingsHelper.preferences.values.clear();
@@ -276,7 +377,7 @@ public class CloudTransportHarness {
         CloudSettingsHelper.preferences.failCommit = false;
         SettingsBackupHelper.export = "{\"version\":\"new\"}";
         SettingsBackupHelper.imported = null;
-        SettingsBackupHelper.exportedSecrets = SettingsBackupHelper.importedSecrets = false;
+        SettingsBackupHelper.exportedSecrets = SettingsBackupHelper.parsedSecrets = SettingsBackupHelper.importedSecrets = false;
         SettingsBackupHelper.exports = SettingsBackupHelper.imports = 0;
         SettingsBackupHelper.rollbackIncomplete = null;
     }
@@ -307,8 +408,11 @@ public class CloudTransportHarness {
         check(!upload().ok() && initial.equals(main.remote.get(MANIFEST)), "unreadable acknowledged chunks published");
         main.silentlyDiscardChunk = false;
         main.loseManifestAck = true;
-        check(!upload().ok(), "ambiguous manifest falsely confirmed");
+        Outcome unknown = upload();
+        check(!unknown.ok() && unknownOutcome().equals(unknown.error), "ambiguous manifest falsely confirmed");
         check(!initial.equals(main.remote.get(MANIFEST)), "mock didn't commit pointer");
+        check(!restore().ok() && helper.gate.isUncertain(), "opaque pointer ACK loss reopened the lane");
+        restartProcess();
         check(restore().ok() && SettingsBackupHelper.export.equals(SettingsBackupHelper.imported),
                 "possibly committed generation cleaned up");
     }
@@ -347,6 +451,76 @@ public class CloudTransportHarness {
         check(!raced.ok() && imports == SettingsBackupHelper.imports, "stale manifest applied");
     }
 
+    static void reachPointerEnqueue(Outcome result) {
+        helper.sync(result); // Small payload: exactly one chunk.
+        finishPayload();
+        step(); // Read previous pointer.
+        step(); // Check quota and write durable WRITING receipt.
+        step(); // Store chunk.
+        step(); // Verify chunk readback.
+        step(); // Recheck pointer and write durable PUBLISHING receipt.
+        check(!result.called && !main.remote.containsKey(MANIFEST), "pointer outcome predated dispatch result");
+        check(CloudSettingsHelper.preferences.disk.get("authored_receipts_100").toString().startsWith("PUBLISHING|"),
+                "manifest dispatched without a durable publication receipt");
+    }
+
+    static void postPublishReadback() {
+        reset();
+        Outcome superseded = new Outcome();
+        reachPointerEnqueue(superseded);
+        step(); // Pointer committed and positively acknowledged; verification still queued.
+        check(main.remote.containsKey(MANIFEST) && !superseded.called && localDate() < 0,
+                "ACK alone reported a verified backup");
+        String generation = chunkKey(main.remote.get(MANIFEST));
+        main.remote.put(MANIFEST, "deleted_v2:11111111111111111111111111111111");
+        drain();
+        check(!superseded.ok() && "CLOUD_BACKUP_CHANGED".equals(superseded.error) && localDate() < 0,
+                "post-publish readback discrepancy reported success");
+        check(main.remote.containsKey(generation), "unverified published generation was reclaimed");
+
+        reset();
+        Outcome slow = new Outcome();
+        reachPointerEnqueue(slow);
+        helper.handler.advance(45_000);
+        check(!slow.ok() && unknownOutcome().equals(slow.error), "pointer watchdog did not report uncertainty");
+        Outcome blocked = new Outcome();
+        helper.delete(blocked);
+        check(!blocked.ok() && unknownOutcome().equals(blocked.error), "timed-out pointer reopened the lane");
+        step(); // Late, positive physical ACK resolves gate ownership only.
+        check(main.remote.containsKey(MANIFEST) && localDate() < 0 && !helper.gate.isBusy()
+                && helper.getCloudBackupState() == CloudSettingsHelper.CloudBackupState.REPAIR_REQUIRED,
+                "late ACK promoted unverified upload or failed to release gate");
+        blocked = restore();
+        check(!blocked.ok() && getString(R.string.CloudConfigRepairRequired).equals(blocked.error),
+                "restore used unverified pointer after late ACK");
+        check(upload().ok() && restore().ok(), "fresh explicit upload did not repair the late pointer");
+    }
+
+    static void workerAndSameUidSession() {
+        reset();
+        String captured = SettingsBackupHelper.export;
+        Outcome written = new Outcome();
+        helper.sync(written);
+        check(SettingsBackupHelper.exports == 1 && CloudStorageHelper.queue.isEmpty(),
+                "upload did not capture before scheduling local preparation");
+        SettingsBackupHelper.export = OLD;
+        drain();
+        check(written.ok(), "asynchronous preparation failed");
+
+        Outcome stale = new Outcome();
+        helper.restore(stale);
+        step(); // Read manifest.
+        step(); // Read chunks; payload worker now pending.
+        finishPayload(); // Final pointer read is queued, but nothing applied yet.
+        check(SettingsBackupHelper.imports == 0, "worker applied settings before validating current pointer");
+        UserConfig.getInstance(0).authorize(100); // Same slot, same UID and login time, different session token.
+        drain();
+        check(!stale.ok() && "ACCOUNT_CHANGED".equals(stale.error) && SettingsBackupHelper.imports == 0,
+                "a new session consumed a stale prepared restore");
+        check(restore().ok() && captured.equals(SettingsBackupHelper.imported),
+                "fresh session rejected captured snapshot or worker exported later state");
+    }
+
     static void accountAndConsent() {
         reset();
         CloudSettingsHelper.preferences.putBoolean("auto_sync", true).putBoolean("include_api_keys", true);
@@ -358,7 +532,8 @@ public class CloudTransportHarness {
         Outcome interrupted = new Outcome(), parallel = new Outcome();
         helper.sync(interrupted);
         helper.restore(parallel);
-        check(!parallel.ok() && "CLOUD_BACKUP_BUSY".equals(parallel.error), "local overlap");
+        check(!parallel.ok() && getString(R.string.CloudConfigOperationBusy).equals(parallel.error), "local overlap");
+        finishPayload();
         step(); // Read old pointer.
         step(); // Read quota; first old-account chunk is already in flight.
         UserConfig.select(1);
@@ -380,20 +555,21 @@ public class CloudTransportHarness {
         helper.restore(input);
         helper.setIncludeApiKeys(false);
         drain();
-        check(input.ok() && !SettingsBackupHelper.importedSecrets, "revoked credentials can be imported");
+        check(input.ok() && SettingsBackupHelper.parsedSecrets && !SettingsBackupHelper.importedSecrets,
+                "restore didn't recheck secrets consent at apply");
 
         int exports = SettingsBackupHelper.exports;
         helper.doAutoSync();
         UserConfig.select(1);
         UserConfig.select(0);
-        helper.handler.step();
+        helper.handler.advance(1200);
         drain();
         check(SettingsBackupHelper.exports == exports, "stale scheduled backup executed");
         helper.doAutoSync();
         helper.setAutoSync(false);
-        check(helper.handler.jobs.isEmpty(), "pending auto-upload survived disabling consent");
-        UserConfig.getInstance(0).userId = 999;
-        check(helper.getLocalSyncedDate() < 0 && helper.getCloudSyncedDate() < 0, "sync date leaked to reused account slot");
+        check(helper.handler.delayed.isEmpty(), "pending auto-upload survived disabling consent");
+        UserConfig.getInstance(0).authorize(999);
+        check(helper.getLocalSyncedDate() < 0 && helper.getCloudSyncedDate() == 0L, "sync date leaked to reused account slot");
     }
 
     static void quotaAndDelete() {
@@ -426,13 +602,13 @@ public class CloudTransportHarness {
     static final class Entry {
         static final int IDLE = 0, RESTORING = 2;
         int state = IDLE;
-        boolean isFinished;
+        boolean isFinished, restartAfterRestore;
         String lastError, lastAlert;
         final int autoSyncRow = 0, apiKeysRow = 1, uploadRow = 2, restoreRow = 3, clearRow = 4;
-        final int boundAccount = UserConfig.selectedAccount, currentAccount = boundAccount;
-        final long boundUser = UserConfig.getInstance(boundAccount).getClientUserId();
-        final int boundLogin = UserConfig.getInstance(boundAccount).loginTime;
-        boolean cloudDateLoaded;
+        final int screenAccount = UserConfig.selectedAccount, currentAccount = screenAccount;
+        final UserConfig.AccountSession screenSession = UserConfig.getInstance(screenAccount).getAccountSession();
+        final long screenUser = screenSession.userId;
+        boolean cloudDateLoaded, cloudDateFetchInFlight;
         Outcome last;
         CloudSettingsHelper helper() { return helper; }
         void confirmUpload() { last = upload(); }
@@ -444,7 +620,11 @@ public class CloudTransportHarness {
         }
         void tap(int row) { onItemClick(new View(), row, 0, 0); }
         void setState(int state) { this.state = state; }
+        boolean isFinishing() { return false; }
+        boolean isPaused() { return false; }
         Context getParentActivity() { return new Context(); }
+        ParentLayout getParentLayout() { return new ParentLayout(); }
+        final class ParentLayout { Entry getLastFragment() { return Entry.this; } }
         Object getResourceProvider() { return null; }
         void showError(int title, String error) { lastError = error; }
         void showDialog(AlertDialog dialog) { lastAlert = dialog.message; }
@@ -460,6 +640,7 @@ public class CloudTransportHarness {
             reset();
             Outcome failed = new Outcome();
             helper.sync(failed);
+            finishPayload();
             step(); // Read previous manifest.
             step(); // Read quota; WRITING receipt is committed.
             step(); // First chunk stored; verify read queued.
@@ -470,10 +651,7 @@ public class CloudTransportHarness {
             // SharedPreferences applies edits to memory even when commit returns false.
             check(CloudSettingsHelper.preferences.getString("authored_receipts_100", "").startsWith("WRITING|"),
                     "failed publication receipt left the local memory marked PUBLISHING");
-            if (crash) {
-                CloudSettingsHelper.preferences.crash();
-                helper = new CloudSettingsHelper();
-            }
+            if (crash) restartProcess();
             CloudSettingsHelper.preferences.failCommit = false;
             check(erase().ok(), "never-sent PUBLISHING receipt prevented deleting safe authored data");
         }
@@ -489,8 +667,7 @@ public class CloudTransportHarness {
         check(!a.equals(b), "B not published");
         main.loseManifestAck = false;
         // A new helper stands in for another process reading only committed durable preferences.
-        CloudSettingsHelper.preferences.crash();
-        helper = new CloudSettingsHelper();
+        restartProcess();
         check(upload().ok(), "upload C");
         check(!main.remote.containsKey(a) && !main.remote.containsKey(b), "lost old authored receipt across ACK failure");
         check(erase().ok(), "known old generation residue blocked clear");
@@ -502,13 +679,12 @@ public class CloudTransportHarness {
         Outcome dead = new Outcome();
         SettingsBackupHelper.export = largeJSON();
         helper.sync(dead);
+        finishPayload();
         step(); // Read previous manifest.
         step(); // Read quota.
         step(); // First new chunk sent and stored; no new manifest committed.
-        // Another process does not receive callbacks queued to the dead process.
-        CloudStorageHelper.queue.clear();
-        CloudSettingsHelper.preferences.crash();
-        helper = new CloudSettingsHelper();
+        restartProcess();
+        check(!dead.called, "dead process delivered a callback");
         check(current.equals(main.remote.get(MANIFEST)), "partial generation changed pointer");
         check(restore().ok(), "committed data lost on interruption");
         check(main.remote.containsKey(committed), "committed data reclaimed");
@@ -527,6 +703,8 @@ public class CloudTransportHarness {
         String unknown = chunkKey(delayed);
         String content = SettingsBackupHelper.export;
         check(main.remote.containsKey(unknown), "delayed upload chunk missing");
+        check(!erase().ok() && helper.gate.isUncertain(), "process admitted delete after ambiguous pointer");
+        restartProcess();
         main.deferManifest = false;
         SettingsBackupHelper.export = "{\"version\":\"newer\"}";
         check(upload().ok() && main.remote.containsKey(unknown), "possibly active generation prematurely collected");
@@ -550,7 +728,7 @@ public class CloudTransportHarness {
         failed = restore();
         check(!failed.ok() && "CLOUD_RESTORE_ROLLBACK_INCOMPLETE".equals(failed.error), "incomplete rollback hidden");
         check(helper.getCloudBackupState() == CloudSettingsHelper.CloudBackupState.AVAILABLE, "good remote backup marked invalid");
-        check(!helper.restoringCloudSettings && helper.activeOperation == null, "failed restore stuck");
+        check(!helper.gate.isBusy() && helper.activeOperation == null, "failed restore stuck");
         Entry screen = new Entry();
         screen.refresh();
         screen.tap(screen.restoreRow);
@@ -581,6 +759,10 @@ public class CloudTransportHarness {
         screen.refresh();
         screen.tap(screen.clearRow);
         check(!screen.last.ok() && main.remote.containsKey(chunkKey(pointer)), "mock acknowledgment loss");
+        Outcome blocked = erase();
+        check(!blocked.ok() && unknownOutcome().equals(blocked.error), "tombstone ACK loss reopened the lane");
+        restartProcess();
+        screen = new Entry();
         main.loseManifestAck = false;
         screen.refresh();
         check(helper.getCloudBackupState() == CloudSettingsHelper.CloudBackupState.RESIDUAL, "receipt not retryable");
@@ -601,11 +783,17 @@ public class CloudTransportHarness {
         previous = screen.last;
         screen.tap(screen.uploadRow);
         check(screen.last == previous && CloudStorageHelper.ACCOUNT[1].writes.isEmpty(), "stale activity changed accounts");
+        UserConfig.select(0);
+        UserConfig.getInstance(0).authorize(100);
+        screen.tap(screen.uploadRow);
+        check(screen.last == previous, "reauthorizing the same UID revived the old screen");
     }
 
     public static void main(String[] args) {
         interruptedUploads();
         invalidManifestAndLegacy();
+        postPublishReadback();
+        workerAndSameUidSession();
         accountAndConsent();
         quotaAndDelete();
         settingsEntry();
@@ -625,19 +813,27 @@ def test_cloud_backup_transport(tmp_path):
     source = HELPER.read_text(encoding="utf-8")
     fields_and_entry = source[source.index("    public static final SharedPreferences.OnSharedPreferenceChangeListener"):
                               source.index("    public static String formatSyncDate(")]
-    transport = source[source.index("    public void doAutoSync()"):
+    transport = source[source.index("    private void onMain("):
                        source.index("    private String formatSyncedDate()")]
     holder = java_block(source, "private static final class InstanceHolder")
     real_helper = "static final class CloudSettingsHelper {\n" + fields_and_entry + transport + holder + "\n}\n"
     activity = ACTIVITY.read_text(encoding="utf-8")
     real_clicks = "\n".join(java_block(activity, signature) for signature in (
-        "private boolean validCloudAccount(", "private boolean hasCloudCopy(",
-        "private boolean hasCloudDataToClear(", "protected void onItemClick(", "private void restore()"))
-    real_clicks = real_clicks.replace("CloudBackupState", "CloudSettingsHelper.CloudBackupState")
-    real_clicks = real_clicks.replace("getCloudSettingsHelper.CloudBackupState", "getCloudBackupState")
+        "private boolean matchesCloudSession(", "private boolean validCloudAccount(",
+        "private boolean isCloudScreenVisible(", "private boolean canStartOperation(",
+        "private boolean finishOperationUi(", "private void maybeRestartAfterRestore(",
+        "private boolean hasCloudCopy(", "private boolean canClearCloud(",
+        "protected void onItemClick(", "private void restore()"))
+    real_clicks = re.sub(r"\bCloudBackupState\b", "CloudSettingsHelper.CloudBackupState", real_clicks)
     template = HARNESS.replace("// REAL_ACTIVITY", real_clicks)
+    symbols = sorted(set(re.findall(r"R\.string\.(\w+)", template + real_helper)))
+    resources = "static final class R { static final class raw { static final int error = 1; }\n"
+    resources += "static final class string {\n" + "\n".join(
+        f"static final int {symbol} = {i};" for i, symbol in enumerate(symbols, 1)) + "\n} }"
+    template = template.replace("// RESOURCE_IDS", resources)
+    gate = GATE.read_text(encoding="utf-8").split("\n", 1)[1]
     java_file = tmp_path / "CloudTransportHarness.java"
-    java_file.write_text((template + real_helper + "\n}\n").replace("app.exteraless.badges.ClientAccess", "ClientAccess"),
+    java_file.write_text((template + real_helper + "\n}\n" + gate).replace("app.exteraless.badges.ClientAccess", "ClientAccess"),
                          encoding="utf-8")
-    subprocess.run([javac, "-d", str(tmp_path), str(java_file)], check=True)
-    subprocess.run([java, "-cp", str(tmp_path), "CloudTransportHarness"], check=True)
+    subprocess.run([javac, "-d", str(tmp_path), str(java_file)], check=True, timeout=30)
+    subprocess.run([java, "-ea", "-cp", str(tmp_path), "CloudTransportHarness"], check=True, timeout=20)

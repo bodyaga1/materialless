@@ -50,7 +50,10 @@ import org.telegram.ui.Components.SizeNotifierFrameLayout;
 
 import java.util.ArrayList;
 
-public class ExternalActionActivity extends Activity implements INavigationLayout.INavigationLayoutDelegate {
+import app.exteraless.onboarding.OnboardingPickerOrigin;
+import tw.nekomimi.nekogram.helpers.SettingsBackupPickerOrigin;
+
+public class ExternalActionActivity extends Activity implements INavigationLayout.INavigationLayoutDelegate, OnboardingPickerOrigin.Host {
 
     private boolean finished;
     private static final ArrayList<BaseFragment> mainFragmentsStack = new ArrayList<>();
@@ -526,8 +529,41 @@ public class ExternalActionActivity extends Activity implements INavigationLayou
 
     @Override
     protected void onDestroy() {
+        OnboardingPickerOrigin.onActivityDestroyed(this);
+        SettingsBackupPickerOrigin.onActivityDestroyed(this);
         super.onDestroy();
         onFinish();
+    }
+
+    @Override
+    public boolean allowsOnboardingPickerResult(BaseFragment owner) {
+        // A system picker result can arrive before onResume. Validate the
+        // actual attached navigation owner, not Activity or fragment pause.
+        if (owner == null || owner.getParentActivity() != this || owner.isFinished
+                || owner.isRemovingFromStack() || isFinishing() || isDestroyed()
+                || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter
+                || finished || passcodeView != null && passcodeView.getVisibility() == View.VISIBLE
+                || BaseFragment.hasSheets(owner)
+                || owner.getVisibleDialog() != null && owner.getVisibleDialog().isShowing()) return false;
+        int account = owner.getCurrentAccount();
+        if (account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT
+                || account != UserConfig.selectedAccount
+                || app.exteraless.badges.ClientAccess.isDenied(account)) return false;
+        INavigationLayout nav = owner.getParentLayout();
+        if (nav == null || nav.getLastFragment() != owner || nav.getView().getVisibility() != View.VISIBLE
+                || nav.isTransitionAnimationInProgress() || nav.isSwipeInProgress() || nav.isInPreviewMode()) return false;
+        if (layersActionBarLayout != null && layersActionBarLayout.getView().getVisibility() == View.VISIBLE
+                && !layersActionBarLayout.getFragmentStack().isEmpty()) {
+            return nav == layersActionBarLayout;
+        }
+        return nav == actionBarLayout;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (OnboardingPickerOrigin.dispatchActivityResult(this, requestCode, resultCode, data)) return;
+        SettingsBackupPickerOrigin.dispatchActivityResult(this, requestCode, resultCode, data);
     }
 
     @Override

@@ -77,9 +77,7 @@ public final class ChangelogSections extends LinearLayout {
     private void bindUpdate() {
         bind(selectedRevision == null ? notes : selectedRevision.body,
                 selectedRevision == null ? "update" : selectedRevision.label, colors, false);
-        List<ReleaseChangelog.Revision> entries = ReleaseChangelog.revisions(revisionNotes);
-        String base = ReleaseChangelog.base(release);
-        entries.removeIf(entry -> !entry.base.equals(base));
+        List<ReleaseChangelog.Revision> entries = ReleaseChangelog.revisionsForRelease(revisionNotes, release);
         if (entries.isEmpty()) return;
         HorizontalScrollView strip = new HorizontalScrollView(getContext());
         strip.setHorizontalScrollBarEnabled(false);

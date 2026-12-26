@@ -64,6 +64,12 @@ public:
     bool doNotClearOnDrop = false;
     int32_t clearAfter = 0;
     onRequestClearFunc onRequestClearCallback;
+#ifdef ANDROID
+    std::function<bool(bool)> accountSessionGuard;
+    std::function<void()> onAccountRequestDefinitelyUnsent;
+    bool accountRequestMayBeSent = false;
+    void rejectAccountSession(int32_t dcId);
+#endif
 
     void addRespondMessageId(int64_t id);
     bool respondsToMessageId(int64_t id);

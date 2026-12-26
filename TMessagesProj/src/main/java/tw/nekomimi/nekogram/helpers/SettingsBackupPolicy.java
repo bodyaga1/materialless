@@ -163,6 +163,29 @@ final class SettingsBackupPolicy {
         return Kind.ANY;
     }
 
+    /** Bounds shared with the actual appearance/time controls. Unspecified legacy keys retain their format. */
+    static boolean inNumericDomain(String section, String encodedKey, java.math.BigDecimal value) {
+        final String key = baseKey(encodedKey);
+        if ("mainconfig".equals(section)) {
+            switch (key) {
+                case "selectedAutoNightType": return within(value, 0, 3);
+                case "autoNightDayStartTime":
+                case "autoNightDayEndTime": return within(value, 0, 24 * 60 - 1);
+                case "autoNightBrighnessThreshold": return within(value, 0, 1);
+                case "bubbleRadius": return within(value, 0, 17);
+                default: return true;
+            }
+        }
+        // Both the Materialless settings slider and extera backup adapter use 0..28 dp.
+        if ("nkmrcfg".equals(section) && "OEAppearanceSectionRadius".equals(key)) return within(value, 0, 28);
+        return true;
+    }
+
+    private static boolean within(java.math.BigDecimal value, int min, int max) {
+        return value.compareTo(java.math.BigDecimal.valueOf(min)) >= 0
+                && value.compareTo(java.math.BigDecimal.valueOf(max)) <= 0;
+    }
+
     static boolean portableFont(int id, int firstLocal, int lastLocal, int max) {
         return id >= 0 && id <= max && (id < firstLocal || id > lastLocal);
     }

@@ -31,7 +31,7 @@ public class MigrationControllerTest {
     private String replacingPluginId;
 
     static boolean recovering, changeStage, lateForeign;
-    static boolean refuse, engineStarted = true, archiveSafe = true, failCopy, failPlacement, failCommit;
+    static boolean refuse, engineStarted = true, engineThrows, archiveSafe = true, failCopy, failPlacement, failCommit;
     static String parsedId = "hello";
     static boolean invalidMetadata, sawMetadata, sawIsolation, callbackCalled, okResult;
     static String errorResult;
@@ -127,7 +127,10 @@ public class MigrationControllerTest {
         }
         return false;
     }
-    boolean awaitEngineStarted() { return engineStarted; }
+    boolean awaitEngineStarted() {
+        if (engineThrows) throw new java.util.concurrent.RejectedExecutionException("synthetic startup scheduling rejection");
+        return engineStarted;
+    }
     boolean isReplacementRecoveryUnavailable(){return recovering;}
     void unlockLifecycleMutation(){lifecycleMutation.unlock();}
     static boolean hasCanonicalEntry(File dir,String id) throws IOException {
@@ -205,6 +208,9 @@ public class MigrationControllerTest {
                 break;
             case "engine-fail":
                 engineStarted = false;
+                break;
+            case "engine-throw":
+                engineThrows = true;
                 break;
             case "invalid":
                 invalidMetadata = true;
@@ -300,9 +306,12 @@ public class MigrationControllerTest {
             check(callbackCalled && host.plugins.get("hello") == p, "Duplicate preserves prior plugin");
         } else {
             if ("unsafe-archive".equals(args[0]) || "caller-plugin".equals(args[0])
-                    || "engine-fail".equals(args[0]) || "bad-extension".equals(args[0])) {
+                    || "engine-fail".equals(args[0]) || "engine-throw".equals(args[0]) || "bad-extension".equals(args[0])) {
                 check(!sawMetadata, "Blocked inputs must not reach metadata reader");
             }
+            boolean engineUnavailable = "engine-fail".equals(args[0]) || "engine-throw".equals(args[0]);
+            check(MIGRATION_ENGINE_UNAVAILABLE.equals(errorResult) == engineUnavailable,
+                    "Only startup failure produces the migration engine-unavailable sentinel");
             if ("duplicate".equals(args[0])) {
                 check(MIGRATION_ALREADY_PRESENT.equals(errorResult), "Existing disk plugin must be skipped");
                 check(Arrays.equals(new byte[]{42}, java.nio.file.Files.readAllBytes(existing.toPath())),
@@ -339,7 +348,9 @@ def install_classes(tmp_path_factory):
     if not shutil.which("javac"):
         pytest.skip("JDK required")
     source = CONTROLLER.read_text(encoding="utf-8")
-    constant = re.search(r'public static final String MIGRATION_ALREADY_PRESENT = "[^"]+";', source).group()
+    constant = "\n    ".join(re.search(
+        rf'public static final String {name} = "[^"]+";', source).group()
+        for name in ("MIGRATION_ALREADY_PRESENT", "MIGRATION_ENGINE_UNAVAILABLE"))
     method = java_block(source, "public void installPluginForMigration(")
     out = tmp_path_factory.mktemp("migration-controller")
     harness = out / "MigrationControllerTest.java"
@@ -350,7 +361,7 @@ def install_classes(tmp_path_factory):
 
 
 @pytest.mark.parametrize("scenario", [
-    "success", "archive", "unsafe-archive", "caller-plugin", "bad-extension", "engine-fail",
+    "success", "archive", "unsafe-archive", "caller-plugin", "bad-extension", "engine-fail", "engine-throw",
     "invalid", "id-mismatch", "bad-id", "duplicate", "registered", "prior-permission",
     "prior-setting", "orphan-reservation", "orphan-reservation-isolated", "copy-fail", "commit-fail", "placement-fail",
     "recovering", "busy", "changed-stage", "late-foreign",

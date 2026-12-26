@@ -139,12 +139,7 @@ public final class MaterialFontsActivity extends BaseFragment {
         pick.setOnClickListener(v -> openFile());
         footer.addView(pick, row(MATCH_PARENT, WRAP_CONTENT, 0, 0));
         apply = button(context, tr("Применить", "Apply"), colors.primary);
-        apply.setOnClickListener(v -> {
-            if (loading || selection < 0 || !InterfaceFonts.apply(selection, weightFor(selection), selection == previewSlot ? preview : null)) { error(); return; }
-            if (selection == previewSlot) preview = null;
-            if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
-            finishFragment();
-        });
+        apply.setOnClickListener(v -> applySelectedFont());
         footer.addView(apply, row(MATCH_PARENT, WRAP_CONTENT, 0, 8));
         if (selection < 0) selection = InterfaceFonts.selected();
         select(faceFor(selection) == null ? InterfaceFonts.DEFAULT : selection, false);
@@ -310,6 +305,41 @@ public final class MaterialFontsActivity extends BaseFragment {
                 select(slot, true);
             });
         });
+    }
+
+    private void applySelectedFont() {
+        if (loading || isFinished) return;
+        final int selected = selection;
+        if (selected < InterfaceFonts.DEFAULT || selected > InterfaceFonts.LAST_FAMILY) {
+            fontApplyError(false);
+            return;
+        }
+        final InterfaceFonts.Preview selectedPreview = selected == previewSlot ? preview : null;
+        InterfaceFonts.ApplyResult result;
+        try {
+            result = InterfaceFonts.applyChecked(selected, weightFor(selected), selectedPreview);
+        } catch (RuntimeException ignored) {
+            // A write or refresh may already have changed the font. Keep the
+            // editor and its preview available rather than reporting failure
+            // as an invalid file or closing as if saving succeeded.
+            result = InterfaceFonts.ApplyResult.UNCONFIRMED;
+        }
+        if (result != InterfaceFonts.ApplyResult.APPLIED) {
+            fontApplyError(result != InterfaceFonts.ApplyResult.REJECTED);
+            return;
+        }
+        if (selected == previewSlot && preview == selectedPreview) preview = null;
+        if (isFinished) return;
+        if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
+        finishFragment();
+    }
+
+    private void fontApplyError(boolean unconfirmed) {
+        if (isFinished || getParentActivity() == null) return;
+        BulletinFactory.of(this).createErrorBulletin(unconfirmed
+                ? tr("Не удалось подтвердить сохранение шрифта. Часть изменений может не сохраниться. Попробуйте снова.",
+                    "Could not confirm saving the font. Some changes may not persist. Try again.")
+                : tr("Не удалось применить выбранный шрифт", "Could not apply the selected font")).show();
     }
 
     private void error() {

@@ -1,3 +1,5 @@
+import app.exteraless.updater.ReleaseChangelog;
+
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -29,6 +31,10 @@ public class UpdaterWithdrawnBetaTest {
     }
     static class BuildVars { static String BUILD_VERSION_STRING; }
     static class TextUtils { static boolean isEmpty(String s) { return s == null || s.isEmpty(); } }
+    static class LocaleController {
+        static LocaleController getInstance() { return new LocaleController(); }
+        Locale getCurrentLocale() { return Locale.ENGLISH; }
+    }
     static class Uri { static String encode(String s) { return s; } }
     static class FileLog {
         static void w(String message) { unexpectedTargets++; }
@@ -71,6 +77,7 @@ public class UpdaterWithdrawnBetaTest {
     // PRODUCTION_RELEASE
     // PRODUCTION_SELECTION
     // PRODUCTION_ADAPTERS
+    // PRODUCTION_NOTES_LANGUAGE
 
     private static JSONObject release(String tag, String commit, boolean beta, int code, String date) {
         String asset = "materialless-v" + tag.replaceFirst("^v", "").replaceFirst("-v[1-9][0-9]*$", "") + "-" + commit.substring(0, 7) + "-" + code + ".apk";

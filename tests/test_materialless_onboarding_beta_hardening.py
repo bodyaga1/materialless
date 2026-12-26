@@ -35,7 +35,12 @@ def test_cloud_missing_date_or_count_is_not_exception():
     assert "value == null" in parse and "Long.parseLong(value)" in parse
     assert "NumberFormatException" in parse and "isNumeric" not in parse
     legacy = java_block(cloud, "private static int legacyCount(")
-    assert "MAX_CLOUD_CHUNKS" in legacy and "positiveLong" in legacy
+    assert "values == null" in legacy and "MAX_CLOUD_CHUNKS" in legacy and "positiveLong" in legacy
+    date = java_block(cloud, "private void fetchCloudSyncedDate(CloudOperation operation,")
+    restore = java_block(cloud, "private void restoreLegacy(")
+    assert "positiveLong(legacy.get(SETTINGS_UPDATED_AT_KEY))" in date
+    assert "legacyCount(legacy)" in restore and "legacy.containsKey(SETTINGS_CHUNKS_COUNT_KEY)" in restore
+    assert "isNumeric(" not in date and "isNumeric(" not in restore
 
 
 def test_cloud_bounded_receipt_and_upload_ack():
@@ -44,12 +49,20 @@ def test_cloud_bounded_receipt_and_upload_ack():
     assert "MAX_CLOUD_PAYLOAD_CHARS" in fetch and "chunk.length()" in fetch
     decode = java_block(cloud, "private static String gzipBase64Decode(")
     assert "MAX_CLOUD_JSON_BYTES" in decode and "baos.size()" in decode
-    upload = java_block(cloud, "private void syncToCloud(CloudOperation operation,")
+    upload = java_block(cloud, "private static String prepareCloudPayload(")
     assert "MAX_CLOUD_PAYLOAD_CHARS" in upload
     chunks = java_block(cloud, "private void syncChunk(")
     assert chunks.index("fetchChunksFromCloud(") < chunks.index("finishCloudUpload(")
+    encode = java_block(cloud, "private static String gzipBase64Encode(")
+    assert "MAX_CLOUD_JSON_BYTES" in encode
+    assert "SettingsBackupHelper.serializeCloudBackup(" in upload
+    assert "gzipBase64Encode(settingsJson)" in upload
+    admission = java_block(cloud, "private void syncToCloudInternal(")
+    assert admission.index("SettingsBackupHelper.captureCloudBackup(") < admission.index("requestPayload(")
     finalize = java_block(cloud, "private void finishCloudUpload(")
-    assert finalize.index("setItem(mayUpload, MANIFEST_KEY") < finalize.index("getItem(operation::valid, MANIFEST_KEY") < finalize.index("done.run(true")
+    assert finalize.index("saveReceipts(operation, receipts)") < finalize.index("writeItem(operation, MANIFEST_KEY")
+    assert finalize.index("writeItem(operation, MANIFEST_KEY") < finalize.index("readItem(operation, MANIFEST_KEY, (current") < finalize.index("done.run(true")
+    assert finalize.index("!next.wire().equals(current)") < finalize.index("done.run(true")
     assert "SETTINGS_CHUNKS_COUNT_KEY" not in finalize and "SETTINGS_UPDATED_AT_KEY" not in finalize
 
 
@@ -59,10 +72,21 @@ def test_cloud_response_schema_and_auto_sync_consent():
     assert "JsonToken.STRING" in storage and "missing.remove(name)" in storage
     cloud = read("tw/nekomimi/nekogram/helpers/CloudSettingsHelper.java")
     schedule = java_block(cloud, "public void doAutoSync()")
-    assert "new CloudOperation()" in schedule and "pendingAutoSync" in schedule
+    assert "new CloudOperation(Kind.AUTO_UPLOAD)" in schedule and "pendingAutoSync" in schedule
     toggle = java_block(cloud, "public void setAutoSync(")
-    assert "removeCallbacks" in toggle
-    assert "pendingAutoSync = null" in toggle
+    disabled = java_block(toggle, "if (!value)")
+    assert "clearPendingAutoSync()" in disabled
+    assert "activeOperation.kind == Kind.AUTO_UPLOAD" in disabled
+    assert "activeOperation.session == operation.session" in disabled
+    assert "activeOperation.autoSyncRevoked = true" in disabled
+    refusal = java_block(cloud, "private String uploadRefusal(")
+    dispatch = java_block(cloud, "boolean dispatch()")
+    publish = java_block(cloud, "private void finishCloudUpload(")
+    assert "operation.autoSyncRevoked" in refusal and 'operation.allowed("auto_sync")' in refusal
+    assert dispatch.index("uploadRefusal(operation)") < dispatch.index("gate.dispatch(")
+    assert "writeItem(operation, MANIFEST_KEY, next.wire(), true" in publish
+    clear = java_block(cloud, "private void clearPendingAutoSync(")
+    assert "removeCallbacks" in clear and "pendingAutoSync = null" in clear
 
 
 def test_new_settings_wizard_does_not_adopt_historical_terminal_receipt():

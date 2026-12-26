@@ -10,6 +10,8 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Build;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.util.SparseArray;
 import android.text.TextUtils;
 import android.util.Base64;
 import android.util.TypedValue;
@@ -20,6 +22,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
+
+import com.google.gson.JsonObject;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -57,6 +61,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -66,22 +72,42 @@ import java.util.zip.GZIPOutputStream;
 public class CloudSettingsHelper {
     public static final SharedPreferences.OnSharedPreferenceChangeListener listener = (preferences, key) -> CloudSettingsHelper.getInstance().doAutoSync();
     private static final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("nekocloud", Context.MODE_PRIVATE);
-    private final Map<String, CloudBackupStatus> cloudStatuses = new HashMap<>();
+    public enum CloudBackupState { AVAILABLE, NONE, INVALID, RESIDUAL, UNAVAILABLE, REPAIR_REQUIRED }
 
-    public enum CloudBackupState { AVAILABLE, NONE, INVALID, RESIDUAL, UNAVAILABLE }
+    private record CloudBackupStatus(CloudBackupState state, long date) {}
 
-    private static final class CloudBackupStatus {
-        final CloudBackupState state;
-        final long date;
-
-        CloudBackupStatus(CloudBackupState state, long date) {
-            this.state = state;
-            this.date = date;
-        }
-    }
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final SparseArray<CloudBackupStatus> cloudStatuses = new SparseArray<>();
+    private final SparseArray<UserConfig.AccountSession> cloudStatusOwners = new SparseArray<>();
+    // A dispatched pointer write can affect this UID after its original local session ends.
+    private final HashSet<Long> suspectUsers = new HashSet<>();
+    private final CloudOperationGate gate = new CloudOperationGate();
+    private final CloudPayloadWorker payloadWorker = new CloudPayloadWorker();
+    private CloudOperation activeOperation;
+    private CloudOperation pendingAutoSync;
+    private volatile long selectionEpoch;
+    private volatile long cloudDateEpoch;
+    private volatile long cloudDateRequest;
     private final boolean mainProcess = isMainProcess();
-
+    public static final long CLOUD_DATE_UNKNOWN = -2L;
+    public static final long CLOUD_DATE_REPAIR_REQUIRED = -3L;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ArrayList<java.lang.ref.WeakReference<Runnable>> cloudStatusObservers = new ArrayList<>();
+    private final Runnable cloudStatusNotifier = () -> {
+        ArrayList<Runnable> live = new ArrayList<>();
+        cloudStatusObservers.removeIf(ref -> {
+            Runnable observer = ref.get();
+            if (observer == null) return true;
+            live.add(observer);
+            return false;
+        });
+        for (Runnable observer : live) {
+            try {
+                observer.run();
+            } catch (RuntimeException error) {
+                FileLog.e(error);
+            }
+        }
+    };
     private static final String SETTINGS_CHUNKS_COUNT_KEY = "neko_settings";
     private static final String SETTINGS_CHUNK_KEY_PREFIX = "neko_settings_";
     private static final String SETTINGS_UPDATED_AT_KEY = "neko_settings_updated_at";
@@ -109,14 +135,9 @@ public class CloudSettingsHelper {
     private static final String ACCOUNT_CHANGED = "ACCOUNT_CHANGED";
     public static final String DELETE_INCOMPLETE = "CLOUD_BACKUP_DELETE_INCOMPLETE";
 
-    // Cloud settings entry points and storage callbacks run on the main thread.
-    private CloudOperation activeOperation;
-    private CloudOperation pendingAutoSync;
-    private boolean restoringCloudSettings;
-    private long selectionEpoch;
-    private final long[] loginEpochs = new long[UserConfig.MAX_ACCOUNT_COUNT];
-    private long dateRequest;
-
+    private static final long REQUEST_TIMEOUT_MS = 45_000L;
+    private static final long VERIFY_TIMEOUT_MS = 180_000L;
+    private static final long AUTO_SYNC_DELAY_MS = 1200L;
     private static boolean isMainProcess() {
         String processName;
         if (Build.VERSION.SDK_INT >= 28) {
@@ -138,27 +159,38 @@ public class CloudSettingsHelper {
 
     private CloudSettingsHelper() {
         if (!mainProcess) return;
-        NotificationCenter.NotificationCenterDelegate onLogout = (id, account, args) -> loginEpochs[account]++;
-        Runnable register = () -> {
-            NotificationCenter.getGlobalInstance().addObserver((id, account, args) -> selectionEpoch++,
-                    NotificationCenter.activeAccountChanged);
-            for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
-                NotificationCenter.getInstance(account).addObserver(onLogout, NotificationCenter.appDidLogout);
-            }
-        };
-        if (Looper.myLooper() == Looper.getMainLooper()) register.run();
-        else handler.post(register);
+        onMain(() -> NotificationCenter.getGlobalInstance().addObserver((id, account, args) -> {
+            selectionEpoch++;
+            clearPendingAutoSync();
+            notifyCloudStatusChanged();
+        }, NotificationCenter.activeAccountChanged));
     }
 
     private final Runnable cloudSyncRunnable = () -> {
-        if (activeOperation != null) return; // Finish the active operation before using the pending edit.
         CloudOperation operation = pendingAutoSync;
+        if (operation == null || !operation.allowed("auto_sync")
+                || gate.isUncertain() || suppressAutoSync()) {
+            pendingAutoSync = null;
+            return;
+        }
+        // Keep only the newest queued change; the owner drains it at a safe terminal result.
+        if (gate.isBusy()) return;
         pendingAutoSync = null;
-        if (operation == null || !operation.valid() || !operation.allowed("auto_sync")) return;
-        syncToCloud(operation, true, (success, error) -> {
-            if (!success && operation.valid()) {
+        if (suspectUsers.contains(operation.user)) return;
+        syncToCloud(operation, (success, error) -> {
+            // The user may have switched accounts while the cloud request was outstanding.
+            if (!success && operation.valid() && !"AUTO_SYNC_DISABLED".equals(error)) {
                 var global = BulletinFactory.global();
-                if (error == null) {
+                if (getString(R.string.CloudConfigOperationUnknown).equals(error)
+                        || getString(R.string.CloudConfigOperationTimeout).equals(error)
+                        || getString(R.string.CloudConfigRepairRequired).equals(error)
+                        || getString(R.string.CloudConfigOperationBusy).equals(error)
+                        || getString(R.string.CloudConfigProcessingTimeout).equals(error)
+                        || getString(R.string.CloudConfigProcessingBusy).equals(error)
+                        || getString(R.string.CloudConfigProcessingFailed).equals(error)
+                        || getString(R.string.CloudConfigApiKeysChanged).equals(error)) {
+                    global.createSimpleBulletin(R.raw.error, error).show();
+                } else if (error == null) {
                     global.createSimpleBulletin(R.raw.error, getString(R.string.CloudConfigSyncFailed)).show();
                 } else {
                     global.createSimpleBulletin(R.raw.error, getString(R.string.CloudConfigSyncFailed), error).show();
@@ -184,70 +216,135 @@ public class CloudSettingsHelper {
     }
 
     public void fetchCloudSyncedDate(Utilities.Callback<Long> callback) {
-        CloudOperation operation = new CloudOperation();
-        if (!operation.valid()) { callback.run(-1L); return; }
-        long request = ++dateRequest;
-        operation.storage.getItem(operation::valid, MANIFEST_KEY, (pointer, error) -> {
-            if (error != null) {
-                finishDate(operation, request, CloudBackupState.UNAVAILABLE, -1, callback);
-                return;
-            }
-            if (deleted(pointer)) {
-                probeResidualData(operation, request, callback);
-                return;
-            }
-            if (pointer != null) {
-                Manifest current = Manifest.parse(pointer);
-                finishDate(operation, request, current == null ? CloudBackupState.INVALID : CloudBackupState.AVAILABLE,
-                        current == null ? -1 : current.timestamp, callback);
-                return;
-            }
-            operation.storage.getItems(operation::valid, new String[]{SETTINGS_UPDATED_AT_KEY, SETTINGS_CHUNKS_COUNT_KEY, SETTINGS_ENCODING_KEY}, (legacy, legacyError) -> {
-                if (legacyError != null) {
-                    finishDate(operation, request, CloudBackupState.UNAVAILABLE, -1, callback);
-                    return;
-                }
-                if (!legacy.containsKey(SETTINGS_CHUNKS_COUNT_KEY)) {
-                    probeResidualData(operation, request, callback);
-                    return;
-                }
-                CloudBackupState state = legacyCount(legacy) > 0 && validLegacyEncoding(legacy.get(SETTINGS_ENCODING_KEY))
-                        ? CloudBackupState.AVAILABLE : CloudBackupState.INVALID;
-                finishDate(operation, request, state, positiveLong(legacy.get(SETTINGS_UPDATED_AT_KEY)), callback);
-            });
-        });
+        CloudOperation operation = new CloudOperation(Kind.STATUS);
+        onMain(() -> fetchCloudSyncedDate(operation, callback));
     }
 
-    private void probeResidualData(CloudOperation operation, long request, Utilities.Callback<Long> callback) {
-        operation.storage.getKeys(operation::valid, (keys, error) -> {
-            CloudBackupState state = error == null ? CloudBackupState.NONE : CloudBackupState.UNAVAILABLE;
-            if (keys != null) {
-                for (String key : keys) {
-                    if (legacyKey(key) || key.startsWith(GENERATION_PREFIX)) {
-                        state = CloudBackupState.RESIDUAL;
-                        break;
+    private void fetchCloudSyncedDate(CloudOperation operation, Utilities.Callback<Long> callback) {
+        if (!operation.valid()) { callback.run(CLOUD_DATE_UNKNOWN); return; }
+        if (suspectUsers.contains(operation.user) || cloudStatusMasked(operation)) {
+            callback.run(getCloudSyncedDate());
+            return;
+        }
+        final long epoch = cloudDateEpoch;
+        final long request = ++cloudDateRequest;
+        final class StatusRequest {
+            volatile boolean finished;
+
+            boolean stillAllowed() {
+                return !finished && operation.account == UserConfig.selectedAccount && operation.selection == selectionEpoch
+                        && epoch == cloudDateEpoch && request == cloudDateRequest;
+            }
+
+            boolean current() {
+                return stillAllowed() && operation.valid() && !suspectUsers.contains(operation.user);
+            }
+
+            <T> CloudStorageHelper.GuardedCallback<T> callback(Utilities.Callback2<T, String> consumer) {
+                return new CloudStorageHelper.GuardedCallback<T>() {
+                    @Override public void run(T value, String error, boolean ack) { consumer.run(value, error); }
+                    @Override public boolean stillAllowed() { return StatusRequest.this.stillAllowed(); }
+                };
+            }
+
+            final Runnable timeout = () -> finish(CloudBackupState.UNAVAILABLE, -1);
+            void finish(CloudBackupState state, long date) {
+                if (finished) return;
+                boolean store = current();
+                finished = true;
+                handler.removeCallbacks(timeout);
+                if (store) cacheStatus(operation, state, date);
+                else if (operation.valid() && request == cloudDateRequest && getCloudSyncedDate() == 0L) {
+                    cacheStatus(operation, CloudBackupState.UNAVAILABLE, -1);
+                }
+                long latest = operation.valid() ? getCloudSyncedDate() : 0L;
+                callback.run(latest == 0L ? CLOUD_DATE_UNKNOWN : latest);
+            }
+            void residual() {
+                operation.storage.getKeys(operation.session, this::current, callback((keys, error) -> {
+                    if (!current() || error != null || keys == null) { finish(CloudBackupState.UNAVAILABLE, -1); return; }
+                    for (String key : keys) {
+                        if (legacyKey(key) || key.startsWith(GENERATION_PREFIX)) {
+                            finish(CloudBackupState.RESIDUAL, -1);
+                            return;
+                        }
                     }
-                }
+                    Map<String, AuthoredReceipt> receipts = readReceipts(operation);
+                    finish(receipts == null || receipts.values().stream().anyMatch(receipt -> receipt.state == ReceiptState.PUBLISHING)
+                            ? CloudBackupState.RESIDUAL : CloudBackupState.NONE, -1);
+                }));
             }
-            if (state == CloudBackupState.NONE) {
-                Map<String, AuthoredReceipt> receipts = readReceipts(operation);
-                if (receipts == null || receipts.values().stream().anyMatch(receipt -> receipt.state == ReceiptState.PUBLISHING)) {
-                    state = CloudBackupState.RESIDUAL;
-                }
+            void read() {
+                operation.storage.getItem(MANIFEST_KEY, operation.session, this::current, callback((pointer, error) -> {
+                    if (!current() || error != null) { finish(CloudBackupState.UNAVAILABLE, -1); return; }
+                    if (deleted(pointer)) { residual(); return; }
+                    if (pointer != null) {
+                        Manifest current = Manifest.parse(pointer);
+                        finish(current == null ? CloudBackupState.INVALID : CloudBackupState.AVAILABLE,
+                                current == null ? -1 : current.timestamp);
+                        return;
+                    }
+                    operation.storage.getItems(legacyMetadataKeys(), operation.session, this::current, callback((legacy, legacyError) -> {
+                        if (!current() || legacyError != null || legacy == null) {
+                            finish(CloudBackupState.UNAVAILABLE, -1);
+                        } else if (!legacy.containsKey(SETTINGS_CHUNKS_COUNT_KEY)) {
+                            residual();
+                        } else {
+                            CloudBackupState state = legacyCount(legacy) > 0 && validLegacyEncoding(legacy.get(SETTINGS_ENCODING_KEY))
+                                    ? CloudBackupState.AVAILABLE : CloudBackupState.INVALID;
+                            finish(state, positiveLong(legacy.get(SETTINGS_UPDATED_AT_KEY)));
+                        }
+                    }));
+                }));
             }
-            finishDate(operation, request, state, -1, callback);
+        }
+        StatusRequest status = new StatusRequest();
+        handler.postDelayed(status.timeout, REQUEST_TIMEOUT_MS);
+        try {
+            status.read();
+        } catch (RuntimeException error) {
+            status.finish(CloudBackupState.UNAVAILABLE, -1);
+        }
+    }
+
+    // UI observers receive only status changes, never the completion of a prior request.
+    // Weak references are a fallback if a screen is destroyed without unregistering.
+    public void addCloudStatusObserver(Runnable observer) {
+        onMain(() -> {
+            if (observer == null) return;
+            cloudStatusObservers.removeIf(ref -> ref.get() == null);
+            for (var ref : cloudStatusObservers) if (ref.get() == observer) return;
+            cloudStatusObservers.add(new java.lang.ref.WeakReference<>(observer));
         });
     }
 
-    private void finishDate(CloudOperation operation, long request, CloudBackupState state, long date, Utilities.Callback<Long> callback) {
-        if (!operation.valid()) { callback.run(-1L); return; }
-        if (request == dateRequest) cloudStatuses.put(operation.scope(), new CloudBackupStatus(state, date));
-        callback.run(getCloudSyncedDate());
+    public void removeCloudStatusObserver(Runnable observer) {
+        onMain(() -> cloudStatusObservers.removeIf(ref -> ref.get() == null || ref.get() == observer));
+    }
+
+    private void notifyCloudStatusChanged() {
+        if (cloudStatusObservers.isEmpty()) return;
+        handler.removeCallbacks(cloudStatusNotifier);
+        handler.post(cloudStatusNotifier);
+    }
+
+    private void cacheStatus(CloudOperation operation, CloudBackupState state, long date) {
+        if (!operation.valid()) return;
+        cloudStatusOwners.put(operation.account, operation.session);
+        cloudStatuses.put(operation.account, new CloudBackupStatus(state, date));
+        notifyCloudStatusChanged();
+    }
+
+    private boolean cloudStatusMasked(CloudOperation operation) {
+        return activeOperation != null && activeOperation.changesCloud() && activeOperation.user == operation.user;
     }
 
     private CloudBackupStatus getCloudStatus() {
-        CloudOperation operation = new CloudOperation();
-        return operation.valid() ? cloudStatuses.get(operation.scope()) : null;
+        CloudOperation operation = new CloudOperation(Kind.STATUS);
+        if (!operation.valid()) return null;
+        if (cloudStatusMasked(operation)) return new CloudBackupStatus(CloudBackupState.UNAVAILABLE, -1);
+        if (suspectUsers.contains(operation.user)) return new CloudBackupStatus(CloudBackupState.REPAIR_REQUIRED, -1);
+        return cloudStatusOwners.get(operation.account) == operation.session ? cloudStatuses.get(operation.account) : null;
     }
 
     public CloudBackupState getCloudBackupState() {
@@ -256,40 +353,68 @@ public class CloudSettingsHelper {
     }
 
     public long getLocalSyncedDate() {
-        CloudOperation operation = new CloudOperation();
+        CloudOperation operation = new CloudOperation(Kind.STATUS);
         return operation.valid() ? preferences.getLong(operation.key("updated_at"), -1L) : -1L;
     }
 
     public long getCloudSyncedDate() {
         CloudBackupStatus status = getCloudStatus();
-        return status == null || status.state != CloudBackupState.AVAILABLE ? -1L : status.date;
+        if (status == null) return 0L;
+        return switch (status.state) {
+            case AVAILABLE -> status.date;
+            case UNAVAILABLE -> CLOUD_DATE_UNKNOWN;
+            case REPAIR_REQUIRED -> CLOUD_DATE_REPAIR_REQUIRED;
+            default -> -1L;
+        };
     }
 
     public boolean isAutoSync() {
-        return new CloudOperation().allowed("auto_sync");
+        return new CloudOperation(Kind.STATUS).allowed("auto_sync");
     }
 
     public void setAutoSync(boolean value) {
-        CloudOperation operation = new CloudOperation();
-        if (!operation.valid()) return;
-        if (!value) {
-            pendingAutoSync = null;
-            handler.removeCallbacks(cloudSyncRunnable);
-        }
-        preferences.edit().putBoolean(operation.key("auto_sync"), value).apply();
+        CloudOperation operation = new CloudOperation(Kind.STATUS);
+        onMain(() -> {
+            if (!operation.valid()) return;
+            if (!value) {
+                clearPendingAutoSync();
+                if (activeOperation != null && activeOperation.kind == Kind.AUTO_UPLOAD
+                        && activeOperation.session == operation.session) {
+                    activeOperation.autoSyncRevoked = true;
+                }
+            }
+            preferences.edit().putBoolean(operation.key("auto_sync"), value).apply();
+        });
     }
 
     public boolean isIncludeApiKeys() {
-        return new CloudOperation().allowed("include_api_keys");
+        return new CloudOperation(Kind.STATUS).allowed("include_api_keys");
     }
 
     public void setIncludeApiKeys(boolean value) {
-        CloudOperation operation = new CloudOperation();
-        if (operation.valid()) preferences.edit().putBoolean(operation.key("include_api_keys"), value).apply();
+        CloudOperation operation = new CloudOperation(Kind.STATUS);
+        onMain(() -> {
+            if (!operation.valid()) return;
+            if (!value && activeOperation != null && activeOperation.session == operation.session) {
+                activeOperation.apiKeysRevoked = true;
+            }
+            preferences.edit().putBoolean(operation.key("include_api_keys"), value).apply();
+        });
     }
 
     public static String formatSyncDate(long date) {
         return date > 0 ? formatDateUntil(date) : getString(R.string.CloudConfigSyncDateNever);
+    }
+
+    public String formatCloudBackupStatus() {
+        return switch (getCloudBackupState()) {
+            case INVALID -> getString(R.string.OECloudInvalid);
+            case RESIDUAL -> getString(R.string.OECloudResidualStatus);
+            case UNAVAILABLE -> getString(R.string.OECloudUnavailable);
+            case REPAIR_REQUIRED -> getString(R.string.CloudConfigStatusRepairRequired);
+            case AVAILABLE -> getCloudSyncedDate() > 0 ? formatSyncDate(getCloudSyncedDate()) : getString(R.string.OECloudDateUnknown);
+            case NONE -> formatSyncDate(-1);
+        };
     }
 
     private static String formatDateUntil(long date) {
@@ -311,14 +436,23 @@ public class CloudSettingsHelper {
     }
 
     public void showDialog(BaseFragment parentFragment) {
-        if (parentFragment == null) {
-            return;
-        }
-
-        Context context = parentFragment.getParentActivity();
+        if (parentFragment == null || parentFragment.isFinished) return;
+        var context = parentFragment.getParentActivity();
+        if (context == null || context.isFinishing() || context.isDestroyed()) return;
         Theme.ResourcesProvider resourcesProvider = parentFragment.getResourceProvider();
-        CloudOperation dialogAccount = new CloudOperation();
-        if (!dialogAccount.valid()) return;
+        int selectedAccount = parentFragment.getCurrentAccount();
+        UserConfig.AccountSession dialogSession = UserConfig.getInstance(selectedAccount).getAccountSession();
+        if (!matchesLegacyDialogAccount(parentFragment, selectedAccount, dialogSession)) return;
+        AlertDialog[] cloudDialog = new AlertDialog[1];
+        AlertDialog[] confirmation = new AlertDialog[1];
+        boolean[] busy = new boolean[1];
+        // An attached dialog can refresh its label while the app is backgrounded;
+        // actions, bulletins and restart prompts still require the foreground.
+        java.util.function.BooleanSupplier attached = () -> cloudDialog[0] != null && cloudDialog[0].isShowing()
+                && parentFragment.getParentActivity() == context && !context.isFinishing() && !context.isDestroyed()
+                && matchesLegacyDialogAccount(parentFragment, selectedAccount, dialogSession);
+        java.util.function.BooleanSupplier active = () -> attached.getAsBoolean() && !parentFragment.isPaused();
+        java.util.function.BooleanSupplier canStart = () -> active.getAsBoolean() && !busy[0];
 
         AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
         builder.setTitle(getString(R.string.CloudConfig));
@@ -342,70 +476,56 @@ public class CloudSettingsHelper {
         restoreButton.setEnabled(false);
         restoreButton.setClickable(false);
 
-        fetchCloudSyncedDate(date -> {
-            if (!dialogAccount.valid()) return;
-            boolean hasCloudData = getCloudBackupState() == CloudBackupState.AVAILABLE;
-            restoreButton.setEnabled(hasCloudData);
-            restoreButton.setClickable(hasCloudData);
-            syncedDate.setText(formatSyncedDate());
-        });
-
         LinearLayout linearLayout = new LinearLayout(context);
         linearLayout.setOrientation(LinearLayout.VERTICAL);
 
         ButtonWithCounterView buttonTextView = new ButtonWithCounterView(context, true, resourcesProvider).setRound();
         buttonTextView.setText(getString(R.string.CloudConfigSync), false);
         linearLayout.addView(buttonTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 16, 0, 16, 0));
-        buttonTextView.setOnClickListener(view -> {
-            if (!dialogAccount.valid()) return;
+        buttonTextView.setOnClickListener(view -> confirmLegacyCloudAction(context, resourcesProvider, confirmation,
+                canStart, R.string.OECloudUpload, R.string.OECloudUploadConfirm, R.string.OECloudUpload, false, () -> {
+            busy[0] = true;
             syncedDate.setText(AndroidUtilities.replaceTags(LocaleController.formatString(R.string.CloudConfigSyncing)));
-            syncToCloud((success, error) -> {
-                if (!dialogAccount.valid()) return;
+            sync((success, error) -> {
+                busy[0] = false;
+                if (!attached.getAsBoolean()) return;
                 syncedDate.setText(formatSyncedDate());
-                if (!success) {
-                    if (error == null) {
-                        BulletinFactory.of(Bulletin.BulletinWindow.make(context), resourcesProvider).createSimpleBulletin(R.raw.error, getString(R.string.CloudConfigSyncFailed)).show();
-                    } else {
-                        BulletinFactory.of(Bulletin.BulletinWindow.make(context), resourcesProvider).createSimpleBulletin(R.raw.error, getString(R.string.CloudConfigSyncFailed), error).show();
-                    }
-                }
                 boolean hasCloudData = getCloudBackupState() == CloudBackupState.AVAILABLE;
                 restoreButton.setEnabled(hasCloudData);
                 restoreButton.setClickable(hasCloudData);
+                if (!success && active.getAsBoolean()) showLegacyCloudError(context, resourcesProvider, R.string.CloudConfigSyncFailed, error);
             });
-        });
+        }));
 
         linearLayout.addView(restoreButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 16, 8, 16, 0));
         restoreButton.setOnClickListener(view -> {
             if (!restoreButton.isEnabled()) return;
-            if (!dialogAccount.valid()) return;
-            syncedDate.setText(AndroidUtilities.replaceTags(LocaleController.formatString(R.string.CloudConfigSyncing)));
-            restoreFromCloud((success, error) -> {
-                if (!dialogAccount.valid()) return;
-                syncedDate.setText(formatSyncedDate());
-                if (!success) {
-                    if (RESTORE_ROLLBACK_INCOMPLETE.equals(error)) {
-                        new AlertDialog.Builder(context, resourcesProvider)
-                                .setTitle(getString(R.string.CloudConfigRestoreFailed))
-                                .setMessage(getString(R.string.OECloudRestoreRollbackIncomplete))
-                                .setPositiveButton(getString(R.string.OK), null)
-                                .show();
-                    } else if (RESTORE_APPLY_FAILED.equals(error)) {
-                        BulletinFactory.of(Bulletin.BulletinWindow.make(context), resourcesProvider)
-                                .createSimpleBulletin(R.raw.error, getString(R.string.CloudConfigRestoreFailed),
-                                        getString(R.string.OECloudRestoreApplyFailed)).show();
-                    } else if (error == null) {
-                        BulletinFactory.of(Bulletin.BulletinWindow.make(context), resourcesProvider).createSimpleBulletin(R.raw.error, getString(R.string.CloudConfigRestoreFailed)).show();
+            confirmLegacyCloudAction(context, resourcesProvider, confirmation, canStart,
+                    R.string.OECloudRestore, R.string.OECloudRestoreConfirm, R.string.OECloudRestoreAction, false, () -> {
+                busy[0] = true;
+                syncedDate.setText(AndroidUtilities.replaceTags(LocaleController.formatString(R.string.CloudConfigSyncing)));
+                restore((success, error) -> {
+                    busy[0] = false;
+                    if (!attached.getAsBoolean()) return;
+                    syncedDate.setText(formatSyncedDate());
+                    if (!active.getAsBoolean()) return;
+                    if (!success) {
+                        if (RESTORE_ROLLBACK_INCOMPLETE.equals(error)) {
+                            new AlertDialog.Builder(context, resourcesProvider)
+                                    .setTitle(getString(R.string.CloudConfigRestoreFailed))
+                                    .setMessage(getString(R.string.OECloudRestoreRollbackIncomplete))
+                                    .setPositiveButton(getString(R.string.OK), null)
+                                    .show();
+                        } else {
+                            showLegacyCloudError(context, resourcesProvider, R.string.CloudConfigRestoreFailed,
+                                    RESTORE_APPLY_FAILED.equals(error) ? getString(R.string.OECloudRestoreApplyFailed) : error);
+                        }
                     } else {
-                        BulletinFactory.of(Bulletin.BulletinWindow.make(context), resourcesProvider).createSimpleBulletin(R.raw.error, getString(R.string.CloudConfigRestoreFailed), error).show();
+                        confirmLegacyCloudAction(context, resourcesProvider, confirmation, canStart, R.string.NagramX,
+                                R.string.RestartAppToTakeEffect, R.string.OK, false,
+                                () -> AppRestartHelper.triggerRebirth(context, new Intent(context, LaunchActivity.class)));
                     }
-                } else {
-                    AlertDialog restart = new AlertDialog(context, 0);
-                    restart.setTitle(getString(R.string.NagramX));
-                    restart.setMessage(getString(R.string.RestartAppToTakeEffect));
-                    restart.setPositiveButton(getString(R.string.OK), (__, ___) -> AppRestartHelper.triggerRebirth(context, new Intent(context, LaunchActivity.class)));
-                    restart.show();
-                }
+                });
             });
         });
 
@@ -413,30 +533,35 @@ public class CloudSettingsHelper {
         deleteButton.setText(getString(R.string.DeleteCloudBackup), false);
         deleteButton.setTextColor(Theme.getColor(Theme.key_dialogTextRed));
         linearLayout.addView(deleteButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 16, 8, 16, 0));
-        deleteButton.setOnClickListener(view -> {
-            if (!dialogAccount.valid()) return;
+        deleteButton.setOnClickListener(view -> confirmLegacyCloudAction(context, resourcesProvider, confirmation,
+                canStart, R.string.OECloudClear, R.string.OECloudClearConfirm, R.string.OECloudClearAction, true, () -> {
+            busy[0] = true;
             syncedDate.setText(AndroidUtilities.replaceTags(LocaleController.formatString(R.string.CloudConfigSyncing)));
-            deleteCloudBackup((success, error) -> {
-                if (!dialogAccount.valid()) return;
+            delete((success, error) -> {
+                busy[0] = false;
+                if (!attached.getAsBoolean()) return;
                 syncedDate.setText(formatSyncedDate());
+                boolean hasCloudData = getCloudBackupState() == CloudBackupState.AVAILABLE;
+                restoreButton.setEnabled(hasCloudData);
+                restoreButton.setClickable(hasCloudData);
+                if (!active.getAsBoolean()) return;
                 if (!success) {
                     if (error == null) {
                         BulletinFactory.of(Bulletin.BulletinWindow.make(context), resourcesProvider).createSimpleBulletin(R.raw.info, getString(R.string.CloudConfigNoBackupToDelete)).show();
                     } else {
-                        BulletinFactory.of(Bulletin.BulletinWindow.make(context), resourcesProvider).createSimpleBulletin(R.raw.error, getString(R.string.DeleteCloudBackupFailed), error).show();
+                        showLegacyCloudError(context, resourcesProvider, R.string.DeleteCloudBackupFailed,
+                                DELETE_INCOMPLETE.equals(error) ? getString(R.string.OECloudResidual) : error);
                     }
                 } else {
                     BulletinFactory.of(Bulletin.BulletinWindow.make(context), resourcesProvider).createSimpleBulletin(R.raw.done, getString(R.string.DeleteCloudBackupSuccess)).show();
-                    restoreButton.setEnabled(false);
-                    restoreButton.setClickable(false);
                 }
             });
-        });
+        }));
 
         MiniCheckBoxCell autoSyncCheck = new MiniCheckBoxCell(context, 8, resourcesProvider);
         autoSyncCheck.setTextAndValueAndCheck(getString(R.string.CloudConfigAutoSync), getString(R.string.CloudConfigAutoSyncDesc), isAutoSync());
         autoSyncCheck.setOnClickListener(view13 -> {
-            if (!dialogAccount.valid()) return;
+            if (!active.getAsBoolean()) return;
             setAutoSync(!isAutoSync());
             autoSyncCheck.setChecked(isAutoSync());
         });
@@ -445,7 +570,7 @@ public class CloudSettingsHelper {
         MiniCheckBoxCell apiKeysCheck = new MiniCheckBoxCell(context, 8, resourcesProvider);
         apiKeysCheck.setTextAndValueAndCheck(getString(R.string.OECloudGeminiKeyOptIn), getString(R.string.OECloudGeminiKeyOptInInfo), isIncludeApiKeys());
         apiKeysCheck.setOnClickListener(view -> {
-            if (!dialogAccount.valid()) return;
+            if (!active.getAsBoolean()) return;
             setIncludeApiKeys(!isIncludeApiKeys());
             apiKeysCheck.setChecked(isIncludeApiKeys());
         });
@@ -453,36 +578,162 @@ public class CloudSettingsHelper {
 
         linearLayout.addView(syncedDate, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 8, 16, 0));
 
+        boolean[] statusLoaded = new boolean[1];
+        boolean[] statusFetching = new boolean[1];
+        boolean[] statusEmptyRefreshAttempted = new boolean[1];
+        Runnable[] fetchStatus = new Runnable[1];
+        Runnable statusObserver = () -> {
+            if (!attached.getAsBoolean() || busy[0]) return;
+            long date = getCloudSyncedDate();
+            boolean hasCloudData = getCloudBackupState() == CloudBackupState.AVAILABLE;
+            restoreButton.setEnabled(hasCloudData);
+            restoreButton.setClickable(hasCloudData);
+            syncedDate.setText(formatSyncedDate());
+            if (date != 0L) {
+                statusLoaded[0] = true;
+                statusEmptyRefreshAttempted[0] = false;
+            } else if (statusLoaded[0] && !statusFetching[0] && !statusEmptyRefreshAttempted[0]) {
+                // The old session's read-only operation may have just released its lane.
+                // Check this empty new-session cache once, without reusing its old date.
+                statusEmptyRefreshAttempted[0] = true;
+                fetchStatus[0].run();
+            }
+        };
+        fetchStatus[0] = () -> {
+            if (!attached.getAsBoolean() || busy[0] || statusFetching[0]) return;
+            statusFetching[0] = true;
+            fetchCloudSyncedDate(date -> {
+                statusFetching[0] = false;
+                statusLoaded[0] = true;
+                statusObserver.run();
+            });
+        };
         builder.setView(linearLayout);
-        parentFragment.showDialog(builder.create());
+        cloudDialog[0] = builder.create();
+        if (parentFragment.showDialog(cloudDialog[0], dismissed -> {
+            removeCloudStatusObserver(statusObserver);
+            if (confirmation[0] != null && confirmation[0].isShowing()) confirmation[0].dismiss();
+        }) == null) return;
+        if (attached.getAsBoolean()) addCloudStatusObserver(statusObserver);
+        fetchStatus[0].run();
+    }
+
+    private static boolean matchesLegacyDialogAccount(BaseFragment fragment, int account, UserConfig.AccountSession session) {
+        if (fragment.isFinished || fragment.getCurrentAccount() != account
+                || UserConfig.selectedAccount != account) return false;
+        UserConfig config = UserConfig.getInstance(account);
+        return config.matchesAccountSession(session) && !app.exteraless.badges.ClientAccess.isDenied(account);
+    }
+
+    private static void confirmLegacyCloudAction(Context context, Theme.ResourcesProvider resources,
+            AlertDialog[] confirmation, java.util.function.BooleanSupplier canStart,
+            int title, int message, int positive, boolean destructive, Runnable action) {
+        if (!canStart.getAsBoolean() || (confirmation[0] != null && confirmation[0].isShowing())) return;
+        AlertDialog.Builder dialog = new AlertDialog.Builder(context, resources)
+                .setTitle(getString(title))
+                .setMessage(getString(message))
+                .setPositiveButton(getString(positive), (dialogInterface, which) -> {
+                    if (canStart.getAsBoolean()) action.run();
+                })
+                .setNegativeButton(getString(R.string.Cancel), null);
+        if (destructive) dialog.makeRed(AlertDialog.BUTTON_POSITIVE);
+        confirmation[0] = dialog.create();
+        confirmation[0].show();
+    }
+
+    private static void showLegacyCloudError(Context context, Theme.ResourcesProvider resources, int title, String error) {
+        var bulletin = BulletinFactory.of(Bulletin.BulletinWindow.make(context), resources);
+        if (getString(R.string.CloudConfigOperationBusy).equals(error)
+                || getString(R.string.CloudConfigOperationUnknown).equals(error)
+                || getString(R.string.CloudConfigOperationTimeout).equals(error)
+                || getString(R.string.CloudConfigRepairRequired).equals(error)
+                || getString(R.string.CloudConfigProcessingTimeout).equals(error)
+                || getString(R.string.CloudConfigProcessingBusy).equals(error)
+                || getString(R.string.CloudConfigProcessingFailed).equals(error)
+                || getString(R.string.CloudConfigApiKeysChanged).equals(error)) {
+            bulletin.createSimpleBulletin(R.raw.error, error).show();
+        } else if (error == null || "ACCOUNT_CHANGED".equals(error) || "Account changed".equals(error)) {
+            bulletin.createSimpleBulletin(R.raw.error, getString(title)).show();
+        } else {
+            bulletin.createSimpleBulletin(R.raw.error, getString(title), error).show();
+        }
+    }
+
+    private void onMain(Runnable runnable) {
+        if (Looper.myLooper() == Looper.getMainLooper()) runnable.run();
+        else handler.post(runnable);
+    }
+
+    private boolean suppressAutoSync() {
+        return activeOperation != null && (activeOperation.kind == Kind.RESTORE || activeOperation.kind == Kind.DELETE);
+    }
+
+    private void clearPendingAutoSync() {
+        pendingAutoSync = null;
+        handler.removeCallbacks(cloudSyncRunnable);
+    }
+
+    private void schedulePendingAutoSync() {
+        if (gate.isUncertain() || suppressAutoSync()
+                || pendingAutoSync != null && (!pendingAutoSync.allowed("auto_sync") || suspectUsers.contains(pendingAutoSync.user))) {
+            clearPendingAutoSync();
+        }
+        if (pendingAutoSync != null && !gate.isBusy()) {
+            handler.removeCallbacks(cloudSyncRunnable);
+            handler.postDelayed(cloudSyncRunnable, AUTO_SYNC_DELAY_MS);
+        }
     }
 
     public void doAutoSync() {
-        CloudOperation operation = new CloudOperation();
-        if (restoringCloudSettings || !operation.allowed("auto_sync")) return;
-        pendingAutoSync = operation;
-        handler.removeCallbacks(cloudSyncRunnable);
-        handler.postDelayed(cloudSyncRunnable, 1200);
+        // Capture the triggering account before crossing to the main queue.
+        CloudOperation operation = new CloudOperation(Kind.AUTO_UPLOAD);
+        onMain(() -> {
+            if (!operation.allowed("auto_sync") || suppressAutoSync() || gate.isUncertain()) return;
+            if (suspectUsers.contains(operation.user) && (activeOperation == null
+                    || !activeOperation.changesCloud() || activeOperation.user != operation.user)) return;
+            pendingAutoSync = operation;
+            handler.removeCallbacks(cloudSyncRunnable);
+            handler.postDelayed(cloudSyncRunnable, AUTO_SYNC_DELAY_MS);
+        });
     }
 
+    private enum Kind { STATUS, MANUAL_UPLOAD, AUTO_UPLOAD, RESTORE, DELETE }
+
     private final class CloudOperation {
+        final Kind kind;
         final int account = UserConfig.selectedAccount;
         final UserConfig config = UserConfig.getInstance(account);
-        final long user = config.getClientUserId();
+        final UserConfig.AccountSession session = config.getAccountSession();
         final int login = config.loginTime;
         final long selection = selectionEpoch;
-        final long session = loginEpochs[account];
+        final long user = session == null ? 0L : session.userId;
         final CloudStorageHelper storage = CloudStorageHelper.getInstance(account);
+        CloudOperationGate.Operation ticket;
+        Utilities.Callback2<Boolean, String> completion;
+        volatile boolean includeApiKeysAtStart;
+        volatile boolean apiKeysRevoked;
+        volatile boolean autoSyncRevoked;
+        boolean pointerDispatched;
+        boolean pointerResultKnown;
+        boolean uploadVerified;
+
+        CloudOperation(Kind kind) { this.kind = kind; }
+
+        boolean isUpload() {
+            return kind == Kind.MANUAL_UPLOAD || kind == Kind.AUTO_UPLOAD;
+        }
+
+        boolean changesCloud() {
+            return isUpload() || kind == Kind.DELETE;
+        }
 
         boolean valid() {
-            return mainProcess && user > 0 && account == UserConfig.selectedAccount && config.isClientActivated()
-                    && config.getClientUserId() == user && config.loginTime == login
-                    && selection == selectionEpoch && session == loginEpochs[account]
+            return mainProcess && user > 0 && account == UserConfig.selectedAccount && selection == selectionEpoch
+                    && config.matchesAccountSession(session) && config.loginTime == login
                     && !app.exteraless.badges.ClientAccess.isDenied(account);
         }
 
-        String scope() { return account + "_" + user + "_" + login; }
-        String key(String name) { return name + "_" + scope(); }
+        String key(String name) { return name + "_" + account + "_" + user + "_" + login; }
         boolean allowed(String name) { return valid() && preferences.getBoolean(key(name), false); }
     }
 
@@ -677,16 +928,16 @@ public class CloudSettingsHelper {
             else callback.run(keys, null);
             return;
         }
-        // All local operations share begin()'s lock; no eligible generation has a local writer here.
+        // All local operations share the request gate; no eligible generation has a local writer here.
         // Confirm the pointer again before deleting. Other supported writers never republish an old generation.
-        operation.storage.getItem(operation::valid, MANIFEST_KEY, (latest, error) -> {
+        readItem(operation, MANIFEST_KEY, (latest, error) -> {
             if (error != null || !Objects.equals(pointer, latest)) {
                 callback.run(null, error == null ? "CLOUD_BACKUP_CHANGED" : error);
                 return;
             }
             removeKeys(operation, remove, 0, (success, deleteError) -> {
                 if (!success) { callback.run(null, deleteError); return; }
-                operation.storage.getKeys(operation::valid, (remaining, readError) -> {
+                readKeys(operation, (remaining, readError) -> {
                     if (readError != null) { callback.run(null, readError); return; }
                     if (!forgetAbsent(operation, receipts, eligible, remaining)) callback.run(null, RECEIPT_FAILURE);
                     else callback.run(remaining, null);
@@ -695,77 +946,411 @@ public class CloudSettingsHelper {
         });
     }
 
-    private Utilities.Callback2<Boolean, String> begin(CloudOperation operation, Utilities.Callback2<Boolean, String> callback) {
-        if (!operation.valid() || activeOperation != null) {
-            callback.run(false, operation.valid() ? "CLOUD_BACKUP_BUSY" : ACCOUNT_CHANGED);
-            return null;
+    private void startOperation(CloudOperation operation, Utilities.Callback2<Boolean, String> callback) {
+        if (!operation.valid()) {
+            callback.run(false, "ACCOUNT_CHANGED");
+            return;
         }
+        if (operation.kind == Kind.RESTORE || operation.kind == Kind.DELETE) clearPendingAutoSync();
+
+        if (gate.isBusy()) {
+            callback.run(false, getString(gate.isUncertain()
+                    ? R.string.CloudConfigOperationUnknown : R.string.CloudConfigOperationBusy));
+            return;
+        }
+        if ((operation.kind == Kind.RESTORE || operation.kind == Kind.AUTO_UPLOAD) && suspectUsers.contains(operation.user)) {
+            callback.run(false, getString(R.string.CloudConfigRepairRequired));
+            return;
+        }
+        if (operation.kind == Kind.MANUAL_UPLOAD) clearPendingAutoSync();
+        operation.ticket = gate.begin(operation.user);
+        if (operation.ticket == null) {
+            callback.run(false, getString(R.string.CloudConfigOperationBusy));
+            return;
+        }
+        operation.includeApiKeysAtStart = operation.allowed("include_api_keys");
         activeOperation = operation;
-        return (success, error) -> {
-            if (activeOperation != operation) return;
-            activeOperation = null;
-            if (pendingAutoSync != null) {
-                handler.removeCallbacks(cloudSyncRunnable);
-                handler.postDelayed(cloudSyncRunnable, 1200);
+        operation.completion = callback;
+        if (operation.changesCloud()) {
+            cloudDateEpoch++;
+            // Preparation/read-only preflight cannot invalidate the previous known remote date.
+            // While the operation owns the lane, the getter still returns UNKNOWN.
+            notifyCloudStatusChanged();
+        }
+        Utilities.Callback2<Boolean, String> finish = (success, error) -> finishOperation(operation, success, error);
+        switch (operation.kind) {
+            case MANUAL_UPLOAD:
+            case AUTO_UPLOAD:
+                syncToCloudInternal(operation, finish);
+                break;
+            case RESTORE:
+                restoreFromCloudInternal(operation, finish);
+                break;
+            case DELETE:
+                deleteCloudBackupInternal(operation, finish);
+                break;
+            default:
+                finish.run(false, "INVALID_OPERATION");
+        }
+    }
+
+    private void detachCompletion(CloudOperation operation, boolean success, String error) {
+        // Drop the UI callback before externally visible completion, including uncertain writes.
+        Utilities.Callback2<Boolean, String> completion = operation.completion;
+        operation.completion = null;
+        try {
+            if (completion != null) completion.run(success, error);
+        } catch (RuntimeException callbackError) {
+            FileLog.e(callbackError);
+        } finally {
+            schedulePendingAutoSync();
+        }
+    }
+
+    private void releaseOperation(CloudOperation operation) {
+        if (activeOperation != operation) return;
+        activeOperation = null;
+        if (operation.changesCloud()) {
+            cloudDateEpoch++;
+            notifyCloudStatusChanged();
+        }
+    }
+
+    private void finishOperation(CloudOperation operation, boolean success, String error) {
+        if (!gate.finish(operation.ticket)) return;
+        if (!operation.valid()) {
+            success = false;
+            error = ACCOUNT_CHANGED;
+        }
+        if (operation.pointerDispatched && !operation.pointerResultKnown) {
+            clearPendingAutoSync();
+            if (operation.valid()) error = getString(R.string.CloudConfigRepairRequired);
+        }
+        releaseOperation(operation);
+        detachCompletion(operation, success, error);
+    }
+
+    private void uncertainOperation(CloudOperation operation) {
+        clearPendingAutoSync();
+        notifyCloudStatusChanged();
+        // Keep the physical write lane, but no longer keep the screen or the old callback blocked.
+        boolean uploaded = operation.uploadVerified && operation.valid();
+        detachCompletion(operation, uploaded, uploaded ? null : getString(R.string.CloudConfigOperationUnknown));
+    }
+
+    /** Immutable generations let us stop sending chunks on consent revocation without damaging an old backup. */
+    private String uploadRefusal(CloudOperation operation) {
+        if (operation.kind == Kind.AUTO_UPLOAD && (!operation.allowed("auto_sync") || operation.autoSyncRevoked)) {
+            return "AUTO_SYNC_DISABLED";
+        }
+        if (operation.includeApiKeysAtStart && (!operation.allowed("include_api_keys") || operation.apiKeysRevoked)) {
+            return getString(R.string.CloudConfigApiKeysChanged);
+        }
+        return null;
+    }
+
+    @FunctionalInterface
+    private interface GuardedDispatch<T> {
+        void run(BooleanSupplier dispatch, CloudStorageHelper.GuardedCallback<T> callback);
+    }
+
+    private final class RequestStep<T> {
+        private final CloudOperation operation;
+        private final CloudOperationGate.Step step;
+        private final boolean pointerMutation;
+        private final boolean requiresConsent;
+        private boolean localPayload;
+        private boolean provisionalPointer;
+        private boolean priorPointerSuspect;
+        private volatile boolean retired;
+        private Runnable cancelLocalWork;
+        private String preDispatchError;
+        private Utilities.Callback2<T, String> continuation;
+
+        RequestStep(CloudOperation operation, CloudOperationGate.Step step, boolean pointerMutation, boolean requiresConsent,
+                Utilities.Callback2<T, String> continuation) {
+            this.operation = operation;
+            this.step = step;
+            this.pointerMutation = pointerMutation;
+            this.requiresConsent = requiresConsent;
+            this.continuation = continuation;
+        }
+
+        boolean dispatch() {
+            if (!operation.valid()) return false;
+            if (requiresConsent) {
+                preDispatchError = uploadRefusal(operation);
+                if (preDispatchError != null) return false;
             }
-            if (operation.valid()) callback.run(success, error);
-            else callback.run(false, ACCOUNT_CHANGED);
-        };
+            if (!gate.dispatch(step)) return false;
+            if (pointerMutation) {
+                operation.pointerDispatched = true;
+                operation.pointerResultKnown = false;
+                provisionalPointer = true;
+                priorPointerSuspect = !suspectUsers.add(operation.user);
+            }
+            return true;
+        }
+
+        /** Read-only handoff check; may run on either of the transport threads. */
+        boolean stillAllowed() {
+            if (retired || operation.selection != selectionEpoch || operation.account != UserConfig.selectedAccount) return false;
+            if (!requiresConsent) return true;
+            return (operation.kind != Kind.AUTO_UPLOAD || !operation.autoSyncRevoked
+                        && preferences.getBoolean(operation.key("auto_sync"), false))
+                    && (!operation.includeApiKeysAtStart || !operation.apiKeysRevoked
+                        && preferences.getBoolean(operation.key("include_api_keys"), false));
+        }
+
+        private final Runnable watchdog = this::expire;
+
+        private void expire() {
+            CloudOperationGate.Result result = gate.timeout(step);
+            if (result == CloudOperationGate.Result.STALE) return;
+            retired = true;
+            continuation = null;
+            Runnable cancel = cancelLocalWork;
+            cancelLocalWork = null;
+            if (cancel != null) {
+                // Running CPU work may finish, but its result will no longer be delivered.
+                try { cancel.run(); } catch (RuntimeException ignored) {}
+            }
+            if (result == CloudOperationGate.Result.UNKNOWN) {
+                uncertainOperation(operation);
+            } else if (result == CloudOperationGate.Result.TIMEOUT) {
+                releaseOperation(operation);
+                boolean suspect = suspectUsers.contains(operation.user);
+                if (suspect) clearPendingAutoSync();
+                String refused = operation.valid() && requiresConsent ? uploadRefusal(operation) : null;
+                if (operation.uploadVerified && operation.valid()) {
+                    detachCompletion(operation, true, null);
+                } else if (refused != null) {
+                    detachCompletion(operation, false, refused);
+                } else {
+                    detachCompletion(operation, false, getString(localPayload
+                            ? R.string.CloudConfigProcessingTimeout
+                            : suspect ? R.string.CloudConfigRepairRequired : R.string.CloudConfigOperationTimeout));
+                }
+            }
+        }
+
+        void receive(T value, String error, boolean positiveAck) {
+            receive(value, error, positiveAck, false);
+        }
+
+        void receive(T value, String error, boolean positiveAck, boolean definitelyUnsent) {
+            onMain(() -> {
+                // Retire the matching physical step FIRST, even if its account is now invalid.
+                CloudOperationGate.Result result = definitelyUnsent ? gate.definitelyUnsent(step) : gate.reply(step, positiveAck);
+                if (result == CloudOperationGate.Result.STALE) return;
+                retired = true;
+                if (definitelyUnsent && provisionalPointer) {
+                    operation.pointerDispatched = false;
+                    if (!priorPointerSuspect) suspectUsers.remove(operation.user);
+                }
+                handler.removeCallbacks(watchdog);
+                cancelLocalWork = null;
+                Utilities.Callback2<T, String> next = continuation;
+                continuation = null;
+                if (result == CloudOperationGate.Result.UNKNOWN) {
+                    uncertainOperation(operation);
+                } else if (result == CloudOperationGate.Result.LATE) {
+                    releaseOperation(operation);
+                    clearPendingAutoSync();
+                    // A late ACK resolves transport ownership only, not the interrupted backup.
+                } else if (result == CloudOperationGate.Result.CONTINUE) {
+                    if (!operation.valid()) {
+                        finishOperation(operation, false, "ACCOUNT_CHANGED");
+                    } else if (preDispatchError != null) {
+                        finishOperation(operation, false, preDispatchError);
+                    } else if (next != null) {
+                        try {
+                            String refusal = definitelyUnsent && requiresConsent ? uploadRefusal(operation) : null;
+                            next.run(value, refusal == null ? error : refusal);
+                        } catch (RuntimeException continuationError) {
+                            finishOperation(operation, false, getString(R.string.CloudConfigProcessingFailed));
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    private <T> void request(CloudOperation operation, boolean mutating,
+            GuardedDispatch<T> transport, Utilities.Callback2<T, String> continuation) {
+        request(operation, mutating, false, false, REQUEST_TIMEOUT_MS, transport, continuation);
+    }
+
+    private <T> void request(CloudOperation operation, boolean mutating, boolean pointerMutation,
+            boolean requiresConsent, long timeoutMs,
+            GuardedDispatch<T> transport, Utilities.Callback2<T, String> continuation) {
+        if (!operation.valid()) {
+            finishOperation(operation, false, "ACCOUNT_CHANGED");
+            return;
+        }
+        CloudOperationGate.Step step = gate.arm(operation.ticket, mutating);
+        if (step == null) return;
+        RequestStep<T> request = new RequestStep<>(operation, step, pointerMutation, requiresConsent, continuation);
+        // Arm before invoking transport; account validation and bot lookup can return synchronously.
+        handler.postDelayed(request.watchdog, timeoutMs);
+        try {
+            transport.run(request::dispatch, new CloudStorageHelper.GuardedCallback<T>() {
+                @Override public void run(T value, String error, boolean positiveAck) {
+                    request.receive(value, error, positiveAck);
+                }
+
+                @Override public void definitelyUnsent(String error) {
+                    request.receive(null, error, false, true);
+                }
+
+                @Override public boolean stillAllowed() {
+                    return request.stillAllowed();
+                }
+            });
+        } catch (RuntimeException dispatchError) {
+            request.receive(null, "DISPATCH_ERROR", false);
+        }
+    }
+
+    /** Run only the local, non-mutating payload stage on a bounded worker. The
+     * request step/operation gate, watchdog and all continuations stay on main. */
+    private <T> void requestPayload(CloudOperation operation, Callable<T> work,
+            Utilities.Callback2<T, String> continuation) {
+        if (!operation.valid()) {
+            finishOperation(operation, false, "ACCOUNT_CHANGED");
+            return;
+        }
+        CloudOperationGate.Step step = gate.arm(operation.ticket, false);
+        if (step == null) return;
+        RequestStep<T> request = new RequestStep<>(operation, step, false, false, continuation);
+        request.localPayload = true;
+        final long deadline = SystemClock.elapsedRealtime() + REQUEST_TIMEOUT_MS;
+        handler.postDelayed(request.watchdog, REQUEST_TIMEOUT_MS);
+        if (!request.dispatch()) {
+            request.receive(null, "ACCOUNT_CHANGED", false);
+            return;
+        }
+        try {
+            request.cancelLocalWork = payloadWorker.submit(work, (value, failure) ->
+                    handler.post(() -> {
+                        if (SystemClock.elapsedRealtime() >= deadline) {
+                            handler.removeCallbacks(request.watchdog);
+                            request.expire();
+                            return;
+                        }
+                        // Never expose or log parser/codec exceptions: they may quote secret settings.
+                        String error = failure == null ? null
+                                : failure instanceof java.io.IOException && "BACKUP_TOO_LARGE".equals(failure.getMessage())
+                                        ? "BACKUP_TOO_LARGE" : getString(R.string.CloudConfigProcessingFailed);
+                        request.receive(value, error, false);
+                    }));
+        } catch (RejectedExecutionException busy) {
+            request.receive(null, getString(R.string.CloudConfigProcessingBusy), false);
+        } catch (RuntimeException | Error failure) {
+            request.receive(null, getString(R.string.CloudConfigProcessingFailed), false);
+        }
     }
 
     private void syncToCloud(Utilities.Callback2<Boolean, String> callback) {
-        syncToCloud(new CloudOperation(), false, callback);
+        syncToCloud(new CloudOperation(Kind.MANUAL_UPLOAD), callback);
     }
 
-    private void syncToCloud(CloudOperation operation, boolean automatic, Utilities.Callback2<Boolean, String> callback) {
-        Utilities.Callback2<Boolean, String> done = begin(operation, callback);
-        if (done == null) return;
-        boolean includeApiKeys = operation.allowed("include_api_keys");
-        BooleanSupplier mayUpload = () -> operation.valid() && (!automatic || operation.allowed("auto_sync"))
-                && (!includeApiKeys || operation.allowed("include_api_keys"));
-        final String payload;
+    private void syncToCloud(CloudOperation operation, Utilities.Callback2<Boolean, String> callback) {
+        onMain(() -> startOperation(operation, callback));
+    }
+
+    private void readItem(CloudOperation operation, String key, Utilities.Callback2<String, String> callback) {
+        this.<String>request(operation, false, (dispatch, result) ->
+                operation.storage.getItem(key, operation.session, dispatch, result), callback);
+    }
+
+    private void readItems(CloudOperation operation, String[] keys,
+                           Utilities.Callback2<HashMap<String, String>, String> callback) {
+        this.<HashMap<String, String>>request(operation, false, (dispatch, result) ->
+                operation.storage.getItems(keys, operation.session, dispatch, result), callback);
+    }
+
+    private void readKeys(CloudOperation operation, Utilities.Callback2<String[], String> callback) {
+        this.<String[]>request(operation, false, (dispatch, result) ->
+                operation.storage.getKeys(operation.session, dispatch, result), callback);
+    }
+
+    private void writeItem(CloudOperation operation, String key, String value, boolean requiresConsent,
+                           Utilities.Callback2<String, String> callback) {
+        this.<String>request(operation, true, MANIFEST_KEY.equals(key), requiresConsent, REQUEST_TIMEOUT_MS,
+                (dispatch, result) -> operation.storage.setItem(key, value, operation.session, dispatch, result), callback);
+    }
+
+    private void deleteItems(CloudOperation operation, String[] keys, Utilities.Callback2<String, String> callback) {
+        this.<String>request(operation, true, (dispatch, result) ->
+                operation.storage.removeItems(keys, operation.session, dispatch, result), callback);
+    }
+
+    private static String[] legacyMetadataKeys() {
+        return new String[]{SETTINGS_UPDATED_AT_KEY, SETTINGS_CHUNKS_COUNT_KEY, SETTINGS_ENCODING_KEY};
+    }
+
+    private record PreparedBackup(Manifest manifest, String payload) {}
+
+    private void syncToCloudInternal(CloudOperation operation, Utilities.Callback2<Boolean, String> done) {
+        final SettingsBackupHelper.CloudBackupSnapshot snapshot;
         try {
-            String settingsJson = SettingsBackupHelper.backupSettingsJson(true, 0, includeApiKeys);
-            if (settingsJson.getBytes(StandardCharsets.UTF_8).length > MAX_CLOUD_JSON_BYTES) {
-                done.run(false, "BACKUP_TOO_LARGE");
-                return;
-            }
-            payload = gzipBase64Encode(settingsJson);
-            if (payload.isEmpty() || payload.length() > MAX_CLOUD_PAYLOAD_CHARS) {
-                done.run(false, "BACKUP_TOO_LARGE");
-                return;
-            }
-        } catch (Exception error) {
-            done.run(false, "BACKUP_EXPORT_FAILED");
+            // Capture filtered preferences at admission, rather than when a queued worker starts.
+            snapshot = SettingsBackupHelper.captureCloudBackup(operation.includeApiKeysAtStart);
+        } catch (RuntimeException | Error failure) {
+            done.run(false, getString(R.string.CloudConfigProcessingFailed));
             return;
         }
-
-        operation.storage.getItem(mayUpload, MANIFEST_KEY, (previous, error) -> {
+        this.<PreparedBackup>requestPayload(operation, () -> {
+            String payload = prepareCloudPayload(snapshot);
+            return new PreparedBackup(new Manifest(generationId(), chunkCount(payload.length()), payload.length(),
+                    digest(payload), System.currentTimeMillis()), payload);
+        }, (backup, error) -> {
             if (error != null) { done.run(false, error); return; }
-            Manifest old = Manifest.parse(previous);
-            if (automatic && previous != null && old == null && !deleted(previous)) {
+            String refused = uploadRefusal(operation);
+            if (refused != null) { done.run(false, refused); return; }
+            uploadPrepared(operation, backup, done);
+        });
+    }
+
+    private void uploadPrepared(CloudOperation operation, PreparedBackup backup, Utilities.Callback2<Boolean, String> done) {
+        Manifest next = backup.manifest;
+        readItem(operation, MANIFEST_KEY, (previous, error) -> {
+            if (error != null) { done.run(false, error); return; }
+            if (operation.kind == Kind.AUTO_UPLOAD && previous != null && Manifest.parse(previous) == null && !deleted(previous)) {
                 done.run(false, CORRUPT_BACKUP);
                 return;
             }
             Map<String, AuthoredReceipt> receipts = readReceipts(operation);
             if (receipts == null) { done.run(false, RECEIPT_FAILURE); return; }
-            Manifest next = new Manifest(generationId(), chunkCount(payload.length()), payload.length(),
-                    digest(payload), System.currentTimeMillis());
-            operation.storage.getKeys(mayUpload, (keys, keysError) -> {
+            readKeys(operation, (keys, keysError) -> {
                 if (keysError != null) { done.run(false, keysError); return; }
+                String refused = uploadRefusal(operation);
+                if (refused != null) { done.run(false, refused); return; }
                 reclaimAuthored(operation, previous, receipts, keys, (remaining, reclaimError) -> {
                     if (reclaimError != null) { done.run(false, reclaimError); return; }
-                    if (!mayUpload.getAsBoolean()) { done.run(false, "CLOUD_BACKUP_CONSENT_CHANGED"); return; }
+                    String stillRefused = uploadRefusal(operation);
+                    if (stillRefused != null) { done.run(false, stillRefused); return; }
                     if (receipts.size() >= MAX_GENERATIONS || receipts.containsKey(next.id) || !fitsQuota(remaining, next)) {
                         done.run(false, STORAGE_LIMIT);
                         return;
                     }
                     receipts.put(next.id, new AuthoredReceipt(next, ReceiptState.WRITING));
                     if (!saveReceipts(operation, receipts)) { done.run(false, RECEIPT_FAILURE); return; }
-                    syncChunk(operation, mayUpload, next, receipts, payload, 0, done);
+                    syncChunk(operation, previous, next, receipts, backup.payload, 0, done);
                 });
             });
         });
+    }
+
+    private static String prepareCloudPayload(SettingsBackupHelper.CloudBackupSnapshot snapshot) throws Exception {
+        String settingsJson = SettingsBackupHelper.serializeCloudBackup(snapshot);
+        // The codec checks the exact UTF-8 byte limit before allocating/compressing.
+        String payload = gzipBase64Encode(settingsJson);
+        if (payload.isEmpty() || payload.length() > MAX_CLOUD_PAYLOAD_CHARS) {
+            throw new java.io.IOException("BACKUP_TOO_LARGE");
+        }
+        return payload;
     }
 
     private static boolean fitsQuota(String[] keys, Manifest next) {
@@ -783,28 +1368,27 @@ public class CloudSettingsHelper {
         return count <= MAX_GENERATION_KEYS - next.count && generations.size() < MAX_GENERATIONS;
     }
 
-    private void syncChunk(CloudOperation operation, BooleanSupplier mayUpload, Manifest next, Map<String, AuthoredReceipt> receipts,
+    private void syncChunk(CloudOperation operation, String previous, Manifest next, Map<String, AuthoredReceipt> receipts,
                            String payload, int index, Utilities.Callback2<Boolean, String> done) {
-        if (!mayUpload.getAsBoolean()) {
-            abandonUpload(operation, next, index, "CLOUD_BACKUP_CONSENT_CHANGED", done);
-            return;
-        }
+        String refused = uploadRefusal(operation);
+        if (refused != null) { abandonUpload(operation, next, index, refused, done); return; }
         if (index >= next.count) {
             // Validate acknowledged chunks before touching the only pointer a reader trusts.
-            fetchChunksFromCloud(operation, mayUpload, next, next.count, 0, new StringBuilder(), (stored, error) -> {
+            fetchChunksFromCloud(operation, next, next.count, 0, new StringBuilder(),
+                    SystemClock.elapsedRealtime() + VERIFY_TIMEOUT_MS, (stored, error) -> {
                 if (error != null || !payload.equals(stored)) {
                     abandonUpload(operation, next, next.count, error == null ? CORRUPT_BACKUP : error, done);
                 } else {
-                    finishCloudUpload(operation, mayUpload, next, receipts, done);
+                    finishCloudUpload(operation, previous, next, receipts, done);
                 }
             });
             return;
         }
         int start = index * MAX_CHUNK_CHARS;
         String chunk = payload.substring(start, Math.min(start + MAX_CHUNK_CHARS, next.length));
-        operation.storage.setItem(mayUpload, next.prefix() + index, chunk, (result, error) -> {
+        writeItem(operation, next.prefix() + index, chunk, true, (result, error) -> {
             if (error != null) abandonUpload(operation, next, index + 1, error, done);
-            else syncChunk(operation, mayUpload, next, receipts, payload, index + 1, done);
+            else syncChunk(operation, previous, next, receipts, payload, index + 1, done);
         });
     }
 
@@ -815,63 +1399,78 @@ public class CloudSettingsHelper {
         removeKeys(operation, generationKeys(next, count), 0, (success, ignored) -> done.run(false, error));
     }
 
-    private void finishCloudUpload(CloudOperation operation, BooleanSupplier mayUpload, Manifest next, Map<String, AuthoredReceipt> receipts,
+    private void finishCloudUpload(CloudOperation operation, String previous, Manifest next, Map<String, AuthoredReceipt> receipts,
                                    Utilities.Callback2<Boolean, String> done) {
-        if (!mayUpload.getAsBoolean()) { done.run(false, "CLOUD_BACKUP_CONSENT_CHANGED"); return; }
-        receipts.put(next.id, new AuthoredReceipt(next, ReceiptState.PUBLISHING));
-        if (!saveReceipts(operation, receipts)) { done.run(false, RECEIPT_FAILURE); return; }
-        operation.storage.setItem(mayUpload, MANIFEST_KEY, next.wire(), (result, error) -> {
-            if (error != null) { done.run(false, error); return; }
-            operation.storage.getItem(operation::valid, MANIFEST_KEY, (current, readError) -> {
-                if (readError != null || !next.wire().equals(current)) {
-                    done.run(false, readError == null ? "CLOUD_BACKUP_CHANGED" : readError);
-                    return;
-                }
-                rememberCloudStatus(operation, CloudBackupState.AVAILABLE, next.timestamp);
-                preferences.edit().putLong(operation.key("updated_at"), next.timestamp).apply();
-                if (!observeReceipt(operation, receipts, next)) { done.run(false, RECEIPT_FAILURE); return; }
-                operation.storage.getKeys(operation::valid, (keys, keysError) -> {
-                    if (keysError != null) { done.run(true, null); return; }
-                    // Cleanup failure does not invalidate the acknowledged new backup; durable receipts remain available.
-                    reclaimAuthored(operation, current, receipts, keys, (remaining, ignored) -> done.run(true, null));
+        readItem(operation, MANIFEST_KEY, (latest, error) -> {
+            String refused = uploadRefusal(operation);
+            if (error != null || !Objects.equals(previous, latest) || refused != null) {
+                abandonUpload(operation, next, next.count,
+                        refused != null ? refused : error == null ? "CLOUD_BACKUP_CHANGED" : error, done);
+                return;
+            }
+            receipts.put(next.id, new AuthoredReceipt(next, ReceiptState.PUBLISHING));
+            if (!saveReceipts(operation, receipts)) { done.run(false, RECEIPT_FAILURE); return; }
+            writeItem(operation, MANIFEST_KEY, next.wire(), true, (result, writeError) -> {
+                if (writeError != null) { done.run(false, writeError); return; }
+                readItem(operation, MANIFEST_KEY, (current, readError) -> {
+                    if (readError != null) { done.run(false, readError); return; }
+                    pointerResultKnown(operation);
+                    if (!next.wire().equals(current)) {
+                        CloudBackupState state = current != null && !deleted(current) && Manifest.parse(current) == null
+                                ? CloudBackupState.INVALID : CloudBackupState.UNAVAILABLE;
+                        cacheStatus(operation, state, -1);
+                        done.run(false, "CLOUD_BACKUP_CHANGED");
+                        return;
+                    }
+                    rememberCloudStatus(operation, CloudBackupState.AVAILABLE, next.timestamp);
+                    preferences.edit().putLong(operation.key("updated_at"), next.timestamp).apply();
+                    if (!observeReceipt(operation, receipts, next)) { done.run(false, RECEIPT_FAILURE); return; }
+                    operation.uploadVerified = true;
+                    readKeys(operation, (keys, keysError) -> {
+                        if (keysError != null) { done.run(true, null); return; }
+                        // A cleanup error does not invalidate the newly verified backup; keep durable receipts.
+                        reclaimAuthored(operation, current, receipts, keys, (remaining, ignored) -> done.run(true, null));
+                    });
                 });
             });
         });
     }
 
+    private void pointerResultKnown(CloudOperation operation) {
+        operation.pointerResultKnown = true;
+        suspectUsers.remove(operation.user);
+    }
+
     private void rememberCloudStatus(CloudOperation operation, CloudBackupState state, long date) {
-        if (!operation.valid()) return;
-        dateRequest++;
-        cloudStatuses.put(operation.scope(), new CloudBackupStatus(state, date));
+        cloudDateEpoch++;
+        cacheStatus(operation, state, date);
     }
 
     private void restoreFromCloud(Utilities.Callback2<Boolean, String> callback) {
-        CloudOperation operation = new CloudOperation();
-        Utilities.Callback2<Boolean, String> done = begin(operation, callback);
-        if (done == null) return;
-        boolean includeApiKeys = operation.allowed("include_api_keys");
-        operation.storage.getItem(operation::valid, MANIFEST_KEY, (pointer, error) -> {
+        CloudOperation operation = new CloudOperation(Kind.RESTORE);
+        onMain(() -> startOperation(operation, callback));
+    }
+
+    private void restoreFromCloudInternal(CloudOperation operation, Utilities.Callback2<Boolean, String> done) {
+        readItem(operation, MANIFEST_KEY, (pointer, error) -> {
             if (error != null) { done.run(false, error); return; }
-            if (pointer == null) { restoreLegacy(operation, includeApiKeys, done); return; }
+            if (pointer == null) { restoreLegacy(operation, done); return; }
             if (deleted(pointer)) { done.run(false, null); return; }
             Manifest manifest = Manifest.parse(pointer);
             if (manifest == null) { done.run(false, CORRUPT_BACKUP); return; }
-            fetchChunksFromCloud(operation, operation::valid, manifest, manifest.count, 0, new StringBuilder(), (payload, chunksError) -> {
-                if (chunksError != null || !manifest.sha256.equals(digest(payload))) {
-                    if (chunksError == null || CORRUPT_BACKUP.equals(chunksError)) {
-                        rememberCloudStatus(operation, CloudBackupState.INVALID, -1);
-                    }
-                    done.run(false, chunksError == null ? CORRUPT_BACKUP : chunksError);
+            fetchChunksFromCloud(operation, manifest, manifest.count, 0, new StringBuilder(), 0L, (payload, chunksError) -> {
+                if (chunksError != null) {
+                    if (CORRUPT_BACKUP.equals(chunksError)) rememberCloudStatus(operation, CloudBackupState.INVALID, -1);
+                    done.run(false, chunksError);
                     return;
                 }
-                restoreIfCurrent(operation, pointer, payload, true, includeApiKeys, done);
+                restoreIfCurrent(operation, pointer, manifest, null, payload, SETTINGS_ENCODING_GZIP_BASE64_V1, done);
             });
         });
     }
 
-    private void restoreLegacy(CloudOperation operation, boolean includeApiKeys, Utilities.Callback2<Boolean, String> done) {
-        String[] keys = {SETTINGS_CHUNKS_COUNT_KEY, SETTINGS_ENCODING_KEY, SETTINGS_UPDATED_AT_KEY};
-        operation.storage.getItems(operation::valid, keys, (legacy, error) -> {
+    private void restoreLegacy(CloudOperation operation, Utilities.Callback2<Boolean, String> done) {
+        readItems(operation, legacyMetadataKeys(), (legacy, error) -> {
             if (error != null) { done.run(false, error); return; }
             if (!legacy.containsKey(SETTINGS_CHUNKS_COUNT_KEY)) { done.run(false, null); return; }
             int count = legacyCount(legacy);
@@ -880,55 +1479,83 @@ public class CloudSettingsHelper {
                 done.run(false, CORRUPT_BACKUP);
                 return;
             }
-            fetchChunksFromCloud(operation, operation::valid, null, count, 0, new StringBuilder(), (payload, chunksError) -> {
+            fetchChunksFromCloud(operation, null, count, 0, new StringBuilder(), 0L, (payload, chunksError) -> {
                 if (chunksError != null) { done.run(false, chunksError); return; }
-                operation.storage.getItems(operation::valid, keys, (latest, metaError) -> {
-                    if (metaError != null || !legacy.equals(latest)) {
-                        done.run(false, metaError == null ? "CLOUD_BACKUP_CHANGED" : metaError);
-                        return;
-                    }
-                    restoreIfCurrent(operation, null, payload, encoding != null, includeApiKeys, done);
-                });
+                restoreIfCurrent(operation, null, null, legacy, payload, encoding, done);
             });
         });
     }
 
-    private void restoreIfCurrent(CloudOperation operation, String pointer, String payload, boolean compressed,
-                                  boolean includeApiKeys, Utilities.Callback2<Boolean, String> done) {
-        operation.storage.getItem(operation::valid, MANIFEST_KEY, (current, error) -> {
-            if (!operation.valid() || error != null || !Objects.equals(pointer, current)) {
-                done.run(false, error == null ? "CLOUD_BACKUP_CHANGED" : error);
+    private void restoreIfCurrent(CloudOperation operation, String pointer, Manifest manifest,
+                                  Map<String, String> legacy, String payload, String encoding,
+                                  Utilities.Callback2<Boolean, String> done) {
+        this.<JsonObject>requestPayload(operation, () -> {
+            if (manifest != null && !manifest.sha256.equals(digest(payload))) return null;
+            return decodeCloudPayload(payload, encoding, operation.includeApiKeysAtStart);
+        }, (backup, decodeError) -> {
+            if (decodeError != null || backup == null) {
+                if (decodeError == null) rememberCloudStatus(operation, CloudBackupState.INVALID, -1);
+                done.run(false, decodeError == null ? CORRUPT_BACKUP : decodeError);
                 return;
             }
-            try {
-                String json = compressed ? gzipBase64Decode(payload) : payload;
-                pendingAutoSync = null;
-                handler.removeCallbacks(cloudSyncRunnable);
-                restoringCloudSettings = true;
-                try {
-                    SettingsBackupHelper.importCloudSettings(json, includeApiKeys && operation.allowed("include_api_keys"));
-                } finally {
-                    restoringCloudSettings = false;
+            // Recheck identity and remote version after the worker completes, before touching local settings.
+            Utilities.Callback2<String, String> checkedPointer = (current, error) -> {
+                if (error != null || !Objects.equals(pointer, current)) {
+                    done.run(false, error == null ? "CLOUD_BACKUP_CHANGED" : error);
+                    return;
                 }
-                preferences.edit().putLong(operation.key("updated_at"), System.currentTimeMillis()).apply();
-                done.run(true, null);
-            } catch (SettingsBackupHelper.CloudRestoreException failure) {
-                done.run(false, failure.rollbackIncomplete ? RESTORE_ROLLBACK_INCOMPLETE : RESTORE_APPLY_FAILED);
-            } catch (Exception invalid) {
-                done.run(false, CORRUPT_BACKUP);
+                clearPendingAutoSync();
+                try {
+                    SettingsBackupHelper.applyCloudSettings(backup,
+                            operation.includeApiKeysAtStart && !operation.apiKeysRevoked && operation.allowed("include_api_keys"));
+                    preferences.edit().putLong(operation.key("updated_at"), System.currentTimeMillis()).apply();
+                    done.run(true, null);
+                } catch (SettingsBackupHelper.CloudRestoreException failure) {
+                    done.run(false, failure.rollbackIncomplete ? RESTORE_ROLLBACK_INCOMPLETE : RESTORE_APPLY_FAILED);
+                } catch (SettingsBackupHelper.CloudNoSupportedSettingsException unsupported) {
+                    done.run(false, getString(R.string.CloudConfigNoSupportedSettings));
+                } catch (Exception invalid) {
+                    done.run(false, CORRUPT_BACKUP);
+                }
+            };
+            if (legacy != null) {
+                readItems(operation, legacyMetadataKeys(), (latest, error) -> {
+                    if (error != null || !legacy.equals(latest)) {
+                        done.run(false, error == null ? "CLOUD_BACKUP_CHANGED" : error);
+                    } else {
+                        readItem(operation, MANIFEST_KEY, checkedPointer);
+                    }
+                });
+            } else {
+                readItem(operation, MANIFEST_KEY, checkedPointer);
             }
         });
     }
 
-    private void fetchChunksFromCloud(CloudOperation operation, BooleanSupplier isCurrent, Manifest manifest,
-                                      int numChunks, int offset, StringBuilder payload, Utilities.Callback2<String, String> done) {
-        if (!isCurrent.getAsBoolean()) { done.run(null, "CLOUD_BACKUP_CONTEXT_CHANGED"); return; }
+    private static JsonObject decodeCloudPayload(String payload, String encoding, boolean includeApiKeys) throws Exception {
+        String json = SETTINGS_ENCODING_GZIP_BASE64_V1.equals(encoding) ? gzipBase64Decode(payload) : payload;
+        if (!fitsUtf8(json, MAX_CLOUD_JSON_BYTES)) throw new java.io.IOException("BACKUP_TOO_LARGE");
+        return SettingsBackupHelper.parseCloudSettings(json, includeApiKeys);
+    }
+
+    private void fetchChunksFromCloud(CloudOperation operation, Manifest manifest,
+                                      int numChunks, int offset, StringBuilder payload, long verificationDeadline,
+                                      Utilities.Callback2<String, String> done) {
+        long timeoutMs = REQUEST_TIMEOUT_MS;
+        if (verificationDeadline > 0) {
+            timeoutMs = Math.min(timeoutMs, verificationDeadline - SystemClock.elapsedRealtime());
+            if (timeoutMs <= 0) {
+                done.run(null, getString(R.string.CloudConfigOperationTimeout));
+                return;
+            }
+        }
         if (offset >= numChunks) { done.run(payload.toString(), null); return; }
         String prefix = manifest == null ? SETTINGS_CHUNK_KEY_PREFIX : manifest.prefix();
         int end = Math.min(offset + RESTORE_BATCH_SIZE, numChunks);
         String[] keys = new String[end - offset];
         for (int i = offset; i < end; i++) keys[i - offset] = prefix + i;
-        operation.storage.getItems(isCurrent, keys, (values, error) -> {
+        this.<HashMap<String, String>>request(operation, false, false, false, timeoutMs,
+                (dispatch, result) -> operation.storage.getItems(keys, operation.session, dispatch, result), (values, error) -> {
             if (error != null) { done.run(null, error); return; }
             for (int i = offset; i < end; i++) {
                 String chunk = values.get(keys[i - offset]);
@@ -941,20 +1568,72 @@ public class CloudSettingsHelper {
                 }
                 payload.append(chunk);
             }
-            fetchChunksFromCloud(operation, isCurrent, manifest, numChunks, end, payload, done);
+            fetchChunksFromCloud(operation, manifest, numChunks, end, payload, verificationDeadline, done);
         });
     }
 
+    private static boolean fitsUtf8(String input, int maxBytes) {
+        // Every UTF-16 code unit requires at least one UTF-8 byte (including
+        // replacement of an unpaired surrogate, as String.getBytes does).
+        if (input.length() > maxBytes) return false;
+        int remaining = maxBytes;
+        int replacementBytes = StandardCharsets.UTF_8.newEncoder().replacement().length;
+        for (int i = 0; i < input.length(); i++) {
+            char ch = input.charAt(i);
+            int bytes;
+            if (ch <= 0x7f) {
+                bytes = 1;
+            } else if (ch <= 0x7ff) {
+                bytes = 2;
+            } else if (Character.isHighSurrogate(ch)) {
+                if (i + 1 < input.length() && Character.isLowSurrogate(input.charAt(i + 1))) {
+                    bytes = 4;
+                    i++;
+                } else {
+                    bytes = replacementBytes;
+                }
+            } else if (Character.isLowSurrogate(ch)) {
+                bytes = replacementBytes;
+            } else {
+                bytes = 3;
+            }
+            if (bytes > remaining) return false;
+            remaining -= bytes;
+        }
+        return true;
+    }
+
     private static String gzipBase64Encode(String input) throws Exception {
+        if (!fitsUtf8(input, MAX_CLOUD_JSON_BYTES)) throw new java.io.IOException("BACKUP_TOO_LARGE");
         byte[] inputBytes = input.getBytes(StandardCharsets.UTF_8);
+        // Keep the actual byte-size check as well, even with the pre-count.
+        if (inputBytes.length > MAX_CLOUD_JSON_BYTES) throw new java.io.IOException("BACKUP_TOO_LARGE");
+
+        // NO_WRAP Base64 has exactly four characters per three compressed
+        // bytes, including padding. Bound the gzip output before encoding it
+        // (header/trailer included), not after allocating excess Base64.
+        int maxCompressedBytes = MAX_CLOUD_PAYLOAD_CHARS / 4 * 3;
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        try (GZIPOutputStream gzip = new GZIPOutputStream(baos)) {
+        java.io.OutputStream bounded = new java.io.OutputStream() {
+            @Override
+            public void write(int value) throws java.io.IOException {
+                if (baos.size() >= maxCompressedBytes) throw new java.io.IOException("BACKUP_TOO_LARGE");
+                baos.write(value);
+            }
+
+            @Override
+            public void write(byte[] buffer, int offset, int length) throws java.io.IOException {
+                if (length > maxCompressedBytes - baos.size()) throw new java.io.IOException("BACKUP_TOO_LARGE");
+                baos.write(buffer, offset, length);
+            }
+        };
+        try (GZIPOutputStream gzip = new GZIPOutputStream(bounded)) {
             gzip.write(inputBytes);
         }
         return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
     }
 
-    @SuppressWarnings("StringOperationCanBeSimplified") // API 33
+    @SuppressWarnings("StringOperationCanBeSimplified") // Charset overload requires API 33
     private static String gzipBase64Decode(String input) throws Exception {
         if (input.length() > MAX_CLOUD_PAYLOAD_CHARS) throw new java.io.IOException("BACKUP_TOO_LARGE");
         byte[] compressed = Base64.decode(input, Base64.DEFAULT);
@@ -967,7 +1646,9 @@ public class CloudSettingsHelper {
                 baos.write(buffer, 0, read);
             }
         }
-        return new String(baos.toByteArray(), StandardCharsets.UTF_8);
+        // Decode the accumulated bytes directly without allocating another
+        // complete decompressed byte array.
+        return baos.toString(StandardCharsets.UTF_8.name());
     }
 
     private static ArrayList<String> generationKeys(Manifest manifest, int count) {
@@ -988,24 +1669,26 @@ public class CloudSettingsHelper {
                             Utilities.Callback2<Boolean, String> done) {
         if (offset >= keys.size()) { done.run(true, null); return; }
         int end = Math.min(offset + RESTORE_BATCH_SIZE, keys.size());
-        operation.storage.removeItems(operation::valid, keys.subList(offset, end).toArray(new String[0]), (res, error) -> {
+        deleteItems(operation, keys.subList(offset, end).toArray(new String[0]), (res, error) -> {
             if (error != null) done.run(false, error);
             else removeKeys(operation, keys, end, done);
         });
     }
 
     private void deleteCloudBackup(Utilities.Callback2<Boolean, String> callback) {
-        CloudOperation operation = new CloudOperation();
-        Utilities.Callback2<Boolean, String> done = begin(operation, callback);
-        if (done == null) return;
-        operation.storage.getItem(operation::valid, MANIFEST_KEY, (pointer, error) -> {
+        CloudOperation operation = new CloudOperation(Kind.DELETE);
+        onMain(() -> startOperation(operation, callback));
+    }
+
+    private void deleteCloudBackupInternal(CloudOperation operation, Utilities.Callback2<Boolean, String> done) {
+        readItem(operation, MANIFEST_KEY, (pointer, error) -> {
             if (error != null) { done.run(false, error); return; }
             Manifest active = Manifest.parse(pointer);
             Map<String, AuthoredReceipt> receipts = readReceipts(operation);
             if (receipts == null || !observeReceipt(operation, receipts, active)) { done.run(false, RECEIPT_FAILURE); return; }
             Manifest retry = deleted(pointer) && pointer.equals(preferences.getString(operation.key("delete_marker"), ""))
                     ? Manifest.parse(preferences.getString(operation.key("delete_manifest"), "")) : null;
-            operation.storage.getKeys(operation::valid, (keys, keysError) -> {
+            readKeys(operation, (keys, keysError) -> {
                 if (keysError != null) { done.run(false, keysError); return; }
                 ArrayList<String> remove = new ArrayList<>();
                 boolean residual = receipts.values().stream().anyMatch(receipt -> receipt.state == ReceiptState.PUBLISHING);
@@ -1018,6 +1701,8 @@ public class CloudSettingsHelper {
                     }
                 }
                 if (remove.isEmpty() && (pointer == null || deleted(pointer))) {
+                    pointerResultKnown(operation);
+                    rememberCloudStatus(operation, residual ? CloudBackupState.RESIDUAL : CloudBackupState.NONE, -1);
                     done.run(false, residual ? DELETE_INCOMPLETE : null);
                     return;
                 }
@@ -1032,13 +1717,13 @@ public class CloudSettingsHelper {
                 }
                 Utilities.Callback2<String, String> verify = (ack, writeError) -> {
                     if (writeError != null) { done.run(false, writeError); return; }
-                    operation.storage.getItem(operation::valid, MANIFEST_KEY, (latest, readError) -> {
+                    readItem(operation, MANIFEST_KEY, (latest, readError) -> {
                         if (readError != null || !tombstone.equals(latest)) {
                             done.run(false, readError == null ? "CLOUD_BACKUP_CHANGED" : readError);
                             return;
                         }
-                        pendingAutoSync = null;
-                        handler.removeCallbacks(cloudSyncRunnable);
+                        pointerResultKnown(operation);
+                        clearPendingAutoSync();
                         rememberCloudStatus(operation, CloudBackupState.RESIDUAL, -1);
                         removeKeys(operation, remove, 0, (success, deleteError) -> {
                             if (!success) { done.run(false, DELETE_INCOMPLETE); return; }
@@ -1048,7 +1733,13 @@ public class CloudSettingsHelper {
                 };
                 // Do not remove the manifest key itself: that would reactivate any legacy backup.
                 if (deleted(pointer)) verify.run(null, null);
-                else operation.storage.setItem(operation::valid, MANIFEST_KEY, tombstone, verify);
+                else readItem(operation, MANIFEST_KEY, (latest, latestError) -> {
+                    if (latestError != null || !Objects.equals(pointer, latest)) {
+                        done.run(false, latestError == null ? "CLOUD_BACKUP_CHANGED" : latestError);
+                    } else {
+                        writeItem(operation, MANIFEST_KEY, tombstone, false, verify);
+                    }
+                });
             });
         });
     }
@@ -1063,9 +1754,9 @@ public class CloudSettingsHelper {
 
     private void confirmDeletion(CloudOperation operation, String tombstone, Map<String, AuthoredReceipt> receipts,
                                  Utilities.Callback2<Boolean, String> done) {
-        operation.storage.getKeys(operation::valid, (keys, error) -> {
+        readKeys(operation, (keys, error) -> {
             if (error != null) { done.run(false, DELETE_INCOMPLETE); return; }
-            operation.storage.getItem(operation::valid, MANIFEST_KEY, (current, readError) -> {
+            readItem(operation, MANIFEST_KEY, (current, readError) -> {
                 if (readError != null || !tombstone.equals(current)) {
                     done.run(false, DELETE_INCOMPLETE);
                     return;
@@ -1090,7 +1781,7 @@ public class CloudSettingsHelper {
 
     private String formatSyncedDate() {
         return LocaleController.formatString(R.string.CloudConfigSyncDate,
-                formatSyncDate(getLocalSyncedDate()), formatSyncDate(getCloudSyncedDate()));
+                formatSyncDate(getLocalSyncedDate()), formatCloudBackupStatus());
     }
 
     private static final class InstanceHolder {

@@ -37928,7 +37928,7 @@ public class ChatActivity extends BaseFragment implements
                         SettingsBackupHelper.importSettings(getParentActivity(), finalLocFile);
                     } else if (locFile.getName().toLowerCase().endsWith(app.exteraless.backup.EtgBackup.EXTENSION)
                             || fileName.endsWith(app.exteraless.backup.EtgBackup.EXTENSION)) {
-                        app.exteraless.backup.EtgBackupUi.confirmImport(this, locFile);
+                        app.exteraless.backup.EtgBackupUi.confirmImportAsync(this, locFile);
                     } else if (getMessageType(selectedObject) == MESSAGE_TYPE_FONT) {
                         AlertDialog progressDialog = new AlertDialog(getParentActivity(), 3);
                         File finalLocFile = locFile;
@@ -47276,7 +47276,7 @@ public class ChatActivity extends BaseFragment implements
                     File finalLocFile = locFile;
                     SettingsBackupHelper.importSettings(getParentActivity(), finalLocFile);
                 } else if (message.getDocumentName().toLowerCase().endsWith(app.exteraless.backup.EtgBackup.EXTENSION)) {
-                    app.exteraless.backup.EtgBackupUi.confirmImport(ChatActivity.this, locFile);
+                    app.exteraless.backup.EtgBackupUi.confirmImportAsync(ChatActivity.this, locFile);
                 } else {
                     // exteraless plugins: файл плагина ставится, а не открывается
                     // в подсветке кода (.plugin зарегистрирован как Python
