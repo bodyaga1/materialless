@@ -4436,7 +4436,7 @@ public class ChatActivity extends BaseFragment implements
                         selectedMessagesCanCopyIds[a].clear();
                         selectedMessagesCanStarIds[a].clear();
                     }
-                    boolean isMusic = canSaveDocumentsCount == 0;
+                    boolean isMusic = messageObjects.stream().allMatch(MessageObject::isMusic);
                     hideActionMode();
                     updatePinnedMessageView(true);
                     updateVisibleRows();
@@ -11843,6 +11843,9 @@ public class ChatActivity extends BaseFragment implements
         getParentActivity().getWindowManager().getDefaultDisplay().getMetrics(displayMetrics);
         int maxActionBarItems = (int) (Math.ceil(displayMetrics.widthPixels / (double) dp(54))) - 2;
         isActionBarTooNarrow = maxActionBarItems < 6;
+        if (currentEncryptedChat == null) {
+            actionModeViews.add(actionMode.addItemWithWidth(save_to, R.drawable.msg_download, dp(54), LocaleController.getString(R.string.SaveToDownloads)));
+        }
         actionModeViews.add(actionMode.addItemWithWidth(nkactionbarbtn_reply, R.drawable.menu_reply, dp(54), LocaleController.getString(R.string.Reply)));
         actionModeViews.add(actionMode.addItemWithWidth(edit, R.drawable.msg_edit, dp(54), LocaleController.getString(R.string.Edit)));
         actionModeViews.add(actionMode.addItemWithWidth(nkactionbarbtn_selectBetween, R.drawable.ic_select_between, dp(54), LocaleController.getString(R.string.SelectBetween)));
@@ -11853,7 +11856,7 @@ public class ChatActivity extends BaseFragment implements
 
         if (currentEncryptedChat == null) {
             final boolean isSavedMessages = getDialogId() == getUserConfig().getClientUserId() && (chatMode == 0 || chatMode == MODE_SAVED);
-            actionModeViews.add(actionMode.addItemWithWidth(save_to, R.drawable.msg_download, dp(54), LocaleController.getString(R.string.SaveToMusic)));
+
             if (isSavedMessages) {
                 actionModeViews.add(actionMode.addItemWithWidth(tag_message, R.drawable.menu_tag_edit, dp(48), LocaleController.getString(R.string.AccDescrTagMessage)));
             }
@@ -14588,8 +14591,19 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private boolean canSaveSelectedFiles() {
-        return currentEncryptedChat == null && cantSaveMessagesCount == 0
-                && canSaveMusicCount + canSaveDocumentsCount > 0;
+        if (currentEncryptedChat != null) return false;
+        boolean hasMedia = false;
+        // Group selection can be populated before the incremental action counters.
+        // Derive availability from the actual selected messages, including uncached albums.
+        for (int i = 0; i < selectedMessagesIds.length; i++) {
+            for (int j = 0; j < selectedMessagesIds[i].size(); j++) {
+                MessageObject message = selectedMessagesIds[i].valueAt(j);
+                if (message == null || !canSaveSelectedMessage(message)
+                        || !(message.isMusic() || message.isDocument() || message.isPhoto() || message.isVideo())) return false;
+                hasMedia = true;
+            }
+        }
+        return hasMedia;
     }
 
     private boolean hasSelectedNoforwardsMessage() {

@@ -177,6 +177,10 @@ public final class ChangelogHelper {
                 sections.add(new Section(revision.base, ""));
             }
         }
+        // A public Beta tag and a source revision are different numbering systems.
+        // When the source archive exists, use its complete ordered history once.
+        sections.removeIf(section -> ReleaseChangelog.isBeta(section.version)
+                && revisions.stream().anyMatch(revision -> revision.base.equals(ReleaseChangelog.base(section.version))));
         sections.sort((a, b) -> compare(b.version, a.version));
         int start = -1;
         for (Section section : sections) {

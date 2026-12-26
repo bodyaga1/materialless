@@ -211,7 +211,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         statusColumn.setGravity(Gravity.CENTER_VERTICAL);
         statusColumn.setPadding(dp(22), dp(22), dp(22), dp(22));
         statusCard.addView(statusColumn, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        statusBadge = new Badge(context);
+        statusBadge = new Badge(context, true);
         statusColumn.addView(statusBadge.view, ll(dp(72), dp(72), 0, 0, 0, dp(18), 0));
         final LinearLayout statusText = new LinearLayout(context);
         statusText.setOrientation(LinearLayout.VERTICAL);
@@ -281,11 +281,20 @@ public class MateriallessUpdateActivity extends BaseFragment {
         betaRow.setFocusable(true);
         betaTitle = text(context, 16, true, 2);
         betaTitle.setText(tr("Получать бета-обновления", "Get beta updates"));
-        betaSub = text(context, 13, false, 3);
+        betaSub = text(context, 13, false, 6);
+        betaSub.setGravity(Gravity.TOP | Gravity.START);
         final LinearLayout betaCopy = new LinearLayout(context);
         betaCopy.setOrientation(LinearLayout.VERTICAL);
         betaCopy.addView(betaTitle, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
-        betaCopy.addView(betaSub, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(2), 0, 0));
+        FrameLayout betaSubtitleSlot = new FrameLayout(context);
+        for (boolean enabled : new boolean[]{false, true}) {
+            TextView reserve = text(context, 13, false, 6);
+            reserve.setText(betaDescription(enabled));
+            reserve.setVisibility(View.INVISIBLE);
+            betaSubtitleSlot.addView(reserve, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        betaSubtitleSlot.addView(betaSub, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        betaCopy.addView(betaSubtitleSlot, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(2), 0, 0));
         betaRow.addView(betaCopy, ll(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, dp(12), 0));
         betaSwitch = new org.telegram.ui.Components.Switch(context, getResourceProvider());
         betaSwitch.setClickable(false);
@@ -616,10 +625,8 @@ public class MateriallessUpdateActivity extends BaseFragment {
         final boolean betaEnabled = GitHubUpdater.betaUpdates();
         betaTitle.setTextColor(text);
         betaSub.setTextColor(textVar);
-        betaSub.setText(betaEnabled
-                ? tr("Стабильные и бета-релизы (pre-release)", "Stable and beta releases (pre-release)")
-                : tr("Только стабильные релизы", "Stable releases only"));
-        betaSwitch.setChecked(betaEnabled, false);
+        betaSub.setText(betaDescription(betaEnabled));
+        betaSwitch.setChecked(betaEnabled, betaSwitch.isAttachedToWindow() && app.exteraless.appearance.MaterialMotion.enabled());
         betaRow.setContentDescription(tr("Получать бета-обновления", "Get beta updates") + ", "
                 + betaSub.getText());
 
@@ -761,8 +768,10 @@ public class MateriallessUpdateActivity extends BaseFragment {
         private final CheckDrawable symbol = new CheckDrawable();
         private int currentIcon = -1;
 
-        Badge(Context context) {
-            view = new FrameLayout(context);
+        Badge(Context context) { this(context, false); }
+
+        Badge(Context context, boolean hero) {
+            view = hero ? new app.exteraless.settingslist.MorphingBadgeView(context) : new FrameLayout(context);
             icon = new ImageView(context);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             view.addView(icon, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
@@ -796,7 +805,12 @@ public class MateriallessUpdateActivity extends BaseFragment {
         }
 
         void setColors(int background, int iconColor) {
-            view.setBackground(ExpressiveStyle.settingsBadge(currentIcon, background));
+            if (view instanceof app.exteraless.settingslist.MorphingBadgeView morph) {
+                morph.setColor(background);
+                morph.setStatus(GitHubUpdater.isChecking() ? 1 : GitHubUpdater.available() != null ? 2 : 0, view.isShown());
+            } else {
+                view.setBackground(ExpressiveStyle.settingsBadge(currentIcon, background));
+            }
             icon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
         }
     }
@@ -918,6 +932,11 @@ public class MateriallessUpdateActivity extends BaseFragment {
         lp.setMarginStart(l);
         lp.setMarginEnd(r);
         return lp;
+    }
+
+    private static String betaDescription(boolean enabled) {
+        return enabled ? tr("Стабильные и бета-релизы (pre-release)", "Stable and beta releases (pre-release)")
+                : tr("Только стабильные релизы", "Stable releases only");
     }
 
     private static String currentTitle() {

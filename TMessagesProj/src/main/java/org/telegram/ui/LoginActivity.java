@@ -821,10 +821,12 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
                 int statusBarHeight = AndroidUtilities.isTablet() ? 0 : AndroidUtilities.statusBarHeight;
                 marginLayoutParams = (MarginLayoutParams) backButtonView.getLayoutParams();
-                marginLayoutParams.topMargin = AndroidUtilities.dp(16) + statusBarHeight;
+                marginLayoutParams.topMargin = statusBarHeight + (LoginTheme.isActive()
+                        ? (ActionBar.getCurrentActionBarHeight() - dp(46)) / 2 : dp(16));
 
                 marginLayoutParams = (MarginLayoutParams) moreButtonView.getLayoutParams();
-                marginLayoutParams.topMargin = AndroidUtilities.dp(16) + statusBarHeight;
+                marginLayoutParams.topMargin = statusBarHeight + (LoginTheme.isActive()
+                        ? (ActionBar.getCurrentActionBarHeight() - dp(46)) / 2 : dp(16));
 
                 marginLayoutParams = (MarginLayoutParams) radialProgressView.getLayoutParams();
                 marginLayoutParams.topMargin = AndroidUtilities.dp(16) + statusBarHeight;

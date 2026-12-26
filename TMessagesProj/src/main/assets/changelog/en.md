@@ -871,3 +871,11 @@
 - The gallery scroll handle follows the theme palette. Its menu button aligns with the back button.
 - Pending sign-in warnings are recovered from device sessions when the original update was missed.
 - Fixed a first-launch preview crash caused by a translucent color in contrast calculations.
+
+## 1.9.3-beta.7
+- Fixed revision tab ordering and removed duplicate Beta entries when source revision history is available. Added Russian and English descriptions for previous revisions.
+- Replaced triangular icon surfaces with a soft asymmetric shape. The top icons in Updates and About now morph smoothly.
+- Checking for updates changes the shape during the check, then shows an available update or returns to the idle shape.
+- Beta switch labels keep their position. Sign-in header buttons use the same spacing as Proxy Settings.
+- Read notifications are cleared even when in-app notification banners are enabled.
+- The media selection toolbar starts with an album download action, including files that are not cached yet.

@@ -491,7 +491,13 @@ public final class ExpressiveAbout {
         final ImageView icon;
 
         Badge(int iconRes, int tone) {
-            view = new FrameLayout(context);
+            if (badges.isEmpty()) {
+                MorphingBadgeView morph = new MorphingBadgeView(context);
+                morph.setAmbient(true);
+                view = morph;
+            } else {
+                view = new FrameLayout(context);
+            }
             seed = iconRes + tone * 31;
             icon = ExpressiveAbout.this.icon(iconRes);
             view.addView(icon, fl(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
@@ -499,7 +505,8 @@ public final class ExpressiveAbout {
         }
 
         void setColors(int background, int iconColor) {
-            view.setBackground(ExpressiveStyle.settingsBadge(seed, background));
+            if (this == heroBadge) ((MorphingBadgeView) view).setColor(background);
+            else view.setBackground(ExpressiveStyle.settingsBadge(seed, background));
             tint(icon, iconColor);
         }
     }

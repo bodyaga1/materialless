@@ -4481,11 +4481,13 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     private void showOrUpdateNotification(boolean notifyAboutLast) {
-        if (app.exteraless.features.InAppNotifications.shouldSuppressSystemNotification()) {
-            return;
-        }
         if (!getUserConfig().isClientActivated() || pushMessages.isEmpty() && storyPushMessages.isEmpty() || PasscodeHelper.isAccountHidden(currentAccount) || !SharedConfig.showNotificationsForAllAccounts && currentAccount != UserConfig.selectedAccount) {
             dismissNotification();
+            return;
+        }
+        // Foreground banners suppress new alerts, but reads must still rebuild/cancel
+        // existing system notifications, including when another chat remains unread.
+        if (notifyAboutLast && app.exteraless.features.InAppNotifications.shouldSuppressSystemNotification()) {
             return;
         }
         try {

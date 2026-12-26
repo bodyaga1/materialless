@@ -729,6 +729,14 @@ public final class ExpressiveSettings {
             }
             path.addRoundRect(cx - r, cy - r, cx + r, cy + r,
                     new float[]{wide, wide, tight, tight, wide, wide, tight, tight}, Path.Direction.CW);
+        } else if (shape == 13) {
+            // A soft asymmetric pebble replaces the pointed triangle.
+            path.moveTo(cx, cy - radius * .92f);
+            path.cubicTo(cx + radius * .80f, cy - radius * .98f, cx + radius, cy - radius * .28f, cx + radius * .84f, cy + radius * .35f);
+            path.cubicTo(cx + radius * .63f, cy + radius, cx - radius * .10f, cy + radius * .96f, cx - radius * .64f, cy + radius * .67f);
+            path.cubicTo(cx - radius, cy + radius * .32f, cx - radius * .94f, cy - radius * .43f, cx - radius * .49f, cy - radius * .72f);
+            path.cubicTo(cx - radius * .30f, cy - radius * .87f, cx - radius * .16f, cy - radius * .92f, cx, cy - radius * .92f);
+            path.close();
         } else if (shape == 12) {
             path.addOval(cx - radius, cy - radius * .76f, cx + radius, cy + radius * .76f, Path.Direction.CW);
         } else if (shape == 14) {

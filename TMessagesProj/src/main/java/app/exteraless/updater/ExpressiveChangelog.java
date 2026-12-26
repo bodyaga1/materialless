@@ -285,7 +285,7 @@ final class ExpressiveChangelog extends FrameLayout {
             if (page == i) revisionSelection = revisions.getChildCount();
             String chipTitle = ReleaseChangelog.isBeta(choice)
                     ? (ReleaseChangelog.betaNumber(choice) > 0
-                        ? "v" + ReleaseChangelog.betaNumber(choice) : "Beta")
+                        ? "Beta " + ReleaseChangelog.betaNumber(choice) : "Beta")
                     : choice.substring(base.length()).trim();
             revisions.addView(chip(getContext(), chipTitle, () -> select(target)), chipLayout());
         }
