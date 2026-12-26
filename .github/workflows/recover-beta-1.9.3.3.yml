@@ -1,0 +1,391 @@
+name: Recover verified materialless Beta 3
+
+on:
+  push:
+    branches:
+      - ci/recover-1.9.3-beta.3-f9532bd
+
+# Share the regular Release Build publication queue; no ordinary Beta build can
+# publish concurrently with this one-shot recovery.
+concurrency:
+  group: Release Build-publication
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  recover:
+    if: github.repository == 'bodyaga1/materialless' && github.ref == 'refs/heads/ci/recover-1.9.3-beta.3-f9532bd'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: bodyaga1/materialless
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Checkout exact signed source
+        uses: actions/checkout@v7
+        with:
+          ref: f9532bdedebdca5520a960ee4abc94ad244792cd
+          fetch-depth: 0
+          submodules: false
+      - name: Read-only diagnostic of the exact old draft and artifact
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/recover-beta.py" <<'PY'
+          #!/usr/bin/env python3
+          """One-shot recovery of a previously built, signed materialless Beta. No build/signing."""
+          import hashlib
+          import json
+          import os
+          import re
+          from pathlib import Path
+          import shutil
+          import stat
+          import subprocess
+          import sys
+          import zipfile
+          
+          REPO = "bodyaga1/materialless"
+          SHA = "f9532bdedebdca5520a960ee4abc94ad244792cd"
+          OLD = "0c6a972ba1e4809be7a729711303c6cbe791459f"
+          BRANCH = "ci/recover-1.9.3-beta.3-f9532bd"
+          TAG = "1.9.3-beta.3"
+          TITLE = "materialless 1.9.3-beta.3 · Beta"
+          ORPHAN = "untagged-9b8b23746895e69f73ab"
+          ORPHAN_URL = f"https://github.com/{REPO}/releases/tag/{ORPHAN}"
+          RELEASE_URL = f"https://github.com/{REPO}/releases/tag/{TAG}"
+          RUN = 51991208683
+          ARTIFACT = 17929232571
+          REPO_ID = 1477847599
+          ARTIFACT_NAME = "materialless-release-beta"
+          ARTIFACT_SIZE = 116437955
+          ARTIFACT_SHA256 = "b44ffa6da51c358e7eb221cb339a392953d6aa86740f25e229d39c68e295180d"
+          CODE = 1348
+          VERSION = f"{TAG}-{SHA[:7]}"
+          APK_FILENAME = f"materialless-v{VERSION}-{CODE}.apk"
+          SIGNER = "8e60dac0998ce4b2b1fcef7a00b419aa945df90242179f92a9687c599c3ef685"
+          API = f"repos/{REPO}"
+          SOURCE = Path.cwd()
+          WORK = Path(os.environ["RUNNER_TEMP"]) / "beta-recovery"
+          sys.path.insert(0, str(SOURCE / ".github/scripts"))
+          import release_channel
+          import verify_release
+          import verify_release_assets
+          from verify_release_target import verify_target
+          
+          
+          def require(condition, reason):
+              if not condition:
+                  raise RuntimeError(reason)
+          
+          
+          def get(*args):
+              return subprocess.check_output(args, text=True)
+          
+          
+          def gh(*args):
+              return json.loads(get("gh", "api", *args))
+          
+          
+          def pages(endpoint):
+              stream = get("gh", "api", "--paginate", endpoint)
+              decoder = json.JSONDecoder()
+              result = []
+              stream = stream.lstrip()
+              while stream:
+                  page, end = decoder.raw_decode(stream)
+                  require(isinstance(page, list), "Unexpected GitHub paginated API response")
+                  result.extend(page)
+                  stream = stream[end:].lstrip()
+              return result
+          
+          
+          def git(*args):
+              return get("git", *args).strip()
+          
+          
+          def ancestor(commit):
+              return subprocess.run(["git", "merge-base", "--is-ancestor", commit, SHA]).returncode == 0
+          
+          
+          def ref_rows(raw):
+              rows = {}
+              for line in raw.splitlines():
+                  obj, ref = line.split()
+                  require(ref not in rows and len(obj) == 40 and all(c in "0123456789abcdef" for c in obj),
+                          "Malformed or duplicate remote ref")
+                  rows[ref] = obj
+              return rows
+          
+          
+          def refs_for_tag(tag):
+              return git("ls-remote", "--tags", "origin", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}")
+          
+          
+          def source_guard(refresh=False):
+              require(os.environ.get("GITHUB_REPOSITORY") == REPO and
+                      os.environ.get("GITHUB_REF") == f"refs/heads/{BRANCH}", "Not the approved recovery branch")
+              require(git("rev-parse", "HEAD") == SHA and ancestor(OLD), "Checkout identity changed")
+              changed = set(git("diff", "--name-only", OLD, SHA).splitlines())
+              require(changed == {".github/workflows/release.yml", "tests/test_release_asset_publication.py"},
+                      "Old and recovered commits do not differ solely by the reviewed workflow/test fix")
+              if refresh:
+                  subprocess.run(["git", "fetch", "origin", "--tags", "--prune", "--prune-tags"], check=True)
+              require(ref_rows(git("ls-remote", "--heads", "origin", "refs/heads/beta"))
+                      == {"refs/heads/beta": SHA}, "Canonical Beta moved; do not recover stale APK")
+              verify_target(TAG, SHA, "", "", refs_for_tag(TAG))
+              tags = release_channel.git_tags()
+              values = release_channel.resolve("push", "refs/heads/beta", "beta", "false", "true", "",
+                                               "1.9.3", [tag for tag in tags if tag != TAG])
+              require(values == {"channel": "beta", "tag": TAG, "version_base": "1.9.3",
+                                 "version_suffix": "-beta.3", "publish": "true"}, "Release version changed")
+              release_channel.validate_publish(values, "1.9.3", CODE, tags)
+              stable = gh(f"{API}/releases/latest")
+              require(stable.get("draft") is False and stable.get("prerelease") is False,
+                      "No published Stable signer reference")
+              tag = stable["tag_name"]
+              subprocess.run(["git", "check-ref-format", f"refs/tags/{tag}"], check=True)
+              refs = ref_rows(refs_for_tag(tag))
+              require(f"refs/tags/{tag}" in refs and set(refs) <= {f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"},
+                      "Stable tag missing or ambiguous")
+              commit = refs.get(f"refs/tags/{tag}^{{}}", refs[f"refs/tags/{tag}"])
+              require(ancestor(commit), f"Recovered Beta omits published Stable {tag}")
+              return tag, commit
+          
+          
+          def check_run_artifact(run, artifact):
+              require(run.get("id") == RUN and run.get("run_number") == 485 and
+                      run.get("workflow_id") == 436045131 and run.get("head_sha") == SHA and
+                      run.get("head_branch") == "beta" and run.get("event") == "push" and
+                      run.get("status") == "completed" and run.get("conclusion") == "failure",
+                      "Originating run identity changed")
+              require(artifact.get("id") == ARTIFACT and artifact.get("name") == ARTIFACT_NAME and
+                      artifact.get("size_in_bytes") == ARTIFACT_SIZE and artifact.get("expired") is False and
+                      artifact.get("digest") == "sha256:" + ARTIFACT_SHA256 and
+                      isinstance(artifact.get("workflow_run"), dict) and
+                      all(artifact["workflow_run"].get(key) == value for key, value in {
+                          "id": RUN, "repository_id": REPO_ID, "head_repository_id": REPO_ID,
+                          "head_branch": "beta", "head_sha": SHA}.items()),
+                      "Run artifact metadata differs from verified build")
+          
+          
+          def artifact_guard():
+              check_run_artifact(gh(f"{API}/actions/runs/{RUN}"),
+                                 gh(f"{API}/actions/artifacts/{ARTIFACT}"))
+          
+          
+          def marker(release_id):
+              return f"<!-- materialless-recovery:{release_id}:{OLD}:{SHA}:{ARTIFACT_SHA256} -->"
+          
+          
+          def owned_body(notes, release_id):
+              return notes.rstrip("\r\n") + "\n\n" + marker(release_id) + "\n"
+          
+          
+          def relevant(release):
+              # A same-title draft or intended tag is a potential conflict, never silently skipped.
+              return (release.get("tag_name") == TAG or release.get("html_url") == ORPHAN_URL or
+                      (release.get("draft") is True and release.get("name") == TITLE))
+          
+          
+          def draft_mode(release, notes):
+              require(type(release.get("id")) is int and release["id"] > 0 and
+                      release.get("draft") is True and release.get("prerelease") is True and
+                      release.get("name") == TITLE,
+                      "Not a draft of the intended Beta")
+              tag = release.get("tag_name")
+              original_identity = tag == TAG or (tag == ORPHAN and release.get("html_url") == ORPHAN_URL)
+              retry_identity = tag == TAG or (isinstance(tag, str) and re.fullmatch(r"untagged-[0-9a-f]{20}", tag)
+                                              and release.get("html_url") == f"https://github.com/{REPO}/releases/tag/{tag}")
+              author = release.get("author")
+              require(author is None or author.get("login") == "github-actions[bot]",
+                      "Draft is owned by an unexpected author")
+              body = release.get("body")
+              require(isinstance(body, str), "Draft notes unavailable")
+              if (original_identity and release.get("target_commitish") == OLD and
+                      body.rstrip("\r\n") == notes.rstrip("\r\n")):
+                  return "original"
+              if (retry_identity and release.get("target_commitish") == SHA and
+                      body.rstrip("\r\n") == owned_body(notes, release["id"]).rstrip("\r\n")):
+                  return "resumed"
+              raise RuntimeError("Draft target or body does not match the known original or recovery marker")
+          
+          
+          def asset_pages(release_id):
+              return pages(f"{API}/releases/{release_id}/assets?per_page=100")
+          
+          
+          def inspect_draft(release, notes):
+              mode = draft_mode(release, notes)
+              assets = asset_pages(release["id"])
+              if mode == "original":
+                  require(not assets, "Known original orphan has assets; refusing retarget")
+              return mode, assets
+          
+          
+          def original_notes():
+              # The verified source_guard proves this script and curated notes are unchanged from OLD.
+              return get(sys.executable, ".github/scripts/release_notes.py", TAG, OLD[:7], "--channel", "beta")
+          
+          
+          def choose_draft(notes, releases):
+              candidates = [r for r in releases if relevant(r)]
+              # Only safe diagnostic metadata: no release body, tokens or download credentials.
+              for r in candidates:
+                  print("Draft candidate:", json.dumps({k: r.get(k) for k in
+                        ("id","tag_name","html_url","draft","prerelease","target_commitish","name")}, ensure_ascii=False), flush=True)
+              require(len(candidates) == 1, "Expected exactly one candidate; no release was changed")
+              return candidates[0]
+          
+          
+          def lookup(notes):
+              release = choose_draft(notes, pages(f"{API}/releases?per_page=100"))
+              mode, assets = inspect_draft(release, notes)
+              return release, mode, assets
+          
+          
+          def by_id(release_id, notes, expected_mode):
+              release = gh(f"{API}/releases/{release_id}")
+              require(release.get("id") == release_id, "Draft ID changed")
+              mode, assets = inspect_draft(release, notes)
+              require(mode == expected_mode, "Draft state changed")
+              if mode == "resumed":
+                  verify_target(TAG, SHA, "true", SHA, refs_for_tag(TAG))
+              return release, assets
+          
+          
+          def verify_published(release, release_id, notes):
+              require(release.get("id") == release_id and release.get("draft") is False and
+                      release.get("prerelease") is True and release.get("tag_name") == TAG and
+                      release.get("name") == TITLE and
+                      isinstance(release.get("body"), str) and
+                      release["body"].rstrip("\r\n") == owned_body(notes, release_id).rstrip("\r\n"),
+                      "Published release metadata differs from verified recovery")
+              verify_target(TAG, SHA, "false", "", refs_for_tag(TAG))
+          
+          
+          def download_artifact(zip_path, apk_path):
+              with zip_path.open("wb") as handle:
+                  subprocess.run(["gh", "api", f"{API}/actions/artifacts/{ARTIFACT}/zip"],
+                                 stdout=handle, check=True)
+              require(zip_path.stat().st_size == ARTIFACT_SIZE, "Artifact ZIP size changed")
+              with zip_path.open("rb") as handle:
+                  digest = hashlib.file_digest(handle, "sha256").hexdigest()
+              require(digest == ARTIFACT_SHA256, "Artifact ZIP digest changed")
+              with zipfile.ZipFile(zip_path) as archive:
+                  entries = archive.infolist()
+                  require(len(entries) == 1 and entries[0].filename == APK_FILENAME and
+                          0 < entries[0].file_size <= 512 * 1024 * 1024 and
+                          stat.S_IFMT(entries[0].external_attr >> 16) in (0, stat.S_IFREG),
+                          "Artifact must contain exactly the expected regular APK")
+                  with archive.open(entries[0]) as source, apk_path.open("wb") as target:
+                      shutil.copyfileobj(source, target)  # ZipExtFile verifies CRC on EOF.
+          
+          
+          def verify_apk_and_notes(stable_tag, apk_dir, notes_dir):
+              apk = apk_dir / APK_FILENAME
+              refs = WORK / "stable-apk"
+              refs.mkdir(exist_ok=True)
+              subprocess.run(["gh", "release", "download", stable_tag, "--repo", REPO,
+                              "--dir", str(refs), "--pattern", "materialless-*.apk"], check=True)
+              tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
+              subprocess.run([sys.executable, ".github/scripts/verify_release.py",
+                              "--apk-dir", str(apk_dir), "--reference-dir", str(refs),
+                              "--aapt", str(tools/"aapt"), "--apksigner", str(tools/"apksigner"),
+                              "--code", str(CODE), "--name", VERSION], check=True)
+              actual = verify_release.inspect(apk, tools/"aapt", tools/"apksigner")
+              require(actual.signers == frozenset({SIGNER}), "Unexpected production certificate")
+              subprocess.run([sys.executable, ".github/scripts/revision_notes.py", str(notes_dir)], check=True)
+              with zipfile.ZipFile(apk) as archive:
+                  for name in sorted(verify_release_assets.NOTES):
+                      member = f"assets/changelog/{name}"
+                      require(archive.namelist().count(member) == 1 and
+                              archive.read(member) == (notes_dir / name).read_bytes(),
+                              "Recreated changelog differs from signed APK: " + name)
+              return verify_release_assets.expected_assets(apk_dir, notes_dir, VERSION, CODE)
+          
+          
+          def diagnose():
+              WORK.mkdir(exist_ok=True)
+              stable = source_guard(refresh=True)
+              artifact_guard()
+              notes = original_notes()
+              release, mode, assets = lookup(notes)
+              print(f"Verified draft candidate ID={release['id']}, mode={mode}, assets={len(assets)}; Stable={stable[0]}")
+              (WORK / "diagnostic.json").write_text(json.dumps({"id": release["id"], "mode": mode, "stable": stable}))
+          
+          
+          def recover():
+              checkpoint = json.loads((WORK / "diagnostic.json").read_text())
+              stable = source_guard(refresh=True)
+              require(list(stable) == checkpoint["stable"], "Stable release changed after diagnostic")
+              artifact_guard()
+              notes = original_notes()
+              release, mode, _ = lookup(notes)
+              release_id = release["id"]
+              require(release_id == checkpoint["id"] and mode == checkpoint["mode"], "Draft changed after diagnostic")
+              apk_dir, notes_dir = WORK / "apk", WORK / "revision-notes"
+              apk_dir.mkdir(exist_ok=True)
+              notes_dir.mkdir(exist_ok=True)
+              apk = apk_dir / APK_FILENAME
+              download_artifact(WORK / "verified-artifact.zip", apk)
+              expected = verify_apk_and_notes(stable[0], apk_dir, notes_dir)
+              print("Verified exact artifact and signed APK, including both ABI payloads and bilingual notes.")
+              # Every remote mutation is after all APK/notes and fresh source checks.
+              require(source_guard(refresh=True) == stable, "Stable release changed after signer verification")
+              current, present = by_id(release_id, notes, mode)
+              if mode == "original":
+                  require(not present, "Original draft unexpectedly gained assets")
+                  # No existing desired release/tag of another checkout allowed (source_guard).
+                  bodyfile = WORK / "recovery-notes.txt"
+                  bodyfile.write_text(owned_body(notes, release_id), encoding="utf-8")
+                  changed = gh("--method", "PATCH", f"{API}/releases/{release_id}",
+                               "-f", f"tag_name={TAG}", "-f", f"target_commitish={SHA}",
+                               "-F", f"body=@{bodyfile}", "-F", "draft=true", "-F", "prerelease=true",
+                               "-f", "make_latest=false")
+                  require(changed.get("id") == release_id and draft_mode(changed, notes) == "resumed",
+                          "Retarget response is not the verified draft; stop")
+              _, present = by_id(release_id, notes, "resumed")
+              missing = verify_release_assets.check_assets(expected, [present], allow_missing=True)
+              for name in missing:
+                  _, present = by_id(release_id, notes, "resumed")
+                  require(name in verify_release_assets.check_assets(expected, [present], allow_missing=True),
+                          "Remote assets changed during upload; inspect draft")
+                  candidate = apk if name == APK_FILENAME else notes_dir / name
+                  require(verify_release_assets.describe(candidate) == expected[name], "Verified local bytes changed")
+                  subprocess.run(["gh", "api", "--method", "POST", "-H", "Content-Type: application/octet-stream",
+                                  "--input", str(candidate),
+                                  f"https://uploads.github.com/{API}/releases/{release_id}/assets?name={name}"],
+                                 stdout=subprocess.DEVNULL, check=True)
+              _, present = by_id(release_id, notes, "resumed")
+              verify_release_assets.check_assets(expected, [present])
+              require(source_guard(refresh=True) == stable, "Stable release changed before undraft")
+              _, present = by_id(release_id, notes, "resumed")
+              verify_release_assets.check_assets(expected, [present])
+              gh("--method", "PATCH", f"{API}/releases/{release_id}", "-f", f"tag_name={TAG}",
+                 "-f", f"target_commitish={SHA}", "-F", "draft=false", "-F", "prerelease=true",
+                 "-f", "make_latest=false")
+              verify_published(gh(f"{API}/releases/{release_id}"), release_id, notes)
+              verify_release_assets.check_assets(expected, [asset_pages(release_id)])
+              print(f"Verified published release {RELEASE_URL}, exact commit {SHA}, code {CODE}, all asset digests match.")
+          
+          
+          if __name__ == "__main__":
+              require(len(sys.argv) == 2 and sys.argv[1] in ("diagnose", "recover"), "Invalid recovery mode")
+              (diagnose if sys.argv[1] == "diagnose" else recover)()
+          PY
+          python3 "$RUNNER_TEMP/recover-beta.py" diagnose
+      - name: Set up Java for APK signature verification
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up APK verification tools
+        uses: android-actions/setup-android@v4
+        with:
+          packages: build-tools;36.0.0
+      - name: Verify the signed artifact and recover the exact draft
+        run: python3 "$RUNNER_TEMP/recover-beta.py" recover
