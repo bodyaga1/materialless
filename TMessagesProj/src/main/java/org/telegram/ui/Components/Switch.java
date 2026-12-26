@@ -318,8 +318,8 @@ public class Switch extends View implements Theme.Colorable {
             }
             checkSpringAnimator = new SpringAnimation(this, PROGRESS_PROPERTY)
                     .setSpring(new SpringForce(newCheckedState ? 1f : 0f)
-                            .setDampingRatio(0.78f)
-                            .setStiffness(740f))
+                            .setDampingRatio(0.65f)
+                            .setStiffness(510f))
                     .setMinimumVisibleChange(0.001f)
                     .setStartValue(progress);
             checkSpringAnimator.start();
@@ -933,14 +933,14 @@ public class Switch extends View implements Theme.Colorable {
 
         // smali 633-638: position uses clamp01(progress); color uses raw progress.
         final float pp = Utilities.clamp01(progress);
-        final float colorProgress = pp;
+        final float colorProgress = progress;
 
         // Track capsule (smali 903-964).
         final int trackH = dp(26);                                   // smali 595 (v4)
         final float trackTop = measuredHeight / 2f - trackH / 2f;    // smali 611-613 (v9)
         final float trackBottom = measuredHeight / 2f + trackH / 2f; // smali 913-919
-        final float trackLeft = measuredWidth / 2f - dpf2(21);
-        final float trackRight = measuredWidth / 2f + dpf2(21);
+        final float trackLeft = -dp(2);                              // smali 903-906 (v5=0, minus dp(2))
+        final float trackRight = measuredWidth + dp(3);              // smali 907-912
         final float trackRadius = dpf2(14);                          // smali 959 (dpf2 of v19=14)
 
         int trackOff = processColor(Theme.getColor(trackColorKey, resourcesProvider));         // smali 778-783
@@ -950,7 +950,7 @@ public class Switch extends View implements Theme.Colorable {
         canvas.drawRoundRect(rectF, trackRadius, trackRadius, paint);                          // smali 964
 
         // Thumb centre (smali 641-659).
-        final int cx = Math.round(app.exteraless.appearance.Material3SwitchHelper.thumbCenterX(measuredWidth, pp));
+        final int cx = (measuredWidth - dp(31)) / 2 + dp(8) + (int) (dp(16) * pp);
         final int cy = measuredHeight / 2;
 
         // Ripple (touch feedback) drawn under/around the thumb (smali 1009-1030).

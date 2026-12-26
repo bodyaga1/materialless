@@ -66,9 +66,14 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
         if (check) {
             arrow = null;
             toggle = new Switch(context, provider);
+            toggle.setColors(Theme.key_switchTrack, Theme.key_switchTrackChecked, Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhite);
+            body.setClipChildren(false);
             toggle.setClickable(false);
             toggle.setFocusable(false);
-            body.addView(toggle, dp(52), dp(36));
+            LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(dp(37), dp(36));
+            toggleParams.setMarginStart(dp(8));
+            toggleParams.setMarginEnd(dp(7));
+            body.addView(toggle, toggleParams);
         } else {
             toggle = null;
             arrow = new ImageView(context);

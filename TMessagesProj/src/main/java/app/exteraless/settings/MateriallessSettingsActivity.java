@@ -295,6 +295,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 () -> NekoConfig.localPremium.Bool(), this::toggleLocalPremium);
         boolean linked = SharedLocalPremium.hasGiftSession(currentAccount);
         boolean premium = NekoConfig.localPremium.Bool();
+        if (premium && getUserConfig().getClientUserId() > 0) {
+            long userId = getUserConfig().getClientUserId();
+            toggle("hideLocalPremiumNameDecoration", tr("Скрыть звезду и эмодзи в имени", "Hide star and emoji by name"),
+                    R.drawable.msg_emoji_gem, () -> SharedLocalPremium.hideNameDecoration(userId),
+                    () -> SharedLocalPremium.setHideNameDecoration(currentAccount, !SharedLocalPremium.hideNameDecoration(userId)));
+        }
         boolean published = linked && SharedLocalPremium.enabled(getUserConfig().getClientUserId());
         link("localPremiumReactions",
                 linked ? tr("Синхронизация materialless", "materialless sync") : tr("Подключить аккаунт", "Link account"),

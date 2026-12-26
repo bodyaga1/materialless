@@ -3171,14 +3171,15 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             return;
         }
-        Long emojiStatusId = UserObject.getEmojiStatusDocumentId(user);
+        TLRPC.EmojiStatus nameStatus = app.exteraless.premium.SharedLocalPremium.nameStatus(user);
+        long emojiStatusId = DialogObject.getEmojiStatusDocumentId(nameStatus);
         statusDrawableGiftId = null;
-        if (emojiStatusId != null) {
-            final boolean isCollectible = user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible;
+        if (emojiStatusId != 0) {
+            final boolean isCollectible = nameStatus instanceof TLRPC.TL_emojiStatusCollectible;
             statusDrawable.set(emojiStatusId, animated);
             statusDrawable.setParticles(isCollectible, animated);
             if (isCollectible) {
-                statusDrawableGiftId = ((TLRPC.TL_emojiStatusCollectible) user.emoji_status).collectible_id;
+                statusDrawableGiftId = ((TLRPC.TL_emojiStatusCollectible) nameStatus).collectible_id;
             }
             actionBar.setRightDrawableOnClick(e -> {
                 if (dialogStoriesCellVisible && dialogStoriesCell != null && !dialogStoriesCell.isExpanded()) {
@@ -3188,7 +3189,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 showSelectStatusDialog();
             });
             SelectAnimatedEmojiDialog.preload(currentAccount);
-        } else if (user != null && MessagesController.getInstance(currentAccount).isPremiumUser(user)) {
+        } else if (app.exteraless.premium.SharedLocalPremium.showNameStar(user)) {
             if (premiumStar == null) {
                 premiumStar = getContext().getResources().getDrawable(R.drawable.msg_premium_liststar).mutate();
                 premiumStar = new AnimatedEmojiDrawable.WrapSizeDrawable(premiumStar, dp(18), dp(18)) {

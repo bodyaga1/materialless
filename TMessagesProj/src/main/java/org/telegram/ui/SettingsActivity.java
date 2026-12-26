@@ -76,6 +76,7 @@ import com.google.common.collect.Lists;
 
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.AuthTokensHelper;
 import org.telegram.messenger.BirthdayController;
@@ -1693,9 +1694,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             } else {
                 botDrawable.set((Drawable) null, false);
             }
-            final Long emojiStatusId = UserObject.getEmojiStatusDocumentId(user);
+            final long emojiStatusId = DialogObject.getEmojiStatusDocumentId(app.exteraless.premium.SharedLocalPremium.nameStatus(user));
             emojiStatusDrawable.setColor(Theme.getColor(Theme.key_profile_verifiedBackground, resourcesProvider));
-            if (emojiStatusId != null) {
+            if (emojiStatusId != 0) {
                 emojiStatusDrawable.set(emojiStatusId, false);
             } else if (user != null && user.premium) {
                 emojiStatusDrawable.set(getContext().getResources().getDrawable(R.drawable.msg_premium_liststar).mutate(), false);

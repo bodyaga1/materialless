@@ -8,6 +8,8 @@
 
 package org.telegram.ui.Cells;
 
+import app.exteraless.premium.SharedLocalPremium;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.find;
@@ -6242,6 +6244,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
         if (currentNameStatusDrawable != null) {
             currentNameStatusDrawable.attach();
+        }
+        if (drawNameLayout && NaConfig.INSTANCE.getPremiumItemEmojiStatus().Bool()) {
+            SharedLocalPremium.loadNameDecoration(currentUser, onAuthorDecorationLoaded);
         }
         if (currentNameEmojiStatusDrawable != null) {
             currentNameEmojiStatusDrawable.attach();
@@ -17711,18 +17716,28 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return dp(4) + nameBadgeDrawable.getIntrinsicWidth();
     }
 
+    private final Runnable onAuthorDecorationLoaded = () -> {
+        if (isAttachedToWindow() && currentMessageObject != null && drawNameLayout) {
+            forceResetMessageObject();
+        }
+    };
+
     private Object getAuthorStatus() {
         if (!NaConfig.INSTANCE.getPremiumItemEmojiStatus().Bool()) {
             return null;
         }
         if (currentUser != null) {
-            Long emojiStatusId = UserObject.getEmojiStatusDocumentId(currentUser);
-            if (emojiStatusId != null) {
-                if (currentUser.emoji_status instanceof TLRPC.TL_emojiStatusCollectible) {
-                    nameStatusSlug = ((TLRPC.TL_emojiStatusCollectible) currentUser.emoji_status).slug;
+            if (isAttachedToWindow()) {
+                SharedLocalPremium.loadNameDecoration(currentUser, onAuthorDecorationLoaded);
+            }
+            TLRPC.EmojiStatus status = SharedLocalPremium.nameStatus(currentUser);
+            long emojiStatusId = DialogObject.getEmojiStatusDocumentId(status);
+            if (emojiStatusId != 0) {
+                if (status instanceof TLRPC.TL_emojiStatusCollectible collectible) {
+                    nameStatusSlug = collectible.slug;
                 }
                 return emojiStatusId;
-            } else if (currentUser.premium) {
+            } else if (SharedLocalPremium.showNameStar(currentUser)) {
                 return ContextCompat.getDrawable(ApplicationLoader.applicationContext, R.drawable.msg_premium_liststar).mutate();
             }
         } else if (currentChat != null) {
@@ -17733,7 +17748,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     if (user != null && user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible) {
                         nameStatusSlug = ((TLRPC.TL_emojiStatusCollectible) user.emoji_status).slug;
                     }
-                    return UserObject.getEmojiStatusDocumentId(user);
+                    if (isAttachedToWindow()) SharedLocalPremium.loadNameDecoration(user, onAuthorDecorationLoaded);
+                    long statusId = DialogObject.getEmojiStatusDocumentId(SharedLocalPremium.nameStatus(user));
+                    return statusId != 0 ? statusId : null;
                 } else {
                     TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-did);
                     if (chat != null) {

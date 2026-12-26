@@ -8,6 +8,8 @@
 
 package org.telegram.ui.Cells;
 
+import app.exteraless.premium.SharedLocalPremium;
+
 import org.telegram.messenger.FileLog;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
@@ -148,7 +150,13 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
     private boolean[] isOnline;
 
     private boolean drawCheck;
-    private boolean drawPremium;
+    private final Runnable onNameDecorationLoaded = () -> {
+        if (isAttachedToWindow() && getMeasuredWidth() > 0) {
+            buildLayout();
+            invalidate();
+        }
+    };
+
 
     private boolean showPremiumBlocked;
     private final AnimatedFloat premiumBlockedT = new AnimatedFloat(this, 0, 350, CubicBezierInterpolator.EASE_OUT_QUINT);
@@ -377,6 +385,9 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
         }
         statusDrawable.attach();
         botVerificationDrawable.attach();
+        if (allowEmojiStatus && !savedMessages) {
+            SharedLocalPremium.loadNameDecoration(user, onNameDecorationLoaded);
+        }
     }
 
     @Override
@@ -450,7 +461,6 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
 
         drawNameLock = false;
         drawCheck = false;
-        drawPremium = false;
 
         if (encryptedChat != null) {
             drawNameLock = true;
@@ -488,7 +498,6 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
             }
             nameLockTop = dp(21);
             drawCheck = user.verified;
-            drawPremium = !savedMessages && MessagesController.getInstance(currentAccount).isPremiumUser(user);
             updateStatus(drawCheck, user, null, false);
         } else if (contact != null) {
             dialog_id = 0;
@@ -814,16 +823,21 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
 
     public void updateStatus(boolean verified, TLRPC.User user, TLRPC.Chat chat, boolean animated) {
         statusDrawable.center = LocaleController.isRTL;
+        final boolean showUserStatus = allowEmojiStatus && user != null && !savedMessages;
+        if (showUserStatus && isAttachedToWindow()) {
+            SharedLocalPremium.loadNameDecoration(user, onNameDecorationLoaded);
+        }
+        long userStatusId = showUserStatus ? DialogObject.getEmojiStatusDocumentId(SharedLocalPremium.nameStatus(user)) : 0;
         if (allowEmojiStatus && verified) {
             statusDrawable.set(new CombinedDrawable(Theme.dialogs_verifiedDrawable, Theme.dialogs_verifiedCheckDrawable, 0, 0), animated);
             statusDrawable.setColor(null);
-        } else if (allowEmojiStatus && user != null && !savedMessages && DialogObject.getEmojiStatusDocumentId(user.emoji_status) != 0) {
-            statusDrawable.set(DialogObject.getEmojiStatusDocumentId(user.emoji_status), animated);
+        } else if (userStatusId != 0) {
+            statusDrawable.set(userStatusId, animated);
             statusDrawable.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
         } else if (allowEmojiStatus && chat != null && !savedMessages && DialogObject.getEmojiStatusDocumentId(chat.emoji_status) != 0) {
             statusDrawable.set(DialogObject.getEmojiStatusDocumentId(chat.emoji_status), animated);
             statusDrawable.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
-        } else if (allowEmojiStatus && user != null && !savedMessages && MessagesController.getInstance(currentAccount).isPremiumUser(user)) {
+        } else if (showUserStatus && SharedLocalPremium.showNameStar(user)) {
             statusDrawable.set(PremiumGradient.getInstance().premiumStarDrawableMini, animated);
             statusDrawable.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
         } else {

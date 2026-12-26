@@ -8,6 +8,8 @@
 
 package org.telegram.ui.Cells;
 
+import app.exteraless.premium.SharedLocalPremium;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
@@ -23,6 +25,9 @@ import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.text.Layout;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ImageSpan;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -34,6 +39,7 @@ import android.widget.TextView;
 import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.dynamicanimation.animation.FloatValueHolder;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
@@ -57,6 +63,7 @@ import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.AnimatedFloat;
+import org.telegram.ui.Components.AnimatedEmojiSpan;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.CheckBox2;
@@ -77,6 +84,10 @@ public class ShareDialogCell extends FrameLayout implements NotificationCenter.N
     private final AvatarDrawable avatarDrawable;
     private RepostStoryDrawable repostStoryDrawable;
     private TLRPC.User user;
+    private CharSequence userName;
+    private final Runnable onNameDecorationLoaded = () -> {
+        if (isAttachedToWindow()) updateNameDecoration();
+    };
     private final int currentType;
 
     private float onlineProgress;
@@ -131,7 +142,7 @@ public class ShareDialogCell extends FrameLayout implements NotificationCenter.N
             addView(imageView, LayoutHelper.createFrame(56, 56, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 7, 0, 0));
         }
 
-        nameTextView = new TextView(context) {
+        nameTextView = new AnimatedEmojiSpan.TextViewEmojis(context) {
             @Override
             public void setText(CharSequence text, BufferType type) {
                 text = Emoji.replaceEmoji(text, getPaint().getFontMetricsInt(), false);
@@ -174,17 +185,23 @@ public class ShareDialogCell extends FrameLayout implements NotificationCenter.N
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.userIsPremiumBlockedUpadted);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.updateInterfaces);
+        updateNameDecoration();
+        if (userName != null) SharedLocalPremium.loadNameDecoration(user, onNameDecorationLoaded);
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.userIsPremiumBlockedUpadted);
+        NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.updateInterfaces);
     }
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.userIsPremiumBlockedUpadted) {
+        if (id == NotificationCenter.updateInterfaces) {
+            if (((Integer) args[0] & MessagesController.UPDATE_MASK_EMOJI_STATUS) != 0) updateNameDecoration();
+        } else if (id == NotificationCenter.userIsPremiumBlockedUpadted) {
             final TL_account.RequirementToContact r = user != null ? MessagesController.getInstance(currentAccount).isUserContactBlocked(user.id) : null;
             final long starsPrice = currentDialog < 0 ? MessagesController.getInstance(currentAccount).getSendPaidMessagesStars(currentDialog) : DialogObject.getMessagesStarsPrice(r);
             if (premiumBlocked != DialogObject.isPremiumBlocked(r) || starsPriceBlocked != starsPrice) {
@@ -207,7 +224,9 @@ public class ShareDialogCell extends FrameLayout implements NotificationCenter.N
 
     public void setDialog(long uid, boolean checked, CharSequence name) {
         avatarDrawable.setScaleSize(1f);
+        userName = null;
         if (uid == Long.MAX_VALUE) {
+            user = null;
             nameTextView.setText(repostToCustomName());
             if (repostStoryDrawable == null) {
                 repostStoryDrawable = new RepostStoryDrawable(getContext(), imageView, true, resourcesProvider);
@@ -232,13 +251,9 @@ public class ShareDialogCell extends FrameLayout implements NotificationCenter.N
                 avatarDrawable.setAvatarType(AvatarDrawable.AVATAR_TYPE_SAVED);
                 imageView.setImage(null, null, avatarDrawable, user);
             } else {
-                if (name != null) {
-                    nameTextView.setText(name);
-                } else if (user != null) {
-                    nameTextView.setText(ContactsController.formatName(user.first_name, user.last_name));
-                } else {
-                    nameTextView.setText("");
-                }
+                userName = name != null ? name : user != null ? ContactsController.formatName(user.first_name, user.last_name) : "";
+                updateNameDecoration();
+                if (isAttachedToWindow()) SharedLocalPremium.loadNameDecoration(user, onNameDecorationLoaded);
                 imageView.setForUserOrChat(user, avatarDrawable);
             }
             imageView.setRoundRadius(dp(28));
@@ -270,6 +285,29 @@ public class ShareDialogCell extends FrameLayout implements NotificationCenter.N
         }
         currentDialog = uid;
         checkBox.setChecked(checked, false);
+    }
+
+    private void updateNameDecoration() {
+        if (userName == null) return;
+        long statusId = DialogObject.getEmojiStatusDocumentId(SharedLocalPremium.nameStatus(user));
+        if (statusId == 0 && !SharedLocalPremium.showNameStar(user)) {
+            nameTextView.setText(userName);
+            return;
+        }
+
+        SpannableStringBuilder title = new SpannableStringBuilder(userName);
+        title.append(' ').append('★');
+        Object decoration;
+        if (statusId != 0) {
+            decoration = new AnimatedEmojiSpan(statusId, nameTextView.getPaint().getFontMetricsInt());
+        } else {
+            Drawable star = ContextCompat.getDrawable(getContext(), R.drawable.msg_premium_liststar).mutate();
+            star.setTint(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
+            star.setBounds(0, 0, dp(12), dp(12));
+            decoration = new ImageSpan(star, ImageSpan.ALIGN_BASELINE);
+        }
+        title.setSpan(decoration, title.length() - 1, title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        nameTextView.setText(title);
     }
 
     public long getCurrentDialog() {

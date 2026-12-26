@@ -5640,15 +5640,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             }
 
             if (!force) {
-                showDialog(new AlertDialog.Builder(getParentActivity())
-                        .setTitle(getString(R.string.EditNumber))
-                        .setMessage(AndroidUtilities.replaceTags(LocaleController.formatString("EditNumberInfo", R.string.EditNumberInfo, phone)))
-                        .setPositiveButton(getString(R.string.Close), null)
-                        .setNegativeButton(getString(R.string.Edit), (dialogInterface, i) -> {
-                            onBackPressed(true);
-                            setPage(VIEW_PHONE_INPUT, true, null, true);
-                        })
-                        .create());
+                showEditNumberDialog(getParentActivity(), phone, () -> {
+                    onBackPressed(true);
+                    setPage(VIEW_PHONE_INPUT, true, null, true);
+                });
                 return false;
             }
             nextPressed = false;
@@ -9496,6 +9491,63 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         showDialog(dialog);
     }
 
+    private void showEditNumberDialog(Context context, String phone, Runnable edit) {
+        String title = getString(R.string.EditNumber);
+        String message = LocaleController.formatString("EditNumberInfo", R.string.EditNumberInfo, phone);
+        if (!LoginTheme.isActive()) {
+            showDialog(new AlertDialog.Builder(context)
+                    .setTitle(title)
+                    .setMessage(AndroidUtilities.replaceTags(message))
+                    .setPositiveButton(getString(R.string.Close), null)
+                    .setNegativeButton(getString(R.string.Edit), (dialog, which) -> edit.run())
+                    .create());
+            return;
+        }
+
+        LinearLayout card = createLoginDialogCard(context);
+        card.addView(loginDialogText(context, title, 28, LoginTheme.onSurface(), true, Gravity.START),
+                LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        // Some language packs use a single paragraph. Keep their full translation intact.
+        String[] parts = message.split("\\n\\s*\\n", 3);
+        boolean separateNumber = parts.length == 3 && phone != null && parts[1].contains(phone);
+        if (separateNumber) {
+            card.addView(loginDialogText(context, AndroidUtilities.replaceTags(parts[0]), 16,
+                    LoginTheme.onSurface(), false, Gravity.START),
+                    LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 0));
+            TextView number = loginDialogText(context, phone, 26, LoginTheme.onSurface(), true, Gravity.START | Gravity.CENTER_VERTICAL);
+            number.setTextDirection(View.TEXT_DIRECTION_LTR);
+            number.setPadding(dp(16), dp(12), dp(16), dp(12));
+            number.setBackground(Theme.createRoundRectDrawable(dp(18), loginTonalActionColor()));
+            card.addView(number, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 14, 0, 0));
+        }
+
+        CharSequence body = AndroidUtilities.replaceTags(separateNumber ? parts[2] : message);
+        TextView explanation = loginDialogText(context, body, 14, LoginTheme.onSurfaceVariant(), false, Gravity.START);
+        explanation.setLineSpacing(dp(2), 1f);
+        card.addView(explanation, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 20));
+
+        Dialog dialog = createLoginDialog(context, card);
+        TextView editButton = loginDialogAction(context, getString(R.string.Edit), false, 16);
+        editButton.setOnClickListener(v -> {
+            dialog.dismiss();
+            edit.run();
+        });
+        TextView closeButton = loginDialogAction(context, getString(R.string.Close), true, 28);
+        closeButton.setOnClickListener(v -> dialog.dismiss());
+        addEqualLoginActions(card, editButton, closeButton);
+        showDialog(dialog);
+    }
+
+    private static void addEqualLoginActions(LinearLayout card, TextView secondary, TextView primary) {
+        LinearLayout buttons = new LinearLayout(card.getContext());
+        buttons.setBaselineAligned(false);
+        LinearLayout.LayoutParams secondaryParams = new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1f);
+        secondaryParams.setMarginEnd(dp(6));
+        buttons.addView(secondary, secondaryParams);
+        buttons.addView(primary, new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1f));
+        card.addView(buttons, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+    }
+
     private static LinearLayout createLoginDialogCard(Context context) {
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -9548,8 +9600,12 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         return button;
     }
 
+    private static int loginTonalActionColor() {
+        return ColorUtils.blendARGB(LoginTheme.containerHigh(), LoginTheme.primary(), .09f);
+    }
+
     private static void styleLoginDialogAction(TextView button, boolean primary, int radius) {
-        int fill = primary ? LoginTheme.primary() : ColorUtils.blendARGB(LoginTheme.containerHigh(), LoginTheme.primary(), .09f);
+        int fill = primary ? LoginTheme.primary() : loginTonalActionColor();
         int ink = primary ? LoginTheme.onPrimary() : LoginTheme.onSurface();
         button.setTextColor(ink);
         button.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, radius, radius), ink));
@@ -9673,16 +9729,11 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             numberView.setTextDirection(View.TEXT_DIRECTION_LTR);
             card.addView(numberView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 24));
 
-            LinearLayout buttons = new LinearLayout(context);
             editTextView = loginDialogAction(context, getString(R.string.Edit), false, 16);
             editTextView.setOnClickListener(v -> callback.onEditPressed(this, editTextView));
-            LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f);
-            editParams.setMarginEnd(dp(6));
-            buttons.addView(editTextView, editParams);
             confirmTextView = loginDialogAction(context, getString(R.string.CheckPhoneNumberYes), true, 28);
             confirmTextView.setOnClickListener(v -> callback.onConfirmPressed(this, confirmTextView));
-            buttons.addView(confirmTextView, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1.3f));
-            card.addView(buttons, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            addEqualLoginActions(card, editTextView, confirmTextView);
         }
 
         private final PointF pointF = new PointF();

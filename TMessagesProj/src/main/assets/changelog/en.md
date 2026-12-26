@@ -4,6 +4,12 @@
 - The phone country picker uses theme colors and keeps the search field in place. Header buttons have individual surfaces.
 - Restyled the new sign-in warning with a rounded card and distinct confirmation and denial buttons.
 
+**v2 updates**
+- Phone confirmation actions have equal widths, and the change-number prompt shows the current number on its own surface.
+- Local Premium emoji are visible in chats and recipient pickers. A new setting hides the name star and emoji while preserving Premium features and badges.
+- Profile avatars with stories have two rings, with the level badge overlaid. Closing a story smoothly restores the cookie shape.
+- Updated the story reply field to match materialless and restored exteraless switch geometry and motion.
+
 ## 1.9.1
 - Updates are split into Stable and Beta channels: update settings now include a “Get beta updates” switch.
 - Beta builds are published as pre-releases, show a Beta badge in the changelog, and are excluded from the stable channel while the switch is off.

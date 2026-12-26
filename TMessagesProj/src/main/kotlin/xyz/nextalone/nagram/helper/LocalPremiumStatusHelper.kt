@@ -39,7 +39,8 @@ object LocalPremiumStatusHelper {
         return dataMap[userId]
     }
 
-    private fun isLocalUser(userId: Long): Boolean {
+    @JvmStatic
+    fun isLocalUser(userId: Long): Boolean {
         for (i in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
             if (UserConfig.getInstance(i).isClientActivated &&
                 UserConfig.getInstance(i).getClientUserId() == userId

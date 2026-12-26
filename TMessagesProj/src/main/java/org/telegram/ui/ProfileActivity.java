@@ -800,6 +800,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private final static int disable_no_forwards = 47;
     private final static int send_money = 48;
     private final static int materialless_gifts = 9502;
+    private final static int edit_local_emoji_status = 9503;
     private final static int give_badge = 9501; // materialless: выдать бейдж (только владелец)
 
     private final static int event_log = 102;
@@ -1365,9 +1366,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
             }
 
-            if (clipStoryAvatar && drawAvatar) {
-                ExpressiveProfile.drawAvatarOutline(canvas, clipPath, thisWidth, thisHeight, 1f - storyMaskProgress);
-            }
             if (shouldDrawBlur) {
                 canvas.translate(inset, thisHeight - inset);
                 float fraction = !isPulledDown && !blurView.isUsingRenderNode() && avatarsViewPager.getRealPosition() != 0 ? 1f : (1f - blurSizeFraction);
@@ -2989,6 +2987,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                 } else if (id == edit_profile) {
                     presentFragment(new UserInfoActivity());
+                } else if (id == edit_local_emoji_status) {
+                    showStatusSelect();
                 } else if (id == invite_to_group) {
                     final TLRPC.User user = getMessagesController().getUser(userId);
                     if (user == null) {
@@ -6183,6 +6183,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             avatarImage.setHasStories(needInsetForStories());
         }
         avatarContainer2.addView(storyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        if (expressiveProfile != null) {
+            ratingView.bringToFront();
+        }
         giftsView = new ProfileGiftsView(context, currentAccount, getDialogId(), avatarContainer, avatarImage, resourcesProvider);
         if (expressiveProfile != null) giftsView.setMaterialProfile(expressiveProfile, centeredMaterialProfile);
         avatarContainer2.addView(giftsView, centeredMaterialProfile ? avatarContainer2.getChildCount() : 0,
@@ -7285,6 +7288,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         if (nameTextView.getRightDrawable() == null) {
             rect.set(nameTextView.getWidth() - 1, nameTextView.getHeight() / 2 - 1, nameTextView.getWidth() + 1, nameTextView.getHeight() / 2 + 1);
+            rect.offset((int) nameTextView.getX(), (int) nameTextView.getY());
             return;
         }
         rect.set(nameTextView.getRightDrawable().getBounds());
@@ -13053,16 +13057,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     nameTextView.setRightDrawable2(null);
                     nameTextViewRightDrawable2ContentDescription = null;
                 }
-                TLRPC.EmojiStatus displayStatus = user.emoji_status;
-                if (DialogObject.getEmojiStatusDocumentId(displayStatus) == 0) {
-                    Long selfStatusId = user.self ? UserObject.getEmojiStatusDocumentId(user) : null;
-                    long statusId = selfStatusId != null ? selfStatusId : shared != null ? shared.activeStatusDocumentId() : 0;
-                    if (statusId != 0) {
-                        TLRPC.TL_emojiStatus status = new TLRPC.TL_emojiStatus();
-                        status.document_id = statusId;
-                        displayStatus = status;
-                    }
-                }
+                TLRPC.EmojiStatus displayStatus = SharedLocalPremium.nameStatus(user);
                 org.json.JSONObject giftBadge = MateriallessGifts.badge(userId);
                 wearingMateriallessGift = giftBadge != null;
                 nameTextView.setRightDrawableOnClick(null);
@@ -13075,7 +13070,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     rightIconIsStatus = true;
                     nameTextView.setRightDrawable(getEmojiStatusDrawable(displayStatus, true, true));
                     nameTextViewRightDrawableContentDescription = LocaleController.getString(R.string.AccDescrPremium);
-                } else if (getMessagesController().isPremiumUser(user) || shared != null && shared.icon) {
+                } else if (SharedLocalPremium.showNameStar(user)) {
                     rightIconIsPremium = true;
                     nameTextView.setRightDrawable(getEmojiStatusDrawable(null, true, true));
                     nameTextViewRightDrawableContentDescription = LocaleController.getString(R.string.AccDescrPremium);
@@ -13634,6 +13629,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
                 editColorItem = otherItem.addSubItem(edit_color, R.drawable.menu_profile_colors, LocaleController.getString(R.string.ProfileColorEdit));
                 updateEditColorIcon();
+                if (NekoConfig.localPremium.Bool() && !user.premium && SharedLocalPremium.hideNameDecoration(user.id)) {
+                    otherItem.addSubItem(edit_local_emoji_status, R.drawable.msg_premium_liststar, getString(R.string.SetEmojiStatus));
+                }
                 if (myProfile) {
                     setUsernameItem = otherItem.addSubItem(set_username, R.drawable.menu_username_change, getString(R.string.ProfileUsernameEdit));
                     linkItem = otherItem.addSubItem(copy_link_profile, R.drawable.msg_link2, getString(R.string.ProfileCopyLink));
