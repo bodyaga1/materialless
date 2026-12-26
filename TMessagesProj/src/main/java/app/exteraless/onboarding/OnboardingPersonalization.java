@@ -931,8 +931,8 @@ public final class OnboardingPersonalization {
             ExpressiveStyle currentColors = new ExpressiveStyle(provider);
             boolean dark = previewDark(currentColors);
             neutral = dark ? 0xff16171b : 0xfff9f8ff;
-            panel = ColorUtils.blendARGB(dark ? 0xff24262d : 0xffebeaf5, currentColors.primary, .09f);
-            primary = ColorUtils.blendARGB(dark ? 0xffd0d5ff : 0xff33458a, currentColors.primary, .45f);
+            panel = ColorUtils.blendARGB(dark ? 0xff24262d : 0xffebeaf5, currentColors.primary, .09f) | 0xff000000;
+            primary = ColorUtils.blendARGB(dark ? 0xffd0d5ff : 0xff33458a, currentColors.primary, .45f) | 0xff000000;
             if (ColorUtils.calculateContrast(primary, neutral) < 3) primary = dark ? 0xffb8c5ff : 0xff33458a;
             ink = ExpressiveStyle.ink(neutral);
             muted = ColorUtils.blendARGB(ink, neutral, .27f);

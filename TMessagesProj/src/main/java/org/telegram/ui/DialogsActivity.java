@@ -7550,6 +7550,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onResume() {
         super.onResume();
+        if (!onlySelect && initialDialogsType == DIALOGS_TYPE_DEFAULT && folderId == 0 && communityId == 0) {
+            getMessagesController().getUnconfirmedAuthController().refreshPendingAuthorizations();
+            checkUnconfirmedAuthHintCellVisibility();
+        }
         updateChatBackdropColors(getChatBackdropColor());
         if (usesChatBackdrop() && searchViewPager != null) searchViewPager.setBackground(null);
         if (fragmentView != null) fragmentView.invalidate();

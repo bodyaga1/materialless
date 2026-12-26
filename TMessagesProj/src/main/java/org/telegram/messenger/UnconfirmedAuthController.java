@@ -29,6 +29,43 @@ public class UnconfirmedAuthController {
 
     public final ArrayList<UnconfirmedAuth> auths = new ArrayList<>();
 
+    private boolean fetchingAuthorizations;
+    private long lastAuthorizationRefresh;
+    private int authorizationGeneration;
+
+    /** Recover pending device warnings when the original update was missed or the cache was lost. */
+    public void refreshPendingAuthorizations() {
+        if (!fetchedCache || fetchingAuthorizations || !UserConfig.getInstance(currentAccount).isClientActivated()) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (lastAuthorizationRefresh != 0 && now - lastAuthorizationRefresh < 60_000) return;
+        lastAuthorizationRefresh = now;
+        fetchingAuthorizations = true;
+        final int generation = authorizationGeneration;
+        ConnectionsManager.getInstance(currentAccount).sendRequest(new TL_account.getAuthorizations(),
+                (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            fetchingAuthorizations = false;
+            if (generation != authorizationGeneration || !(response instanceof TL_account.authorizations)) return;
+            TL_account.authorizations result = (TL_account.authorizations) response;
+            // Bot connections have their own updates and are absent from this device-session response.
+            auths.removeIf(auth -> !auth.bot);
+            for (TLRPC.TL_authorization session : result.authorizations) {
+                if (session.current || !session.unconfirmed) continue;
+                TL_update.TL_updateNewAuthorization update = new TL_update.TL_updateNewAuthorization();
+                update.hash = session.hash;
+                update.date = session.date_created;
+                update.device = session.device_model == null ? "" : session.device_model;
+                update.location = session.country == null ? "" : session.country;
+                if (!android.text.TextUtils.isEmpty(session.region)) {
+                    update.location = session.region + (update.location.isEmpty() ? "" : ", " + update.location);
+                }
+                auths.add(new UnconfirmedAuth(update));
+            }
+            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.unconfirmedAuthUpdate);
+            saveCache();
+            scheduleAuthExpireCheck();
+        }));
+    }
+
     private boolean fetchedCache, fetchingCache;
     private boolean saveAfterFetch;
 
@@ -94,6 +131,7 @@ public class UnconfirmedAuthController {
                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.unconfirmedAuthUpdate);
                 }
                 scheduleAuthExpireCheck();
+                refreshPendingAuthorizations();
 
                 if (saveAfterFetch) {
                     saveAfterFetch = false;
@@ -142,6 +180,7 @@ public class UnconfirmedAuthController {
     }
 
     public void processUpdate(TL_update.TL_updateNewAuthorization update) {
+        authorizationGeneration++;
         for (int i = 0; i < auths.size(); ++i) {
             UnconfirmedAuth auth = auths.get(i);
             if (auth != null && !auth.bot && auth.hash == update.hash) {
@@ -158,6 +197,7 @@ public class UnconfirmedAuthController {
     }
 
     public void processUpdate(TL_update.TL_updateNewBotConnection update) {
+        authorizationGeneration++;
         for (int i = 0; i < auths.size(); ++i) {
             UnconfirmedAuth auth = auths.get(i);
             if (auth != null && auth.bot && auth.bot_id == update.bot_id) {
@@ -209,6 +249,7 @@ public class UnconfirmedAuthController {
     }
 
     public void cleanup() {
+        authorizationGeneration++;
         auths.clear();
         saveCache();
         NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.unconfirmedAuthUpdate);
@@ -216,6 +257,7 @@ public class UnconfirmedAuthController {
     }
 
     private void updateList(boolean confirm, ArrayList<UnconfirmedAuth> _list, Utilities.Callback<ArrayList<UnconfirmedAuth>> whenDone) {
+        authorizationGeneration++;
         final ArrayList<UnconfirmedAuth> list = new ArrayList<>(_list);
         final boolean[] results = new boolean[list.size()];
         final Utilities.Callback<Runnable>[] callbacks = new Utilities.Callback[list.size()];

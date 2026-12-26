@@ -863,3 +863,11 @@
 - The materialless, exteraless and ayugram icons in the settings list are larger
 - Custom home screen icon: the “+” button comes first in the icon picker
 - exteraless settings can be moved out of the main settings with a switch in “Features”
+
+## 1.9.3-beta.6
+- Profile and channel photo, name, username, ID and badge menus now use grouped Material 3 Expressive actions with separate destructive rows.
+- The country list scrolls behind the sign-in header while individual button and search surfaces remain visible.
+- The cloud password screen uses Telegram’s original animation without the shield or colored tile.
+- The gallery scroll handle follows the theme palette. Its menu button aligns with the back button.
+- Pending sign-in warnings are recovered from device sessions when the original update was missed.
+- Fixed a first-launch preview crash caused by a translucent color in contrast calculations.

@@ -641,6 +641,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         }
 
         private int themedDateBackgroundColor;
+        private int expressiveDateFill, expressiveDateInk;
 
         @Override
         public void updateColors() {
@@ -664,6 +665,8 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
         @Override
         public void addColorKeys(HashSet<Integer> colors) {
+            colors.add(Theme.key_featuredStickers_addButton);
+            colors.add(Theme.key_windowBackgroundGray);
             colors.add(Theme.key_fastScrollInactive);
             colors.add(Theme.key_fastScrollActive);
             colors.add(Theme.key_fastScrollText);
@@ -672,6 +675,8 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         }
 
         private void updateColorsInternal() {
+            expressiveDateFill = new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider).primary;
+            expressiveDateInk = app.exteraless.settingslist.ExpressiveStyle.ink(expressiveDateFill);
             inactiveColor = type == LETTER_TYPE ? Theme.getColor(Theme.key_fastScrollInactive, resourcesProvider) : ColorUtils.setAlphaComponent(Color.BLACK, (int) (255 * 0.4f));
             activeColor = Theme.getColor(Theme.key_fastScrollActive, resourcesProvider);
             paint.setColor(inactiveColor);
@@ -868,7 +873,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
                 float cy = y + AndroidUtilities.dp(12 + 15);
                 if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
-                    paint.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
+                    paint.setColor(expressiveDateFill);
                     rect.set(scrollX - dp(13), cy - dp(24), scrollX + dp(23), cy + dp(24));
                     canvas.drawRoundRect(rect, dp(18), dp(18), paint);
                 } else if (blurredCircleDrawable != null) {
@@ -886,7 +891,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
                 final boolean expressive = app.exteraless.features.BuiltInFeatures.expressiveSettings();
                 final int arrowColor = expressive
-                        ? (ColorUtils.calculateLuminance(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider)) > .5 ? Color.BLACK : Color.WHITE)
+                        ? expressiveDateInk
                         : Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
                 paint.setColor(arrowColor);
                 canvas.save();

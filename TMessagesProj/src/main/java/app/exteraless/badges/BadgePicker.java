@@ -44,35 +44,31 @@ public final class BadgePicker extends BottomSheet {
         fragment.showDialog(new BadgePicker(fragment, context, recipient, documentId, text, apply));
     }
 
+    public static void showBadgeListActions(BaseFragment fragment, CharSequence title, CharSequence[] actions,
+                                           boolean canAdd, IntConsumer onSelect) {
+        int[] icons = new int[actions.length];
+        java.util.Arrays.fill(icons, R.drawable.baseline_code_24);
+        if (canAdd) icons[0] = R.drawable.msg_add;
+        icons[icons.length - 1] = R.drawable.msg_delete;
+        showActions(fragment, title, actions, icons, onSelect);
+    }
+
     public static void showActions(BaseFragment fragment, CharSequence title, CharSequence[] actions, IntConsumer onSelect) {
+        showActions(fragment, title, actions, null, onSelect);
+    }
+
+    private static void showActions(BaseFragment fragment, CharSequence title, CharSequence[] actions,
+                                    int[] icons, IntConsumer onSelect) {
         Context context = fragment.getParentActivity();
         if (context == null || fragment.isFinished || fragment.isRemovingFromStack()) return;
-        BottomSheet sheet = new BottomSheet(context, false, fragment.getResourceProvider());
-        int ink = fragment.getThemedColor(Theme.key_dialogTextBlack);
-        int surface = ExpressiveStyle.mix(fragment.getThemedColor(Theme.key_dialogBackground), ink, .07f);
-        LinearLayout rows = new LinearLayout(context);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        rows.setPadding(dp(16), dp(12), dp(16), dp(8));
-        TextView heading = ExpressiveStyle.label(context, title, 22, ink, true);
-        rows.addView(heading, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 4, 0, 4, 12));
+        app.exteraless.settingslist.ExpressiveActionSheet sheet =
+                new app.exteraless.settingslist.ExpressiveActionSheet(context, fragment.getResourceProvider(), title);
         for (int i = 0; i < actions.length; i++) {
             final int index = i;
             boolean destructive = i == actions.length - 1;
-            int rowInk = destructive ? fragment.getThemedColor(Theme.key_text_RedRegular) : ink;
-            TextView row = ExpressiveStyle.label(context, actions[i], 16, rowInk, true);
-            row.setMinHeight(dp(52));
-            row.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            row.setMaxLines(2);
-            row.setEllipsize(TextUtils.TruncateAt.END);
-            row.setPaddingRelative(dp(16), dp(8), dp(16), dp(8));
-            row.setBackground(ExpressiveStyle.button(surface, 17, 0));
-            row.setOnClickListener(v -> {
-                sheet.dismiss();
-                onSelect.accept(index);
-            });
-            rows.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 4));
+            int icon = icons != null ? icons[i] : destructive ? R.drawable.msg_delete : R.drawable.msg_edit;
+            sheet.addAction(actions[i], icon, destructive, () -> onSelect.accept(index));
         }
-        sheet.setCustomView(rows);
         fragment.showDialog(sheet);
     }
 

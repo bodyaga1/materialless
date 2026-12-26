@@ -106,7 +106,7 @@ public final class BadgeGrant {
             labels.add(tr("Бейдж ", "Badge ") + (i + 1) + ": " + (badge.text.isEmpty() ? "—" : badge.text));
         }
         labels.add(tr("Забрать все бейджи", "Revoke all badges"));
-        BadgePicker.showActions(f, title(f, e.id), labels.toArray(new CharSequence[0]), which -> {
+        BadgePicker.showBadgeListActions(f, title(f, e.id), labels.toArray(new CharSequence[0]), canAdd, which -> {
             if (!ready(f)) {
                 return;
             }

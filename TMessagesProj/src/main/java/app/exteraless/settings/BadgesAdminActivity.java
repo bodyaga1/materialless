@@ -730,7 +730,7 @@ public class BadgesAdminActivity extends BaseFragment {
             labels.add(tr("Бейдж ", "Badge ") + (i + 1) + ": " + (badge.text.isEmpty() ? "—" : badge.text));
         }
         labels.add(tr("Забрать все бейджи", "Revoke all badges"));
-        BadgePicker.showActions(this, userTitle(e.id), labels.toArray(new CharSequence[0]), which -> {
+        BadgePicker.showBadgeListActions(this, userTitle(e.id), labels.toArray(new CharSequence[0]), canAdd, which -> {
             if (!ready()) {
                 return;
             }

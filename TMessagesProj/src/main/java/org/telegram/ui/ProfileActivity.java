@@ -4816,7 +4816,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
                 String username = UserObject.getPublicUsername(user);
                 BottomBuilder builder = new BottomBuilder(getParentActivity());
-                builder.addTitle("@" + username);
+                builder.setExpressive();
+            builder.addTitle("@" + username);
                 if (userId == getUserConfig().clientUserId && isQrNeedVisible()) {
                     builder.addItem(getString(R.string.QrCode), R.drawable.msg_qrcode, __ -> {
                         Bundle args = new Bundle();
@@ -8231,6 +8232,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
 
             BottomBuilder builder = new BottomBuilder(getParentActivity());
+            builder.setExpressive();
             builder.addTitle("@" + username);
 
             builder.addItem(getString(R.string.QrCode), R.drawable.msg_qrcode, __ -> {
@@ -8386,6 +8388,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 about = userInfo != null ? userInfo.about : null;
             }
             BottomBuilder builder = new BottomBuilder(getParentActivity());
+            builder.setExpressive();
             builder.addItem(getString(R.string.Copy), R.drawable.msg_copy, __ -> {
                 try {
                     if (!TextUtils.isEmpty(about)) {
@@ -17093,6 +17096,30 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return false;
         }
         final SimpleTextView view = (SimpleTextView) v;
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet =
+                    new app.exteraless.settingslist.ExpressiveActionSheet(getParentActivity(), getResourceProvider(), null);
+            sheet.addAction(getString(R.string.Copy), R.drawable.msg_copy, false, () -> {
+                if (AndroidUtilities.addToClipboard(view.getText())) {
+                    BulletinFactory.of(ProfileActivity.this).createCopyBulletin(getString(R.string.TextCopied)).show();
+                }
+            });
+            sheet.addAction(getString(R.string.Translate), R.drawable.ic_translate, false,
+                    () -> DialogTransKt.startTrans(getParentActivity(), view.getText().toString()));
+            final ArrayList<TLRPC.InputStickerSet> nameSets = new ArrayList<>();
+            final TLRPC.User nameUser = userId != 0 ? getMessagesController().getUser(userId) : null;
+            final TLRPC.Chat nameChat = chatId != 0 ? getMessagesController().getChat(chatId) : null;
+            addNameStickerSet(nameSets, nameChat != null ? ChatObject.getProfileEmojiId(nameChat) : UserObject.getProfileEmojiId(nameUser));
+            addNameStickerSet(nameSets, DialogObject.getEmojiStatusDocumentId(
+                    nameChat != null ? nameChat.emoji_status : nameUser != null ? nameUser.emoji_status : null));
+            if (!nameSets.isEmpty()) {
+                sheet.addAction(getString(R.string.Emoji), R.drawable.msg_emoji_gem, false,
+                        () -> showDialog(new EmojiPacksAlert(ProfileActivity.this, getParentActivity(), resourcesProvider, nameSets)));
+            }
+            showDialog(sheet);
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            return true;
+        }
         final ItemOptions options = ItemOptions.makeOptions(this, view)
                 .setGravity(Gravity.CENTER_HORIZONTAL)
                 .setMinWidth(190)
@@ -19179,6 +19206,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         long idForLink = getId(false);
         int dc = getDc();
         BottomBuilder builder = new BottomBuilder(getParentActivity());
+        builder.setExpressive();
         if (userId != 0) {
             builder.addTitle(id + "", ProfileDateHelper.getUserTime(id));
         } else {

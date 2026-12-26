@@ -5984,6 +5984,11 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         } else {
             selectedMenuItem.setTranslationY(ActionBar.getCurrentActionBarHeight() - dp(3) - dp(37 + finalMove) + currentPanTranslationY);
         }
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings() && actionBar.getBackButton() != null) {
+            View back = actionBar.getBackButton();
+            selectedMenuItem.setTranslationY(actionBar.getY() + back.getTop()
+                    + (back.getMeasuredHeight() - selectedMenuItem.getMeasuredHeight()) / 2f);
+        }
         if (motionItem != null) {
             motionItem.setTranslationY(selectedMenuItem.getTranslationY());
         }

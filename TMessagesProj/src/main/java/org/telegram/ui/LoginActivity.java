@@ -5975,14 +5975,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
             FrameLayout lockFrameLayout = new FrameLayout(context);
             lockImageView = new RLottieImageView(context);
-            if (LoginTheme.isActive()) {
-                lockImageView.setImageResource(R.drawable.outline_shield_plain_24);
-                lockImageView.setBackground(ExpressiveStyle.settingsBadge(8, LoginTheme.primary()));
-                lockImageView.setColorFilter(LoginTheme.onPrimary());
-                lockImageView.setPadding(dp(36), dp(36), dp(36), dp(36));
-            } else {
-                lockImageView.setAnimation(R.raw.tsv_setup_intro, 120, 120);
-            }
+            lockImageView.setAnimation(R.raw.tsv_setup_intro, 120, 120);
             lockImageView.setAutoRepeat(false);
             lockFrameLayout.addView(lockImageView, LayoutHelper.createFrame(120, 120, Gravity.CENTER_HORIZONTAL));
             lockFrameLayout.setVisibility(AndroidUtilities.isSmallScreen() || (AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y && !AndroidUtilities.isTablet()) ? GONE : VISIBLE);

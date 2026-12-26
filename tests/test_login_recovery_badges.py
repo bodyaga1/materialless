@@ -111,7 +111,7 @@ public class LoginRecoveryBadgesTest {
             Screen view = new Screen(new Context());
             RLottieImageView badge = view.BADGE;
             RLottieDrawable animation = badge.getAnimatedDrawable();
-            check(active ? badge.resource != 0 && animation == null : animation != null,
+            check(STATIC_MATERIAL && active ? badge.resource != 0 && animation == null : animation != null,
                 "Constructor must select the real static/animated branch");
             Field focus = FOCUS;
             for (int visit = 1; visit <= 2; visit++) {
@@ -120,7 +120,7 @@ public class LoginRecoveryBadgesTest {
                 AndroidUtilities.runPending();
                 check(view.shows == visit && focus.focused == visit, "Focus lost after delayed callback");
                 EXTRA_CHECKS
-                if (active) {
+                if (STATIC_MATERIAL && active) {
                     check(badge.getAnimatedDrawable() == null && !badge.playing,
                         "Static Material badge must stay static");
                 } else {
@@ -164,6 +164,7 @@ def test_static_login_badge_callbacks_preserve_focus_and_classic_animation(tmp_p
                        .replace("// PRODUCTION_CONSTRUCTOR", source[begin:finish])
                        .replace("// PRODUCTION_SHOW", java_block(source, "public void onShow()", after))
                        .replace("view.BADGE", "view." + badge).replace("FOCUS", focus)
-                       .replace("EXTRA_CHECKS", extra), encoding="utf-8")
+                       .replace("EXTRA_CHECKS", extra)
+                       .replace("STATIC_MATERIAL", "false" if badge == "lockImageView" else "true"), encoding="utf-8")
     subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(tmp_path), str(harness)], check=True)
     subprocess.run(["java", "-ea", "-cp", str(tmp_path), "LoginRecoveryBadgesTest"], check=True)

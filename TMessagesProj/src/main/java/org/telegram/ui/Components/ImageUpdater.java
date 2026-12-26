@@ -324,7 +324,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
             iconsRes[i] = icons.get(i);
         }
 
-        builder.setItems(items.toArray(new CharSequence[0]), iconsRes, (dialogInterface, i) -> {
+        DialogInterface.OnClickListener onAction = (dialogInterface, i) -> {
             int id = ids.get(i);
             switch (id) {
                 case ID_OPEN_ATTACH:
@@ -356,7 +356,24 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
                     openVideoCamera();
                     break;
             }
-        });
+        };
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet =
+                    new app.exteraless.settingslist.ExpressiveActionSheet(parentFragment.getParentActivity(),
+                            parentFragment.getResourceProvider(),
+                            type == TYPE_SET_PHOTO_FOR_USER ? LocaleController.formatString("SetPhotoFor", R.string.SetPhotoFor, user.first_name) :
+                            type == TYPE_SUGGEST_PHOTO_FOR_USER ? LocaleController.formatString("SuggestPhotoFor", R.string.SuggestPhotoFor, user.first_name) :
+                            LocaleController.getString(R.string.ChoosePhoto));
+            for (int i = 0; i < items.size(); i++) {
+                final int index = i;
+                sheet.addAction(items.get(i), iconsRes[i], ids.get(i) == ID_REMOVE_PHOTO,
+                        () -> onAction.onClick(sheet, index));
+            }
+            sheet.setOnHideListener(onDismiss);
+            parentFragment.showDialog(sheet);
+            return;
+        }
+        builder.setItems(items.toArray(new CharSequence[0]), iconsRes, onAction);
         BottomSheet sheet = builder.create();
         sheet.setOnHideListener(onDismiss);
         parentFragment.showDialog(sheet);

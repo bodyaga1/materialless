@@ -19,7 +19,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -124,6 +123,16 @@ public class CountrySelectActivity extends BaseFragment {
     }
 
     @Override
+    protected boolean useFadeDrawableForActionBar() {
+        return !needPhoneCode;
+    }
+
+    @Override
+    protected RecyclerListView getListViewForSimpleGlass() {
+        return needPhoneCode ? listView : null;
+    }
+
+    @Override
     public Theme.ResourcesProvider getResourceProvider() {
         return needPhoneCode ? countryColors : super.getResourceProvider();
     }
@@ -158,6 +167,7 @@ public class CountrySelectActivity extends BaseFragment {
             simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
             simpleActionBar.setTitle(title);
             simpleActionBar.setSolidButtons(true);
+            simpleActionBar.setBackground(null);
             simpleActionBar.setSettingsTitlePlate(true);
             simpleActionBar.setFitTitlePlateToButtons(true);
             simpleActionBar.setStationarySearchField(true);
@@ -221,16 +231,7 @@ public class CountrySelectActivity extends BaseFragment {
         searchListViewAdapter = new CountrySearchAdapter(context, listViewAdapter.getCountries());
 
         FrameLayout frameLayout = new FrameLayout(context);
-        if (simpleActionBar != null) {
-            LinearLayout root = new LinearLayout(context);
-            root.setOrientation(LinearLayout.VERTICAL);
-            AndroidUtilities.removeFromParent(simpleActionBar);
-            root.addView(simpleActionBar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-            root.addView(frameLayout, new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, 0, 1f));
-            fragmentView = root;
-        } else {
-            fragmentView = frameLayout;
-        }
+        fragmentView = frameLayout;
 
         emptyView = new EmptyTextProgressView(context);
         emptyView.showTextView();
@@ -238,6 +239,7 @@ public class CountrySelectActivity extends BaseFragment {
         emptyView.setText(LocaleController.getString(R.string.NoResult));
 
         listView = new RecyclerListView(context);
+        listView.setClipToPadding(false);
         listView.setSectionsType(RecyclerListView.SECTIONS_TYPE_FAST_SCROLL_ONLY);
         if (material || LoginTheme.isActive()) {
             listView.setSettingsSections();

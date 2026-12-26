@@ -33,6 +33,18 @@ class BottomBuilder(val ctx: Context, val needFocus: Boolean = true, val bgColor
 
     val builder = BottomSheet.Builder(ctx, needFocus)
 
+    private var expressive = false
+    private var expressiveSheet: app.exteraless.settingslist.ExpressiveActionSheet? = null
+    private var actionTitle: CharSequence? = null
+    private var actionSubtitle: CharSequence? = null
+    private data class Action(val text: CharSequence, val icon: Int, val red: Boolean, val cell: TextCell)
+    private val actions = mutableListOf<Action>()
+
+    fun setExpressive(): BottomBuilder {
+        expressive = app.exteraless.features.BuiltInFeatures.expressiveSettings()
+        return this
+    }
+
     private var onShowListener: DialogInterface.OnShowListener? = null
 
     private val rootView = LinearLayout(ctx).apply {
@@ -91,6 +103,8 @@ class BottomBuilder(val ctx: Context, val needFocus: Boolean = true, val bgColor
 
     fun addTitle(title: CharSequence, bigTitle: Boolean, subTitle: CharSequence?): HeaderCell {
 
+        actionTitle = title
+        actionSubtitle = subTitle
         val headerCell = HeaderCell(ctx, Theme.key_dialogTextBlue2, 23, 15, false)
         headerCell.setBigTitle(bigTitle)
         headerCell.setText(if (title is String) AndroidUtilities.replaceTags(title) else title)
@@ -224,6 +238,7 @@ class BottomBuilder(val ctx: Context, val needFocus: Boolean = true, val bgColor
                     false
                 )
             }
+            actions.add(Action(text, icon, red, this))
             this@BottomBuilder.rootView.addView(this, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, rtl))
         }
     }
@@ -265,6 +280,16 @@ class BottomBuilder(val ctx: Context, val needFocus: Boolean = true, val bgColor
     }
 
     fun create(): BottomSheet {
+        if (expressive) {
+            return app.exteraless.settingslist.ExpressiveActionSheet(ctx, null, actionTitle).also { sheet ->
+                expressiveSheet = sheet
+                actionSubtitle?.let(sheet::addSubtitle)
+                actions.forEach { action ->
+                    sheet.addAction(action.text, action.icon, action.red) { action.cell.performClick() }
+                }
+                onShowListener?.also(sheet::setOnShowListener)
+            }
+        }
         return builder.create().also {
             onShowListener?.also(it::setOnShowListener)
         }
@@ -276,7 +301,7 @@ class BottomBuilder(val ctx: Context, val needFocus: Boolean = true, val bgColor
         }
     }
     fun dismiss() {
-        builder.dismissRunnable.run()
+        expressiveSheet?.dismiss() ?: builder.dismissRunnable.run()
     }
 
     fun setOnPreDismissListener(onDismissListener: DialogInterface.OnDismissListener?): BottomBuilder {

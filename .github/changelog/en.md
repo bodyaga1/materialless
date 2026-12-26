@@ -329,3 +329,11 @@
 
 ## 1.9.3-beta.5
 - Changelog tabs now label beta builds as v3, v4, and so on. The version number and update channel remain unchanged.
+
+## 1.9.3-beta.6
+- Profile and channel photo, name, username, ID and badge menus now use grouped Material 3 Expressive actions with separate destructive rows.
+- The country list scrolls behind the sign-in header while individual button and search surfaces remain visible.
+- The cloud password screen uses Telegram’s original animation without the shield or colored tile.
+- The gallery scroll handle follows the theme palette. Its menu button aligns with the back button.
+- Pending sign-in warnings are recovered from device sessions when the original update was missed.
+- Fixed a first-launch preview crash caused by a translucent color in contrast calculations.
