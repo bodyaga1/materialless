@@ -1,0 +1,86 @@
+name: Publish stable revision
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful stable Release Build run ID
+        required: true
+        type: string
+      release_tag:
+        description: Draft release tag, for example 1.9.2-v2
+        required: true
+        type: string
+
+concurrency:
+  group: publish-stable-revision-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: ${{ inputs.build_run }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - name: Verify the build and draft release
+        id: source
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          [[ "$RELEASE_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+-v[1-9][0-9]*$ ]]
+          SOURCE_SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object.sha')
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" |
+            jq -e --arg sha "$SOURCE_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .path == ".github/workflows/release.yml" and .conclusion == "success"
+              and .head_sha == $sha and .head_repository.full_name == $repo
+            ' >/dev/null
+          VERSION_LABEL="${RELEASE_TAG%-v*} v${RELEASE_TAG##*-v}"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,name |
+            jq -e --arg name "materialless $VERSION_LABEL" '
+              .isDraft and (.isPrerelease | not) and .name == $name
+            ' >/dev/null
+          echo "sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+      - name: Check out the build revision
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download the completed APK and prepare the changelog
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --name materialless-release-stable
+          shopt -s nullglob
+          apks=("materialless-v${RELEASE_TAG%-v*}-${SOURCE_SHA:0:7}-"*.apk)
+          [[ "${#apks[@]}" -eq 1 ]]
+          unzip -tq "${apks[0]}"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/revision_notes.py" "$RUNNER_TEMP"
+          grep -Fxq "## ${RELEASE_TAG%-v*} v${RELEASE_TAG##*-v}" revisions-ru.md
+          grep -Fxq "## ${RELEASE_TAG%-v*} v${RELEASE_TAG##*-v}" revisions-en.md
+      - name: Upload assets and publish
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          RELEASE_ID=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" |
+            jq -r --arg tag "$RELEASE_TAG" '.[] | select(.tag_name == $tag and .draft) | .id')
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
+          for file in materialless-*.apk revisions-en.md revisions-ru.md; do
+            EXISTING_DIGEST=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" |
+              jq -r --arg name "$file" '.[] | select(.name == $name) | .digest // "unknown"')
+            if [[ -z "$EXISTING_DIGEST" ]]; then
+              gh release upload "$RELEASE_TAG" "$file" --repo "$GITHUB_REPOSITORY"
+            else
+              LOCAL_HASH=$(sha256sum "$file" | cut -d' ' -f1)
+              [[ "$EXISTING_DIGEST" == "sha256:$LOCAL_HASH" ]]
+            fi
+          done
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
