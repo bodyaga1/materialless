@@ -31,6 +31,9 @@ public final class PluginsConstants {
 
     /** Префикс ключа включённости конкретного плагина: plugin_enabled_<id>. */
     public static final String KEY_PLUGIN_ENABLED_PREFIX = "plugin_enabled_";
+    static final String KEY_PLUGIN_APP_APPROVAL_PREFIX = "plugin_newer_app_approved_sha256_";
+    static final String KEY_PLUGIN_ELYX_GENERATION_PREFIX = "plugin_elyx_generation_";
+    static final String KEY_PLUGIN_REPLACEMENT_NONCE_PREFIX = "plugin_replacement_nonce_";
 
     /**
      * Префикс ключа выданных разрешений: plugin_perms_&lt;id&gt;, значение — ключи через
@@ -91,10 +94,10 @@ public final class PluginsConstants {
     /**
      * Версия приложения, о которой мы заявляем плагинам в проверке {@code __app_version__} / {@code __min_version__}.
      *
-     * Плагины пишутся под нумерацию exteraGram и просят, например, {@code >=11.12.0}, {@code >=12.5.1}
-     * или {@code >=13.1.1}. Своя версия клиента (materialless 1.9.x) для этой проверки не годится:
-     * все такие плагины получали «requires app …» и не включались. Значение — базовая версия
-     * Telegram/exteraGram (сейчас 13.3.1), на API которой опирается клиент.
+     * Плагины используют базовую нумерацию Telegram/exteraGram, например {@code >=13.1.1},
+     * а не версию сборки materialless. Источник значения — UPSTREAM_VERSION_NAME в Gradle.
+     * Версия SDK и разрешения проверяются отдельно; экспериментальный запуск отдельного
+     * плагина не меняет ни одну из объявленных версий.
      */
     public static final String APP_COMPAT_VERSION = BuildVars.UPSTREAM_VERSION_NAME;
 

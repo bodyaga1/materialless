@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import app.exteraless.plugins.PluginPermissions;
 import app.exteraless.plugins.PluginsConstants;
 import app.exteraless.plugins.PluginsController;
 import app.exteraless.plugins.PluginsWatchdog;
@@ -506,18 +507,20 @@ public final class XposedHooks {
     }
 
     static final class PyResult {
-        static final PyResult ERROR = new PyResult(false, null);
+        static final PyResult ERROR = new PyResult(false, false, null);
+        static final PyResult ENTERED_ERROR = new PyResult(false, true, null);
 
-        final boolean ok;
+        final boolean ok, invoked;
         final PyObject value;
 
-        private PyResult(boolean ok, PyObject value) {
+        private PyResult(boolean ok, boolean invoked, PyObject value) {
             this.ok = ok;
+            this.invoked = invoked;
             this.value = value;
         }
 
         static PyResult of(PyObject value) {
-            return new PyResult(true, value);
+            return new PyResult(true, true, value);
         }
     }
 
@@ -526,9 +529,33 @@ public final class XposedHooks {
      * захуканный метод приложения. Обёрнуто в notePluginEnter/notePluginExit
      * (атрибуция падений в watchdog).
      */
+    static boolean canDispatch() {
+        return PluginsController.getInstance().isRuntimeDispatchAllowed()
+                && !org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen();
+    }
+
+    static boolean canDispatch(long epoch) {
+        return PluginsController.getInstance().isRuntimeDispatchAllowed(epoch)
+                && !org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen();
+    }
+
+    static boolean canDispatch(String pluginId, long epoch) {
+        return canDispatch(epoch) && PluginsController.getInstance().isPluginRuntimeDispatchAllowed(pluginId, epoch)
+                && PluginPermissions.has(pluginId, PluginPermissions.HOOKS);
+    }
+
+    static long runtimeEpoch() {
+        return PluginsController.getInstance().runtimeDispatchEpoch();
+    }
+
     static PyResult callPython(String pluginId, PyObject callable,
                                XC_MethodHook.MethodHookParam param, HookStats stats) {
-        if (org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen()) {
+        return callPython(pluginId, callable, param, stats, PluginsController.getInstance().runtimeDispatchEpoch());
+    }
+
+    static PyResult callPython(String pluginId, PyObject callable,
+                               XC_MethodHook.MethodHookParam param, HookStats stats, long epoch) {
+        if (!canDispatch(pluginId, epoch)) {
             return PyResult.ERROR;
         }
         app.exteraless.plugins.PythonThreadState.onCall();
@@ -537,17 +564,21 @@ public final class XposedHooks {
         final boolean main = profiling && HookStats.isMainThread();
         final String blocker = main ? HookStats.findBlocker(watchdog) : null;
         final long start = profiling ? System.nanoTime() : 0L;
-        boolean entered = false;
+        boolean entered = false, invoked = false;
         String previousRuntime = app.exteraless.plugins.PluginRuntime.enter(pluginId);
         try {
             if (watchdog != null) {
                 watchdog.notePluginEnter(pluginId);
                 entered = true;
             }
-            return PyResult.of(callable.call(param));
+            if (!canDispatch(pluginId, epoch)) return PyResult.ERROR;
+            invoked = true;
+            PyObject result = callable.call(param);
+            return canDispatch(pluginId, epoch) ? PyResult.of(result) : PyResult.ENTERED_ERROR;
         } catch (Throwable t) {
-            reportError(pluginId, t);
-            return PyResult.ERROR;
+            if (canDispatch(pluginId, epoch)) reportError(pluginId, t);
+            else FileLog.e("XposedHooks: stale runtime callback failed for " + pluginId, t);
+            return invoked ? PyResult.ENTERED_ERROR : PyResult.ERROR;
         } finally {
             app.exteraless.plugins.PluginRuntime.exit(previousRuntime);
             if (entered) {

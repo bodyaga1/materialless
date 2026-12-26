@@ -54,7 +54,8 @@ def test_cloud_handoff_is_optional_and_guarded():
     assert "confirmRestore()" in cloud
     helper = (MAIN / "tw/nekomimi/nekogram/helpers/CloudSettingsHelper.java").read_text(encoding="utf-8")
     assert "operation.storage" in java_block(helper, "private void syncChunk(")
-    assert "operation.valid()" in java_block(helper, "private void restoreFromCloud(")
+    assert "operation::valid" in java_block(helper, "private void restoreFromCloud(")
+    assert "operation.valid()" in java_block(helper, "private void restoreIfCurrent(")
 
 
 def test_tablet_redirect_and_settings_draft_and_storage_identity():
@@ -68,6 +69,6 @@ def test_tablet_redirect_and_settings_draft_and_storage_identity():
     helper = (MAIN / "tw/nekomimi/nekogram/helpers/CloudSettingsHelper.java").read_text(encoding="utf-8")
     assert "isClientActivated()" in java_block(helper, "boolean valid()")
     transport = (MAIN / "tw/nekomimi/nekogram/helpers/CloudStorageHelper.java").read_text(encoding="utf-8")
-    invoke = java_block(transport, "private void invokeWebViewCustomMethod(String method, String data, boolean searchUser, long expectedUser")
-    assert "false, expectedUser, callback" in invoke
-    assert invoke.count("matchesCloudUser(expectedUser)") >= 2
+    invoke = java_block(transport, "private void invokeWebViewCustomMethod(String method, String data, boolean searchUser, BooleanSupplier isCurrent")
+    assert "false, isCurrent, callback" in invoke
+    assert invoke.count("isCurrent.getAsBoolean()") >= 2

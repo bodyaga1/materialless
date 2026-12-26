@@ -13,6 +13,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -32,6 +33,7 @@ import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -44,6 +46,7 @@ import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Cells.TextSettingsCell;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.EditTextBoldCursor;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.SeekBarView;
@@ -61,6 +64,7 @@ import app.exteraless.appearance.AppearanceConfig;
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.chats.ChatsConfig;
 import app.exteraless.chats.DoubleTapCell;
+import app.exteraless.chats.PinnedComposerHashtags;
 import app.exteraless.chats.StickerShapeCell;
 import app.exteraless.chats.TextStyleDialog;
 import app.exteraless.chats.WideChannelPostsPreviewCell;
@@ -193,6 +197,7 @@ public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
     private int addCommaRow = -1;
     private int inlineMathRow = -1;
     private int inlineMathSettingsRow = -1;
+    private int pinnedHashtagsRow = -1;
     private int hideSendAsPeerRow = -1;
     private int tapToSwitchRecordRow = -1;
     private int keepAttachButtonRow = -1;
@@ -502,6 +507,7 @@ public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
         addCommaRow = addRow("addCommaAfterMention");
         inlineMathRow = addRow("inlineMathResult");
         inlineMathSettingsRow = addRow("inlineMathSettings");
+        pinnedHashtagsRow = addRow("pinnedHashtags", "OEChatsPinnedHashtags");
         tapToSwitchRecordRow = addRow("tapToSwitchRecord", "UseChatAttachEnterMenu");
         keepAttachButtonRow = addRow("keepAttachButton");
         inputDividerRow = addRow();
@@ -795,7 +801,7 @@ public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
         hidingAiDividerRow = addRow();
 
         hidingSettingsHeaderRow = addRow("hidingSettingsHeader");
-        hideSettingsGroupRow = addRow("hideSettingsSections", "HideAccountsSection", "HidePremiumSection", "HideHelpSection");
+        hideSettingsGroupRow = addRow("hideSettingsSections");
         if (hideSettingsExpanded) {
             hideAccountsSectionRow = addRow("hideAccountsSection", "HideAccountsSection");
             hidePremiumSectionRow = addRow("hidePremiumSection", "HidePremiumSection");
@@ -1758,6 +1764,70 @@ public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
         }
     }
 
+    private void showPinnedHashtagsEditor() {
+        Context context = getParentActivity();
+        final int account = getCurrentAccount();
+        final long owner = UserConfig.getInstance(account).getClientUserId();
+        if (context == null || owner == 0) {
+            return;
+        }
+        SharedPreferences preferences = MessagesController.getMainSettings(account);
+        String key = PinnedComposerHashtags.preferenceKey(owner);
+        EditTextBoldCursor input = new EditTextBoldCursor(context);
+        input.setTextColor(getThemedColor(Theme.key_dialogTextBlack));
+        input.setHintTextColor(getThemedColor(Theme.key_windowBackgroundWhiteHintText));
+        input.setTextSize(16);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setMinLines(3);
+        input.setMaxLines(6);
+        input.setHint(R.string.OEChatsPinnedHashtagsExample);
+        input.setText(PinnedComposerHashtags.readStored(() -> preferences.getString(key, "")));
+        input.setSelection(input.length());
+        input.setBackground(null);
+        input.setLineColors(getThemedColor(Theme.key_windowBackgroundWhiteInputField),
+                getThemedColor(Theme.key_windowBackgroundWhiteInputFieldActivated),
+                getThemedColor(Theme.key_text_RedRegular));
+
+        LinearLayout content = new LinearLayout(context);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.addView(input, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
+                LayoutHelper.WRAP_CONTENT, 24, 4, 24, 8));
+
+        AlertDialog dialog = new AlertDialog.Builder(context, getResourceProvider())
+                .setTitle(getString(R.string.OEChatsPinnedHashtags))
+                .setMessage(LocaleController.formatString(R.string.OEChatsPinnedHashtagsInstructions,
+                        PinnedComposerHashtags.MAX_PINS))
+                .setView(content)
+                .setPositiveButton(getString(R.string.Done), null)
+                .setNegativeButton(getString(R.string.Cancel), null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (owner != UserConfig.getInstance(account).getClientUserId()) {
+                dialog.dismiss();
+                return;
+            }
+            List<String> tags;
+            try {
+                tags = PinnedComposerHashtags.parse(input.getText().toString());
+            } catch (IllegalArgumentException invalid) {
+                input.setError(getString(R.string.OEChatsPinnedHashtagsInvalid));
+                input.requestFocus();
+                return;
+            }
+            SharedPreferences.Editor editor = preferences.edit();
+            if (tags.isEmpty()) {
+                editor.remove(key);
+            } else {
+                editor.putString(key, TextUtils.join("\n", tags));
+            }
+            editor.apply();
+            dialog.dismiss();
+        }));
+        showDialog(dialog);
+    }
+
     @Override
     protected void onItemClick(View view, int position, float x, float y) {
         // Клик по телу строки-группы только сворачивает её; мастер-переключатель живёт
@@ -1893,6 +1963,9 @@ public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
             return;
         } else if (position == adminShortcutsRow) {
             toggleQuickAdminShortcuts(view);
+            return;
+        } else if (position == pinnedHashtagsRow) {
+            showPinnedHashtagsEditor();
             return;
         } else if (position == inlineMathSettingsRow) {
             presentFragment(new InlineResultsActivity());
@@ -3039,6 +3112,9 @@ public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
             if (position == inlineMathSettingsRow) {
                 cell.setTextAndIcon(getString(R.string.OEInlineTitle), R.drawable.msg_settings, true);
                 cell.setSubtitle(getString(R.string.OEInlineTitleInfo));
+            } else if (position == pinnedHashtagsRow) {
+                cell.setTextAndIcon(getString(R.string.OEChatsPinnedHashtags), R.drawable.msg_pin, true);
+                cell.setSubtitle(getString(R.string.OEChatsPinnedHashtagsInfo));
             } else if (position == menusRow) {
                 cell.setTextAndIcon(getString(R.string.OEChatsMenus), R.drawable.msg_list, true);
                 cell.setSubtitle(getString(R.string.OEChatsMenusInfo));
@@ -3164,7 +3240,8 @@ public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
             if (position == doubleTapReactionRow) return TYPE_SET_REACTION;
             if (isHeader(position)) return TYPE_HEADER;
             if (isDivider(position)) return TYPE_INFO_PRIVACY;
-            if (position == inlineMathSettingsRow || position == aiChatRow || position == chatSettingsRow || position == menusRow || position == mediaRow) {
+            if (position == inlineMathSettingsRow || position == pinnedHashtagsRow || position == aiChatRow
+                    || position == chatSettingsRow || position == menusRow || position == mediaRow) {
                 return TYPE_TEXT;
             }
             if (isGroupHeader(position)) return TYPE_EXPANDABLE_SWITCH;

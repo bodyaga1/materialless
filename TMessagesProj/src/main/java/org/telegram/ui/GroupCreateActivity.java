@@ -651,10 +651,13 @@ public class GroupCreateActivity extends BaseFragment implements NotificationCen
                 updateHint();
                 if (searching || searchWas) {
                     AndroidUtilities.showKeyboard(searchField.editText);
-                } else {
+                }
+                // The filtered rows stay visible after ordinary peer selection. Refresh their
+                // checks against selectedContacts (including repeated representations of a peer).
+                if (!isCall || (!searching && !searchWas)) {
                     checkVisibleRows();
                 }
-                if (searchField.editText.length() > 0) {
+                if (isCall && searchField.editText.length() > 0) {
                     searchField.editText.setText(null);
                 }
             }

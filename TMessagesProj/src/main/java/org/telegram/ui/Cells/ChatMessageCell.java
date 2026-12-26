@@ -2051,7 +2051,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private static Path onlineStatusPath;
 
     public void drawStatusWithImage(Canvas canvas, ImageReceiver imageReceiver, int radius) {
-        int onlineColor = AndroidUtil.getOnlineColor(currentUser, resourcesProvider);
+        int onlineColor = AndroidUtil.getOnlineColor(currentAccount, currentUser, resourcesProvider);
         if (onlineColor == 0) {
             imageReceiver.draw(canvas);
             return;

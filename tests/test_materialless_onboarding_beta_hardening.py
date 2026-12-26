@@ -31,11 +31,12 @@ def test_first_run_does_not_wait_for_custom_splash():
 
 def test_cloud_missing_date_or_count_is_not_exception():
     cloud = read("tw/nekomimi/nekogram/helpers/CloudSettingsHelper.java")
-    date = java_block(cloud, "public void fetchCloudSyncedDate(")
-    assert "res != null" in date and "Long.parseLong(res)" in date and "isNumeric(res)" not in date
-    restore = java_block(cloud, "private void restoreFromCloud(")
-    assert "countStr == null" in restore and "MAX_CLOUD_CHUNKS" in restore
-    assert "AndroidUtilities.isNumeric(countStr)" not in restore
+    parse = java_block(cloud, "private static long positiveLong(")
+    assert "value == null" in parse and "Long.parseLong(value)" in parse
+    assert "NumberFormatException" in parse and "isNumeric" not in parse
+    legacy = java_block(cloud, "private static int legacyCount(")
+    assert "MAX_CLOUD_CHUNKS" in legacy and "positiveLong" in legacy
+
 
 def test_cloud_bounded_receipt_and_upload_ack():
     cloud = read("tw/nekomimi/nekogram/helpers/CloudSettingsHelper.java")
@@ -45,14 +46,17 @@ def test_cloud_bounded_receipt_and_upload_ack():
     assert "MAX_CLOUD_JSON_BYTES" in decode and "baos.size()" in decode
     upload = java_block(cloud, "private void syncToCloud(CloudOperation operation,")
     assert "MAX_CLOUD_PAYLOAD_CHARS" in upload
+    chunks = java_block(cloud, "private void syncChunk(")
+    assert chunks.index("fetchChunksFromCloud(") < chunks.index("finishCloudUpload(")
     finalize = java_block(cloud, "private void finishCloudUpload(")
-    assert finalize.index("SETTINGS_ENCODING_KEY") < finalize.index("SETTINGS_CHUNKS_COUNT_KEY") < finalize.index("SETTINGS_UPDATED_AT_KEY") < finalize.index("callback.run(true")
-    assert finalize.count("operation.valid()") >= 3
+    assert finalize.index("setItem(mayUpload, MANIFEST_KEY") < finalize.index("getItem(operation::valid, MANIFEST_KEY") < finalize.index("done.run(true")
+    assert "SETTINGS_CHUNKS_COUNT_KEY" not in finalize and "SETTINGS_UPDATED_AT_KEY" not in finalize
+
 
 def test_cloud_response_schema_and_auto_sync_consent():
     storage = read("tw/nekomimi/nekogram/helpers/CloudStorageHelper.java")
-    assert "JsonParser.parseString" in storage and "INVALID_RESPONSE" in storage
-    assert "isString()" in storage
+    assert "Strictness.STRICT" in storage and "INVALID_RESPONSE" in storage
+    assert "JsonToken.STRING" in storage and "missing.remove(name)" in storage
     cloud = read("tw/nekomimi/nekogram/helpers/CloudSettingsHelper.java")
     schedule = java_block(cloud, "public void doAutoSync()")
     assert "new CloudOperation()" in schedule and "pendingAutoSync" in schedule
@@ -71,7 +75,10 @@ def test_new_settings_wizard_does_not_adopt_historical_terminal_receipt():
 def test_migration_metadata_never_caches_temporary_paths():
     controller = read("app/exteraless/plugins/PluginsController.java")
     install = java_block(controller, "public void installPluginForMigration(")
-    assert "readPluginMetadata(source, false)" in install
+    assert "readPluginMetadata(staged, false)" in install
+    assert install.index("copyFile(source, staged)") < install.index("readPluginMetadata(staged, false)")
+    assert "matchesReview(staged, stagedDigest)" in install
+    assert "lifecycleMutation.tryLock()" in install and "linkInitial(staged, dest)" in install
     uncached = java_block(controller, "private Plugin readPluginMetadata(File f, boolean cache)")
     assert "readMigrationMetadataJson(path)" in uncached
     parser = ROOT / "TMessagesProj/src/main/python/extera_utils/metadata_parser.py"

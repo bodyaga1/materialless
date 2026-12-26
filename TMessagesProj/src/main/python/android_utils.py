@@ -176,10 +176,10 @@ def _listener_class(interface, method, result=None):
 
     if result is bool:
         def forward(self, *args):
-            return bool(safe_call(self._exteraless_fn, *args))
+            return bool(self._exteraless_admitted(*args))
     else:
         def forward(self, *args):
-            safe_call(self._exteraless_fn, *args)
+            self._exteraless_admitted(*args)
 
     forward.__name__ = method
     cls = type("_" + method + "Proxy", (dynamic_proxy(jclass(interface)),), {method: forward})
@@ -190,7 +190,18 @@ def _listener_class(interface, method, result=None):
 def _listener(interface, method, fn, result=None):
     proxy = _listener_class(interface, method, result)()
     proxy._exteraless_fn = fn
+    proxy._exteraless_admitted = _proxy_bound(fn, False if result is bool else None)
     return proxy
+
+
+def _proxy_bound(fn, default=None, invoke=safe_call):
+    try:
+        return _internal("plugin_loader")._bind_proxy_callback(fn, default, invoke)
+    except (ImportError, AttributeError):
+        # Standalone SDK without an engine retains the existing host helper.
+        if sys.platform == "android" or hasattr(sys, "getandroidapilevel"):
+            return lambda *args, **kwargs: default
+        return lambda *args, **kwargs: invoke(fn, *args, **kwargs)
 
 
 def R(fn):
@@ -247,15 +258,32 @@ def _proxy_base(interface):
         return object
 
 
+def _click_forwarder(self, view):
+    self._exteraless_admitted(view)
+
+
+def _long_click_forwarder(self, view):
+    result = self._exteraless_admitted(view)
+    if result is _FAILED:
+        return False
+    return True if result is None else bool(result)
+
+
+# Keep the Java method names; the exact reusable function objects are known
+# to the SDK proxy guard before these shared classes are constructed.
+_click_forwarder.__name__ = "onClick"
+_long_click_forwarder.__name__ = "onLongClick"
+
+
 class OnClickListener(_proxy_base("android.view.View$OnClickListener")):
     """android.view.View.OnClickListener proxy calling fn(view)."""
 
     def __init__(self, fn=None):
         super().__init__()
         self._exteraless_fn = _bound(fn, track=False)
+        self._exteraless_admitted = _proxy_bound(self._exteraless_fn)
 
-    def onClick(self, view):
-        safe_call(self._exteraless_fn, view)
+    onClick = _click_forwarder
 
 
 class OnLongClickListener(_proxy_base("android.view.View$OnLongClickListener")):
@@ -267,12 +295,9 @@ class OnLongClickListener(_proxy_base("android.view.View$OnLongClickListener")):
     def __init__(self, fn=None):
         super().__init__()
         self._exteraless_fn = _bound(fn, track=False)
+        self._exteraless_admitted = _proxy_bound(self._exteraless_fn, False, _guarded_call)
 
-    def onLongClick(self, view):
-        result = _guarded_call(self._exteraless_fn, view)
-        if result is _FAILED:
-            return False
-        return True if result is None else bool(result)
+    onLongClick = _long_click_forwarder
 
 
 def OnTouchListener(fn):
@@ -302,19 +327,22 @@ def OnSeekBarChangeListener(on_progress_changed, on_start=None, on_stop=None):
         class _Listener(dynamic_proxy(
                 jclass("android.widget.SeekBar$OnSeekBarChangeListener"))):
             def onProgressChanged(self, seek_bar, progress, from_user):
-                safe_call(self._exteraless_progress, seek_bar, progress, from_user)
+                self._exteraless_admitted_progress(seek_bar, progress, from_user)
 
             def onStartTrackingTouch(self, seek_bar):
-                safe_call(self._exteraless_start, seek_bar)
+                self._exteraless_admitted_start(seek_bar)
 
             def onStopTrackingTouch(self, seek_bar):
-                safe_call(self._exteraless_stop, seek_bar)
+                self._exteraless_admitted_stop(seek_bar)
 
         cls = _seek_bar_listener_class = _Listener
     listener = cls()
     listener._exteraless_progress = _bound(on_progress_changed, track=False)
     listener._exteraless_start = _bound(on_start, track=False)
     listener._exteraless_stop = _bound(on_stop, track=False)
+    listener._exteraless_admitted_progress = _proxy_bound(listener._exteraless_progress)
+    listener._exteraless_admitted_start = _proxy_bound(listener._exteraless_start)
+    listener._exteraless_admitted_stop = _proxy_bound(listener._exteraless_stop)
     return listener
 
 

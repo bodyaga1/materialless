@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.view.MotionEvent;
 
 import androidx.annotation.RawRes;
 import androidx.fragment.app.FragmentActivity;
@@ -36,6 +37,12 @@ public class BasePermissionsActivity extends FragmentActivity {
             REQUEST_CODE_MEDIA_GEO = 211;
 
     protected int currentAccount = -1;
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        app.exteraless.features.QuickStickers.onActivityTouchEvent(this, event);
+        return super.dispatchTouchEvent(event);
+    }
 
     protected boolean checkPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         if (grantResults == null) {

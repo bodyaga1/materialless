@@ -15,12 +15,20 @@ public final class FeedEmptyState {
     private FeedEmptyState() {
     }
 
-    public static void bind(BaseFragment fragment, StickerEmptyView view) {
+    public static void bind(BaseFragment fragment, StickerEmptyView view, Runnable retry) {
         int account = fragment.getCurrentAccount();
         FeedController controller = FeedController.getInstance(account);
         FeedConfig config = FeedConfig.getInstance(account);
         view.subtitle.setVisibility(View.GONE);
         view.button.setVisibility(View.GONE);
+        if (controller.isEmptyRetryRequired()) {
+            view.title.setText(LocaleController.getString(R.string.FeedLoadPaused));
+            view.subtitle.setText(LocaleController.getString(R.string.FeedLoadPausedInfo));
+            view.subtitle.setVisibility(View.VISIBLE);
+            setButton(view, LocaleController.getString(R.string.Retry), retry);
+            view.showProgress(false);
+            return;
+        }
         if (!controller.hasChannels() || controller.hasIncludedChannels()) {
             view.title.setText(LocaleController.getString(R.string.FeedNoPosts));
             return;

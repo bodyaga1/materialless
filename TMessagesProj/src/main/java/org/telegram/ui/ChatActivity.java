@@ -1010,7 +1010,6 @@ public class ChatActivity extends BaseFragment implements
     private MessageObject.GroupedMessages replyingQuoteGroup;
     public MessageObject replyingTopMessage;
     private ReplyQuote replyingQuote;
-    private boolean ignoreDraft;
     private MessageObject replyingMessageObject;
     private int editingMessageObjectReqId;
     public MessageObject editingMessageObject;
@@ -2201,7 +2200,7 @@ public class ChatActivity extends BaseFragment implements
                 return false;
             }
             if (message == null) return false;
-            var doubleTapAction = message.isOutOwner() ? NaConfig.INSTANCE.getDoubleTapActionOut().Int() : NaConfig.INSTANCE.getDoubleTapAction().Int();
+            var doubleTapAction = getDoubleTapAction(message);
             if (doubleTapAction == DoubleTap.DOUBLE_TAP_ACTION_NONE) {
                 return false;
             }
@@ -2305,7 +2304,7 @@ public class ChatActivity extends BaseFragment implements
                 return;
             }
             if (messageObject == null || view instanceof ChatMessageCell && ((ChatMessageCell) view).isWidgetPress()) return;
-            var doubleTapAction = messageObject.isOutOwner() ? NaConfig.INSTANCE.getDoubleTapActionOut().Int() : NaConfig.INSTANCE.getDoubleTapAction().Int();
+            var doubleTapAction = getDoubleTapAction(messageObject);
             if (doubleTapAction == DoubleTap.DOUBLE_TAP_ACTION_NONE) {
                 return;
             }
@@ -2366,6 +2365,11 @@ public class ChatActivity extends BaseFragment implements
             }
         }
     };
+
+    private static int getDoubleTapAction(MessageObject message) {
+        boolean own = message.isOutOwner() || message.messageOwner != null && message.messageOwner.out && message.messageOwner.post;
+        return own ? NaConfig.INSTANCE.getDoubleTapActionOut().Int() : NaConfig.INSTANCE.getDoubleTapAction().Int();
+    }
 
     private boolean canSaveByDoubleTap(MessageObject message, boolean noforwards) {
         if (message == null || noforwards || message.isSponsored() || chatMode == MODE_SCHEDULED
@@ -4062,6 +4066,7 @@ public class ChatActivity extends BaseFragment implements
                     args.putInt("messagesCount", 1);
                     args.putBoolean("canSelectTopics", true);
                     DialogsActivity fragment = new DialogsActivity(args);
+                    fragment.setCurrentAccount(chatActivity.currentAccount);
                     fragment.setDelegate(chatActivity);
                     chatActivity.presentFragment(fragment);
                 } else {
@@ -7953,7 +7958,7 @@ public class ChatActivity extends BaseFragment implements
         }
 
         updateMessageListAccessibilityVisibility();
-        mentionContainer = new MentionsContainerView(context, dialog_id, threadMessageId, ChatActivity.this, themeDelegate) {
+        mentionContainer = new MentionsContainerView(context, dialog_id, threadMessageId, ChatActivity.this, themeDelegate, currentAccount) {
 
             @Override
             protected boolean canOpen() {
@@ -8458,7 +8463,8 @@ public class ChatActivity extends BaseFragment implements
                 int visibleItemCount = lastVisibleItem == RecyclerView.NO_POSITION ? 0 : lastVisibleItem;
                 if (visibleItemCount > 0 && lastVisibleItem > messagesSearchAdapter.loadedCount - 5) {
                     if (chatMode == MODE_SEARCH) {
-                        if (!loading && !endReached[0]) {
+                        if (!loading && !endReached[0]
+                                && (!isFeedSearch() || !FeedController.getInstance(currentAccount).isEmptyRetryRequired())) {
                             loading = true;
                             waitingForLoad.add(lastLoadIndex);
                             loadMoreSearchResults();
@@ -8785,14 +8791,6 @@ public class ChatActivity extends BaseFragment implements
                 }
             }
 
-            @Override
-            public void hideTopView(boolean animated) {
-                super.hideTopView(animated);
-                if (onHideFieldPanelRunnable != null) {
-                    AndroidUtilities.runOnUIThread(onHideFieldPanelRunnable);
-                    onHideFieldPanelRunnable = null;
-                }
-            }
         };
         chatActivityEnterView.setVisibility(View.VISIBLE);
         chatActivityEnterView.getEditField().adaptiveCreateLinkDialog = true;
@@ -12899,9 +12897,6 @@ public class ChatActivity extends BaseFragment implements
             protected void selectAnotherChat(boolean forward) {
                 dismiss(false);
                 if (messagePreviewParams != null) {
-                    if (!forward) {
-                        ignoreDraft = true;
-                    }
                     noForwardQuote = messagePreviewParams.hideForwardSendersName;
                     noForwardCaption = messagePreviewParams.hideCaption;
                     int hasPoll = 0;
@@ -12935,6 +12930,9 @@ public class ChatActivity extends BaseFragment implements
                     args.putInt("messagesCount", messagePreviewParams.forwardMessages == null ? 0 : messagePreviewParams.forwardMessages.messages.size());
                     args.putBoolean("canSelectTopics", true);
                     final DialogsActivity fragment = new DialogsActivity(args);
+                    if (!forward) {
+                        fragment.setCurrentAccount(currentAccount);
+                    }
                     fragment.setDelegate(ChatActivity.this);
                     presentFragment(fragment);
                 }
@@ -12990,8 +12988,14 @@ public class ChatActivity extends BaseFragment implements
         fragmentView.requestLayout();
     }
 
+    private boolean hasPendingForwardHistory() {
+        return !hideForwardEndReached && (!forwardEndReached[0] || (mergeDialogId != 0 && !forwardEndReached[1]));
+    }
+
     private boolean canPullToNextChat() {
         return !paused && !finishing && !openingNextChat && chatMode == MODE_DEFAULT
+                // The end of the loaded page can still be a newer-history loading row.
+                && !hasPendingForwardHistory()
                 && !isInPreviewMode() && !isInsideContainer && !isReport()
                 && !scrimOptionsShown && !actionBar.isSearchFieldVisible()
                 && !isInPollAddOptionMode() && !hasSelectedMessages()
@@ -16393,6 +16397,9 @@ public class ChatActivity extends BaseFragment implements
         }
 
         if (chatMode == MODE_SEARCH) {
+            if (isFeedSearch() && FeedController.getInstance(currentAccount).isEmptyRetryRequired()) {
+                return;
+            }
             if (totalItemCount - firstVisibleItemFinal - visibleItemCountFinal <= checkLoadCount && !loading) {
                 if (!endReached[0]) {
                     loading = true;
@@ -17462,7 +17469,6 @@ public class ChatActivity extends BaseFragment implements
         showFieldPanel(true, messageObjectToReply, null, null, null, true, 0, null, false, 0, true);
     }
 
-    private Runnable onHideFieldPanelRunnable;
     public void showFieldPanelForReplyQuote(MessageObject messageObjectToReply, ReplyQuote quote) {
         showFieldPanel(true, messageObjectToReply, null, null, null, true, 0, quote, false, 0, true);
     }
@@ -20370,6 +20376,7 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent ev) {
+            app.exteraless.features.QuickStickers.onChatTouchEvent(ChatActivity.this, ev);
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && !openingNextChat && pullingDownOffset > 0) {
                 retractNextChatPreview();
             }
@@ -33833,12 +33840,12 @@ public class ChatActivity extends BaseFragment implements
             searchWebpage = chatActivityEnterView.isMessageWebPageSearchEnabled();
         }
 
-        CharSequence[] message = new CharSequence[]{ignoreDraft ? null : draftMessage};
+        CharSequence[] message = new CharSequence[]{draftMessage};
         ArrayList<TLRPC.MessageEntity> entities = getMediaDataController().getEntities(message, currentEncryptedChat == null || AndroidUtilities.getPeerLayerVersion(currentEncryptedChat.layer) >= 101, false);
         long draftThreadId = computeDraftThreadId(replyMessage);
         TLRPC.DraftMessage existingDraft = getMediaDataController().getDraft(dialog_id, draftThreadId);
         TL_iv.RichMessage richMessage = existingDraft != null ? existingDraft.rich_message : null;
-        getMediaDataController().saveDraft(dialog_id, draftThreadId, message[0], entities, (replyMessage != null && !replyMessage.isTopicMainMessage && replyMessage.replyToForumTopic == null && !ignoreDraft) ? replyMessage.messageOwner : null, replyingQuote, messageSuggestionParams != null ? messageSuggestionParams.toTl() : null, chatActivityEnterView != null ? chatActivityEnterView.getEffectId() : 0, !searchWebpage, false, richMessage);
+        getMediaDataController().saveDraft(dialog_id, draftThreadId, message[0], entities, (replyMessage != null && !replyMessage.isTopicMainMessage && replyMessage.replyToForumTopic == null) ? replyMessage.messageOwner : null, replyingQuote, messageSuggestionParams != null ? messageSuggestionParams.toTl() : null, chatActivityEnterView != null ? chatActivityEnterView.getEffectId() : 0, !searchWebpage, false, richMessage);
     }
 
     public long getDraftThreadId() {
@@ -38973,6 +38980,83 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
+    private boolean hasDraftForCrossChatQuote() {
+        if (chatActivityEnterView.getFieldText() != null || chatActivityEnterView.isRichDraftActive()
+                || chatActivityEnterView.hasAudioToSend() || editingMessageObject != null
+                || (replyingMessageObject != null && replyingMessageObject != threadMessageObject)
+                || messageSuggestionParams != null || chatActivityEnterView.getEffectId() != 0
+                || getMediaDataController().getDraftVoice(dialog_id, getTopicId()) != null) {
+            return true;
+        }
+
+        // A stored reply/voice/rich draft can exist before its composer UI is fully restored.
+        TLRPC.DraftMessage draft;
+        if (isForumInViewAsMessagesMode()) {
+            Pair<Long, TLRPC.DraftMessage> threadDraft = getMediaDataController().getOneThreadDraft(dialog_id);
+            draft = threadDraft == null ? null : threadDraft.second;
+        } else {
+            draft = getMediaDataController().getDraft(dialog_id, getDraftThreadId());
+        }
+        return hasCrossChatQuoteDraftContent(draft);
+    }
+
+    private static boolean hasCrossChatQuoteDraftContent(TLRPC.DraftMessage draft) {
+        return draft != null && (!TextUtils.isEmpty(draft.message)
+                || draft.rich_message != null || draft.media != null || draft.suggested_post != null
+                || draft.effect != 0 || draft.ai_style != null
+                || (draft.reply_to != null && draft.reply_to.reply_to_msg_id != 0));
+    }
+
+    private boolean hasStoredCrossChatQuoteDraft(MessagesStorage.TopicKey target) {
+        if (getMediaDataController().getDraftVoice(target.dialogId, target.topicId) != null
+                || hasCrossChatQuoteDraftContent(getMediaDataController().getDraft(target.dialogId, target.topicId))) {
+            return true;
+        }
+        // An unscoped forum opens in view-as-messages mode and restores a thread draft.
+        TLRPC.Chat chat = target.dialogId < 0 ? getMessagesController().getChat(-target.dialogId) : null;
+        if (target.topicId == 0 && (ChatObject.isForum(chat) || ChatObject.isMonoForum(chat))) {
+            Pair<Long, TLRPC.DraftMessage> threadDraft = getMediaDataController().getOneThreadDraft(target.dialogId);
+            return threadDraft != null && hasCrossChatQuoteDraftContent(threadDraft.second);
+        }
+        return false;
+    }
+
+    private boolean crossChatQuoteNeedsTopic(MessagesStorage.TopicKey target) {
+        return target.topicId == 0 && (getMessagesController().isForum(target.dialogId)
+                || getMessagesController().isMonoForumWithManageRights(target.dialogId));
+    }
+
+    private boolean crossChatQuoteTargetMatchesBeforePresent(ChatActivity destination, MessagesStorage.TopicKey target) {
+        // onFragmentCreate sets chatMode; for mono-forum topics getTopicId() is not valid yet.
+        // applyTopic has already bound the raw thread and it must be exactly the selected one.
+        return destination.getCurrentAccount() == currentAccount
+                && destination.threadMessageId == target.topicId;
+    }
+
+    private void copyCrossChatQuoteTo(ChatActivity destination, MessagesStorage.TopicKey topicKey) {
+        if (destination.chatActivityEnterView == null || destination.getCurrentAccount() != currentAccount
+                || destination.getDialogId() != topicKey.dialogId || destination.getTopicId() != topicKey.topicId) {
+            return;
+        }
+        if (destination.hasDraftForCrossChatQuote()) {
+            BulletinFactory.of(destination).createSimpleBulletin(R.raw.info, getString(R.string.OECrossChatQuoteDraftKept)).show();
+            return;
+        }
+
+        // Copy only the text available in this composer. Do not remove the original draft:
+        // presenting a fragment does not confirm that the new draft was saved or sent.
+        if (chatActivityEnterView != null && editingMessageObject == null
+                && !chatActivityEnterView.isRichDraftActive() && !chatActivityEnterView.hasAudioToSend()) {
+            CharSequence draftText = chatActivityEnterView.getFieldText();
+            if (draftText != null) {
+                destination.chatActivityEnterView.setFieldText(draftText);
+            }
+        }
+        destination.replyingQuoteGroup = replyingQuoteGroup != null ? replyingQuoteGroup : getGroup(replyingMessageObject.getGroupId());
+        destination.replyingTopMessage = replyingTopMessage != null ? replyingTopMessage : threadMessageObject;
+        destination.showFieldPanelForReplyQuote(replyingMessageObject, replyingQuote);
+    }
+
     @Override
     public boolean didSelectDialogs(DialogsActivity fragment, ArrayList<MessagesStorage.TopicKey> dids, CharSequence message, boolean param, boolean notify, int scheduleDate, int scheduleRepeatPeriod, TopicsFragment topicsFragment) {
         if ((messagePreviewParams == null && (!fragment.isQuote || replyingMessageObject == null) || fragment.isQuote && replyingMessageObject == null) && forwardingMessage == null && selectedMessagesIds[0].size() == 0 && selectedMessagesIds[1].size() == 0) {
@@ -39001,6 +39085,28 @@ public class ChatActivity extends BaseFragment implements
             }
         }
         final boolean crossAccount = fragment.getCurrentAccount() != currentAccount;
+        if (fragment.isQuote) {
+            if (crossAccount || dids.size() != 1) {
+                return false;
+            }
+            MessagesStorage.TopicKey target = dids.get(0);
+            if (target.dialogId != dialog_id || target.topicId != getTopicId() || chatMode == MODE_PINNED) {
+                if (crossChatQuoteNeedsTopic(target)) {
+                    // In view-as-messages mode a foreign reply can select the draft thread.
+                    // Never let it silently redirect the draft to an unrelated destination topic.
+                    BulletinFactory.of(topicsFragment != null ? topicsFragment : fragment)
+                            .createSimpleBulletin(R.raw.info, getString(R.string.OECrossChatQuoteSelectTopic)).show();
+                    return false;
+                }
+                if (hasStoredCrossChatQuoteDraft(target)) {
+                    // An unresolved stored reply may not restore into the UI yet;
+                    // opening and pausing that chat could save an empty composer over it.
+                    BulletinFactory.of(topicsFragment != null ? topicsFragment : fragment)
+                            .createSimpleBulletin(R.raw.info, getString(R.string.OECrossChatQuoteDraftKept)).show();
+                    return false;
+                }
+            }
+        }
         for (int j = 0; j < dids.size(); j++) {
             TLRPC.Chat chat = MessagesController.getInstance(fragment.getCurrentAccount()).getChat(-dids.get(j).dialogId);
             if (chat != null) {
@@ -39114,37 +39220,30 @@ public class ChatActivity extends BaseFragment implements
                 }
 
                 args.putBoolean("historyPreloaded", false);
-                addToPulledDialogsMyself();
+                if (!fragment.isQuote) {
+                    addToPulledDialogsMyself();
+                }
                 ChatActivity chatActivity = new ChatActivity(args);
+                chatActivity.setCurrentAccount(currentAccount);
                 if (topicKey.topicId != 0 || topicsFragment != null) {
                     ForumUtilities.applyTopic(chatActivity, topicKey);
-                    if (fragment != null) {
-                        fragment.removeSelfFromStack();
-                    }
+                }
+                if (fragment.isQuote && !crossChatQuoteTargetMatchesBeforePresent(chatActivity, topicKey)) {
+                    // applyTopic may return without binding a missing or inaccessible topic.
+                    // Opening that base chat would bypass the requested topic's draft check.
+                    BulletinFactory.of(topicsFragment != null ? topicsFragment : fragment)
+                            .createSimpleBulletin(R.raw.info, getString(R.string.OECrossChatQuoteTargetUnavailable)).show();
+                    return false;
+                }
+                if (fragment.isQuote) {
+                    addToPulledDialogsMyself();
+                }
+                if ((topicKey.topicId != 0 || topicsFragment != null) && fragment != null) {
+                    fragment.removeSelfFromStack();
                 }
                 if (presentFragment(chatActivity, true)) {
                     if (fragment.isQuote && replyingMessageObject != null) {
-                        if (chatActivityEnterView != null && chatActivity.chatActivityEnterView != null) {
-                            chatActivity.chatActivityEnterView.setFieldText(
-                                chatActivityEnterView.getFieldText()
-                            );
-                        }
-                        if (replyingQuoteGroup != null) {
-                            chatActivity.replyingQuoteGroup = replyingQuoteGroup;
-                        } else if (replyingMessageObject != null) {
-                            chatActivity.replyingQuoteGroup = getGroup(replyingMessageObject.getGroupId());
-                        }
-                        if (replyingTopMessage != null) {
-                            chatActivity.replyingTopMessage = replyingTopMessage;
-                        } else if (threadMessageObject != null) {
-                            chatActivity.replyingTopMessage = threadMessageObject;
-                        }
-                        chatActivity.onHideFieldPanelRunnable = () -> {
-                            if (chatActivityEnterView != null) {
-                                chatActivityEnterView.hideTopView(true);
-                            }
-                        };
-                        chatActivity.showFieldPanelForReplyQuote(replyingMessageObject, replyingQuote);
+                        copyCrossChatQuoteTo(chatActivity, topicKey);
                     } else {
                         chatActivity.showFieldPanelForForward(true, fmessages);
                     }
@@ -39990,7 +40089,7 @@ public class ChatActivity extends BaseFragment implements
     private void updateSearchListEmptyView() {
         createSearchHashtagViewsIfNeeded();
         if (isFeedSearch()) {
-            app.exteraless.feed.ui.FeedEmptyState.bind(this, hashtagSearchEmptyView);
+            app.exteraless.feed.ui.FeedEmptyState.bind(this, hashtagSearchEmptyView, () -> requestOlderFeedPage(true));
             messagesSearchListView.setEmptyView(hashtagSearchEmptyView);
             return;
         }
@@ -40810,19 +40909,7 @@ public class ChatActivity extends BaseFragment implements
 
                 @Override
                 public void requestOlderFeedPage() {
-                    FeedController feedController = FeedController.getInstance(currentAccount);
-                    if (loading || feedController.getStore().isEndReached()) {
-                        return;
-                    }
-                    int loadIndex = lastLoadIndex;
-                    loading = true;
-                    waitingForLoad.add(loadIndex);
-                    if (feedController.loadMore(classGuid, loadIndex)) {
-                        lastLoadIndex++;
-                    } else {
-                        waitingForLoad.remove(Integer.valueOf(loadIndex));
-                        loading = false;
-                    }
+                    ChatActivity.this.requestOlderFeedPage(false);
                 }
 
                 @Override
@@ -40887,7 +40974,11 @@ public class ChatActivity extends BaseFragment implements
 
                 @Override
                 public void showEmptyFeedState() {
-                    showMessagesSearchListView(true);
+                    if (messagesSearchListView != null) {
+                        updateSearchListEmptyView();
+                        hashtagSearchEmptyView.showProgress(false);
+                        showMessagesSearchListView(true);
+                    }
                 }
 
                 @Override
@@ -40973,6 +41064,26 @@ public class ChatActivity extends BaseFragment implements
             return;
         }
         actionBar.backButtonImageView.setVisibility(actionBar.isActionModeShowed() ? View.VISIBLE : View.GONE);
+    }
+
+    private void requestOlderFeedPage(boolean retry) {
+        FeedController controller = FeedController.getInstance(currentAccount);
+        if (isFinished || !isFeedSearch() || loading || controller.getStore().isEndReached()) {
+            return;
+        }
+        int loadIndex = lastLoadIndex;
+        loading = true;
+        waitingForLoad.add(loadIndex);
+        boolean started = retry ? controller.retryEmptyFeed(classGuid, loadIndex) : controller.loadMore(classGuid, loadIndex);
+        if (started) {
+            lastLoadIndex++;
+            if (retry && hashtagSearchEmptyView != null) {
+                hashtagSearchEmptyView.showProgress(true);
+            }
+        } else {
+            waitingForLoad.remove(Integer.valueOf(loadIndex));
+            loading = false;
+        }
     }
 
     private void loadMoreSearchResults() {
@@ -42231,7 +42342,7 @@ public class ChatActivity extends BaseFragment implements
             }
 
             if (!messages.isEmpty()) {
-                if (!isFiltered && (!forwardEndReached[0] || mergeDialogId != 0 && !forwardEndReached[1]) && !hideForwardEndReached) {
+                if (!isFiltered && hasPendingForwardHistory()) {
                     loadingDownRow = rowCount++;
                 } else {
                     loadingDownRow = -5;

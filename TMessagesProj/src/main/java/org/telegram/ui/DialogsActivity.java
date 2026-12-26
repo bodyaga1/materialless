@@ -890,6 +890,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 : getThemedColor(Theme.key_windowBackgroundWhite);
     }
 
+    private void updateChatBackdropColors(int color) {
+        actionBarDefaultPaint.setColor(color);
+        iBlur3SourceColor.setColor(color);
+        if (topBubblesFadeView != null) topBubblesFadeView.setColor(color);
+        lastChatBackdropColor = color;
+    }
+
     private class ContentView extends SizeNotifierFrameLayout {
         private final app.exteraless.appearance.SelectionGarland lights = new app.exteraless.appearance.SelectionGarland();
 
@@ -1067,14 +1074,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         protected void dispatchDraw(Canvas canvas) {
+            final int color = getChatBackdropColor();
             if (usesChatBackdrop()) {
-                final int color = getChatBackdropColor();
                 canvas.drawColor(color);
                 actionBarDefaultPaint.setColor(color);
-                if (topBubblesFadeView != null && lastChatBackdropColor != color) {
-                    topBubblesFadeView.setColor(color);
-                    lastChatBackdropColor = color;
-                }
+            }
+            // A preset or a dialog-selection route can change without a new theme generation.
+            if (lastChatBackdropColor != color || iBlur3SourceColor.getColor() != color) {
+                updateChatBackdropColors(color);
             }
             glassEngine.invalidate();
             if (invalidateScrollY && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment()) && progressToActionMode == 0) {
@@ -7543,8 +7550,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onResume() {
         super.onResume();
-        actionBarDefaultPaint.setColor(getChatBackdropColor());
-        if (topBubblesFadeView != null) topBubblesFadeView.setColor(getChatBackdropColor());
+        updateChatBackdropColors(getChatBackdropColor());
         if (usesChatBackdrop() && searchViewPager != null) searchViewPager.setBackground(null);
         if (fragmentView != null) fragmentView.invalidate();
         if (cornerButton != null) {
@@ -8636,6 +8642,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     Bundle bundle = new Bundle(arguments);
                     bundle.putLong("community_id", -dialogId);
                     DialogsActivity dialogsFragment = new DialogsActivity(bundle);
+                    if (isQuote) {
+                        dialogsFragment.setCurrentAccount(currentAccount);
+                    }
                     dialogsFragment.parentForwardDialogFragment = this;
                     dialogsFragment.setDelegate(delegate);
                     presentFragment(dialogsFragment);
@@ -8648,6 +8657,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     bundle.putBoolean("quote", isQuote);
                     bundle.putBoolean("reply_to", isReplyTo);
                     TopicsFragment topicsFragment = new TopicsFragment(bundle);
+                    if (isQuote) {
+                        topicsFragment.setCurrentAccount(currentAccount);
+                    }
                     topicsFragment.setForwardFromDialogFragment(DialogsActivity.this);
                     presentFragment(topicsFragment);
                 } else {

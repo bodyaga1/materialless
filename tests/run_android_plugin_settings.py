@@ -9,7 +9,7 @@ PACKAGE = 'app.materialless.pluginsettingstest'
 
 def generate(out):
     activity = source('app/exteraless/plugins/ui/PluginSettingsActivity.java')
-    code = between(activity, 'private void reloadRows()', '    @Override\n    public String getTitle()')
+    code = between(activity, 'private void clearRetiredRows()', '    @Override\n    public String getTitle()')
     code += between(activity, 'private static String rowTitle(', '    // ---------- нажатия')
     code += java_block(activity, 'private void showSelectorDialog(').replace('Activity activity =', 'Context activity =')
     code = code.replace('app.exteraless.plugins.JsonUtils.', 'JsonUtils.')

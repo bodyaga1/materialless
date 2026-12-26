@@ -11,6 +11,7 @@
 """
 
 import copy as _copy
+import contextlib as _contextlib
 import json as _json
 import threading as _threading
 
@@ -26,6 +27,64 @@ except Exception:
 _lock = _threading.RLock()
 _settings_cache = {}
 _synced = {}
+
+# Only the synchronous host row edit uses checked storage. Ordinary settings
+# writes (including startup, teardown and standalone SDK use) retain their
+# existing behavior. Nested edits restore the previous thread's context.
+_ui_write_state = _threading.local()
+
+
+@_contextlib.contextmanager
+def _checked_ui_write(plugin_id, key, epoch):
+    previous = getattr(_ui_write_state, "current", None)
+    state = {"plugin_id": plugin_id, "key": key, "epoch": epoch, "result": None}
+    _ui_write_state.current = state
+    try:
+        yield state
+    finally:
+        _ui_write_state.current = previous
+
+
+def _ui_write_for(plugin_id, key=None):
+    state = getattr(_ui_write_state, "current", None)
+    return state if (state is not None and state["plugin_id"] == plugin_id
+                     and (key is None or state["key"] == key)) else None
+
+
+def _fail_ui_write(plugin_id, key=None):
+    state = _ui_write_for(plugin_id, key)
+    if state is not None:
+        state["result"] = False
+        return True
+    return False
+
+
+def _write_setting_json(bridge, plugin_id, key, raw, reload_settings):
+    state = _ui_write_for(plugin_id, key)
+    if state is None:
+        bridge.setSetting(plugin_id, key, raw, reload_settings)
+        return
+    # Record failure even if the public SDK method catches this exception.
+    state["result"] = False
+    if bridge is None or not bridge.setSettingChecked(plugin_id, key, raw, reload_settings, state["epoch"]):
+        raise IOError("setting write could not be confirmed")
+    state["result"] = True
+
+
+def _write_settings_json(bridge, plugin_id, raw, replace, reload_settings, affected_keys=None):
+    state = _ui_write_for(plugin_id)
+    if state is None or (not replace and state["key"] not in (affected_keys or ())):
+        if replace:
+            bridge.replaceSettings(plugin_id, raw)
+            if reload_settings:
+                bridge.reloadSettingsScreen(plugin_id)
+        else:
+            bridge.importSettings(plugin_id, raw, reload_settings)
+        return
+    state["result"] = False
+    if bridge is None or not bridge.writeSettingsChecked(plugin_id, raw, replace, reload_settings, state["epoch"]):
+        raise IOError("settings write could not be confirmed")
+    state["result"] = True
 
 
 def _decode(raw, default=None):
@@ -113,13 +172,17 @@ def set_setting(plugin_id, key, value, reload_settings=False):
     with _lock:
         cached = _cached(plugin_id)
         cached[key] = value
-        if _bridge is None:
+        if _bridge is None and _ui_write_for(plugin_id, key) is None:
             return
         try:
-            _bridge.setSetting(plugin_id, key,
-                               _json.dumps(value, ensure_ascii=False),
-                               bool(reload_settings))
+            _write_setting_json(_bridge, plugin_id, key,
+                                _json.dumps(value, ensure_ascii=False),
+                                bool(reload_settings))
         except Exception:
+            if _fail_ui_write(plugin_id, key):
+                # A checked bridge failure must not look like a local write.
+                _settings_cache.pop(plugin_id, None)
+                _synced.pop(plugin_id, None)
             return
         _settings_cache[plugin_id] = cached
         _synced[plugin_id] = _snapshot(cached)
@@ -141,10 +204,13 @@ def set_all_settings(plugin_id, settings):
     values = _copy.deepcopy(dict(settings or {}))
     payload = _json.dumps(encode_values(values), ensure_ascii=False)
     with _lock:
-        if _bridge is not None:
+        if _bridge is not None or _ui_write_for(plugin_id) is not None:
             try:
-                _bridge.replaceSettings(plugin_id, payload)
+                _write_settings_json(_bridge, plugin_id, payload, True, False)
             except Exception:
+                if _fail_ui_write(plugin_id):
+                    _settings_cache.pop(plugin_id, None)
+                    _synced.pop(plugin_id, None)
                 return
         _settings_cache[plugin_id] = values
         _synced[plugin_id] = _snapshot(values)
@@ -174,6 +240,12 @@ def invalidate(plugin_id=None):
 
 def _save_settings_to_file():
     if _bridge is None:
+        state = getattr(_ui_write_state, "current", None)
+        if state is not None:
+            with _lock:
+                _fail_ui_write(state["plugin_id"])
+                _settings_cache.pop(state["plugin_id"], None)
+                _synced.pop(state["plugin_id"], None)
         return
     with _lock:
         for plugin_id, values in list(_settings_cache.items()):
@@ -183,8 +255,11 @@ def _save_settings_to_file():
             payload = {key: _json.dumps(value, ensure_ascii=False)
                        for key, value in values.items()}
             try:
-                _bridge.replaceSettings(plugin_id, _json.dumps(payload, ensure_ascii=False))
+                _write_settings_json(_bridge, plugin_id, _json.dumps(payload, ensure_ascii=False), True, False)
             except Exception:
+                if _fail_ui_write(plugin_id):
+                    _settings_cache.pop(plugin_id, None)
+                    _synced.pop(plugin_id, None)
                 continue
             _settings_cache[plugin_id] = values
             _synced[plugin_id] = snapshot

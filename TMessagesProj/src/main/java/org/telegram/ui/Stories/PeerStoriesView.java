@@ -3296,7 +3296,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
 
             @Override
             protected float getCollapsedTextTranslationX(float leftPadding) {
-                return useMaterialStoryReply() ? dp(10) : super.getCollapsedTextTranslationX(leftPadding);
+                return useMaterialStoryReply() ? 0 : super.getCollapsedTextTranslationX(leftPadding);
             }
 
             private Animator messageEditTextAnimator;
@@ -7759,8 +7759,9 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
     }
 
     private boolean useMaterialStoryReply() {
-        return BuiltInFeatures.redesignsEnabled() && dialogId > 0 && !currentStory.isLive
-                && chatActivityEnterView != null && chatActivityEnterView.isEnabled();
+        return BuiltInFeatures.redesignsEnabled() && dialogId > 0 && !isSelf && !currentStory.isLive
+                && chatActivityEnterView != null && chatActivityEnterView.getVisibility() == View.VISIBLE
+                && chatActivityEnterView.isEnabled();
     }
 
     private float collapsedReplyTextOffset(EditTextCaption field, float centerY) {
@@ -7794,10 +7795,10 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             return rez;
         } else if (child == bottomActionsLinearLayout && useMaterialStoryReply()) {
             storyReplySurface.setColor(Theme.getColor(Theme.key_chat_messagePanelBackground, resourcesProvider) | 0xff000000);
-            storyReplySurface.setAlpha((int) (255 * child.getAlpha()));
             for (int i = 0; i < bottomActionsLinearLayout.getChildCount(); i++) {
                 View action = bottomActionsLinearLayout.getChildAt(i);
                 if (action.getVisibility() == View.VISIBLE && action.getAlpha() > 0) {
+                    storyReplySurface.setAlpha((int) (255 * child.getAlpha() * action.getAlpha()));
                     canvas.drawCircle(child.getX() + action.getX() + action.getWidth() / 2f,
                             child.getY() + action.getY() + action.getHeight() / 2f,
                             dp(20), storyReplySurface);
@@ -7858,12 +7859,8 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                         Theme.getColor(Theme.key_windowBackgroundWhiteValueText), .10f);
                 storyReplySurface.setColor(surface | 0xff000000);
                 storyReplySurface.setAlpha((int) (0xFF * (1f - progressToDismiss) * getHideInterfaceAlpha() * (1f - outT)));
-                if (progressToKeyboard < 1f) {
-                    float circle = dp(22);
-                    float left = sharedResources.finalRect.left;
-                    canvas.drawCircle(left + circle, sharedResources.finalRect.centerY(), circle, storyReplySurface);
-                    sharedResources.finalRect.left += dp(50) * (1f - progressToKeyboard);
-                }
+                // The emoji control is hidden in the collapsed composer. Keep a single
+                // reply surface instead of showing an empty button before it fades in.
                 canvas.drawRoundRect(sharedResources.finalRect, radius, radius, storyReplySurface);
             } else if (inputFieldBackground != null) {
                 inputFieldBackground.setBounds((int) sharedResources.finalRect.left, (int) sharedResources.finalRect.top, (int) sharedResources.finalRect.right, (int) sharedResources.finalRect.bottom);
@@ -7875,9 +7872,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             }
             if (progressToKeyboard < 0.5f) {
                 canvas.save();
-                canvas.clipRect(materialReply ? sharedResources.finalRect.left - dp(50) * (1f - progressToKeyboard)
-                        : sharedResources.finalRect.left, sharedResources.finalRect.top,
-                        sharedResources.finalRect.right, sharedResources.finalRect.bottom);
+                canvas.clipRect(sharedResources.finalRect);
                 boolean rez = super.drawChild(canvas, child, drawingTime);
                 canvas.restore();
                 return rez;

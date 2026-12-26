@@ -6,12 +6,26 @@ import java.util.concurrent.*;
 public class UpdaterDownloadTest {
     static int bodySize = 3;
     static long declaredSize = 3;
+    static String archivePackage = "materialless";
+    static String archiveVersion = "1.9.2";
+    static long archiveCode = 1348;
+    static boolean betaAllowed = true;
+    static long generation;
+    static class PackageInfo { String packageName, versionName; long code; PackageInfo(String p, String v, long c) {packageName=p;versionName=v;code=c;} }
+    static class PackageManager { PackageInfo getPackageArchiveInfo(String path,int flags) {return new PackageInfo(archivePackage, archiveVersion, archiveCode);} PackageInfo getPackageInfo(String p,int flags) {return new PackageInfo(p,"1.9.2",1348);} }
+    static class PackageInfoCompat {static long getLongVersionCode(PackageInfo i) {return i.code;}}
+    private record ChannelSelection(boolean beta, long generation) {}
+    static ChannelSelection channelSelection(){return new ChannelSelection(betaAllowed,generation);}
+    static boolean isBetaVersion(String value){return value != null && value.contains("-beta.");}
+    static Long apkBuildCode(String name){return null;}
     static class Activity {
         final File cache;
         Activity(File cache) { this.cache = cache; }
         File getCacheDir() { return cache; }
+        PackageManager getPackageManager(){return new PackageManager();}
+        String getPackageName(){return "materialless";}
     }
-    static class Release { String apkName = "update.apk", apkUrl = "https://example.test/update.apk"; long apkSize = 3; }
+    static class Release { String apkName = "update.apk", apkUrl = "https://example.test/update.apk"; long apkSize = 3, channelGeneration = generation; boolean beta; }
     interface DownloadListener { void onProgress(long done, long total); void onFinished(boolean ok, boolean canceled); }
     static class Request {
         static class Builder {
@@ -51,7 +65,7 @@ public class UpdaterDownloadTest {
     static void notifyChanged() {}
     static void bulletin(String text, boolean error) {}
     static File extractApk(File zip, File dir) { return zip; }
-    static void install(Activity activity, File apk) { installed++; }
+    static boolean install(Activity activity, File apk) { installed++; return true; }
 
     // PRODUCTION_DOWNLOAD
 
@@ -114,9 +128,51 @@ public class UpdaterDownloadTest {
         }
     }
 
+    static void rejectArchiveOrStale(boolean stale, boolean wrongPackage, boolean lowerCode, boolean betaArchive) throws Exception {
+        File cache = Files.createTempDirectory("updater-validation-").toFile();
+        Listener listener = new Listener();
+        installed = 0;
+        archivePackage = wrongPackage ? "other.package" : "materialless";
+        archiveCode = lowerCode ? 1347 : 1348;
+        archiveVersion = betaArchive ? "1.9.3-beta.1" : "1.9.2";
+        try {
+            Release release = new Release();
+            release.beta = stale;
+            download(new Activity(cache), release, listener);
+            Runnable progress = AndroidUtilities.callbacks.poll(5, TimeUnit.SECONDS);
+            Runnable completion = AndroidUtilities.callbacks.poll(5, TimeUnit.SECONDS);
+            if (progress == null || completion == null) throw new AssertionError("Missing validation callback");
+            progress.run();
+            if (stale || betaArchive) { betaAllowed = false; generation++; }
+            completion.run();
+            if (!listener.finished || listener.success || installed != 0) throw new AssertionError("Incompatible or superseded APK opened installer");
+            if (new File(cache,"updates/update.apk").exists()) throw new AssertionError("Rejected APK remains cached");
+        } finally {
+            betaAllowed = true;
+            archivePackage = "materialless";
+            archiveVersion = "1.9.2";
+            archiveCode = 1348;
+            new File(cache,"updates/update.apk").delete();
+            new File(cache,"updates").delete();
+            cache.delete();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         check(true);
         check(false);
+        rejectArchiveOrStale(false, true, false, false);
+        rejectArchiveOrStale(false, false, true, false);
+        rejectArchiveOrStale(true, false, false, false);
+        rejectArchiveOrStale(false, false, false, true);
+        Release stale = new Release(); stale.beta = true;
+        betaAllowed = false; generation++;
+        Listener rejected = new Listener();
+        File cache = Files.createTempDirectory("updater-stale-start-").toFile();
+        try {
+            download(new Activity(cache), stale, rejected);
+            if (!rejected.finished || rejected.success || download != null) throw new AssertionError("Stale Beta download started");
+        } finally { betaAllowed = true; cache.delete(); }
         rejectIncomplete(0,3);
         rejectIncomplete(2,3);
         rejectIncomplete(2,2);

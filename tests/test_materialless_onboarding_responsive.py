@@ -13,11 +13,12 @@ def test_measured_viewport_policy(tmp_path):
     source = (BASE / "MateriallessOnboardingActivity.java").read_text(encoding="utf-8")
     footer = java_block(source, "private static boolean canPinFooter(")
     preview = java_block(source, "private static boolean canPinPreview(")
+    art = java_block(source, "private static boolean shouldPutWelcomeArtBeforeActions(")
     harness = """
 public class ViewportHarness {
     static int dp(int d) { return d; }
     static void expect(boolean b) { if (!b) throw new AssertionError(); }
-""" + footer + "\n" + preview + """
+""" + footer + "\n" + preview + "\n" + art + """
     public static void main(String[] args) {
         expect(!canPinFooter(320, 900, 140, 1));
         expect(!canPinFooter(520, 360, 140, 1));
@@ -27,6 +28,11 @@ public class ViewportHarness {
         expect(!canPinPreview(420, 700, 140));
         expect(!canPinPreview(420, 800, 230));
         expect(canPinPreview(420, 820, 140));
+        expect(shouldPutWelcomeArtBeforeActions(720, 1));
+        expect(shouldPutWelcomeArtBeforeActions(550, 1.15f));
+        expect(!shouldPutWelcomeArtBeforeActions(480, 1));
+        expect(!shouldPutWelcomeArtBeforeActions(360, 1));
+        expect(!shouldPutWelcomeArtBeforeActions(820, 2));
     }
 }
 """

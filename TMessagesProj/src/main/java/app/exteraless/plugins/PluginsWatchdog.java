@@ -18,6 +18,7 @@ import org.telegram.ui.LaunchActivity;
 
 import java.io.File;
 import java.io.RandomAccessFile;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Collection;
@@ -29,6 +30,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -601,16 +603,18 @@ public class PluginsWatchdog {
         notePluginExit(pluginId);
     }
 
-    private void disablePluginPref(String pluginId) {
-        preferences.edit()
-                .putBoolean(PluginsConstants.KEY_PLUGIN_ENABLED_PREFIX + pluginId, false)
-                .commit();
-    }
-
     /** Отключить зависший плагин и перезапустить приложение (пункт диалога). */
     public void forceDisablePlugin(String pluginId, Activity activity) {
-        disablePluginPref(pluginId);
-        clearMarkerNow();
+        try {
+            PluginReplacementState.recordForcedDisable(preferences, pluginId);
+            clearMarkerNow();
+        } catch (Exception e) {
+            // Do not discard the existing crash marker or restart as if the
+            // requested disable had been saved.
+            FileLog.e("PluginsWatchdog: unable to persist force-disable", e);
+            showDisableFeedback(activity, pluginId, true);
+            return;
+        }
         restartApp(activity);
     }
 
@@ -691,7 +695,7 @@ public class PluginsWatchdog {
                         .setMessage(LocaleController.formatString(
                                 R.string.PluginSlowingDownMessage, displayName, millisPerSecond))
                         .setPositiveButton(LocaleController.getString(R.string.PluginDisable),
-                                (dialog, which) -> PluginsController.getInstance().setPluginEnabled(pluginId, false, null))
+                                (dialog, which) -> requestDisableFromWarning(pluginId, activity))
                         .setNeutralButton(LocaleController.getString(R.string.PluginWatchdogMute),
                                 (dialog, which) -> muteFromDialog(pluginId, displayName))
                         .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
@@ -700,6 +704,39 @@ public class PluginsWatchdog {
                 FileLog.e("PluginsWatchdog: cannot show slowing-down alert", t);
             }
         });
+    }
+
+    /** The slowing-down warning is not the force-disable/restart path. */
+    private void requestDisableFromWarning(String pluginId, Activity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        WeakReference<Activity> target = new WeakReference<>(activity);
+        AtomicBoolean completed = new AtomicBoolean();
+        PluginsController.getInstance().setPluginEnabled(pluginId, false, failedId -> {
+            if (!completed.compareAndSet(false, true)) return;
+            if (failedId != null) {
+                FileLog.w("PluginsWatchdog: disable did not complete for " + pluginId);
+                showDisableFeedback(target.get(), pluginId, true);
+            } else {
+                FileLog.d("PluginsWatchdog: disabled " + pluginId);
+            }
+        });
+        AndroidUtilities.runOnUIThread(() -> {
+            if (!completed.get()) showDisableFeedback(target.get(), pluginId, false);
+        }, 500);
+    }
+
+    private static void showDisableFeedback(Activity activity, String pluginId, boolean failed) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        BaseFragment fragment = LaunchActivity.getSafeLastFragment();
+        if (fragment == null || fragment.isFinished || fragment.isPaused() ||
+                fragment.getParentActivity() != activity || !BulletinFactory.canShowBulletin(fragment)) return;
+        String message = LocaleController.formatString(
+                failed ? R.string.PluginDisableFailed : R.string.PluginDisablePending, pluginId);
+        if (failed) {
+            BulletinFactory.of(fragment).createErrorBulletin(message).show();
+        } else {
+            BulletinFactory.of(fragment).createSimpleBulletin(R.raw.chats_infotip, message).show();
+        }
     }
 
     private void muteFromDialog(String pluginId, String displayName) {

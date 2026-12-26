@@ -23,6 +23,7 @@ import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -64,7 +65,7 @@ import com.exteragram.messenger.preferences.BasePreferencesActivity;
  * {@link #fillItemsWithPermissions}: иначе плагин, заменивший или очистивший
  * список в своём хуке, убрал бы у пользователя вход в разрешения.
  */
-public class PluginSettingsActivity extends BasePreferencesActivity {
+public class PluginSettingsActivity extends BasePreferencesActivity implements NotificationCenter.NotificationCenterDelegate {
 
     private static final int ID_PERMISSIONS = -1;
     private static final int ID_NOT_LOADED = -2;
@@ -96,6 +97,8 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
     /** Строки экрана в исходном виде — как их отдал Python-SDK. */
     private final ArrayList<JSONObject> rows = new ArrayList<>();
     private String lastJson;
+    private PluginsController.SettingsAdmission settingsAdmission;
+    private AlertDialog settingsEditDialog;
     private final IdentityHashMap<UItem, JSONObject> rowsByItem = new IdentityHashMap<>();
     private final HashMap<String, Integer> rowIds = new HashMap<>();
 
@@ -207,8 +210,12 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
                 LocaleController.formatString(R.string.PluginsResetSettingsInfo,
                         target.getDisplayName())));
         builder.setPositiveButton(getString(R.string.Reset), (dialog, which) -> {
-            PluginsController.getInstance().clearPluginSettingsPreferences(pluginId);
-            rebuildFromEngine();
+            try {
+                PluginsController.getInstance().clearPluginSettingsPreferences(pluginId);
+                rebuildFromEngine();
+            } catch (IllegalStateException busy) {
+                org.telegram.ui.Components.BulletinFactory.of(this).createErrorBulletin(getString(R.string.PluginsOperationBusy)).show();
+            }
         });
         builder.setNegativeButton(getString(R.string.Cancel), null);
         AlertDialog dialog = builder.create();
@@ -221,14 +228,28 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
 
     @Override
     public boolean onFragmentCreate() {
+        if (!super.onFragmentCreate()) return false;
         PluginsController.getInstance().addSettingsReloadListener(pluginId, reloadListener);
-        return super.onFragmentCreate();
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.pluginsUpdated);
+        return true;
     }
 
     @Override
     public void onFragmentDestroy() {
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.pluginsUpdated);
         PluginsController.getInstance().removeSettingsReloadListener(pluginId, reloadListener);
+        settingsAdmission = null;
+        settingsEditDialog = null;
         super.onFragmentDestroy();
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id != NotificationCenter.pluginsUpdated || isFinished || listView == null) return;
+        // Unrelated plugin updates must not invoke this owner's create_settings.
+        if (!PluginsController.getInstance().isPluginSettingsAdmissionCurrent(settingsAdmission)) {
+            rebuildFromEngine();
+        }
     }
 
     @Override
@@ -236,7 +257,8 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
         super.onResume();
         // Возврат с подстраницы: там могли переключить то, от чего зависит состав
         // строк на этом экране.
-        if (lastJson != null && sameRowsOnThisPage(lastJson, fetchJson())) {
+        if (PluginsController.getInstance().isPluginSettingsAdmissionCurrent(settingsAdmission)
+                && lastJson != null && sameRowsOnThisPage(lastJson, fetchJson())) {
             return;
         }
         rebuildFromEngine();
@@ -278,7 +300,7 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
 
     /** Движок просит перестроить экран (плагин изменил настройки из кода). Зовётся на UI-потоке. */
     private void rebuildFromEngine() {
-        if (listView == null || listView.adapter == null) {
+        if (isFinished || listView == null || listView.adapter == null) {
             return;
         }
         // Плагин удалили или выгрузили — экран его настроек больше ни о чём.
@@ -413,10 +435,33 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
         return UniversalAdapter.isShadow(items.get(items.size() - 1).viewType);
     }
 
+    private void clearRetiredRows() {
+        settingsAdmission = null;
+        rowsByItem.clear();
+        rows.clear();
+        lastJson = null;
+        subPageJson = null;
+        // Close only our editor, not a watchdog/permission dialog owned by
+        // another flow. Even a queued positive callback retains its old token.
+        AlertDialog editor = settingsEditDialog;
+        settingsEditDialog = null;
+        if (editor != null && editor.isShowing()) editor.dismiss();
+    }
+
     /** Свежий JSON экрана в {@link #rows}. */
     private void reloadRows() {
         rowsByItem.clear();
+        PluginsController controller = PluginsController.getInstance();
+        if (!controller.isPluginSettingsAdmissionCurrent(settingsAdmission)) {
+            clearRetiredRows();
+            settingsAdmission = controller.capturePluginSettingsAdmission(pluginId);
+        }
+        if (settingsAdmission == null) return;
         String json = fetchJson();
+        if (!controller.isPluginSettingsAdmissionCurrent(settingsAdmission)) {
+            clearRetiredRows();
+            return;
+        }
         if (json == null || "null".equals(json)) return;
         try {
             JSONArray array = new JSONArray(json);
@@ -603,6 +648,7 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
                 item = UItem.ofFactory(PluginSliderCell.Factory.class);
                 item.id = id;
                 item.object = row;
+                item.object2 = settingsAdmission;
                 try {
                     row.put("plugin_id", pluginId);
                 } catch (JSONException ignored) {
@@ -776,6 +822,10 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
     @Override
     public boolean onLongClick(UItem item, View view, int position, float x, float y) {
         JSONObject row = rowOf(item);
+        if (row != null && !PluginsController.getInstance().isPluginSettingsAdmissionCurrent(settingsAdmission)) {
+            rebuildFromEngine();
+            return false;
+        }
         String callbackId = row == null ? null : optNonEmpty(row, "long_callback_id");
         if (callbackId != null) {
             PluginsController.getInstance().dispatchSettingClick(pluginId, callbackId, view);
@@ -816,13 +866,23 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
         if (row == null) {
             return;
         }
+        PluginsController controller = PluginsController.getInstance();
+        if (!controller.isPluginSettingsAdmissionCurrent(settingsAdmission)) {
+            rebuildFromEngine();
+            return;
+        }
         String type = row.optString("type");
         String key = optNonEmpty(row, "key");
         String callbackId = optNonEmpty(row, "callback_id");
-        PluginsController controller = PluginsController.getInstance();
         switch (type) {
             case "switch": {
                 boolean newValue = !row.optBoolean("value");
+                if (key != null) {
+                    if (applySettingFromUi(settingsAdmission, key, String.valueOf(newValue))) {
+                        scheduleVisibilityCheck();
+                    }
+                    return;
+                }
                 try {
                     row.put("value", newValue);
                 } catch (JSONException ignore) {
@@ -830,11 +890,6 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
                 item.checked = newValue;
                 if (view instanceof TextCheckCell) {
                     ((TextCheckCell) view).setChecked(newValue);
-                }
-                if (key != null) {
-                    controller.notifySettingChanged(pluginId, key, String.valueOf(newValue));
-                    scheduleVisibilityCheck();
-                    refreshItems();
                 }
                 break;
             }
@@ -850,8 +905,7 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
             case "custom": {
                 JSONArray customSubPage = row.optJSONArray("sub_page");
                 if (customSubPage != null) {
-                    presentFragment(newSubPage(pluginId, customSubPage.toString(), getTitle(),
-                            pathTo(row), ownersTo(row)));
+                    openCurrentSubPage(row, customSubPage, getTitle());
                 } else if (callbackId != null) {
                     controller.dispatchSettingClick(pluginId, callbackId, view);
                 } else {
@@ -862,8 +916,7 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
             case "text": {
                 JSONArray subPage = row.optJSONArray("sub_page");
                 if (subPage != null) {
-                    presentFragment(newSubPage(pluginId, subPage.toString(), row.optString("text"),
-                            pathTo(row), ownersTo(row)));
+                    openCurrentSubPage(row, subPage, row.optString("text"));
                 } else if (callbackId != null) {
                     controller.dispatchSettingClick(pluginId, callbackId, view);
                 }
@@ -872,8 +925,14 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
         }
     }
 
+    private void openCurrentSubPage(JSONObject row, JSONArray json, String title) {
+        PluginSettingsActivity page = newSubPage(pluginId, json.toString(), title, pathTo(row), ownersTo(row));
+        page.settingsAdmission = settingsAdmission;
+        presentFragment(page);
+    }
+
     private void refreshItems() {
-        if (listView != null && listView.adapter != null) {
+        if (!isFinished && listView != null && listView.adapter != null) {
             listView.adapter.update(true);
         }
     }
@@ -883,12 +942,29 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
      * ({@code plugins/ui/PluginSettingsActivity.showSelectorDialog}): строки с
      * радиокнопками и отмеченным текущим значением, а не голый список.
      */
+    private boolean applySettingFromUi(PluginsController.SettingsAdmission admission, String key, String jsonValue) {
+        if (isFinished) return false;
+        PluginsController controller = PluginsController.getInstance();
+        PluginsController.SettingEditResult result = controller.notifyBoundSettingChangedFromUi(admission, key, jsonValue);
+        // Rebind actual values after an entered edit (including a normalized
+        // result or partial failure), or clear our own retired view. A busy
+        // rejection alone must not run a new create_settings callback.
+        if (result != PluginsController.SettingEditResult.NOT_ADMITTED
+                || !controller.isPluginSettingsAdmissionCurrent(settingsAdmission)) {
+            refreshItems();
+        }
+        if (result == PluginsController.SettingEditResult.CONFIRMED) return true;
+        if (!isFinished) BulletinFactory.of(this).createErrorBulletin(getString(R.string.PluginsSettingNotConfirmed)).show();
+        return false;
+    }
+
     private void showSelectorDialog(JSONObject item, String key) {
         Activity activity = getParentActivity();
         JSONArray options = item.optJSONArray("items");
         if (activity == null || options == null || options.length() == 0) {
             return;
         }
+        final PluginsController.SettingsAdmission admission = settingsAdmission;
         int selected = selectorIndex(item, options.length());
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -902,19 +978,19 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
             cell.setTextAndValue(options.optString(i), selected == i);
             cell.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), 2));
             cell.setOnClickListener(v -> {
+                if (key != null && !applySettingFromUi(admission, key, String.valueOf(index))) return;
                 if (dialog[0] != null) {
                     dialog[0].dismiss();
                 }
-                try {
-                    item.put("value", index);
-                } catch (JSONException ignore) {
-                }
-                if (key != null) {
-                    PluginsController.getInstance().notifySettingChanged(pluginId, key,
-                            String.valueOf(index));
+                if (key == null) {
+                    try {
+                        item.put("value", index);
+                    } catch (JSONException ignore) {
+                    }
+                    refreshItems();
+                } else {
                     scheduleVisibilityCheck();
                 }
-                refreshItems();
             });
             content.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
                     LayoutHelper.WRAP_CONTENT));
@@ -924,7 +1000,10 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
         builder.setView(content);
         builder.setNegativeButton(getString(R.string.Cancel), null);
         dialog[0] = builder.create();
-        showDialog(dialog[0]);
+        settingsEditDialog = dialog[0];
+        if (showDialog(dialog[0], d -> {
+            if (settingsEditDialog == d) settingsEditDialog = null;
+        }) == null) settingsEditDialog = null;
     }
 
     /**
@@ -985,27 +1064,32 @@ public class PluginSettingsActivity extends BasePreferencesActivity {
         builder.makeCustomMaxHeight();
         builder.setView(content);
         builder.setWidth(AndroidUtilities.dp(292));
+        final PluginsController.SettingsAdmission admission = settingsAdmission;
         builder.setPositiveButton(getString(R.string.Done), (dialog, which) -> {
             String value = input.getText().toString();
-            try {
-                item.put("value", value);
-            } catch (JSONException ignore) {
-            }
-            if (key != null) {
-                PluginsController.getInstance().notifySettingChanged(pluginId, key, JSONObject.quote(value));
+            if (key != null && !applySettingFromUi(admission, key, JSONObject.quote(value))) return;
+            if (key == null) {
+                try {
+                    item.put("value", value);
+                } catch (JSONException ignore) {
+                }
+                refreshItems();
+            } else {
                 scheduleVisibilityCheck();
             }
-            refreshItems();
             dialog.dismiss();
         });
         builder.setNegativeButton(getString(R.string.Cancel), (dialog, which) -> dialog.dismiss());
         AlertDialog dialog = builder.create();
         dialog.setDismissDialogByButtons(false);
-        dialog.setOnDismissListener(d -> AndroidUtilities.hideKeyboard(input));
         dialog.setOnShowListener(d -> {
             input.requestFocus();
             AndroidUtilities.showKeyboard(input);
         });
-        showDialog(dialog);
+        settingsEditDialog = dialog;
+        if (showDialog(dialog, d -> {
+            AndroidUtilities.hideKeyboard(input);
+            if (settingsEditDialog == d) settingsEditDialog = null;
+        }) == null) settingsEditDialog = null;
     }
 }

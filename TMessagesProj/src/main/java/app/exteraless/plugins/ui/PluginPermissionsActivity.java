@@ -27,6 +27,7 @@ import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalRecyclerView;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +58,7 @@ public class PluginPermissionsActivity extends BaseFragment {
     private static final int ID_UNSAFE = 3;
 
     private final String pluginId;
+    private long permissionApplyGeneration;
 
     private UniversalRecyclerView listView;
     /** Блок «код обфусцирован»: держим один, чтобы список не переанимировал строку. */
@@ -382,7 +384,7 @@ public class PluginPermissionsActivity extends BaseFragment {
                 if (index == PluginTrustLevel.getLevel(pluginId)) {
                     return;
                 }
-                PluginTrustLevel.setLevel(pluginId, index);
+                if (!PluginTrustLevel.setLevel(pluginId, index)) { showMutationBusy(); return; }
                 applyNow();
                 if (listView != null) {
                     listView.adapter.update(true);
@@ -420,7 +422,7 @@ public class PluginPermissionsActivity extends BaseFragment {
                 .addText(text, 13);
         if (level != PluginTrustLevel.getLevel(pluginId)) {
             options.add(R.drawable.msg_select, getString(R.string.PluginLevelApply), () -> {
-                PluginTrustLevel.setLevel(pluginId, level);
+                if (!PluginTrustLevel.setLevel(pluginId, level)) { showMutationBusy(); return; }
                 applyNow();
                 if (listView != null) {
                     listView.adapter.update(true);
@@ -486,6 +488,11 @@ public class PluginPermissionsActivity extends BaseFragment {
      * Список после этого не пересобираем: строка сама показывает новое
      * состояние, а пересборка схлопнула бы раскрытые улики соседних строк.
      */
+    private void showMutationBusy() {
+        if (listView != null) listView.adapter.update(true);
+        if (getContext() != null) BulletinFactory.of(this).createErrorBulletin(getString(R.string.PluginsOperationBusy)).show();
+    }
+
     private void togglePermission(String perm) {
         if (!PluginTrustLevel.allows(pluginId, perm)) {
             // Сюда клик не доходит: строка нарисована выключенной, а
@@ -494,11 +501,9 @@ public class PluginPermissionsActivity extends BaseFragment {
             // уровень не должен обходиться через интерфейс.
             return;
         }
-        if (PluginPermissions.has(pluginId, perm)) {
-            PluginPermissions.revoke(pluginId, perm);
-        } else {
-            PluginPermissions.grant(pluginId, perm);
-        }
+        boolean changed = PluginPermissions.has(pluginId, perm)
+                ? PluginPermissions.revoke(pluginId, perm) : PluginPermissions.grant(pluginId, perm);
+        if (!changed) { showMutationBusy(); return; }
         if (PluginPermissions.isDangerous(perm) && listView != null) {
             // Единственное разрешение, от которого меняется текст под уровнем:
             // с выданными хуками остальные переключатели уже не соблюсти.
@@ -507,42 +512,63 @@ public class PluginPermissionsActivity extends BaseFragment {
         applyNow();
     }
 
-    /**
-     * Отзыв обязан подействовать сразу, а не «после перезапуска приложения».
-     *
-     * Проверки стоят на регистрации хуков и обработчиков (PluginServices.hookMethod,
-     * registerFileHandler, registerIntentHandler, PluginsController.registerRequestHook),
-     * а не на каждом срабатывании: уже зарегистрированный хук отзыв сам по себе не
-     * снимает. Поэтому загруженный плагин перезапускаем — reloadPlugin снимает его
-     * хуки (unregisterPluginHooks) и грузит модуль заново, уже сквозь новые проверки.
-     */
+    /** A persisted change is not proof that the plugin actually restarted. */
+    public static void showPermissionReloadPending(BaseFragment fragment) {
+        if (fragment == null || fragment.isFinished || fragment.isPaused() || fragment.getContext() == null) return;
+        BulletinFactory.of(fragment).createSimpleBulletin(R.raw.info, getString(R.string.PluginPermissionsReloadPending)).show();
+    }
+
+    /** Shared terminal reload status for the permissions screen, denial notice and developer reload. */
+    public static void showReloadFeedback(BaseFragment fragment, PluginsController.ReloadResult result, boolean permissionsSaved) {
+        if (fragment == null || fragment.isFinished || fragment.isPaused() || fragment.getContext() == null) return;
+        int message;
+        boolean error = false;
+        switch (result) {
+            case RELOADED:
+                if (!permissionsSaved) return;
+                message = R.string.PluginPermissionsApplied;
+                break;
+            case DISABLED:
+                message = permissionsSaved ? R.string.PluginPermissionsEnableFirst : R.string.PluginReloadDisabled;
+                break;
+            case MODE_BLOCKED:
+                message = permissionsSaved ? R.string.PluginPermissionsReloadBlocked : R.string.PluginReloadBlocked;
+                break;
+            case NOT_FOUND:
+                message = R.string.PluginPermissionsGone;
+                error = true;
+                break;
+            default:
+                message = permissionsSaved ? R.string.PluginPermissionsReloadFailed : R.string.PluginReloadFailed;
+                error = true;
+                break;
+        }
+        if (error) BulletinFactory.of(fragment).createErrorBulletin(getString(message)).show();
+        else BulletinFactory.of(fragment).createSimpleBulletin(R.raw.info, getString(message)).show();
+    }
+
     private void applyNow() {
         PluginsController controller = PluginsController.getInstance();
+        final long request = ++permissionApplyGeneration;
         Plugin plugin = controller.getPlugin(pluginId);
-        // Раньше здесь стояло условие plugin.loaded, и это било по самому
-        // частому случаю: плагин не загрузился ИМЕННО потому, что ему не
-        // хватало разрешения. Пользователь выдавал недостающее — и ничего не
-        // происходило, приходилось жать «Перезагрузить» вручную.
-        // reloadPlugin умеет и то и другое: снимет хуки, если загружен, и
-        // загрузит заново в любом случае.
         if (plugin == null) {
+            showReloadFeedback(this, PluginsController.ReloadResult.NOT_FOUND, true);
             return;
         }
         if (!plugin.enabled) {
-            if (getContext() != null) {
-                BulletinFactory.of(this)
-                        .createSimpleBulletin(R.raw.info,
-                                getString(R.string.PluginPermissionsEnableFirst))
-                        .show();
-            }
+            showReloadFeedback(this, PluginsController.ReloadResult.DISABLED, true);
             return;
         }
-        controller.reloadPlugin(pluginId, () -> {
-            if (getContext() != null) {
-                BulletinFactory.of(this)
-                        .createSimpleBulletin(R.raw.info, getString(R.string.PluginPermissionsApplied))
-                        .show();
-            }
+        // Retry enabled plugins even when their previous load failed. The
+        // controller owns reliable reload scheduling and reports only a real
+        // load as RELOADED. Rapid edits supersede older UI notifications.
+        showPermissionReloadPending(this);
+        WeakReference<PluginPermissionsActivity> reference = new WeakReference<>(this);
+        controller.reloadPluginWithResult(pluginId, result -> {
+            PluginPermissionsActivity activity = reference.get();
+            if (activity == null || activity.isFinished || activity.isPaused() || activity.permissionApplyGeneration != request) return;
+            if (activity.listView != null) activity.listView.adapter.update(false);
+            showReloadFeedback(activity, result, true);
         });
     }
 

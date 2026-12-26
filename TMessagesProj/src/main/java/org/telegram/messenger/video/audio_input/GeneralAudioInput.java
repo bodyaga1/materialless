@@ -26,17 +26,12 @@ public class GeneralAudioInput extends AudioInput {
     private boolean hasRemaining;
 
     public GeneralAudioInput(String sourcePath) throws IOException {
-        decoder = new AudioDecoder(sourcePath);
-        init();
+        this(sourcePath, -1);
     }
 
     public GeneralAudioInput(String sourcePath, int audioIndex) throws IOException {
-        decoder = new AudioDecoder(sourcePath, audioIndex);
-        init();
-    }
-
-    private void init() {
         audioBufferConverter = new AudioBufferConverter();
+        decoder = new AudioDecoder(sourcePath, audioIndex);
     }
 
     @Override
@@ -102,11 +97,16 @@ public class GeneralAudioInput extends AudioInput {
     public void start(int outputSampleRate, int outputChannelCount) {
         this.outputSampleRate = outputSampleRate;
         this.outputChannelCount = outputChannelCount;
-        hasRemaining = true;
         decoder.start();
 
         requiredShortsForStartOffset = AudioConversions.usToShorts(getStartOffsetUs(), this.outputSampleRate, this.outputChannelCount);
         startOffsetShortsCounter = 0;
+        buffer = null;
+        hasRemaining = requiredShortsForStartOffset > 0;
+        if (!hasRemaining) {
+            decode();
+            hasRemaining = buffer != null && buffer.hasRemaining();
+        }
     }
 
     @Override
@@ -114,37 +114,38 @@ public class GeneralAudioInput extends AudioInput {
         if (!hasRemaining()) throw new RuntimeException("Audio input has no remaining value.");
 
         if (startOffsetShortsCounter < requiredShortsForStartOffset) {
-            startOffsetShortsCounter++;
+            if (++startOffsetShortsCounter == requiredShortsForStartOffset) {
+                decode();
+                hasRemaining = buffer != null && buffer.hasRemaining();
+            }
             return 0;
         }
 
+        short value = buffer.get();
         decode();
-        short value = 0;
-        if (buffer != null && buffer.remaining() > 0) {
-            value = buffer.get();
-        }
-        decode();
-
-        if (buffer == null || buffer.remaining() < 1) {
-            hasRemaining = false;
-        }
-
+        hasRemaining = buffer != null && buffer.hasRemaining();
         return value;
     }
 
     private void decode() {
-        if (buffer == null || buffer.remaining() <= 0) {
+        while (buffer == null || !buffer.hasRemaining()) {
             AudioDecoder.DecodedBufferData audioData = decoder.decode();
             if (audioData.index >= 0) {
-                final ShortBuffer inputBuffer = audioData.byteBuffer.asShortBuffer();
-                buffer = audioBufferConverter.convert(
-                    inputBuffer,
-                    decoder.getSampleRate(), decoder.getChannelCount(),
-                    outputSampleRate, outputChannelCount
-                );
-                decoder.releaseOutputBuffer(audioData.index);
+                try {
+                    final ShortBuffer inputBuffer = audioData.byteBuffer.asShortBuffer();
+                    buffer = audioBufferConverter.convert(
+                        inputBuffer,
+                        decoder.getSampleRate(), decoder.getChannelCount(),
+                        outputSampleRate, outputChannelCount
+                    );
+                    // A converter may yield no frames; continue draining rather than emit a fake sample.
+                    buffer.limit(buffer.position() + buffer.remaining() / outputChannelCount * outputChannelCount);
+                } finally {
+                    decoder.releaseOutputBuffer(audioData.index);
+                }
             } else {
                 buffer = null;
+                return;
             }
         }
     }
@@ -153,7 +154,6 @@ public class GeneralAudioInput extends AudioInput {
     public void release() {
         buffer = null;
         hasRemaining = false;
-        decoder.stop();
         decoder.release();
     }
 }

@@ -85,6 +85,9 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
+
+import app.exteraless.chats.PinnedComposerHashtags;
 
 public class MentionsAdapter extends RecyclerListView.SelectionAdapter implements NotificationCenter.NotificationCenterDelegate {
 
@@ -101,7 +104,9 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
 
     private final boolean USE_DIVIDERS = false;
 
-    private int currentAccount = UserConfig.selectedAccount;
+    private final int currentAccount;
+    private final long ownerUserId;
+    private boolean destroyed;
     private final Context mContext;
     private long dialog_id;
     private long threadMessageId;
@@ -213,6 +218,13 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
     private final NotificationCenter.ObserversGroup observersGroup;
 
     public MentionsAdapter(Context context, boolean darkTheme, long did, long threadMessageId, MentionsAdapterDelegate mentionsAdapterDelegate, Theme.ResourcesProvider resourcesProvider, boolean stories) {
+        this(context, darkTheme, did, threadMessageId, mentionsAdapterDelegate, resourcesProvider, stories,
+                UserConfig.selectedAccount);
+    }
+
+    public MentionsAdapter(Context context, boolean darkTheme, long did, long threadMessageId, MentionsAdapterDelegate mentionsAdapterDelegate, Theme.ResourcesProvider resourcesProvider, boolean stories, int account) {
+        currentAccount = account;
+        ownerUserId = UserConfig.getInstance(account).getClientUserId();
         this.resourcesProvider = resourcesProvider;
         mContext = context;
         delegate = mentionsAdapterDelegate;
@@ -221,6 +233,7 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
         this.stories = stories;
         this.threadMessageId = threadMessageId;
         searchAdapterHelper = new SearchAdapterHelper(true);
+        searchAdapterHelper.currentAccount = currentAccount;
         searchAdapterHelper.setDelegate(new SearchAdapterHelper.SearchAdapterHelperDelegate() {
             @Override
             public void onDataSetChanged(int searchId) {
@@ -229,7 +242,7 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
 
             @Override
             public void onSetHashtags(ArrayList<SearchAdapterHelper.HashtagObject> arrayList, HashMap<String, SearchAdapterHelper.HashtagObject> hashMap) {
-                if (lastText != null) {
+                if (hasCurrentOwner() && lastText != null) {
                     searchUsernameOrHashtag(lastText, lastPosition, messages, lastUsernameOnly, lastForSearch);
                 }
             }
@@ -467,7 +480,14 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
         }
     }
 
+    private boolean hasCurrentOwner() {
+        return !destroyed && ownerUserId != 0 && ownerUserId == UserConfig.getInstance(currentAccount).getClientUserId();
+    }
+
     public void onDestroy() {
+        destroyed = true;
+        lastText = null;
+        searchAdapterHelper.unloadRecentHashtags();
         if (locationProvider != null) {
             locationProvider.stop();
         }
@@ -497,7 +517,6 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
     }
 
     public void setChatInfo(TLRPC.ChatFull chatInfo) {
-        currentAccount = UserConfig.selectedAccount;
         info = chatInfo;
         if (!inlineMediaEnabled && foundContextBot != null && parentFragment != null) {
             TLRPC.Chat chat = parentFragment.getCurrentChat();
@@ -533,8 +552,12 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
     }
 
     public void clearRecentHashtags() {
+        if (!hasCurrentOwner()) return;
+        lastText = null;
         searchAdapterHelper.clearRecentHashtags();
-        searchResultHashtags.clear();
+        if (searchResultHashtags != null) {
+            searchResultHashtags.clear();
+        }
         notifyDataSetChanged();
         if (delegate != null) {
             delegate.needChangePanelVisibility(false);
@@ -956,6 +979,7 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
     }
 
     public void searchUsernameOrHashtag(CharSequence charSequence, int position, ArrayList<MessageObject> messageObjects, boolean usernameOnly, boolean forSearch) {
+        if (!hasCurrentOwner()) return;
         final String text = charSequence == null ? "" : charSequence.toString();
         TLRPC.Chat currentChat = chat;
         TLRPC.User currentUser = user;
@@ -1536,16 +1560,10 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
                 showUsersResult(newResult, newMap, true);
             }
         } else if (foundType == 1) {
-            ArrayList<String> newResult = new ArrayList<>();
-            String hashtagString = result.toString().toLowerCase();
-            ArrayList<SearchAdapterHelper.HashtagObject> hashtags = searchAdapterHelper.getHashtags();
-            for (int a = 0; a < hashtags.size(); a++) {
-                SearchAdapterHelper.HashtagObject hashtagObject = hashtags.get(a);
-                if (hashtagObject != null && hashtagObject.hashtag != null && hashtagObject.hashtag.startsWith(hashtagString)) {
-                    newResult.add(hashtagObject.hashtag);
-                }
-            }
-            searchResultHashtags = newResult;
+            List<String> pins = !forSearch && parentFragment != null && parentFragment.getCurrentAccount() == currentAccount
+                    ? getPinnedHashtags(currentAccount) : Collections.emptyList();
+            searchResultHashtags = PinnedComposerHashtags.suggestions(
+                    result.toString(), pins, searchAdapterHelper.getHashtags(), recent -> recent.hashtag);
             stickers = null;
             searchResultUsernames = null;
             searchResultUsernamesMap = null;
@@ -1731,6 +1749,7 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
         if (safe && (channelReqId != 0 || contextQueryReqid != 0 || contextUsernameReqid != 0 || lastReqId != 0)) {
             return;
         }
+        lastText = null;
         foundContextBot = null;
         hintHashtag = null;
         if (stickers != null) {
@@ -1783,7 +1802,22 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
         }
     }
 
+    private List<String> getPinnedHashtags(int account) {
+        if (account == currentAccount && ownerUserId != 0 && hasCurrentOwner()) {
+            String key = PinnedComposerHashtags.preferenceKey(ownerUserId);
+            String stored = PinnedComposerHashtags.readStored(
+                    () -> MessagesController.getMainSettings(account).getString(key, ""));
+            try {
+                return PinnedComposerHashtags.parse(stored);
+            } catch (IllegalArgumentException ignored) {
+                // Invalid restored preference: leave history and composer usable.
+            }
+        }
+        return Collections.emptyList();
+    }
+
     public void addHashtagsFromMessage(CharSequence message) {
+        if (!hasCurrentOwner()) return;
         searchAdapterHelper.addHashtagsFromMessage(message);
     }
 

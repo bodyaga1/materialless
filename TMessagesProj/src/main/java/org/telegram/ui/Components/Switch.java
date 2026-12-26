@@ -410,6 +410,13 @@ public class Switch extends View implements Theme.Colorable {
         setChecked(checked, drawIconType, animated);
     }
 
+    /** A recycled setting row must not inherit even an already targeted, in-flight legacy animator. */
+    public void setCheckedImmediately(boolean checked) {
+        setChecked(checked, false);
+        cancelCheckAnimator();
+        setProgress(checked ? 1f : 0f);
+    }
+
     public void setChecked(boolean checked, int iconType, boolean animated) {
         if (animated && isExteraSwitchStyle()) animated = app.exteraless.appearance.MaterialMotion.enabled();
         if (checked == isChecked && !animated && isExteraSwitchStyle()) {

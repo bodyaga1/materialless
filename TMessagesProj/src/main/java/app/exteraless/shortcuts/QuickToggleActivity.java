@@ -4,10 +4,12 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.widget.Toast;
 
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
 
 import app.exteraless.plugins.PluginsController;
 import tw.nekomimi.nekogram.NekoConfig;
@@ -21,21 +23,24 @@ public class QuickToggleActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         final String action = getIntent() == null ? null : getIntent().getAction();
-        CharSequence message = null;
         try {
+            if (!ACTION_GHOST_MODE.equals(action) && !ACTION_SAFE_MODE.equals(action)) return;
+            SharedConfig.loadConfig();
+            if (isPasscodeBlocked()) return;
             ApplicationLoader.postInitApplication();
-            if (ACTION_GHOST_MODE.equals(action)) {
-                message = toggleGhostMode();
-            } else if (ACTION_SAFE_MODE.equals(action)) {
-                message = toggleSafeMode();
-            }
+            if (isPasscodeBlocked()) return;
+            CharSequence message = ACTION_GHOST_MODE.equals(action) ? toggleGhostMode() : toggleSafeMode();
+            Toast.makeText(getApplicationContext(), message, Toast.LENGTH_SHORT).show();
         } catch (Throwable e) {
             FileLog.e(e);
+        } finally {
+            finish();
         }
-        if (message != null) {
-            Toast.makeText(getApplicationContext(), message, Toast.LENGTH_SHORT).show();
-        }
-        finish();
+    }
+
+    private boolean isPasscodeBlocked() {
+        return SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter
+                || AndroidUtilities.needShowPasscode(false);
     }
 
     private CharSequence toggleGhostMode() {

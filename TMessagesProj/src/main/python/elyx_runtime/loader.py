@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import sys
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -55,6 +56,8 @@ class ElyxPluginState:
     namespace: namespace.PluginNamespace
     environment: Dict[str, Any]
     module: Any = None
+    requires_exact_review: bool = False
+    artifact_generation: str = ""
 
 
 _states: Dict[str, ElyxPluginState] = {}
@@ -268,8 +271,9 @@ def load_plugin_record(record, path: str) -> None:
     path = os.path.abspath(path)
     plugins_dir = plugins_dir_for(path)
 
-    # 1. Read everything needed for validation straight from the archive.
-    with archive.open_archive(path) as zf:
+    # Metadata and extraction derive from the same immutable byte snapshot,
+    # never from separate opens of a concurrently replaced plugin file.
+    with archive.verified_archive_snapshot(path, plugins_dir) as (zf, digest):
         refmap = archive.load_refmap(zf)
         metainfo_member = archive.find_metainfo_member(zf, refmap)
         raw_meta = metadata.parse_mapping_file(
@@ -278,24 +282,59 @@ def load_plugin_record(record, path: str) -> None:
         strings_declared = _strings_declared(refmap)
         if strings_declared:
             from .localization import load_strings_from_zip
-
             catalog = load_strings_from_zip(zf, strings_declared.strip("/"))
-
-    _lap(record, "elyx read archive")
-
-    # 2. Normalize metadata; description placeholders use the archive strings.
-    strings_for_meta = Strings(catalog) if catalog else None
-    lookup = strings_for_meta.get if strings_for_meta is not None else None
-    metainfo = metadata.build_metadata(raw_meta, lookup)
-    plugin_id = metainfo["id"]
-
-    # 3. Reload semantics: quietly drop a previous incarnation first.
-    if plugin_id in _states or namespace.get_namespace(plugin_id) is not None:
-        _teardown(plugin_id)
-
-    # 4. Extract content-addressed; then bundled wheels.
-    digest, extract_dir = archive.extract_archive(path, plugins_dir, plugin_id)
-    wheel_dirs = archive.process_wheels(extract_dir, refmap, plugins_dir, plugin_id)
+        _lap(record, "elyx read archive")
+        strings_for_meta = Strings(catalog) if catalog else None
+        lookup = strings_for_meta.get if strings_for_meta is not None else None
+        metainfo = metadata.build_metadata(raw_meta, lookup)
+        plugin_id = metainfo["id"]
+        expected = _record_get(record, "_expected_plugin_id")
+        if expected is not None and expected != plugin_id:
+            raise ElyxError("archive identity differs from installed plugin")
+        # Do not import/reenter the Python loader from standalone host tests.
+        # In Android it must already exist and must authorize this exact digest.
+        host_loader = sys.modules.get("extera_utils.plugin_loader")
+        check = getattr(host_loader, "_assert_namespace_policy", None) or getattr(host_loader, "_assert_execution_policy", None)
+        if check is None and (sys.platform == "android" or hasattr(sys, "getandroidapilevel")):
+            raise ElyxError("plugin execution policy bridge unavailable")
+        def authorize(lifecycle=False):
+            return bool(check(path, plugin_id, digest, metainfo, lifecycle)) if check else False
+        exact = authorize(True)
+        trial = bool(_record_get(record, "_elyx_install_trial"))
+        restoring = bool(_record_get(record, "_elyx_restore_trial"))
+        committed = _record_get(record, "_committed_elyx_generation")
+        # A reviewed candidate always executes a fresh extraction of its ZIP.
+        # An ordinary rollback reuses the authenticated prior live-sync tree.
+        fresh = exact or (trial and not restoring)
+        before_load = _record_get(record, "_before_elyx_load")
+        developer_state = _record_get(record, "_developer_elyx_reload_state")
+        if developer_state is not None:
+            # This is a live edit of the already committed compatible tree,
+            # not a replacement/archive review. Do not select or publish a
+            # different extraction while the old instance is still running.
+            if (before_load is None or fresh or developer_state.requires_exact_review
+                    or _states.get(plugin_id) is not developer_state
+                    or namespace.get_namespace(plugin_id) is not developer_state.namespace
+                    or developer_state.digest != digest or developer_state.archive_path != path
+                    or archive.committed_generation(committed, digest) != developer_state.artifact_generation):
+                raise ElyxError("developer reload source or reviewed generation changed; reload through manager")
+            extract_dir = developer_state.extract_dir
+            if not archive._complete_generation(extract_dir, digest):
+                raise ElyxError("developer reload tree is incomplete; reload through manager")
+        else:
+            if before_load is not None:
+                before_load()
+            if plugin_id in _states or namespace.get_namespace(plugin_id) is not None:
+                _teardown(plugin_id)
+            # A reviewed mismatched archive cannot reuse files changed by dev sync
+            # or old cached wheels. Ordinary compatible archives retain live-sync.
+            digest, extract_dir = archive.extract_archive(path, plugins_dir, plugin_id,
+                                                           snapshot=(zf, digest), fresh=fresh, committed=committed)
+        wheel_dirs = archive.process_wheels(extract_dir, refmap, plugins_dir, plugin_id, fresh=fresh,
+                                           approved_snapshot=zf if fresh else None)
+        source_hashes = archive.reviewed_executable_hashes(zf, extract_dir, refmap, wheel_dirs) if fresh else None
+    # Mode or approval can change during extraction, before namespace/entry.
+    authorize(True)
     _lap(record, "elyx extract")
 
     # 5. Build the environment first (may fail on a bad declared directory,
@@ -303,9 +342,24 @@ def load_plugin_record(record, path: str) -> None:
     #    — both must exist before the entry module executes.
     environment = _build_environment(plugin_id, refmap, metainfo, extract_dir)
     code_root = archive.module_root(plugins_dir, plugin_id, extract_dir)
+    search_paths = [code_root] + _entry_dirs(refmap, code_root) + list(wheel_dirs)
+    entry_name = None
+    preflight_sources = None
+    if developer_state is not None:
+        # Finish non-executing source/tree, wheels, environment and entry
+        # preflight while the original instance is intact. Only now let the
+        # host run its actual lifecycle callback and SDK cleanup, once.
+        entry_name = _entry_module_name(refmap, extract_dir)
+        preflight_sources = namespace.preflight_entry(plugin_id, code_root, search_paths, entry_name)
+        authorize(True)
+        before_load()
+        if _states.get(plugin_id) is not None or namespace.get_namespace(plugin_id) is not None:
+            raise ElyxError("developer reload did not retire the previous runtime")
+        # A slow/throwing unload callback can alter the current mode or review.
+        authorize(True)
     plugin_namespace = namespace.register_namespace(
-        plugin_id, code_root,
-        [code_root] + _entry_dirs(refmap, code_root) + list(wheel_dirs), plugins_dir)
+        plugin_id, code_root, search_paths, plugins_dir,
+        execution_guard=authorize, source_hashes=source_hashes, preflight_sources=preflight_sources)
     facade.register_environment(plugin_id, environment)
 
     state = ElyxPluginState(
@@ -315,6 +369,8 @@ def load_plugin_record(record, path: str) -> None:
         digest=digest,
         extract_dir=extract_dir,
         wheel_dirs=list(wheel_dirs),
+        requires_exact_review=exact,
+        artifact_generation=os.path.basename(extract_dir),
         refmap=refmap,
         metainfo=metainfo,
         namespace=plugin_namespace,
@@ -322,20 +378,33 @@ def load_plugin_record(record, path: str) -> None:
     )
     _states[plugin_id] = state
 
+    instance = None
     try:
         # 6. Import the entry module inside the isolated namespace.
-        entry_name = _entry_module_name(refmap, extract_dir)
+        if entry_name is None:
+            entry_name = _entry_module_name(refmap, extract_dir)
         _lap(record, "elyx namespace")
         module = importlib.import_module(f"{plugin_namespace.prefix}.{entry_name}")
         state.module = module
         _lap(record, "elyx import")
 
         # 7. Instantiate and bind the plugin class.
+        authorize(True)
         plugin_class = _find_plugin_class(module)
         instance = plugin_class()
+        authorize(True)
         if hasattr(instance, "_exteraless_attach"):
             instance._exteraless_attach(plugin_id)
+        authorize(True)
+        plugin_namespace.preflight_sources.clear()  # initial entry publication completed
     except Exception:
+        if instance is not None:
+            try:
+                cleanup = getattr(instance, "_exteraless_cleanup_resources", None)
+                if cleanup is not None:
+                    cleanup()
+            except Exception:
+                pass
         _teardown(plugin_id)
         raise
 
@@ -347,9 +416,16 @@ def load_plugin_record(record, path: str) -> None:
 
     _lap(record, "elyx instantiate")
 
-    # Loading succeeded: drop extractions of previous content versions.
-    archive.cleanup_stale_extractions(plugins_dir, plugin_id, digest)
-    _lap(record, "elyx cleanup")
+    # Do NOT remove previous generations here. The outer on_plugin_load and
+    # Java's authenticated replacement commit have not completed yet.
+
+
+def cleanup_committed_generation(plugin_id: str, digest: str, generation: str) -> None:
+    """Host invokes only after a successful non-trial outer lifecycle load."""
+    state = get_state(plugin_id)
+    if state is None or state.digest != digest or state.artifact_generation != generation:
+        return
+    archive.cleanup_stale_generations(state.plugins_dir, plugin_id, digest, generation)
 
 
 def unload_plugin_record(record) -> None:

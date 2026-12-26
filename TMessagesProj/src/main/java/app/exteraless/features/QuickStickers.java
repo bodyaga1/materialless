@@ -61,6 +61,9 @@ public final class QuickStickers {
 
     private static final Handler handler = new Handler(Looper.getMainLooper());
     private static Runnable pending;
+    private static WeakReference<ChatActivity> pendingChat;
+    private static final WeakHashMap<ChatActivity, Boolean> blockedGestures = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> blockedActivities = new WeakHashMap<>();
     private static float downX, downY;
     private static Fan fan;
 
@@ -141,6 +144,9 @@ public final class QuickStickers {
         @Override
         public boolean onTouch(View v, MotionEvent e) {
             final int a = e.getActionMasked();
+            // The fan sends on release, so a second pointer must cancel the gesture.
+            final boolean cancelled = a == MotionEvent.ACTION_CANCEL
+                    || a == MotionEvent.ACTION_POINTER_DOWN || a == MotionEvent.ACTION_POINTER_UP;
             final Fan f = fan;
             if (f != null && f.phase == PHASE_IN && f.source == v) {
                 try {
@@ -148,7 +154,7 @@ public final class QuickStickers {
                         move(e);
                     } else if (a == MotionEvent.ACTION_UP) {
                         finish(e, true);
-                    } else if (a == MotionEvent.ACTION_CANCEL) {
+                    } else if (cancelled) {
                         finish(e, false);
                     }
                 } catch (Throwable t) {
@@ -160,13 +166,23 @@ public final class QuickStickers {
                 return false;
             }
             if (a == MotionEvent.ACTION_DOWN) {
+                final ChatActivity chat = chatRef.get();
+                // A split child ACTION_DOWN can belong to the second pointer in the root stream.
+                if (chat == null || isBlocked(chat)) {
+                    return false;
+                }
                 cancelPending();
+                pendingChat = chatRef;
                 downX = e.getRawX();
                 downY = e.getRawY();
                 pending = () -> {
                     pending = null;
+                    pendingChat = null;
                     try {
-                        begin(chatRef.get(), v);
+                        final ChatActivity target = chatRef.get();
+                        if (target != null && !isBlocked(target)) {
+                            begin(target, v);
+                        }
                     } catch (Throwable t) {
                         close();
                     }
@@ -179,14 +195,76 @@ public final class QuickStickers {
                         cancelPending();
                     }
                 }
-            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            } else if (a == MotionEvent.ACTION_UP || cancelled) {
                 cancelPending();
             }
             return false;
         }
     }
 
+    /** Observe the complete chat gesture before ViewGroup splits pointers between children. */
+    private static boolean isBlocked(ChatActivity chat) {
+        return blockedGestures.containsKey(chat) || blockedActivities.containsKey(chat.getParentActivity());
+    }
+
+    /** Activity-level observation also catches split panes where the first finger is outside the chat. */
+    public static void onActivityTouchEvent(Activity activity, MotionEvent e) {
+        final int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            blockedActivities.remove(activity);
+        }
+        if (!isMultiPointerOrCancel(e)) {
+            return;
+        }
+        if (!enabled() && pendingChat == null && fan == null) {
+            return;
+        }
+        blockedActivities.put(activity, Boolean.TRUE);
+        final ChatActivity owner = pendingChat == null ? null : pendingChat.get();
+        if (owner != null && owner.getParentActivity() == activity) {
+            cancelPending();
+        }
+        final Fan f = fan;
+        if (f != null && f.activity == activity && f.phase == PHASE_IN) {
+            try {
+                finish(e, false);
+            } catch (Throwable t) {
+                close();
+            }
+        }
+    }
+
+    private static boolean isMultiPointerOrCancel(MotionEvent e) {
+        final int action = e.getActionMasked();
+        return action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN
+                || action == MotionEvent.ACTION_POINTER_UP || e.getPointerCount() > 1;
+    }
+
+    public static void onChatTouchEvent(ChatActivity chat, MotionEvent e) {
+        final int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            blockedGestures.remove(chat);
+        }
+        if (!isMultiPointerOrCancel(e)) {
+            return;
+        }
+        blockedGestures.put(chat, Boolean.TRUE);
+        if (pendingChat != null && pendingChat.get() == chat) {
+            cancelPending();
+        }
+        final Fan f = fan;
+        if (f != null && f.chat == chat && f.phase == PHASE_IN) {
+            try {
+                finish(e, false);
+            } catch (Throwable t) {
+                close();
+            }
+        }
+        // Keep the stream blocked until the next real root ACTION_DOWN.
+    }
+
     private static void cancelPending() {
+        pendingChat = null;
         if (pending != null) {
             handler.removeCallbacks(pending);
             pending = null;

@@ -282,7 +282,7 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
 
     private static int linkId(String key) {
         for (int i = 0; i < LINK_KEYS.length; i++) {
-            if (LINK_KEYS[i].equals(key)) {
+            if (LINK_KEYS[i].equalsIgnoreCase(key)) {
                 return LINK_IDS[i];
             }
         }

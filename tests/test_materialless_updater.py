@@ -110,7 +110,7 @@ public class ProfileGiftOrbitTest {
     def test_cancel_download_before_install(self):
         source = (JAVA / "app/exteraless/updater/GitHubUpdater.java").read_text(encoding="utf-8")
         start = source.index("    public static void download(Activity activity,")
-        end = source.index("    private static void install(", start)
+        end = source.index("    private static boolean install(", start)
         harness = (ROOT / "tests/updater/UpdaterDownloadTest.java").read_text(encoding="utf-8")
         self.run_java("UpdaterDownloadTest", harness.replace("// PRODUCTION_DOWNLOAD", source[start:end]))
 
@@ -139,10 +139,14 @@ public class ProfileGiftOrbitTest {
         start = source.index("    private static final Set<String> EXTERALESS_SCREENS")
         end = source.index("    public static String linkPathFor(", start)
         screens = source[start:end]
+        aliases_start = source.index("    static {")
+        aliases_end = source.index("    private static final String HOST_MATERIALLESS", aliases_start)
+        aliases = source[aliases_start:aliases_end]
         end = source.index("    private static String rowTitle(", end)
         routes = source[source.index("    public static String linkPathFor("):end]
         harness = (ROOT / "tests/updater/SettingsDeepLinkTest.java").read_text(encoding="utf-8")
-        self.run_java("SettingsDeepLinkTest", harness.replace("// PRODUCTION_SCREENS", screens).replace("// PRODUCTION_ROUTES", routes))
+        self.run_java("SettingsDeepLinkTest", harness.replace("// PRODUCTION_ALIASES", aliases)
+                      .replace("// PRODUCTION_SCREENS", screens).replace("// PRODUCTION_ROUTES", routes))
 
     def test_in_app_notifications_keep_the_source_account(self):
         source = (JAVA / "app/exteraless/features/InAppNotifications.java").read_text(encoding="utf-8")
@@ -154,10 +158,12 @@ public class ProfileGiftOrbitTest {
 
     def test_quick_sticker_hold_is_canceled_when_chat_closes(self):
         source = (JAVA / "app/exteraless/features/QuickStickers.java").read_text(encoding="utf-8")
-        cancel = source[source.index("    private static void cancelPending()"):source.index("    // ----", source.index("    private static void cancelPending()"))]
+        cancel = source[source.index("    /** Observe the complete chat gesture"):source.index("    // ----", source.index("    private static void cancelPending()"))]
         close = source[source.index("    public static void close()"):source.index("    private static void updateScroll(")]
         harness = (ROOT / "tests/updater/QuickStickerLifecycleTest.java").read_text(encoding="utf-8")
-        self.run_java("QuickStickerLifecycleTest", harness.replace("// PRODUCTION_CANCEL", cancel).replace("// PRODUCTION_CLOSE", close))
+        touch = source[source.index("    private static final class Touch "):source.index("    /** Observe the complete chat gesture")]
+        self.run_java("QuickStickerLifecycleTest", harness.replace("// PRODUCTION_CANCEL", cancel)
+                      .replace("// PRODUCTION_CLOSE", close).replace("// PRODUCTION_TOUCH", touch))
 
     def test_settings_order_cancel_preserves_the_saved_order(self):
         source = (JAVA / "app/exteraless/settings/MaterialSettingsListActivity.java").read_text(encoding="utf-8")
@@ -519,12 +525,21 @@ public class SaveHeaderTest {
         self.assertIn("return fragmentView = root;", create)
 
     def test_unified_settings_keep_routes_and_preferences(self):
+        from java_source import java_block
         source = (JAVA / "app/exteraless/settings/MateriallessSettingsActivity.java").read_text(encoding="utf-8")
+        base = (JAVA / "tw/nekomimi/nekogram/settings/BaseNekoSettingsActivity.java").read_text(encoding="utf-8")
         start = source.index("    public static final int PAGE_MAIN")
         end = source.index("    private void changePlate(", start)
         rows = source[start:end]
+        if "private static final String[][] LEGACY_MAIN_ROW_GROUPS" in source:
+            # Exercise the actual shared search-offset remap with the real conditionally built rows.
+            search_start = source.index("    private static final String[][] LEGACY_MAIN_ROW_GROUPS")
+            search_end = source.index("    /** Resolve before presentation", search_start)
+            rows += source[search_start:search_end]
+        rows += java_block(source, "public static MateriallessSettingsActivity forRow(")
         rows = rows.replace("getParentLayout()", "layout()")
         harness = (ROOT / "tests/updater/SettingsNavigationTest.java").read_text(encoding="utf-8")
+        harness = harness.replace("// PRODUCTION_RESOLVE_KEY", java_block(base, "protected String resolveRowKey("))
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
             stubs = {

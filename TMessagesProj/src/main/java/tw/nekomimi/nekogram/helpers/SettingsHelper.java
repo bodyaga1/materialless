@@ -169,30 +169,59 @@ public class SettingsHelper {
             "settings", "general", "appearance", "chats", "plugins", "pillstack", "other",
             "ayumoments", "navigation", "menus", "media", "hiding", "materialless"));
 
+    private static final Set<String> NAGRAM_LEGACY_SCREENS = new HashSet<>(Arrays.asList(
+            "about", "emoji", "translator", "translate", "t", "exteraless", "materialless", "quick_stickers",
+            "message_motion", "in_app_notifications", "exteraless_general", "exteraless_appearance",
+            "exteraless_chats", "exteraless_other", "exteraless_ayumoments", "pillstack", "pillstackweather",
+            "iconpacks", "exteraless_ai", "exteraless_cloud", "exteraless_glyph"));
+    private static final Set<String> NAGRAM_SHORT_SCREENS = new HashSet<>(Arrays.asList(
+            "general", "g", "chat", "chats", "c", "experimental", "e"));
+
+    private static boolean startsWithRoute(String path, String prefix) {
+        return path != null && path.regionMatches(true, 0, prefix, 0, prefix.length());
+    }
+
+    /** Normalize only recognized public route names, not an opaque or secret path segment. */
+    private static String publicRoute(String name, Set<String> routes) {
+        for (String route : routes) {
+            if (route.equalsIgnoreCase(name)) return route;
+        }
+        return name;
+    }
+
+    private static String rowAlias(Map<String, String> aliases, String row) {
+        String exact = aliases.get(row);
+        if (exact != null || row == null) return exact;
+        for (Map.Entry<String, String> entry : aliases.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(row)) return entry.getValue();
+        }
+        return null;
+    }
+
     public static boolean isTelegramSettingsLink(String path) {
         if (path == null) return false;
-        if (path.startsWith(MATERIALLESS_CHANNEL + "/" + HOST_MATERIALLESS)) {
+        if (startsWithRoute(path, MATERIALLESS_CHANNEL + "/" + HOST_MATERIALLESS)) {
             return isMateriallessPath(path.substring(MATERIALLESS_CHANNEL.length() + 1));
         }
-        return (path.startsWith(HOST_NAGRAM + "/") || path.startsWith(HOST_EXTERALESS + "/")) && isDeepLink(path);
+        return (startsWithRoute(path, HOST_NAGRAM + "/") || startsWithRoute(path, HOST_EXTERALESS + "/")) && isDeepLink(path);
     }
 
     private static boolean isMateriallessPath(String path) {
-        return (HOST_MATERIALLESS.equals(path) || path.startsWith(HOST_MATERIALLESS + "/")) && isDeepLink(path);
+        return (HOST_MATERIALLESS.equalsIgnoreCase(path) || startsWithRoute(path, HOST_MATERIALLESS + "/")) && isDeepLink(path);
     }
 
     public static boolean isDeepLink(String path) {
         if (path == null) {
             return false;
         }
-        if (HOST_MATERIALLESS.equals(path) || path.startsWith(HOST_NAGRAM + "/")) {
+        if (HOST_MATERIALLESS.equalsIgnoreCase(path) || startsWithRoute(path, HOST_NAGRAM + "/")) {
             return true;
         }
         final int separator = path.indexOf('/');
         if (separator <= 0) return false;
         final String namespace = path.substring(0, separator);
-        return (HOST_MATERIALLESS.equals(namespace) || HOST_EXTERALESS.equals(namespace))
-                && EXTERALESS_SCREENS.contains(path.substring(separator + 1));
+        return (HOST_MATERIALLESS.equalsIgnoreCase(namespace) || HOST_EXTERALESS.equalsIgnoreCase(namespace))
+                && EXTERALESS_SCREENS.contains(publicRoute(path.substring(separator + 1), EXTERALESS_SCREENS));
     }
 
     public static String linkPathFor(String key) {
@@ -246,8 +275,8 @@ public class SettingsHelper {
         String host = uri.getHost();
         if (!HOST_MATERIALLESS.equalsIgnoreCase(host) && !MATERIALLESS_SETTINGS_DOMAIN.equalsIgnoreCase(host)) return false;
         final String path = uri.getPath();
-        return path != null && (path.equals("/" + HOST_MATERIALLESS) || path.startsWith("/" + HOST_MATERIALLESS + "/"))
-                && isDeepLink(path.substring(1));
+        return path != null && (("/" + HOST_MATERIALLESS).equalsIgnoreCase(path)
+                || startsWithRoute(path, "/" + HOST_MATERIALLESS + "/")) && isDeepLink(path.substring(1));
     }
 
     public static void processDeepLink(Activity activity, Uri uri, Callback callback, Runnable unknown) {
@@ -256,20 +285,20 @@ public class SettingsHelper {
             return;
         }
         var segments = uri.getPathSegments();
-        if (segments.size() >= 2 && MATERIALLESS_CHANNEL.equals(segments.get(0)) &&
-                HOST_MATERIALLESS.equals(segments.get(1)) && isTelegramSettingsLink(String.join("/", segments))) {
+        if (segments.size() >= 2 && MATERIALLESS_CHANNEL.equalsIgnoreCase(segments.get(0)) &&
+                HOST_MATERIALLESS.equalsIgnoreCase(segments.get(1)) && isTelegramSettingsLink(String.join("/", segments))) {
             segments = segments.subList(1, segments.size());
         }
         if (segments.isEmpty() || segments.size() > 2) {
             unknown.run();
             return;
         }
-        final boolean exteraless = HOST_EXTERALESS.equals(segments.get(0)) || HOST_MATERIALLESS.equals(segments.get(0));
-        if (!exteraless && !HOST_NAGRAM.equals(segments.get(0))) {
+        final boolean exteraless = HOST_EXTERALESS.equalsIgnoreCase(segments.get(0)) || HOST_MATERIALLESS.equalsIgnoreCase(segments.get(0));
+        if (!exteraless && !HOST_NAGRAM.equalsIgnoreCase(segments.get(0))) {
             unknown.run();
             return;
         }
-        if (HOST_EXTERALESS.equals(segments.get(0)) && segments.size() < 2) {
+        if (HOST_EXTERALESS.equalsIgnoreCase(segments.get(0)) && segments.size() < 2) {
             unknown.run();
             return;
         }
@@ -281,21 +310,22 @@ public class SettingsHelper {
         BaseNekoSettingsActivity neko_fragment = null;
         BaseNekoXSettingsActivity nekox_fragment = null;
         OpenExteraAppNavigationActivity navigation_fragment = null;
-        String screen = exteraless ? (segments.size() == 1 ? HOST_MATERIALLESS : segments.get(1))
-                : nagramScreen(segments.size() == 1 ? null : segments.get(1), row);
-        if ("sharedLocalPremium".equals(row)) row = "localPremium";
-        if ("localPremium".equals(row) || "localPremiumFolderIcons".equals(row)
-                || "localPremiumReactions".equals(row)) {
+        final String segment = segments.size() == 1 ? null : segments.get(1);
+        String screen = exteraless ? (segment == null ? HOST_MATERIALLESS : publicRoute(segment, EXTERALESS_SCREENS))
+                : nagramScreen(segment, row);
+        if ("sharedLocalPremium".equalsIgnoreCase(row)) row = "localPremium";
+        if ("localPremium".equalsIgnoreCase(row) || "localPremiumFolderIcons".equalsIgnoreCase(row)
+                || "localPremiumReactions".equalsIgnoreCase(row)) {
             screen = HOST_MATERIALLESS;
         }
-        if (screen == null && segments.size() == 2 && segments.get(1).startsWith("exteraless_")) {
-            String base = segments.get(1).substring("exteraless_".length());
-            if (row != null && MOVED_ROWS.containsKey(base + ":" + row)) {
+        if (screen == null && startsWithRoute(segment, "exteraless_")) {
+            String base = publicRoute(segment.substring("exteraless_".length()), EXTERALESS_SCREENS);
+            if (row != null && rowAlias(MOVED_ROWS, base + ":" + row) != null) {
                 screen = base;
             }
         }
         if (screen != null && row != null) {
-            String moved = MOVED_ROWS.get(screen + ":" + row);
+            String moved = rowAlias(MOVED_ROWS, screen + ":" + row);
             if (moved != null) {
                 screen = moved;
             }
@@ -306,15 +336,16 @@ public class SettingsHelper {
                     fragment = neko_fragment = new OpenExteraSettingsActivity();
                     break;
                 case "general":
-                    if (TRANSLATOR_ROWS.containsKey(row)) {
+                    String translatedRow = rowAlias(TRANSLATOR_ROWS, row);
+                    if (translatedRow != null) {
                         fragment = nekox_fragment = new NekoTranslatorSettingsActivity();
-                        row = TRANSLATOR_ROWS.get(row);
+                        row = translatedRow;
                     } else {
                         fragment = neko_fragment = new OpenExteraGeneralActivity();
                     }
                     break;
                 case "appearance":
-                    fragment = neko_fragment = "useSystemEmoji".equals(row)
+                    fragment = neko_fragment = "useSystemEmoji".equalsIgnoreCase(row)
                             ? new NekoEmojiSettingsActivity() : new OpenExteraAppearanceActivity();
                     break;
                 case "chats":
@@ -357,10 +388,10 @@ public class SettingsHelper {
                     unknown.run();
                     return;
             }
-        } else if (PasscodeHelper.getSettingsKey().equals(segments.get(1))) {
+        } else if (PasscodeHelper.getSettingsKey().equals(segment)) {
             fragment = neko_fragment = new NekoPasscodeSettingsActivity();
         } else {
-            switch (segments.get(1)) {
+            switch (publicRoute(segment, NAGRAM_LEGACY_SCREENS)) {
                 case "about":
                     fragment = new NekoAboutActivity();
                     break;
@@ -388,15 +419,16 @@ public class SettingsHelper {
                     fragment = neko_fragment = new InAppNotificationsSettingsActivity();
                     break;
                 case "exteraless_general":
-                    if (TRANSLATOR_ROWS.containsKey(row)) {
+                    String translatedRow = rowAlias(TRANSLATOR_ROWS, row);
+                    if (translatedRow != null) {
                         fragment = nekox_fragment = new NekoTranslatorSettingsActivity();
-                        row = TRANSLATOR_ROWS.get(row);
+                        row = translatedRow;
                     } else {
                         fragment = neko_fragment = new OpenExteraGeneralActivity();
                     }
                     break;
                 case "exteraless_appearance":
-                    fragment = neko_fragment = "useSystemEmoji".equals(row)
+                    fragment = neko_fragment = "useSystemEmoji".equalsIgnoreCase(row)
                             ? new NekoEmojiSettingsActivity() : new OpenExteraAppearanceActivity();
                     break;
                 case "exteraless_chats":
@@ -427,7 +459,12 @@ public class SettingsHelper {
                     fragment = neko_fragment = new OpenExteraGlyphActivity();
                     break;
                 case "send_logs":
-                    sendLogs(activity, false);
+                    // This action clears the local logcat before presenting its chooser. Keep its exact route.
+                    if (HOST_NAGRAM.equals(segments.get(0)) && "send_logs".equals(segment)) {
+                        sendLogs(activity, false);
+                    } else {
+                        unknown.run();
+                    }
                     return;
                 default:
                     unknown.run();
@@ -464,7 +501,7 @@ public class SettingsHelper {
             return "settings";
         }
         String fallback;
-        switch (segment) {
+        switch (publicRoute(segment, NAGRAM_SHORT_SCREENS)) {
             case "general":
             case "g":
                 fallback = "general";
@@ -481,7 +518,7 @@ public class SettingsHelper {
             default:
                 return null;
         }
-        String moved = row == null ? null : NAGRAM_ROWS.get(row);
+        String moved = rowAlias(NAGRAM_ROWS, row);
         return moved != null ? moved : fallback;
     }
 

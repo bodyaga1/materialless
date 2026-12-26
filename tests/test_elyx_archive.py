@@ -4,6 +4,7 @@ import shutil
 import sys
 import tempfile
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -161,3 +162,92 @@ def test_metadata_localization_cannot_amplify_without_bound(metadata_module):
     assert metadata_module.resolve_placeholders("{hi}", lambda k: "Привет") == "Привет"
     with pytest.raises(metadata_module.MetainfoError, match="size"):
         metadata_module.resolve_placeholders("{large}" * 100, lambda k: "x" * 32768)
+
+
+def test_reviewed_snapshot_and_fresh_extraction(archive_module, tmp_path):
+    import hashlib
+    archive_path = tmp_path / "reviewed.elyx"
+    plugins_dir = tmp_path / "plugins"
+    plugins_dir.mkdir()
+    _write_archive(archive_path, [("main.py", b"verified code")])
+    original_digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    with archive_module.verified_archive_snapshot(str(archive_path), str(plugins_dir)) as snapshot:
+        assert snapshot[1] == original_digest
+        _write_archive(archive_path, [("main.py", b"changed code!")])
+        digest, extracted = archive_module.extract_archive(str(archive_path), str(plugins_dir), "reviewed",
+                                                            snapshot=snapshot, fresh=True)
+        assert digest == original_digest
+        assert Path(extracted, "main.py").read_bytes() == b"verified code"
+        Path(extracted, "main.py").write_bytes(b"dev edited code")
+        pointer = digest + ":" + Path(extracted).name
+        _, reused = archive_module.extract_archive(str(archive_path), str(plugins_dir), "reviewed", snapshot=snapshot, committed=pointer)
+        assert reused == extracted and Path(reused, "main.py").read_bytes() == b"dev edited code"
+        _, refreshed = archive_module.extract_archive(str(archive_path), str(plugins_dir), "reviewed", snapshot=snapshot, fresh=True)
+        assert refreshed != extracted
+        assert Path(refreshed, "main.py").read_bytes() == b"verified code"
+        assert Path(extracted, "main.py").read_bytes() == b"dev edited code"
+
+
+def test_reviewed_executable_manifest_includes_wheel_bytes(archive_module, tmp_path):
+    import hashlib
+    import io
+    inner = io.BytesIO()
+    with zipfile.ZipFile(inner, "w") as wheel:
+        wheel.writestr("helper.py", "VALUE = 42\n")
+    plugin = tmp_path / "wheel.elyx"
+    _write_archive(plugin, [("main.py", "VALUE = 1\n"), ("wheels/example.whl", inner.getvalue())])
+    plugins_dir = tmp_path / "plugins"
+    plugins_dir.mkdir()
+    with archive_module.verified_archive_snapshot(str(plugin), str(plugins_dir)) as snapshot:
+        _, root = archive_module.extract_archive(str(plugin), str(plugins_dir), "example", snapshot=snapshot, fresh=True)
+        # Replace extracted wheel bytes before unpack; approved snapshot still
+        # yields original code/native contents, not the modified wheel.
+        with zipfile.ZipFile(Path(root, "wheels/example.whl"), "w") as changed:
+            changed.writestr("helper.py", "VALUE = 99\n")
+        wheels = archive_module.process_wheels(root, {"wheels": "wheels"}, str(plugins_dir), "example",
+                                               fresh=True, approved_snapshot=snapshot[0])
+        helper = Path(wheels[0], "helper.py")
+        assert helper.read_bytes() == b"VALUE = 42\n"
+        helper.write_text("VALUE = 99\n")
+        hashes = archive_module.reviewed_executable_hashes(snapshot[0], root, {"wheels": "wheels"}, wheels)
+        assert hashes[str(helper.resolve())] == hashlib.sha256(b"VALUE = 42\n").hexdigest()
+        assert hashes[str(helper.resolve())] != hashlib.sha256(helper.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize("kind", ["symlink", "hardlink"])
+def test_elyx_generation_does_not_reuse_linked_legacy_tree(archive_module, tmp_path, kind):
+    archive_path = tmp_path / "linked.elyx"
+    plugins_dir = tmp_path / "plugins"
+    plugins_dir.mkdir()
+    _write_archive(archive_path, [("main.py", "VALUE = 1\n")])
+    digest, old = archive_module.extract_archive(str(archive_path), str(plugins_dir), "linked")
+    path = Path(old, "main.py")
+    external = tmp_path / "external.py"
+    external.write_text("VALUE = 2\n")
+    path.unlink()
+    if kind == "symlink":
+        path.symlink_to(external)
+    else:
+        os.link(external, path)
+    pointer = digest + ":" + Path(old).name
+    _, rebuilt = archive_module.extract_archive(str(archive_path), str(plugins_dir), "linked", committed=pointer)
+    assert rebuilt != old and Path(rebuilt, "main.py").read_text() == "VALUE = 1\n"
+    assert external.read_text() == "VALUE = 2\n"
+
+
+def test_elyx_no_wheels_does_not_prune_via_generation_symlink(archive_module, tmp_path):
+    archive_path = tmp_path / "empty.elyx"
+    plugins_dir = tmp_path / "plugins"
+    plugins_dir.mkdir()
+    _write_archive(archive_path, [("main.py", "VALUE = 1\n")])
+    _, root = archive_module.extract_archive(str(archive_path), str(plugins_dir), "empty")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    keep = outside / "keep.txt"
+    keep.write_text("do not delete")
+    libs_base = plugins_dir / archive_module.LOCAL_LIBS_DIRNAME / "empty"
+    libs_base.mkdir(parents=True)
+    (libs_base / Path(root).name).symlink_to(outside, target_is_directory=True)
+    with pytest.raises(archive_module.ElyxArchiveError, match="symlink"):
+        archive_module.process_wheels(root, {}, str(plugins_dir), "empty")
+    assert keep.read_text() == "do not delete"

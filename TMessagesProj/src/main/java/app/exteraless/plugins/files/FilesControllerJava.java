@@ -19,6 +19,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import app.exteraless.plugins.PluginsController;
+import app.exteraless.plugins.PluginPermissions;
 import app.exteraless.plugins.PluginsWatchdog;
 
 /**
@@ -124,7 +125,7 @@ public final class FilesControllerJava {
 
     /** Дешёвый гейт для патчей ядра. */
     public static boolean hasHandlers() {
-        return !handlers.isEmpty();
+        return PluginsController.getInstance().isRuntimeDispatchAllowed() && !handlers.isEmpty();
     }
 
     // ---------- диспетч (зовётся из патчей ядра) ----------
@@ -139,7 +140,7 @@ public final class FilesControllerJava {
     public static boolean dispatchOpenFile(File file, String fileName, String mimeType,
                                            MessageObject message, Activity activity,
                                            BaseFragment parentFragment, int account) {
-        if (handlers.isEmpty() || !PluginsController.getInstance().isEngineEnabled()) {
+        if (handlers.isEmpty() || !PluginsController.getInstance().isRuntimeDispatchAllowed()) {
             return false;
         }
         if (file == null || fileName == null) {
@@ -177,6 +178,7 @@ public final class FilesControllerJava {
 
     /** @return true, если открытие перехвачено плагином. */
     public static boolean dispatchOpen(String ext, Map<String, Object> args) {
+        final long epoch = PluginsController.getInstance().runtimeDispatchEpoch();
         String normalized = normalizeExt(ext);
         if (normalized == null) {
             return false;
@@ -185,7 +187,8 @@ public final class FilesControllerJava {
         if (handler == null || handler.onClick == null) {
             return false;
         }
-        if (!PluginsController.getInstance().isEngineEnabled()) {
+        if (!PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
+                    || !PluginPermissions.has(handler.pluginId, PluginPermissions.FILES)) {
             return false;
         }
         if (!passesFilters(handler, placeOf(args)) || org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen()) {
@@ -194,11 +197,18 @@ public final class FilesControllerJava {
         PluginsWatchdog watchdog = PluginsController.getInstance().getWatchdog();
         watchdog.notePluginEnter(handler.pluginId);
         try {
+            if (!PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
+                    || !PluginPermissions.has(handler.pluginId, PluginPermissions.FILES)) return false;
             PyObject result = handler.onClick.callAttr("__call__", args);
-            return isConsumed(result);
+            // A retired handler must not suppress the host opener after OFF->ON.
+            return PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
+                    && PluginPermissions.has(handler.pluginId, PluginPermissions.FILES)
+                    && isConsumed(result) && PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
+                    && PluginPermissions.has(handler.pluginId, PluginPermissions.FILES);
         } catch (Throwable t) {
             FileLog.e("FilesControllerJava: handler failed for ." + normalized, t);
-            watchdog.handlePluginError(handler.pluginId, t);
+            if (PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
+                    && PluginPermissions.has(handler.pluginId, PluginPermissions.FILES)) watchdog.handlePluginError(handler.pluginId, t);
             return false;
         } finally {
             watchdog.notePluginExit(handler.pluginId);

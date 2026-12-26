@@ -35,6 +35,10 @@ public class Plugin extends com.exteragram.messenger.plugins.Plugin {
     public String engine = PluginsConstants.PYTHON;
     public String appVersion;
     public String sdkVersion;
+    // Set only on an installation preview of the exact reviewed file.
+    transient String appVersionReviewDigest;
+    transient String reviewedFileDigest;
+    transient java.util.Map<String, java.util.List<String>> reviewedCapabilities;
     public boolean beta;
     public List<String> requirements = new ArrayList<>();
 

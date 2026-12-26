@@ -932,11 +932,10 @@ public class OpenExteraAppearanceActivity extends BaseNekoSettingsActivity {
                     view = fabShapeCell;
                     break;
                 case TYPE_DETAIL_SETTINGS: {
-                    // Базовый класс делает такую же ячейку, но многострочной; exteraGram
-                    // (asButtonWithSubtext(..., 64, 60) :456-458) держит ровно 64 dp.
+                    // Keep the compact stock row, but let Material subtitles wrap with font scaling.
                     TextDetailSettingsCell detailCell = new TextDetailSettingsCell(mContext);
                     detailCell.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
-                    detailCell.setMultilineDetail(false);
+                    detailCell.setMultilineDetail(RecyclerListView.materialSettingsEnabled());
                     view = detailCell;
                     break;
                 }

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OBStudioPreview">Предпросмотр</string>
+    <string name="OBStudioLayoutTitle">Выбери свой стиль</string>
+    <string name="OBStudioCurrent">Текущий стиль</string>
+    <string name="OBStudioCurrentDetail">Твоё оформление, чаты и навигация</string>
+    <string name="OBStudioRecommended">Рекомендуемый стиль materialless</string>
+    <string name="OBStudioClassic">Классический</string>
+    <string name="OBStudioClassicDetail">Стиль Telegram, редизайны выключены</string>
+    <string name="OBStudioCompact">Компактный</string>
+    <string name="OBStudioCompactDetail">Material, плоские чаты, обычная навигация</string>
+    <string name="OBStudioExpressiveDock">Expressive + dock</string>
+    <string name="OBStudioExpressiveDockDetail">Карточки чатов и плавающая панель</string>
+    <string name="OBStudioClassicSpacing">Классические отступы</string>
+    <string name="OBStudioChatsCaption">%1$s · %2$s\nПример · изменения ещё не сохранены</string>
+    <string name="OBStudioSettingsCaption">%1$s · %2$s\nПример · изменения ещё не сохранены</string>
+    <string name="OBStudioNavigation">Навигация</string>
+    <string name="OBStudioWork">Работа</string>
+    <string name="OBStudioMeetLater">До встречи!</string>
+</resources>

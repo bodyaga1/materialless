@@ -60,7 +60,7 @@ def test_progressive_controls_and_preview_reuse():
     source = (ONBOARDING / "OnboardingPersonalization.java").read_text(encoding="utf-8")
     host = (ONBOARDING / "MateriallessOnboardingActivity.java").read_text(encoding="utf-8")
     assert "advancedOptions.setVisibility(advancedExpanded ? View.VISIBLE : View.GONE)" in source
-    assert "draft::chooseLayoutPreset" in source and "toggleRefreshers" in source
+    assert "draft.chooseLayoutPreset(preset)" in source and "toggleRefreshers" in source
     assert 'b.putBoolean("advancedExpanded", advancedExpanded)' in source
     assert 'b.putInt("layoutPreset", value.selectedLayoutPreset())' in source
     assert "personalization.placePreview(pinPreview)" in host

@@ -169,3 +169,156 @@ def test_every_plugin_declares_a_base_plugin_subclass(plugins):
             reasons[plugin.name] = "no class derived from BasePlugin"
     new, gone = baseline.compare(BASE_CLASS_BASELINE, reasons)
     assert not new, _report(new, gone, "without a BasePlugin subclass", reasons)
+
+
+@pytest.mark.parametrize("declarations", [
+    "__app_version__=None", "__sdk_version__=None", "__min_version__=None",
+    "__requirements__=None", "__permissions__=None", "__beta__=None",
+    "__app_version__=None\n__sdk_version__=None\n__min_version__=None\n__requirements__=None\n__permissions__=None\n__beta__=None",
+])
+def test_legacy_optional_literal_none_metadata_is_no_constraint(metadata_parser, tmp_path, declarations):
+    path = tmp_path / "reviewdemo.py"
+    path.write_text('__id__="reviewdemo"\n__name__="Review Demo"\n' + declarations + '\nraise RuntimeError("scanner must not execute")\n')
+    parsed = metadata_parser.read_metadata(str(path))
+    assert parsed["id"] == "reviewdemo" and parsed["app_version"] is None and parsed["sdk_version"] is None
+    assert parsed["requirements"] == [] and parsed["permissions"] == []
+    assert parsed["beta"] is False
+    assert parsed["permissions_declared"] is ("__permissions__" in declarations)
+    payload = json.loads(metadata_parser.read_metadata_json(str(path)))
+    assert payload == {"ok": True, "meta": parsed}
+    assert metadata_parser.source_policy(path.read_bytes(), str(path), allow_headerless=True)[0] == parsed
+
+
+@pytest.mark.parametrize("declarations, expected", [
+    ('__app_version__=None\n__min_version__="13.1.1"', ">=13.1.1"),
+    ('__min_version__=None\n__app_version__=">=13.1.1"', ">=13.1.1"),
+])
+def test_optional_null_does_not_drop_real_version_alias(metadata_parser, declarations, expected):
+    source = ('__id__="reviewdemo"\n__name__="Review Demo"\n' + declarations).encode()
+    assert metadata_parser.source_policy(source, "reviewdemo.py", allow_headerless=False)[0]["app_version"] == expected
+
+
+@pytest.mark.parametrize("source", [
+    '__id__=None\n__name__="Review Demo"\n__app_version__=None',
+    '__id__="reviewdemo"\n__name__=None\n__sdk_version__=None',
+    '__app_version__=None',  # still a managed-policy marker, not a headerless helper
+    '__beta__=None',
+    *['__id__="reviewdemo"\n__name__="Review Demo"\n' + field for field in (
+        '__app_version__=False', '__sdk_version__=""', '__min_version__="bad"',
+        '__beta__=0', '__beta__=1', '__beta__="false"', '__beta__=[]',
+        '__beta__=None if True else True', '__beta__=None\n__beta__=True',
+        '__beta__=True\n__beta__=None', '__requirements__=False', '__requirements__=[None]',
+        '__permissions__=False', '__permissions__=[None]',
+        '__app_version__=None\n__min_version__="bad"',
+        '__app_version__=None\n__app_version__="13.1.1"',
+        '__sdk_version__=None if True else "13.1.1"',
+        '__requirements__=None\nif True:\n    __requirements__=["example"]',
+    )],
+])
+def test_optional_none_does_not_weaken_strict_execution_metadata(metadata_parser, source):
+    with pytest.raises(metadata_parser.PluginMetadataError):
+        metadata_parser.source_policy(source.encode(), "reviewdemo.py", allow_headerless=True)
+
+
+def test_optional_null_policy_invalidates_old_disk_cache(metadata_parser, tmp_path):
+    from pathlib import Path
+    path = tmp_path / "reviewdemo.py"
+    path.write_text('__id__="reviewdemo"\n__name__="Review Demo"\n__app_version__=None\n__min_version__="13.1.1"\n')
+    _, key = metadata_parser._source_bytes_and_key(str(path))
+    cache = Path(metadata_parser._disk_cache_path(str(path)))
+    cache.parent.mkdir()
+    cache.write_text(json.dumps({"v": metadata_parser._DISK_CACHE_VERSION - 1, "size": key[0], "mtime_ns": key[1], "sha256": key[2],
+        "meta": {"id": "reviewdemo", "app_version": None}, "roots": []}))
+    assert metadata_parser.read_metadata(str(path))["app_version"] == ">=13.1.1"
+
+
+@pytest.mark.parametrize("value, expected", [(None, False), (False, False), (True, True)])
+def test_legacy_beta_literal_preserves_boolean_policy(metadata_parser, value, expected):
+    source = f'__id__="reviewdemo"\n__name__="Review Demo"\n__beta__={value!r}\n'.encode()
+    assert metadata_parser.source_policy(source, "reviewdemo.py", allow_headerless=False)[0]["beta"] is expected
+
+
+@pytest.mark.parametrize("declarations, app, sdk", [
+    ("__app_version__=12.9\n__sdk_version__=1.4", "12.9", "1.4"),
+    ("__app_version__=12.10\n__sdk_version__=1.10", "12.10", "1.10"),
+    ("__app_version__=12\n__sdk_version__=1", "12", "1"),
+    ("__app_version__=None\n__min_version__=12.10", ">=12.10", None),
+    ("__app_version__: str=(12.10)\n__min_version__=12.10", "12.10", None),
+    ('__app_version__=">=12.10"\n__min_version__=12.10', ">=12.10", None),
+    ("__app_version__=999999999.999999999", "999999999.999999999", None),
+])
+def test_plain_numeric_version_literals_retain_exact_spelling(metadata_parser, tmp_path, declarations, app, sdk):
+    path = tmp_path / "plainfixture.py"
+    source = ('__id__="plainfixture"\n__name__="Plain Fixture"\n' + declarations +
+              '\nraise RuntimeError("scanner must not execute")\n')
+    path.write_text(source)
+    parsed = metadata_parser.read_metadata(str(path))
+    assert parsed["app_version"] == app and parsed["sdk_version"] == sdk
+    assert json.loads(metadata_parser.read_metadata_json(str(path))) == {"ok": True, "meta": parsed}
+    assert metadata_parser.source_policy(path.read_bytes(), str(path), allow_headerless=False)[0] == parsed
+    assert metadata_parser.source_policy(source, str(path), allow_headerless=True)[0] == parsed
+
+
+@pytest.mark.parametrize("encoding, newline, cookie", [
+    ("utf-8-sig", "\r\n", ""),
+    ("latin-1", "\r\n", "# coding: latin-1"),
+    ("latin-1", "\r", "# coding: latin-1"),
+    ("latin-1", "\n", "# Café comment\n# coding: latin-1"),
+    ("latin-1", "\r", "# Café comment\r# coding: latin-1"),
+    ("latin-1", "\n", "# coding: latin-1 Café comment"),
+])
+def test_plain_numeric_literal_offsets_use_exact_decoded_source(metadata_parser, encoding, newline, cookie):
+    # The AST stores UTF-8 byte column offsets, even for Latin-1 input. A
+    # non-ASCII string on the same line must not shift the version token.
+    # The real Python parser accepts non-UTF8 comments preceding a cookie
+    # and bare CR files; don't reject these during lexical token extraction.
+    source = newline.join(filter(None, (cookie, '__id__="plainfixture"',
+              '__name__="Café"; __app_version__=12.10; __sdk_version__=1.10'))) + newline
+    raw = source.encode(encoding)
+    assert ast.parse(raw)  # all fixtures are valid Python source bytes
+    meta, _ = metadata_parser.source_policy(raw, "plainfixture.py", allow_headerless=False)
+    assert meta["name"] == "Café"
+    assert meta["app_version"] == "12.10" and meta["sdk_version"] == "1.10"
+
+
+@pytest.mark.parametrize("field, literal", [
+    ("__app_version__", "1.2e1"), ("__sdk_version__", "1e1"),
+    ("__min_version__", "1e999"), ("__app_version__", "-12.9"),
+    ("__sdk_version__", "+1.4"), ("__min_version__", "0xC"),
+    ("__app_version__", "1_2.9"), ("__sdk_version__", "1_2"),
+    ("__min_version__", "0b1100"), ("__app_version__", "12."),
+    ("__sdk_version__", ".9"), ("__min_version__", "12j"),
+    ("__app_version__", "True"), ("__sdk_version__", "False"),
+    ("__app_version__", "1234567890"), ("__sdk_version__", "1.1234567890"),
+    ("__min_version__", 'float("12.9")'), ("__app_version__", "12.9 + 0"),
+])
+def test_plain_numeric_version_policy_rejects_non_decimal_syntax(metadata_parser, field, literal):
+    source = ('__id__="plainfixture"\n__name__="Plain Fixture"\n'
+              + f'{field}={literal}\nraise RuntimeError("scanner must not execute")\n').encode()
+    with pytest.raises(metadata_parser.PluginMetadataError):
+        metadata_parser.source_policy(source, "plainfixture.py", allow_headerless=True)
+
+
+def test_plain_numeric_versions_do_not_collapse_alias_conflicts_or_duplicates(metadata_parser):
+    prefix = '__id__="plainfixture"\n__name__="Plain Fixture"\n'
+    for declarations, expected in (
+        ("__app_version__=12.10\n__min_version__=12.1", "conflicting"),
+        ("__sdk_version__=1.4\n__sdk_version__=1.4", "duplicate"),
+        ("__app_version__=12.10\n__app_version__=None", "duplicate"),
+    ):
+        with pytest.raises(metadata_parser.PluginMetadataError, match=expected):
+            metadata_parser.source_policy((prefix + declarations).encode(), "plainfixture.py", allow_headerless=False)
+    with pytest.raises(metadata_parser.PluginMetadataError):
+        metadata_parser.source_policy(b"__app_version__=12.9", "helper.py", allow_headerless=True)
+
+
+def test_numeric_policy_invalidates_prior_disk_cache(metadata_parser, tmp_path):
+    from pathlib import Path
+    path = tmp_path / "plainfixture.py"
+    path.write_text('__id__="plainfixture"\n__name__="Plain Fixture"\n__app_version__=12.10\n')
+    _, key = metadata_parser._source_bytes_and_key(str(path))
+    cache = Path(metadata_parser._disk_cache_path(str(path)))
+    cache.parent.mkdir()
+    cache.write_text(json.dumps({"v": metadata_parser._DISK_CACHE_VERSION - 1, "size": key[0],
+        "mtime_ns": key[1], "sha256": key[2], "meta": {"id": "plainfixture", "app_version": "12.1"}, "roots": []}))
+    assert metadata_parser.read_metadata(str(path))["app_version"] == "12.10"

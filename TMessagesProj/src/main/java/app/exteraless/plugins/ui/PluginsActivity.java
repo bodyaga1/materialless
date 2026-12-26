@@ -5,6 +5,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -19,6 +20,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -28,6 +30,7 @@ import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Cells.TextCheckCell;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.PopupSwipeBackLayout;
 import org.telegram.ui.Components.UItem;
@@ -37,9 +40,11 @@ import org.telegram.ui.Components.UniversalRecyclerView;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -50,6 +55,8 @@ import java.util.regex.Pattern;
 
 import app.exteraless.plugins.Plugin;
 import app.exteraless.plugins.PluginInstallHelper;
+import app.exteraless.plugins.PluginSinkGate;
+import app.exteraless.plugins.PluginsBackup;
 import app.exteraless.plugins.PluginSortMode;
 import app.exteraless.plugins.PluginsController;
 import app.exteraless.plugins.PythonPluginsEngine;
@@ -70,7 +77,7 @@ import app.exteraless.plugins.ui.components.PluginSettingsLinkDelegate;
  * живут на втором экране, а не свалены сюда: раньше всё было одним списком, и
  * это ощутимо расходилось с оригиналом.
  */
-public class PluginsActivity extends BaseFragment {
+public class PluginsActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
 
     private static final int MENU_SEARCH = 0;
     private static final int MENU_INFO = 1;
@@ -92,6 +99,37 @@ public class PluginsActivity extends BaseFragment {
     private String searchQuery;
     private final Map<PluginSortMode, ActionBarMenuSubItem> sortItems = new EnumMap<>(PluginSortMode.class);
     private ActionBarMenuSubItem reverseOrderItem;
+    private int backupImportGeneration;
+    private PluginsBackup.RestoreSession pendingBackupRestore;
+    private AlertDialog backupConfirmationDialog;
+    private boolean resumeBackupConfirmation;
+    private int pendingBackupError;
+    private PluginsBackup.ImportResult pendingBackupResult;
+    private final Map<String, Object> pendingPluginDisables = new HashMap<>();
+
+    @Override
+    public boolean onFragmentCreate() {
+        if (!super.onFragmentCreate()) return false;
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.pluginsUpdated);
+        return true;
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        backupImportGeneration++;
+        discardPendingBackupRestore();
+        pendingPluginDisables.clear();
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.pluginsUpdated);
+        super.onFragmentDestroy();
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id != NotificationCenter.pluginsUpdated || isFinished || fragmentView == null || listView == null) return;
+        if (!isPaused()) showWatchdogNotices();
+        refreshPlugins();
+        updateRows();
+    }
 
     @Override
     public View createView(Context context) {
@@ -163,7 +201,7 @@ public class PluginsActivity extends BaseFragment {
         FrameLayout contentView = new FrameLayout(context);
         contentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
 
-        refreshPlugins(false);
+        refreshPlugins();
         emptyCell = new PluginsEmptyCell(context, getCurrentAccount());
         listView = new UniversalRecyclerView(this, this::fillItems, this::onItemClick,
                 this::onItemLongClick) {
@@ -187,12 +225,9 @@ public class PluginsActivity extends BaseFragment {
 
     // ---------- список ----------
 
-    private void refreshPlugins(boolean rescan) {
+    /** Only refresh the registry snapshot. Source scans belong on a worker. */
+    private void refreshPlugins() {
         PluginsController controller = PluginsController.getInstance();
-        if (rescan && controller.isEngineEnabled()) {
-            // Движок стартует асинхронно; rescan сам выйдет, если он ещё не поднялся.
-            controller.rescanPlugins();
-        }
         plugins.clear();
         plugins.addAll(controller.getPluginsSnapshot());
         final Set<String> pinnedIds = new HashSet<>();
@@ -262,7 +297,7 @@ public class PluginsActivity extends BaseFragment {
 
     private void applySort() {
         updateSortChecks();
-        refreshPlugins(false);
+        refreshPlugins();
         updateRows();
     }
 
@@ -309,47 +344,269 @@ public class PluginsActivity extends BaseFragment {
         }
     }
 
+    private void discardPendingBackupRestore() {
+        PluginsBackup.RestoreSession session = pendingBackupRestore;
+        pendingBackupRestore = null;
+        pendingBackupError = 0;
+        pendingBackupResult = null;
+        resumeBackupConfirmation = false;
+        AlertDialog dialog = backupConfirmationDialog;
+        backupConfirmationDialog = null;
+        if (session != null) session.discard();
+        if (dialog != null && dialog.isShowing()) dialog.dismiss();
+    }
+
     private void importPluginsFromUri(Uri uri) {
         Activity activity = getParentActivity();
-        if (activity == null) {
+        if (isFinished || activity == null || PluginSinkGate.refuseFromPlugin("restorePluginBackup", false)) return;
+        final int generation = ++backupImportGeneration;
+        discardPendingBackupRestore();
+        if (PluginsController.getInstance().isReplacementRecoveryUnavailable()) {
+            pendingBackupError = R.string.PluginsOperationBusy;
+            deliverPendingBackupUi();
             return;
         }
-        File archive = new File(activity.getCacheDir(), "plugins_backup.zip");
-        try (InputStream in = activity.getContentResolver().openInputStream(uri);
-             FileOutputStream out = new FileOutputStream(archive)) {
-            byte[] buffer = new byte[8192];
-            int read;
-            while (in != null && (read = in.read(buffer)) > 0) {
-                out.write(buffer, 0, read);
-            }
+        final Context context = activity.getApplicationContext();
+        WeakReference<PluginsActivity> target = new WeakReference<>(this);
+        boolean queued;
+        try {
+            queued = org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+                PluginsBackup.RestoreSession prepared = null;
+                try (InputStream input = context.getContentResolver().openInputStream(uri)) {
+                    prepared = PluginsBackup.prepareRestore(context, input);
+                } catch (Exception e) {
+                    if (prepared != null) prepared.discard();
+                    prepared = null;
+                    FileLog.e("PluginsActivity: cannot read backup", e);
+                }
+                final PluginsBackup.RestoreSession session = prepared;
+                AndroidUtilities.runOnUIThread(() -> {
+                    PluginsActivity fragment = target.get();
+                    if (fragment == null || fragment.isFinished || generation != fragment.backupImportGeneration) {
+                        if (session != null) session.discard();
+                        return;
+                    }
+                    fragment.pendingBackupRestore = session;
+                    if (session == null) fragment.pendingBackupError = R.string.PluginsImportInvalid;
+                    fragment.deliverPendingBackupUi();
+                });
+            });
         } catch (Exception e) {
-            FileLog.e("PluginsActivity: cannot read backup", e);
-            BulletinFactory.of(this).createErrorBulletin(getString(R.string.PluginsImportInvalid)).show();
-            return;
+            FileLog.e("PluginsActivity: cannot queue backup preparation", e);
+            queued = false;
         }
-        List<app.exteraless.plugins.PluginsBackup.Entry> entries = app.exteraless.plugins.PluginsBackup.read(archive);
-        if (entries == null || entries.isEmpty()) {
-            BulletinFactory.of(this).createErrorBulletin(getString(R.string.PluginsImportInvalid)).show();
-            return;
+        if (!queued) {
+            pendingBackupError = R.string.PluginsOperationBusy;
+            deliverPendingBackupUi();
         }
+    }
+
+    private void deliverPendingBackupUi() {
+        if (!canShowBackupResult() || backupConfirmationDialog != null) return;
+        Dialog visible = getVisibleDialog();
+        // Keep the request on this fragment, but do not displace another prompt.
+        if (visible != null && visible.isShowing()) return;
+        if (pendingBackupRestore != null) {
+            showBackupRestoreConfirmation(backupImportGeneration, pendingBackupRestore);
+        } else if (pendingBackupError != 0) {
+            final int error = pendingBackupError;
+            pendingBackupError = 0;
+            BulletinFactory.of(this).createErrorBulletin(getString(error)).show();
+        } else if (pendingBackupResult != null) {
+            final PluginsBackup.ImportResult result = pendingBackupResult;
+            pendingBackupResult = null;
+            showBackupRestoreResult(backupImportGeneration, result);
+        }
+    }
+
+    private void postPendingBackupUi() {
+        if (pendingBackupRestore == null && pendingBackupError == 0 && pendingBackupResult == null) return;
+        WeakReference<PluginsActivity> target = new WeakReference<>(this);
+        AndroidUtilities.runOnUIThread(() -> {
+            PluginsActivity fragment = target.get();
+            if (fragment != null) fragment.deliverPendingBackupUi();
+        });
+    }
+
+    private void showBackupRestoreConfirmation(int generation, PluginsBackup.RestoreSession session) {
+        Activity activity = getParentActivity();
+        List<PluginsBackup.Entry> entries = session.getEntries();
         StringBuilder names = new StringBuilder();
         for (int i = 0; i < entries.size() && i < 12; i++) {
             names.append("\n• ").append(entries.get(i).name);
         }
-        if (entries.size() > 12) {
-            names.append("\n…");
+        if (entries.size() > 12) names.append("\n…");
+        WeakReference<PluginsActivity> target = new WeakReference<>(this);
+        boolean shown = false;
+        try {
+            AlertDialog dialog = new AlertDialog.Builder(activity)
+                    .setTitle(getString(R.string.PluginsImportAll))
+                    .setMessage(LocaleController.formatString(R.string.PluginsImportConfirm, entries.size()) + "\n" + names)
+                    .setPositiveButton(getString(R.string.Import), (d, w) -> {
+                        if (!canShowBackupResult() || generation != backupImportGeneration
+                                || d != backupConfirmationDialog || pendingBackupRestore != session) return;
+                        if (session.importAll(result -> {
+                            PluginsActivity fragment = target.get();
+                            if (fragment != null) fragment.finishBackupRestore(generation, result);
+                        })) {
+                            // A claimed restore owns its files and must not be re-confirmed.
+                            pendingBackupRestore = null;
+                        } else {
+                            pendingBackupError = R.string.PluginsOperationBusy;
+                        }
+                    })
+                    .setNegativeButton(getString(R.string.Cancel), null)
+                    .create();
+            backupConfirmationDialog = dialog;
+            shown = showDialog(dialog, ignored -> {
+                if (backupConfirmationDialog != dialog) return;
+                backupConfirmationDialog = null;
+                final boolean restoreOnResume = resumeBackupConfirmation && generation == backupImportGeneration;
+                resumeBackupConfirmation = false;
+                if (!restoreOnResume && pendingBackupRestore == session) {
+                    pendingBackupRestore = null;
+                    session.discard();
+                }
+                postPendingBackupUi();
+            }) != null;
+        } catch (Exception e) {
+            FileLog.e("PluginsActivity: cannot show backup confirmation", e);
+        } finally {
+            if (!shown) {
+                backupConfirmationDialog = null;
+                if (pendingBackupRestore == session) pendingBackupRestore = null;
+                session.discard();
+                if (canShowBackupResult()) {
+                    BulletinFactory.of(this).createErrorBulletin(getString(R.string.PluginsOperationBusy)).show();
+                }
+            }
         }
+    }
+
+    private void finishBackupRestore(int generation, PluginsBackup.ImportResult result) {
+        if (isFinished || generation != backupImportGeneration) return;
+        pendingBackupResult = result;
+        deliverPendingBackupUi();
+    }
+
+    private void showBackupRestoreResult(int generation, PluginsBackup.ImportResult result) {
+        refreshPlugins();
+        updateRows();
+        String summary = LocaleController.formatString(R.string.PluginsImportDone, result.imported, result.total);
+        if (result.imported == result.total && result.stopKind == PluginsBackup.StopKind.NONE && result.failures.isEmpty()) {
+            BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, summary).show();
+            return;
+        }
+        // Results never replace a confirmation with a modal report. The user
+        // can explicitly open the per-plugin details from the bulletin.
+        BulletinFactory.of(this).createSimpleBulletin(R.raw.error,
+                summary, backupStopText(result.stopKind, false), getString(R.string.MoreInfo),
+                () -> {
+                    if (generation == backupImportGeneration) showBackupRestoreReport(result);
+                }).show();
+    }
+
+    private boolean canShowBackupResult() {
+        return !isFinished && !isPaused() && !inTransitionAnimation && fragmentView != null && listView != null
+                && getParentActivity() != null && isLastFragment() && !getParentLayout().isSwipeInProgress()
+                && !getParentLayout().isTransitionAnimationInProgress();
+    }
+
+    @Override
+    public boolean dismissDialogOnPause(Dialog dialog) {
+        final boolean dismiss = super.dismissDialogOnPause(dialog);
+        if (dismiss && dialog == backupConfirmationDialog && pendingBackupRestore != null) {
+            // Close the visible modal while covered; keep the unclaimed session.
+            resumeBackupConfirmation = true;
+        }
+        return dismiss;
+    }
+
+    @Override
+    protected void onDialogDismiss(Dialog dialog) {
+        super.onDialogDismiss(dialog);
+        // BaseFragment clears its visible-dialog pointer after this callback.
+        postPendingBackupUi();
+    }
+
+    @Override
+    public void onBecomeFullyVisible() {
+        super.onBecomeFullyVisible();
+        postPendingBackupUi();
+    }
+
+    @Override
+    public void prepareFragmentToSlide(boolean topFragment, boolean beginSlide) {
+        super.prepareFragmentToSlide(topFragment, beginSlide);
+        if (!beginSlide) postPendingBackupUi();
+    }
+
+    private String backupStopText(PluginsBackup.StopKind kind, boolean detailed) {
+        switch (kind) {
+            case SAFE_MODE:
+                return getString(detailed ? R.string.PluginsImportSafeModeDetail : R.string.PluginsImportSafeModeHold);
+            case ENGINE_OFF:
+                return getString(detailed ? R.string.PluginsImportEngineOffDetail : R.string.PluginsImportEngineOffHold);
+            case ENGINE_BUSY:
+                return getString(R.string.PluginsImportEngineBusyHold);
+            case RECOVERY:
+                return getString(detailed ? R.string.PluginsRecoveryRequired : R.string.PluginsImportRecoveryHold);
+            case SOURCE_CONFLICT:
+                return getString(detailed ? R.string.PluginsImportSourceConflictDetail : R.string.PluginsImportSourceConflictHold);
+            case OTHER:
+                return getString(R.string.PluginsImportStopped);
+            case NONE:
+            default:
+                return getString(R.string.PluginsImportIncomplete);
+        }
+    }
+
+    private static String boundedBackupDetail(String text, int limit) {
+        if (text == null) return "";
+        // Keep untrusted manifest/error text plain and bounded before rendering.
+        if (text.length() > limit) text = text.substring(0, limit) + "…";
+        return text.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ').trim();
+    }
+
+    private String buildBackupRestoreReport(PluginsBackup.ImportResult result, int maxFailures, int detailLimit) {
+        StringBuilder report = new StringBuilder(LocaleController.formatString(
+                R.string.PluginsImportDone, result.imported, result.total));
+        if (result.preflightBlocked) report.append("\n\n").append(getString(R.string.PluginsImportNoAttempt));
+        if (result.stopKind != PluginsBackup.StopKind.NONE) {
+            report.append("\n\n").append(backupStopText(result.stopKind, true));
+        }
+        String reason = boundedBackupDetail(result.stopReason, detailLimit);
+        if (!reason.isEmpty()) report.append("\n\n").append(reason);
+        if (!result.failures.isEmpty()) {
+            report.append("\n\n").append(getString(R.string.PluginsImportFailureDetails));
+            int shown = Math.min(maxFailures, result.failures.size());
+            for (int i = 0; i < shown; i++) {
+                PluginsBackup.Failure failure = result.failures.get(i);
+                String id = boundedBackupDetail(failure.id, 80);
+                String error = boundedBackupDetail(failure.reason, detailLimit);
+                report.append("\n• ").append(id.isEmpty() ? "?" : id).append(": ")
+                        .append(error.isEmpty() ? getString(R.string.UnknownError) : error);
+            }
+            int omitted = result.failures.size() - shown;
+            if (omitted > 0) report.append('\n').append(LocaleController.formatString(R.string.PluginsImportMoreFailures, omitted));
+        }
+        return report.toString();
+    }
+
+    private void showBackupRestoreReport(PluginsBackup.ImportResult result) {
+        // A later restore's pending confirmation must never be dismissed by an
+        // older result. Wait for the user to finish that confirmation first.
+        if (!canShowBackupResult() || pendingBackupRestore != null) return;
+        Activity activity = getParentActivity();
         showDialog(new AlertDialog.Builder(activity)
-                .setTitle(getString(R.string.PluginsImportAll))
-                .setMessage(LocaleController.formatString(R.string.PluginsImportConfirm, entries.size()) + "\n" + names)
-                .setPositiveButton(getString(R.string.Import), (d, w) -> app.exteraless.plugins.PluginsBackup.importAll(archive, entries, (imported, total) -> {
-                    archive.delete();
-                    refreshPlugins(false);
-                    updateRows();
-                    BulletinFactory.of(this).createSimpleBulletin(imported > 0 ? R.raw.contact_check : R.raw.error,
-                            LocaleController.formatString(R.string.PluginsImportDone, imported, total)).show();
-                }))
-                .setNegativeButton(getString(R.string.Cancel), null)
+                .setTitle(getString(R.string.PluginsImportResult))
+                .setMessage(buildBackupRestoreReport(result, 8, 320))
+                .setNeutralButton(getString(R.string.PluginsInstallCopyReport), (d, w) -> {
+                    if (!canShowBackupResult()) return;
+                    AndroidUtilities.addToClipboard(buildBackupRestoreReport(result, 100, 1000));
+                    BulletinFactory.of(this).createCopyBulletin(getString(R.string.TextCopied)).show();
+                })
+                .setPositiveButton(getString(R.string.OK), null)
                 .create());
     }
 
@@ -370,12 +627,24 @@ public class PluginsActivity extends BaseFragment {
         });
     }
 
+    private boolean addEngineToggleRow(ArrayList<UItem> items, PluginsController controller) {
+        if (controller.isReplacementRecoveryUnavailable()) {
+            // Recovery is not a user decision to turn the engine off. Keep the
+            // requested switch state visible but disabled until the gate settles.
+            items.add(PluginUiItem.engineToggle(ID_ENGINE_TOGGLE,
+                    getString(R.string.EnablePluginsEngine), controller.isEngineRequested()).setEnabled(false));
+            items.add(UItem.asShadow(getString(controller.isReplacementRecoveryPending()
+                    ? R.string.PluginsRecoveryInProgress : R.string.PluginsRecoveryRequired)));
+            return false;
+        }
+        boolean enabled = controller.isEngineEnabled();
+        items.add(PluginUiItem.engineToggle(ID_ENGINE_TOGGLE, getString(R.string.EnablePluginsEngine), enabled));
+        return enabled;
+    }
+
     private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         PluginsController controller = PluginsController.getInstance();
-        boolean engineEnabled = controller.isEngineEnabled();
-
-        items.add(PluginUiItem.engineToggle(ID_ENGINE_TOGGLE,
-                getString(R.string.EnablePluginsEngine), engineEnabled));
+        boolean engineEnabled = addEngineToggleRow(items, controller);
         if (!engineEnabled) {
             return;
         }
@@ -448,17 +717,7 @@ public class PluginsActivity extends BaseFragment {
 
         @Override
         public void pinPlugin(View view) {
-            PluginsController controller = PluginsController.getInstance();
-            boolean pinned = !controller.isPluginPinned(plugin.id);
-            controller.setPluginPinned(plugin.id, pinned);
-            refreshPlugins(false);
-            updateRows();
-            if (getContext() != null) {
-                org.telegram.ui.Components.BulletinFactory.of(PluginsActivity.this)
-                        .createSimpleBulletin(pinned ? R.raw.ic_pin : R.raw.ic_unpin,
-                                getString(pinned ? R.string.PluginsPinned : R.string.PluginsUnpinned))
-                        .show();
-            }
+            togglePluginPin(plugin);
         }
 
         @Override
@@ -476,7 +735,9 @@ public class PluginsActivity extends BaseFragment {
 
         @Override
         public void openPluginPermissions() {
-            presentFragment(new PluginPermissionsActivity(plugin.id));
+            if (!PluginsController.getInstance().isMalformedPluginSource(plugin.id)) {
+                presentFragment(new PluginPermissionsActivity(plugin.id));
+            }
         }
 
         @Override
@@ -541,26 +802,88 @@ public class PluginsActivity extends BaseFragment {
         }
     }
 
-    /**
-     * Включить или выключить плагин.
-     *
-     * setPluginEnabled возвращает «получилось ли», а не новое состояние,
-     * поэтому спрашиваем сам плагин: при неудачной загрузке он останется
-     * выключенным, и тумблер должен показать именно это.
-     */
+    /** The visible state of a failed load remains OFF and can still be retried. */
     private void togglePlugin(Plugin plugin) {
         PluginsController controller = PluginsController.getInstance();
-        if (!controller.isEngineEnabled()) {
+        if (!controller.isEngineEnabled() || !canShowPluginToggleResult()) {
             return;
         }
-        controller.setPluginEnabled(plugin.id, !plugin.enabled, failedId -> {
-            Plugin updated = controller.getPlugin(plugin.id);
-            boolean enabled = updated != null && updated.enabled;
-            updateRows();
-            if (enabled && updated.loadError != null && getParentActivity() != null) {
-                showPluginInfo(updated);
+        final String pluginId = plugin.id;
+        // A durable disable may have changed the row before teardown completes.
+        // Another tap must not turn it back on while that request is pending,
+        // or after an incomplete teardown leaves its durable OFF marker set.
+        if (pendingPluginDisables.containsKey(pluginId) || controller.isPluginDisableUnfinished(pluginId)
+                || plugin.isEnabled()) {
+            requestPluginDisable(controller, pluginId);
+            return;
+        }
+        if (PluginInstallHelper.showAppVersionReviewIfNeeded(getParentActivity(), plugin)) {
+            return;
+        }
+        WeakReference<PluginsActivity> target = new WeakReference<>(this);
+        controller.setPluginEnabled(pluginId, true, failedId -> {
+            PluginsActivity fragment = target.get();
+            if (fragment == null || !fragment.canShowPluginToggleResult()) return;
+            Plugin updated = controller.getPlugin(pluginId);
+            fragment.refreshPlugins();
+            fragment.updateRows();
+            if (updated != null && updated.enabled && updated.loadError != null) {
+                fragment.showPluginInfo(updated);
+            } else if (failedId != null) {
+                BulletinFactory.of(fragment).createErrorBulletin(
+                        LocaleController.formatString(R.string.PluginEnableFailed, pluginId)).show();
             }
         });
+    }
+
+    private boolean canShowPluginToggleResult() {
+        Activity activity = getParentActivity();
+        return !isFinished && !isPaused() && fragmentView != null && listView != null &&
+                activity != null && !activity.isFinishing() && !activity.isDestroyed();
+    }
+
+    private void requestPluginDisable(PluginsController controller, String pluginId) {
+        if (pendingPluginDisables.containsKey(pluginId)) {
+            showPluginDisablePending(pluginId);
+            return;
+        }
+        final Object request = new Object();
+        pendingPluginDisables.put(pluginId, request);
+        WeakReference<PluginsActivity> target = new WeakReference<>(this);
+        controller.setPluginEnabled(pluginId, false, failedId -> {
+            // A failure is significant even if the manager is no longer visible.
+            if (failedId != null) FileLog.w("PluginsActivity: disable did not complete for " + pluginId);
+            PluginsActivity fragment = target.get();
+            if (fragment == null || fragment.pendingPluginDisables.get(pluginId) != request) return;
+            fragment.pendingPluginDisables.remove(pluginId);
+            if (!fragment.canShowPluginToggleResult()) return;
+            fragment.refreshPlugins();
+            fragment.updateRows();
+            if (failedId != null) {
+                BulletinFactory.of(fragment).createErrorBulletin(
+                        LocaleController.formatString(R.string.PluginDisableFailed, pluginId)).show();
+            }
+        });
+        // Keep ordinary successful user toggles quiet; only announce waiting if
+        // the terminal result has not arrived. No claim that running code stopped.
+        AndroidUtilities.runOnUIThread(() -> {
+            PluginsActivity fragment = target.get();
+            if (fragment != null && fragment.pendingPluginDisables.get(pluginId) == request
+                    && fragment.canShowPluginToggleResult()) {
+                fragment.showPluginDisablePending(pluginId);
+            }
+        }, 500);
+    }
+
+    private void showPluginDisablePending(String pluginId) {
+        BulletinFactory.of(this).createSimpleBulletin(R.raw.chats_infotip,
+                LocaleController.formatString(R.string.PluginDisablePending, pluginId)).show();
+    }
+
+    public void refreshAfterInstall() {
+        if (isFinished) return;
+        refreshPlugins();
+        updateRows();
     }
 
     private void updateRows() {
@@ -571,26 +894,47 @@ public class PluginsActivity extends BaseFragment {
 
     // ---------- клики ----------
 
-    private void onItemClick(UItem item, View view, int position, float x, float y) {
+    private void togglePluginPin(Plugin plugin) {
         PluginsController controller = PluginsController.getInstance();
-        if (item.id == ID_ENGINE_TOGGLE) {
-            boolean enabling = !controller.isEngineEnabled();
-            controller.setEngineEnabled(enabling);
+        boolean pinned = !controller.isPluginPinned(plugin.id);
+        boolean accepted = controller.trySetPluginPinned(plugin.id, pinned);
+        refreshPlugins();
+        updateRows();
+        if (getContext() == null) return;
+        if (!accepted) {
+            BulletinFactory.of(this).createErrorBulletin(getString(controller.isReplacementRecoveryUnavailable()
+                    ? R.string.PluginsRecoveryRequired : R.string.PluginsOperationBusy)).show();
+            return;
+        }
+        BulletinFactory.of(this).createSimpleBulletin(pinned ? R.raw.ic_pin : R.raw.ic_unpin,
+                getString(pinned ? R.string.PluginsPinned : R.string.PluginsUnpinned)).show();
+    }
+
+    private void toggleEngine(UItem item, View view) {
+        PluginsController controller = PluginsController.getInstance();
+        if (controller.isReplacementRecoveryUnavailable()) {
+            refreshPlugins();
             updateRows();
-            if (enabling) {
-                // Python поднимается асинхронно (около 240 мс на Pixel 7), а
-                // rescanPlugins до его старта выходит рано. Без обновления по
-                // готовности пользователь видит пустой список при уже лежащих
-                // плагинах, и помогает только выйти и вернуться.
-                PythonPluginsEngine.getInstance().ensureStarted(
-                        org.telegram.messenger.ApplicationLoader.applicationContext,
-                        ok -> AndroidUtilities.runOnUIThread(() -> {
-                            if (getParentActivity() != null) {
-                                refreshPlugins(true);
-                                updateRows();
-                            }
-                        }));
-            }
+            return;
+        }
+        // The adapter can contain the new row while the tapped view still
+        // displays the old one. Never invert an unseen master-switch state.
+        if (!item.enabled || !(view instanceof TextCheckCell) || !view.isEnabled()
+                || ((TextCheckCell) view).isChecked() != item.checked
+                || item.checked != controller.isEngineEnabled()) {
+            refreshPlugins();
+            updateRows();
+            return;
+        }
+        controller.setEngineEnabled(!item.checked);
+        // The controller publishes again after the asynchronous startup scan.
+        refreshPlugins();
+        updateRows();
+    }
+
+    private void onItemClick(UItem item, View view, int position, float x, float y) {
+        if (item.id == ID_ENGINE_TOGGLE) {
+            toggleEngine(item, view);
             return;
         }
         // По карточке кликов не ждём: у неё свои кнопки и свой тумблер.
@@ -661,22 +1005,27 @@ public class PluginsActivity extends BaseFragment {
         PluginsController controller = PluginsController.getInstance();
         ArrayList<CharSequence> labels = new ArrayList<>();
         ArrayList<Integer> actions = new ArrayList<>();
-        if (plugin.hasSettings && plugin.loaded) {
+        boolean quarantined = controller.isMalformedPluginSource(plugin.id);
+        if (!quarantined && plugin.hasSettings && plugin.loaded) {
             labels.add(getString(R.string.PluginsMenuOpenSettings));
             actions.add(0);
         }
-        if (controller.isDeveloperMode()) {
+        if (!quarantined && controller.isDeveloperMode() && controller.isEngineEnabled() && !controller.isSafeMode() && plugin.enabled) {
             labels.add(getString(R.string.PluginsMenuReload));
             actions.add(1);
         }
         // Разрешения — рядом с настройками плагина: это второе, что о плагине
         // хотят узнать после того, что он умеет настраивать.
-        labels.add(getString(R.string.PluginPermissions));
-        actions.add(4);
+        if (!quarantined) {
+            labels.add(getString(R.string.PluginPermissions));
+            actions.add(4);
+        }
         labels.add(getString(R.string.PluginsMenuInfo));
         actions.add(5);
-        labels.add(getString(R.string.PluginsMenuCopyId));
-        actions.add(2);
+        if (!quarantined) {
+            labels.add(getString(R.string.PluginsMenuCopyId));
+            actions.add(2);
+        }
         labels.add(getString(R.string.PluginsMenuDelete));
         actions.add(3);
 
@@ -687,10 +1036,7 @@ public class PluginsActivity extends BaseFragment {
             if (action == 0) {
                 PythonPluginsEngine.getInstance().openPluginSettings(plugin, this);
             } else if (action == 1) {
-                controller.reloadPlugin(plugin.id, () -> {
-                    refreshPlugins(false);
-                    updateRows();
-                });
+                requestPluginReload(plugin.id);
             } else if (action == 2) {
                 AndroidUtilities.addToClipboard(plugin.id);
             } else if (action == 3) {
@@ -704,19 +1050,79 @@ public class PluginsActivity extends BaseFragment {
         showDialog(builder.create());
     }
 
+    private void requestPluginReload(String pluginId) {
+        WeakReference<PluginsActivity> reference = new WeakReference<>(this);
+        PluginsController.getInstance().reloadPluginWithResult(pluginId, result -> {
+            PluginsActivity activity = reference.get();
+            if (activity == null || activity.isFinished || activity.isPaused()) return;
+            activity.refreshPlugins();
+            activity.updateRows();
+            PluginPermissionsActivity.showReloadFeedback(activity, result, false);
+        });
+    }
+
+    private long deleteDialogGeneration;
+
     private void showDeleteDialog(Plugin plugin) {
-        Activity activity = getParentActivity();
-        if (activity == null) {
+        if (isFinished || isPaused() || getParentActivity() == null) return;
+        PluginsController controller = PluginsController.getInstance();
+        final String rowId = plugin.id;
+        final boolean malformed = controller.isMalformedPluginSource(rowId);
+        if (malformed ? controller.isMalformedUninstallPending(rowId) : controller.isInstalledUninstallPending(rowId)) {
+            BulletinFactory.of(this).createErrorBulletin(getString(R.string.PluginsOperationBusy)).show();
             return;
         }
+        final long request = ++deleteDialogGeneration;
+        if (malformed) {
+            showDeleteConfirmation(rowId, true, controller.getMalformedCleanupId(rowId),
+                    controller.getMalformedSourceDigest(rowId), null);
+            return;
+        }
+        // Static preview binds this dialog to the real registered file, not just
+        // the ID from a stale row. It must not hash an archive on the UI thread.
+        WeakReference<PluginsActivity> target = new WeakReference<>(this);
+        WeakReference<android.app.Dialog> origin = new WeakReference<>(getVisibleDialog());
+        boolean queued = controller.prepareInstalledUninstallReview(rowId, plugin, review -> {
+            PluginsActivity fragment = target.get();
+            if (fragment == null || fragment.isFinished || fragment.isPaused() || fragment.fragmentView == null
+                    || fragment.listView == null || fragment.getParentActivity() == null || fragment.deleteDialogGeneration != request) return;
+            // The originating menu may still be dismissing. Never replace a
+            // different dialog which the user opened while previewing.
+            android.app.Dialog visible = fragment.getVisibleDialog();
+            if (visible != null && visible != origin.get() && visible.isShowing()) return;
+            if (review == null) fragment.finishDeleteResult(false, true);
+            else fragment.showDeleteConfirmation(rowId, false, null, null, review);
+        });
+        if (!queued) finishDeleteResult(false, true);
+    }
+
+    private void showDeleteConfirmation(String rowId, boolean malformed, String cleanupId, String reviewedDigest,
+                                        PluginsController.InstalledUninstallReview review) {
+        Activity activity = getParentActivity();
+        if (activity == null || isFinished || isPaused() || (!malformed && review == null)) return;
         AlertDialog.Builder builder = new AlertDialog.Builder(activity);
         builder.setTitle(getString(R.string.PluginsMenuDelete));
-        builder.setMessage(LocaleController.formatString(R.string.PluginsDeleteConfirm,
-                plugin.getDisplayName()));
+        PluginsController controller = PluginsController.getInstance();
+        if (cleanupId != null) {
+            builder.setMessage(LocaleController.formatString(R.string.PluginsDeleteMalformedStateConfirm,
+                    rowId, cleanupId));
+        } else {
+            int confirmation = malformed ? R.string.PluginsDeleteMalformedFileConfirm : R.string.PluginsDeleteConfirm;
+            builder.setMessage(LocaleController.formatString(confirmation, malformed ? rowId : review.getDisplayName()));
+        }
+        final boolean[] submitted = {false};
         builder.setPositiveButton(getString(R.string.Delete), (dialog, which) -> {
-            PluginsController.getInstance().uninstallPlugin(plugin.id);
-            refreshPlugins(false);
-            updateRows();
+            if (submitted[0] || isFinished || isPaused()) return;
+            submitted[0] = true;
+            // The worker may finish after this fragment has left the stack.
+            WeakReference<PluginsActivity> target = new WeakReference<>(this);
+            org.telegram.messenger.Utilities.Callback<Boolean> callback = removed -> {
+                PluginsActivity fragment = target.get();
+                if (fragment != null) fragment.finishDeleteResult(removed, !malformed);
+            };
+            boolean queued = malformed ? controller.uninstallMalformedSourceAsync(rowId, cleanupId, reviewedDigest, callback)
+                    : controller.uninstallInstalledSourceAsync(review, callback);
+            if (!queued) finishDeleteResult(false, !malformed);
         });
         builder.setNegativeButton(getString(R.string.Cancel), null);
         AlertDialog dialog = builder.create();
@@ -724,6 +1130,23 @@ public class PluginsActivity extends BaseFragment {
         View button = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         if (button instanceof android.widget.TextView) {
             ((android.widget.TextView) button).setTextColor(Theme.getColor(Theme.key_text_RedBold));
+        }
+    }
+
+    private void finishDeleteResult(boolean removed, boolean rescanOnFailure) {
+        if (isFinished || isPaused() || fragmentView == null || listView == null || getParentActivity() == null) return;
+        refreshPlugins();
+        updateRows();
+        if (!removed) {
+            BulletinFactory.of(this).createErrorBulletin(getString(R.string.PluginsDeleteFailed)).show();
+            PluginsController controller = PluginsController.getInstance();
+            if (rescanOnFailure && controller.isEngineEnabled()) {
+                controller.rescanPlugins(() -> {
+                    if (isFinished || isPaused() || fragmentView == null || listView == null) return;
+                    refreshPlugins();
+                    updateRows();
+                });
+            }
         }
     }
 
@@ -819,11 +1242,11 @@ public class PluginsActivity extends BaseFragment {
         return uri.getLastPathSegment();
     }
 
-    @Override
-    public void onResume() {
-        super.onResume();
+    private void showWatchdogNotices() {
+        PluginsController controller = PluginsController.getInstance();
+        if (controller.isReplacementRecoveryUnavailable() || getParentActivity() == null) return;
         // Однократное уведомление о плагине, отключённом watchdog'ом после падений.
-        PluginsWatchdog watchdog = PluginsController.getInstance().getWatchdog();
+        PluginsWatchdog watchdog = controller.getWatchdog();
         if (watchdog != null && getParentActivity() != null && watchdog.consumeAutoSafeMode()) {
             showDialog(new AlertDialog.Builder(getParentActivity())
                     .setTitle(getString(R.string.PluginsSafeMode))
@@ -839,17 +1262,24 @@ public class PluginsActivity extends BaseFragment {
                     .setPositiveButton(getString(R.string.OK), null)
                     .create());
         }
-        refreshPlugins(false);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        showWatchdogNotices();
+        refreshPlugins();
         updateRows();
         if (PluginsController.getInstance().isEngineEnabled()) {
             PluginsController.getInstance().rescanPlugins(() -> {
-                if (fragmentView == null) {
+                if (isFinished || fragmentView == null) {
                     return;
                 }
-                refreshPlugins(false);
+                refreshPlugins();
                 updateRows();
             });
         }
+        postPendingBackupUi();
     }
 
     private void clearNewBadges() {

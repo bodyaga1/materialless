@@ -384,7 +384,7 @@ def _is_runtime_file(path: Optional[str]) -> bool:
 
 _SENSITIVE_NAMES = ("tgnet.dat", "cache4.db", "userconfing", "userconfig", "accounts_map.json",
                     "passcode", "file_to_path.db")
-_SENSITIVE_DIRS = ("/shared_prefs/", "/databases/", "/plugins/.data/")
+_SENSITIVE_DIRS = ("/shared_prefs/", "/databases/", "/plugins/.data/", "/.plugin-replacements/")
 
 
 def is_sensitive_app_path(path: Optional[str]) -> bool:
@@ -593,6 +593,12 @@ def _check(event, args, loader):
     if plugin_id is None:
         return  # код SDK или приложения — гейтить нечего
 
+    # Replacement journals contain prior grants/settings. They are never ordinary FILES data,
+    # even with the legacy unsafe compatibility toggle. Check before permission short-circuits.
+    if event in _FILES or event in _DATABASE:
+        _deny_replacement_journal(event, args, plugin_id)
+        _deny_elyx_artifact_mutation(event, args, plugin_id)
+
     if loader.unsafe_mode():
         return
 
@@ -705,7 +711,7 @@ def _check(event, args, loader):
         return
 
 
-_SEALED_DIRS = ("shared_prefs", "databases", "files/chaquopy")
+_SEALED_DIRS = ("shared_prefs", "databases", "files/chaquopy", "no_backup/.plugin-replacements")
 _PLUGIN_CODE_SUFFIXES = (".py", ".pyc", ".pyo", ".pyw", ".pth", ".so", ".plugin", ".eaf", ".elyx")
 _PLUGIN_PRIVATE_DIRS = (".data", ".elyx_extracted", "elyx_local_libs", "ElyxPlugins")
 _PLUGIN_ENGINE_DIRS = ("__pycache__", "shared_libs")
@@ -763,6 +769,110 @@ def _within(target: str, root: str) -> bool:
     return target == root or target.startswith(root + os.sep)
 
 
+def _replacement_journal_path(path, ancestors=False):
+    if not path:
+        return False
+    try:
+        target = os.path.realpath(path)
+        if ".plugin-replacements" in target.split(os.sep):
+            return True
+        if ancestors:
+            sealed, _ = _storage_paths()
+            return any(os.path.basename(root) == ".plugin-replacements" and _within(root, target)
+                       for root in sealed)
+    except (OSError, ValueError, TypeError):
+        return ".plugin-replacements" in str(path).split(os.sep)
+    return False
+
+
+def _deny_replacement_journal(event, args, plugin_id):
+    index = _FILES.get(event, 0)
+    indexes = index if isinstance(index, tuple) else (index,)
+    for i in indexes:
+        if i is None:
+            continue
+        path = _resolved_operand(event, args, i)
+        if _replacement_journal_path(path):
+            raise _denial(PermissionError(f"plugin {plugin_id!r} cannot access private replacement journals"))
+    # Also prevent moving or deleting an ancestor of the protected journal directory and
+    # operations relative to a descriptor opened before this check.
+    for path in _write_targets(event, args):
+        if _replacement_journal_path(path, ancestors=True):
+            raise _denial(PermissionError(f"plugin {plugin_id!r} cannot modify private replacement journals"))
+
+
+_ELYX_ARTIFACT_ROOTS = (".elyx_extracted", "elyx_local_libs", "ElyxPlugins")
+
+
+def _elyx_artifact_path(path, ancestors=False):
+    if not path:
+        return False
+    try:
+        if isinstance(path, str) and path.startswith("file:"):
+            # SQLite URI paths resolve to filesystem paths inside its native
+            # VFS, not a literal file: prefix as os.path would assume.
+            from urllib.parse import unquote, urlsplit
+            path = unquote(urlsplit(path).path)
+        _, plugins_dir = _storage_paths()
+        if plugins_dir is None:
+            return False
+        absolute = os.path.abspath(path)
+        canonical = os.path.realpath(path)
+        for name in _ELYX_ARTIFACT_ROOTS:
+            root = os.path.join(plugins_dir, name)
+            if any(_within(target, root) or ancestors and _within(root, target)
+                   for target in (absolute, canonical)):
+                return True
+    except (OSError, ValueError, TypeError):
+        return any(part in str(path).split(os.sep) for part in _ELYX_ARTIFACT_ROOTS)
+    return False
+
+
+def guard_host_artifact_dirfd_open(path, flags, dir_fd, plugin_id):
+    """Python open audit omits dir_fd; resolve before native relative write."""
+    if dir_fd is None:
+        return
+    writes = bool(flags & _WRITE_FLAGS)
+    target = os.fsdecode(path)
+    if not os.path.isabs(target):
+        base = _fd_path(dir_fd)
+        if base is None:
+            raise PermissionError("cannot verify directory-relative access")
+        target = os.path.join(base, target)
+    if _replacement_journal_path(target, ancestors=writes):
+        raise _denial(PermissionError(f"plugin {plugin_id!r} cannot access private replacement journals"))
+    if writes and _elyx_artifact_path(target, ancestors=True):
+        raise _denial(PermissionError(f"plugin {plugin_id!r} cannot mutate host-owned Elyx artifact directories"))
+
+
+def _deny_elyx_artifact_mutation(event, args, plugin_id):
+    if event == "open":
+        mode, flags = _arg(args, 1), _arg(args, 2)
+        if not (isinstance(mode, str) and any(c in mode for c in "wax+")
+                or type(flags) is int and flags & _WRITE_FLAGS):
+            return  # own asset/data reads are legitimate
+        raw = _arg(args, 0)
+        path = _resolved_operand(event, args, 0)
+        if type(raw) is int and raw >= 0 and path is None:
+            raise PermissionError("cannot verify descriptor mutation")
+        targets = (path,)
+    else:
+        # os.fchmod/fchown/ftruncate emit the same PEP578 events as path
+        # methods, with an integer fd instead of a filename. Fail closed if
+        # the descriptor cannot be resolved rather than silently dropping it.
+        for index in _WRITE_TARGETS.get(event, ()) + _DIR_FD_ARGS.get(event, ()):
+            raw = _arg(args, index)
+            if type(raw) is int and raw >= 0 and _fd_path(raw) is None:
+                raise PermissionError("cannot verify descriptor mutation")
+        targets = _write_targets(event, args)
+        if event in ("os.link", "os.symlink"):
+            # Protect both link operands; an external hard link would bypass
+            # later canonical-path checks on writes to the original inode.
+            targets += (_resolved_operand(event, args, 0),)
+    if any(_elyx_artifact_path(target, ancestors=True) for target in targets):
+        raise _denial(PermissionError(f"plugin {plugin_id!r} cannot mutate host-owned Elyx artifact generations"))
+
+
 def _protected_reason(plugin_id: str, path: str) -> Optional[str]:
     try:
         target = os.path.realpath(path)
@@ -793,9 +903,40 @@ def _fd_path(fd) -> Optional[str]:
         return None
 
 
+_OPERAND_FDS = {
+    "os.rename": {0: 2, 1: 3}, "os.link": {0: 2, 1: 3},
+    "os.remove": {0: 1}, "os.rmdir": {0: 1}, "os.mkdir": {0: 2},
+    "os.chmod": {0: 2}, "os.chown": {0: 3}, "os.utime": {0: 3},
+    "os.symlink": {1: 2},
+}
+
+
+def _resolved_operand(event, args, index):
+    raw = _arg(args, index)
+    if type(raw) is int:
+        return _fd_path(raw)
+    path = _as_text(raw)
+    if not path or os.path.isabs(path):
+        return path
+    # Relative symlink source is interpreted relative to destination's parent.
+    if event == "os.symlink" and index == 0:
+        destination = _resolved_operand(event, args, 1)
+        if destination is not None:
+            return os.path.join(os.path.dirname(os.path.abspath(destination)), path)
+    fd_index = _OPERAND_FDS.get(event, {}).get(index)
+    if fd_index is not None:
+        fd = _arg(args, fd_index)
+        if type(fd) is int and fd >= 0:
+            base = _fd_path(fd)
+            if base is None:
+                raise PermissionError("cannot verify directory-relative mutation")
+            return os.path.join(base, path)
+    return path
+
+
 def _write_targets(event, args):
     if event == "open":
-        path = _as_text(_arg(args, 0))
+        path = _resolved_operand(event, args, 0)
         if path is None:
             return ()
         mode = _arg(args, 1)
@@ -806,8 +947,11 @@ def _write_targets(event, args):
             return (path,)
         return (path,) if os.path.isdir(path) else ()
     targets = []
-    for index in _WRITE_TARGETS.get(event, ()):
-        path = _as_text(_arg(args, index))
+    indexes = _WRITE_TARGETS.get(event, ())
+    if event == "os.link":
+        indexes = (0, 1)
+    for index in indexes:
+        path = _resolved_operand(event, args, index)
         if path is not None:
             targets.append(path)
     for index in _DIR_FD_ARGS.get(event, ()):

@@ -74,6 +74,10 @@ public class MentionsContainerView extends FrameLayout implements NotificationCe
     private Delegate delegate;
 
     public MentionsContainerView(@NonNull Context context, long dialogId, long threadMessageId, BaseFragment baseFragment, Theme.ResourcesProvider resourcesProvider) {
+        this(context, dialogId, threadMessageId, baseFragment, resourcesProvider, UserConfig.selectedAccount);
+    }
+
+    public MentionsContainerView(@NonNull Context context, long dialogId, long threadMessageId, BaseFragment baseFragment, Theme.ResourcesProvider resourcesProvider, int account) {
         super(context);
         this.baseFragment = baseFragment;
         this.resourcesProvider = resourcesProvider;
@@ -240,7 +244,7 @@ public class MentionsContainerView extends FrameLayout implements NotificationCe
                 MentionsContainerView.this.onContextClick(result);
             }
 
-        }, resourcesProvider, isStories());
+        }, resourcesProvider, isStories(), account);
         paddedAdapter = new PaddedListAdapter(adapter);
         listView.setAdapter(paddedAdapter);
         listView.setTranslationY(AndroidUtilities.dp(6));

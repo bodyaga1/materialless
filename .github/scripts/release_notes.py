@@ -9,10 +9,22 @@ from revision_notes import curated_notes
 CHANGELOG_DIR = Path(__file__).resolve().parents[2] / "TMessagesProj/src/main/assets/changelog"
 VERSION_HEADING = re.compile(r"## (?:v)?(\d+\.\d+\.\d+)(?: v\d+)?\s*$")
 TAG_VERSION = re.compile(r"(\d+\.\d+\.\d+)(?:-beta\.(\d+))?")
+STABLE_TAG = re.compile(r"v(\d+\.\d+\.\d+)")
 
 
 def version_key(value):
     return tuple(int(part) for part in value.lstrip("v").split("."))
+
+
+def previous_stable_version(version_label, published_tags):
+    """Return the greatest published stable version below this release."""
+    target = version_key(version_label.split(maxsplit=1)[0])
+    candidates = []
+    for tag in published_tags:
+        match = STABLE_TAG.fullmatch(tag.strip())
+        if match and version_key(match[1]) < target:
+            candidates.append(match[1])
+    return max(candidates, key=version_key, default="")
 
 
 def sections(path):
@@ -76,6 +88,11 @@ def join_versions(entries):
 
 def render(version_label, short_commit, commits, channel="stable", previous_version=""):
     if channel == "beta":
+        # Curated notes belong to an exact Beta tag, never the Stable base or a nearby Beta.
+        russian = curated_notes(version_label, "ru")
+        english = curated_notes(version_label, "en")
+        if russian and english:
+            return f"## {version_label}\n\n{russian}\n\n<details>\n<summary>English</summary>\n\n{english}\n\n</details>"
         entries = [f"- {line.strip()}" for line in commits if line.strip()]
         body = "\n".join(entries) or f"CI build {short_commit}"
         return f"## {version_label}\n\n{body}"
@@ -109,10 +126,17 @@ def main() -> None:
     parser.add_argument("short_commit")
     parser.add_argument("--commits", type=Path)
     parser.add_argument("--channel", choices=("stable", "beta"), default="stable")
-    parser.add_argument("--previous-version", default="")
+    history = parser.add_mutually_exclusive_group()
+    history.add_argument("--previous-version", default="")
+    history.add_argument("--published-stable-tags", type=Path,
+                         help="File containing one published stable GitHub release tag per line")
     args = parser.parse_args()
     commits = args.commits.read_text(encoding="utf-8").splitlines() if args.commits else []
-    print(render(args.version_label, args.short_commit, commits, args.channel, args.previous_version))
+    previous = args.previous_version
+    if args.channel == "stable" and args.published_stable_tags is not None:
+        previous = previous_stable_version(
+            args.version_label, args.published_stable_tags.read_text(encoding="utf-8").splitlines())
+    print(render(args.version_label, args.short_commit, commits, args.channel, previous))
 
 
 if __name__ == "__main__":

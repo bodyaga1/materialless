@@ -199,4 +199,9 @@
     <string name="OECrossAccountForwardDone">Переслано через %1$s</string>
     <string name="OECrossAccountForwardFailed">Не удалось переслать через %1$s: %2$s</string>
     <string name="OECrossAccountForwardNotDelivered">сообщения не дошли до другого аккаунта</string>
+    <string name="OEChatsPinnedHashtags">Закреплённые хештеги</string>
+    <string name="OEChatsPinnedHashtagsInfo">Избранные хештеги первыми в подсказках при вводе сообщения</string>
+    <string name="OEChatsPinnedHashtagsInstructions">По одному хештегу на строку, не более %1$d. Подсказки сохраняют этот порядок и доступны только на этом устройстве для этого аккаунта.</string>
+    <string name="OEChatsPinnedHashtagsExample">#Заметки</string>
+    <string name="OEChatsPinnedHashtagsInvalid">Укажите по одному хештегу на строку и не превышайте лимит. В хештеге должна быть хотя бы одна буква.</string>
 </resources>

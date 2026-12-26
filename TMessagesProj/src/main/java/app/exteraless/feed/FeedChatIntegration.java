@@ -810,7 +810,8 @@ public class FeedChatIntegration {
         if (!host.isListReady()) {
             return;
         }
-        FeedStore store = FeedController.getInstance(currentAccount).getStore();
+        FeedController controller = FeedController.getInstance(currentAccount);
+        FeedStore store = controller.getStore();
         ArrayList<MessageObject> rows = host.getMessages();
 
         int postRowCount = 0;
@@ -824,8 +825,8 @@ public class FeedChatIntegration {
         if (postRowCount == 0) {
             if (!visibleMessages.isEmpty() && host.isFirstLoadComplete()) {
                 host.reloadFeed();
-            } else if (!store.isEmpty() && !store.isEndReached()) {
-                host.requestOlderFeedPage();
+            } else if (visibleMessages.isEmpty() && (host.isFirstLoadComplete() || !store.isEmpty())) {
+                updateEmptyFeed(controller);
             }
             return;
         }
@@ -919,10 +920,17 @@ public class FeedChatIntegration {
         host.invalidateVisiblePart();
 
         if (store.getVisibleCount() == 0) {
-            if (store.isEndReached()) {
-                host.showEmptyFeedState();
-            } else {
-                host.showEmptyFeedProgress();
+            updateEmptyFeed(controller);
+        }
+    }
+
+    private void updateEmptyFeed(FeedController controller) {
+        if (destroyed) return;
+        if (controller.getStore().isEndReached() || controller.isEmptyRetryRequired()) {
+            host.showEmptyFeedState();
+        } else {
+            host.showEmptyFeedProgress();
+            if (!controller.isLoading()) {
                 host.requestOlderFeedPage();
             }
         }

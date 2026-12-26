@@ -1,3 +1,33 @@
+## 1.9.3-beta.3
+
+**First launch and settings**
+- The new Bloom welcome offers direct sign-in or optional setup. Material Studio previews your chat list and settings with layout, color, font and motion choices before you decide whether to save.
+- Clean installations start with Material 3 Expressive, chat cards, compact settings and standard navigation. Existing saved appearance choices are not overwritten.
+- Settings and appearance options are grouped by task, with existing actions and search routes preserved. Linked settings are highlighted above their own card, and recycled switches no longer inherit another setting's animation.
+
+**Chats and everyday use**
+- Pin up to 15 hashtags in chat settings. They appear first in composer suggestions and stay local to the account.
+- Cross-chat replies preserve existing drafts, including their account and topic. Selecting multiple group participants keeps your search query.
+- The feed no longer treats a temporary request failure as the end of its history. Empty automatic loads are limited and a manual retry is available.
+- Online status follows the displayed account, confirmed taps stay bound to the original row, and Local Premium decorations respect the active owner and current consent.
+
+**Plugins and backups**
+- Plugin minimum app-version requirements use the upstream Telegram/exteraGram base (13.3.1), not the materialless release label. Eligible higher requirements still need approval for that specific plugin file; SDK, permission and safe-mode checks remain active.
+- Improved recovery after unsuccessful plugin replacement, metadata and localization loading, and permission handling.
+- Cloud backups validate allowed settings and saved parts before publication. Failed restore writes have recovery handling and incomplete recovery is reported. The chat-list background preset is included in backups.
+
+**Interface and stability**
+- Preserved the option to hide the Local Premium star and name emoji, Local Premium decorations in chats and the recipient picker, and the redesigned sign-in screens from Stable 1.9.2 v2. These changes were already restored in Beta 3.
+- Improved login recovery badge handling, story reply plate positioning and solid share-picker surfaces. The latter no longer registers an unused blur drawable.
+- Proxy checks stop when the proxy is disabled or the app goes to the background. Quick toggles respect the app lock.
+- Fixed selected audio/video resource handling, secret-chat buffer cleanup, file-descriptor path lookup, call drawing and unnecessary progress redraws.
+
+**Updates**
+- This cumulative build combines 1.9.2-beta.3, the fixes from the earlier 1.9.3 Betas and the new setup wizard. It supersedes 1.9.3-beta.1 and 1.9.3-beta.2, which were built before the changes from Stable 1.9.2 v2 were included.
+- Before publishing a Beta, the build pipeline verifies that its branch includes the latest Stable revision and relevant prior Beta commits, and matches the current Beta branch. The two erroneous builds are no longer offered as updates.
+- Stable updates remain discoverable even after many Beta releases, without deleting release history.
+- Android build code is now 1348. Beta remains separate from Stable.
+
 ## 1.8.3 v7
 
 **Interface**
@@ -243,3 +273,23 @@
 - Updates are split into Stable and Beta channels: update settings now include a “Get beta updates” switch.
 - Beta builds are published as pre-releases, show a Beta badge in the changelog, and are excluded from the stable channel while the switch is off.
 - The Select Range button no longer falls back to Reply and shows a hint when a range cannot be selected yet.
+
+## 1.9.2 v1
+**Chats and interface**
+- Pulling to the next unread chat no longer activates while newer messages in the current chat remain to be loaded.
+- Touching with a second finger cancels the quick sticker gesture. Double-tapping your own channel posts now follows the outgoing-message setting.
+- In the bottom-navigation account menu opened by long-pressing Profile, labels respect the system font size; account names and selected state are exposed through accessibility metadata.
+
+**Plugins**
+- Plugins that require a newer app version can be tried after separate confirmation for that specific file. SDK checks, permissions and safe mode remain in effect.
+- Elyx metadata and localization files in Python are read as simple assignments without executing their code. Resetting plugin settings removes saved keys instead of replacing their values with null.
+
+**Stability**
+- The shared Local Premium appearance cache no longer returns expired data. A late response cannot restore invalidated appearance.
+- Removed the unnecessary drawing loop for an empty progress bar. Call background buffers are reused, and the reveal animation stops when the call view detaches.
+- Fixed handling of empty and status audio buffers during video processing. Audio codecs and related resources are released even if an error occurs.
+- Fixed double release of a buffer while processing local secret-chat data and file-path lookup by file descriptor.
+
+**Updates**
+- Switching between Stable and Beta during an update check retries the active check for the selected channel.
+- Stable GitHub release notes now cover changes since the last published stable release, in both Russian and English.

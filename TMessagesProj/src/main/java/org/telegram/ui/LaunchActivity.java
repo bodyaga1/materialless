@@ -2004,17 +2004,18 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             }
             return false;
         }
-        if (intent != null && app.exteraless.plugins.PluginsController.getInstance().isEngineEnabled()
+        final long pluginEpoch = intent == null ? -1 : app.exteraless.plugins.PluginsController.getInstance().runtimeDispatchEpoch();
+        if (intent != null && app.exteraless.plugins.PluginsController.getInstance().isRuntimeDispatchAllowed(pluginEpoch)
                 && app.exteraless.plugins.intents.IntentsDispatcher.hasHandlers()) {
             java.util.Map<String, Object> pluginContext = app.exteraless.plugins.intents.IntentsDispatcher.buildIntentContext(
                     intent, intent.getIntExtra("currentAccount", UserConfig.selectedAccount), true);
-            if (app.exteraless.plugins.intents.IntentsDispatcher.dispatchBefore(pluginContext)) {
+            if (app.exteraless.plugins.intents.IntentsDispatcher.dispatchBefore(pluginContext, pluginEpoch)) {
                 return true;
             }
             try {
                 return handleIntentInternal(intent, isNew, restore, fromPassword, progress, rebuildFragments, openedTelegram);
             } finally {
-                app.exteraless.plugins.intents.IntentsDispatcher.dispatchAfter(pluginContext);
+                app.exteraless.plugins.intents.IntentsDispatcher.dispatchAfter(pluginContext, pluginEpoch);
             }
         }
         return handleIntentInternal(intent, isNew, restore, fromPassword, progress, rebuildFragments, openedTelegram);

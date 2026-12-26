@@ -119,7 +119,7 @@
     <string name="OECloudClearConfirm">سيتم حذف النسخة السحابية. تبقى الإعدادات على هذا الجهاز كما هي.</string>
     <string name="OECloudOptions">الخيارات</string>
     <string name="OECloudAutoSync">مزامنة تلقائية</string>
-    <string name="OECloudAutoSyncInfo">الرفع بعد كل تغيير في الإعدادات</string>
+    <string name="OECloudAutoSyncInfo">الرفع تلقائيًا بعد تغييرات إعدادات N. ارفع يدويًا بعد تغييرات أخرى، مثل خط الواجهة ومظهر materialless.</string>
     <string name="OEAyuSaveReadDate">حفظ تاريخ القراءة</string>
     <string name="OEAyuGhostHeader">الشبح</string>
     <string name="OEAyuSavingHeader">الحفظ</string>

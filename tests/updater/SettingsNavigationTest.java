@@ -1,16 +1,29 @@
 import java.util.*;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongConsumer;
 import org.telegram.messenger.R;
 
 public class SettingsNavigationTest {
-    static class Fragment { int page; }
+    static class Fragment { int page; boolean isFinished; }
+    static class Adapter { int notifications; void notifyDataSetChanged() { notifications++; } }
     static class BaseNekoSettingsActivity extends Fragment {
         static final int TYPE_SHADOW=1, TYPE_HEADER=4, TYPE_CHECK=3, TYPE_DETAIL_SETTINGS=6;
         final Map<String,Integer> rowMap = new HashMap<>();
+        final HashMap<Integer,String> searchRows = new HashMap<>();
+        int rowCount;
         Fragment opened;
-        void updateRows() { rowMap.clear(); }
-        int addRow() { return rowMap.size(); }
-        int addRow(String key) { rowMap.put(key, rowMap.size()); return rowMap.size()-1; }
+        Adapter listAdapter = new Adapter();
+        void updateRows() { rowCount=0; rowMap.clear(); searchRows.clear(); }
+        int addRow() { return rowCount++; }
+        int addRow(String key) {
+            int row = rowCount++;
+            rowMap.put(key, row);
+            searchRows.put(row, key);
+            return row;
+        }
+        public HashMap<Integer,String> getSearchRows() { return searchRows; }
+        void buildRowsForSearch() { updateRows(); }
+        // PRODUCTION_RESOLVE_KEY
         void presentFragment(Fragment target) { opened=target; }
         Object getParentLayout() { return null; }
         Controller getMessagesController() { return new Controller(); }
@@ -113,8 +126,13 @@ public class SettingsNavigationTest {
         SetupWizard(boolean fromSettings) { this.fromSettings = fromSettings; }
     }
     static class SharedLocalPremium {
-        static boolean hasGiftSession(int account) { return false; }
-        static boolean enabled(long userId) { return false; }
+        static final Set<Integer> linkedAccounts = new HashSet<>();
+        static final Set<Long> publishedUsers = new HashSet<>(), pendingUsers = new HashSet<>(), reviewUsers = new HashSet<>();
+        static boolean hasGiftSession(int account) { return linkedAccounts.contains(account); }
+        static boolean enabled(long userId) { return publishedUsers.contains(userId); }
+        static boolean pendingRevocation(long userId) { return pendingUsers.contains(userId); }
+        static boolean needsAppearanceReview(long userId) { return reviewUsers.contains(userId); }
+        static boolean otherPendingRevocations(long userId) { return pendingUsers.stream().anyMatch(id -> id != userId); }
         static final Set<Long> hiddenDecorations = new HashSet<>();
         static boolean hideNameDecoration(long userId) {
             return hiddenDecorations.contains(userId);
@@ -145,7 +163,133 @@ public class SettingsNavigationTest {
         void verifyRows(){Set<String> seen=new HashSet<>();for(Row row:rows){if(row.key==null)continue;if(!seen.add(row.key))throw new AssertionError("Duplicate key "+row.key);if(row.title==null||row.title.isEmpty()||row.action==null)throw new AssertionError("Unusable setting "+row.key);}}
     }
     static void expect(boolean result,String message){if(!result)throw new AssertionError(message);}
+    static void verifyLegacyAppearanceSearch(MateriallessSettingsActivity screen,
+                                              boolean redesign, boolean expressive, boolean cards, int sdk) {
+        try {
+            // The shared editorial IA patch provides the remap; the grouping patch can also be tested alone.
+            screen.getClass().getDeclaredMethod("getSearchRows");
+        } catch (NoSuchMethodException groupingOnly) {
+            return;
+        }
+        String[][] old = {
+                {"materiallessRedesigns", "tapVibration", "appearance", "expressiveSettings", "fontFamily", "customAccents",
+                        "cardSize", "materialMotion", "springNavigation", "sectionAnimationEditor", "profileDropdownMotion",
+                        "centeredProfile", "scrollAppear", "scrollAnimationEditor", "scrollBlur", "scrollBlurStrength",
+                        "newLoginDesign", "chatCards", "chatBackdrop"},
+                {"headerSurface", "bottomSurface", "plateStyle", "inputPlate", "inputPlateBlur", "headerPlateBlur",
+                        "separateMediaActions", "groupHeaderButtons", "headerPlate"},
+                {"dialogsSearchLeft", "dialogsGhostButton", "floatingDock", "floatingDockSettings",
+                        "materialSettingsListSwitch", "materialSettingsList", "hideShortcuts"},
+                {"splashSpeed", "newYearHat", "hatTilt", "selectionGarland", "hideUnusedSettings"}
+        };
+        HashMap<Integer,String> expected = new HashMap<>();
+        int offset = 1;
+        for (int group = 0; group < old.length; group++) {
+            if (group > 0) {
+                if (!redesign) break;
+                offset += 2; // shadow + heading in the original screen
+            }
+            for (String key : old[group]) {
+                if (!redesign && !key.equals("materiallessRedesigns") && !key.equals("tapVibration")) continue;
+                if (sdk < 31 && List.of("customAccents", "scrollBlur", "scrollBlurStrength").contains(key)) continue;
+                if (!expressive && List.of("centeredProfile", "hideUnusedSettings").contains(key)) continue;
+                if (!cards && "chatBackdrop".equals(key)) continue;
+                expected.put(offset++, key);
+            }
+        }
+        expect(screen.getSearchRows().equals(expected), "visual grouping changed legacy search GUID offsets");
+        for (String key : expected.values()) {
+            expect(key.equals(screen.rows.get(screen.rowMap.get(key)).key), "deep link no longer points to visible row: " + key);
+        }
+    }
+
+    static void verifyAppearanceGroups() {
+        Map<String,Boolean> previous = new HashMap<>(BuiltInFeatures.values);
+        boolean previousCards = ChatCardStyle.enabled();
+        int previousSdk = android.os.Build.VERSION.SDK_INT;
+        try {
+            for (int sdk : new int[]{30, 37}) {
+                android.os.Build.VERSION.SDK_INT = sdk;
+                for (boolean redesign : new boolean[]{false, true}) {
+                    BuiltInFeatures.setBool(BuiltInFeatures.MATERIALLESS_REDESIGNS, redesign);
+                    for (boolean expressive : new boolean[]{false, true}) {
+                        BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, expressive);
+                        for (boolean cards : new boolean[]{false, true}) {
+                            ChatCardStyle.setEnabled(cards);
+                            MateriallessSettingsActivity screen = new MateriallessSettingsActivity(MateriallessSettingsActivity.PAGE_INTERFACE);
+                            screen.updateRows();
+                            screen.verifyRows();
+                            ArrayList<String> actual = new ArrayList<>();
+                            for (MateriallessSettingsActivity.Row row : screen.rows) {
+                                if (row.type == BaseNekoSettingsActivity.TYPE_HEADER) actual.add("@" + row.title);
+                                else if (row.key != null) actual.add(row.key);
+                            }
+                            ArrayList<String> expected = new ArrayList<>(List.of("@Client style",
+                                    "materiallessRedesigns", "tapVibration"));
+                            if (redesign) {
+                                expected.addAll(List.of("expressiveSettings", "appearance", "cardSize", "fontFamily"));
+                                if (sdk >= 31) expected.add("customAccents");
+                                if (expressive) expected.add("centeredProfile");
+                                expected.addAll(List.of("@Motion and transitions", "materialMotion", "springNavigation",
+                                        "sectionAnimationEditor", "profileDropdownMotion", "scrollAppear", "scrollAnimationEditor"));
+                                if (sdk >= 31) expected.addAll(List.of("scrollBlur", "scrollBlurStrength"));
+                                expected.addAll(List.of("@Surfaces and chats", "plateStyle", "headerSurface", "headerPlate",
+                                        "headerPlateBlur", "groupHeaderButtons", "bottomSurface", "inputPlate", "inputPlateBlur",
+                                        "separateMediaActions", "chatCards"));
+                                if (cards) expected.add("chatBackdrop");
+                                expected.addAll(List.of("@Navigation and settings", "dialogsSearchLeft", "dialogsGhostButton",
+                                        "floatingDock", "floatingDockSettings", "materialSettingsListSwitch", "materialSettingsList"));
+                                if (expressive) expected.add("hideUnusedSettings");
+                                expected.addAll(List.of("hideShortcuts", "@Launch and decoration", "newLoginDesign", "splashSpeed",
+                                        "newYearHat", "hatTilt", "selectionGarland"));
+                            }
+                            expect(actual.equals(expected), "appearance rows/groups lost at SDK " + sdk + ", redesign=" + redesign
+                                    + ", expressive=" + expressive + ", cards=" + cards + ": " + actual);
+                            // Direct case-insensitive links must resolve before presentation, but never invent a gated row.
+                            for (String key : List.of("inputPlate", "customAccents", "centeredProfile", "chatBackdrop",
+                                    "scrollBlur", "hideUnusedSettings")) {
+                                boolean available = screen.rowMap.containsKey(key);
+                                MateriallessSettingsActivity destination =
+                                        MateriallessSettingsActivity.forRow(key.toUpperCase(Locale.ROOT));
+                                expect(destination.page == (available ? MateriallessSettingsActivity.PAGE_INTERFACE
+                                        : MateriallessSettingsActivity.PAGE_MAIN), "case-insensitive route bypassed visibility for " + key);
+                                if (available) {
+                                    String resolved = destination.resolveRowKey(key.toUpperCase(Locale.ROOT));
+                                    expect(key.equals(resolved) && key.equals(destination.rows.get(destination.rowMap.get(resolved)).key),
+                                            "case-insensitive route did not identify actual row " + key);
+                                }
+                            }
+                            verifyLegacyAppearanceSearch(screen, redesign, expressive, cards, sdk);
+                            if (redesign) {
+                                expect(screen.open("appearance") instanceof OpenExteraAppearanceActivity, "theme and components route");
+                                expect(screen.open("fontFamily") instanceof MaterialFontsActivity, "font route");
+                                if (sdk >= 31) expect(screen.open("customAccents") instanceof MaterialAccentActivity, "accents route");
+                                expect(screen.open("sectionAnimationEditor") instanceof SectionAnimationSettingsActivity, "screen transition route");
+                                expect(screen.open("scrollAnimationEditor") instanceof ScrollAnimationSettingsActivity, "list motion route");
+                                expect(screen.open("floatingDockSettings") instanceof FloatingDockSettingsActivity, "dock fallback route");
+                                expect(screen.open("materialSettingsList") instanceof MaterialSettingsListActivity, "settings layout route");
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            BuiltInFeatures.values.clear();
+            BuiltInFeatures.values.putAll(previous);
+            ChatCardStyle.setEnabled(previousCards);
+            android.os.Build.VERSION.SDK_INT = previousSdk;
+        }
+    }
+
     public static void main(String[] args) {
+        verifyAppearanceGroups();
+        BadgesAdminActivity.owner=false;
+        expect(MateriallessSettingsActivity.forRow("BADGES").resolveRowKey("BADGES") == null,
+                "case-insensitive deep link bypassed badge authorization");
+        BadgesAdminActivity.owner=true;
+        expect("badges".equals(MateriallessSettingsActivity.forRow("BADGES").resolveRowKey("BADGES")),
+                "authorized badge row did not resolve");
+        BadgesAdminActivity.owner=false;
         MateriallessSettingsActivity root=new MateriallessSettingsActivity();root.updateRows();root.verifyRows();
         Fragment setup = root.open("onboarding");
         expect(setup instanceof SetupWizard && ((SetupWizard) setup).fromSettings,
@@ -172,6 +316,46 @@ public class SettingsNavigationTest {
         premium.open("localPremiumReactions");
         expect(premium.linkRequested && premium.find("localPremiumReactions").checked == null,
                 "account linking is reachable without an extra switch");
+        // Real row builder and observer: a pending removal must remain visible
+        // independently of the global Local Premium switch or linked session.
+        long userId = premium.getUserConfig().getClientUserId();
+        SharedLocalPremium.pendingUsers.add(userId);
+        SharedLocalPremium.pendingUsers.add(userId + 1);
+        premium.premiumStateChanged.accept(userId);
+        expect(premium.listAdapter.notifications == 1, "premium update did not refresh the existing list");
+        MateriallessSettingsActivity.Row pending = premium.find("localPremiumReactions");
+        expect(pending.title.equals("Shared appearance removal not confirmed")
+                && pending.subtitle.contains("Relink your account solely to remove shared appearance.")
+                && pending.subtitle.contains("Appearance removal for other accounts is not confirmed."),
+                "unlinked pending revocation or another account's pending state was hidden");
+        SharedLocalPremium.linkedAccounts.add(premium.currentAccount);
+        premium.premiumStateChanged.accept(userId);
+        expect(premium.find("localPremiumReactions").subtitle.contains("Tap to retry removal."),
+                "linked pending revocation lost its retry route");
+        SharedLocalPremium.pendingUsers.clear();
+        SharedLocalPremium.reviewUsers.add(userId);
+        premium.premiumStateChanged.accept(userId);
+        expect(premium.find("localPremiumReactions").subtitle.contains("Previously shared appearance may still be visible."),
+                "unconfirmed appearance review state was not disclosed");
+        SharedLocalPremium.reviewUsers.clear();
+        SharedLocalPremium.publishedUsers.add(userId);
+        premium.premiumStateChanged.accept(userId);
+        expect(premium.find("localPremiumReactions").subtitle.startsWith("Appearance is published."),
+                "verified linked publication not shown");
+        int updates = premium.listAdapter.notifications;
+        premium.isFinished = true;
+        SharedLocalPremium.publishedUsers.clear();
+        premium.premiumStateChanged.accept(userId);
+        expect(premium.listAdapter.notifications == updates && premium.find("localPremiumReactions").subtitle.startsWith("Appearance is published."),
+                "finished premium page reacted to stale observer");
+        premium.isFinished = false;
+        premium.listAdapter = null;
+        premium.premiumStateChanged.accept(userId);
+        expect(!premium.find("localPremiumReactions").subtitle.startsWith("Appearance is published."),
+                "premium observer did not rebuild rows before list attachment");
+        root.premiumStateChanged.accept(userId);
+        expect(root.listAdapter.notifications == 0, "premium observer refreshed unrelated settings");
+        SharedLocalPremium.linkedAccounts.clear();
         expect(!root.rowMap.containsKey("badges"), "public settings hide badge administration");
         BadgesAdminActivity.owner = true;
         root.updateRows();

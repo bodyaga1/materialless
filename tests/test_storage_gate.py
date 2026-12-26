@@ -329,3 +329,130 @@ def test_sqlite_extensions_need_native(gate):
     gate.granted.add("native")
     check(gate, "sqlite3.load_extension", object(), "/sdcard/evil.so")
 
+
+
+def test_replacement_journal_never_readable_or_writable_by_plugin(gate):
+    journal = gate.root / "no_backup" / ".plugin-replacements"
+    journal.mkdir(parents=True)
+    manifest = journal / "manifest"
+    manifest.write_bytes(b"mock private journal")
+    alias = gate.plugins / ".data" / "p" / "backup-alias"
+    alias.symlink_to(journal, target_is_directory=True)
+    for permissions in ({"files"}, {"files", "hooks"}):
+        gate.granted.clear()
+        gate.granted.update(permissions)
+        with pytest.raises(PermissionError):
+            check(gate, "open", str(manifest), "rb", os.O_RDONLY)
+        with pytest.raises(PermissionError):
+            check(gate, "open", str(alias / "manifest"), "rb", os.O_RDONLY)
+        with pytest.raises(PermissionError):
+            check(gate, "os.rename", str(gate.plugins / "p.tmp"), str(manifest), -1, -1)
+        with pytest.raises(PermissionError):
+            check(gate, "os.rename", str(journal.parent), str(gate.root / "moved"), -1, -1)
+        with pytest.raises(PermissionError):
+            check(gate, "os.listdir", str(journal))
+        with pytest.raises(PermissionError):
+            check(gate, "os.link", str(manifest), str(gate.plugins / "alias"), -1, -1)
+        with pytest.raises(PermissionError):
+            check(gate, "os.link", str(gate.plugins / "alias"), str(manifest), -1, -1)
+        with pytest.raises(PermissionError):
+            check(gate, "os.remove", str(manifest), -1)
+        fd = os.open(journal, os.O_RDONLY)
+        try:
+            with pytest.raises(PermissionError):
+                check(gate, "os.link", "manifest", str(gate.plugins / "alias"), fd, -1)
+        finally:
+            os.close(fd)
+    gate.loader.unsafe_mode = lambda: True
+    with pytest.raises(PermissionError):
+        check(gate, "open", str(manifest), "rb", os.O_RDONLY)
+
+
+def test_elyx_generation_artifacts_readable_but_not_mutable_or_linkable(gate):
+    root = gate.plugins / ".elyx_extracted" / "demo" / "generation"
+    root.mkdir(parents=True)
+    source = root / "asset.txt"
+    source.write_text("old")
+    alias = gate.plugins / "ElyxPlugins"
+    alias.mkdir()
+    (alias / "demo").symlink_to(root, target_is_directory=True)
+    audit = gate.module
+    gate.granted.update({"files", "hooks"})
+    assert audit._elyx_artifact_path(str(source))
+    assert audit._elyx_artifact_path(str(alias / "demo" / "asset.txt"))
+    assert audit._elyx_artifact_path(str(gate.plugins), ancestors=True)
+    check(gate, "open", str(source), "r", os.O_RDONLY)
+    for path in (source, alias / "demo" / "asset.txt"):
+        with pytest.raises(PermissionError, match="Elyx artifact"):
+            check(gate, "open", str(path), "w", os.O_WRONLY)
+    with pytest.raises(PermissionError, match="Elyx artifact"):
+        check(gate, "os.link", str(source), str(gate.plugins / ".data" / "p" / "alias"), -1, -1)
+    with pytest.raises(PermissionError, match="Elyx artifact"):
+        check(gate, "os.rename", str(gate.plugins), str(gate.root / "moved"), -1, -1)
+    with pytest.raises(PermissionError, match="Elyx artifact"):
+        check(gate, "sqlite3.connect", source.as_uri() + "?mode=rwc")
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with pytest.raises(PermissionError, match="Elyx artifact"):
+            audit.guard_host_artifact_dirfd_open("asset.txt", os.O_WRONLY, fd, "p")
+        audit.guard_host_artifact_dirfd_open("asset.txt", os.O_RDONLY, fd, "p")
+        journal = gate.root / "no_backup" / ".plugin-replacements"
+        journal.mkdir(parents=True, exist_ok=True)
+        (journal / "manifest").write_text("private")
+        jfd = os.open(journal, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            with pytest.raises(PermissionError, match="replacement journals"):
+                audit.guard_host_artifact_dirfd_open("manifest", os.O_RDONLY, jfd, "p")
+        finally:
+            os.close(jfd)
+        with pytest.raises(PermissionError, match="Elyx artifact"):
+            check(gate, "os.chmod", fd, 0o777, -1)
+    finally:
+        os.close(fd)
+    with pytest.raises(PermissionError, match="descriptor mutation"):
+        check(gate, "os.truncate", 999999, 0)
+    gate.loader.unsafe_mode = lambda: True
+    with pytest.raises(PermissionError, match="Elyx artifact"):
+        check(gate, "open", str(source), "w", os.O_WRONLY)
+    check(gate, "open", str(gate.plugins / ".data" / "p" / "mutable.txt"), "w", os.O_WRONLY)
+
+
+def test_actual_linkat_and_renameat_resolve_distinct_dirfds(gate):
+    import subprocess
+    script = r"""
+import importlib.util, os, sys
+from pathlib import Path
+path, plugins, sealed = sys.argv[1:]
+spec=importlib.util.spec_from_file_location('descriptor_audit', path)
+audit=importlib.util.module_from_spec(spec); spec.loader.exec_module(audit)
+audit._storage_roots=((sealed,),plugins)
+plugins=Path(plugins)
+protected=plugins/'.elyx_extracted'/'demo'/'generation'; protected.mkdir(parents=True)
+source=protected/'old.txt'; source.write_text('old')
+left=plugins/'.data'/'p'/'left'; left.mkdir(parents=True)
+right=plugins/'.data'/'p'/'right'; right.mkdir(parents=True)
+(right/'input').write_text('input')
+private=Path(sealed); private.mkdir(parents=True)
+(private/'journal').write_text('old journal')
+# Each relative operand is resolved against its own descriptor. Neither fd
+# itself lies inside a protected root; raw CWD paths would look harmless.
+l=os.open(left, os.O_RDONLY|os.O_DIRECTORY); r=os.open(right, os.O_RDONLY|os.O_DIRECTORY)
+rel=os.path.relpath(source,left); journal_rel=os.path.relpath(private/'journal',left)
+def hook(event,args):
+ if event in ('os.link','os.rename'):
+  audit._deny_replacement_journal(event,args,'p')
+  audit._deny_elyx_artifact_mutation(event,args,'p')
+sys.addaudithook(hook)
+for action in (lambda:os.link(rel,'stolen',src_dir_fd=l,dst_dir_fd=r),
+               lambda:os.rename('input',os.path.relpath(source,left),src_dir_fd=r,dst_dir_fd=l),
+               lambda:os.link(journal_rel,'stolen_journal',src_dir_fd=l,dst_dir_fd=r),
+               lambda:os.rename('input',os.path.relpath(private/'journal',left),src_dir_fd=r,dst_dir_fd=l)):
+ try: action()
+ except PermissionError: pass
+ else: raise AssertionError('relative descriptor mutation bypassed guard')
+assert source.read_text()=='old' and (private/'journal').read_text()=='old journal'
+assert not (right/'stolen').exists() and not (right/'stolen_journal').exists()
+os.close(l); os.close(r)
+"""
+    journal = gate.root / "no_backup" / ".plugin-replacements"
+    subprocess.run([sys.executable, "-B", "-c", script, gate.module.__file__, str(gate.plugins), str(journal)], check=True)

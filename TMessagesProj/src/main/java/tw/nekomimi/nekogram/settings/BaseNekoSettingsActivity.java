@@ -318,6 +318,14 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
         super.onFragmentDestroy();
     }
 
+    protected String resolveRowKey(String key) {
+        if (key == null || rowMap.containsKey(key)) return key;
+        for (String candidate : rowMap.keySet()) {
+            if (candidate.equalsIgnoreCase(key)) return candidate;
+        }
+        return null;
+    }
+
     public void scrollToRow(String key, Runnable unknown) {
         if (isFinished || isFinishing()) return;
         int request = ++rowRequest;
@@ -342,15 +350,10 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
                 pendingRowUnknown = unknown;
                 return;
             }
-            if (!rowMap.containsKey(key) && expandGroupFor(key)) listAdapter.notifyDataSetChanged();
-            String canonicalKey = key;
-            if (!rowMap.containsKey(canonicalKey)) {
-                for (String candidate : rowMap.keySet()) {
-                    if (candidate.equalsIgnoreCase(key)) {
-                        canonicalKey = candidate;
-                        break;
-                    }
-                }
+            String canonicalKey = resolveRowKey(key);
+            if (canonicalKey == null && expandGroupFor(key)) {
+                listAdapter.notifyDataSetChanged();
+                canonicalKey = resolveRowKey(key);
             }
             final String resolvedKey = canonicalKey;
             Integer position = rowMap.get(resolvedKey);
@@ -398,7 +401,7 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
             }
             group.setExpanded.accept(true);
             updateRows();
-            if (rowMap.containsKey(key)) {
+            if (resolveRowKey(key) != null) {
                 return true;
             }
             group.setExpanded.accept(false);

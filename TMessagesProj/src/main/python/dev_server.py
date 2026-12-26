@@ -175,15 +175,10 @@ def _cmd_write_plugin(request):
 
 def _cmd_remove_plugin(request):
     plugin_id = _require_plugin_id(request)
-    # Python-side cleanup first (unload + pip refcounts); the controller call
-    # afterwards removes the file, prefs and registry entry.
-    try:
-        from extera_utils import plugin_loader
-        plugin_loader.uninstall_plugin(plugin_id)
-    except Exception as e:
-        _log(f"python-side uninstall of {plugin_id!r} failed: {e}")
+    # Java already performs Python unload/dependency cleanup under the same
+    # lifecycle lock as installation. Never pre-uninstall outside that lock.
     if not _controller().uninstallPlugin(plugin_id):
-        return {"ok": False, "error": f"unknown plugin {plugin_id!r}"}
+        return {"ok": False, "error": f"could not remove plugin {plugin_id!r}; it may be unavailable or another operation is in progress"}
     return {}
 
 

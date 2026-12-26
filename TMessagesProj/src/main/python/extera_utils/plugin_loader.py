@@ -19,6 +19,7 @@ import inspect
 import json
 import os
 import re
+import stat
 import logging
 import sys
 import threading
@@ -48,6 +49,7 @@ except Exception as _e:  # requests/packaging unavailable — pip support disabl
 
 from .metadata_parser import read_metadata  # noqa: F401
 from .metadata_parser import read_metadata_json as _read_metadata_json_py
+from .metadata_parser import PluginMetadataError, source_policy, MAX_SOURCE_BYTES
 
 
 def read_metadata_json(path: str) -> str:
@@ -65,20 +67,15 @@ def read_metadata_json(path: str) -> str:
 
 def read_migration_metadata_json(path: str) -> str:
     """Do not retain metadata for disposable migration staging paths."""
-    from .metadata_parser import discard_metadata_cache
-    try:
-        return read_metadata_json(path)
-    finally:
-        discard_metadata_cache(path)
+    return read_metadata_json_uncached(path)
 
 
 def is_migration_safe_archive(path: str) -> bool:
     """Check all data files read by Elyx metadata scanning without running any.
 
-    The ordinary runtime deliberately supports Python metadata/localization
-    files, which execute while being read. An onboarding migration must not
-    execute those files, now or when the disabled plugin is scanned at startup.
-    Only packages with static data mappings are accepted by this extra path.
+    The ordinary runtime accepts a bounded, non-executing literal Python
+    metadata/localization format too. Preserve onboarding's stricter existing
+    migration policy: only static JSON/YAML data mappings are accepted here.
     """
     try:
         import json
@@ -171,6 +168,24 @@ def is_migration_safe_archive(path: str) -> bool:
             return True
     except Exception:
         return False
+
+
+def read_metadata_json_uncached(path: str) -> str:
+    """Private staging/cache-miss parser; never writes or trusts metadata sidecars."""
+    if str(path).endswith((".elyx", ".eaf")):
+        return read_metadata_json(path)  # Elyx reader always parses the ZIP directly.
+    try:
+        with open(path, "rb") as handle:
+            source = handle.read(MAX_SOURCE_BYTES + 1)
+        if len(source) > MAX_SOURCE_BYTES:
+            raise PluginMetadataError("plugin source exceeds size limit")
+        meta, _ = source_policy(source, path, allow_headerless=False)
+        return json.dumps({"ok": True, "meta": meta}, ensure_ascii=False)
+    except PluginMetadataError as e:
+        # A content-policy rejection of the staged bytes, not a read/bridge failure.
+        return json.dumps({"ok": False, "invalid_source": True, "error": str(e)}, ensure_ascii=False)
+    except Exception as e:
+        return json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False)
 
 __all__ = [
     "read_metadata_json", "load_plugin", "unload_plugin", "uninstall_plugin",
@@ -314,6 +329,8 @@ def _ensure_plugins_dir_on_path() -> None:
     """
     plugins_dir = _plugins_dir_path()
     if plugins_dir and plugins_dir not in sys.path:
+        if _original_import is not None or sys.platform == "android" or hasattr(sys, "getandroidapilevel"):
+            _ensure_verified_finder()
         sys.path.append(plugins_dir)
     try:
         from . import audit_gate
@@ -511,6 +528,7 @@ _INTERNAL_MODULES = frozenset({
     "extera_utils.hook_profile",
     "extera_utils.thread_state",
     "dev_server",
+    "pip_controller",
 })
 
 
@@ -523,7 +541,8 @@ def _deny_internal_import(name, fromlist=()) -> None:
         candidates.extend(f"{name}.{item}" for item in fromlist
                           if isinstance(item, str) and item != "*")
     for candidate in candidates:
-        if candidate not in _INTERNAL_MODULES:
+        if candidate not in _INTERNAL_MODULES and candidate != "elyx_runtime" \
+                and not candidate.startswith("elyx_runtime."):
             continue
         if unsafe_mode():
             return
@@ -582,6 +601,14 @@ _JAVA_CLASS_DENIED = frozenset({
     "app.exteraless.plugins.PluginTrustLevel",
     "app.exteraless.plugins.PluginGrantStore",
     "app.exteraless.plugins.SignedGrantPreferences",
+    "app.exteraless.plugins.PluginReplacementState",
+    "app.exteraless.plugins.PluginsBackup$RestoreSession",
+    "app.exteraless.plugins.PluginsBackup$PreparedEntry",
+    "app.exteraless.plugins.PluginsBackup$Entry",
+    "app.exteraless.plugins.PluginPipState",
+    "app.exteraless.plugins.PluginPipState$SyncDirectory",
+    "app.exteraless.plugins.PluginReplacementJournal",
+    "app.exteraless.plugins.PluginReplacementJournal$AuthenticatedState",
     "app.exteraless.plugins.PluginSinkGate",
     "app.exteraless.plugins.PluginsWatchdog",
     "app.exteraless.plugins.PluginRuntime",
@@ -1030,9 +1057,22 @@ def _thread_mark(owner: str):
         _context_state.thread_owner = previous
 
 
+def _static_dict_value(mapping, name, default=None):
+    """Read an exact builtin string key without probing colliding user keys."""
+    if type(mapping) is dict:
+        try:
+            for key, value in dict.items(mapping):
+                if type(key) is str and key == name:
+                    return value
+        except RuntimeError:
+            pass
+    return default
+
+
 def _frame_is_machinery(frame) -> bool:
     """Кадр импортной машинерии, нашего враппера или import-шима Elyx."""
-    if frame.f_globals.get("__name__") in _IMPORT_MACHINERY:
+    module_name = _static_dict_value(frame.f_globals, "__name__")
+    if type(module_name) is str and module_name in _IMPORT_MACHINERY:
         return True
     path = frame.f_code.co_filename
     return bool(path) and (path.startswith("<frozen importlib")
@@ -1289,7 +1329,28 @@ class _PermissionFinder:
                 _guard_import(fullname)
             except Exception:
                 pass  # запись в лог не должна ломать импорт
+        if path is None and fullname.isidentifier() and _plugins_dir_cached \
+                and fullname not in _JAVA_ROOT_PACKAGES and fullname not in sys.stdlib_module_names:
+            elyx_namespace = sys.modules.get("elyx_runtime.namespace")
+            get_namespace = getattr(elyx_namespace, "get_namespace", None)
+            active = get_namespace(fullname) if get_namespace is not None else None
+            if active is not None and active.claims_id:
+                return None  # registered Elyx id finder owns this alias
+            candidate = os.path.join(_plugins_dir_cached, fullname + ".py")
+            if os.path.isfile(candidate):
+                spec = importlib.machinery.PathFinder.find_spec(fullname, path, target)
+                if spec is not None and _same_file(spec.origin, candidate):
+                    if target is not None:
+                        # Reload cannot reuse an old module dict for a reviewed source.
+                        raise ImportError("reload installed plugins through the manager")
+                    spec.loader = _VerifiedNeighbourLoader(fullname, candidate)
+                    return spec
         return None
+
+
+def _ensure_verified_finder():
+    if not any(isinstance(finder, _PermissionFinder) for finder in sys.meta_path):
+        sys.meta_path.insert(0, _PermissionFinder())
 
 
 _original_import = None
@@ -1302,23 +1363,39 @@ def _sandboxed_import_module(name, package=None):
     Отдельно от __import__: import_module идёт в машинерию напрямую, минуя
     builtins.__import__, а для уже загруженного модуля — ещё и минуя meta_path.
     """
-    if package is None and type(name) is str and name in sys.modules and _plain_import(name):
+    absolute = type(name) is str and not name.startswith(".")
+    resolved = name if absolute else None
+    checked = None
+    if absolute:
+        checked = _check_cached_source(name)
+    elif package is not None and type(name) is str:
+        if type(package) is not str:
+            _full_current_elyx_policy()
+        resolved = importlib.util.resolve_name(name, package)
+        _check_cached_source(resolved)
+    if absolute and name in sys.modules and _plain_import(name):
         module = sys.modules[name]
-        if module is not None:
+        if module is not None and not getattr(getattr(module, "__spec__", None), "_initializing", False):
+            if checked is not None and checked[4] is None:
+                _remember_headerless_import(name, module, checked)
             return module
-    if package is None:
+    if absolute:
         _deny_internal_import(name)
         _deny_denied_java_class(name)
-    if package is None and type(name) is str \
-            and name.partition(".")[0] in _GATED_ROOTS:
+    if absolute and name.partition(".")[0] in _GATED_ROOTS:
         try:
             _guard_import(name)
         except Exception:
             pass
-    neighbour = _unloaded_neighbour(name) if package is None else None
+    neighbour = _unloaded_neighbour(name) if absolute else None
     if neighbour is not None:
         return _import_as_neighbour(neighbour, _original_import_module, name, package)
-    return _original_import_module(name, package)
+    result = _original_import_module(name, package)
+    if resolved is not None:
+        checked = _check_cached_source(resolved)
+        if checked is not None and checked[4] is None:
+            _remember_headerless_import(resolved, result, checked)
+    return result
 
 
 _sandboxed_import_module._exteraless_sandbox = True
@@ -1366,14 +1443,22 @@ def _unloaded_neighbour(name) -> Optional[str]:
     return root
 
 
-def _import_as_neighbour(plugin_id, importer, *args):
+def _import_as_neighbour(plugin_id, importer, *args, fromlist=()):
     previous = getattr(_context_state, "import_barrier", None)
     _context_state.import_barrier = sys._getframe()
     try:
-        with plugin_context(plugin_id):
-            return importer(*args)
+        # Do not fall back to unverified PathFinder even if unrelated sandbox
+        # setup failed. The verified finder is cheap and independently installed.
+        _ensure_verified_finder()
+        # CPython manages module lock and initializing/circular imports.
+        result = importer(*args)
+        checked = _check_cached_source(plugin_id, fromlist)
     finally:
         _context_state.import_barrier = previous
+    # The caller frame is visible only after restoring the neighbour barrier.
+    if checked is not None and checked[4] is None:
+        _remember_headerless_import(plugin_id, result, checked, fromlist)
+    return result
 
 
 _plain_imports = {}
@@ -1384,7 +1469,7 @@ def _plain_import(name) -> bool:
     plain = _plain_imports.get(name)
     if plain is None:
         root = name.partition(".")[0]
-        plain = (name not in _INTERNAL_MODULES and name not in _INTERNAL_PARENTS
+        plain = (root != "elyx_runtime" and name not in _INTERNAL_MODULES and name not in _INTERNAL_PARENTS
                  and name not in _JAVA_CLASS_DENIED and name not in _DENIED_CLASS_PACKAGES
                  and root not in _GATED_ROOTS and root not in _JAVA_ROOTS)
         if len(_plain_imports) < 4096:
@@ -1399,12 +1484,35 @@ def _sandboxed_import(name, globals=None, locals=None, fromlist=(), level=0):
     старта движка уже лежат в sys.modules, а закэшированный импорт до
     meta_path вообще не доходит. Враппер ловит именно этот случай — для лога.
     """
+    checked = None
+    if level == 0:
+        checked = _check_cached_source(name, fromlist)
+    elif globals is not None:
+        fields = _exact_dict_snapshot(globals)
+        if fields is None:
+            _full_current_elyx_policy()
+            package = _static_dict_value(globals, "__package__")
+        else:
+            package = fields.get("__package__")
+            if package is not None and type(package) is not str:
+                _full_current_elyx_policy()
+        if type(package) is str and package and type(name) is str:
+            resolved = importlib.util.resolve_name("." * level + name, package)
+            _check_cached_source(resolved, fromlist)
+        else:
+            _check_cached_source(package)
     if level == 0 and type(name) is str and name in sys.modules and _plain_import(name):
-        if fromlist:
-            return _original_import(name, globals, locals, fromlist, level)
-        if "." not in name:
-            module = sys.modules[name]
-            if module is not None:
+        module = sys.modules[name]
+        if module is not None and not getattr(getattr(module, "__spec__", None), "_initializing", False):
+            if fromlist:
+                result = _original_import(name, globals, locals, fromlist, level)
+                checked = _check_cached_source(name, fromlist)
+                if checked is not None and checked[4] is None:
+                    _remember_headerless_import(name, result, checked, fromlist)
+                return result
+            if "." not in name:
+                if checked is not None and checked[4] is None:
+                    _remember_headerless_import(name, module, checked)
                 return module
     if level == 0:
         _deny_internal_import(name, fromlist)
@@ -1420,8 +1528,13 @@ def _sandboxed_import(name, globals=None, locals=None, fromlist=(), level=0):
         try:
             if neighbour is not None:
                 return _import_as_neighbour(neighbour, _original_import,
-                                            name, globals, locals, fromlist, level)
-            return _original_import(name, globals, locals, fromlist, level)
+                                            name, globals, locals, fromlist, level, fromlist=fromlist)
+            result = _original_import(name, globals, locals, fromlist, level)
+            if level == 0:
+                checked = _check_cached_source(name, fromlist)
+                if checked is not None and checked[4] is None:
+                    _remember_headerless_import(name, result, checked, fromlist)
+            return result
         except Exception as exc:
             _log_neighbour_import_failure(name, exc)
             raise
@@ -1515,9 +1628,34 @@ _FD_FUNCTIONS = ("pread", "preadv", "readlink", "dup", "dup2", "fdopen")
 _original_fd_functions = {}
 
 
+def _install_artifact_dirfd_guard() -> None:
+    # CPython audit's open event drops dir_fd. Guard both aliases before
+    # plugin code can retain the original native function.
+    original = os.open
+    if getattr(original, "_exteraless_artifact_guard", False):
+        return
+    import operator
+    from . import audit_gate
+    def guarded(path, flags, mode=0o777, *, dir_fd=None):
+        if dir_fd is not None:
+            pid = _direct_plugin_caller() or plugin_frame_owner() or thread_owner()
+            if pid is not None:
+                path = os.fspath(path)
+                flags = operator.index(flags)
+                dir_fd = operator.index(dir_fd)
+                audit_gate.guard_host_artifact_dirfd_open(path, flags, dir_fd, pid)
+        return original(path, flags, mode, dir_fd=dir_fd)
+    guarded._exteraless_artifact_guard = True
+    os.open = guarded
+    native = sys.modules.get("posix")
+    if native is not None and getattr(native, "open", None) is original:
+        native.open = guarded
+
+
 def _install_fd_guards() -> None:
     """Обернуть функции os без audit-событий. Идемпотентно, не бросает."""
     try:
+        _install_artifact_dirfd_guard()
         for name in _FD_FUNCTIONS:
             original = getattr(os, name, None)
             if original is None or getattr(original, "_exteraless_sandbox", False):
@@ -2238,7 +2376,181 @@ def _proxy_return_defaults_uncached(interfaces):
     return defaults
 
 
-def _guard_proxy_method(fn, default, owner):
+def _proxy_callback_generation_current(plugin_id, created_epoch):
+    if plugin_id is None or _runtime_host_sdk():
+        return True
+    try:
+        bridge = _runtime_bridge()
+        return created_epoch is not None and bridge is not None and bool(
+            bridge.isPluginCallbackGenerationCurrent(plugin_id, created_epoch))
+    except Exception:
+        return False
+
+
+def _proxy_callback_allowed(plugin_id, created_epoch):
+    if plugin_id is None or _runtime_host_sdk():
+        return True
+    # Synchronous own-plugin cleanup remains permitted while ordinary
+    # listeners are fenced. A different owner's teardown is not authority.
+    teardown = getattr(_context_state, "teardown_imports", None)
+    if teardown is not None and teardown[0] == plugin_id:
+        return True
+    lifecycle = sys.modules.get("extera_utils.lifecycle")
+    cleanup = getattr(lifecycle, "_cleanup_scope", None)
+    if cleanup is not None and getattr(cleanup.get(), "plugin_id", None) == plugin_id:
+        return True
+    return _proxy_callback_generation_current(plugin_id, created_epoch)
+
+
+def _proxy_code_from_factory(fn, factory, path):
+    code = getattr(fn, "__code__", None)
+    root = getattr(factory, "__code__", None)
+    if code is None or root is None or getattr(fn, "__globals__", None) is not getattr(factory, "__globals__", None):
+        return False
+    if os.path.normcase(os.path.abspath(root.co_filename)) != os.path.normcase(path):
+        return False
+    pending = [root]
+    while pending:
+        candidate = pending.pop()
+        if candidate is code:
+            return True
+        pending.extend(item for item in candidate.co_consts if type(item) is types.CodeType)
+    return False
+
+
+def _trusted_dex_builder_forwarder(fn):
+    # The SDK's synchronous DexMaker adapter already handles its errors,
+    # deliberately rethrowing to ClassProxyFactory's generation boundary.
+    # A generic void-callback guard would swallow denial/failure and let Java
+    # publish a dex class with its declared builder silently omitted.
+    classes = sys.modules.get("extera_utils.classes")
+    return (getattr(getattr(fn, "__code__", None), "co_name", None) == "apply"
+            and classes is not None and _proxy_code_from_factory(
+                fn, getattr(classes, "_class_build_hook", None),
+                os.path.join(_SRC_DIR, "extera_utils", "classes.py")))
+
+
+def _shared_proxy_forwarder(fn):
+    """Recognize exact reusable SDK forwarding code, never a caller marker.
+
+    The known SDK factories already supply the real callback per instance
+    (or per gen2 method). Verify code object identity against those factories'
+    actual nested code constants, not a plugin's claimed name/module/file.
+    """
+    if _proxy_code_from_factory(fn, globals().get("_callable_interface_proxy"), _SELF_FILE):
+        return True
+    # Alert's pre-dismiss listener is host bookkeeping only: it releases
+    # Java/Python strong references, never invokes the plugin's user listener.
+    # It must still run after the dialog's owning plugin is disabled.
+    alert = sys.modules.get("ui.alert")
+    if _proxy_code_from_factory(fn, getattr(getattr(alert, "AlertDialogBuilder", None),
+                                           "_install_pre_dismiss_listener", None),
+                                os.path.join(_SRC_DIR, "ui", "alert.py")):
+        return True
+    for module_name, relative, names in (
+        ("android_utils", "android_utils.py", ("_listener_class", "_click_forwarder",
+                                                "_long_click_forwarder", "OnSeekBarChangeListener")),
+        ("elyx_runtime.facade", os.path.join("elyx_runtime", "facade.py"), ("gen", "gen2")),
+    ):
+        module = sys.modules.get(module_name)
+        path = os.path.join(_SRC_DIR, relative)
+        if module is not None and any(_proxy_code_from_factory(fn, getattr(module, name, None), path) for name in names):
+            return True
+    return False
+
+
+def _bind_proxy_callback(fn, default=None, invoke=None, fail_loud=False):
+    """Bind the actual callback owner/generation, not its shared Java class.
+
+    An optional SDK invocation adapter receives the original callback, so
+    existing safe-call error handling, owner attribution and callback fields
+    keep working. Existing managed cleanup continuations retain their own
+    explicit lifetime authority; ordinary callbacks cannot revive after OFF.
+    """
+    import functools
+
+    def call(*args, **kwargs):
+        if invoke is not None:
+            return invoke(fn, *args, **kwargs)
+        return fn(*args, **kwargs)
+
+    if not callable(fn) or _runtime_host_sdk():
+        return call if invoke is not None else fn
+
+    lifecycle = sys.modules.get("extera_utils.lifecycle")
+    managed_type = getattr(lifecycle, "ManagedCallback", None)
+    managed = managed_type is not None and isinstance(fn, managed_type)
+    scope = fn.scope if managed else None
+    if scope is None and lifecycle is not None:
+        try:
+            scope = lifecycle.capture_scope(fn)
+        except Exception:
+            pass
+    plugin_id = (getattr(scope, "plugin_id", None) or owner_of_object(fn)
+                 or _adopted_owner(getattr(fn, "__code__", None)) or caller_plugin_id())
+    if plugin_id is None:
+        return call if invoke is not None else fn
+    created_epoch = _runtime_dispatch_epoch()
+
+    @functools.wraps(fn, updated=())
+    def admitted(*args, **kwargs):
+        # Do not copy ManagedCallback.__dict__: its mutable fn/cancellation
+        # fields may release plugin resources when the original scope closes.
+        if fail_loud:
+            # Synchronous DexMaker generation must never turn a stale or
+            # cancelled per-instance callable into void success.
+            if (managed and (fn.cancelled or fn.fn is None)
+                    or not _proxy_callback_generation_current(plugin_id, created_epoch)):
+                raise PermissionError("plugin class builder was disabled or retired")
+        else:
+            if managed and fn.cancelled:
+                return default
+            if not (managed and fn.allow_stopped) and not _proxy_callback_allowed(plugin_id, created_epoch):
+                return default
+        with java_runtime_mark(plugin_id):
+            result = call(*args, **kwargs)
+        if fail_loud and ((managed and fn.cancelled)
+                          or not _proxy_callback_generation_current(plugin_id, created_epoch)):
+            raise PermissionError("plugin class builder was disabled or retired")
+        return result
+
+    return admitted
+
+
+def _guard_proxy_method(fn, default, owner, fail_loud=False):
+    # Capture direct plugin-authored class methods before unloading erases
+    # ownership. Reusable SDK forwarding classes remain owner-neutral and
+    # admit their actual per-instance callback instead.
+    if _trusted_dex_builder_forwarder(fn):
+        return fn  # exact SDK synchronous adapter, not an ordinary event listener
+    import functools
+    plugin_id = None if _shared_proxy_forwarder(fn) else (
+        owner_of_function(fn) or _adopted_owner(getattr(fn, "__code__", None)) or caller_plugin_id())
+    if plugin_id is not None:
+        created_epoch = _runtime_dispatch_epoch()
+        original = fn
+
+        @functools.wraps(original)
+        def admitted(*args, **kwargs):
+            allowed = (_proxy_callback_generation_current(plugin_id, created_epoch) if fail_loud
+                       else _proxy_callback_allowed(plugin_id, created_epoch))
+            if not allowed:
+                if fail_loud:
+                    raise PermissionError("plugin class builder was disabled or retired")
+                return default
+            result = original(*args, **kwargs)
+            if fail_loud and not _proxy_callback_generation_current(plugin_id, created_epoch):
+                raise PermissionError("plugin class builder was disabled or retired")
+            return result
+
+        fn = admitted
+    if fail_loud:
+        # DexMakerHook.apply is a synchronous generation operation, not a
+        # void UI event. Returning a default on denial/exception would allow
+        # Java to publish an incomplete class. Its generator catches errors.
+        if plugin_id is not None:
+            fn._exteraless_guarded = True
+        return fn
     try:
         from java.chaquopy import GuardedMethod
     except Exception:
@@ -2256,8 +2568,6 @@ def _guard_proxy_method(fn, default, owner):
                   f"raised into Java:\n{traceback.format_exc()}", file=sys.stderr)
 
         return GuardedMethod(fn, default, on_error)
-
-    import functools
 
     @functools.wraps(fn)
     def guarded(*args, **kwargs):
@@ -2277,7 +2587,30 @@ def _guard_proxy_method(fn, default, owner):
     return guarded
 
 
-def _guard_proxy_subclass(cls, defaults):
+def _has_dex_builder_interface(interfaces):
+    # The Object-root guard can see a synthetic proxy base rather than the
+    # actual reflected interface as an immediate base. Follow class ancestry
+    # to the real Java interface, not a Python method named "apply".
+    pending = list(interfaces)
+    seen = set()
+    while pending:
+        interface = pending.pop()
+        if id(interface) in seen:
+            continue
+        seen.add(id(interface))
+        try:
+            pending.extend(interface.__bases__)
+            if "_chaquopy_j_klass" not in vars(interface):
+                continue
+            klass = interface.getClass()
+            if klass.isInterface() and str(klass.getName()) == "app.exteraless.plugins.utils.ClassProxyFactory$DexMakerHook":
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _guard_proxy_subclass(cls, defaults, dex_builder=False):
     for name, value in list(vars(cls).items()):
         if name.startswith("__") or not callable(value):
             continue
@@ -2288,7 +2621,8 @@ def _guard_proxy_subclass(cls, defaults):
         if isinstance(value, (staticmethod, classmethod, type)):
             continue
         try:
-            type.__setattr__(cls, name, _guard_proxy_method(value, defaults.get(name), cls.__name__))
+            type.__setattr__(cls, name, _guard_proxy_method(
+                value, defaults.get(name), cls.__name__, fail_loud=dex_builder and name == "apply"))
         except Exception:
             continue
 
@@ -2321,7 +2655,8 @@ def _guard_new_proxy_class(cls) -> None:
         _proxy_class_type = ProxyClass
     if not isinstance(cls, _proxy_class_type):
         return
-    _guard_proxy_subclass(cls, _proxy_return_defaults(_proxy_interfaces(cls)))
+    interfaces = _proxy_interfaces(cls)
+    _guard_proxy_subclass(cls, _proxy_return_defaults(interfaces), _has_dex_builder_interface(cls.__bases__))
 
 
 def _install_proxy_class_guard() -> None:
@@ -2356,8 +2691,10 @@ def _install_dynamic_proxy_guard() -> None:
             try:
                 defaults = _proxy_return_defaults(interfaces)
 
+                dex_builder = _has_dex_builder_interface(interfaces)
+
                 def __init_subclass__(cls, **subclass_kwargs):
-                    _guard_proxy_subclass(cls, defaults)
+                    _guard_proxy_subclass(cls, defaults, dex_builder)
 
                 base.__init_subclass__ = classmethod(__init_subclass__)
             except Exception as e:
@@ -2422,7 +2759,7 @@ def _callable_interface_proxy(interface, fn):
         import types
 
         def forward(self, *args):
-            return self._exteraless_callable(*args)
+            return self._exteraless_admitted_callable(*args)
 
         forward.__name__ = name
         proxy_class = types.new_class(
@@ -2432,6 +2769,9 @@ def _callable_interface_proxy(interface, fn):
         _CALLABLE_INTERFACE_PROXIES[key] = proxy_class
     proxy = proxy_class()
     proxy._exteraless_callable = fn
+    proxy._exteraless_admitted_callable = _bind_proxy_callback(
+        fn, _proxy_return_defaults((interface,)).get(name),
+        fail_loud=name == "apply" and _has_dex_builder_interface((interface,)))
     return proxy
 
 
@@ -2594,6 +2934,7 @@ def _install_sandbox() -> None:
     """Поставить финдер и врапперы импорта/open. Идемпотентно, не бросает."""
     global _original_import, _original_import_module, _original_open
     try:
+        _ensure_verified_finder()
         import builtins
         if _original_import is None:
             # Ровно один раз: если кто-то встанет поверх нас позже, повторный
@@ -2630,11 +2971,7 @@ def _install_sandbox() -> None:
         _install_java_class_loader_api()
         from . import class_aliases
         class_aliases.install_import_hook()
-        if not any(isinstance(finder, _PermissionFinder) for finder in sys.meta_path):
-            # В начало: elyx_runtime ставит свой финдер тоже в начало и может
-            # оказаться перед нами — это безопасно, для не-ElyxPlugins имён он
-            # возвращает None и передаёт очередь дальше.
-            sys.meta_path.insert(0, _PermissionFinder())
+        _ensure_verified_finder()
     except Exception as e:
         print(f"[exteraless:plugin_loader] sandbox install failed: {e}",
               file=sys.stderr)
@@ -2817,15 +3154,554 @@ def _handled_hooks(cls) -> dict:
     return out
 
 
-def _preload_neighbour_plugins(path: str, plugin_id: str, visiting: Optional[set] = None) -> None:
+# Metadata is verified without importing a plugin and without invoking Python
+# back from the Java bridge. It never trusts a path/mtime metadata cache.
+_source_records = {}  # module name -> (module, path, plugin id, digest, metadata)
+# Per exact importing module generation, never a global plugin-ID allowlist.
+# Weak refs avoid keeping old modules alive after a reload or failed import.
+_headerless_imports = {}  # id(importer) -> (weakref, owner, is_helper, {name: (weakref, path, digest)})
+_TEARDOWN_MODULE_UNAVAILABLE = object()
+
+
+def _import_caller_frame():
+    frame = sys._getframe(1)
+    barrier = getattr(_context_state, "import_barrier", None)
+    for _ in range(_MAX_FRAMES):
+        if frame is None or frame is barrier:
+            return None
+        if not _frame_is_machinery(frame):
+            return frame
+        frame = frame.f_back
+    return None
+
+
+def _verified_importer(frame, owner):
+    """Resolve an actual caller's globals to its current verified module."""
+    if frame is None or owner is None:
+        return None
+    name = _module_name_for(owner)
+    source = _source_records.get(name)
+    if source is not None:
+        module = source[0]
+        if source[2] == owner and sys.modules.get(name) is module and _exact_module_dict(module) is frame.f_globals:
+            return module, source[4] is None
+    # Elyx code may also explicitly import a global headerless neighbour.
+    # Its actual finder-owned module, not merely a claimed ID, is the importer.
+    spec = _static_dict_value(frame.f_globals, "__spec__")
+    fields = _exact_dict_snapshot(vars(spec)) if type(spec) is importlib.machinery.ModuleSpec else None
+    name = fields.get("name") if fields is not None else None
+    module = sys.modules.get(name) if type(name) is str else None
+    if module is None or _exact_module_dict(module) is not frame.f_globals:
+        return None
+    host = sys.modules.get("elyx_runtime.namespace")
+    getter = _static_dict_value(vars(host), "get_namespace") if type(host) is types.ModuleType else None
+    namespace = getter(owner) if getter is not None else None
+    if namespace is None:
+        return None
+    if namespace.loaded_module(name) is not module:
+        # A verified Elyx loader can import a headerless helper during its
+        # own top-level body, before it records successful initialization.
+        initializing = fields.get("_initializing", False)
+        actual_loader = fields.get("loader")
+        wrapping_type = _static_dict_value(vars(host), "_WrappingLoader")
+        if (type(initializing) is not bool or not initializing or type(actual_loader) is not wrapping_type
+                or _static_dict_value(vars(actual_loader), "_namespace") is not namespace):
+            return None
+    prefix = namespace.prefix
+    owns_alias = _static_dict_value(vars(host), "owns_cached_alias")
+    if name == prefix or name.startswith(prefix + ".") or (owns_alias is not None and owns_alias(namespace, name)):
+        return module, False
+    return None
+
+
+def _remember_headerless_import(name, module, checked, fromlist=()):
+    """Record only an actual, successful verified import of this exact helper."""
+    if getattr(_context_state, "teardown_imports", None) is not None:
+        return
+    try:
+        if (_source_records.get(name) is not checked or checked[0] is not module
+                or checked[4] is not None or sys.modules.get(name) is not module):
+            return
+        # A circular import can successfully bind the exact authorized module
+        # before its body finishes. Record that actual edge now; the teardown
+        # snapshot still requires the same module to be fully initialized.
+        # __import__ may return a module before IMPORT_FROM raises for a
+        # missing attribute. Do not grant a teardown edge for that case.
+        values = _exact_dict_snapshot(_exact_module_dict(module))
+        if values is None:
+            return
+        if fromlist is None:
+            fromlist = ()
+        if type(fromlist) is not tuple and type(fromlist) is not list:
+            return
+        for item in fromlist:
+            if type(item) is not str:
+                return
+            keys = values.get("__all__", ()) if item == "*" else (item,)
+            if (type(keys) is not list and type(keys) is not tuple) or any(type(key) is not str or key not in values for key in keys):
+                return
+        frame = _import_caller_frame()
+        owner = _owner_of_frame(frame) if frame is not None else None
+        verified = _verified_importer(frame, owner)
+        if verified is None:
+            return
+        importer, is_helper = verified
+        # The edge belongs only to the exact direct importing generation, not
+        # to whichever plugin's lifecycle/thread context invoked its callable.
+        # Ordinary cross-plugin calls can legitimately initialize a dependency;
+        # teardown cannot record anything and checks its actual active owner.
+        if importer is module:
+            return
+        key = id(importer)
+        entry = _headerless_imports.get(key)
+        if entry is None or entry[0]() is not importer:
+            def forget(ref, key=key):
+                current = _headerless_imports.get(key)
+                if current is not None and current[0] is ref:
+                    _headerless_imports.pop(key, None)
+            entry = (weakref.ref(importer, forget), owner, is_helper, {})
+            _headerless_imports[key] = entry
+        entry[3][name] = (weakref.ref(module), checked[1], checked[3])
+    except Exception:
+        # This ledger only grants a later cache exception. Malformed metadata
+        # must neither grant it nor change the normal import outcome.
+        return
+
+
+def _add_recorded_headerless_imports(allowed, importers):
+    # Follow only actual verified edges, including intrinsic helper-to-helper
+    # imports. Never execute, inspect source or add a merely preloaded module.
+    pending = list(importers)
+    visited = set()
+    while pending:
+        importer = pending.pop()
+        key = id(importer)
+        if key in visited:
+            continue
+        visited.add(key)
+        entry = _headerless_imports.get(key)
+        if entry is None or entry[0]() is not importer:
+            continue
+        for name, (reference, path, digest) in tuple(entry[3].items()):
+            source = _source_records.get(name)
+            module = reference()
+            if (source is not None and source[0] is module and source[1] == path and source[3] == digest
+                    and source[4] is None and sys.modules.get(name) is module and _fully_initialized(module)):
+                allowed[name] = module
+                pending.append(module)
+            else:
+                # Even if the source registry was already cleared, this exact
+                # formerly managed name must not fall through to a substituted
+                # ordinary cached object during teardown.
+                allowed.setdefault(name, _TEARDOWN_MODULE_UNAVAILABLE)
+
+
+def _forget_headerless_importer(module):
+    entry = _headerless_imports.get(id(module))
+    if entry is not None and entry[0]() is module:
+        _headerless_imports.pop(id(module), None)
+
+
+def _forget_teardown_importers(plugin_id, record, allowed):
+    # Shared helper ledgers live with their weak module refs; the unloaded
+    # managed generation must not lend its previously imported helpers again.
+    for module in (record.module, *allowed.values()):
+        entry = _headerless_imports.get(id(module))
+        if entry is not None and entry[0]() is module and entry[1] == plugin_id and not entry[2]:
+            _forget_headerless_importer(module)
+
+
+def _source_policy_bridge():
+    bridge = engine_java_class("app.exteraless.plugins.PythonBridge")
+    if bridge is None and (sys.platform == "android" or hasattr(sys, "getandroidapilevel")):
+        raise ImportError("plugin execution policy bridge unavailable")
+    return bridge
+
+
+def _assert_execution_policy(path, plugin_id, digest, meta, lifecycle):
+    # Teardown is not permission to execute more managed code. A narrowly
+    # scoped cached-module exception is checked before this policy, never at
+    # the finder/loader or fresh source execution boundary.
+    if getattr(_context_state, "teardown_imports", None) is not None:
+        raise ImportError("cannot import new or foreign plugin code during teardown")
+    if meta is not None and meta.get("id") != plugin_id:
+        raise ImportError("plugin identity does not match the installed file")
+    bridge = _source_policy_bridge()
+    if bridge is None:
+        return False  # standalone host SDK tests do not have an Android application
+    trial = getattr(_context_state, "replacement_trial", None)
+    token = trial[1] if trial is not None and trial[0] == plugin_id else None
+    error = bridge.checkExecutionPolicy(plugin_id, path, digest, meta is not None,
+                                        bool(lifecycle), None if meta is None else meta.get("app_version"),
+                                        None if meta is None else meta.get("sdk_version"),
+                                        False if meta is None else bool(meta.get("beta")),
+                                        json.dumps(meta.get("requires", {})) if meta else "{}", token)
+    if error is not None:
+        raise ImportError(str(error))
+    return bool(meta is not None and bridge.requiresExactAppReview(meta.get("app_version"), meta.get("sdk_version")))
+
+
+def _assert_namespace_policy(path, plugin_id, digest, meta, lifecycle=False):
+    previous = getattr(_context_state, "import_barrier", None)
+    _context_state.import_barrier = sys._getframe()
+    try:
+        return _assert_execution_policy(path, plugin_id, digest, meta, lifecycle)
+    finally:
+        _context_state.import_barrier = previous
+
+
+def _full_current_elyx_policy():
+    """Unusual relative import arguments must not execute a lookup before
+    an actual Elyx caller's full policy. Normal builtin arguments stay fast."""
+    owner = _direct_plugin_caller()
+    if owner is None:
+        owner = current_plugin_id()
+    if type(owner) is not str:
+        return
+    runtime = sys.modules.get("elyx_runtime.loader")
+    states = _static_dict_value(vars(runtime), "_states", {}) if type(runtime) is types.ModuleType else {}
+    state = _static_dict_value(states, owner)
+    if state is not None:
+        _assert_namespace_policy(state.archive_path, owner, state.digest, state.metainfo)
+
+
+def _source_snapshot(path, plugin_id, lifecycle=False):
+    with open(path, "rb") as handle:
+        source = handle.read(MAX_SOURCE_BYTES + 1)
+    if len(source) > MAX_SOURCE_BYTES:
+        raise ImportError("plugin source exceeds size limit")
+    meta, roots = source_policy(source, path, allow_headerless=not lifecycle)
+    digest = hashlib.sha256(source).hexdigest()
+    _assert_execution_policy(path, plugin_id, digest, meta, lifecycle)
+    return source, digest, meta, roots
+
+
+def _exact_dict_snapshot(mapping):
+    """Copy only exact builtin string keys, with no arbitrary lookup."""
+    if type(mapping) is not dict:
+        return None
+    result = {}
+    try:
+        for key, value in dict.items(mapping):
+            if type(key) is not str:
+                return None
+            result[key] = value
+    except RuntimeError:
+        return None
+    return result
+
+
+def _exact_module_dict(module):
+    module_type = type(module)
+    if module_type is not types.ModuleType:
+        namespace = sys.modules.get("elyx_runtime.namespace")
+        if type(namespace) is not types.ModuleType or module_type is not _static_dict_value(vars(namespace), "_DataModule"):
+            return None
+    # Calling ModuleType.__getattribute__ can still dispatch a subclass
+    # property. Its actual builtin member descriptor does not.
+    return vars(types.ModuleType)["__dict__"].__get__(module, types.ModuleType)
+
+
+def _fully_initialized(module):
+    values = _exact_dict_snapshot(_exact_module_dict(module))
+    if values is None:
+        return False
+    spec = values.get("__spec__")
+    if spec is None:
+        return True
+    if type(spec) is not importlib.machinery.ModuleSpec:
+        return False
+    fields = _exact_dict_snapshot(vars(spec))
+    if fields is None:
+        return False
+    initializing = fields.get("_initializing", False)
+    return type(initializing) is bool and not initializing
+
+
+def _cached_teardown_modules(plugin_id, record):
+    """Only exact module objects already authorized when this record ran."""
+    allowed = {}
+    if getattr(record, "_elyx", False):
+        namespace_module = sys.modules.get("elyx_runtime.namespace")
+        getter = getattr(namespace_module, "get_namespace", None)
+        owned = getattr(namespace_module, "cached_owned_modules", None)
+        namespace = getter(plugin_id) if getter is not None else None
+        if namespace is not None and owned is not None:
+            allowed.update(owned(namespace))
+    else:
+        name = record.module_name or _module_name_for(plugin_id)
+        source = _source_records.get(name)
+        if (source is not None and source[0] is record.module and source[2] == plugin_id
+                and sys.modules.get(name) is record.module and _fully_initialized(record.module)):
+            allowed[name] = record.module
+        elif record.module is not None:
+            allowed[name] = _TEARDOWN_MODULE_UNAVAILABLE
+    _add_recorded_headerless_imports(allowed, (module for module in allowed.values() if module is not _TEARDOWN_MODULE_UNAVAILABLE))
+    return allowed
+
+
+@contextlib.contextmanager
+def _teardown_import_scope(plugin_id, allowed):
+    previous = getattr(_context_state, "teardown_imports", None)
+    _context_state.teardown_imports = (plugin_id, allowed)
+    try:
+        yield
+    finally:
+        _context_state.teardown_imports = previous
+
+
+def _teardown_cached_import(name, fromlist=()):
+    scope = getattr(_context_state, "teardown_imports", None)
+    if scope is None or type(name) is not str:
+        return False
+    plugin_id, allowed = scope
+    if fromlist is None:
+        fromlist = ()
+    fromlist_type = type(fromlist)
+    if (fromlist_type is not tuple and fromlist_type is not list) or any(type(item) is not str for item in fromlist):
+        raise ImportError("invalid teardown import")
+    current = current_plugin_id()
+    if type(current) is not str or current != plugin_id:
+        # Explicitly deny cached children of the synthetic global parent too;
+        # its ordinary import path does not identify a single owning plugin.
+        if name in allowed or (name == "ElyxPlugins" and fromlist):
+            raise ImportError("cannot borrow another plugin's teardown cache")
+        return False
+    module = allowed.get(name)
+    if module is _TEARDOWN_MODULE_UNAVAILABLE:
+        raise ImportError("previously imported teardown module is no longer available")
+    if module is not None or (name == "ElyxPlugins" and fromlist):
+        # A foreign managed callable invoked under the owner's TLS context is
+        # still foreign. An exact previously authorized headerless helper may
+        # import another recorded helper while performing its owner's cleanup.
+        frame = _import_caller_frame()
+        caller = _owner_of_frame(frame) if frame is not None else None
+        if caller is not None and (type(caller) is not str or caller != plugin_id):
+            try:
+                verified = _verified_importer(frame, caller)
+            except Exception:
+                verified = None
+            if verified is None or not verified[1] or not any(item is verified[0] for item in allowed.values()):
+                raise ImportError("cannot borrow another plugin's teardown cache")
+    if module is None and name == "ElyxPlugins" and fromlist:
+        # Synthetic global parent isn't owned by one plugin. Permit only its
+        # already-cached own child, not another namespace or wildcard.
+        if any(item != plugin_id for item in fromlist):
+            raise ImportError("cannot import foreign plugin code during teardown")
+        child = allowed.get(name + "." + plugin_id)
+        if child is None or sys.modules.get(name + "." + plugin_id) is not child:
+            raise ImportError("cannot import new plugin code during teardown")
+        return True
+    if module is None:
+        return False
+    if sys.modules.get(name) is not module or not _fully_initialized(module):
+        raise ImportError("cached teardown module is no longer available")
+    values = _exact_dict_snapshot(_exact_module_dict(module))
+    if values is None:
+        raise ImportError("cannot import dynamic metadata during teardown")
+    requested = []
+    for item in fromlist:
+        if item == "*":
+            exports = values.get("__all__", ())
+            exports_type = type(exports)
+            if (exports_type is not list and exports_type is not tuple) or not all(type(key) is str for key in exports):
+                raise ImportError("cannot import dynamic exports during teardown")
+            requested.extend(exports)
+        else:
+            requested.append(item)
+    for item in requested:
+        if type(item) is not str:
+            raise ImportError("invalid teardown import")
+        if item in values:
+            continue  # already-loaded attribute; no new module resolution
+        child_name = name + "." + item
+        child = allowed.get(child_name)
+        if child is None or sys.modules.get(child_name) is not child or not _fully_initialized(child):
+            raise ImportError("cannot import new plugin code during teardown")
+    return True
+
+
+def _synthetic_metadata_field(item, value, namespace_module):
+    # Elyx ids may begin with "_" (or resemble dunder names). Only the exact
+    # standard synthetic metadata with its expected builtin shape is exempt.
+    if item in ("__name__", "__package__", "__file__", "__cached__", "__doc__"):
+        return value is None or type(value) is str
+    if item == "__spec__":
+        return type(value) is importlib.machinery.ModuleSpec
+    if item == "__loader__":
+        empty_loader = _static_dict_value(vars(namespace_module), "_EmptyPackageLoader") if type(namespace_module) is types.ModuleType else None
+        return type(value) is empty_loader
+    if item in ("__path__", "__all__"):
+        return (type(value) is tuple or type(value) is list) and all(type(key) is str for key in value)
+    return False
+
+
+def _synthetic_requested(values, fromlist):
+    if "*" not in fromlist:
+        return tuple(fromlist)
+    # Wildcard can export cached attributes even without sys.modules entries.
+    # Respect Python's actual explicit __all__ / public-key semantics, not an
+    # unrelated blanket allowlist of every installed namespace.
+    if "__all__" in values:
+        exports = values["__all__"]
+        exports_type = type(exports)
+        if (exports_type is not tuple and exports_type is not list) or any(type(item) is not str or item == "*" for item in exports):
+            raise ImportError("cannot import dynamic Elyx namespace exports")
+    else:
+        exports = tuple(key for key in values if not key.startswith("_"))
+    return tuple(dict.fromkeys(tuple(exports) + tuple(item for item in fromlist if item != "*")))
+
+
+def _check_cached_source(name, fromlist=()):
+    if type(name) is not str:
+        return
+    if _teardown_cached_import(name, fromlist):
+        return
+    fromlist_type = type(fromlist)
+    if name == "ElyxPlugins" and fromlist is not None and fromlist_type is not tuple and fromlist_type is not list:
+        raise ImportError("invalid Elyx namespace import")
+    if name == "ElyxPlugins" and (fromlist_type is tuple or fromlist_type is list) and fromlist:
+        # The synthetic global parent is not one plugin's cached module.
+        # Its existing child attributes must not bypass the owning namespace
+        # on from ElyxPlugins import id (or wildcard). Keep the full gate.
+        if any(type(item) is not str for item in fromlist):
+            raise ImportError("invalid Elyx namespace import")
+        elyx_loader = sys.modules.get("elyx_runtime.loader")
+        namespace_module = sys.modules.get("elyx_runtime.namespace")
+        states_map = _static_dict_value(vars(elyx_loader), "_states", {}) if type(elyx_loader) is types.ModuleType else {}
+        namespaces_map = _static_dict_value(vars(namespace_module), "_namespaces", {}) if type(namespace_module) is types.ModuleType else {}
+        states = _exact_dict_snapshot(states_map)
+        namespaces = _exact_dict_snapshot(namespaces_map)
+        if states is None or namespaces is None:
+            raise ImportError("invalid Elyx namespace registry")
+        parent = sys.modules.get(name)
+        if parent is not None and type(parent) is not types.ModuleType:
+            raise ImportError("invalid Elyx namespace parent")
+        values = _exact_dict_snapshot(_exact_module_dict(parent)) if parent is not None else {}
+        if values is None:
+            raise ImportError("invalid Elyx namespace parent metadata")
+        requested = _synthetic_requested(values, fromlist)
+        for item in requested:
+            state = states.get(item)
+            if state is None:
+                if item in values and not _synthetic_metadata_field(item, values[item], namespace_module):
+                    raise ImportError("cached Elyx namespace is no longer registered")
+                continue
+            if namespaces.get(item) is not state.namespace:
+                raise ImportError("cached Elyx namespace is no longer registered")
+            _assert_namespace_policy(state.archive_path, item, state.digest, state.metainfo)
+            # Full source verification may release the GIL: re-read exact
+            # static bindings and ensure the runtime still owns this module.
+            # A legitimate module subclass is loaded but not cache-eligible.
+            current_states = _exact_dict_snapshot(states_map)
+            current_namespaces = _exact_dict_snapshot(namespaces_map)
+            current_values = _exact_dict_snapshot(_exact_module_dict(parent)) if parent is not None else {}
+            if (current_states is None or current_namespaces is None or current_values is None
+                    or sys.modules.get("elyx_runtime.loader") is not elyx_loader
+                    or sys.modules.get("elyx_runtime.namespace") is not namespace_module
+                    or _static_dict_value(vars(elyx_loader), "_states") is not states_map
+                    or _static_dict_value(vars(namespace_module), "_namespaces") is not namespaces_map
+                    or current_states.get(item) is not state or current_namespaces.get(item) is not state.namespace
+                    or sys.modules.get(name) is not parent):
+                raise ImportError("Elyx namespace changed during import")
+            if item in current_values:
+                module = state.namespace.loaded_module(state.namespace.prefix)
+                if module is None or current_values[item] is not module:
+                    raise ImportError("cached Elyx parent binding was replaced")
+        # No wildcard export or earlier named binding may change while a
+        # later namespace's full policy check is running.
+        final_values = _exact_dict_snapshot(_exact_module_dict(parent)) if parent is not None else {}
+        final_states = _exact_dict_snapshot(states_map)
+        final_namespaces = _exact_dict_snapshot(namespaces_map)
+        if (final_values is None or final_states is None or final_namespaces is None
+                or sys.modules.get(name) is not parent
+                or sys.modules.get("elyx_runtime.loader") is not elyx_loader
+                or sys.modules.get("elyx_runtime.namespace") is not namespace_module
+                or _synthetic_requested(final_values, fromlist) != requested):
+            raise ImportError("Elyx namespace exports changed during import")
+        for item in requested:
+            state = states.get(item)
+            if final_states.get(item) is not state:
+                raise ImportError("Elyx namespace changed during import")
+            if state is None:
+                if item in final_values and not _synthetic_metadata_field(item, final_values[item], namespace_module):
+                    raise ImportError("cached Elyx namespace is no longer registered")
+            elif final_namespaces.get(item) is not state.namespace:
+                raise ImportError("cached Elyx namespace is no longer registered")
+            elif item in final_values:
+                module = state.namespace.loaded_module(state.namespace.prefix)
+                if module is None or final_values[item] is not module:
+                    raise ImportError("cached Elyx parent binding was replaced")
+        return
+    root = name.partition(".")[0]
+    record = _source_records.get(root)
+    if record is None:
+        explicit_namespace = root == "ElyxPlugins" and "." in name
+        namespace_id = name.split(".", 2)[1] if explicit_namespace else root
+        elyx_loader = sys.modules.get("elyx_runtime.loader")
+        elyx_state = getattr(elyx_loader, "_states", {}).get(namespace_id)
+        namespace_module = sys.modules.get("elyx_runtime.namespace")
+        owns_alias = getattr(namespace_module, "owns_cached_alias", None)
+        claimed_alias = elyx_state is not None and owns_alias is not None \
+            and (elyx_state.namespace.has_recorded_alias(name) or owns_alias(elyx_state.namespace, name))
+        if elyx_state is not None and (explicit_namespace or claimed_alias):
+            if elyx_state.namespace.try_cached_import(name, fromlist):
+                return
+            previous = getattr(_context_state, "import_barrier", None)
+            _context_state.import_barrier = sys._getframe()
+            try:
+                _assert_execution_policy(elyx_state.archive_path, namespace_id,
+                                         elyx_state.digest, elyx_state.metainfo, False)
+            finally:
+                _context_state.import_barrier = previous
+            return
+        # A registered namespace may be in its initial/teardown boundary
+        # before/after the outer runtime state exists. Resolve from the host
+        # registry, not a possibly hostile cached module's __spec__ getter.
+        registry = _static_dict_value(vars(namespace_module), "_namespaces", {}) if type(namespace_module) is types.ModuleType else {}
+        registered = _static_dict_value(registry, namespace_id)
+        if registered is not None and (explicit_namespace or registered.has_recorded_alias(name)
+                                       or (owns_alias is not None and owns_alias(registered, name))):
+            registered.require_execution()
+            return
+        if explicit_namespace and (sys.modules.get(name) is not None
+                or sys.modules.get("ElyxPlugins." + namespace_id) is not None):
+            raise ImportError("Elyx plugin namespace is no longer registered")
+        if root not in _JAVA_ROOT_PACKAGES and root in sys.modules and _plugins_dir_cached:
+            existing_path = getattr(sys.modules[root], "__file__", None)
+            if existing_path and _same_file(existing_path, os.path.join(_plugins_dir_cached, root + ".py")):
+                # During _load_unlocked, another thread can see the module before
+                # exec_module installs its record. Do not return it here; the
+                # normal importer sees _initializing and acquires the module lock.
+                if not getattr(getattr(sys.modules[root], "__spec__", None), "_initializing", False):
+                    raise ImportError("unverified installed module; reload through the plugin manager")
+        return
+    module, path, plugin_id, digest, meta = record
+    if sys.modules.get(root) is not module:
+        if getattr(_context_state, "teardown_imports", None) is not None:
+            raise ImportError("managed module changed before teardown")
+        _forget_headerless_importer(module)
+        _source_records.pop(root, None)
+        return
+    # The importer's private file restrictions must not apply to the engine's
+    # policy check. The barrier applies only while checking, not to caller code.
+    previous = getattr(_context_state, "import_barrier", None)
+    _context_state.import_barrier = sys._getframe()
+    try:
+        _assert_execution_policy(path, plugin_id, digest, meta, False)
+    finally:
+        _context_state.import_barrier = previous
+    return record  # exact authorization, consumed only by successful import paths
+
+
+def _preload_neighbour_plugins(path: str, plugin_id: str, visiting: Optional[set] = None,
+                               snapshot=None) -> None:
     plugins_dir = _plugins_dir_path()
     if not plugins_dir:
         return
-    try:
-        from .metadata_parser import import_roots
-        roots = import_roots(path)
-    except Exception:
-        return
+    if snapshot is None:
+        snapshot = _source_snapshot(path, plugin_id)
+    roots = snapshot[3]
     visiting = set() if visiting is None else visiting
     visiting.add(plugin_id)
     for root in roots:
@@ -2834,9 +3710,10 @@ def _preload_neighbour_plugins(path: str, plugin_id: str, visiting: Optional[set
         neighbour = os.path.join(plugins_dir, root + ".py")
         if not os.path.isfile(neighbour):
             continue
-        _preload_neighbour_plugins(neighbour, root, visiting)
         try:
-            _import_module(neighbour, root)
+            candidate = _source_snapshot(neighbour, root)
+            _preload_neighbour_plugins(neighbour, root, visiting, candidate)
+            _import_module(neighbour, root, snapshot=candidate)
         except Exception as e:
             _log(f"cannot preload {root} for {plugin_id}: {type(e).__name__}: {e}")
 
@@ -2849,10 +3726,12 @@ _TL_REFERENCE = re.compile(r"TLRPC\.(TL_\w+)")
 _TL_MISSING = set()
 
 
-def _attach_moved_tl_classes(path: str) -> None:
+def _attach_moved_tl_classes(path: str, verified_source=None) -> None:
     try:
-        with open(path, "r", encoding="utf-8", errors="ignore") as source:
-            names = set(_TL_REFERENCE.findall(source.read()))
+        if verified_source is None:
+            with open(path, "rb") as source:
+                verified_source = source.read()
+        names = set(_TL_REFERENCE.findall(verified_source.decode("utf-8", errors="ignore")))
     except Exception:
         return
     if not names:
@@ -2884,43 +3763,78 @@ def _attach_moved_tl_classes(path: str) -> None:
             _TL_MISSING.add(name)
 
 
-def _import_module(path: str, plugin_id: str):
-    _ensure_plugins_dir_on_path()
-    _attach_moved_tl_classes(path)
-    module_name = _module_name_for(plugin_id)
-    existing = sys.modules.get(module_name)
-    if existing is not None and _same_file(getattr(existing, "__file__", None), path):
-        _register_owner(path, plugin_id)
-        return existing, module_name
-    sys.modules.pop(module_name, None)
-    # The loader must be explicit. spec_from_file_location() picks one by file
-    # extension, and ".plugin" — the canonical extension for published plugins —
-    # is not a registered source suffix, so it returns None and the import dies
-    # with "cannot create a module spec". The file is plain Python source
-    # whatever it is called, so name the loader instead of guessing.
-    loader = importlib.machinery.SourceFileLoader(module_name, path)
-    spec = importlib.util.spec_from_file_location(module_name, path, loader=loader)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"cannot create a module spec for {path!r}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module  # needed by dataclasses/pickles inside the module
-    # Владельца регистрируем ДО exec_module: импорт-хук определяет плагина по
-    # имени модуля в кадре, а импорты верхнего уровня выполняются уже внутри
-    # exec_module — после него регистрировать было бы поздно.
+def _execute_verified_source(module, module_name, path, plugin_id, snapshot, lifecycle=False):
+    source, digest, meta, _ = snapshot
+    try:
+        _assert_execution_policy(path, plugin_id, digest, meta, lifecycle)
+    except BaseException:
+        sys.modules.pop(module_name, None)
+        raise
     _register_owner(path, plugin_id)
+    _source_records[module_name] = (module, path, plugin_id, digest, meta)
     before = set(sys.modules)
     try:
-        # Контекст нужен и на верхнем уровне модуля: плагины каталога создают там
-        # джавовые подклассы и трогают SDK, а проверки разрешений отказывают,
-        # когда текущий плагин не установлен (pluginId == null).
+        # Compile those exact bytes, not a stale timestamp .pyc. Compilation
+        # and the plugin's own module body can take time; recheck on both
+        # sides of execution so a changed mode/approval cannot leave it cached.
+        code = compile(source, path, "exec", dont_inherit=True)
+        _assert_execution_policy(path, plugin_id, digest, meta, lifecycle)
         with plugin_context(plugin_id):
-            spec.loader.exec_module(module)
-    except Exception:
+            exec(code, module.__dict__)
+        _assert_execution_policy(path, plugin_id, digest, meta, lifecycle)
+    except BaseException:
+        _forget_headerless_importer(module)
         sys.modules.pop(module_name, None)
+        _source_records.pop(module_name, None)
         _drop_orphaned_modules(before)
         _forget_owner(path)
         raise
-    return module, module_name
+
+
+class _VerifiedNeighbourLoader(importlib.machinery.SourceFileLoader):
+    def __init__(self, name, path, plugin_id=None, snapshot=None, lifecycle=False):
+        super().__init__(name, path)
+        self.plugin_id = plugin_id or name
+        self.snapshot = snapshot
+        self.lifecycle = lifecycle
+
+    def exec_module(self, module):
+        previous = getattr(_context_state, "import_barrier", None)
+        previous_thread_owner = getattr(_context_state, "thread_owner", None)
+        _context_state.import_barrier = sys._getframe()
+        _context_state.thread_owner = None
+        try:
+            snapshot = self.snapshot or _source_snapshot(self.path, self.plugin_id, self.lifecycle)
+            _attach_moved_tl_classes(self.path, snapshot[0])
+            _execute_verified_source(module, self.name, self.path, self.plugin_id, snapshot,
+                                     lifecycle=self.lifecycle)
+        finally:
+            _context_state.import_barrier = previous
+            _context_state.thread_owner = previous_thread_owner
+
+
+def _import_module(path: str, plugin_id: str, snapshot=None, lifecycle=False):
+    _ensure_plugins_dir_on_path()
+    if snapshot is None:
+        snapshot = _source_snapshot(path, plugin_id, lifecycle)
+    module_name = _module_name_for(plugin_id)
+    # Manager/preload paths need an explicit file/suffix, but must share the
+    # same module lock and _initializing semantics as ordinary CPython imports.
+    bootstrap = importlib._bootstrap
+    with bootstrap._ModuleLockManager(module_name):
+        _assert_execution_policy(path, plugin_id, snapshot[1], snapshot[2], lifecycle)
+        existing = sys.modules.get(module_name)
+        if existing is not None and _same_file(getattr(existing, "__file__", None), path):
+            record = _source_records.get(module_name)
+            if record is None or record[0] is not existing or record[3] != snapshot[1]:
+                raise ImportError("installed library changed; restart or reload it before importing")
+            _register_owner(path, plugin_id)
+            return existing, module_name
+        loader = _VerifiedNeighbourLoader(module_name, path, plugin_id, snapshot, lifecycle)
+        spec = importlib.util.spec_from_file_location(module_name, path, loader=loader)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot create a module spec for {path!r}")
+        return bootstrap._load_unlocked(spec), module_name
 
 
 def _drop_orphaned_modules(before) -> None:
@@ -2962,8 +3876,51 @@ def _find_plugin_class(module, path: str, plugin_id: Optional[str] = None):
     raise RuntimeError(f"no BasePlugin subclass defined in {path!r}")
 
 
+def begin_pip_preserve_lease(token: str) -> bool:
+    if caller_plugin_id() is not None or thread_owner() is not None or pip_controller is None:
+        return False
+    return pip_controller.begin_preserve_lease(token)
+
+
+def end_pip_preserve_lease(token: str) -> bool:
+    if caller_plugin_id() is not None or thread_owner() is not None or pip_controller is None:
+        return False
+    return pip_controller.end_preserve_lease(token)
+
+
+def snapshot_pip_references(plugin_id: str) -> str:
+    if caller_plugin_id() is not None or thread_owner() is not None or pip_controller is None:
+        raise RuntimeError("pip replacement snapshot unavailable")
+    return json.dumps(pip_controller.snapshot_plugin_refs(plugin_id))
+
+
+def restore_pip_references(plugin_id: str, snapshot_json: str) -> None:
+    if caller_plugin_id() is not None or thread_owner() is not None or pip_controller is None:
+        raise RuntimeError("pip replacement recovery unavailable")
+    previous = getattr(_context_state, "engine_write", False)
+    _context_state.engine_write = True
+    try:
+        pip_controller.reconcile_plugin_refs(plugin_id, json.loads(snapshot_json))
+    finally:
+        _context_state.engine_write = previous
+
+
+def pip_mutation_blocked() -> bool:
+    if getattr(_context_state, "preserve_pip", False):
+        return True
+    if _runtime_host_sdk():
+        return False
+    try:
+        bridge = _runtime_bridge()
+        return bridge is None or bool(bridge.isPipMutationBlocked())
+    except Exception:
+        return True
+
+
 def _ensure_requirements(plugin_id: str, requirements) -> None:
     """Поставить зависимости плагина и убедиться, что они импортируются."""
+    if pip_mutation_blocked():
+        raise RuntimeError("plugin dependency data is unavailable; this trial cannot mutate pip references")
     if pip_controller is None:
         raise RuntimeError(
             "механизм зависимостей недоступен, поставить "
@@ -3029,16 +3986,56 @@ class _PhaseClock:
         return json.dumps(data, ensure_ascii=False)
 
 
-def load_plugin(path: str, plugin_id: str) -> str:
+def load_plugin(path: str, plugin_id: str, trial_token=None, restore_trial=False, preserve_pip=False,
+                *, developer_reload_record=None) -> str:
     """Validate metadata, install requirements, import and start the plugin."""
+    previous = getattr(_context_state, "replacement_trial", None)
+    previous_pip = bool(getattr(_context_state, "preserve_pip", False))
+    developer_bridge = developer_token = None
+    if developer_reload_record is not None:
+        # Only the host developer-mutation path may request normal retirement
+        # of its exact live record. Never change managed install/rollback or
+        # allow plugin callbacks to borrow this explicit reload mode.
+        if (trial_token is not None or previous is not None or previous_pip
+                or current_plugin_id() is not None or _direct_plugin_caller() is not None
+                or getattr(_context_state, "thread_owner", None) is not None
+                or plugins.get(plugin_id) is not developer_reload_record
+                or not getattr(developer_reload_record, "_elyx", False)
+                or not str(path).endswith((".elyx", ".eaf"))):
+            return _error_json(PermissionError("developer reload requires the current host Elyx record"))
+        # The outer developer command owns file edits. A real nested host
+        # lease independently authorizes this explicit loader mode, including
+        # direct/mistaken calls that did not come through that command.
+        try:
+            developer_bridge = _source_policy_bridge()
+            if developer_bridge is not None:
+                developer_token = developer_bridge.beginDeveloperMutation(plugin_id)
+                if developer_token is None:
+                    return _error_json(PermissionError("developer reload lifecycle mutation unavailable"))
+        except Exception as e:
+            return _error_json(e)
+    _context_state.replacement_trial = (plugin_id, trial_token, bool(restore_trial)) if trial_token is not None else None
+    # A nested call cannot clear a host-authorized no-pip trial fence.
+    _context_state.preserve_pip = previous_pip or (trial_token is not None and bool(preserve_pip))
+    try:
+        return _load_plugin_impl(path, plugin_id, developer_reload_record)
+    finally:
+        _context_state.replacement_trial = previous
+        _context_state.preserve_pip = previous_pip
+        if developer_token is not None:
+            developer_bridge.endDeveloperMutation(developer_token)
+
+
+def _load_plugin_impl(path: str, plugin_id: str, developer_reload_record=None) -> str:
     clock = _PhaseClock()
     _install_sandbox()  # идемпотентно; на случай, если импорт модуля не прошёл
     clock.lap("sandbox")
     if str(path).endswith((".elyx", ".eaf")):
-        return clock.attach(_load_elyx_plugin(path, plugin_id, clock))
+        return clock.attach(_load_elyx_plugin(path, plugin_id, clock, developer_reload_record))
 
     try:
-        meta = read_metadata(path)  # validation; raises PluginMetadataError
+        snapshot = _source_snapshot(path, plugin_id, lifecycle=True)
+        meta = snapshot[2]
     except Exception as e:
         return clock.attach(_error_json(e))
     clock.lap("metadata")
@@ -3052,13 +4049,32 @@ def load_plugin(path: str, plugin_id: str) -> str:
             _ensure_requirements(plugin_id, meta["requirements"])
             clock.lap("requirements")
 
-        _preload_neighbour_plugins(path, plugin_id)
+        _preload_neighbour_plugins(path, plugin_id, snapshot=snapshot)
         clock.lap("neighbours")
-        module, module_name = _import_module(path, plugin_id)
+        module_name = _module_name_for(plugin_id)
+        previous_module = sys.modules.get(module_name)
+        module, module_name = _import_module(path, plugin_id, snapshot=snapshot, lifecycle=True)
         clock.lap("import")
-        plugin_class = _find_plugin_class(module, path, plugin_id)
-        instance = plugin_class()
-        instance._exteraless_attach(plugin_id)
+        instance = None
+        try:
+            _assert_execution_policy(path, plugin_id, snapshot[1], meta, True)
+            plugin_class = _find_plugin_class(module, path, plugin_id)
+            instance = plugin_class()
+            _assert_execution_policy(path, plugin_id, snapshot[1], meta, True)
+            instance._exteraless_attach(plugin_id)
+        except Exception:
+            if instance is not None:
+                try:
+                    with plugin_context(plugin_id):
+                        instance._exteraless_cleanup_resources()
+                except Exception:
+                    pass
+            if previous_module is not module and sys.modules.get(module_name) is module:
+                _forget_headerless_importer(module)
+                sys.modules.pop(module_name, None)
+                _source_records.pop(module_name, None)
+                _forget_owner(path)
+            raise
         for key in ("name", "description", "author", "version", "icon",
                     "app_version", "sdk_version", "requirements"):
             try:
@@ -3074,9 +4090,11 @@ def load_plugin(path: str, plugin_id: str) -> str:
         clock.lap("instantiate")
 
         try:
+            _assert_execution_policy(path, plugin_id, snapshot[1], meta, True)
             if _overrides(plugin_class, "on_plugin_load"):
                 with plugin_context(plugin_id):
                     instance.on_plugin_load()
+            _assert_execution_policy(path, plugin_id, snapshot[1], meta, True)
         except Exception:
             _unload_record(plugin_id, quiet=True)
             raise
@@ -3090,7 +4108,137 @@ def load_plugin(path: str, plugin_id: str) -> str:
         return clock.attach(_error_json(e))
 
 
-def _load_elyx_plugin(path: str, plugin_id: str, clock=None) -> str:
+_host_elyx_generations = {}  # standalone tests without Android bridge
+
+
+def _read_elyx_generation(plugin_id):
+    bridge = _source_policy_bridge()
+    method = getattr(bridge, "getElyxGeneration", None) if bridge is not None else None
+    if method is None:
+        if sys.platform == "android" or hasattr(sys, "getandroidapilevel"):
+            raise RuntimeError("Elyx generation store unavailable")
+        return _host_elyx_generations.get(plugin_id)
+    value = method(plugin_id)
+    return str(value) if value is not None else None
+
+
+def _save_elyx_generation(state, trial):
+    bridge = _source_policy_bridge()
+    method = getattr(bridge, "commitElyxGeneration", None) if bridge is not None else None
+    if method is None:
+        if sys.platform == "android" or hasattr(sys, "getandroidapilevel"):
+            raise RuntimeError("Elyx generation store unavailable")
+        _host_elyx_generations[state.plugin_id] = state.digest + ":" + state.artifact_generation
+        return
+    token = trial[1] if trial is not None else None
+    if not method(state.plugin_id, state.digest, state.artifact_generation, token):
+        raise RuntimeError("failed to durably save Elyx artifact generation")
+
+
+def _elyx_archive_stat(path):
+    """Lightweight change detector, never proof of executable source bytes."""
+    try:
+        value = os.stat(path, follow_symlinks=False)
+        if not stat.S_ISREG(value.st_mode):
+            return None
+        return (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
+    except (OSError, ValueError):
+        return None
+
+
+def _activate_elyx_cached_imports(plugin_id, record, state, source_stat):
+    """A signed generation has just been committed after successful load.
+    Retain its exact Python runtime and policy for already initialized modules
+    only. All newly resolved imports retain their existing full-byte checks."""
+    if source_stat is None or _elyx_archive_stat(state.archive_path) != source_stat:
+        return
+    bridge = _source_policy_bridge()
+    if bridge is None or getattr(bridge, "checkCachedElyxExecutionPolicy", None) is None:
+        return  # old/standalone bridges retain the full gate
+    epoch = int(bridge.runtimeDispatchEpoch())
+    path, digest, generation = state.archive_path, state.digest, state.artifact_generation
+    meta = state.metainfo
+    app, sdk, beta = meta.get("app_version"), meta.get("sdk_version"), bool(meta.get("beta"))
+    requires = json.dumps(meta.get("requires", {}))
+    namespace = state.namespace
+    runtime = sys.modules.get("elyx_runtime.loader")
+    namespace_module = sys.modules.get("elyx_runtime.namespace")
+    if type(runtime) is not types.ModuleType or type(namespace_module) is not types.ModuleType:
+        return
+    states = vars(runtime).get("_states")
+    namespaces = vars(namespace_module).get("_namespaces")
+    if type(states) is not dict or type(namespaces) is not dict:
+        return
+
+    def still_active():
+        return (sys.modules.get("elyx_runtime.loader") is runtime
+                and sys.modules.get("elyx_runtime.namespace") is namespace_module
+                and vars(runtime).get("_states") is states and vars(namespace_module).get("_namespaces") is namespaces
+                and plugins.get(plugin_id) is record and states.get(plugin_id) is state
+                and state.namespace is namespace and namespaces.get(plugin_id) is namespace
+                and type(state.archive_path) is str and state.archive_path == path
+                and type(state.digest) is str and state.digest == digest
+                and type(state.artifact_generation) is str and state.artifact_generation == generation)
+
+    def authorize_cached():
+        nonlocal epoch, source_stat
+        if getattr(_context_state, "teardown_imports", None) is not None:
+            return False
+        # A foreign managed caller retains normal full execution policy.
+        caller, current = _direct_plugin_caller(), current_plugin_id()
+        if any(owner is not None and (type(owner) is not str or owner != plugin_id) for owner in (caller, current)):
+            return False
+        if not still_active():
+            raise ImportError("cached Elyx runtime generation changed")
+        previous = getattr(_context_state, "import_barrier", None)
+        _context_state.import_barrier = sys._getframe()
+        try:
+            current_stat = _elyx_archive_stat(path)
+            current_bridge = _source_policy_bridge()
+            method = getattr(current_bridge, "checkCachedElyxExecutionPolicy", None)
+            if method is None:
+                return False
+            checked_epoch = epoch
+            error = method(plugin_id, path, digest, generation, checked_epoch, app, sdk, beta, requires)
+            if error is not None:
+                reason = str(error)
+                if reason == "cached Elyx runtime not loaded":
+                    # Python has finished its lifecycle but Java may not yet
+                    # have published loaded=true. Preserve the full gate here.
+                    return False
+                if reason != "plugin runtime generation changed":
+                    raise ImportError(reason)
+                # Safe Mode can toggle without destroying this loaded Python
+                # namespace. Refresh only through the host's full-byte/current
+                # generation check; an actual owner retirement never renews.
+                refresh = getattr(current_bridge, "refreshCachedElyxExecutionEpoch", None)
+                if refresh is None or current_stat is None:
+                    raise ImportError(reason)
+                renewed = int(refresh(plugin_id, path, digest, generation, checked_epoch, app, sdk, beta, requires))
+                if renewed < 0 or not still_active() or _elyx_archive_stat(path) != current_stat:
+                    raise ImportError(reason)
+                # A concurrent epoch refresh or mode/owner change cannot
+                # admit stale cached bindings under the returned authority.
+                candidate_epoch = max(renewed, epoch)
+                error = method(plugin_id, path, digest, generation, candidate_epoch, app, sdk, beta, requires)
+                if error is not None:
+                    raise ImportError(str(error))
+                if not still_active() or _elyx_archive_stat(path) != current_stat:
+                    raise ImportError(reason)
+                if renewed >= epoch:
+                    epoch, source_stat = renewed, current_stat
+            if not still_active():
+                raise ImportError("cached Elyx runtime generation changed")
+            # A change in the archive identity cannot borrow a cached
+            # generation, even though its exact-byte fallback may validate.
+            return current_stat == source_stat and _elyx_archive_stat(path) == source_stat
+        finally:
+            _context_state.import_barrier = previous
+
+    namespace.cached_execution_guard = authorize_cached
+
+
+def _load_elyx_plugin(path: str, plugin_id: str, clock=None, developer_reload_record=None) -> str:
     """Structured .elyx/.eaf plugins delegate to elyx_runtime (owned elsewhere).
 
     SINGLE DISPATCH POINT: elyx_runtime.load_plugin_record(record, path)
@@ -3104,10 +4252,36 @@ def _load_elyx_plugin(path: str, plugin_id: str, clock=None) -> str:
     except ImportError:
         return _error_json(RuntimeError("Elyx runtime unavailable"))
     try:
-        if plugin_id in plugins:
-            _unload_record(plugin_id, quiet=True)
         _ensure_plugins_dir_on_path()
         record = PluginRecord(module=None, instance=None, path=path)
+        trial = getattr(_context_state, "replacement_trial", None)
+        record.__dict__["_elyx_install_trial"] = trial is not None
+        record.__dict__["_elyx_restore_trial"] = trial is not None and trial[2]
+        record.__dict__["_committed_elyx_generation"] = _read_elyx_generation(plugin_id)
+        record.__dict__["_expected_plugin_id"] = plugin_id
+        developer_state = None
+        if developer_reload_record is not None:
+            developer_state = elyx_runtime.get_state(plugin_id)
+            if developer_state is None or os.path.abspath(path) != developer_state.archive_path:
+                raise RuntimeError("developer reload source is no longer active")
+            record.__dict__["_developer_elyx_reload_state"] = developer_state
+        def before_elyx_load():
+            if developer_reload_record is not None:
+                if (plugins.get(plugin_id) is not developer_reload_record
+                        or elyx_runtime.get_state(plugin_id) is not developer_state):
+                    raise RuntimeError("developer reload record changed during preflight")
+                callback_error = _unload_record(plugin_id, quiet=False, capture_callback_error=True)
+                namespace_module = sys.modules.get("elyx_runtime.namespace")
+                if (plugins.get(plugin_id) is not None or elyx_runtime.get_state(plugin_id) is not None
+                        or namespace_module is None or namespace_module.get_namespace(plugin_id) is not None):
+                    if callback_error is not None:
+                        raise callback_error
+                    raise RuntimeError("developer reload did not retire the previous runtime")
+                if callback_error is not None:
+                    _log(f"Elyx developer unload callback failed after retirement: {type(callback_error).__name__}: {callback_error}")
+            elif plugin_id in plugins:
+                _unload_record(plugin_id, quiet=True)
+        record.__dict__["_before_elyx_load"] = before_elyx_load
         record.__dict__["_elyx"] = True
         record.__dict__["_clock"] = clock
         before = set(sys.modules)
@@ -3118,16 +4292,40 @@ def _load_elyx_plugin(path: str, plugin_id: str, clock=None) -> str:
             _drop_orphaned_modules(before)
             raise
         record.__dict__.pop("_clock", None)
+        record.__dict__.pop("_expected_plugin_id", None)
+        record.__dict__.pop("_before_elyx_load", None)
+        record.__dict__.pop("_developer_elyx_reload_state", None)
         if record.instance is None:
             raise RuntimeError("elyx_runtime did not populate the plugin record")
         plugins[plugin_id] = record
         try:
+            state = elyx_runtime.get_state(plugin_id)
+            if state is None:
+                raise RuntimeError("Elyx runtime did not register the plugin")
+            _assert_execution_policy(path, plugin_id, state.digest, state.metainfo, True)
             if _overrides(type(record.instance), "on_plugin_load"):
                 with plugin_context(plugin_id):
                     record.instance.on_plugin_load()
+            _assert_execution_policy(path, plugin_id, state.digest, state.metainfo, True)
+            # Publication is journaled with the source/permissions before Java's
+            # commit. A failed trial/rollback never destroys prior artifacts.
+            source_stat = _elyx_archive_stat(state.archive_path)
+            _save_elyx_generation(state, trial)
+            # Java commit verified the full source between these stat reads.
+            # A cache optimization failure is never a lifecycle load failure.
+            try:
+                _activate_elyx_cached_imports(plugin_id, record, state, source_stat)
+            except Exception:
+                pass
         except Exception:
             _unload_record(plugin_id, quiet=True)
             raise
+        if trial is None:
+            try:
+                from elyx_runtime.loader import cleanup_committed_generation
+                cleanup_committed_generation(plugin_id, state.digest, state.artifact_generation)
+            except Exception as e:
+                _log(f"Elyx artifact cleanup deferred: {type(e).__name__}: {e}")
         if clock is not None:
             clock.lap("on_plugin_load")
         has_settings = _overrides(type(record.instance), "create_settings")
@@ -3154,23 +4352,37 @@ def _mark_disabled(instance) -> None:
         pass
 
 
-def _unload_record(plugin_id: str, quiet: bool, clock=None):
+def _unload_record(plugin_id: str, quiet: bool, clock=None, capture_callback_error=False):
     record = plugins.pop(plugin_id, None)
     if record is None:
         return
     instance = record.instance
+    allowed = {}
+    callback_error = None
     try:
+        try:
+            allowed = _cached_teardown_modules(plugin_id, record)
+        except Exception:
+            # Module metadata may be malformed or change during collection.
+            # Deny cache exceptions, but still run lifecycle/resource teardown.
+            allowed = {}
+        _forget_teardown_importers(plugin_id, record, allowed)
         if instance is not None and not quiet \
                 and _overrides(type(instance), "on_plugin_unload"):
-            with plugin_context(plugin_id):
-                instance.on_plugin_unload()
+            with _teardown_import_scope(plugin_id, allowed), plugin_context(plugin_id):
+                try:
+                    instance.on_plugin_unload()
+                except Exception as e:
+                    if not capture_callback_error:
+                        raise
+                    callback_error = e
     finally:
         if clock is not None:
             clock.lap("on_plugin_unload")
         _mark_disabled(instance)
         try:
             if instance is not None and hasattr(instance, "_exteraless_cleanup_resources"):
-                with plugin_context(plugin_id):
+                with _teardown_import_scope(plugin_id, allowed), plugin_context(plugin_id):
                     instance._exteraless_cleanup_resources()
         except Exception:
             pass
@@ -3192,6 +4404,7 @@ def _unload_record(plugin_id: str, quiet: bool, clock=None):
             name = getattr(record, "module_name", None)
             if name:
                 sys.modules.pop(name, None)
+                _source_records.pop(name, None)
         if getattr(record, "path", None):
             _forget_owner(record.path)
         if clock is not None:
@@ -3206,6 +4419,7 @@ def _unload_record(plugin_id: str, quiet: bool, clock=None):
         record.click_callbacks.clear()
         record.change_callbacks.clear()
         record.custom_views.clear()
+    return callback_error
 
 
 def unload_plugin(plugin_id: str) -> str:
@@ -3227,12 +4441,20 @@ def debug_python_stacks() -> str:
     return "\n".join(out) + "\n"
 
 
-def uninstall_plugin(plugin_id: str) -> None:
-    """Full removal: unload plus dependency refcount cleanup.
+def uninstall_plugin(plugin_id: str, cleanup_token=None) -> None:
+    """Full removal cleanup, authorized by the actual Java uninstall lifecycle.
 
-    Called by the dev server's remove_plugin (the Java uninstall path should
-    call this too when wired). File/prefs removal stays on the Java side.
+    Standalone host SDK usage has no Android controller; Android cleanup
+    requires the live, exact controller-owned removal token.
     """
+    if not _runtime_host_sdk():
+        try:
+            bridge = _runtime_bridge()
+            authorized = cleanup_token is not None and bridge is not None and bool(bridge.isUninstallCleanupAuthorized(plugin_id, cleanup_token))
+        except Exception:
+            authorized = False
+        if not authorized:
+            raise PermissionError("plugin removal cleanup requires controller lifecycle ownership")
     _unload_record(plugin_id, quiet=False)
     if pip_controller is not None:
         previous = getattr(_context_state, "engine_write", False)
@@ -3266,8 +4488,54 @@ def get_plugin_instance(plugin_id: str):
 
 # Event dispatch
 
-def call_app_event(plugin_id: str, event: str) -> None:
-    record = plugins.get(plugin_id)
+_runtime_dispatch_bridge = None
+
+
+def _runtime_host_sdk() -> bool:
+    return sys.platform != "android" and not hasattr(sys, "getandroidapilevel")
+
+
+def _runtime_bridge():
+    global _runtime_dispatch_bridge
+    if _runtime_dispatch_bridge is None:
+        _runtime_dispatch_bridge = engine_java_class("app.exteraless.plugins.PythonBridge")
+    return _runtime_dispatch_bridge
+
+
+def _runtime_dispatch_epoch():
+    if _runtime_host_sdk():
+        return 0  # standalone host SDK, without an Android controller
+    try:
+        bridge = _runtime_bridge()
+        return None if bridge is None else int(bridge.runtimeDispatchEpoch())
+    except Exception:
+        return None
+
+
+def _runtime_dispatch_allowed(epoch=None, plugin_id=None) -> bool:
+    if _runtime_host_sdk():
+        return True
+    try:
+        bridge = _runtime_bridge()
+        if bridge is None:
+            return False
+        if plugin_id is not None:
+            if epoch is None:
+                epoch = int(bridge.runtimeDispatchEpoch())
+            return bool(bridge.isPluginRuntimeDispatchAllowed(plugin_id, epoch))
+        return bool(bridge.isRuntimeDispatchAllowed() if epoch is None
+                    else bridge.isRuntimeDispatchAllowed(epoch))
+    except Exception:
+        return False
+
+
+def _runtime_record(plugin_id, epoch):
+    return plugins.get(plugin_id) if epoch is not None and _runtime_dispatch_allowed(epoch, plugin_id) else None
+
+
+def call_app_event(plugin_id: str, event: str, _runtime_epoch=None) -> None:
+    epoch = _runtime_dispatch_epoch() if _runtime_epoch is None else _runtime_epoch
+    record = _runtime_record(plugin_id, epoch)
     if record is None:
         return None
     instance = record.instance
@@ -3278,6 +4546,7 @@ def call_app_event(plugin_id: str, event: str) -> None:
         instance.log(f"unknown app event {event!r}")
         return None
     try:
+        if not _runtime_dispatch_allowed(epoch, plugin_id): return None
         instance.on_app_event(app_event)
     except PermissionError as e:  # отказ разрешения — не поломка плагина
         _log_permission_error(plugin_id, e)
@@ -3311,7 +4580,17 @@ def _min_version_of(meta) -> str:
 _PostRequestDispatchResult = namedtuple("_PostRequestDispatchResult", ("strategy", "value", "error"))
 
 
-def _dispatch_hook(plugin_id: str, account: int, fn, *args, result_field=None, error_field=None):
+def _runtime_hook_permission_allowed(plugin_id, permission):
+    if permission is None or _runtime_host_sdk():
+        return True
+    try:
+        bridge = _runtime_bridge()
+        return bridge is not None and bool(bridge.hasPermission(plugin_id, permission))
+    except Exception:
+        return False
+
+
+def _dispatch_hook(plugin_id: str, account: int, fn, *args, result_field=None, error_field=None, runtime_epoch=None, permission=None):
     """Вызвать хук в scope аккаунта и вернуть стратегию.
 
     PermissionError гасится здесь: движок трактует исключение из хука как
@@ -3319,12 +4598,15 @@ def _dispatch_hook(plugin_id: str, account: int, fn, *args, result_field=None, e
     (PLUGINS-SECURITY.md: «Отказ не роняет плагин»). Остальные исключения
     уходят в Java как раньше.
     """
+    epoch = _runtime_dispatch_epoch() if runtime_epoch is None else runtime_epoch
+    if epoch is None: return None
     previous_plugin = getattr(_context_state, "plugin_id", None)
     _context_state.plugin_id = plugin_id
     previous_account = client_utils._enter_hook_account(account)
     try:
+        if not _runtime_dispatch_allowed(epoch, plugin_id) or not _runtime_hook_permission_allowed(plugin_id, permission): return None
         result = fn(*args)
-        if result is None:
+        if result is None or not _runtime_dispatch_allowed(epoch, plugin_id) or not _runtime_hook_permission_allowed(plugin_id, permission):
             return None
         strategy = _strategy_of(result)
         if strategy == HookStrategy.DEFAULT:
@@ -3338,7 +4620,9 @@ def _dispatch_hook(plugin_id: str, account: int, fn, *args, result_field=None, e
             error = None
             if strategy in (HookStrategy.MODIFY, HookStrategy.MODIFY_FINAL):
                 error = getattr(result, error_field, None)
+            if not _runtime_dispatch_allowed(epoch, plugin_id) or not _runtime_hook_permission_allowed(plugin_id, permission): return None
             return _PostRequestDispatchResult(strategy, value, error)
+        if not _runtime_dispatch_allowed(epoch, plugin_id) or not _runtime_hook_permission_allowed(plugin_id, permission): return None
         return _HookDispatchResult(strategy, value)
     except PermissionError as e:
         _log_permission_error(plugin_id, e)
@@ -3348,63 +4632,68 @@ def _dispatch_hook(plugin_id: str, account: int, fn, *args, result_field=None, e
         _context_state.plugin_id = previous_plugin
 
 
-def call_send_message_hook(plugin_id: str, account: int, params) -> Any:
-    record = plugins.get(plugin_id)
-    if record is None:
+def call_send_message_hook(plugin_id: str, account: int, params, _runtime_epoch=None) -> Any:
+    epoch = _runtime_dispatch_epoch() if _runtime_epoch is None else _runtime_epoch
+    record = _runtime_record(plugin_id, epoch)
+    if record is None or not _runtime_hook_permission_allowed(plugin_id, PERM_MESSAGES_SEND):
         return None
     instance = record.instance
     if not _overrides(type(instance), "on_send_message_hook"):
         return None
     return _dispatch_hook(plugin_id, account,
-                          instance.on_send_message_hook, account, params, result_field="params")
+                          instance.on_send_message_hook, account, params, result_field="params", runtime_epoch=epoch, permission=PERM_MESSAGES_SEND)
 
 
-def call_pre_request_hook(plugin_id: str, account: int, request_name: str, request) -> Any:
-    record = plugins.get(plugin_id)
-    if record is None:
+def call_pre_request_hook(plugin_id: str, account: int, request_name: str, request, _runtime_epoch=None) -> Any:
+    epoch = _runtime_dispatch_epoch() if _runtime_epoch is None else _runtime_epoch
+    record = _runtime_record(plugin_id, epoch)
+    if record is None or not _runtime_hook_permission_allowed(plugin_id, PERM_MESSAGES_READ):
         return None
     instance = record.instance
     if not _overrides(type(instance), "pre_request_hook"):
         return None
     return _dispatch_hook(plugin_id, account,
-                          instance.pre_request_hook, request_name, account, request, result_field="request")
+                          instance.pre_request_hook, request_name, account, request, result_field="request", runtime_epoch=epoch, permission=PERM_MESSAGES_READ)
 
 
 def call_post_request_hook(plugin_id: str, account: int, request_name: str,
-                           response, error) -> Any:
-    record = plugins.get(plugin_id)
-    if record is None:
+                           response, error, _runtime_epoch=None) -> Any:
+    epoch = _runtime_dispatch_epoch() if _runtime_epoch is None else _runtime_epoch
+    record = _runtime_record(plugin_id, epoch)
+    if record is None or not _runtime_hook_permission_allowed(plugin_id, PERM_MESSAGES_READ):
         return None
     instance = record.instance
     if not _overrides(type(instance), "post_request_hook"):
         return None
     return _dispatch_hook(plugin_id, account,
                           instance.post_request_hook, request_name, account, response, error,
-                          result_field="response", error_field="error")
+                          result_field="response", error_field="error", runtime_epoch=epoch, permission=PERM_MESSAGES_READ)
 
 
-def call_update_hook(plugin_id: str, account: int, update_name: str, update) -> Any:
+def call_update_hook(plugin_id: str, account: int, update_name: str, update, _runtime_epoch=None) -> Any:
     """Dispatch a single TL_update* to on_update_hook (Java routes by name)."""
-    record = plugins.get(plugin_id)
-    if record is None:
+    epoch = _runtime_dispatch_epoch() if _runtime_epoch is None else _runtime_epoch
+    record = _runtime_record(plugin_id, epoch)
+    if record is None or not _runtime_hook_permission_allowed(plugin_id, PERM_MESSAGES_READ):
         return None
     instance = record.instance
     if not _overrides(type(instance), "on_update_hook"):
         return None
     return _dispatch_hook(plugin_id, account,
-                          instance.on_update_hook, update_name, account, update, result_field="update")
+                          instance.on_update_hook, update_name, account, update, result_field="update", runtime_epoch=epoch, permission=PERM_MESSAGES_READ)
 
 
-def call_updates_hook(plugin_id: str, account: int, container_name: str, updates) -> Any:
+def call_updates_hook(plugin_id: str, account: int, container_name: str, updates, _runtime_epoch=None) -> Any:
     """Dispatch a TL_updates* container to on_updates_hook (Java routes by name)."""
-    record = plugins.get(plugin_id)
-    if record is None:
+    epoch = _runtime_dispatch_epoch() if _runtime_epoch is None else _runtime_epoch
+    record = _runtime_record(plugin_id, epoch)
+    if record is None or not _runtime_hook_permission_allowed(plugin_id, PERM_MESSAGES_READ):
         return None
     instance = record.instance
     if not _overrides(type(instance), "on_updates_hook"):
         return None
     return _dispatch_hook(plugin_id, account,
-                          instance.on_updates_hook, container_name, account, updates, result_field="updates")
+                          instance.on_updates_hook, container_name, account, updates, result_field="updates", runtime_epoch=epoch, permission=PERM_MESSAGES_READ)
 
 
 # Settings serialization
@@ -3799,15 +5088,22 @@ def _traceback_digest(exc, limit=10) -> str:
     return "\n\n" + "\n".join(frames[-limit:])
 
 
-def get_settings_json(plugin_id: str) -> str:
-    """Serialize the plugin's create_settings() list into the Java JSON schema."""
-    record = plugins.get(plugin_id)
-    if record is None:
+def get_settings_json(plugin_id: str, _runtime_epoch=None, expected_instance=None) -> str:
+    """Serialize the current plugin's settings, never a retired record."""
+    epoch = _runtime_dispatch_epoch() if _runtime_epoch is None else _runtime_epoch
+    record = _runtime_record(plugin_id, epoch)
+    if record is None or (expected_instance is not None and record.instance is not expected_instance):
         return "null"
+
+    def current():
+        return plugins.get(plugin_id) is record and _runtime_dispatch_allowed(epoch, plugin_id)
+
     instance = record.instance
     try:
+        if not current(): return "null"
         items = instance.create_settings()
     except Exception as e:
+        if not current(): return "null"
         summary = f"create_settings() failed: {type(e).__name__}: {e}"
         instance.log(summary)
         # Пустой экран не говорит пользователю ничего и выглядит как наша поломка.
@@ -3817,6 +5113,7 @@ def get_settings_json(plugin_id: str) -> str:
         instance.log(traceback.format_exc())
         return json.dumps([{"type": "divider", "text": summary + _traceback_digest(e)}],
                           ensure_ascii=False)
+    if not current(): return "null"
     if items is None:
         record.click_callbacks.clear()
         record.change_callbacks.clear()
@@ -3827,14 +5124,17 @@ def get_settings_json(plugin_id: str) -> str:
     out = []
     identities = {}
     for index, item in enumerate(items):
+        if not current(): return "null"
         try:
             entry = _serialize_setting_item(item, pending, "", index, identities)
         except Exception as e:
+            if not current(): return "null"
             instance.log(f"settings item skipped: {type(e).__name__}: {e}")
             continue
         if entry is not None:
             out.append(entry)
     result = json.dumps(out, ensure_ascii=False)
+    if not current(): return "null"
     record.click_callbacks = pending.click_callbacks
     record.change_callbacks = pending.change_callbacks
     record.custom_views = pending.custom_views
@@ -3873,23 +5173,82 @@ def _call_with_optional_arg(fn, arg):
         fn()
 
 
-def notify_setting_changed(plugin_id: str, key: str, json_value: str) -> None:
+def notify_setting_changed(plugin_id: str, key: str, json_value: str, _runtime_epoch=None) -> None:
     """Persist a changed setting (no UI reload) and invoke its on_change callback."""
-    record = plugins.get(plugin_id)
+    epoch = _runtime_dispatch_epoch() if _runtime_epoch is None else _runtime_epoch
+    record = _runtime_record(plugin_id, epoch)
     if record is None:
         return None
     try:
         value = json.loads(json_value)
     except (ValueError, TypeError):
         value = None
+    if not _runtime_dispatch_allowed(epoch, plugin_id): return None
     record.instance.set_setting(key, value)
     callback = record.change_callbacks.get(key)
-    if callback is not None:
+    if callback is not None and _runtime_dispatch_allowed(epoch, plugin_id):
         try:
             _call_with_optional_arg(callback, value)
         except PermissionError as e:  # отказ разрешения — не поломка плагина
             _log_permission_error(plugin_id, e)
     return None
+
+
+def try_notify_setting_changed(plugin_id: str, key: str, json_value: str,
+                               expected_instance, _runtime_epoch=None) -> bool:
+    """Host UI only: acknowledge actual storage or observable custom state.
+
+    Keep the legacy void setter and custom get/set semantics, including
+    normalizing a requested value. An overridden store is authoritative
+    through its getter; we cannot promise durability of plugin-owned files.
+    The built-in SDK storage requires a checked Java preference commit.
+    """
+    epoch = _runtime_dispatch_epoch() if _runtime_epoch is None else _runtime_epoch
+    record = _runtime_record(plugin_id, epoch)
+    if record is None or record.instance is not expected_instance:
+        return False
+
+    def current():
+        return plugins.get(plugin_id) is record and _runtime_dispatch_allowed(epoch, plugin_id)
+
+    try:
+        value = json.loads(json_value)
+    except (ValueError, TypeError):
+        return False
+    if not current():
+        return False
+    instance = record.instance
+    before = instance.get_setting(key, None)
+    if not current():
+        return False
+    from plugin_settings import _checked_ui_write
+    with _checked_ui_write(plugin_id, key, epoch) as write:
+        instance.set_setting(key, value)
+        if not current() or write["result"] is False:
+            return False
+        # Some custom stores finalize/normalize the setting in on_change.
+        # Preserve that callback contract, but check any SDK write to this
+        # same key as well. A known failed storage write does not enter it.
+        callback = record.change_callbacks.get(key)
+        if callback is not None and current():
+            try:
+                _call_with_optional_arg(callback, value)
+            except PermissionError as e:
+                _log_permission_error(plugin_id, e)
+        if not current() or write["result"] is False:
+            return False
+
+    # Legacy/custom setters may return None after swallowing an error. Verify
+    # an effective value, not just that the method was invoked. UI settings
+    # are scalar JSON values; don't invoke custom equality methods as proof.
+    after = instance.get_setting(key, None)
+    if not current():
+        return False
+    scalars = (str, bool, int, float, type(None))
+    observed = (type(after) in scalars and
+                ((type(value) in scalars and after == value) or
+                 (type(before) in scalars and after != before)))
+    return write["result"] is True or observed
 
 
 def invalidate_settings_mirror(plugin_id: str) -> None:
@@ -3903,17 +5262,18 @@ def invalidate_settings_mirror(plugin_id: str) -> None:
         invalidate(plugin_id)
 
 
-def dispatch_setting_click(plugin_id: str, callback_id: str, view=None) -> None:
+def dispatch_setting_click(plugin_id: str, callback_id: str, view=None, _runtime_epoch=None) -> None:
     """Invoke the on_click callback registered under *callback_id*.
 
     Вьюха нажатой строки передаётся первым аргументом: у exteraGram колбэк
     зовётся как ``callback.call(view)``, и плагины привязывают к ней меню.
     """
-    record = plugins.get(plugin_id)
+    epoch = _runtime_dispatch_epoch() if _runtime_epoch is None else _runtime_epoch
+    record = _runtime_record(plugin_id, epoch)
     if record is None:
         return None
     callback = record.click_callbacks.get(callback_id)
-    if callback is not None:
+    if callback is not None and _runtime_dispatch_allowed(epoch, plugin_id):
         try:
             _call_with_optional_arg(callback, view)
         except PermissionError as e:  # отказ разрешения — не поломка плагина
@@ -3972,9 +5332,10 @@ def _build_custom_view(item, context, plugin=None):
     return view
 
 
-def get_custom_setting_view(plugin_id: str, view_id: str, context=None):
+def get_custom_setting_view(plugin_id: str, view_id: str, context=None, _runtime_epoch=None):
     """Вьюха для строки `{"type": "custom"}` — зовётся с UI-потока Java."""
-    record = plugins.get(plugin_id)
+    epoch = _runtime_dispatch_epoch() if _runtime_epoch is None else _runtime_epoch
+    record = _runtime_record(plugin_id, epoch)
     if record is None:
         return None
     item = record.custom_views.get(view_id)
@@ -3982,6 +5343,7 @@ def get_custom_setting_view(plugin_id: str, view_id: str, context=None):
         return None
     try:
         with plugin_context(plugin_id):
+            if not _runtime_dispatch_allowed(epoch, plugin_id): return None
             return _build_custom_view(item, context, record.instance)
     except PermissionError as e:
         _log_permission_error(plugin_id, e)

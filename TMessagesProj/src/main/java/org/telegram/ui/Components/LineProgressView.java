@@ -243,7 +243,7 @@ public class LineProgressView extends FrameLayout {
         rect.set(0, 0, getWidth() * animatedProgressValue, getHeight());
         canvas.drawRoundRect(rect, getHeight() / 2f, getHeight() / 2f, progressPaint);
 
-        if (animatedAlphaValue > 0) {
+        if (animatedAlphaValue > 0 && !rect.isEmpty()) {
             if (cellFlickerDrawable == null) {
                 cellFlickerDrawable = new CellFlickerDrawable(160, 0);
                 cellFlickerDrawable.drawFrame = false;

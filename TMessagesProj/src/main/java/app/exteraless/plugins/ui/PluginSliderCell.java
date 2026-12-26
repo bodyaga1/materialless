@@ -10,6 +10,8 @@ import android.widget.TextView;
 
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.UItem;
@@ -26,6 +28,7 @@ final class PluginSliderCell extends LinearLayout {
     private final TextView subtitle;
     private final SeekBar slider;
     private JSONObject row;
+    private PluginsController.SettingsAdmission settingsAdmission;
     private BigDecimal minimum, maximum, step;
     private boolean touching, tracking, cancelled;
     private int committedProgress;
@@ -68,7 +71,7 @@ final class PluginSliderCell extends LinearLayout {
                 if (tracking) {
                     pendingValue = json;
                 } else {
-                    commit(progress, json);
+                    commit(json);
                 }
             }
 
@@ -84,20 +87,27 @@ final class PluginSliderCell extends LinearLayout {
                 String value = pendingValue;
                 pendingValue = null;
                 if (row == null || cancelled || value == null) return;
-                String owner = row.optString("plugin_id");
-                commit(bar.getProgress(), value);
-                PluginsController.getInstance().reloadSettingsScreen(owner);
+                commit(value);
             }
         });
     }
 
-    private void commit(int progress, String value) {
-        committedProgress = progress;
-        try {
-            row.put("value", Double.parseDouble(value));
-        } catch (org.json.JSONException ignored) {
+    private void commit(String value) {
+        String owner = row.optString("plugin_id");
+        PluginsController controller = PluginsController.getInstance();
+        PluginsController.SettingEditResult result = controller.notifyBoundSettingChangedFromUi(
+                settingsAdmission, row.optString("key"), value);
+        // Keep only authoritative values as committed, including a custom
+        // normalized result or a write which raced owner retirement.
+        slider.setProgress(committedProgress);
+        showValue(valueAt(committedProgress));
+        if (result != PluginsController.SettingEditResult.CONFIRMED) {
+            android.widget.Toast.makeText(getContext(), LocaleController.getString(R.string.PluginsSettingNotConfirmed), android.widget.Toast.LENGTH_SHORT).show();
         }
-        PluginsController.getInstance().notifySettingChanged(row.optString("plugin_id"), row.optString("key"), value);
+        if (result != PluginsController.SettingEditResult.NOT_ADMITTED
+                || !controller.isPluginSettingsAdmissionCurrent(settingsAdmission)) {
+            controller.reloadSettingsScreen(owner);
+        }
     }
 
     private String valueAt(int progress) {
@@ -122,9 +132,10 @@ final class PluginSliderCell extends LinearLayout {
         title.setText(row.optString("text") + " · " + value);
     }
 
-    void bind(JSONObject data) {
+    void bind(JSONObject data, PluginsController.SettingsAdmission admission) {
         cancelDrag();
         row = data;
+        settingsAdmission = admission;
         double low = row.optDouble("min", 0), high = row.optDouble("max", 100), interval = row.optDouble("step", 1);
         title.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
         subtitle.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
@@ -168,7 +179,7 @@ final class PluginSliderCell extends LinearLayout {
 
         @Override
         public void bindView(View view, UItem item, boolean divider, UniversalAdapter adapter, UniversalRecyclerView list) {
-            ((PluginSliderCell) view).bind((JSONObject) item.object);
+            ((PluginSliderCell) view).bind((JSONObject) item.object, (PluginsController.SettingsAdmission) item.object2);
         }
 
         @Override
@@ -183,7 +194,7 @@ final class PluginSliderCell extends LinearLayout {
 
         @Override
         public boolean contentsEquals(UItem first, UItem second) {
-            if (first.id != second.id) {
+            if (first.id != second.id || first.object2 != second.object2) {
                 return false;
             }
             if (first.object == second.object) {

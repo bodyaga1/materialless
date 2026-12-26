@@ -32,18 +32,25 @@ public class AudioDecoder {
     private boolean allInputExtracted;
     private boolean decodingDone;
     private int audioIndex = -1;
+    private boolean released;
 
     public AudioDecoder(String sourcePath) throws IOException {
-        extractor = new MediaExtractor();
-        extractor.setDataSource(sourcePath);
-        init();
+        this(sourcePath, -1);
     }
 
     public AudioDecoder(String sourcePath, int audioIndex) throws IOException {
         extractor = new MediaExtractor();
-        extractor.setDataSource(sourcePath);
-        this.audioIndex = audioIndex;
-        init();
+        boolean initialized = false;
+        try {
+            extractor.setDataSource(sourcePath);
+            this.audioIndex = audioIndex;
+            init();
+            initialized = true;
+        } finally {
+            if (!initialized) {
+                release();
+            }
+        }
     }
 
     private void init() throws IOException {
@@ -209,7 +216,7 @@ public class AudioDecoder {
         decoder.start();
 
         allInputExtracted = false;
-        decodingDone = false;
+        decodingDone = startTimeUs == endTimeUs;
     }
 
     public DecodedBufferData decode() {
@@ -250,10 +257,15 @@ public class AudioDecoder {
             int outputBufferIndex = decoder.dequeueOutputBuffer(outputBufferInfo, TIMEOUT_USEC);
 
             if (outputBufferIndex >= 0) {
-                if (Build.VERSION.SDK_INT >= 21) {
-                    data.byteBuffer = decoder.getOutputBuffer(outputBufferIndex);
-                } else {
-                    data.byteBuffer = decoder.getOutputBuffers()[outputBufferIndex];
+                try {
+                    if (Build.VERSION.SDK_INT >= 21) {
+                        data.byteBuffer = decoder.getOutputBuffer(outputBufferIndex);
+                    } else {
+                        data.byteBuffer = decoder.getOutputBuffers()[outputBufferIndex];
+                    }
+                } catch (RuntimeException e) {
+                    decoder.releaseOutputBuffer(outputBufferIndex, false);
+                    throw e;
                 }
                 data.index = outputBufferIndex;
                 data.size = outputBufferInfo.size;
@@ -261,37 +273,64 @@ public class AudioDecoder {
                 data.flags = outputBufferInfo.flags;
                 data.offset = outputBufferInfo.offset;
 
-                // Adjusting start time
-                if (data.presentationTimeUs < startTimeUs) {
-                    long timeDiff = startTimeUs - data.presentationTimeUs;
-                    int bytesForTimeDiff = AudioConversions.usToBytes(timeDiff, getSampleRate(), getChannelCount());
-                    int position = data.byteBuffer.position() + bytesForTimeDiff;
-                    if (position <= data.byteBuffer.limit()) {
-                        data.byteBuffer.position(position);
-                    }
-                }
-
-                // Adjusting end time
-                long nextTime = data.presentationTimeUs + AudioConversions.bytesToUs(data.size, getSampleRate(), getChannelCount());
-                if (nextTime > endTimeUs) {
-                    int bytesToRemove = AudioConversions.usToBytes(nextTime - endTimeUs, getSampleRate(), getChannelCount());
-                    if (bytesToRemove > 0) {
-                        int limit = data.byteBuffer.limit() - bytesToRemove;
-                        if (limit >= data.byteBuffer.position()) {
-                            data.byteBuffer.limit(limit);
-                        }
-                    }
-                }
-
                 // Did we get all output from decoder?
-                if ((outputBufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0)
+                if ((outputBufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                     decodingDone = true;
-                if (data.byteBuffer.remaining() > 0) currentOutputDone = true;
+                }
+                boolean keepBuffer = false;
+                try {
+                    if (data.size > 0) {
+                        keepBuffer = clipOutput(data, startTimeUs, endTimeUs, getSampleRate(), getChannelCount());
+                    }
+                    currentOutputDone = keepBuffer;
+                } finally {
+                    if (!keepBuffer) {
+                        decoder.releaseOutputBuffer(outputBufferIndex, false);
+                        data.byteBuffer = null;
+                        data.index = -1;
+                        data.size = 0;
+                    }
+                }
             }
 
         }
 
         return data;
+    }
+
+    // PCM16: keep whole interleaved frames whose sample timestamps lie in [start, end).
+    private static boolean clipOutput(DecodedBufferData data, long startUs, long endUs, int rate, int channels) {
+        if (rate <= 0 || channels <= 0 || channels > Integer.MAX_VALUE / 2
+                || data.byteBuffer == null || data.offset < 0
+                || data.size > data.byteBuffer.capacity() - data.offset) {
+            throw new IllegalStateException("Invalid PCM output");
+        }
+        final int frameBytes = 2 * channels;
+        final int frames = data.size / frameBytes;
+        final int first = boundaryFrame(startUs, data.presentationTimeUs, frames, rate);
+        final int last = boundaryFrame(endUs, data.presentationTimeUs, frames, rate);
+        if (first >= last) {
+            return false;
+        }
+        data.offset += first * frameBytes;
+        data.size = (last - first) * frameBytes;
+        data.presentationTimeUs += first * 1000000L / rate;
+        data.byteBuffer.limit(data.offset + data.size);
+        data.byteBuffer.position(data.offset);
+        return true;
+    }
+
+    private static int boundaryFrame(long boundaryUs, long ptsUs, int frames, int rate) {
+        if (boundaryUs <= ptsUs) {
+            return 0;
+        }
+        long delta = boundaryUs - ptsUs;
+        // Bound before multiplication (including subtraction overflow).
+        if (delta < 0 || delta >= (frames * 1000000L + rate - 1) / rate) {
+            return frames;
+        }
+        long scaled = delta * rate;
+        return (int) ((scaled + 999999) / 1000000L);
     }
 
     /**
@@ -309,9 +348,31 @@ public class AudioDecoder {
     }
 
     public void release() {
-        stop();
-        decoder.release();
-        extractor.release();
+        if (released) {
+            return;
+        }
+        released = true;
+        decodingDone = true;
+        try {
+            if (decoder != null) {
+                try {
+                    stop();
+                } catch (Exception ignore) {
+                } finally {
+                    try {
+                        decoder.release();
+                    } catch (Exception e) {
+                        FileLog.e(e);
+                    }
+                }
+            }
+        } finally {
+            try {
+                extractor.release();
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        }
     }
 
     public static class DecodedBufferData {

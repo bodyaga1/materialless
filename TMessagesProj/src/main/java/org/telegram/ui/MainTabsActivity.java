@@ -913,14 +913,16 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             }
             for (int acc : accountNumbers) {
                 final int account = acc;
-                final LinearLayout row = accountView(acc, currentAccount == acc);
-                row.setOnClickListener(v -> {
-                    if (currentAccount == account) return;
-                    o.dismiss();
-                    if (LaunchActivity.instance != null) {
-                        LaunchActivity.instance.switchToAccount(account, true);
-                    }
-                });
+                final boolean selected = currentAccount == account;
+                final LinearLayout row = accountView(account, selected);
+                if (!selected) {
+                    row.setOnClickListener(v -> {
+                        o.dismiss();
+                        if (LaunchActivity.instance != null) {
+                            LaunchActivity.instance.switchToAccount(account, true);
+                        }
+                    });
+                }
                 content.addView(row);
             }
         }
@@ -954,9 +956,13 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         final LinearLayout row = new LinearLayout(getContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPaddingRelative(dp(ACCOUNT_ROW_PADDING_DP), 0, dp(ACCOUNT_ROW_PADDING_DP), 0);
+        row.setPaddingRelative(dp(ACCOUNT_ROW_PADDING_DP), dp(6), dp(ACCOUNT_ROW_PADDING_DP), dp(6));
+        row.setMinimumHeight(dp(ACCOUNT_ROW_HEIGHT_DP));
         row.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(ACCOUNT_ROW_HEIGHT_DP)));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        row.setSelected(selected);
+        row.setFocusable(!selected);
 
         final int selectorColor = getThemedColor(Theme.key_listSelector);
         if (selected) {
@@ -982,12 +988,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private TextView createAccountMenuTextView(CharSequence text) {
         final TextView textView = new TextView(getContext());
         textView.setText(text);
-        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         textView.setTypeface(BuiltInFeatures.expressiveSettings()
                 ? AndroidUtilities.bold() : AndroidUtilities.regular());
         textView.setIncludeFontPadding(false);
-        textView.setSingleLine(true);
-        textView.setMaxLines(1);
+        textView.setSingleLine(false);
+        textView.setMaxLines(getContext().getResources().getConfiguration().fontScale > 1f ? 2 : 1);
         textView.setEllipsize(TextUtils.TruncateAt.END);
         textView.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         ThemeBind.textColor(textView, Theme.key_actionBarDefaultSubmenuItem, getResourceProvider());
@@ -1002,9 +1008,17 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         return lp;
     }
 
+    private void addAccountMenuLabel(LinearLayout row, CharSequence label) {
+        final TextView textView = createAccountMenuTextView(label);
+        textView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.setContentDescription(label);
+        row.addView(textView, createAccountMenuTextParams());
+    }
+
     private LinearLayout accountActionView(int iconResId, CharSequence text) {
         final LinearLayout row = createAccountMenuRow(false);
         final FrameLayout slot = new FrameLayout(getContext());
+        slot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         row.addView(slot, LayoutHelper.createLinear(
                 ACCOUNT_SLOT_SIZE_DP, ACCOUNT_SLOT_SIZE_DP, Gravity.CENTER_VERTICAL));
 
@@ -1015,8 +1029,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 getResourceProvider(), PorterDuff.Mode.SRC_IN);
         slot.addView(icon, LayoutHelper.createFrame(24, 24, Gravity.CENTER));
 
-        final TextView textView = createAccountMenuTextView(text);
-        row.addView(textView, createAccountMenuTextParams());
+        addAccountMenuLabel(row, text);
         return row;
     }
 
@@ -1044,6 +1057,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 canvas.drawCircle(cx, cy, Math.min(cx, cy) - dp(ACCOUNT_RING_INSET_DP), ringPaint);
             }
         };
+        avatarSlot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         row.addView(avatarSlot, LayoutHelper.createLinear(
                 ACCOUNT_SLOT_SIZE_DP, ACCOUNT_SLOT_SIZE_DP, Gravity.CENTER_VERTICAL));
 
@@ -1054,8 +1068,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         avatarSlot.addView(avatarView, LayoutHelper.createFrame(
                 ACCOUNT_AVATAR_SIZE_DP, ACCOUNT_AVATAR_SIZE_DP, Gravity.CENTER));
 
-        final TextView textView = createAccountMenuTextView(UserObject.getUserName(user));
-        row.addView(textView, createAccountMenuTextParams());
+        addAccountMenuLabel(row, UserObject.getUserName(user));
         return row;
     }
 

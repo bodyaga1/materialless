@@ -192,9 +192,9 @@ public final class PluginInstallHelper {
      * AST-разбором, без выполнения кода плагина, — до подтверждения ничего
      * чужого не запускается.
      *
-     * Нажатие «Установить» и есть согласие на перечисленное: оно пишется
-     * в prefs (PluginPermissions.setGranted) прежде установки. Отказ —
-     * установки нет, ничего не записывается.
+     * Нажатие «Установить» подтверждает отмеченные разрешения. Для файла,
+     * которому нужна более новая версия приложения, требуется отдельное
+     * согласие. Разрешения записываются только после проверки файла.
      */
     /**
      * Показать согласие и установить. Публичный, потому что через него обязаны
@@ -202,6 +202,21 @@ public final class PluginInstallHelper {
      * файла на экране плагинов. Установка мимо этого метода означала бы выдачу
      * разрешений без ведома пользователя.
      */
+    /** A previously installed plugin with an unmet app floor can be re-reviewed from the manager. */
+    public static boolean showAppVersionReviewIfNeeded(Activity activity, Plugin plugin) {
+        if (activity == null || activity.isFinishing() || plugin == null || plugin.isEnabled()
+                || plugin.loadError == null) return false;
+        String prefix = "requires app ";
+        if (!plugin.loadError.startsWith(prefix)
+                || !PluginVersionRequirements.canApproveAppMinimum(plugin.loadError.substring(prefix.length()), plugin.sdkVersion)) {
+            return false;
+        }
+        File file = PluginsController.getInstance().registeredPluginSourceForReview(plugin.id);
+        if (file == null) return false;
+        confirmAndInstall(activity, file);
+        return true;
+    }
+
     public static void confirmAndInstall(Activity activity, File file) {
         confirmAndInstall(activity, new com.exteragram.messenger.plugins.ui.components
                 .InstallPluginBottomSheet.PluginInstallParams(file.getAbsolutePath(), false));
@@ -215,6 +230,10 @@ public final class PluginInstallHelper {
             return;
         }
         PluginsController controller = PluginsController.getInstance();
+        if (controller.isReplacementRecoveryUnavailable()) {
+            showError(activity, LocaleController.getString(R.string.PluginsRecoveryRequired));
+            return;
+        }
         if (!controller.isEngineEnabled()) {
             // Не отказываем молча: движок выключен по умолчанию, и пользователю
             // иначе неоткуда узнать, где его включить.
@@ -231,8 +250,19 @@ public final class PluginInstallHelper {
             return;
         }
         controller.readMetadataAsync(file, plugin -> {
-            // Разбор исходника — на фоновом потоке: это чтение файла и AST.
-            final Map<String, List<String>> capabilities = PluginCapabilityScan.scan(file);
+            if (plugin == null || plugin.reviewedFileDigest == null) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (!activity.isFinishing()) showError(activity, humanError(plugin == null ? null : plugin.loadError, null));
+                });
+                return;
+            }
+            final Map<String, List<String>> capabilities = plugin.reviewedCapabilities;
+            if (!PluginVersionRequirements.matchesReview(file, plugin.reviewedFileDigest)) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (!activity.isFinishing()) showError(activity, LocaleController.getString(R.string.PluginsReviewFileChanged));
+                });
+                return;
+            }
             final Map<String, List<String>> offered = offeredPermissions(plugin, capabilities);
             AndroidUtilities.runOnUIThread(() -> {
                 if (activity.isFinishing()) {
@@ -307,16 +337,40 @@ public final class PluginInstallHelper {
                                          Plugin plugin,
                                          Map<String, List<String>> offered,
                                          Map<String, List<String>> capabilities) {
+        final String reviewedId = plugin != null ? plugin.id : null;
+        final String fileDigest = plugin != null ? plugin.reviewedFileDigest : null;
+        final String appVersionDigest = plugin != null ? plugin.appVersionReviewDigest : null;
         new PluginInstallBottomSheet(activity, file, params, plugin, offered,
                 (granted, enableAfterInstall) -> {
-                    grantOnConsent(plugin, granted);
-                    if (plugin != null && plugin.id != null) {
-                        // Разбор нужен и потом — на экране разрешений, где
-                        // спрашивают «почему приложение решило, что плагину
-                        // нужна сеть». Перечитывать файл ради этого нельзя.
-                        PluginCapabilityScan.store(plugin.id, capabilities);
+                    if (activity.isFinishing()) {
+                        return;
                     }
-                    install(activity, file, plugin != null ? plugin.id : null, enableAfterInstall);
+                    // Контроллер применит выбранные разрешения после проверки
+                    // именно того файла, который пользователь согласился поставить.
+                    final Runnable applyReviewedPermissions = () -> {
+                        grantOnConsent(plugin, granted);
+                        if (reviewedId != null) {
+                            PluginCapabilityScan.store(reviewedId, capabilities);
+                        }
+                    };
+                    if (appVersionDigest == null) {
+                        install(activity, file, reviewedId, enableAfterInstall,
+                                fileDigest, null, applyReviewedPermissions);
+                        return;
+                    }
+                    new AlertDialog.Builder(activity)
+                            .setTitle(LocaleController.getString(R.string.PluginsAppVersionWarning))
+                            .setMessage(LocaleController.formatString(R.string.PluginsAppVersionWarningText,
+                                    plugin.getDisplayName(), plugin.appVersion, PluginsConstants.APP_COMPAT_VERSION))
+                            .setPositiveButton(LocaleController.getString(R.string.PluginsAppVersionTryAnyway),
+                                    (dialog, which) -> {
+                                        if (!activity.isFinishing()) {
+                                            install(activity, file, reviewedId, enableAfterInstall,
+                                                    fileDigest, appVersionDigest, applyReviewedPermissions);
+                                        }
+                                    })
+                            .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                            .show();
                 }).show();
     }
 
@@ -351,14 +405,16 @@ public final class PluginInstallHelper {
      *                           установки надо идти его искать и включать.
      */
     private static void install(Activity activity, File file, String consentedId,
-                                boolean enableAfterInstall) {
+                                boolean enableAfterInstall, String reviewedFileDigest, String approvedAppVersionDigest,
+                                Runnable applyReviewedPermissions) {
         AlertDialog progress = new AlertDialog(activity, AlertDialog.ALERT_TYPE_SPINNER);
         progress.setMessage(LocaleController.getString(R.string.PluginsInstalling));
         progress.setCanCancel(false);
         progress.show();
         final boolean update = consentedId != null
                 && PluginsController.getInstance().getPlugin(consentedId) != null;
-        PluginsController.getInstance().installPlugin(file, enableAfterInstall, (ok, error, plugin) ->
+        PluginsController.getInstance().installReviewedPlugin(file, enableAfterInstall,
+                consentedId, reviewedFileDigest, approvedAppVersionDigest, applyReviewedPermissions, (ok, error, plugin) ->
                 AndroidUtilities.runOnUIThread(() -> {
                     try {
                         progress.dismiss();
@@ -367,31 +423,14 @@ public final class PluginInstallHelper {
                     if (activity.isFinishing()) {
                         return;
                     }
+                    org.telegram.ui.ActionBar.BaseFragment current = org.telegram.ui.LaunchActivity.getSafeLastFragment();
+                    if (current instanceof app.exteraless.plugins.ui.PluginsActivity) {
+                        ((app.exteraless.plugins.ui.PluginsActivity) current).refreshAfterInstall();
+                    }
                     if (!ok) {
-                        Plugin registered = plugin;
-                        if (registered == null && consentedId != null) {
-                            registered = PluginsController.getInstance().getPlugin(consentedId);
-                        }
-                        if (enableAfterInstall && isPermissionDenial(error)
-                                && registered != null && registered.id != null) {
-                            PluginsController.getInstance().setPluginEnabled(registered.id, true);
-                            showError(activity, humanError(error, consentedId),
-                                    plugin == null ? null : plugin.loadDebug);
-                            return;
-                        }
-                        // Установка сорвалась — согласие, записанное авансом, ни к чему
-                        // не относится. Стираем, но только если плагина и правда нет:
-                        // при перезаписи существующего файл мог уже подмениться.
-                        if (consentedId != null
-                                && PluginsController.getInstance().getPlugin(consentedId) == null) {
-                            PluginPermissions.clear(consentedId);
-                        }
                         showError(activity, humanError(error, consentedId),
                                 plugin == null ? null : plugin.loadDebug);
                         return;
-                    }
-                    if (enableAfterInstall && plugin != null && plugin.id != null) {
-                        PluginsController.getInstance().setPluginEnabled(plugin.id, true);
                     }
                     showInstalled(plugin, update);
                 }));
@@ -420,6 +459,9 @@ public final class PluginInstallHelper {
     private static CharSequence humanError(CharSequence error, String pluginId) {
         if (error == null) {
             return LocaleController.getString(R.string.PluginsInstallError);
+        }
+        if ("plugin file changed; review it again".contentEquals(error)) {
+            return LocaleController.getString(R.string.PluginsReviewFileChanged);
         }
         if (!isPermissionDenial(error)) {
             return error;

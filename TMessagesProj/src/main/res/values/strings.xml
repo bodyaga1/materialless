@@ -11952,5 +11952,7 @@
     <string name="MateriallessLocalReactionLinkText">Link Telegram to share this reaction with the other person in materialless. The link uses the materialless bot.</string>
     <string name="MateriallessLocalReactionLinkAction">Link</string>
     <string name="MateriallessLocalReactionError">Could not save the materialless reaction</string>
-    <string name="MateriallessLocalPremiumLinkText">Link Telegram through the materialless bot to publish your profile appearance and sync premium reactions.</string>
+    <string name="MateriallessLocalPremiumLinkText">Link Telegram to publish your profile appearance and sync premium reactions. Linking sends one command to the materialless service bot.</string>
+    <string name="MateriallessLocalPremiumExistingLinkText">Publish this account\'s profile appearance and sync premium reactions in materialless? No new bot command is needed.</string>
+    <string name="MateriallessLocalPremiumLinkChanged">Appearance approval or account link changed. No bot command was sent. Open linking again to review the current request.</string>
 </resources>

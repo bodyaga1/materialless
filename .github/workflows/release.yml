@@ -20,13 +20,16 @@ on:
         type: boolean
         default: false
       beta_base:
-        description: 'Optional beta base version (default: next patch after the latest stable)'
+        description: 'Optional Beta base (default: active source Beta train or next patch)'
         type: string
         default: ''
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.inputs.beta || 'auto' }}
-  cancel-in-progress: true
+  # Preserve a shared Stable/Beta publication queue (GitHub allows up to 100 pending
+  # runs with queue:max). Nonpublishing runs never consume a publication queue slot.
+  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.publish == false) || contains(github.event.head_commit.message, '[skip publish]')) && format('build-{0}', github.run_id) || 'publication' }}
+  cancel-in-progress: false
+  queue: max
 
 jobs:
   build:
@@ -56,7 +59,8 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           INPUT_BETA: ${{ inputs.beta }}
           INPUT_PUBLISH: ${{ inputs.publish }}
-          INPUT_BETA_BASE: ${{ inputs.beta_base || '1.9.2' }}
+          INPUT_BETA_BASE: ${{ inputs.beta_base }}
+          SKIP_PUBLISH: ${{ contains(github.event.head_commit.message, '[skip publish]') }}
         run: python3 .github/scripts/release_channel.py
       - name: Set up JDK
         uses: actions/setup-java@v5
@@ -99,21 +103,26 @@ jobs:
       - name: Restore signing key
         env:
           RELEASE_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE }}
+          REQUIRE_RELEASE_SIGNING: ${{ steps.release.outputs.publish == 'true' }}
         run: |
           if [ -n "$RELEASE_KEYSTORE" ]; then
             echo "$RELEASE_KEYSTORE" | base64 -d > TMessagesProj/release.keystore
             echo "signing key restored"
+          elif [ "$REQUIRE_RELEASE_SIGNING" = true ]; then
+            echo "Production signing key is required for publication" >&2
+            exit 1
           else
-            echo "RELEASE_KEYSTORE не задан — сборка подпишется отладочным ключом"
+            echo "No production signing key; building a nonpublishing debug-signed artifact"
           fi
       - name: Release Build
         id: release_build_step
         env:
-          COMMIT_ID: ${{ github.event.head_commit.id || github.sha }}
+          REQUIRE_RELEASE_SIGNING: ${{ steps.release.outputs.publish == 'true' }}
           BUILD_VERSION_BASE: ${{ steps.release.outputs.version_base }}
           BUILD_VERSION_SUFFIX: ${{ steps.release.outputs.version_suffix }}
         run: |
           export LOCAL_PROPERTIES="${{ secrets.LOCAL_PROPERTIES }}"
+          export COMMIT_ID=$(git rev-parse HEAD)
           export BUILD_TIMESTAMP=$(date +%s)
           echo "build_timestamp=$BUILD_TIMESTAMP" >> "$GITHUB_OUTPUT"
           ./gradlew TMessagesProj:assembleRelease TMessagesProj:writeReleaseMetadata
@@ -154,6 +163,49 @@ jobs:
             git log -1 --format=%s "$GITHUB_SHA" > "$CHANGELOG_FILE"
           fi
           echo "CI_COMMITS_FILE=$CHANGELOG_FILE" >> "$GITHUB_ENV"
+      - name: Verify published release APK
+        if: ${{ steps.release.outputs.publish == 'true' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[skip publish]') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_BASE: ${{ steps.release.outputs.version_base }}
+          VERSION_SUFFIX: ${{ steps.release.outputs.version_suffix }}
+          VERSION_CODE: ${{ steps.release.outputs.version_code }}
+          CHANNEL: ${{ steps.release.outputs.channel }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_BETA: ${{ inputs.beta }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_BETA_BASE: ${{ inputs.beta_base }}
+        run: |
+          # A full build may take hours. Recheck fresh remote tags and the resolved
+          # version before validating the APK against the currently published Stable.
+          git fetch origin --tags --prune --prune-tags
+          export GITHUB_OUTPUT="$RUNNER_TEMP/release-revalidated.txt"
+          : > "$GITHUB_OUTPUT"
+          python3 .github/scripts/release_channel.py
+          for expected in "channel=$CHANNEL" "tag=$RELEASE_TAG" "version_base=$VERSION_BASE" "version_suffix=$VERSION_SUFFIX" "version_code=$VERSION_CODE" "publish=true"; do
+            grep -Fxq "$expected" "$GITHUB_OUTPUT" || { echo "Release state changed during build; rerun the build" >&2; exit 1; }
+          done
+          PREVIOUS=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq 'select(.draft == false and .prerelease == false) | .tag_name')
+          if [ -z "$PREVIOUS" ]; then
+            echo "A released Stable signer reference is required" >&2
+            exit 1
+          fi
+          BASELINE=$(mktemp -d "$RUNNER_TEMP/stable-apk.XXXXXX")
+          gh release download "$PREVIOUS" --dir "$BASELINE" --pattern 'materialless-*.apk'
+          SHORT=$(git rev-parse HEAD | cut -c1-7)
+          TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          python3 .github/scripts/verify_release.py \
+            --apk-dir TMessagesProj/build/outputs/apk/release --reference-dir "$BASELINE" \
+            --aapt "$TOOLS/aapt" --apksigner "$TOOLS/apksigner" \
+            --code "$VERSION_CODE" --name "${VERSION_BASE}${VERSION_SUFFIX}-$SHORT"
+          python3 .github/scripts/verify_release_assets.py record \
+            --apk-dir TMessagesProj/build/outputs/apk/release \
+            --notes-dir TMessagesProj/build/generated/revisionNotes/changelog \
+            --code "$VERSION_CODE" --name "${VERSION_BASE}${VERSION_SUFFIX}-$SHORT" \
+            > "$RUNNER_TEMP/verified-release-assets.json"
       - name: Publish GitHub Release
         id: publish_release
         if: ${{ steps.release.outputs.publish == 'true' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[skip publish]') }}
@@ -161,60 +213,135 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CHANNEL: ${{ steps.release.outputs.channel }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          VERSION_BASE: ${{ steps.release.outputs.version_base }}
+          VERSION_SUFFIX: ${{ steps.release.outputs.version_suffix }}
+          VERSION_CODE: ${{ steps.release.outputs.version_code }}
         run: |
-          SHORT=$(echo "$GITHUB_SHA" | cut -c1-7)
+          set -euo pipefail
+          CHECKOUT_COMMIT=$(git rev-parse HEAD)
+          SHORT=$(echo "$CHECKOUT_COMMIT" | cut -c1-7)
           TAG="$RELEASE_TAG"
           VERSION_LABEL=$(cat TMessagesProj/build/release-version.txt)
           NOTES_FILE="$RUNNER_TEMP/release-notes.txt"
-          DRAFT=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
-            --jq ".[] | select(.tag_name == \"$TAG\") | .draft")
+          ASSET_MANIFEST="$RUNNER_TEMP/verified-release-assets.json"
+          APK_DIR="TMessagesProj/build/outputs/apk/release"
+          REVISION_DIR="TMessagesProj/build/generated/revisionNotes/changelog"
+          PINNED_RELEASE_ID=""
+          read_release_state() {
+            local metadata
+            metadata=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+              --jq ".[] | select(.tag_name == \"$TAG\") | [.id,.draft,.target_commitish] | @tsv")
+            RELEASE_ID=""
+            DRAFT=""
+            DRAFT_TARGET=""
+            if [ -n "$metadata" ]; then
+              [[ "$metadata" != *$'\n'* ]] || { echo "Ambiguous GitHub release for $TAG" >&2; exit 1; }
+              IFS=$'\t' read -r RELEASE_ID DRAFT DRAFT_TARGET <<< "$metadata"
+              [[ "$RELEASE_ID" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid GitHub release ID" >&2; exit 1; }
+            fi
+          }
+          verify_release_target() {
+            local remote_tags
+            remote_tags=$(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}")
+            printf '%s\n' "$remote_tags" | python3 .github/scripts/verify_release_target.py \
+              --tag "$TAG" --checkout "$CHECKOUT_COMMIT" --draft "$DRAFT" --draft-target "$DRAFT_TARGET"
+          }
+          verify_beta_publication() {
+            if [ "$CHANNEL" != beta ] || [ "${GITHUB_REF:-}" != refs/heads/beta ]; then return 0; fi
+            local stable_tag stable_commit beta_head
+            stable_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
+              --jq 'select(.draft == false and .prerelease == false) | .tag_name')
+            git check-ref-format "refs/tags/$stable_tag"
+            stable_commit=$(git ls-remote --exit-code origin "refs/tags/$stable_tag" "refs/tags/$stable_tag^{}" | \
+              awk -v ref="refs/tags/$stable_tag" '$2 == ref { head = $1 } $2 == ref "^{}" { peeled = $1 } END { if (!head) exit 1; print (peeled ? peeled : head) }')
+            git merge-base --is-ancestor "$stable_commit" "$CHECKOUT_COMMIT" || \
+              { echo "Beta does not contain published Stable $stable_tag; reconcile it and rebuild" >&2; exit 1; }
+            beta_head=$(git ls-remote --exit-code origin refs/heads/beta)
+            [ "$beta_head" = "$(printf '%s\trefs/heads/beta' "$CHECKOUT_COMMIT")" ] || \
+              { echo "Beta branch moved during build; publish a build of its new head" >&2; exit 1; }
+          }
+          ensure_reviewed_draft() {
+            read_release_state
+            [ "$DRAFT" = true ] || { echo "Expected a draft release before asset upload/publication" >&2; exit 1; }
+            verify_release_target
+            if [ -n "$PINNED_RELEASE_ID" ] && [ "$RELEASE_ID" != "$PINNED_RELEASE_ID" ]; then
+              echo "GitHub draft identity changed; review the draft manually before rebuilding" >&2; exit 1
+            fi
+            PINNED_RELEASE_ID="$RELEASE_ID"
+          }
+          verify_remote_assets() {
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$PINNED_RELEASE_ID/assets?per_page=100" | jq -s '.' | \
+              python3 .github/scripts/verify_release_assets.py check --manifest "$ASSET_MANIFEST" "$@"
+          }
+          upload_and_publish() {
+            local prerelease="$1" latest="$2" asset path
+            # Bind the upload to the files verified earlier, not to an arbitrary glob.
+            python3 .github/scripts/verify_release_assets.py local --manifest "$ASSET_MANIFEST" \
+              --apk-dir "$APK_DIR" --notes-dir "$REVISION_DIR" --code "$VERSION_CODE" \
+              --name "${VERSION_BASE}${VERSION_SUFFIX}-$SHORT"
+            ensure_reviewed_draft
+            local missing="$RUNNER_TEMP/missing-release-assets.txt"
+            # Resume only a draft with identical already-uploaded assets. Never
+            # delete stale or unexpected remote assets automatically.
+            verify_remote_assets --allow-missing > "$missing"
+            while IFS= read -r asset; do
+              case "$asset" in
+                materialless-*.apk) path="$APK_DIR/$asset" ;;
+                revisions-en.md|revisions-ru.md) path="$REVISION_DIR/$asset" ;;
+                *) echo "Unexpected upload filename" >&2; exit 1 ;;
+              esac
+              ensure_reviewed_draft
+              gh api --method POST -H 'Content-Type: application/octet-stream' --input "$path" \
+                "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$PINNED_RELEASE_ID/assets?name=$asset" > /dev/null
+            done < "$missing"
+            ensure_reviewed_draft
+            # All paginated assets must be exact verified bytes immediately before
+            # the ID-bound publish. GitHub has no atomic asset-set + publish API.
+            verify_remote_assets
+            verify_beta_publication
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$PINNED_RELEASE_ID" \
+              -F draft=false -F prerelease="$prerelease" -f make_latest="$latest" > /dev/null
+            # Detect any external concurrent edit before notifying Telegram. Never
+            # silently remove assets or revert an already-published release.
+            read_release_state
+            [ "$DRAFT" = false ] && [ "$RELEASE_ID" = "$PINNED_RELEASE_ID" ] || \
+              { echo "Published release identity changed; inspect it manually" >&2; exit 1; }
+            verify_release_target
+            if ! verify_remote_assets; then
+              echo "Release is already published; inspect its Assets manually before distribution. No assets or release state were reverted automatically." >&2
+              exit 1
+            fi
+          }
+          read_release_state
+          verify_release_target
+          if [ "$DRAFT" = true ]; then PINNED_RELEASE_ID="$RELEASE_ID"; fi
           if [ "$DRAFT" = false ]; then
             echo "$TAG is already published"
           else
             if [ "$CHANNEL" = "beta" ]; then
+              verify_beta_publication
               if [ "$DRAFT" != true ]; then
                 python3 .github/scripts/release_notes.py "$TAG" "$SHORT" --channel beta \
                   --commits "$CI_COMMITS_FILE" > "$NOTES_FILE"
-                gh release create "$TAG" --draft --target "$GITHUB_SHA" --prerelease --latest=false \
+                gh release create "$TAG" --draft --target "$CHECKOUT_COMMIT" --prerelease --latest=false \
                   --title "materialless $TAG · Beta" --notes-file "$NOTES_FILE"
               fi
-              gh release upload "$TAG" TMessagesProj/build/outputs/apk/release/materialless-*.apk \
-                TMessagesProj/build/generated/revisionNotes/changelog/revisions-*.md --clobber
-              gh release edit "$TAG" --draft=false --prerelease --latest=false
+              upload_and_publish true false
             else
-              PREV_STABLE=$(python3 - "$VERSION_LABEL" <<'PY'
-          import re
-          import sys
-          from pathlib import Path
-          target = sys.argv[1].split()[0].removeprefix("v")
-          key = lambda value: tuple(int(part) for part in value.split("."))
-          versions = []
-          for line in Path("TMessagesProj/src/main/assets/changelog/ru.md").read_text(encoding="utf-8-sig").splitlines():
-              match = re.fullmatch(r"## (?:v)?(\d+\.\d+\.\d+)(?: v\d+)?\s*", line.strip())
-              if match and key(match.group(1)) < key(target):
-                  versions.append(match.group(1))
-          print(max(versions, key=key) if versions else "")
-          PY
-          )
               if [ "$DRAFT" != true ]; then
+                STABLE_TAGS_FILE="$RUNNER_TEMP/published-stable-tags.txt"
+                gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+                  --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > "$STABLE_TAGS_FILE"
                 python3 .github/scripts/release_notes.py "$VERSION_LABEL" "$SHORT" --channel stable \
-                  --previous-version "$PREV_STABLE" --commits "$CI_COMMITS_FILE" > "$NOTES_FILE"
-                gh release create "$TAG" --draft --target "$GITHUB_SHA" --latest=false \
+                  --published-stable-tags "$STABLE_TAGS_FILE" --commits "$CI_COMMITS_FILE" > "$NOTES_FILE"
+                gh release create "$TAG" --draft --target "$CHECKOUT_COMMIT" --latest=false \
                   --title "materialless $VERSION_LABEL" --notes-file "$NOTES_FILE"
               fi
-              gh release upload "$TAG" TMessagesProj/build/outputs/apk/release/materialless-*.apk \
-                TMessagesProj/build/generated/revisionNotes/changelog/revisions-*.md --clobber
-              gh release edit "$TAG" --draft=false --prerelease=false --latest=true
+              upload_and_publish false true
             fi
             echo "published=true" >> "$GITHUB_OUTPUT"
           fi
-          if [ "$CHANNEL" = "beta" ]; then
-            gh release list --limit 100 --json tagName,isPrerelease,createdAt \
-              -q '[.[] | select(.isPrerelease and (.tagName | contains("-beta.")))] | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' |
-              while read -r old; do
-                gh release delete "$old" --yes --cleanup-tag
-              done
-          fi
+          # Preserve preceding release tags and assets; publication never deletes history.
       - name: Send Stable APK to Telegram
         if: ${{ steps.release.outputs.channel == 'stable' && steps.publish_release.outputs.published == 'true' && !contains(github.event.head_commit.message, '[skip publish]') }}
         env:

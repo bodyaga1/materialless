@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 class AndroidUtilities { static int dp(int value) { return value * 2; } }
+class LocaleController { static String getString(int id) { return "Setting change was not applied"; } }
+class R { static class string { static int PluginsSettingNotConfirmed; } }
 class Theme {
     interface ResourcesProvider {}
     static int key_windowBackgroundWhiteBlackText, key_windowBackgroundWhiteGrayText, key_switchTrackChecked;
@@ -23,6 +25,7 @@ class UniversalRecyclerView {}
 class UItem {
     int id;
     Object object;
+    Object object2;
     UItem(Object row) { object = row; }
     abstract static class UItemFactory<T> {
         abstract T createView(Context context, RecyclerListView list, int account, int guid, Theme.ResourcesProvider provider);
@@ -36,7 +39,17 @@ class PluginsController {
     static final PluginsController instance = new PluginsController();
     static PluginsController getInstance() { return instance; }
     final List<String> changes = new ArrayList<>();
-    void notifySettingChanged(String id, String key, String value) { changes.add(id + "/" + key + "=" + value); }
+    boolean busy;
+    static class SettingsAdmission {
+        final String id;
+        SettingsAdmission(String id) { this.id = id; }
+    }
+    enum SettingEditResult { CONFIRMED, NOT_ADMITTED, NOT_CONFIRMED }
+    boolean isPluginSettingsAdmissionCurrent(SettingsAdmission admission) { return admission != null; }
+    SettingEditResult notifyBoundSettingChangedFromUi(SettingsAdmission admission, String key, String value) {
+        if (busy || admission == null) return SettingEditResult.NOT_ADMITTED;
+        changes.add(admission.id + "/" + key + "=" + value); return SettingEditResult.CONFIRMED;
+    }
     void reloadSettingsScreen(String id) { changes.add("reload " + id); }
 }
 
@@ -49,6 +62,9 @@ public class PluginSliderTest extends Instrumentation {
         return new JSONObject().put("plugin_id",id).put("key",key).put("text",key).put("min",0)
                 .put("max",10).put("step",3).put("integral",true).put("value",value);
     }
+    void bind(PluginSliderCell cell, JSONObject row) {
+        cell.bind(row, new PluginsController.SettingsAdmission(row.optString("plugin_id")));
+    }
     void touch(int action, float location) {
         MotionEvent event = MotionEvent.obtain(0, 100, action, location * slider.getWidth(), slider.getHeight() / 2f, 0);
         slider.dispatchTouchEvent(event);
@@ -60,7 +76,7 @@ public class PluginSliderTest extends Instrumentation {
         List<String> changes = PluginsController.instance.changes;
         slider = (SeekBar) cell.getChildAt(2);
         TextView title = (TextView) cell.getChildAt(0);
-        cell.bind(row("one", "Volume", 10));
+        bind(cell, row("one", "Volume", 10));
         cell.measure(View.MeasureSpec.makeMeasureSpec(850, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY));
         cell.layout(0,0,850,240);
         check(slider.getProgress()==slider.getMax(), "max label at tick " + slider.getProgress()+"/"+slider.getMax());
@@ -73,21 +89,28 @@ public class PluginSliderTest extends Instrumentation {
         changes.clear();
         touch(MotionEvent.ACTION_DOWN,.2f);
         touch(MotionEvent.ACTION_MOVE,.5f);
-        cell.bind(row("two", "Speed", 3));
+        bind(cell, row("two", "Speed", 3));
         touch(MotionEvent.ACTION_UP,1);
         check(changes.isEmpty() && title.getText().toString().endsWith("3") && slider.getProgress()==1, "stale drag crossed bindings " + changes);
         changes.clear();
-        cell.bind(row("two", "Speed", 3));
+        bind(cell, row("two", "Speed", 3));
         touch(MotionEvent.ACTION_DOWN,.8f);
         touch(MotionEvent.ACTION_CANCEL,.8f);
         check(changes.isEmpty() && slider.getProgress()==1 && title.getText().toString().endsWith("3"), "cancel committed " + changes);
         changes.clear();
-        cell.bind(row("three", "Other", 5).put("step",0));
+        bind(cell, row("three", "Other", 5).put("step",0));
         check(!slider.isEnabled() && title.getText().toString().startsWith("Other") && slider.getProgress()==0, "invalid row kept previous contents");
-        cell.bind(row("four", "Decimal", 0).put("integral",false).put("step",.1).put("max",1));
+        bind(cell, row("four", "Decimal", 0).put("integral",false).put("step",.1).put("max",1));
         touch(MotionEvent.ACTION_DOWN,.31f);
         touch(MotionEvent.ACTION_UP,.31f);
         check(changes.equals(List.of("four/Decimal=0.3","reload four")), "decimal noise " + changes);
+        changes.clear();
+        PluginsController.instance.busy=true;
+        bind(cell, row("busy","Volume",3));
+        touch(MotionEvent.ACTION_DOWN,.8f);
+        touch(MotionEvent.ACTION_UP,.8f);
+        check(changes.isEmpty() && slider.getProgress()==1 && title.getText().toString().endsWith("3"), "busy setting change appeared committed");
+        PluginsController.instance.busy=false;
         check(!new PluginSliderCell.Factory().contentsEquals(new UItem(row("one","Volume",3)), new UItem(row("two","Volume",3))), "owner ignored by diff");
     }
     @Override public void onCreate(Bundle args) { start(); }

@@ -13,6 +13,10 @@ class ElyxArchiveError(ElyxError):
     """The .elyx/.eaf archive is malformed (not a ZIP, unsafe paths, ...)."""
 
 
+class ElyxArchiveReadError(ElyxArchiveError):
+    """The archive could not be read; its format is not known to be invalid."""
+
+
 class RefmapNotFoundError(ElyxArchiveError):
     """No refmap.yaml / refmap.yml / refmap.json at the archive root."""
 

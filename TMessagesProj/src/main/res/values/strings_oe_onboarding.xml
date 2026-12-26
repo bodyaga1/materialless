@@ -17,7 +17,7 @@
     <string name="OBChatCards">Chat cards</string>
     <string name="OBChats">Chats</string>
     <string name="OBCheckingMetadataAndAddingDisabled">Checking metadata and adding disabled plugins…</string>
-    <string name="OBChooseALayoutOrFine">Choose a layout or fine-tune the details. Nothing is saved until the end.</string>
+    <string name="OBChooseALayoutOrFine">Choose a layout or fine-tune the details. Nothing is saved without your confirmation.</string>
     <string name="OBChooseFilesAgain">Choose files again</string>
     <string name="OBChooseMoreFiles">Choose more files</string>
     <string name="OBChoosePluginFiles">Choose plugin files</string>

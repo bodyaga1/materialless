@@ -33,8 +33,6 @@ import java.util.ArrayList;
 
 public class MediaCodecVideoConvertor {
 
-    private Muxer muxer;
-    private MediaExtractor extractor;
 
     private long endPresentationTime;
 
@@ -120,6 +118,11 @@ public class MediaCodecVideoConvertor {
         InputSurface inputSurface = null;
         OutputSurface outputSurface = null;
         MediaCodec.BufferInfo info = null;
+        MediaExtractor extractor = null;
+        Muxer muxer = null;
+        DecoderFeeder feeder = null;
+        AudioRecoder audioRecoder = null;
+        ArrayList<AudioInput> audioInputs = null;
         try {
             info = new MediaCodec.BufferInfo();
 
@@ -128,7 +131,6 @@ public class MediaCodecVideoConvertor {
             int prependHeaderSize = 0;
             endPresentationTime = duration * 1000;
             checkConversionCanceled();
-            AudioRecoder audioRecoder = null;
 
             if (isPhoto) {
                 try {
@@ -209,13 +211,14 @@ public class MediaCodecVideoConvertor {
                     boolean audioEncoderDone = true;
                     if (!convertVideoParams.soundInfos.isEmpty()) {
                         audioEncoderDone = false;
-                        ArrayList<AudioInput> audioInputs = new ArrayList<>();
+                        audioInputs = new ArrayList<>();
                         long totalDuration = duration * 1000;
                         BlankAudioInput mainInput = new BlankAudioInput(totalDuration);
                         audioInputs.add(mainInput);
                         applyAudioInputs(convertVideoParams.soundInfos, audioInputs);
 
                         audioRecoder = new AudioRecoder(audioInputs, totalDuration);
+                        audioInputs = null; // ownership transferred
                         audioTrackIndex = muxer.addTrack(audioRecoder.format, true);
                     }
                     while (!outputDone || !audioEncoderDone) {
@@ -339,22 +342,6 @@ public class MediaCodecVideoConvertor {
                     error = true;
                 }
 
-                if (outputSurface != null) {
-                    outputSurface.release();
-                    outputSurface = null;
-                }
-                if (inputSurface != null) {
-                    inputSurface.release();
-                    inputSurface = null;
-                }
-                if (encoder != null) {
-                    encoder.stop();
-                    encoder.release();
-                    encoder = null;
-                }
-                if (audioRecoder != null) {
-                    audioRecoder.release();
-                }
                 checkConversionCanceled();
             } else {
                 extractor = new MediaExtractor();
@@ -382,7 +369,6 @@ public class MediaCodecVideoConvertor {
                     long lastFramePts = -1;
 
                     if (videoIndex >= 0) {
-                        DecoderFeeder feeder = null;
                         try {
                             long videoTime = -1;
                             boolean outputDone = false;
@@ -587,8 +573,9 @@ public class MediaCodecVideoConvertor {
                                             extractor.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
                                         }
                                     } else {
-                                        ArrayList<AudioInput> audioInputs = new ArrayList<>();
+                                        audioInputs = new ArrayList<>();
                                         GeneralAudioInput mainInput = new GeneralAudioInput(videoPath, audioIndex);
+                                        audioInputs.add(mainInput);
                                         if (endTime > 0) {
                                             mainInput.setEndTimeUs(endTime);
                                         }
@@ -596,21 +583,22 @@ public class MediaCodecVideoConvertor {
                                             mainInput.setStartTimeUs(startTime);
                                         }
                                         mainInput.setVolume(volume);
-                                        audioInputs.add(mainInput);
                                         applyAudioInputs(convertVideoParams.soundInfos, audioInputs);
 
                                         audioRecoder = new AudioRecoder(audioInputs, duration);
+                                        audioInputs = null; // ownership transferred
                                         audioTrackIndex = muxer.addTrack(audioRecoder.format, true);
                                     }
                                 }
                             } else if (!convertVideoParams.soundInfos.isEmpty()) {
                                 copyAudioBuffer = false;
-                                ArrayList<AudioInput> audioInputs = new ArrayList<>();
+                                audioInputs = new ArrayList<>();
                                 BlankAudioInput mainInput = new BlankAudioInput(duration);
                                 audioInputs.add(mainInput);
                                 applyAudioInputs(convertVideoParams.soundInfos, audioInputs);
 
                                 audioRecoder = new AudioRecoder(audioInputs, duration);
+                                audioInputs = null; // ownership transferred
                                 audioTrackIndex = muxer.addTrack(audioRecoder.format, true);
                             }
 
@@ -896,30 +884,6 @@ public class MediaCodecVideoConvertor {
                             error = true;
                         }
 
-                        if (feeder != null) {
-                            feeder.finish();
-                        }
-                        extractor.unselectTrack(videoIndex);
-                        if (decoder != null) {
-                            decoder.stop();
-                            decoder.release();
-                        }
-                    }
-                    if (outputSurface != null) {
-                        outputSurface.release();
-                        outputSurface = null;
-                    }
-                    if (inputSurface != null) {
-                        inputSurface.release();
-                        inputSurface = null;
-                    }
-                    if (encoder != null) {
-                        encoder.stop();
-                        encoder.release();
-                        encoder = null;
-                    }
-                    if (audioRecoder != null) {
-                        audioRecoder.release();
                     }
                     checkConversionCanceled();
                 } else {
@@ -936,8 +900,73 @@ public class MediaCodecVideoConvertor {
             FileLog.e("bitrate: " + bitrate + " framerate: " + framerate + " size: " + resultHeight + "x" + resultWidth);
             FileLog.e(e);
         } finally {
+            // The feeder borrows the extractor, decoder and muxer until it has stopped.
+            if (feeder != null) {
+                feeder.finish();
+            }
+            try {
+                if (audioRecoder != null) {
+                    audioRecoder.release();
+                } else {
+                    AudioRecoder.releaseInputs(audioInputs);
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+                error = true;
+            }
+            if (decoder != null) {
+                try {
+                    decoder.stop();
+                } catch (Exception e) {
+                    FileLog.e(e);
+                    error = true;
+                } finally {
+                    try {
+                        decoder.release();
+                    } catch (Exception e) {
+                        FileLog.e(e);
+                        error = true;
+                    }
+                }
+            }
+            if (outputSurface != null) {
+                try {
+                    outputSurface.release();
+                } catch (Exception e) {
+                    FileLog.e(e);
+                    error = true;
+                }
+            }
+            if (inputSurface != null) {
+                try {
+                    inputSurface.release();
+                } catch (Exception e) {
+                    FileLog.e(e);
+                    error = true;
+                }
+            }
+            if (encoder != null) {
+                try {
+                    encoder.stop();
+                } catch (Exception e) {
+                    FileLog.e(e);
+                    error = true;
+                } finally {
+                    try {
+                        encoder.release();
+                    } catch (Exception e) {
+                        FileLog.e(e);
+                        error = true;
+                    }
+                }
+            }
             if (extractor != null) {
-                extractor.release();
+                try {
+                    extractor.release();
+                } catch (Exception e) {
+                    FileLog.e(e);
+                    error = true;
+                }
             }
             if (muxer != null) {
                 try {
@@ -945,35 +974,8 @@ public class MediaCodecVideoConvertor {
                     endPresentationTime = muxer.getLastFrameTimestamp(videoTrackIndex, info);
                 } catch (Throwable e) {
                     FileLog.e(e);
+                    error = true;
                 }
-            }
-            if (encoder != null) {
-                try {
-                    encoder.release();
-                } catch (Exception ignore) {
-                }
-                encoder = null;
-            }
-            if (decoder != null) {
-                try {
-                    decoder.release();
-                } catch (Exception ignore) {
-                }
-                decoder = null;
-            }
-            if (outputSurface != null) {
-                try {
-                    outputSurface.release();
-                } catch (Exception ignore) {
-                }
-                outputSurface = null;
-            }
-            if (inputSurface != null) {
-                try {
-                    inputSurface.release();
-                } catch (Exception ignore) {
-                }
-                inputSurface = null;
             }
         }
 
@@ -1009,6 +1011,7 @@ public class MediaCodecVideoConvertor {
                 FileLog.e(e);
                 continue;
             }
+            audioInputs.add(secondAudio);
             secondAudio.setVolume(soundInfo.volume);
             long startTimeLocal = 0;
             if (soundInfo.startTime > 0) {
@@ -1020,7 +1023,6 @@ public class MediaCodecVideoConvertor {
             if (soundInfo.duration > 0) {
                 secondAudio.setEndTimeUs(startTimeLocal + soundInfo.duration);
             }
-            audioInputs.add(secondAudio);
         }
     }
 
@@ -1193,10 +1195,16 @@ public class MediaCodecVideoConvertor {
 
         void finish() {
             stopFeeding = true;
-            try {
-                join();
-            } catch (InterruptedException e) {
-                FileLog.e(e);
+            boolean interrupted = false;
+            while (isAlive()) {
+                try {
+                    join();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) {
+                Thread.currentThread().interrupt();
             }
         }
     }
@@ -1207,6 +1215,7 @@ public class MediaCodecVideoConvertor {
         public final MediaMuxer mediaMuxer;
 
         private boolean started = false;
+        private boolean mediaMuxerFinalizationAttempted;
 
         public Muxer(MP4Builder mp4Builder) {
             this.mp4Builder = mp4Builder;
@@ -1258,10 +1267,26 @@ public class MediaCodecVideoConvertor {
             }
         }
 
-        public void finishMovie() throws Exception {
+        public synchronized void finishMovie() throws Exception {
             if (mediaMuxer != null) {
-                mediaMuxer.stop();
-                mediaMuxer.release();
+                if (mediaMuxerFinalizationAttempted) return;
+                mediaMuxerFinalizationAttempted = true;
+                Throwable stopFailure = null;
+                try {
+                    // Preserve failure for an incomplete (e.g. canceled before
+                    // the first sample) WebM rather than report a valid movie.
+                    mediaMuxer.stop();
+                } catch (RuntimeException | Error failure) {
+                    stopFailure = failure;
+                    throw failure;
+                } finally {
+                    try {
+                        mediaMuxer.release();
+                    } catch (RuntimeException | Error releaseFailure) {
+                        if (stopFailure == null) throw releaseFailure;
+                        if (stopFailure != releaseFailure) stopFailure.addSuppressed(releaseFailure);
+                    }
+                }
             } else if (mp4Builder != null) {
                 mp4Builder.finishMovie();
             }

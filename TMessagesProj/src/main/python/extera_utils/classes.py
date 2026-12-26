@@ -998,8 +998,11 @@ def _owner_plugin_id():
         return None
 
 
-def _class_build_hook(cls):
+def _class_build_hook(cls, owner=None):
     global _BUILD_HOOK_TYPE
+    if owner is None:
+        owner = _owner_plugin_id()
+    epoch = _internal("plugin_loader")._runtime_dispatch_epoch()
     if _BUILD_HOOK_TYPE is None:
         if _dynamic_proxy is None:
             raise RuntimeError("jclassbuilder requires the exteraless Android runtime (Chaquopy)")
@@ -1007,25 +1010,39 @@ def _class_build_hook(cls):
 
         class _ClassBuildHook(base):
 
-            def __init__(self, pyclass):
+            def __init__(self, pyclass, plugin_id, generation):
                 base.__init__(self)
                 self.pyclass = pyclass
+                self.plugin_id = plugin_id
+                self.generation = generation
 
             def apply(self, dex_maker, proxy_type, super_type, interfaces):
+                loader = _internal("plugin_loader")
+
+                def require_current():
+                    if not loader._proxy_callback_generation_current(self.plugin_id, self.generation):
+                        raise PermissionError("plugin class builder was disabled or retired")
+
                 try:
+                    require_current()
                     info = _info_for(self.pyclass)
                     for name in info.builders:
                         attr = _find_class_attr(self.pyclass, name)
                         if attr is None:
                             continue
-                        _call_with_supported_args(_bind_attr(self.pyclass, attr),
-                                                  dex_maker, proxy_type, super_type, interfaces)
+                        require_current()
+                        with loader.java_runtime_mark(self.plugin_id):
+                            _call_with_supported_args(_bind_attr(self.pyclass, attr),
+                                                      dex_maker, proxy_type, super_type, interfaces)
+                        require_current()
                 except Exception:
                     _log(f"class builder of {self.pyclass.__name__} failed:\n" + traceback.format_exc())
+                    # Java's generateProxyClass catches this; never silently
+                    # return a partially built dex class after denial/failure.
                     raise
 
         _BUILD_HOOK_TYPE = _ClassBuildHook
-    return _BUILD_HOOK_TYPE(cls)
+    return _BUILD_HOOK_TYPE(cls, owner, epoch)
 
 
 def _ensure_java_class(info):
@@ -1040,7 +1057,7 @@ def _ensure_java_class(info):
         owner = _owner_plugin_id()
         if info.builders:
             factory = _proxy_factory()
-            key = factory.generateProxyClass(owner, spec_json, _to_java_list([_class_build_hook(info.cls)]))
+            key = factory.generateProxyClass(owner, spec_json, _to_java_list([_class_build_hook(info.cls, owner)]))
             error_source = factory.getLastError
         else:
             key = PluginServices.generateProxyClass(owner, spec_json)

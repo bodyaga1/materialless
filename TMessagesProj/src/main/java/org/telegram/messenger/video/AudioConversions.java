@@ -29,6 +29,13 @@ public class AudioConversions {
     }
 
     public static int usToShorts(long us, int sampleRate, int channels) {
-        return usToBytes(us, sampleRate, channels) / BYTES_PER_SHORT;
+        // Interleaved PCM must contain whole frames even for sub-frame intervals.
+        if (us <= 0 || sampleRate <= 0 || channels <= 0) {
+            return 0;
+        }
+        long maxFrames = Integer.MAX_VALUE / channels;
+        long frames = us >= (maxFrames * MICROSECONDS_PER_SECOND + sampleRate - 1) / sampleRate
+                ? maxFrames : (us * sampleRate + MICROSECONDS_PER_SECOND - 1) / MICROSECONDS_PER_SECOND;
+        return (int) (frames * channels);
     }
 }

@@ -14,6 +14,8 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.TextPaint;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -46,13 +48,18 @@ import app.exteraless.settingslist.ExpressiveStyle;
  * UI state can be reconstructed after layout or configuration changes with snapshot().
  */
 public final class OnboardingPersonalization {
+    private static final int PREVIEW_CHATS = 0, PREVIEW_SETTINGS = 1;
+    private static final int PREVIEW_INLINE_DP = 216, PREVIEW_PINNED_DP = 166, PREVIEW_COMPACT_DP = 160;
+
     public static final class Draft {
         private final OnboardingPreferenceDraft value;
         private final boolean advancedExpanded;
+        private final int previewTab;
 
-        private Draft(OnboardingPreferenceDraft value, boolean advancedExpanded) {
+        private Draft(OnboardingPreferenceDraft value, boolean advancedExpanded, int previewTab) {
             this.value = value.copy();
             this.advancedExpanded = advancedExpanded;
+            this.previewTab = previewTab == PREVIEW_SETTINGS ? PREVIEW_SETTINGS : PREVIEW_CHATS;
         }
 
         public boolean hasChanges() { return value.hasChanges(); }
@@ -124,6 +131,8 @@ public final class OnboardingPersonalization {
             b.putBoolean("large", value.large);
             b.putInt("layoutPreset", value.selectedLayoutPreset());
             b.putBoolean("advancedExpanded", advancedExpanded);
+            // Preview selection is view state only; it is never an appearance setting.
+            b.putInt("previewTab", previewTab);
             return b;
         }
 
@@ -141,7 +150,7 @@ public final class OnboardingPersonalization {
             d.motion = b.getBoolean("motion", d.initialMotion);
             d.large = b.getBoolean("large", d.initialLarge);
             d.restoreLayoutPreset(b.getInt("layoutPreset", PRESET_CUSTOM));
-            return new Draft(d, b.getBoolean("advancedExpanded", false));
+            return new Draft(d, b.getBoolean("advancedExpanded", false), b.getInt("previewTab", PREVIEW_CHATS));
         }
     }
 
@@ -150,12 +159,15 @@ public final class OnboardingPersonalization {
     private final Theme.ResourcesProvider provider;
     private final OnboardingPreferenceDraft draft;
     private final LinearLayout root, previewPanel, advancedOptions, appearanceOptions;
-    private final MiniPreview preview, settingsPreview;
+    private final MiniPreview preview;
     private final TextView restartHint, advancedToggle, layoutHint, previewLabel, fontSample;
     private final TextView quickPreviewLink, advancedPreviewLink;
     private final ArrayList<Choice> choices = new ArrayList<>();
+    private final ArrayList<LayoutChoice> layoutChoices = new ArrayList<>();
     private final ArrayList<Runnable> toggleRefreshers = new ArrayList<>();
     private boolean advancedExpanded, refreshing, applied, restartRequired, fontApplyFailed;
+    private int previewTab = PREVIEW_CHATS;
+    private Runnable onDraftChanged;
 
     public OnboardingPersonalization(Context context, Theme.ResourcesProvider provider) {
         this(context, provider, null);
@@ -167,25 +179,39 @@ public final class OnboardingPersonalization {
         this.colors = new ExpressiveStyle(provider);
         this.draft = restored == null ? readInitial(context) : restored.value.copy();
         this.advancedExpanded = restored != null && restored.advancedExpanded;
+        this.previewTab = restored == null ? PREVIEW_CHATS : restored.previewTab;
         root = column(context);
 
+        // One real, staged preview. Native radio controls are outside the decorative art.
         previewPanel = column(context);
+        previewPanel.setPaddingRelative(dp(12), dp(12), dp(12), dp(12));
+        previewPanel.setBackground(ExpressiveStyle.shape(colors.surface, 28, 28));
+        TextView previewHeading = label(getString(R.string.OBStudioPreview), 16, colors.text, true);
+        if (Build.VERSION.SDK_INT >= 28) previewHeading.setAccessibilityHeading(true);
+        add(previewPanel, previewHeading, 0);
+        LinearLayout previewTabs = row(previewPanel, 8);
+        chip(previewTabs, getString(R.string.OBChats), PREVIEW_CHATS,
+                () -> previewTab, v -> previewTab = v, true, false);
+        chip(previewTabs, getString(R.string.OBSettings), PREVIEW_SETTINGS,
+                () -> previewTab, v -> previewTab = v, true, false);
         preview = new MiniPreview(context);
-        previewPanel.addView(preview, new LinearLayout.LayoutParams(-1, dp(178)));
-        previewLabel = label("", 12, colors.secondary, false);
+        previewPanel.addView(preview, ExpressiveStyle.row(-1, dp(PREVIEW_COMPACT_DP), 0, 8));
+        previewLabel = label("", 13, colors.secondary, false);
         previewLabel.setGravity(Gravity.CENTER_HORIZONTAL);
-        add(previewPanel, previewLabel, 4);
+        add(previewPanel, previewLabel, 6);
         root.addView(previewPanel, new LinearLayout.LayoutParams(-1, -2));
 
-        heading(root, getString(R.string.OBQuickLayout));
-        oneChoice(root, getString(R.string.OBCurrentKeepMyExistingLayout),
-                PRESET_CURRENT, draft::selectedLayoutPreset, draft::chooseLayoutPreset);
-        oneChoice(root, getString(R.string.OBClassicWithoutRedesigns),
-                PRESET_CLASSIC, draft::selectedLayoutPreset, draft::chooseLayoutPreset);
-        oneChoice(root, getString(R.string.OBPresetCompact),
-                PRESET_COMPACT, draft::selectedLayoutPreset, draft::chooseLayoutPreset);
-        oneChoice(root, getString(R.string.OBPresetExpressive),
-                PRESET_SIGNATURE, draft::selectedLayoutPreset, draft::chooseLayoutPreset);
+        heading(root, getString(R.string.OBStudioLayoutTitle));
+        LinearLayout tiles = row(root, 8);
+        layoutCard(tiles, PRESET_CURRENT, getString(R.string.OBStudioCurrent),
+                getString(initialMatchesRecommended() ? R.string.OBStudioRecommended : R.string.OBStudioCurrentDetail));
+        layoutCard(tiles, PRESET_CLASSIC, getString(R.string.OBStudioClassic),
+                getString(R.string.OBStudioClassicDetail));
+        tiles = row(root, 8);
+        layoutCard(tiles, PRESET_COMPACT, getString(R.string.OBStudioCompact),
+                getString(R.string.OBStudioCompactDetail));
+        layoutCard(tiles, PRESET_SIGNATURE, getString(R.string.OBStudioExpressiveDock),
+                getString(R.string.OBStudioExpressiveDockDetail));
         layoutHint = label("", 13, colors.secondary, false);
         add(root, layoutHint, 6);
 
@@ -230,19 +256,16 @@ public final class OnboardingPersonalization {
         heading(appearanceOptions, getString(R.string.OBDetails));
         toggle(appearanceOptions, getString(R.string.OBFloatingDock),
                 getString(R.string.OBCompactNavigationBar),
-                () -> draft.dock, v -> draft.dock = v);
+                () -> draft.dock, v -> { draft.dock = v; previewTab = PREVIEW_CHATS; });
         toggle(appearanceOptions, getString(R.string.OBChatCards),
                 getString(R.string.OBSeparateRoundedChatRows),
-                () -> draft.cards, v -> draft.cards = v);
+                () -> draft.cards, v -> { draft.cards = v; previewTab = PREVIEW_CHATS; });
         toggle(appearanceOptions, getString(R.string.OBMaterialAnimations),
                 getString(R.string.OBSmoothTransitionsAndDecorativeMotion),
                 () -> draft.motion, v -> draft.motion = v);
         toggle(appearanceOptions, getString(R.string.OBLargeSettingsCards),
                 getString(R.string.OBMoreSpaceInSettingsNot),
-                () -> draft.large, v -> draft.large = v);
-        settingsPreview = new MiniPreview(context, true);
-        add(appearanceOptions, label(getString(R.string.OBSettingsSpacingExample), 12, colors.secondary, false), 8);
-        appearanceOptions.addView(settingsPreview, ExpressiveStyle.row(-1, dp(112), 0, 4));
+                () -> draft.large, v -> { draft.large = v; previewTab = PREVIEW_SETTINGS; });
 
 
         heading(appearanceOptions, getString(R.string.OBInterfaceFont));
@@ -293,19 +316,59 @@ public final class OnboardingPersonalization {
     /** One preview instance; the host can pin it on tall windows or return it to scrolling. */
     /** Natural wrapped label height at the actual pinned panel width, not the current preview height. */
     public int measurePinnedPreview(int width) {
-        previewLabel.measure(View.MeasureSpec.makeMeasureSpec(Math.max(0, width), View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        return dp(148 + 4) + previewLabel.getMeasuredHeight();
+        // Count the entire deck, including native tabs and wrapped caption, not just its artwork.
+        int innerWidth = Math.max(0, width - previewPanel.getPaddingLeft() - previewPanel.getPaddingRight());
+        int height = previewPanel.getPaddingTop() + previewPanel.getPaddingBottom();
+        for (int i = 0; i < previewPanel.getChildCount(); i++) {
+            View child = previewPanel.getChildAt(i);
+            if (child.getVisibility() == View.GONE) continue;
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) child.getLayoutParams();
+            int childWidth = Math.max(0, innerWidth - lp.leftMargin - lp.rightMargin);
+            if (child == preview) {
+                height += dp(PREVIEW_PINNED_DP);
+            } else {
+                child.measure(View.MeasureSpec.makeMeasureSpec(childWidth, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                height += child.getMeasuredHeight();
+            }
+            height += lp.topMargin + lp.bottomMargin;
+        }
+        return height;
+    }
+
+    /** Use the inset window height, not the scroll body's changing content height. */
+    public void setInlinePreviewViewport(int availableHeight, float fontScale) {
+        if (previewPanel.getParent() != root) return;
+        int height = availableHeight >= dp(780) && fontScale <= 1.15f
+                ? PREVIEW_INLINE_DP : PREVIEW_COMPACT_DP;
+        setPreviewArtworkHeight(height);
+    }
+
+    private void setPreviewArtworkHeight(int heightDp) {
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) preview.getLayoutParams();
+        int height = dp(heightDp);
+        if (lp.height != height) {
+            lp.height = height;
+            preview.setLayoutParams(lp);
+        }
     }
 
     public View placePreview(boolean pinned) {
+        if (!pinned && previewPanel.getParent() == root) return previewPanel;
+        View focused = previewPanel.findFocus();
         if (previewPanel.getParent() instanceof android.view.ViewGroup) {
             ((android.view.ViewGroup) previewPanel.getParent()).removeView(previewPanel);
         }
-        preview.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(pinned ? 148 : 178)));
+        setPreviewArtworkHeight(pinned ? PREVIEW_PINNED_DP : PREVIEW_COMPACT_DP);
         quickPreviewLink.setVisibility(pinned ? View.GONE : View.VISIBLE);
         advancedPreviewLink.setVisibility(pinned ? View.GONE : View.VISIBLE);
         if (!pinned) root.addView(previewPanel, 0, new LinearLayout.LayoutParams(-1, -2));
+        if (focused != null) {
+            // The host may not have reattached the pinned panel yet.
+            previewPanel.post(() -> {
+                if (previewPanel.isAttachedToWindow()) focused.requestFocus();
+            });
+        }
         return previewPanel;
     }
 
@@ -336,7 +399,8 @@ public final class OnboardingPersonalization {
         return link;
     }
 
-    public Draft snapshot() { return new Draft(draft, advancedExpanded); }
+    public Draft snapshot() { return new Draft(draft, advancedExpanded, previewTab); }
+    public void setOnDraftChanged(Runnable listener) { onDraftChanged = listener; }
     public boolean hasChanges() { return draft.hasChanges(); }
     public boolean allowsMotion() { return draft.appearanceOptionsEnabled() && draft.motion; }
     public boolean didFontApplyFail() { return fontApplyFailed; }
@@ -409,6 +473,7 @@ public final class OnboardingPersonalization {
         refreshing = true;
         try {
             for (Choice choice : choices) choice.refresh();
+            for (LayoutChoice choice : layoutChoices) choice.refresh();
             for (Runnable refreshToggle : toggleRefreshers) refreshToggle.run();
         } finally {
             refreshing = false;
@@ -428,14 +493,18 @@ public final class OnboardingPersonalization {
         String navigation = org.telegram.ui.MainTabsLayout.isBottomNavigationHidden()
                 ? getString(R.string.OBNavigationHidden)
                 : material && draft.dock ? getString(R.string.OBFloatingDock) : getString(R.string.OBStandardNavigation);
-        setTextIfChanged(previewLabel, formatString(R.string.OBLayoutPreview, layout, navigation, getString(R.string.OBLiveExampleNotSavedSettings)));
+        String style = draft.style == STYLE_EXPRESSIVE ? "Material 3 Expressive"
+                : draft.style == STYLE_MATERIAL ? "Material" : getString(R.string.OBStudioClassic);
+        String density = getString(!material ? R.string.OBStudioClassicSpacing
+                : draft.large ? R.string.OBSettingsCardsLarge : R.string.OBStudioCompact);
+        setTextIfChanged(previewLabel, previewTab == PREVIEW_SETTINGS
+                ? formatString(R.string.OBStudioSettingsCaption, style, density)
+                : formatString(R.string.OBStudioChatsCaption, layout, navigation));
         restartHint.setVisibility(draft.dockChanges() ? View.VISIBLE : View.GONE);
         preview.updateFont();
-        settingsPreview.regular = preview.regular;
-        settingsPreview.bold = preview.bold;
         if (fontSample.getTypeface() != preview.regular) fontSample.setTypeface(preview.regular);
         preview.refreshDrawing();
-        settingsPreview.refreshDrawing();
+        if (animate && onDraftChanged != null) onDraftChanged.run();
     }
 
     private TextView label(CharSequence text, int sp, int color, boolean bold) {
@@ -485,6 +554,125 @@ public final class OnboardingPersonalization {
         add(parent, title, 20);
     }
 
+    private boolean initialMatchesRecommended() {
+        return draft.initialStyle == STYLE_EXPRESSIVE && draft.initialCards && !draft.initialDock
+                && draft.initialMotion && !draft.initialLarge;
+    }
+
+    private void layoutCard(LinearLayout parent, int preset, String title, String detail) {
+        LinearLayout card = column(context);
+        card.setPaddingRelative(dp(12), dp(10), dp(12), dp(12));
+        card.setMinimumHeight(dp(120));
+        card.setFocusable(true);
+        card.setContentDescription(title + ". " + detail);
+        card.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName("android.widget.RadioButton");
+                info.setCheckable(true);
+                info.setChecked(host.isSelected());
+            }
+        });
+        card.addView(new LayoutSwatch(context, preset), ExpressiveStyle.row(-1, dp(40), 0, 0));
+        TextView name = label(title, 14, colors.text, true);
+        name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        add(card, name, 8);
+        TextView description = label(detail, 12, colors.secondary, false);
+        description.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        add(card, description, 4);
+        card.setOnClickListener(v -> {
+            draft.chooseLayoutPreset(preset);
+            refresh(true);
+        });
+        layoutChoices.add(new LayoutChoice(card, name, description, title, preset));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        if (parent.getChildCount() != 0) lp.setMarginStart(dp(6));
+        parent.addView(card, lp);
+    }
+
+    private final class LayoutChoice {
+        final LinearLayout card;
+        final TextView name, description;
+        final String title;
+        final int preset;
+        Boolean lastChecked;
+
+        LayoutChoice(LinearLayout card, TextView name, TextView description, String title, int preset) {
+            this.card = card;
+            this.name = name;
+            this.description = description;
+            this.title = title;
+            this.preset = preset;
+        }
+
+        void refresh() {
+            boolean checked = draft.selectedLayoutPreset() == preset;
+            if (Boolean.valueOf(checked).equals(lastChecked)) return;
+            lastChecked = checked;
+            card.setSelected(checked);
+            setTextIfChanged(name, checked ? "✓ " + title : title);
+            description.setTextColor(checked ? colors.text : colors.secondary);
+            int background = checked ? ExpressiveStyle.actionSurface(colors.surface, colors.primary, colors.text)
+                    : colors.surface;
+            card.setBackground(ExpressiveStyle.button(background, checked ? 24 : 18,
+                    checked ? colors.primary : colors.outline));
+        }
+    }
+
+    /** Tiny layout thumbnails are illustrative; real controls and labels remain native views. */
+    private final class LayoutSwatch extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final boolean cards, dock, expressive;
+
+        LayoutSwatch(Context context, int preset) {
+            super(context);
+            int style = preset == PRESET_CURRENT ? draft.initialStyle
+                    : preset == PRESET_CLASSIC ? STYLE_CLASSIC : preset == PRESET_SIGNATURE ? STYLE_EXPRESSIVE : STYLE_MATERIAL;
+            expressive = style == STYLE_EXPRESSIVE;
+            cards = style != STYLE_CLASSIC && (preset == PRESET_SIGNATURE || preset == PRESET_CURRENT && draft.initialCards);
+            dock = style != STYLE_CLASSIC && (preset == PRESET_SIGNATURE || preset == PRESET_CURRENT && draft.initialDock);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (getWidth() <= 0 || getHeight() <= 0) return;
+            float scale = Math.min(getWidth() / 120f, getHeight() / 46f);
+            canvas.save();
+            canvas.translate((getWidth() - 120 * scale) / 2f, (getHeight() - 46 * scale) / 2f);
+            canvas.scale(scale, scale);
+            if (getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
+                canvas.translate(120, 0);
+                canvas.scale(-1, 1);
+            }
+            p.setColor(colors.canvas);
+            canvas.drawRoundRect(0, 0, 120, 46, 9, 9, p);
+            p.setColor(colors.primary);
+            canvas.drawRoundRect(8, 5, 39, 8, 1.5f, 1.5f, p);
+            for (int i = 0; i < 2; i++) {
+                float y = 12 + i * 11;
+                if (cards) {
+                    p.setColor(expressive ? colors.hero : colors.surface);
+                    canvas.drawRoundRect(5, y, 115, y + 10, 4, 4, p);
+                } else {
+                    p.setColor(colors.outline);
+                    canvas.drawRect(20, y + 10, 113, y + 11, p);
+                }
+                p.setColor(colors.primary);
+                canvas.drawCircle(13, y + 5, 3.2f, p);
+                p.setColor(colors.secondary);
+                canvas.drawRoundRect(20, y + 3, 73 - i * 10, y + 6, 1.5f, 1.5f, p);
+            }
+            p.setColor(colors.surface);
+            canvas.drawRoundRect(dock ? 20 : 2, 36, dock ? 100 : 118, 44, dock ? 4 : 0, dock ? 4 : 0, p);
+            if (dock) {
+                p.setColor(colors.primary);
+                canvas.drawRoundRect(24, 37, 46, 43, 3, 3, p);
+            }
+            canvas.restore();
+        }
+    }
+
     private final class Choice {
         final TextView text;
         final int value;
@@ -517,6 +705,11 @@ public final class OnboardingPersonalization {
 
     private void chip(LinearLayout parent, String title, int value, IntSupplier selected,
                       IntConsumer selection, boolean weighted) {
+        chip(parent, title, value, selected, selection, weighted, true);
+    }
+
+    private void chip(LinearLayout parent, String title, int value, IntSupplier selected,
+                      IntConsumer selection, boolean weighted, boolean changesDraft) {
         TextView text = label(title, 14, colors.text, true);
         text.setGravity(Gravity.CENTER);
         text.setMinHeight(dp(48));
@@ -533,7 +726,7 @@ public final class OnboardingPersonalization {
         text.setFocusable(true);
         text.setOnClickListener(v -> {
             selection.accept(value);
-            refresh(true);
+            refresh(changesDraft);
         });
         choices.add(new Choice(text, value, selected));
         LinearLayout.LayoutParams lp = weighted ? new LinearLayout.LayoutParams(0, -2, 1f) :
@@ -602,24 +795,22 @@ public final class OnboardingPersonalization {
         return currentColors.dark;
     }
 
-    /** Decorative, responsive mock interface. All previews use fictional chats, never account data. */
+    /** Decorative live sample. Only staged settings and localized fictional content are drawn. */
     private final class MiniPreview extends View {
+        private static final float DESIGN_WIDTH = 320, DESIGN_HEIGHT = 210;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final TextPaint measureText = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private Typeface regular = Typeface.DEFAULT, bold = Typeface.DEFAULT_BOLD;
         private int cachedFont = Integer.MIN_VALUE, cachedWeight = Integer.MIN_VALUE;
-        private final String[] names = new String[2], messages = new String[2], tabs = new String[3];
-        private final int[] shifts = new int[2];
-        private String settingsTitle, appearanceTitle, notificationsTitle, chatsTitle, searchTitle;
+        private final String[] names = new String[3], messages = new String[3], tabs = new String[3];
+        private final String[] settingsRows = new String[4];
+        private final int[] shifts = new int[4], surfaces = new int[4], shiftInk = new int[4];
+        private String settingsTitle, chatsTitle, searchTitle;
         private int neutral, panel, primary, ink, muted, divider;
+        private boolean navigationHidden, rtl;
 
-        private final boolean settingsExample;
-        private boolean navigationHidden;
-
-        MiniPreview(Context context) { this(context, false); }
-
-        MiniPreview(Context context, boolean settingsExample) {
+        MiniPreview(Context context) {
             super(context);
-            this.settingsExample = settingsExample;
             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
@@ -641,21 +832,32 @@ public final class OnboardingPersonalization {
             if (bold == null) bold = Typeface.DEFAULT_BOLD;
         }
 
+        private String fit(String value, int width, int size, boolean heavy) {
+            measureText.setTypeface(heavy ? bold : regular);
+            measureText.setTextSize(size);
+            return TextUtils.ellipsize(value, measureText, width, TextUtils.TruncateAt.END).toString();
+        }
+
         /** Cache localized illustration data and palette outside the draw pass. */
         void refreshDrawing() {
             navigationHidden = org.telegram.ui.MainTabsLayout.isBottomNavigationHidden();
-            settingsTitle = getString(R.string.OBSettings);
-            appearanceTitle = getString(R.string.OBAppearance);
-            notificationsTitle = getString(R.string.OBNotifications);
-            chatsTitle = getString(R.string.OBChats);
-            searchTitle = getString(R.string.OBSearch);
-            names[0] = getString(R.string.OBSavedMessages);
-            names[1] = getString(R.string.OBFriends);
-            messages[0] = getString(R.string.OBYourOwnLook);
-            messages[1] = getString(R.string.OBANewLook);
-            tabs[0] = chatsTitle;
-            tabs[1] = getString(R.string.OBContacts);
-            tabs[2] = getString(R.string.OBProfile);
+            rtl = org.telegram.messenger.LocaleController.isRTL;
+            settingsTitle = fit(getString(R.string.OBSettings), 170, 18, true);
+            chatsTitle = fit(getString(R.string.OBChats), 176, 18, true);
+            searchTitle = fit(getString(R.string.OBSearch), 70, 10, false);
+            names[0] = fit(getString(R.string.OBSavedMessages), 188, 13, true);
+            names[1] = fit(getString(R.string.OBFriends), 188, 13, true);
+            names[2] = fit(getString(R.string.OBStudioWork), 188, 13, true);
+            messages[0] = fit(getString(R.string.OBYourOwnLook), 204, 11, false);
+            messages[1] = fit(getString(R.string.OBANewLook), 204, 11, false);
+            messages[2] = fit(getString(R.string.OBStudioMeetLater), 204, 11, false);
+            tabs[0] = fit(getString(R.string.OBChats), 82, 10, true);
+            tabs[1] = fit(getString(R.string.OBContacts), 82, 10, false);
+            tabs[2] = fit(getString(R.string.OBProfile), 82, 10, false);
+            settingsRows[0] = fit(getString(R.string.OBAppearance), 218, 13, true);
+            settingsRows[1] = fit(getString(R.string.OBChats), 218, 13, true);
+            settingsRows[2] = fit(getString(R.string.OBNotifications), 218, 13, true);
+            settingsRows[3] = fit(getString(R.string.OBStudioNavigation), 218, 13, true);
             ExpressiveStyle currentColors = new ExpressiveStyle(provider);
             boolean dark = previewDark(currentColors);
             neutral = dark ? 0xff16171b : 0xfff9f8ff;
@@ -664,9 +866,16 @@ public final class OnboardingPersonalization {
             if (ColorUtils.calculateContrast(primary, neutral) < 3) primary = dark ? 0xffb8c5ff : 0xff33458a;
             ink = ExpressiveStyle.ink(neutral);
             muted = ColorUtils.blendARGB(ink, neutral, .27f);
+            if (ColorUtils.calculateContrast(muted, panel) < 4.5f) muted = ink;
             divider = ColorUtils.blendARGB(ink, neutral, .88f);
             shifts[0] = currentColors.pastel(15);
             shifts[1] = currentColors.pastel(110);
+            shifts[2] = currentColors.pastel(215);
+            shifts[3] = currentColors.pastel(290);
+            for (int i = 0; i < shifts.length; i++) {
+                shiftInk[i] = ExpressiveStyle.ink(shifts[i]);
+                surfaces[i] = ExpressiveStyle.actionSurface(panel, shifts[i], ink);
+            }
             invalidate();
         }
 
@@ -680,81 +889,133 @@ public final class OnboardingPersonalization {
             refreshDrawing();
         }
 
+        private float x(float value) { return rtl ? DESIGN_WIDTH - value : value; }
+
         private void box(Canvas c, float l, float t, float r, float b, float radius, int color) {
             p.setColor(color);
-            c.drawRoundRect(l, t, r, b, radius, radius, p);
+            c.drawRoundRect(rtl ? x(r) : l, t, rtl ? x(l) : r, b, radius, radius, p);
         }
 
         private void circle(Canvas c, float x, float y, float radius, int color) {
             p.setColor(color);
-            c.drawCircle(x, y, radius, p);
+            c.drawCircle(x(x), y, radius, p);
         }
 
-        private void words(Canvas c, String text, float x, float y, float size, int color,
-                           boolean heavy) {
+        private void line(Canvas c, float x1, float y1, float x2, float y2, int color) {
+            p.setColor(color);
+            p.setStrokeWidth(1.7f);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            c.drawLine(x(x1), y1, x(x2), y2, p);
+        }
+
+        private void words(Canvas c, String text, float x, float y, float size, int color, boolean heavy) {
             p.setColor(color);
             p.setTextSize(size);
             p.setTypeface(heavy ? bold : regular);
-            c.drawText(text, x, y, p);
+            p.setTextAlign(rtl ? Paint.Align.RIGHT : Paint.Align.LEFT);
+            c.drawText(text, x(x), y, p);
+        }
+
+        private void centerWords(Canvas c, String text, float x, float y, float size, int color, boolean heavy) {
+            p.setColor(color);
+            p.setTextSize(size);
+            p.setTypeface(heavy ? bold : regular);
+            p.setTextAlign(Paint.Align.CENTER);
+            c.drawText(text, x(x), y, p);
+        }
+
+        private void chevron(Canvas c, float centerX, float centerY, int color) {
+            line(c, centerX - 2, centerY - 4, centerX + 2, centerY, color);
+            line(c, centerX + 2, centerY, centerX - 2, centerY + 4, color);
+        }
+
+        private void drawSettings(Canvas c, boolean material) {
+            words(c, settingsTitle, 16, 29, 18, ink, true);
+            circle(c, 294, 22, 10, panel);
+            line(c, 291, 22, 297, 22, muted);
+            line(c, 294, 19, 294, 25, muted);
+            boolean roomy = material && draft.large;
+            float h = roomy ? 51 : 36;
+            float spacing = material ? 4 : 2;
+            boolean expressive = material && draft.style == STYLE_EXPRESSIVE;
+            // A compact list fits an extra category in the same viewport.
+            for (int i = 0; i < (roomy ? 3 : settingsRows.length); i++) {
+                float y = 40 + i * (h + spacing);
+                if (material) {
+                    box(c, 8, y, 312, y + h, expressive ? 14 : 9, expressive ? surfaces[i] : panel);
+                } else {
+                    box(c, 45, y + h, 310, y + h + 1, 0, divider);
+                }
+                if (expressive) box(c, 18, y + h / 2f - 12, 42, y + h / 2f + 12, i == 1 ? 12 : 7, shifts[i]);
+                else circle(c, 30, y + h / 2f, 10, material ? shifts[i] : panel);
+                for (int j = 0; j < 3; j++) {
+                    line(c, 25, y + h / 2f - 3 + j * 3, 35, y + h / 2f - 3 + j * 3,
+                            material ? shiftInk[i] : muted);
+                }
+                words(c, settingsRows[i], 52, y + h / 2f + 4, 13, ink, true);
+                chevron(c, 293, y + h / 2f, muted);
+            }
+        }
+
+        private void drawChats(Canvas c, boolean material) {
+            boolean cards = material && draft.cards, dock = material && draft.dock;
+            words(c, chatsTitle, 16, 29, 18, ink, true);
+            box(c, 207, 11, 307, 33, 11, panel);
+            p.setColor(muted);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.4f);
+            c.drawCircle(x(217), 22, 3.1f, p);
+            p.setStyle(Paint.Style.FILL);
+            line(c, 219, 24, 222, 27, muted);
+            words(c, searchTitle, 225, 26, 10, muted, false);
+            float top = 40, height = 41;
+            for (int i = 0; i < names.length; i++) {
+                float y = top + i * (height + 3);
+                if (cards) {
+                    box(c, 8, y, 312, y + height, draft.style == STYLE_EXPRESSIVE ? 14 : 10,
+                            draft.style == STYLE_EXPRESSIVE ? surfaces[i] : panel);
+                } else {
+                    box(c, 57, y + height, 306, y + height + 1, 0, divider);
+                }
+                circle(c, 31, y + height / 2f, 14, shifts[i]);
+                int avatarInk = shiftInk[i];
+                circle(c, 31, y + height / 2f - 3, 4, avatarInk);
+                box(c, 23, y + height / 2f + 2, 39, y + height / 2f + 7, 3, avatarInk);
+                words(c, names[i], 54, y + 17, 13, ink, true);
+                words(c, messages[i], 54, y + 32, 11, muted, false);
+                if (i == 1) {
+                    circle(c, 291, y + height / 2f, 9, primary);
+                    centerWords(c, "2", 291, y + height / 2f + 3, 10, ExpressiveStyle.ink(primary), true);
+                } else {
+                    line(c, 287, y + 18, 290, y + 21, muted);
+                    line(c, 290, y + 21, 296, y + 16, muted);
+                }
+            }
+            if (!navigationHidden) {
+                box(c, dock ? 18 : 0, 174, dock ? 302 : 320, dock ? 207 : 210, dock ? 16 : 0, panel);
+                if (dock) box(c, 28, 178, 98, 204, 15, primary);
+                else box(c, 34, 178, 90, 193, 8, surfaces[0]);
+                for (int i = 0; i < tabs.length; i++) {
+                    int color = i == 0 ? dock ? ExpressiveStyle.ink(primary) : primary : muted;
+                    float cx = 63 + i * 97;
+                    circle(c, cx, 185, 3, color);
+                    centerWords(c, tabs[i], cx, 200, 10, color, i == 0);
+                }
+            }
         }
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             if (getWidth() <= 0 || getHeight() <= 0) return;
-            // Design coordinates independent of device density/font scale. Essential labels
-            // and controls remain real native text widgets outside this illustration.
-            float designHeight = settingsExample ? 112f : 174f;
-            float scale = Math.min(getWidth() / 320f, getHeight() / designHeight);
+            // Design coordinates independent of font scale. All essential controls/copy are native.
+            float scale = Math.min(getWidth() / DESIGN_WIDTH, getHeight() / DESIGN_HEIGHT);
             canvas.save();
-            canvas.translate((getWidth() - 320 * scale) / 2f, (getHeight() - designHeight * scale) / 2f);
+            canvas.translate((getWidth() - DESIGN_WIDTH * scale) / 2f, (getHeight() - DESIGN_HEIGHT * scale) / 2f);
             canvas.scale(scale, scale);
-
+            box(canvas, 0, 0, DESIGN_WIDTH, DESIGN_HEIGHT, 22, neutral);
             boolean material = draft.appearanceOptionsEnabled();
-            boolean cards = material && draft.cards, dock = material && draft.dock;
-
-            if (settingsExample) {
-                box(canvas, 0, 0, 320, 112, 22, neutral);
-                words(canvas, settingsTitle, 12, 21, 14, ink, true);
-                float h = draft.large && material ? 37 : 27;
-                for (int i = 0; i < 2; i++) {
-                    float y = 31 + i * (h + 3);
-                    box(canvas, 10, y, 310, y + h, draft.style == STYLE_EXPRESSIVE ? 14 : 9, panel);
-                    circle(canvas, 27, y + h / 2f, 9, primary);
-                    words(canvas, i == 0 ? appearanceTitle : notificationsTitle,
-                            44, y + h / 2f + 4, 12, ink, true);
-                }
-                canvas.restore();
-                return;
-            }
-
-            box(canvas, 0, 0, 320, 174, 24, neutral);
-            words(canvas, chatsTitle, 16, 29, 19, ink, true);
-            box(canvas, 196, 13, 304, 35, 11, panel);
-            words(canvas, searchTitle, 211, 28, 11, muted, false);
-            float top = 40;
-            // The large-card preference applies to settings, not the chat list.
-            float height = 40;
-            for (int i = 0; i < names.length; i++) {
-                float y = top + i * (height + 3);
-                if (cards) {
-                    box(canvas, 9, y, 311, y + height, 12, panel);
-                } else {
-                    p.setColor(divider);
-                    canvas.drawRect(57, y + height, 306, y + height + 1, p);
-                }
-                circle(canvas, 32, y + height / 2f, 14, shifts[i]);
-                words(canvas, names[i], 55, y + 17, 13, ink, true);
-                words(canvas, messages[i], 55, y + 32, 11, muted, false);
-                circle(canvas, 288, y + height / 2f, 5, primary);
-            }
-            if (!navigationHidden) {
-                float dockY = 133;
-                box(canvas, dock ? 22 : 0, dockY, dock ? 298 : 320, dock ? 169 : 174, dock ? 17 : 0, panel);
-                if (dock) box(canvas, 35, dockY + 6, 105, 169, 18, primary);
-                words(canvas, tabs[0], 51, 157, 11, dock ? ExpressiveStyle.ink(primary) : primary, true);
-                words(canvas, tabs[1], 132, 157, 11, muted, false);
-                words(canvas, tabs[2], 235, 157, 11, muted, false);
-            }
+            if (previewTab == PREVIEW_SETTINGS) drawSettings(canvas, material);
+            else drawChats(canvas, material);
             canvas.restore();
         }
     }

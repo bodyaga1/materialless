@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OBFlowWelcomeIntro">Независимый клиент Telegram для Android с выразительным дизайном. Войди сразу или выбери свой стиль.</string>
+    <string name="OBFlowArtCaption">Пример оформления materialless · можно изменить позже.</string>
+    <string name="OBFlowCloudTools">Облачная копия</string>
+    <string name="OBFlowCloudAfterLogin">Облако после входа</string>
+    <string name="OBFlowOptionalImport">Перенос плагинов · необязательно</string>
+</resources>

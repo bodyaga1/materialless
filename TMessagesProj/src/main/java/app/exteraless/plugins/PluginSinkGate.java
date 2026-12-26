@@ -72,6 +72,14 @@ public final class PluginSinkGate {
             "app.exteraless.plugins.PluginTrustLevel",
             "app.exteraless.plugins.PluginGrantStore",
             "app.exteraless.plugins.SignedGrantPreferences",
+            "app.exteraless.plugins.PluginReplacementState",
+            "app.exteraless.plugins.PluginsBackup$RestoreSession",
+            "app.exteraless.plugins.PluginsBackup$PreparedEntry",
+            "app.exteraless.plugins.PluginsBackup$Entry",
+            "app.exteraless.plugins.PluginPipState",
+            "app.exteraless.plugins.PluginPipState$SyncDirectory",
+            "app.exteraless.plugins.PluginReplacementJournal",
+            "app.exteraless.plugins.PluginReplacementJournal$AuthenticatedState",
             "app.exteraless.plugins.PluginSinkGate",
             "app.exteraless.plugins.PluginsWatchdog",
             "app.exteraless.plugins.PluginRuntime",
@@ -945,14 +953,39 @@ public final class PluginSinkGate {
             count += hookPathSink(ioBridge, "open", "open a file", p -> arg(p, 0));
         }
         count += hookPathSink(java.io.File.class, "delete", "delete a file", p -> p.thisObject);
+        count += hookPathSink(java.io.File.class, "list", "list a directory", p -> p.thisObject);
+        count += hookPathSink(java.io.File.class, "listFiles", "list a directory", p -> p.thisObject);
         count += hookPathSink(java.io.File.class, "renameTo", "rename a file", p -> p.thisObject);
+        for (String method : new String[]{"mkdir", "mkdirs", "setLastModified", "setWritable", "setReadable", "setExecutable", "setReadOnly"}) {
+            count += hookAll(java.io.File.class, method, pathHook("File." + method, "modify a file", p -> p.thisObject, true));
+        }
         Class<?> os = classForName("android.system.Os");
         if (os != null) {
             count += hookPathSink(os, "open", "open a file", p -> arg(p, 0));
             count += hookPathSink(os, "remove", "delete a file", p -> arg(p, 0));
             count += hookPathSink(os, "rename", "rename a file", p -> arg(p, 0));
+            for (String method : new String[]{"link", "symlink", "unlink", "mkdir", "rmdir", "chmod", "chown", "truncate"}) {
+                count += hookReplacementPathSink(os, method);
+            }
             count += hookDeny(os, "execv", "replace the process image", "process");
             count += hookDeny(os, "execve", "replace the process image", "process");
+        }
+        // A hard link can bypass a later canonical-path check. Cover the public OS
+        // and NIO APIs as well as their libcore forwarding implementations, including
+        // both operands of link/move and deletion of a protected ancestor.
+        for (String name : new String[]{"libcore.io.BlockGuardOs", "libcore.io.ForwardingOs", "libcore.io.Linux"}) {
+            Class<?> impl = classForName(name);
+            if (impl != null) for (String method : new String[]{"open", "link", "symlink", "unlink", "remove", "rename", "mkdir", "rmdir", "chmod", "chown", "truncate"}) {
+                count += hookReplacementPathSink(impl, method);
+            }
+        }
+        Class<?> nio = classForName("java.nio.file.Files");
+        if (nio != null) for (String method : new String[]{"createLink", "createSymbolicLink", "move", "copy", "delete", "deleteIfExists", "newInputStream", "newOutputStream", "newByteChannel", "readAllBytes", "readString", "readAllLines", "lines", "newBufferedReader", "newBufferedWriter", "write", "writeString", "walk", "list", "newDirectoryStream", "createDirectory", "createDirectories", "createFile", "setAttribute", "setLastModifiedTime"}) {
+            count += hookReplacementPathSink(nio, method);
+        }
+        for (String name : new String[]{"java.nio.channels.FileChannel", "java.nio.channels.AsynchronousFileChannel"}) {
+            Class<?> channel = classForName(name);
+            if (channel != null) count += hookReplacementPathSink(channel, "open");
         }
         Class<?> pfd = classForName("android.os.ParcelFileDescriptor");
         if (pfd != null) {
@@ -1023,7 +1056,72 @@ public final class PluginSinkGate {
         return hookAll(owner, methodName, pathHook(owner.getSimpleName() + "." + methodName, what, pathOf));
     }
 
+    private static int hookReplacementPathSink(Class<?> owner, String method) {
+        return hookAll(owner, method, pathHook(owner.getSimpleName() + "." + method, "access a private file", p -> arg(p, 0), true));
+    }
+
+    private static boolean replacementJournalPath(Object target, boolean ancestors) {
+        if (target == null) return false;
+        java.io.File file = target instanceof java.io.File ? (java.io.File) target : new java.io.File(String.valueOf(target));
+        try {
+            String path = file.getCanonicalPath();
+            String root = PluginReplacementState.root(org.telegram.messenger.ApplicationLoader.applicationContext).getCanonicalPath();
+            return path.equals(root) || path.startsWith(root + java.io.File.separator)
+                    || ancestors && root.startsWith(path + java.io.File.separator);
+        } catch (Exception e) {
+            // Fail closed on a malformed path naming the private journal.
+            return file.getPath().contains(".plugin-replacements");
+        }
+    }
+
+    private static boolean elyxArtifactPath(Object target, boolean ancestors) {
+        if (target == null) return false;
+        java.io.File file = target instanceof java.io.File ? (java.io.File) target : new java.io.File(String.valueOf(target));
+        try {
+            String base = PluginsController.getInstance().getPluginsDir().getCanonicalPath();
+            String absolute = file.getAbsoluteFile().toPath().normalize().toString();
+            String canonical = file.getCanonicalPath();
+            for (String folder : new String[]{".elyx_extracted", "elyx_local_libs", "ElyxPlugins"}) {
+                String root = base + java.io.File.separator + folder;
+                for (String path : new String[]{absolute, canonical}) {
+                    if (path.equals(root) || path.startsWith(root + java.io.File.separator)
+                            || ancestors && root.startsWith(path + java.io.File.separator)) return true;
+                }
+            }
+        } catch (Exception e) {
+            return file.getPath().contains("/.elyx_extracted/") || file.getPath().contains("/elyx_local_libs/")
+                    || file.getPath().contains("/ElyxPlugins/");
+        }
+        return false;
+    }
+
+    private static boolean elyxWriteOpen(String event, XC_MethodHook.MethodHookParam param) {
+        if (!event.endsWith(".open") && !event.endsWith(".newByteChannel")) return false;
+        Object flags = arg(param, 1);
+        if (flags instanceof Integer) {
+            int value = (Integer) flags;
+            if (event.startsWith("ParcelFileDescriptor.")) return (value & (0x20000000 | 0x40000000 | 0x08000000 | 0x04000000)) != 0;
+            return (value & (android.system.OsConstants.O_WRONLY | android.system.OsConstants.O_RDWR
+                    | android.system.OsConstants.O_CREAT | android.system.OsConstants.O_TRUNC | android.system.OsConstants.O_APPEND)) != 0;
+        }
+        for (Object option : param.args == null ? new Object[0] : param.args) {
+            if (option instanceof java.util.Set || option instanceof java.nio.file.OpenOption[]) {
+                Iterable<?> values = option instanceof java.util.Set ? (java.util.Set<?>) option : java.util.Arrays.asList((java.nio.file.OpenOption[]) option);
+                for (Object value : values) {
+                    if (value == java.nio.file.StandardOpenOption.WRITE || value == java.nio.file.StandardOpenOption.APPEND
+                            || value == java.nio.file.StandardOpenOption.CREATE || value == java.nio.file.StandardOpenOption.CREATE_NEW
+                            || value == java.nio.file.StandardOpenOption.TRUNCATE_EXISTING || value == java.nio.file.StandardOpenOption.DELETE_ON_CLOSE) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static XC_MethodHook pathHook(String event, String what, PathOf pathOf) {
+        return pathHook(event, what, pathOf, false);
+    }
+
+    private static XC_MethodHook pathHook(String event, String what, PathOf pathOf, boolean journalOnly) {
         return new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
@@ -1033,7 +1131,35 @@ public final class PluginSinkGate {
                 }
                 try {
                     Object target = pathOf.path(param);
-                    if (target == null || !directFromPython()) {
+                    boolean twoPaths = event.endsWith(".renameTo") || event.endsWith(".rename")
+                            || event.endsWith(".link") || event.endsWith(".symlink")
+                            || event.endsWith(".createLink") || event.endsWith(".createSymbolicLink")
+                            || event.endsWith(".move") || event.endsWith(".copy");
+                    boolean mutation = twoPaths || event.endsWith(".delete") || event.endsWith(".remove")
+                            || event.endsWith(".unlink") || event.endsWith(".deleteIfExists") || event.endsWith(".deleteFile");
+                    Object destination = twoPaths ? arg(param, event.endsWith(".renameTo") ? 0 : 1) : null;
+                    boolean artifactMutation = mutation || elyxWriteOpen(event, param)
+                            || event.endsWith(".newOutputStream") || event.endsWith(".newBufferedWriter")
+                            || event.endsWith(".write") || event.endsWith(".writeString")
+                            || event.endsWith(".mkdir") || event.endsWith(".mkdirs") || event.endsWith(".rmdir")
+                            || event.endsWith(".chown") || event.endsWith(".chmod") || event.endsWith(".createDirectory")
+                            || event.endsWith(".createDirectories") || event.endsWith(".createFile")
+                            || event.endsWith(".setAttribute") || event.endsWith(".setLastModifiedTime")
+                            || event.endsWith(".setLastModified") || event.endsWith(".setWritable")
+                            || event.endsWith(".setReadable") || event.endsWith(".setExecutable")
+                            || event.endsWith(".setReadOnly") || event.endsWith(".truncate")
+                            || event.endsWith(".openOrCreateDatabase") || event.endsWith(".openDatabase");
+                    boolean copies = event.endsWith(".copy");
+                    if (artifactMutation && ((!copies && elyxArtifactPath(target, true))
+                            || elyxArtifactPath(destination, true))) {
+                        deny(pluginId, event, "files", "", "Elyx artifact generations are private to the engine", param);
+                        return;
+                    }
+                    if (replacementJournalPath(target, mutation) || replacementJournalPath(destination, true)) {
+                        deny(pluginId, event, "files", "", "plugin replacement journals are private to the engine", param);
+                        return;
+                    }
+                    if (journalOnly || target == null || !directFromPython()) {
                         return;
                     }
                     String path = target instanceof java.io.File

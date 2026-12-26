@@ -53,7 +53,8 @@ materialless — форк [exteraless](https://github.com/exteraless/exteraless)
 ## Установка и обновление
 
 Скачайте APK в [Releases](https://github.com/bodyaga1/materialless/releases).
-В разделе **Assets** последней сборки `ci-…` выберите файл `materialless-v…apk`.
+В разделе **Assets** последнего Stable-релиза (`vX.Y.Z`) выберите файл `materialless-v…apk`.
+Если вы намеренно хотите предварительную версию, выберите Beta-релиз.
 Архивы **Source code** содержат исходный код приложения.
 Для большинства телефонов подходит `arm64-v8a`; универсальный APK содержит обе архитектуры.
 
@@ -148,7 +149,24 @@ ALIAS_PASS=your_key_password
 
 Workflow [Release Build](.github/workflows/release.yml) собирает универсальный APK.
 Его можно запустить вручную; выключите `publish`, если нужен только артефакт сборки.
-При публикации из `main` workflow создаёт GitHub pre-release с тегом `ci-…`.
+Публикация Stable запускается вручную с `beta=false` или тегом `vX.Y.Z`;
+версия тега должна совпадать с версией приложения. Пуш в ветку `beta` или ручной
+запуск с `beta=true` создаёт предварительный релиз `X.Y.Z-beta.N`.
+
+**Восстановление прерванной публикации.** Workflow публикует только проверенный
+APK и два файла ревизий (`revisions-en.md`, `revisions-ru.md`) с совпадающими
+именами, размерами и SHA-256. Повторный запуск сборки даже для того же коммита
+может создать другие байты APK (в том числе из-за метки времени сборки);
+повторная публикация такого файла поверх прежнего черновика намеренно запрещена.
+Если публикация прервалась, проверьте, что релиз всё ещё является черновиком,
+его тег и целевой коммит совпадают с проверенной сборкой, а содержимое Assets
+известно вам. В случае лишних, неполных или несовпадающих файлов удалите вручную
+только подтверждённые устаревшие файлы этого черновика (или очистите все три
+файла черновика, если пересобираете их вместе). Затем заново запустите полный
+workflow на проверенном коммите с тем же каналом и версией. Не удаляйте тег или
+уже опубликованный релиз; если статус или целевой коммит изменился, остановитесь
+и разберите состояние вручную. Workflow не удаляет и не заменяет файлы
+автоматически при несовпадении и не публикует непроверенный набор.
 
 Для своей подписи задайте секреты репозитория:
 
@@ -209,6 +227,9 @@ python3 -m pytest tests/ -q
 [OctoGram](https://github.com/OctoGramApp/OctoGram) и
 [NotSoAndroidAyuGram](https://github.com/Dr4iv3rNope/NotSoAndroidAyuGram).
 
+Исправление потери черновика при цитировании основано на [патче Inugram](https://github.com/teidesu/inugram/blob/4a379d80cb78e65a090f17e041c540ffe8161b06/patches/bugfix/cross-chat-reply-draft-loss.patch), [лицензия MIT](licenses/Inugram-MIT.txt).
+Сохранение поиска при выборе участников также адаптировано из [патча Inugram](https://github.com/teidesu/inugram/blob/4a379d80cb78e65a090f17e041c540ffe8161b06/patches/feature/keep-search-peer-select.patch) (MIT).
+
 Лицензия репозитория — [GNU GPL v3](LICENSE). Для сторонних компонентов действуют их лицензии.
 
 ## English
@@ -230,7 +251,7 @@ It also includes exteraless plugins, its music player and other inherited featur
   or turn on **Group header buttons** to give adjacent header buttons a shared background.
 
 For installation, open [Releases](https://github.com/bodyaga1/materialless/releases) and choose
-`materialless-v…apk` under **Assets** in the newest `ci-…` release.
+`materialless-v…apk` under **Assets** in the latest Stable release (`vX.Y.Z`), or a Beta pre-release if you deliberately want that channel.
 
 Build with JDK 21, Python 3.11 and the Android SDK versions listed above.
 Clone `https://github.com/bodyaga1/materialless.git` with recursive submodules.
@@ -247,6 +268,24 @@ Local APKs are written to `TMessagesProj/build/outputs/apk/`.
 For your own signing key, configure `KEYSTORE_PASS`, `ALIAS_NAME` and `ALIAS_PASS` and place the
 keystore at `TMessagesProj/release.keystore`. Without it, builds use Android's debug signing key.
 An update must have the same package name and signing key as the installed app.
+
+**Release recovery:** Stable publishes via a manual dispatch with `beta=false`
+or a matching `vX.Y.Z` tag; a Beta branch push or `beta=true` dispatch creates a
+Beta prerelease. By default, Beta uses the source `appVersionName` if it is
+already the next patch after the highest Stable tag; otherwise it uses the next
+patch of the newer source or Stable version (or of the source if no Stable tag
+exists). Set `beta_base` explicitly for a different version train.
+The workflow resumes a draft only when all existing assets
+match the verified local files exactly (name, size, SHA-256). A new build of the
+same commit may produce different APK bytes, including its build timestamp.
+If an interrupted publish leaves mismatched assets, confirm the release is still
+a draft and the tag and target commit are the reviewed ones. Inspect the assets;
+manually remove only confirmed stale/incomplete files from that draft, or the
+three expected assets when rebuilding all three together. Rerun the full workflow
+on the reviewed commit with the same channel/version. Do not delete the tag or an
+already published release; if the draft identity or target changed, stop and
+inspect it manually. The workflow intentionally refuses to overwrite a mismatch
+or publish an unverified asset set.
 
 The project is still evolving; plugin compatibility and new UI features can vary by device.
 When reporting a bug, include the app version, device, Android version and reproduction steps.

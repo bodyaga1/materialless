@@ -54,19 +54,21 @@ public class PyMethodReplacement extends XC_MethodHook {
 
     @Override
     protected void beforeHookedMethod(MethodHookParam param) {
-        if (replaceCall == null || !HookFilter.evaluateAll(beforeFilters, param, false)) {
+        final long epoch = XposedHooks.runtimeEpoch();
+        if (!XposedHooks.canDispatch(pluginId, epoch) || replaceCall == null || !HookFilter.evaluateAll(beforeFilters, param, false)) {
             return;
         }
         XposedHooks.PyResult result =
-                XposedHooks.callPython(pluginId, replaceCall, param, stats);
-        if (!result.ok) {
+                XposedHooks.callPython(pluginId, replaceCall, param, stats, epoch);
+        if (!result.ok || !XposedHooks.canDispatch(pluginId, epoch)) {
             return; // ошибка уже ушла в watchdog; param не тронут — выполнится оригинал
         }
         try {
-            applyResult(param, result.value);
+            applyResult(param, result.value, epoch);
         } catch (Throwable t) {
             // Результат не сконвертировался в returnType — param не трогаем.
-            XposedHooks.reportError(pluginId, t);
+            if (XposedHooks.canDispatch(pluginId, epoch)) XposedHooks.reportError(pluginId, t);
+            else FileLog.e("XposedHooks: stale replacement conversion failed for " + pluginId, t);
         }
     }
 
@@ -74,7 +76,7 @@ public class PyMethodReplacement extends XC_MethodHook {
      * Поставить результат замены в param. Конвертация — через Chaquopy toJava под
      * точный returnType метода (Python int -> правильный примитив и т.п.).
      */
-    private void applyResult(MethodHookParam param, PyObject pyResult) {
+    private void applyResult(MethodHookParam param, PyObject pyResult, long epoch) {
         if (!(param.method instanceof Method)) {
             // Конструктор: объект уже аллоцирован, setResult бессмысленен — Xposed
             // не умеет подменять результат конструктора.
@@ -82,26 +84,33 @@ public class PyMethodReplacement extends XC_MethodHook {
         }
         Class<?> returnType = ((Method) param.method).getReturnType();
         if (returnType == void.class || returnType == Void.class) {
-            param.setResult(null); // просто подавляем вызов оригинала
+            if (XposedHooks.canDispatch(pluginId, epoch)) param.setResult(null); // просто подавляем вызов оригинала
             return;
         }
         if (pyResult == null) { // Chaquopy может вернуть Java null для Python None
-            setNullResult(param, returnType);
+            setNullResult(param, returnType, epoch);
             return;
         }
         if (returnType.isPrimitive()) {
+            if (!XposedHooks.canDispatch(pluginId, epoch)) return;
             if (pyResult.toJava(Object.class) == null) { // Python вернул None
-                setNullResult(param, returnType);
+                setNullResult(param, returnType, epoch);
                 return;
             }
             // toJava(primitive.class) возвращает точный boxed-тип для unbox в бридже.
-            param.setResult(pyResult.toJava(returnType));
+            if (!XposedHooks.canDispatch(pluginId, epoch)) return;
+            Object converted = pyResult.toJava(returnType);
+            if (XposedHooks.canDispatch(pluginId, epoch)) param.setResult(converted);
             return;
         }
-        param.setResult(pyResult.toJava(returnType)); // None -> null для ссылочных типов
+        // Conversion may call Python or allow a concurrent permission edit.
+        if (!XposedHooks.canDispatch(pluginId, epoch)) return;
+        Object converted = pyResult.toJava(returnType); // None -> null для ссылочных типов
+        if (XposedHooks.canDispatch(pluginId, epoch)) param.setResult(converted);
     }
 
-    private void setNullResult(MethodHookParam param, Class<?> returnType) {
+    private void setNullResult(MethodHookParam param, Class<?> returnType, long epoch) {
+        if (!XposedHooks.canDispatch(pluginId, epoch)) return;
         if (returnType.isPrimitive()) {
             // null в примитив не распакуется (NPE в бридже) — оставляем оригинал.
             FileLog.e("XposedHooks: replacement for " + param.method

@@ -35,6 +35,7 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
 
     private static final int FULL_CHUNK_ROW_COUNT = 30;
     private static final int MAX_BACKFILL_ROUNDS = 3;
+    private static final int MAX_EMPTY_AUTO_PAGES = 3;
     private static final int MAX_RECENT_REPLIERS = 3;
     private static final long CLOSED_REFRESH_DELAY = 1000L;
 
@@ -71,6 +72,7 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
     private static final int MAX_STALE_ENUMERATION_RETRIES = 3;
 
     private int attemptRounds;
+    private int emptyAutoPages;
     private int staleEnumerationRetries;
     private int cachedIncludedChannelCount;
     private int configGeneration;
@@ -199,6 +201,7 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
     private void applyEnumeration(FeedTimelineLoader.ChannelEnumeration enumeration) {
         hasChannels = enumeration.hasChannels;
         hasIncludedChannels = !enumeration.included.isEmpty();
+        if (!hasIncludedChannels) emptyAutoPages = 0;
         cachedIncludedChannelCount = enumeration.included.size();
         for (int a = 0, N = enumeration.included.size(); a < N; a++) {
             FeedTimelineLoader.ChannelSnapshot snapshot = enumeration.included.get(a);
@@ -280,6 +283,7 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
     }
 
     private void onFeedChannelsChanged(HashSet<Long> added, HashSet<Long> removed) {
+        emptyAutoPages = 0;
         loader.invalidateChannelCache();
         for (Long dialogId : removed) {
             deleteHistory(dialogId, Integer.MAX_VALUE);
@@ -496,6 +500,7 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
         unreadTracker.clear();
         loading = false;
         store.setEndReached(true);
+        recordEmptyOlderPage();
         postFeedResults(classGuid, loadIndex, new ArrayList<>(), LOAD_TYPE_OLDER);
         postFeedCount(classGuid);
         flushInitialLoadWaiters();
@@ -542,6 +547,8 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
         }
         loading = false;
         store.setEndReached(endReached);
+        // Set the retry state before notifying observers, which can synchronously ask for another page.
+        recordEmptyOlderPage();
         postFeedResults(classGuid, loadIndex, appended, LOAD_TYPE_OLDER);
         postFeedCount(classGuid);
         flushInitialLoadWaiters();
@@ -706,6 +713,7 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
      * пришлось ли выкинуть уже загруженное окно постов.
      */
     public void applyConfigChange(Utilities.Callback<Boolean> callback) {
+        emptyAutoPages = 0;
         configGeneration = FeedConfig.getInstance(currentAccount).getGeneration();
         reconcileChannelSet(callback);
     }
@@ -726,6 +734,7 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
         configGeneration = FeedConfig.getInstance(currentAccount).getGeneration();
         unreadTracker.clear();
         store.clear();
+        emptyAutoPages = 0;
         loading = false;
         loadingNewer = false;
         olderPagingBoundsDirty = false;
@@ -834,6 +843,29 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
         return unreadTracker.getUnreadCount();
     }
 
+    private void recordEmptyOlderPage() {
+        if (store.isEndReached() || store.getVisibleCount() > 0) {
+            emptyAutoPages = 0;
+        } else if (attemptRounds >= MAX_BACKFILL_ROUNDS) {
+            emptyAutoPages = MAX_EMPTY_AUTO_PAGES;
+        } else {
+            emptyAutoPages = Math.min(MAX_EMPTY_AUTO_PAGES, emptyAutoPages + 1);
+        }
+    }
+
+    /** More history may exist, but stop automatic empty-page cycles until an explicit retry. */
+    public boolean isEmptyRetryRequired() {
+        return emptyAutoPages >= MAX_EMPTY_AUTO_PAGES && !store.isEndReached() && store.getVisibleCount() == 0;
+    }
+
+    public boolean retryEmptyFeed(int classGuid, int loadIndex) {
+        if (loading || !isEmptyRetryRequired()) {
+            return false;
+        }
+        emptyAutoPages = 0;
+        return loadMore(classGuid, loadIndex);
+    }
+
     public boolean isLoading() {
         return loading;
     }
@@ -891,7 +923,7 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
      */
     public boolean loadInitial(int classGuid, int loadIndex) {
         ensureCurrentConfig();
-        if (store.isEmpty()) {
+        if (store.isEmpty() && !isEmptyRetryRequired()) {
             if (!loadMore(classGuid, loadIndex)) {
                 initialLoadWaiters.add(new int[]{classGuid, loadIndex});
             }
@@ -901,7 +933,7 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
         for (int a = 0, N = visibleMessages.size(); a < N; a++) {
             visibleMessages.get(a).viewsReloaded = false;
         }
-        if (visibleMessages.isEmpty() && !store.isEndReached()) {
+        if (visibleMessages.isEmpty() && !store.isEndReached() && !isEmptyRetryRequired()) {
             if (!loadMore(classGuid, loadIndex)) {
                 initialLoadWaiters.add(new int[]{classGuid, loadIndex});
             }
@@ -929,7 +961,7 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
 
     public boolean loadMore(int classGuid, int loadIndex) {
         ensureCurrentConfig();
-        if (loading || (store.isEndReached() && !store.getOldestCursor().isEmpty())) {
+        if (loading || isEmptyRetryRequired() || (store.isEndReached() && !store.getOldestCursor().isEmpty())) {
             return false;
         }
         loading = true;

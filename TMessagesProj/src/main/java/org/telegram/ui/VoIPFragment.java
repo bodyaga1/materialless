@@ -287,12 +287,40 @@ public class VoIPFragment implements
         }
     };
 
-    Runnable stopAnimatingBgRunnable = () -> {
-        if (currentState == VoIPService.STATE_ESTABLISHED) {
+    private final Runnable stopAnimatingBgRunnable = () -> {
+        if (canUpdateCallBackground() && currentState == VoIPService.STATE_ESTABLISHED) {
             callingUserPhotoViewMini.setMute(true, false);
             gradientLayout.pause();
         }
     };
+    private boolean canUpdateCallBackground() {
+        return !isFinished && !switchingToPip && !windowViewSkipRender
+                && callingUserPhotoViewMini != null && callingUserPhotoViewMini.isAttachedToWindow()
+                && gradientLayout != null && gradientLayout.isAttachedToWindow();
+    }
+
+    private void scheduleBackgroundAnimationPause() {
+        AndroidUtilities.cancelRunOnUIThread(stopAnimatingBgRunnable);
+        if (canUpdateCallBackground() && currentState == VoIPService.STATE_ESTABLISHED) {
+            AndroidUtilities.runOnUIThread(stopAnimatingBgRunnable, 10000);
+        }
+    }
+
+    // The parent's onAttachedToWindow runs before its children attach.
+    private final Runnable afterCallWindowAttach = () -> {
+        scheduleSignalBarsUpdate();
+        if (canUpdateCallBackground()) {
+            scheduleBackgroundAnimationPause();
+        }
+    };
+
+    private void cancelCallViewCallbacks() {
+        AndroidUtilities.cancelRunOnUIThread(afterCallWindowAttach);
+        AndroidUtilities.cancelRunOnUIThread(stopAnimatingBgRunnable);
+        cancelSignalBarsUpdate();
+        backgroundProvider.cancelVideoTransition();
+    }
+
     private boolean lockOnScreen;
     private boolean screenWasWakeup;
     private boolean isVideoCall;
@@ -375,6 +403,8 @@ public class VoIPFragment implements
             @Override
             protected void onAttachedToWindow() {
                 super.onAttachedToWindow();
+                AndroidUtilities.cancelRunOnUIThread(fragment.afterCallWindowAttach);
+                AndroidUtilities.runOnUIThread(fragment.afterCallWindowAttach);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback == null) {
                     backCallback = BackCallbacks.register(this, () -> {
                         if (!fragment.isFinished && !fragment.switchingToPip && !fragment.lockOnScreen) {
@@ -386,6 +416,7 @@ public class VoIPFragment implements
 
             @Override
             protected void onDetachedFromWindow() {
+                fragment.cancelCallViewCallbacks();
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback != null) {
                     BackCallbacks.unregister(this, backCallback);
                     backCallback = null;
@@ -557,6 +588,8 @@ public class VoIPFragment implements
     }
 
     private void destroy() {
+        isFinished = true;
+        cancelCallViewCallbacks();
         if (VoIPService.getSharedInstance() != null) {
             VoIPService.getSharedInstance().unregisterStateListener(this);
         }
@@ -607,24 +640,55 @@ public class VoIPFragment implements
     }
 
     private boolean signalBarWasReceived;
+    private int latestSignalBarsCount;
+    private int appliedSignalBarsCount = -1;
+    private boolean signalBarsUpdateScheduled;
+
+    private final Runnable signalBarsUpdate = () -> {
+        signalBarsUpdateScheduled = false;
+        if (!canUpdateSignalBars() || appliedSignalBarsCount == latestSignalBarsCount) {
+            return;
+        }
+        final int count = latestSignalBarsCount;
+        appliedSignalBarsCount = count;
+        statusTextView.setSignalBarCount(count);
+        if (count <= 1) {
+            gradientLayout.showToBadConnection();
+            statusTextView.showBadConnection(true, true);
+        } else {
+            gradientLayout.hideBadConnection();
+            statusTextView.showBadConnection(false, true);
+        }
+    };
+
+    private boolean canUpdateSignalBars() {
+        return !isFinished && !switchingToPip && !windowViewSkipRender
+                && (currentState == VoIPService.STATE_ESTABLISHED || currentState == VoIPService.STATE_RECONNECTING)
+                && signalBarWasReceived
+                && statusTextView != null && statusTextView.isAttachedToWindow()
+                && gradientLayout != null && gradientLayout.isAttachedToWindow() && gradientLayout.isConnectedCalled();
+    }
+
+    private void scheduleSignalBarsUpdate() {
+        if (!signalBarsUpdateScheduled && appliedSignalBarsCount != latestSignalBarsCount && canUpdateSignalBars()) {
+            signalBarsUpdateScheduled = true;
+            AndroidUtilities.runOnUIThread(signalBarsUpdate, 400);
+        }
+    }
+
+    private void cancelSignalBarsUpdate() {
+        AndroidUtilities.cancelRunOnUIThread(signalBarsUpdate);
+        signalBarsUpdateScheduled = false;
+        appliedSignalBarsCount = -1;
+    }
 
     @Override
     public void onSignalBarsCountChanged(int count) {
+        latestSignalBarsCount = count;
         if (count > 0) {
             signalBarWasReceived = true;
         }
-        if (statusTextView != null && gradientLayout != null && gradientLayout.isConnectedCalled() && signalBarWasReceived) {
-            AndroidUtilities.runOnUIThread(() -> {
-                statusTextView.setSignalBarCount(count);
-                if (count <= 1) {
-                    gradientLayout.showToBadConnection();
-                    statusTextView.showBadConnection(true, true);
-                } else {
-                    gradientLayout.hideBadConnection();
-                    statusTextView.showBadConnection(false, true);
-                }
-            }, 400);
-        }
+        scheduleSignalBarsUpdate();
     }
 
     @Override
@@ -678,10 +742,7 @@ public class VoIPFragment implements
                 if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
                     callingUserPhotoViewMini.setMute(false, false);
                     gradientLayout.resume();
-                    AndroidUtilities.cancelRunOnUIThread(stopAnimatingBgRunnable);
-                    if (currentState == VoIPService.STATE_ESTABLISHED) {
-                        AndroidUtilities.runOnUIThread(stopAnimatingBgRunnable, 10000);
-                    }
+                    scheduleBackgroundAnimationPause();
                 }
                 return super.onInterceptTouchEvent(ev);
             }
@@ -691,10 +752,7 @@ public class VoIPFragment implements
                 if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
                     callingUserPhotoViewMini.setMute(false, false);
                     gradientLayout.resume();
-                    AndroidUtilities.cancelRunOnUIThread(stopAnimatingBgRunnable);
-                    if (currentState == VoIPService.STATE_ESTABLISHED) {
-                        AndroidUtilities.runOnUIThread(stopAnimatingBgRunnable, 10000);
-                    }
+                    scheduleBackgroundAnimationPause();
                 }
                 /* === pinch to zoom === */
                 if (!canZoomGesture && !isInPinchToZoomTouchMode && !zoomStarted && ev.getActionMasked() != MotionEvent.ACTION_DOWN) {
@@ -1528,7 +1586,6 @@ public class VoIPFragment implements
         if (isFinished || instance == null) {
             return;
         }
-        isFinished = true;
         if (VoIPService.getSharedInstance() != null) {
             int h = instance.windowView.getMeasuredHeight();
             VoIPPiPView.show(instance.activity, instance.currentAccount, instance.windowView.getMeasuredWidth(), h, VoIPPiPView.ANIMATION_ENTER_TYPE_TRANSITION);
@@ -1540,6 +1597,8 @@ public class VoIPFragment implements
         if (VoIPPiPView.getInstance() == null) {
             return;
         }
+        isFinished = true;
+        cancelCallViewCallbacks();
 
         speakerPhoneIcon.animate().alpha(0).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
         backIcon.animate().alpha(0).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
@@ -1591,6 +1650,7 @@ public class VoIPFragment implements
         windowView.setAlpha(0f);
         updateViewState();
         switchingToPip = true;
+        cancelCallViewCallbacks();
         VoIPPiPView.switchingToPip = true;
         VoIPPiPView.prepareForTransition();
         notificationsLocker.lock();
@@ -2311,10 +2371,11 @@ public class VoIPFragment implements
                 gradientLayout.switchToCallConnected(loc[0] + AndroidUtilities.dp(106), loc[1] + AndroidUtilities.dp(106), animatedSwitch);
             }
         }
+        scheduleSignalBarsUpdate();
         boolean isVideoMode = currentUserIsVideo || callingUserIsVideo;
         voIpSnowView.setState(isVideoMode);
         voIpCoverView.setState(isVideoMode);
-        backgroundProvider.setHasVideo(isVideoMode);
+        backgroundProvider.setHasVideo(isVideoMode, canUpdateCallBackground());
 
         if (callingUserIsVideo && !wasVideo && isNearEar) {
             isNearEar = false;
@@ -2334,10 +2395,7 @@ public class VoIPFragment implements
                 bottomShadow.setVisibility(View.VISIBLE);
             }
         }
-        AndroidUtilities.cancelRunOnUIThread(stopAnimatingBgRunnable);
-        if (currentState == VoIPService.STATE_ESTABLISHED) {
-            AndroidUtilities.runOnUIThread(stopAnimatingBgRunnable, 10000);
-        }
+        scheduleBackgroundAnimationPause();
     }
 
     private void showUi(boolean show) {
@@ -3173,6 +3231,7 @@ public class VoIPFragment implements
     public void enterSystemPip(VoIPTextureView view) {
         pipTextureView = view;
         windowViewSkipRender = true;
+        cancelCallViewCallbacks();
         updateViewState();
         try {
             WindowManager wm = (WindowManager) activity.getSystemService(Context.WINDOW_SERVICE);

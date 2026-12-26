@@ -2355,8 +2355,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             BottomBuilder switchBuilder = new BottomBuilder(getParentActivity());
             switchBuilder.addTitle(getString(R.string.AutoCheckUpdateSwitch));
             switchBuilder.addRadioItem(getString(R.string.AutoCheckUpdateOFF), NaConfig.INSTANCE.getAutoUpdateChannel().Int() == UpdateHelper.UPDATE_OFF, (radioButtonCell) -> {
-                NaConfig.INSTANCE.getAutoUpdateChannel().setConfigInt(UpdateHelper.UPDATE_OFF);
-                app.exteraless.updater.GitHubUpdater.setBetaUpdates(false);
+                app.exteraless.updater.GitHubUpdater.setUpdateChannel(UpdateHelper.UPDATE_OFF, false);
                 switchBuilder.doRadioCheck(radioButtonCell);
                 AndroidUtilities.runOnUIThread(() -> {
                     switchBuilder.dismiss();
@@ -2365,22 +2364,32 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 return Unit.INSTANCE;
             });
             switchBuilder.addRadioItem(getString(R.string.AutoCheckUpdateRelease), NaConfig.INSTANCE.getAutoUpdateChannel().Int() == UpdateHelper.UPDATE_CHANNEL_RELEASE && !app.exteraless.updater.GitHubUpdater.betaUpdates(), (radioButtonCell) -> {
-                NaConfig.INSTANCE.getAutoUpdateChannel().setConfigInt(UpdateHelper.UPDATE_CHANNEL_RELEASE);
-                app.exteraless.updater.GitHubUpdater.setBetaUpdates(false);
+                final long selection = app.exteraless.updater.GitHubUpdater.setUpdateChannel(UpdateHelper.UPDATE_CHANNEL_RELEASE, false);
                 switchBuilder.doRadioCheck(radioButtonCell);
                 AndroidUtilities.runOnUIThread(() -> {
                     switchBuilder.dismiss();
-                    Browser.openUrl(getContext(), "tg://update");
+                    if (app.exteraless.updater.GitHubUpdater.isEnabledChannelSelection(selection)) {
+                        if (tw.nekomimi.nekogram.helpers.remote.BaseRemoteHelper.hasMetadataChannel()) {
+                            Browser.openUrl(getContext(), "tg://update");
+                        } else {
+                            app.exteraless.updater.GitHubUpdater.checkSelectedChannel(selection);
+                        }
+                    }
                 }, 500);
                 return Unit.INSTANCE;
             });
             switchBuilder.addRadioItem(getString(R.string.AutoCheckUpdateBeta), NaConfig.INSTANCE.getAutoUpdateChannel().Int() != UpdateHelper.UPDATE_OFF && app.exteraless.updater.GitHubUpdater.betaUpdates(), (radioButtonCell) -> {
-                NaConfig.INSTANCE.getAutoUpdateChannel().setConfigInt(UpdateHelper.UPDATE_CHANNEL_RELEASE);
-                app.exteraless.updater.GitHubUpdater.setBetaUpdates(true);
+                final long selection = app.exteraless.updater.GitHubUpdater.setUpdateChannel(UpdateHelper.UPDATE_CHANNEL_RELEASE, true);
                 switchBuilder.doRadioCheck(radioButtonCell);
                 AndroidUtilities.runOnUIThread(() -> {
                     switchBuilder.dismiss();
-                    Browser.openUrl(getContext(), "tg://update");
+                    if (app.exteraless.updater.GitHubUpdater.isEnabledChannelSelection(selection)) {
+                        if (tw.nekomimi.nekogram.helpers.remote.BaseRemoteHelper.hasMetadataChannel()) {
+                            Browser.openUrl(getContext(), "tg://update");
+                        } else {
+                            app.exteraless.updater.GitHubUpdater.checkSelectedChannel(selection);
+                        }
+                    }
                 }, 500);
                 return Unit.INSTANCE;
             });

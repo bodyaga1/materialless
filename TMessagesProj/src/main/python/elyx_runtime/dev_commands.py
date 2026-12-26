@@ -33,9 +33,11 @@ are evicted so the next enable loads fresh code.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import importlib
 import os
+import sys
 import shutil
 from typing import Any, Dict, List, Optional
 
@@ -162,7 +164,43 @@ def _apply_change(root: str, change: Dict[str, Any]) -> Optional[str]:
         return f"{kind} {path}: {type(e).__name__}: {e}"
 
 
+@contextlib.contextmanager
+def _developer_mutation(plugin_id):
+    host = sys.modules.get("extera_utils.plugin_loader")
+    bridge_lookup = getattr(host, "_source_policy_bridge", None)
+    bridge = bridge_lookup() if bridge_lookup is not None else None
+    if bridge is None:
+        if sys.platform == "android" or hasattr(sys, "getandroidapilevel"):
+            raise ElyxArchiveError("plugin lifecycle mutation unavailable")
+        yield  # standalone host tests
+        return
+    token = bridge.beginDeveloperMutation(plugin_id)
+    if token is None:
+        raise ElyxArchiveError("plugin disabled or another lifecycle operation is in progress")
+    try:
+        yield
+    finally:
+        # The direct loader changes its actual record, not Java's instance
+        # mirror. Publish exactly that record (or None on actual retirement)
+        # under the same authenticated lease, including failed reloads.
+        try:
+            instance = host.get_plugin_instance(plugin_id)
+            if not bridge.endDeveloperMutationWithRuntime(token, plugin_id, instance):
+                raise ElyxArchiveError("developer runtime publication was refused")
+        finally:
+            # Idempotent fallback for a failure before publication/release.
+            bridge.endDeveloperMutation(token)
+
+
 def _reload_loaded_plugin(plugin_id: str) -> Dict[str, Any]:
+    try:
+        with _developer_mutation(plugin_id):
+            return _reload_loaded_plugin_locked(plugin_id)
+    except Exception as e:
+        return {"reloaded": False, "errors": [str(e)]}
+
+
+def _reload_loaded_plugin_locked(plugin_id: str) -> Dict[str, Any]:
     """Reload through the host plugin loader; degrade to module eviction."""
     state = get_state(plugin_id)
     try:
@@ -174,8 +212,10 @@ def _reload_loaded_plugin(plugin_id: str) -> Dict[str, Any]:
         try:
             registry = getattr(plugin_loader, "plugins", {})
             if plugin_id in registry:
-                plugin_loader.unload_plugin(plugin_id)
-                result = plugin_loader.load_plugin(state.archive_path, plugin_id)
+                # The loader validates current mode and exact archive first, then
+                # unloads the old record. Do not unload a plugin on a rejected reload.
+                result = plugin_loader.load_plugin(state.archive_path, plugin_id,
+                                                   developer_reload_record=registry[plugin_id])
                 import json as _json
 
                 try:
@@ -201,10 +241,31 @@ def _reload_loaded_plugin(plugin_id: str) -> Dict[str, Any]:
 
 
 def _cmd_changes(params: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        with _developer_mutation(str(params.get("plugin_id"))):
+            return _cmd_changes_locked(params)
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+def _cmd_changes_locked(params: Dict[str, Any]) -> Dict[str, Any]:
     plugin_id = params.get("plugin_id")
     changes = params.get("changes")
     if not isinstance(changes, list):
         return {"ok": False, "error": "changes must be a list"}
+    state = get_state(str(plugin_id))
+    if state is not None:
+        if state.requires_exact_review:
+            return {"ok": False, "error": "live sync would invalidate this archive review; install the rebuilt archive and review it again"}
+        try:
+            host_loader = sys.modules.get("extera_utils.plugin_loader")
+            check = getattr(host_loader, "_assert_execution_policy", None)
+            if check is not None:
+                check(state.archive_path, str(plugin_id), state.digest, state.metainfo, True)
+            elif sys.platform == "android" or hasattr(sys, "getandroidapilevel"):
+                return {"ok": False, "error": "plugin execution policy bridge unavailable"}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
     try:
         root = _plugin_root(str(plugin_id))
     except KeyError as e:
@@ -219,7 +280,7 @@ def _cmd_changes(params: Dict[str, Any]) -> Dict[str, Any]:
         if error:
             errors.append(error)
 
-    reload_result = _reload_loaded_plugin(str(plugin_id))
+    reload_result = _reload_loaded_plugin_locked(str(plugin_id))
     errors.extend(reload_result["errors"])
     return {"ok": not errors, "plugin_id": plugin_id,
             "reloaded": reload_result["reloaded"], "errors": errors}

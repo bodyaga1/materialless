@@ -5,14 +5,19 @@ BASE = Path(__file__).resolve().parents[1] / "TMessagesProj/src/main/java/app/ex
 
 def test_no_localization_or_array_allocation_in_preview_draw():
     p = (BASE / "OnboardingPersonalization.java").read_text()
-    draw = java_block(p, "protected void onDraw(Canvas canvas)")
-    assert "getString(" not in draw
-    assert "String[]" not in draw and "int[]" not in draw
+    live = java_block(p, "private final class MiniPreview extends View")
+    for signature in ("protected void onDraw(Canvas canvas)", "private void drawSettings(", "private void drawChats("):
+        draw = java_block(live, signature)
+        assert "getString(" not in draw
+        assert "String[]" not in draw and "int[]" not in draw
+    swatch = java_block(p, "private final class LayoutSwatch extends View")
+    assert "getString(" not in java_block(swatch, "protected void onDraw(Canvas canvas)")
     assert "refreshDrawing()" in p and "onConfigurationChanged(Configuration configuration)" in p
     h = (BASE / "OnboardingHeroView.java").read_text()
-    phone = java_block(h, "private void phone(")
-    art = java_block(h, "private void drawAppearance(")
-    assert "int[]" not in phone and "int[]" not in art
+    for method in ("private void drawWelcome(", "private void drawAppearance(", "private void drawPlugins("):
+        art = java_block(h, method)
+        assert "int[]" not in art and "new LinearGradient" not in art
+    assert "postInvalidate" not in h and "ValueAnimator" not in h
 
 def test_idempotent_updates_and_motion_lifecycle():
     h = (BASE / "MateriallessOnboardingActivity.java").read_text()

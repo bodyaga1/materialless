@@ -43,6 +43,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 import app.exteraless.plugins.PluginPermissions;
+import app.exteraless.plugins.PluginsController;
 import app.exteraless.plugins.PluginRuntime;
 import app.exteraless.plugins.PluginSinkGate;
 import app.exteraless.plugins.PythonPluginsEngine;
@@ -115,6 +116,18 @@ public final class ClassProxyFactory {
 
     private static final String NO_OWNER = "";
     private static final ConcurrentHashMap<String, ClassLoader> PLUGIN_LOADERS = new ConcurrentHashMap<>();
+    // releaseAllForPlugin can race generation without GENERATE_LOCK. A
+    // monotonic per-owner retirement stamp prevents a failed/stale builder
+    // from reinstalling even a previously absent class-loader chain.
+    private static final ConcurrentHashMap<String, LoaderRetirement> PLUGIN_LOADER_RETIREMENTS = new ConcurrentHashMap<>();
+    private static final class LoaderRetirement {
+        final long generation;
+        final int activeReleases;
+        LoaderRetirement(long generation, int activeReleases) {
+            this.generation = generation;
+            this.activeReleases = activeReleases;
+        }
+    }
     private static final ConcurrentHashMap<LegacyKey, String> LEGACY_CLASSES = new ConcurrentHashMap<>();
 
     private static final TypeId<ClassProxyFactory> SELF_ID = TypeId.get(ClassProxyFactory.class);
@@ -389,7 +402,7 @@ public final class ClassProxyFactory {
 
     public static boolean classNeedsHooks(String classKey) {
         ClassRecord rec = CLASSES.get(classKey);
-        return rec == null || needsHooks(rec.clazz.getSuperclass());
+        return rec == null || rec.requiresHooks;
     }
 
     private static boolean needsHooks(Class<?> superclass) {
@@ -416,8 +429,7 @@ public final class ClassProxyFactory {
         if (pluginId == null) {
             return null;
         }
-        String permission = needsHooks(rec.clazz.getSuperclass())
-                ? PluginPermissions.HOOKS : PluginPermissions.UI;
+        String permission = rec.requiresHooks ? PluginPermissions.HOOKS : PluginPermissions.UI;
         if (!PluginPermissions.check(pluginId, permission, "newProxyInstance")) {
             return null;
         }
@@ -530,28 +542,37 @@ public final class ClassProxyFactory {
      * Интегратору: звать из PluginsController при unload плагина.
      */
     public static void releaseAllForPlugin(String pluginId) {
-        if (PluginSinkGate.refuseForeign(pluginId, "releaseAllForPlugin")) {
-            return;
-        }
-        if (pluginId != null) {
+        if (pluginId == null || PluginSinkGate.refuseForeign(pluginId, "releaseAllForPlugin")) return;
+        beginLoaderRetirement(pluginId);
+        try {
             PLUGIN_LOADERS.remove(pluginId);
             LEGACY_CLASSES.keySet().removeIf(key -> pluginId.equals(key.owner));
-        }
-        Set<String> keys = PLUGIN_CLASSES.remove(pluginId);
-        if (keys == null) {
-            return;
-        }
-        for (String key : keys) {
-            ClassRecord rec = CLASSES.remove(key);
-            if (rec != null) {
-                rec.handler = null;
+            Set<String> keys = PLUGIN_CLASSES.remove(pluginId);
+            if (keys == null) return;
+            for (String key : keys) {
+                ClassRecord rec = CLASSES.remove(key);
+                if (rec != null) rec.handler = null;
             }
+        } finally {
+            endLoaderRetirement(pluginId);
         }
     }
 
     // ---------- точки входа из сгенерированного байткода (public!) ----------
 
+    private static boolean canDispatchProxy(long epoch) {
+        return PluginsController.getInstance().isRuntimeDispatchAllowed(epoch)
+                && !org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen();
+    }
+
+    private static boolean canDispatchProxy(ClassRecord rec, long epoch) {
+        return rec != null && canDispatchProxy(epoch)
+                && PluginsController.getInstance().isPluginRuntimeDispatchAllowed(rec.owner, epoch)
+                && (!rec.requiresHooks || PluginPermissions.has(rec.owner, PluginPermissions.HOOKS));
+    }
+
     public static Object dispatch(String classKey, String methodKey, Object peer, Object proxy, Object[] args) {
+        final long epoch = PluginsController.getInstance().runtimeDispatchEpoch();
         ClassRecord rec = CLASSES.get(classKey);
         if (rec == null) {
             return null;
@@ -563,26 +584,30 @@ public final class ClassProxyFactory {
         if (args == null) {
             args = EMPTY_ARGS;
         }
-        boolean frozen = org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen();
+        // Preserve the usual host fallback before entering a plugin override.
+        // After entry, do not replay arbitrary methods which may have called super.
         if (mr.mvel != null) {
-            return frozen ? superOrDefault(mr, proxy, args) : executeMvel(rec, mr, peer, proxy, args);
+            return !canDispatchProxy(rec, epoch) ? superOrDefault(mr, proxy, args) : executeMvel(rec, mr, peer, proxy, args, epoch);
         }
         Utilities.Callback3Return<Object, String, Object[], Object> handler = rec.handler;
         if (handler != null) {
-            return frozen ? superOrDefault(mr, proxy, args) : invokeHandler(handler, mr, proxy, args);
+            return !canDispatchProxy(rec, epoch) ? superOrDefault(mr, proxy, args) : invokeHandler(handler, mr, proxy, args);
         }
         if (mr.isStatic) {
-            return frozen ? defaultValue(mr.returnType) : invokeStaticPython(classKey, mr, args);
+            return !canDispatchProxy(rec, epoch) ? defaultValue(mr.returnType) : invokeStaticPython(rec, classKey, mr, args, epoch);
         }
-        if (peer == null && proxy != null && !frozen) {
-            peer = ensurePeer(rec, classKey, proxy);
+        if (peer == null && proxy != null && canDispatchProxy(rec, epoch)) {
+            peer = ensurePeer(rec, classKey, proxy, epoch);
         }
-        if (peer instanceof PyObject && !frozen) {
+        if (peer instanceof PyObject && canDispatchProxy(rec, epoch)) {
             try {
                 Object[] callArgs = new Object[2 + args.length];
                 callArgs[0] = mr.pyKey;
                 callArgs[1] = proxy;
                 System.arraycopy(args, 0, callArgs, 2, args.length);
+                if (!canDispatchProxy(rec, epoch)) return superOrDefault(mr, proxy, args);
+                // An arbitrary entered override may already have called super.
+                // Do not replay it when the admission changes during execution.
                 return convertResult(((PyObject) peer).callAttr(DISPATCH_ATTR, callArgs), mr.returnType);
             } catch (Throwable t) {
                 FileLog.e(TAG + ": python dispatch failed for " + methodKey, t);
@@ -597,18 +622,20 @@ public final class ClassProxyFactory {
      * до первой инстанциации). Возврат: новые аргументы или null (= оставить как есть).
      */
     public static Object[] preConstruct(String classKey, String ctorSig, Object[] args) {
+        final long epoch = PluginsController.getInstance().runtimeDispatchEpoch();
         if (args == null) {
             args = EMPTY_ARGS;
         }
         try {
-            if (org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen()) {
-                return null;
-            }
             ClassRecord rec = CLASSES.get(classKey);
+            if (!canDispatchProxy(rec, epoch)) return null;
             Utilities.Callback3Return<Object, String, Object[], Object> handler = rec != null ? rec.handler : null;
             if (handler != null) {
-                return checkReplacement(toObjectArray(handler.run(null, constructorName(rec, ctorSig), args)),
-                        args, classKey);
+                if (!canDispatchProxy(rec, epoch)) return null;
+                Object result = handler.run(null, constructorName(rec, ctorSig), args);
+                if (!canDispatchProxy(rec, epoch)) return null;
+                Object[] replacement = toObjectArray(result);
+                return canDispatchProxy(rec, epoch) ? checkReplacement(replacement, args, classKey) : null;
             }
             if (!Python.isStarted()) {
                 return null;
@@ -621,8 +648,11 @@ public final class ClassProxyFactory {
             callArgs[0] = classKey;
             callArgs[1] = ctorSig;
             System.arraycopy(args, 0, callArgs, 2, args.length);
+            if (!canDispatchProxy(rec, epoch)) return null;
             PyObject result = module.callAttr(PRECONSTRUCT_ATTR, callArgs);
-            return checkReplacement(toObjectArray(result), args, classKey);
+            if (!canDispatchProxy(rec, epoch)) return null;
+            Object[] replacement = toObjectArray(result);
+            return canDispatchProxy(rec, epoch) ? checkReplacement(replacement, args, classKey) : null;
         } catch (Throwable t) {
             FileLog.e(TAG + ": preConstruct failed for " + classKey, t);
             return null;
@@ -630,6 +660,7 @@ public final class ClassProxyFactory {
     }
 
     public static void postConstruct(String classKey, String ctorSig, Object proxy, Object[] args) {
+        final long epoch = PluginsController.getInstance().runtimeDispatchEpoch();
         ClassRecord rec = CLASSES.get(classKey);
         if (rec == null || proxy == null) {
             return;
@@ -644,12 +675,11 @@ public final class ClassProxyFactory {
                 FileLog.e(TAG + ": field initial failed for " + initial.field.getName(), t);
             }
         }
-        if (org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen()) {
-            return;
-        }
+        if (!canDispatchProxy(rec, epoch)) return;
         Utilities.Callback3Return<Object, String, Object[], Object> handler = rec.handler;
         if (handler != null) {
             try {
+                if (!canDispatchProxy(rec, epoch)) return;
                 handler.run(proxy, constructorName(rec, ctorSig), args);
             } catch (Throwable t) {
                 FileLog.e(TAG + ": post-init handler failed for " + classKey, t);
@@ -659,8 +689,9 @@ public final class ClassProxyFactory {
         if (proxy.getClass() != rec.clazz) {
             return;
         }
-        Object peer = ensurePeer(rec, classKey, proxy);
-        if (!(peer instanceof PyObject)) {
+        if (!canDispatchProxy(rec, epoch)) return;
+        Object peer = ensurePeer(rec, classKey, proxy, epoch);
+        if (!(peer instanceof PyObject) || !canDispatchProxy(rec, epoch)) {
             return;
         }
         try {
@@ -674,6 +705,7 @@ public final class ClassProxyFactory {
             callArgs[2] = peer;
             callArgs[3] = proxy;
             System.arraycopy(args, 0, callArgs, 4, args.length);
+            if (!canDispatchProxy(rec, epoch)) return;
             module.callAttr(POSTCONSTRUCT_ATTR, callArgs);
         } catch (Throwable t) {
             FileLog.e(TAG + ": postConstruct failed for " + classKey, t);
@@ -736,6 +768,7 @@ public final class ClassProxyFactory {
         final List<FieldInitial> instanceInitials = new ArrayList<>();
         final Map<String, String> constructorNames = new ConcurrentHashMap<>();
         String owner;
+        boolean requiresHooks;
         volatile Utilities.Callback3Return<Object, String, Object[], Object> handler;
         Field peerField;
         Field refPeerField;
@@ -808,6 +841,10 @@ public final class ClassProxyFactory {
         boolean overrideAll;
         Utilities.Callback3Return<Object, String, Object[], Object> handler;
         List<DexMakerHook> hooks = Collections.emptyList();
+        // Builder generation holds its loader privately until publication.
+        // Old chains remain usable if this candidate is rejected.
+        ClassLoader priorBuilderLoader;
+        ClassLoader newBuilderLoader;
     }
 
     // ---------- генерация ----------
@@ -932,22 +969,115 @@ public final class ClassProxyFactory {
         }
     }
 
+    private static void requireDexBuilderCurrent(String owner, long epoch) {
+        if (owner == null || !PluginsController.getInstance().isPluginRuntimeDispatchAllowed(owner, epoch)
+                || !PluginPermissions.has(owner, PluginPermissions.HOOKS)) {
+            throw new SecurityException("plugin class builder was disabled or retired");
+        }
+    }
+
+    private static void applyDexMakerHooks(String owner, List<DexMakerHook> hooks, long epoch,
+                                           DexMaker dexMaker, TypeId<?> proxyType, TypeId<?> superType,
+                                           List<TypeId<?>> interfaceIds) {
+        for (DexMakerHook hook : hooks) {
+            requireDexBuilderCurrent(owner, epoch);
+            hook.apply(dexMaker, proxyType, superType, interfaceIds);
+            requireDexBuilderCurrent(owner, epoch);
+        }
+    }
+
+    private static void beginLoaderRetirement(String owner) {
+        PLUGIN_LOADER_RETIREMENTS.compute(owner, (id, prior) -> prior == null
+                ? new LoaderRetirement(1, 1)
+                : new LoaderRetirement(prior.generation + 1, prior.activeReleases + 1));
+    }
+
+    private static void endLoaderRetirement(String owner) {
+        PLUGIN_LOADER_RETIREMENTS.computeIfPresent(owner, (id, prior) ->
+                new LoaderRetirement(prior.generation, prior.activeReleases - 1));
+    }
+
+    private static long loaderRetirement(String owner) {
+        LoaderRetirement state = owner == null ? null : PLUGIN_LOADER_RETIREMENTS.get(owner);
+        if (state == null) return 0;
+        // A worker starting after release began must not capture the new
+        // generation before old registry/loader removal has finished.
+        return state.activeReleases != 0 ? -1 : state.generation;
+    }
+
+    private static void requireDexBuilderPublication(String owner, long epoch, long retirement) {
+        requireDexBuilderCurrent(owner, epoch);
+        if (retirement < 0 || loaderRetirement(owner) != retirement) {
+            throw new SecurityException("plugin class loader was retired during generation");
+        }
+    }
+
+    private static void publishBuilderLoader(GenerationRequest req) {
+        if (req.newBuilderLoader == null) throw new IllegalStateException("builder did not generate a class loader");
+        boolean published = req.priorBuilderLoader == null
+                ? PLUGIN_LOADERS.putIfAbsent(req.pluginId, req.newBuilderLoader) == null
+                : PLUGIN_LOADERS.replace(req.pluginId, req.priorBuilderLoader, req.newBuilderLoader);
+        if (!published) throw new SecurityException("plugin class loader changed during generation");
+    }
+
+    private static void rollbackBuilderLoader(GenerationRequest req, long retirement) {
+        // Restore only the exact old chain that this transaction replaced,
+        // never revive a chain after an actual releaseAllForPlugin. A racing
+        // release removes this exact map entry, causing the CAS to fail or
+        // removing the restored prior chain immediately afterwards.
+        if (req.priorBuilderLoader != null && loaderRetirement(req.pluginId) == retirement) {
+            PLUGIN_LOADERS.replace(req.pluginId, req.newBuilderLoader, req.priorBuilderLoader);
+        } else {
+            PLUGIN_LOADERS.remove(req.pluginId, req.newBuilderLoader);
+        }
+    }
+
     private static ClassRecord register(GenerationRequest req, ClassLoader resolveLoader) throws Exception {
+        final long builderEpoch = req.hooks.isEmpty() ? -1 : PluginsController.getInstance().runtimeDispatchEpoch();
+        final long retirement = builderEpoch < 0 ? 0 : loaderRetirement(req.pluginId);
+        if (builderEpoch >= 0 && retirement < 0) {
+            throw new SecurityException("plugin class loader is being retired");
+        }
         synchronized (GENERATE_LOCK) {
+            if (builderEpoch >= 0) requireDexBuilderPublication(req.pluginId, builderEpoch, retirement);
             ClassRecord existing = CLASSES.get(req.classKey);
             if (existing != null) {
                 return existing;
             }
-            ClassRecord rec = doGenerate(req, resolveLoader);
-            CLASSES.put(req.classKey, rec);
-            if (req.pluginId != null) {
-                PLUGIN_CLASSES.computeIfAbsent(req.pluginId, k -> ConcurrentHashMap.newKeySet()).add(req.classKey);
+            ClassRecord rec = doGenerate(req, resolveLoader, builderEpoch);
+            boolean loaderPublished = false;
+            try {
+                if (builderEpoch >= 0) {
+                    requireDexBuilderPublication(req.pluginId, builderEpoch, retirement);
+                    publishBuilderLoader(req);
+                    loaderPublished = true;
+                }
+                CLASSES.put(req.classKey, rec);
+                if (req.pluginId != null) {
+                    PLUGIN_CLASSES.computeIfAbsent(req.pluginId, k -> ConcurrentHashMap.newKeySet()).add(req.classKey);
+                }
+                // During actual retirement, releaseAllForPlugin may have
+                // removed the old classes before our publication. Remove only
+                // this candidate and restore the old loader only if it was
+                // still the live owner generation.
+                if (builderEpoch >= 0) requireDexBuilderPublication(req.pluginId, builderEpoch, retirement);
+            } catch (RuntimeException failure) {
+                if (builderEpoch >= 0) {
+                    CLASSES.remove(req.classKey, rec);
+                    rec.handler = null;
+                    if (req.pluginId != null) {
+                        Set<String> keys = PLUGIN_CLASSES.get(req.pluginId);
+                        if (keys != null) keys.remove(req.classKey);
+                        if (loaderPublished) rollbackBuilderLoader(req, retirement);
+                    }
+                }
+                throw failure;
             }
             return rec;
         }
     }
 
-    private static ClassRecord doGenerate(GenerationRequest req, ClassLoader resolveLoader) throws Exception {
+    private static ClassRecord doGenerate(GenerationRequest req, ClassLoader resolveLoader, long builderEpoch) throws Exception {
         Class<?> superclass = req.superclass;
         List<Class<?>> interfaces = req.interfaces;
         String classKey = req.classKey;
@@ -1096,28 +1226,32 @@ public final class ClassProxyFactory {
 
         if (!req.hooks.isEmpty()) {
             List<TypeId<?>> interfaceIds = Collections.unmodifiableList(new ArrayList<>(Arrays.asList(ifaceIds)));
-            for (DexMakerHook hook : req.hooks) {
-                hook.apply(dexMaker, proxyType, superType, interfaceIds);
-            }
+            applyDexMakerHooks(req.pluginId, req.hooks, builderEpoch, dexMaker, proxyType, superType, interfaceIds);
         }
 
         byte[] dex = dexMaker.generate();
+        if (builderEpoch >= 0) requireDexBuilderCurrent(req.pluginId, builderEpoch);
 
         // --- загрузка: цепочка InMemoryDexClassLoader ---
         Class<?> cls;
         synchronized (GENERATE_LOCK) {
             String loaderOwner = req.pluginId != null ? req.pluginId : NO_OWNER;
-            ClassLoader parent = PLUGIN_LOADERS.get(loaderOwner);
-            if (parent == null) {
-                parent = appClassLoader();
-            }
+            ClassLoader previous = PLUGIN_LOADERS.get(loaderOwner);
+            ClassLoader parent = previous != null ? previous : appClassLoader();
             InMemoryDexClassLoader loader = new InMemoryDexClassLoader(ByteBuffer.wrap(dex), parent);
             cls = loader.loadClass(className);
-            PLUGIN_LOADERS.put(loaderOwner, loader);
+            if (builderEpoch >= 0) {
+                requireDexBuilderCurrent(req.pluginId, builderEpoch);
+                req.priorBuilderLoader = previous;
+                req.newBuilderLoader = loader;
+            } else {
+                PLUGIN_LOADERS.put(loaderOwner, loader);
+            }
         }
 
         ClassRecord rec = new ClassRecord(cls);
         rec.owner = req.pluginId;
+        rec.requiresHooks = !req.hooks.isEmpty() || needsHooks(req.superclass);
         rec.handler = req.handler;
         rec.constructorNames.putAll(constructorNames);
         rec.peerField = publicField(cls, PEER_FIELD_NAME);
@@ -1837,7 +1971,7 @@ public final class ClassProxyFactory {
         }
     }
 
-    private static Object invokeStaticPython(String classKey, MethodRecord mr, Object[] args) {
+    private static Object invokeStaticPython(ClassRecord rec, String classKey, MethodRecord mr, Object[] args, long epoch) {
         try {
             if (!Python.isStarted()) {
                 return defaultValue(mr.returnType);
@@ -1850,6 +1984,7 @@ public final class ClassProxyFactory {
             callArgs[0] = classKey;
             callArgs[1] = mr.pyKey;
             System.arraycopy(args, 0, callArgs, 2, args.length);
+            if (!canDispatchProxy(rec, epoch)) return defaultValue(mr.returnType);
             return convertResult(module.callAttr(STATIC_ATTR, callArgs), mr.returnType);
         } catch (Throwable t) {
             FileLog.e(TAG + ": static dispatch failed for " + mr.pyKey, t);
@@ -1857,9 +1992,9 @@ public final class ClassProxyFactory {
         }
     }
 
-    private static Object ensurePeer(ClassRecord rec, String classKey, Object proxy) {
+    private static Object ensurePeer(ClassRecord rec, String classKey, Object proxy, long epoch) {
         Field field = rec.peerField;
-        if (field == null) {
+        if (field == null || !canDispatchProxy(rec, epoch)) {
             return null;
         }
         try {
@@ -1871,11 +2006,13 @@ public final class ClassProxyFactory {
             if (module == null) {
                 return null;
             }
+            if (!canDispatchProxy(rec, epoch)) return null;
             PyObject created = module.callAttr(PEER_ATTR, classKey, proxy);
-            if (created == null) {
+            if (created == null || !canDispatchProxy(rec, epoch)) {
                 return null;
             }
             synchronized (PEER_LOCK) {
+                if (!canDispatchProxy(rec, epoch)) return null;
                 Object again = field.get(proxy);
                 if (again != null) {
                     return again;
@@ -1941,7 +2078,8 @@ public final class ClassProxyFactory {
         return replaced;
     }
 
-    private static Object executeMvel(ClassRecord rec, MethodRecord mr, Object peer, Object proxy, Object[] args) {
+    private static Object executeMvel(ClassRecord rec, MethodRecord mr, Object peer, Object proxy, Object[] args, long epoch) {
+        if (!canDispatchProxy(rec, epoch)) return superOrDefault(mr, proxy, args);
         Object python = peer;
         if ((python == null || python == RETIRED_PEER) && rec.refPeerField != null && proxy != null) {
             try {
@@ -1972,13 +2110,20 @@ public final class ClassProxyFactory {
                 }
             }
             Serializable compiled = MVEL_CACHE.computeIfAbsent(mr.mvel, MVEL::compileExpression);
-            return safeResult(MVEL.executeExpression(compiled, proxy, vars), mr.returnType);
+            // Compiling can wait on another thread. Admit the expression only
+            // after compilation; once entered, never replay the host method.
+            if (canDispatchProxy(rec, epoch)) {
+                return safeResult(MVEL.executeExpression(compiled, proxy, vars), mr.returnType);
+            }
         } catch (Throwable t) {
             FileLog.e(TAG + ": MVEL failed for " + mr.pyKey, t);
             return defaultValue(mr.returnType);
         } finally {
             PluginRuntime.exit(previous);
         }
+        // A denied, not-yet-entered expression can use the normal host
+        // fallback outside the plugin runtime attribution.
+        return superOrDefault(mr, proxy, args);
     }
 
     static Object coerce(Object value, Class<?> type) {

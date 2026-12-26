@@ -13,14 +13,19 @@ PyPI responses are cached in-memory for the process lifetime.
 """
 
 import io
+import copy
+from contextlib import contextmanager
 import json
 import os
 import platform
 import re
 import hashlib
 import shutil
+import stat
 import sys
 import threading
+import tempfile
+import types
 import zipfile
 
 import importlib as _importlib
@@ -80,6 +85,11 @@ _lock = threading.RLock()
 _pypi_cache = {}          # normalized name -> PyPI JSON dict
 _sys_path_added = set()   # extracted package dirs already on sys.path
 _manifest_cache = None    # manifest dict, loaded lazily
+_manifest_load_error = None
+_startup_restore_attempted = False
+_preserve_lease = None  # opaque host token, protected by _lock
+_mutation_depth = 0  # also protected by _lock; reject reentrant lease during mutation
+_MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 
 
 # Paths / manifest
@@ -104,39 +114,365 @@ def _files_dir() -> str:
 
 
 def _shared_libs_dir() -> str:
-    path = os.path.join(_files_dir(), "plugins", "shared_libs")
+    files = os.path.realpath(_files_dir())
+    plugins = os.path.join(files, "plugins")
+    path = os.path.join(plugins, "shared_libs")
+    # Never follow a redirected engine directory, including an ancestor symlink.
+    if (os.path.realpath(plugins) != plugins or os.path.realpath(path) != path
+            or os.path.islink(plugins) or os.path.islink(path)):
+        raise RuntimeError("invalid managed pip directory")
     os.makedirs(path, exist_ok=True)
     return path
 
 
 def _manifest_path() -> str:
-    return os.path.join(_shared_libs_dir(), "manifest.json")
+    path = os.path.join(_shared_libs_dir(), "manifest.json")
+    if os.path.realpath(path) != path or os.path.islink(path):
+        raise RuntimeError("invalid pip manifest path")
+    return path
 
 
-def _load_manifest() -> dict:
-    global _manifest_cache
+def _load_manifest(strict=False) -> dict:
+    global _manifest_cache, _manifest_load_error
     with _lock:
         if _manifest_cache is not None:
+            if strict and _manifest_load_error is not None:
+                raise RuntimeError("pip manifest could not be read; replacement refused") from _manifest_load_error
             return _manifest_cache
         try:
-            with open(_manifest_path(), "r", encoding="utf-8") as handle:
-                data = json.load(handle)
+            with open(_manifest_path(), "rb") as handle:
+                raw = handle.read(_MAX_MANIFEST_BYTES + 1)
+            if len(raw) > _MAX_MANIFEST_BYTES:
+                raise ValueError("pip manifest is too large")
+            data = json.loads(raw)
             if not isinstance(data, dict) or not isinstance(data.get("packages"), dict):
                 raise ValueError("bad manifest shape")
             _manifest_cache = data
-        except Exception:
+            _manifest_load_error = None
+        except FileNotFoundError:
+            _manifest_cache = {"packages": {}}
+            _manifest_load_error = None
+        except Exception as exc:
+            _manifest_load_error = exc
+            if strict:
+                raise RuntimeError("pip manifest could not be read; replacement refused") from exc
             _manifest_cache = {"packages": {}}
         return _manifest_cache
 
 
+def _sync_dir(path: str) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _save_manifest() -> None:
-    with _lock:
+    with _mutation_scope():
         if _manifest_cache is None:
             return
-        tmp = _manifest_path() + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as handle:
-            json.dump(_manifest_cache, handle, indent=2, sort_keys=True)
-        os.replace(tmp, _manifest_path())
+        path = _manifest_path()
+        parent = os.path.dirname(path)
+        raw = json.dumps(_manifest_cache, indent=2, sort_keys=True).encode("utf-8")
+        if len(raw) > _MAX_MANIFEST_BYTES:
+            raise RuntimeError("pip manifest is too large")
+        fd, tmp = tempfile.mkstemp(prefix=".manifest-", suffix=".tmp", dir=parent)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(raw)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, path)
+            _sync_dir(parent)
+        finally:
+            if os.path.lexists(tmp):
+                os.unlink(tmp)
+
+
+def _managed_package_path(name, version, path=None):
+    if (type(name) is not str or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name)
+            or type(version) is not str or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.!+_-]{0,255}", version)):
+        raise RuntimeError("invalid managed pip package identity")
+    expected = os.path.join(_shared_libs_dir(), name, version)
+    if (os.path.realpath(expected) != expected or os.path.islink(expected) or os.path.islink(os.path.dirname(expected))
+            or (path is not None and (type(path) is not str or path != expected))):
+        raise RuntimeError("invalid managed pip package path")
+    return expected
+
+
+def _validate_entry_refs(entry):
+    if not isinstance(entry, dict) or type(entry.get("path")) is not str:
+        raise RuntimeError("invalid pip package entry")
+    refs = entry.get("plugins")
+    if not isinstance(refs, list) or not refs or any(type(ref) is not str or not ref for ref in refs):
+        raise RuntimeError("invalid pip dependency references")
+
+
+def _validate_manifest(manifest):
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("packages"), dict):
+        raise RuntimeError("invalid pip manifest")
+    identities = {}
+    for name, entry in manifest["packages"].items():
+        _validate_entry_refs(entry)
+        version = entry.get("version")
+        path = _managed_package_path(name, version, entry["path"])
+        identities[name] = {"version": version, "path": path}
+    return identities
+
+
+def _require_host():
+    loader = sys.modules.get("extera_utils.plugin_loader")
+    if loader is not None and (loader.caller_plugin_id() is not None or loader.thread_owner() is not None):
+        raise PermissionError("pip replacement state is private to the engine")
+
+
+def _require_pip_mutation_locked():
+    # Admission and the entire ref/file/save mutation use the same RLock.
+    # The host publishes the Java no-pip trial bit only AFTER acquiring the
+    # lease, so an already-admitted mutation can finish its durable save.
+    loader = sys.modules.get("extera_utils.plugin_loader")
+    blocked = getattr(loader, "pip_mutation_blocked", None)
+    if _preserve_lease is not None or (blocked is not None and blocked()):
+        raise RuntimeError("plugin dependency data is unavailable; this trial cannot mutate pip references")
+
+
+@contextmanager
+def _mutation_scope():
+    global _mutation_depth
+    with _lock:
+        _require_pip_mutation_locked()
+        _mutation_depth += 1
+        try:
+            yield
+        finally:
+            _mutation_depth -= 1
+
+
+def begin_preserve_lease(token: str) -> bool:
+    """Drain admitted mutations and close new admission atomically, host only."""
+    _require_host()
+    global _preserve_lease
+    if type(token) is not str or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", token):
+        return False
+    with _lock:
+        if _preserve_lease is not None or _mutation_depth != 0:
+            return False
+        _preserve_lease = token
+        return True
+
+
+def end_preserve_lease(token: str) -> bool:
+    """Retryable, exact-owner release. A foreign token cannot open admission."""
+    _require_host()
+    global _preserve_lease
+    if type(token) is not str or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", token):
+        return False
+    with _lock:
+        if _preserve_lease is None:
+            return True
+        if token != _preserve_lease:
+            return False
+        _preserve_lease = None
+        return True
+
+
+def _verify_relocated_package(name, version, expected):
+    """Prove a local, regular extracted-wheel identity without importing it.
+
+    The historical recorded path is deliberately never opened or resolved.
+    No new packages, references or guessed versions are inferred here.
+    """
+    if not os.path.isdir(expected) or os.path.islink(expected):
+        raise RuntimeError("relocated pip package artifacts are missing")
+    def fail_walk(error):
+        raise error
+    for directory, dirs, files in os.walk(expected, followlinks=False, onerror=fail_walk):
+        for item in dirs + files:
+            path = os.path.join(directory, item)
+            attrs = os.lstat(path)
+            if item in dirs:
+                if not stat.S_ISDIR(attrs.st_mode):
+                    raise RuntimeError("unsafe relocated pip package artifact")
+            elif not stat.S_ISREG(attrs.st_mode) or attrs.st_nlink != 1:
+                raise RuntimeError("unsafe relocated pip package artifact")
+    metadata_dirs = [item for item in os.listdir(expected) if item.endswith(".dist-info") and os.path.isdir(os.path.join(expected, item))]
+    if len(metadata_dirs) != 1:
+        raise RuntimeError("relocated pip package identity is unavailable")
+    metadata_path = os.path.join(expected, metadata_dirs[0], "METADATA")
+    from email.parser import BytesHeaderParser
+    with open(metadata_path, "rb") as handle:
+        raw = handle.read(4 * 1024 * 1024 + 1)
+    if len(raw) > 4 * 1024 * 1024:
+        raise RuntimeError("relocated pip package metadata is too large")
+    metadata = BytesHeaderParser().parsebytes(raw)
+    names = metadata.get_all("Name", [])
+    versions = metadata.get_all("Version", [])
+    if len(names) != 1 or len(versions) != 1 or _normalize(names[0]) != name or Version(versions[0]) != Version(version):
+        raise RuntimeError("relocated pip package identity does not match local artifacts")
+
+
+def _migrate_relocated_manifest(manifest):
+    """Rebase a complete, validated legacy ledger onto the current app root.
+
+    Startup only, after the Java journal recovery gate. Never infer ownership
+    from orphan directories, follow old paths, or repair truncated JSON.
+    """
+    _require_host()
+    _require_pip_mutation_locked()  # restore_sys_path owns _lock
+    global _manifest_cache
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("packages"), dict):
+        raise RuntimeError("invalid pip manifest")
+    updated = copy.deepcopy(manifest)
+    changed = False
+    for name, entry in updated["packages"].items():
+        _validate_entry_refs(entry)
+        version = entry.get("version")
+        expected = _managed_package_path(name, version)
+        recorded = entry["path"]
+        if recorded == expected:
+            continue
+        # Accept a legacy absolute, normalized managed path as identity text
+        # only. Its old root may be gone, redirected, or on another device.
+        old_root = os.path.dirname(os.path.dirname(recorded))
+        if (not os.path.isabs(recorded) or recorded.startswith("//")
+                or os.path.normpath(recorded) != recorded
+                or os.path.basename(old_root) != "shared_libs"
+                or os.path.basename(os.path.dirname(old_root)) != "plugins"
+                or recorded != os.path.join(old_root, name, version)):
+            raise RuntimeError("invalid managed pip package path")
+        entry["path"] = expected
+        changed = True
+    _validate_manifest(updated)
+    if not changed:
+        return manifest
+    # Do not publish a partly repaired ledger. Every retained package must
+    # have a matching, safe local artifact before any path is rewritten.
+    for name, entry in updated["packages"].items():
+        _verify_relocated_package(name, entry["version"], entry["path"])
+    _manifest_cache = updated
+    try:
+        _save_manifest()
+    except BaseException:
+        _manifest_cache = manifest
+        raise
+    return updated
+
+
+def snapshot_plugin_refs(plugin_id: str) -> dict:
+    """Return only this plugin's prior refs; the host authenticates the snapshot."""
+    _require_host()
+    with _mutation_scope():
+        manifest = _load_manifest(strict=True)
+        identities = _validate_manifest(manifest)
+        # The authenticated rollback record is only useful after a durable
+        # observation of the previous dependency state, not a dirty cache.
+        _save_manifest()
+        return {name: identity for name, identity in identities.items()
+                if plugin_id in manifest["packages"][name]["plugins"]}
+
+
+def _within_orphan(value, roots):
+    if type(value) is not str or not os.path.isabs(value):
+        return False
+    try:
+        canonical = os.path.realpath(value)
+        return any(canonical == root or canonical.startswith(root + os.sep) for root in roots)
+    except (OSError, ValueError):
+        return False
+
+
+def _evict_orphan_imports(paths):
+    roots = set(paths)
+    if not roots:
+        return
+    removed = {}
+    # Capture namespace paths before changing sys.path, since they are lazy.
+    for name, module in list(sys.modules.items()):
+        if not isinstance(module, types.ModuleType):
+            continue
+        attrs = types.ModuleType.__getattribute__(module, "__dict__")
+        owned = _within_orphan(attrs.get("__file__"), roots)
+        if not owned and attrs.get("__file__") is None:
+            namespace = attrs.get("__path__")
+            if (isinstance(namespace, (tuple, list)) or
+                    type(namespace).__module__ == "_frozen_importlib_external" and type(namespace).__name__ == "_NamespacePath"):
+                locations = list(namespace)
+                owned = bool(locations) and all(_within_orphan(loc, roots) for loc in locations)
+        if owned and sys.modules.get(name) is module:
+            removed[name] = sys.modules.pop(name)
+    for name, module in removed.items():
+        parent, sep, child = name.rpartition(".")
+        owner = sys.modules.get(parent) if sep else None
+        if isinstance(owner, types.ModuleType):
+            attrs = types.ModuleType.__getattribute__(owner, "__dict__")
+            if attrs.get(child) is module:
+                attrs.pop(child, None)
+    for path in list(sys.path):
+        if _within_orphan(path, roots):
+            sys.path.remove(path)
+            _sys_path_added.discard(path)
+    for path in list(_sys_path_added):
+        if _within_orphan(path, roots):
+            _sys_path_added.discard(path)
+    _importlib.invalidate_caches()
+
+
+def reconcile_plugin_refs(plugin_id: str, prior: dict) -> None:
+    """Undo only this trial's additions, never release another plugin's refs."""
+    _require_host()
+    global _manifest_cache
+    with _mutation_scope():
+        current = _load_manifest(strict=True)
+        identities = _validate_manifest(current)
+        if not isinstance(prior, dict):
+            raise RuntimeError("invalid previous pip dependency references")
+        for name, identity in prior.items():
+            if (not isinstance(identity, dict) or type(identity.get("path")) is not str
+                    or _managed_package_path(name, identity.get("version"), identity["path"]) != identity["path"]
+                    or identities.get(name) != identity):
+                # ensure_requirements never replaces existing versions. A missing
+                # or different prior version is not something rollback can guess.
+                raise RuntimeError("previous pip dependency identity changed")
+        updated = copy.deepcopy(current)
+        orphans = []
+        for name, entry in list(updated["packages"].items()):
+            refs = entry["plugins"]
+            if name in prior:
+                if plugin_id not in refs:
+                    refs.append(plugin_id)
+                continue
+            if plugin_id not in refs:
+                continue
+            entry["plugins"] = [ref for ref in refs if ref != plugin_id]
+            if not entry["plugins"]:
+                orphans.append(identities[name]["path"])
+                del updated["packages"][name]
+        # The authenticated A journal is still active. Clean only proven candidate
+        # orphans before publishing their removal from the manifest, so death in
+        # between leaves enough identity/ref information for startup to retry.
+        _evict_orphan_imports(orphans)
+        _bundled_versions.clear()
+        _provided.clear()
+        for path in orphans:
+            try:
+                if os.path.realpath(path) == path and os.path.isdir(path):
+                    shutil.rmtree(path)
+            except OSError as exc:
+                # Unregistered cache contents do not block another version and
+                # must never cause us to remove paths outside the managed root.
+                print(f"[exteraless:pip] orphan cleanup failed: {exc}", file=sys.stderr)
+        if updated != current:
+            _manifest_cache = updated
+            try:
+                _save_manifest()
+            except BaseException:
+                _manifest_cache = current
+                raise
+        else:
+            # A prior attempt may have published the manifest before a directory
+            # sync failure. Do not let A finish without durable directory state.
+            _sync_dir(_shared_libs_dir())
 
 
 def _normalize(name: str) -> str:
@@ -154,14 +490,21 @@ def _ensure_on_sys_path(path: str) -> None:
 
 def restore_sys_path() -> None:
     """Re-add every already-installed package to sys.path (engine start)."""
-    try:
-        manifest = _load_manifest()
-    except Exception:
-        return
-    for entry in list(manifest["packages"].values()):
-        path = entry.get("path")
-        if path and os.path.isdir(path):
-            _ensure_on_sys_path(path)
+    _require_host()
+    global _startup_restore_attempted
+    with _lock:
+        migrate = not _startup_restore_attempted
+        _startup_restore_attempted = True
+        manifest = _load_manifest(strict=True)
+        if migrate:
+            with _mutation_scope():
+                manifest = _migrate_relocated_manifest(manifest)
+        else:
+            _validate_manifest(manifest)
+        for entry in list(manifest["packages"].values()):
+            path = entry.get("path")
+            if path and os.path.isdir(path):
+                _ensure_on_sys_path(path)
 
 
 # PyPI resolution
@@ -361,13 +704,33 @@ def _download_and_install(normalized_name: str, version: Version, file_info: dic
     except requests.RequestException as e:
         raise RuntimeError(f"failed to download {normalized_name!r} {version}: {e}")
     _verify_digest(normalized_name, version, file_info, payload)
-    target = os.path.join(_shared_libs_dir(), normalized_name, str(version))
-    if os.path.isdir(target):
-        shutil.rmtree(target, ignore_errors=True)
+    target = _managed_package_path(normalized_name, str(version))
+    if os.path.lexists(target):
+        # An abandoned unregistered wheel directory may remain after an earlier
+        # crash or failed cleanup. Never overlay a new wheel on stale code.
+        if not os.path.isdir(target) or os.path.islink(target):
+            raise RuntimeError(f"invalid existing pip target for {normalized_name!r} {version}")
+        try:
+            shutil.rmtree(target)
+        except OSError as e:
+            raise RuntimeError(f"cannot clean previous pip target for {normalized_name!r} {version}") from e
+        if os.path.lexists(target):
+            raise RuntimeError(f"cannot clean previous pip target for {normalized_name!r} {version}")
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    # Reserve the clean directory exclusively under the pip mutation lock. If
+    # something appeared after cleanup, mkdir fails instead of reusing its files.
+    _managed_package_path(normalized_name, str(version), target)
+    try:
+        os.mkdir(target)
+    except OSError as e:
+        raise RuntimeError(f"cannot create clean pip target for {normalized_name!r} {version}") from e
     try:
         _safe_extract(payload, target)
     except Exception:
-        shutil.rmtree(target, ignore_errors=True)
+        # No ref or import path has been published. A failed cleanup only leaves
+        # an unregistered cache; the next attempt must remove it completely.
+        if os.path.realpath(target) == target and not os.path.islink(target):
+            shutil.rmtree(target, ignore_errors=True)
         raise
     return target
 
@@ -381,6 +744,12 @@ def ensure_requirements(plugin_id: str, requirements) -> None:
     missing pure-Python wheels or version conflicts with packages already
     installed for other plugins.
     """
+    with _mutation_scope():
+        _validate_manifest(_load_manifest(strict=True))
+        _ensure_requirements_locked(plugin_id, requirements)
+
+
+def _ensure_requirements_locked(plugin_id: str, requirements) -> None:
     if not requirements:
         return
     parsed = []
@@ -444,10 +813,11 @@ def ensure_requirements(plugin_id: str, requirements) -> None:
 
 def remove_requirements(plugin_id: str) -> None:
     """Drop *plugin_id* from every package's refcount; remove orphans."""
-    _bundled_versions.clear()
-    _provided.clear()
-    with _lock:
-        manifest = _load_manifest()
+    with _mutation_scope():
+        manifest = _load_manifest(strict=True)
+        identities = _validate_manifest(manifest)
+        _bundled_versions.clear()
+        _provided.clear()
         removed_paths = []
         for name in list(manifest["packages"]):
             entry = manifest["packages"][name]
@@ -455,16 +825,13 @@ def remove_requirements(plugin_id: str) -> None:
             if plugin_id in plugins:
                 plugins.remove(plugin_id)
             if not plugins:
-                path = entry.get("path")
-                if path:
+                path = identities[name]["path"]
+                if os.path.realpath(path) == path:
                     shutil.rmtree(path, ignore_errors=True)
                     removed_paths.append(path)
                 del manifest["packages"][name]
         _save_manifest()
-        for path in removed_paths:
-            _sys_path_added.discard(path)
-            while path in sys.path:
-                sys.path.remove(path)
+        _evict_orphan_imports(removed_paths)
 
 
 def installed_packages() -> dict:

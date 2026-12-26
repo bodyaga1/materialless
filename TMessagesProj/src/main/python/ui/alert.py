@@ -121,6 +121,26 @@ def _default_context():
     return _jclass("org.telegram.messenger.ApplicationLoader").applicationContext
 
 
+def _dialog_reference_state(builder):
+    # Resolve the genuine base instance dictionary, not a subclass property
+    # or __getattribute__ override. Capture it before the dialog's callback.
+    return vars(AlertDialogBuilder)["__dict__"].__get__(builder, AlertDialogBuilder)
+
+
+def _release_dialog_references(state):
+    # Host-only pre-dismiss bookkeeping, including after plugin OFF. Use
+    # built-in dict operations and exact type identity, not user descriptors,
+    # subclass dictionary methods or an object's dynamic __class__ property.
+    for name in ("_builder_ref", "_dialog_ref"):
+        value = dict.get(state, name)
+        if value is not None and type(value) is not _Weak:
+            try:
+                dict.__setitem__(state, name, _Weak(value))
+            except Exception:
+                pass
+    dict.__setitem__(state, "_proxies", [])
+
+
 class AlertDialogBuilder:
     """Fluent wrapper around AlertDialog.Builder (see the plugin docs)."""
 
@@ -198,11 +218,12 @@ class AlertDialogBuilder:
         try:
             from java import dynamic_proxy
             OnDismissListener = _jclass("android.content.DialogInterface$OnDismissListener")
-            builder_self = self
+            state = _dialog_reference_state(self)
+            cleanup = _release_dialog_references
 
             class _PreDismiss(dynamic_proxy(OnDismissListener)):
                 def onDismiss(self, dialog):
-                    safe_call(builder_self._release_java_objects)
+                    safe_call(cleanup, state)
 
             proxy = _PreDismiss()
             self._builder.setOnPreDismissListener(proxy)
@@ -212,14 +233,7 @@ class AlertDialogBuilder:
     def _release_java_objects(self):
         """Hold the Java builder/dialog weakly once dismissed, breaking the
         Python <-> Java reference cycle through the listener proxies."""
-        for name in ("_builder_ref", "_dialog_ref"):
-            value = getattr(self, name)
-            if value is not None and not isinstance(value, _Weak):
-                try:
-                    setattr(self, name, _Weak(value))
-                except Exception:
-                    pass
-        self._proxies = []
+        _release_dialog_references(_dialog_reference_state(self))
 
     # ---- content ----
 

@@ -76,19 +76,41 @@ public class MP4Builder {
         currentMp4Movie = mp4Movie;
 
         fos = new FileOutputStream(mp4Movie.getCacheFile());
-        fc = fos.getChannel();
+        try {
+            fc = fos.getChannel();
 
-        FileTypeBox fileTypeBox = createFileTypeBox(hevc);
-        fileTypeBox.getBox(fc);
-        dataOffset += fileTypeBox.getSize();
-        wroteSinceLastMdat += dataOffset;
-        splitMdat = split;
+            FileTypeBox fileTypeBox = createFileTypeBox(hevc);
+            fileTypeBox.getBox(fc);
+            dataOffset += fileTypeBox.getSize();
+            wroteSinceLastMdat += dataOffset;
+            splitMdat = split;
 
-        mdat = new InterleaveChunkMdat();
+            mdat = new InterleaveChunkMdat();
 
-        sizeBuffer = ByteBuffer.allocateDirect(4);
+            sizeBuffer = ByteBuffer.allocateDirect(4);
 
-        return this;
+            return this;
+        } catch (Exception | Error failure) {
+            closeOutputAfterFailure(failure);
+            throw failure;
+        }
+    }
+
+    // The stream owns its associated channel/descriptor. Close only that owner,
+    // even on failed initialization or if finalization is attempted again.
+    private void closeOutput() throws IOException {
+        FileOutputStream output = fos;
+        fos = null;
+        fc = null;
+        if (output != null) output.close();
+    }
+
+    private void closeOutputAfterFailure(Throwable failure) {
+        try {
+            closeOutput();
+        } catch (Exception | Error closeFailure) {
+            if (closeFailure != failure) failure.addSuppressed(closeFailure);
+        }
     }
 
     private void flushCurrentMdat() throws Exception {
@@ -191,28 +213,32 @@ public class MP4Builder {
     }
 
     public void finishMovie() throws Exception {
-        if (mdat.getContentSize() != 0) {
-            flushCurrentMdat();
-        }
-
-        for (Track track : currentMp4Movie.getTracks()) {
-            List<Sample> samples = track.getSamples();
-            long[] sizes = new long[samples.size()];
-            for (int i = 0; i < sizes.length; i++) {
-                sizes[i] = samples.get(i).getSize();
+        try {
+            if (mdat.getContentSize() != 0) {
+                flushCurrentMdat();
             }
-            track2SampleSizes.put(track, sizes);
+
+            for (Track track : currentMp4Movie.getTracks()) {
+                List<Sample> samples = track.getSamples();
+                long[] sizes = new long[samples.size()];
+                for (int i = 0; i < sizes.length; i++) {
+                    sizes[i] = samples.get(i).getSize();
+                }
+                track2SampleSizes.put(track, sizes);
+            }
+
+            Box moov = createMovieBox(currentMp4Movie);
+            moov.getBox(fc);
+            fos.flush();
+            if (allowSyncFiles) {
+                fos.getFD().sync();
+            }
+        } catch (Exception | Error failure) {
+            closeOutputAfterFailure(failure);
+            throw failure;
         }
 
-        Box moov = createMovieBox(currentMp4Movie);
-        moov.getBox(fc);
-        fos.flush();
-        if (allowSyncFiles) {
-            fos.getFD().sync();
-        }
-
-        fc.close();
-        fos.close();
+        closeOutput();
     }
 
     public void finishMovie(File into) throws Exception {

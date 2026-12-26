@@ -6,8 +6,8 @@ Archive layout of the .elyx container:
   - all refmap paths are relative to the archive root
 
 Installed layout (host plugins dir):
-  <plugins_dir>/.elyx_extracted/<plugin_id>/<content-sha256[:16]>/   extracted archive
-  <plugins_dir>/elyx_local_libs/<plugin_id>/<wheel-stem>/             extracted wheels
+  <plugins_dir>/.elyx_extracted/<plugin_id>/<generation>/             extracted archive
+  <plugins_dir>/elyx_local_libs/<plugin_id>/<generation>/<wheel-stem>/ extracted wheels
 
 The content-addressed extraction subdir makes reloads safe: a changed archive
 extracts to a fresh directory while the old one is removed after a successful
@@ -16,10 +16,15 @@ load.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
+import stat
+import tempfile
+import uuid
 import zipfile
 from typing import Dict, List, Optional, Tuple
 
@@ -27,6 +32,7 @@ import yaml
 
 from .errors import (
     ElyxArchiveError,
+    ElyxArchiveReadError,
     MetainfoNotFoundError,
     RefmapError,
     RefmapNotFoundError,
@@ -85,7 +91,7 @@ def open_archive(path: str) -> zipfile.ZipFile:
     except zipfile.BadZipFile as e:
         raise ElyxArchiveError(f"{path!r} is not a valid ZIP/Elyx archive: {e}")
     except OSError as e:
-        raise ElyxArchiveError(f"cannot read archive {path!r}: {e}")
+        raise ElyxArchiveReadError(f"cannot read archive {path!r}: {e}") from e
     try:
         _validate_archive(archive)
     except Exception:
@@ -104,10 +110,28 @@ def archive_digest(path: str) -> str:
 
 
 def read_member(zf: zipfile.ZipFile, name: str) -> bytes:
+    # Metadata must be readable from the reviewed archive without a password.
+    # Inspect the exact member's ZIP entry before read(): zipfile reports these
+    # declared unsupported formats as RuntimeError/NotImplementedError, which
+    # are otherwise indistinguishable from unavailable decompression or I/O.
     try:
-        return zf.read(name)
+        info = zf.getinfo(name)
     except KeyError:
+        info = None
+    if info is None:
+        # This specific missing-entry lookup is a proven format failure, not
+        # an unexpected KeyError from inside decompression.
         raise ElyxArchiveError(f"archive member {name!r} not found")
+    if info.flag_bits & ((1 << 0) | (1 << 6)):
+        raise ElyxArchiveError(f"archive metadata member {name!r} is encrypted; password-protected metadata is unsupported")
+    if info.flag_bits & (1 << 5):
+        raise ElyxArchiveError(f"archive metadata member {name!r} uses unsupported ZIP patched data")
+    if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED,
+                                  zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+        raise ElyxArchiveError(f"archive metadata member {name!r} uses unsupported ZIP compression {info.compress_type}")
+    # Missing support modules, read errors and resource failures still flow to
+    # the metadata reader as indeterminate. Do not blanket-convert exceptions.
+    return zf.read(info)
 
 
 def _root_names(zf: zipfile.ZipFile) -> set:
@@ -200,37 +224,176 @@ def _safe_extract(zf: zipfile.ZipFile, dest: str) -> None:
     zf.extractall(dest)
 
 
-def extract_archive(path: str, plugins_dir: str, plugin_id: str) -> Tuple[str, str]:
-    """Extract the archive content-addressed; returns (digest, extract_dir).
+@contextlib.contextmanager
+def verified_archive_snapshot(path: str, plugins_dir: str):
+    """Spool one bounded immutable ZIP snapshot for hash, metadata, extraction."""
+    digest = hashlib.sha256()
+    total = 0
+    # The compressed archive may include ZIP headers and compression overhead.
+    max_bytes = MAX_ARCHIVE_UNCOMPRESSED_BYTES + 32 * 1024 * 1024
+    with tempfile.SpooledTemporaryFile(max_size=1024 * 1024, dir=plugins_dir) as snapshot:
+        with open(path, "rb") as source:
+            for chunk in iter(lambda: source.read(65536), b""):
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ElyxArchiveError("archive exceeds compressed size limit")
+                digest.update(chunk)
+                snapshot.write(chunk)
+        snapshot.seek(0)
+        with open_archive(snapshot) as zf:
+            yield zf, digest.hexdigest()
 
-    Reuses an existing complete extraction of identical content, so reloads of
-    an unchanged archive are cheap.
-    """
-    digest = archive_digest(path)
-    stamp = digest[:16]
-    base = os.path.join(plugins_dir, EXTRACTED_DIRNAME, plugin_id)
-    dest = os.path.join(base, stamp)
-    marker = os.path.join(dest, _COMPLETE_MARKER)
-    if os.path.isfile(marker):
-        _link_reference_dir(plugins_dir, plugin_id, dest)
-        return digest, dest
 
+def _checked_artifact_base(plugins_dir: str, parent: str, plugin_id: str) -> str:
+    if not plugin_id or plugin_id in (".", "..") or os.path.basename(plugin_id) != plugin_id:
+        raise ElyxArchiveError("invalid plugin artifact identity")
+    root = os.path.realpath(plugins_dir)
+    parent_path = os.path.join(root, parent)
+    base = os.path.join(parent_path, plugin_id)
+    if os.path.realpath(parent_path) != parent_path or os.path.realpath(base) != base:
+        raise ElyxArchiveError("plugin artifact root must not be a symlink")
     os.makedirs(base, exist_ok=True)
-    tmp = os.path.join(base, f".{stamp}.tmp{os.getpid()}")
-    shutil.rmtree(tmp, ignore_errors=True)
-    shutil.rmtree(dest, ignore_errors=True)  # drop a partial previous attempt
-    os.makedirs(tmp, exist_ok=True)
+    if os.path.realpath(parent_path) != parent_path or os.path.realpath(base) != base:
+        raise ElyxArchiveError("plugin artifact root must not be a symlink")
+    return base
+
+
+def _valid_generation(digest: str, generation: str) -> bool:
+    return bool(re.fullmatch(r"[0-9a-f]{64}", digest) and (
+        generation == digest[:16] or re.fullmatch(re.escape(digest) + r"-[0-9a-f]{32}", generation)))
+
+
+def committed_generation(value: Optional[str], digest: str) -> Optional[str]:
+    """Signed host pointer is digest:generation, never a caller-supplied path."""
+    if not value or ":" not in value:
+        return None
+    stored, generation = value.split(":", 1)
+    return generation if stored == digest and _valid_generation(digest, generation) else None
+
+
+def _safe_generation_tree(root: str) -> bool:
+    """Never reuse a generation with a link to mutable external code/data."""
     try:
-        with open_archive(path) as zf:
-            _safe_extract(zf, tmp)
-        with open(os.path.join(tmp, _COMPLETE_MARKER), "w") as handle:
+        if os.path.islink(root) or os.path.realpath(root) != root or not os.path.isdir(root):
+            return False
+        def failed(error):
+            raise error
+        for parent, directories, files in os.walk(root, followlinks=False, onerror=failed):
+            for name in directories:
+                if os.path.islink(os.path.join(parent, name)):
+                    return False
+            for name in files:
+                item = os.lstat(os.path.join(parent, name))
+                if not stat.S_ISREG(item.st_mode) or item.st_nlink != 1:
+                    return False
+        return True
+    except OSError:
+        return False
+
+
+def _complete_generation(dest: str, digest: str) -> bool:
+    if not _safe_generation_tree(dest):
+        return False
+    marker = os.path.join(dest, _COMPLETE_MARKER)
+    try:
+        if os.path.islink(marker) or os.stat(marker).st_nlink != 1:
+            return False
+        with open(marker, "r", encoding="ascii") as handle:
+            return handle.read(65) == digest
+    except (OSError, UnicodeError):
+        return False
+
+
+def extract_archive(path: str, plugins_dir: str, plugin_id: str, *, snapshot=None,
+                    fresh=False, committed=None) -> Tuple[str, str]:
+    """Select committed generation for ordinary reload, or fresh isolated one.
+
+    Fresh candidate/experimental loads never replace a previous extraction,
+    even when identical archive bytes have a different live-synced tree.
+    Legacy digest directories remain readable/migratable for ordinary reload.
+    """
+    digest = archive_digest(path) if snapshot is None else snapshot[1]
+    base = _checked_artifact_base(plugins_dir, EXTRACTED_DIRNAME, plugin_id)
+    generation = committed_generation(committed, digest)
+    if not fresh:
+        # Never choose abandoned trial generations by scanning the directory.
+        selected = generation or digest[:16]
+        dest = os.path.join(base, selected)
+        if _complete_generation(dest, digest):
+            _link_reference_dir(plugins_dir, plugin_id, dest)
+            return digest, dest
+        # First ordinary extraction keeps the legacy deterministic directory;
+        # invalid/missing committed generation is rebuilt under a new name.
+        generation = digest[:16] if generation is None and not os.path.lexists(dest) else None
+    else:
+        generation = None
+    if generation is None:
+        generation = digest + "-" + uuid.uuid4().hex
+    dest = os.path.join(base, generation)
+    if os.path.lexists(dest):
+        raise ElyxArchiveError("plugin artifact generation already exists")
+    tmp = tempfile.mkdtemp(prefix=".trial-", dir=base)
+    try:
+        if snapshot is None:
+            with open_archive(path) as zf:
+                _safe_extract(zf, tmp)
+        else:
+            _safe_extract(snapshot[0], tmp)
+        marker = os.path.join(tmp, _COMPLETE_MARKER)
+        if os.path.lexists(marker):
+            raise ElyxArchiveError("archive contains a reserved completion marker")
+        with open(marker, "x", encoding="ascii") as handle:
             handle.write(digest)
-        os.replace(tmp, dest)
-    except Exception:
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.rename(tmp, dest)
+    except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
     _link_reference_dir(plugins_dir, plugin_id, dest)
     return digest, dest
+
+
+def reviewed_executable_hashes(zf, extract_dir: str, refmap, wheel_dirs):
+    """Expected source/bytecode hashes derived from the approved archive bytes."""
+    hashes = {}
+    total = 0
+    def members(container, root):
+        nonlocal total
+        _validate_archive(container)
+        for info in container.infolist():
+            if info.is_dir() or not info.filename.endswith((".py", ".pyc", ".json", ".yml", ".yaml", ".txt")):
+                continue
+            total += info.file_size
+            if total > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
+                raise ElyxArchiveError("reviewed executable files exceed aggregate size limit")
+            target = os.path.realpath(os.path.join(root, info.filename))
+            if target in hashes or os.path.commonpath((os.path.realpath(root), target)) != os.path.realpath(root):
+                raise ElyxArchiveError("ambiguous reviewed executable path")
+            digest = hashlib.sha256()
+            with container.open(info) as handle:
+                for chunk in iter(lambda: handle.read(65536), b""):
+                    digest.update(chunk)
+            hashes[target] = digest.hexdigest()
+    members(zf, extract_dir)
+    declared = refmap.get("wheels")
+    if declared:
+        prefix = declared.strip("/") + "/"
+        destinations = {os.path.basename(path): path for path in wheel_dirs}
+        for info in zf.infolist():
+            tail = info.filename[len(prefix):] if info.filename.startswith(prefix) else ""
+            if not tail.endswith(".whl") or "/" in tail:
+                continue
+            dest = destinations.get(os.path.splitext(tail)[0])
+            if dest is None:
+                raise ElyxArchiveError("reviewed wheel extraction is missing")
+            with tempfile.SpooledTemporaryFile(max_size=1024 * 1024, dir=os.path.dirname(extract_dir)) as wheel:
+                with zf.open(info) as source:
+                    shutil.copyfileobj(source, wheel, 65536)
+                wheel.seek(0)
+                with zipfile.ZipFile(wheel) as nested:
+                    members(nested, dest)
+    return hashes
 
 
 def reference_dir(plugins_dir: str, plugin_id: str) -> str:
@@ -248,9 +411,14 @@ def module_root(plugins_dir: str, plugin_id: str, extract_dir: str) -> str:
 
 
 def _link_reference_dir(plugins_dir: str, plugin_id: str, dest: str) -> None:
-    link = reference_dir(plugins_dir, plugin_id)
+    link = reference_dir(os.path.realpath(plugins_dir), plugin_id)
+    parent = os.path.dirname(link)
+    if os.path.realpath(parent) != parent:
+        raise ElyxArchiveError("plugin reference root must not be a symlink")
+    os.makedirs(parent, exist_ok=True)
+    if os.path.realpath(parent) != parent:
+        raise ElyxArchiveError("plugin reference root must not be a symlink")
     try:
-        os.makedirs(os.path.dirname(link), exist_ok=True)
         if os.path.realpath(link) == os.path.realpath(dest):
             return
         tmp_link = link + f".tmp{os.getpid()}"
@@ -275,40 +443,44 @@ def _drop_path(path: str) -> None:
         shutil.rmtree(path, ignore_errors=True)
 
 
-def cleanup_stale_extractions(plugins_dir: str, plugin_id: str, keep_digest: str) -> None:
-    """Remove extraction dirs of previous content versions (after a reload)."""
-    base = os.path.join(plugins_dir, EXTRACTED_DIRNAME, plugin_id)
-    keep = keep_digest[:16]
-    if not os.path.isdir(base):
-        return
-    for entry in os.listdir(base):
-        if entry != keep:
-            shutil.rmtree(os.path.join(base, entry), ignore_errors=True)
+def cleanup_stale_generations(plugins_dir: str, plugin_id: str, digest: str, generation: str) -> None:
+    """Only after successful non-trial load and durable pointer publication."""
+    if not _valid_generation(digest, generation):
+        raise ElyxArchiveError("invalid committed artifact generation")
+    for parent in (EXTRACTED_DIRNAME, LOCAL_LIBS_DIRNAME):
+        base = _checked_artifact_base(plugins_dir, parent, plugin_id)
+        for entry in os.listdir(base):
+            if entry != generation:
+                _drop_path(os.path.join(base, entry))
 
 
 def purge_plugin_dirs(plugins_dir: str, plugin_id: str) -> None:
     """Remove every on-disk artifact of a plugin (used by uninstall)."""
-    shutil.rmtree(os.path.join(plugins_dir, EXTRACTED_DIRNAME, plugin_id),
-                  ignore_errors=True)
-    shutil.rmtree(os.path.join(plugins_dir, LOCAL_LIBS_DIRNAME, plugin_id),
-                  ignore_errors=True)
-    _drop_path(reference_dir(plugins_dir, plugin_id))
+    if not plugin_id or plugin_id in (".", "..") or os.path.basename(plugin_id) != plugin_id:
+        raise ElyxArchiveError("invalid plugin artifact identity")
+    root = os.path.realpath(plugins_dir)
+    for parent in (EXTRACTED_DIRNAME, LOCAL_LIBS_DIRNAME, REFERENCE_DIRNAME):
+        artifact_parent = os.path.join(root, parent)
+        if os.path.realpath(artifact_parent) != artifact_parent:
+            continue  # never delete via a compromised intermediate symlink
+        _drop_path(os.path.join(artifact_parent, plugin_id))
 
 
 # Bundled wheels
 
 def process_wheels(extract_dir: str, refmap: Dict[str, str],
-                   plugins_dir: str, plugin_id: str) -> List[str]:
+                   plugins_dir: str, plugin_id: str, *, fresh=False, approved_snapshot=None) -> List[str]:
     """Extract bundled .whl files into plugin-local lib storage.
 
-    Per the spec: only direct .whl children of the refmap `wheels` directory are
-    considered; a wheel already extracted under the same filename stem is
-    skipped; stale extracted dirs absent from the current release are removed.
+    Each extraction generation owns its wheel directories. A same-stem wheel
+    from another archive or a failed trial can never be reused or overwritten.
+    Live-sync reload of one generation also checks each wheel's content digest.
 
     Returns the list of extracted wheel directories (to be appended to the
     plugin's namespace search path — never to global sys.path).
     """
     declared = refmap.get("wheels")
+    wheel_members = {}
     if not declared:
         wheels: List[str] = []
     else:
@@ -317,45 +489,100 @@ def process_wheels(extract_dir: str, refmap: Dict[str, str],
             raise ElyxArchiveError(
                 f"wheels directory {declared!r} declared in refmap does not exist"
             )
-        wheels = sorted(
-            os.path.join(wheels_dir, name)
-            for name in os.listdir(wheels_dir)
-            if name.endswith(".whl")
-            and os.path.isfile(os.path.join(wheels_dir, name))
-        )
+        if approved_snapshot is not None:
+            prefix = declared.strip("/") + "/"
+            for info in approved_snapshot.infolist():
+                tail = info.filename[len(prefix):] if info.filename.startswith(prefix) else ""
+                if not tail.endswith(".whl") or "/" in tail or info.is_dir():
+                    continue
+                if tail in wheel_members:
+                    raise ElyxArchiveError("ambiguous reviewed wheel entry")
+                wheel_members[tail] = info
+            wheels = sorted(os.path.join(wheels_dir, name) for name in wheel_members)
+        else:
+            wheels = sorted(
+                os.path.join(wheels_dir, name)
+                for name in os.listdir(wheels_dir)
+                if name.endswith(".whl")
+                and os.path.isfile(os.path.join(wheels_dir, name))
+            )
 
-    libs_root = os.path.join(plugins_dir, LOCAL_LIBS_DIRNAME, plugin_id)
-    expected_stems = {os.path.splitext(os.path.basename(w))[0] for w in wheels}
-    extracted: List[str] = []
-
+    extraction_base = _checked_artifact_base(plugins_dir, EXTRACTED_DIRNAME, plugin_id)
+    extract_dir = os.path.abspath(extract_dir)
+    generation = os.path.basename(extract_dir)
+    if os.path.dirname(extract_dir) != extraction_base or os.path.realpath(extract_dir) != extract_dir:
+        raise ElyxArchiveError("invalid wheel extraction generation")
+    try:
+        with open(os.path.join(extract_dir, _COMPLETE_MARKER), "r", encoding="ascii") as marker:
+            archive_hash = marker.read(65)
+        if not _valid_generation(archive_hash, generation):
+            raise ElyxArchiveError("invalid wheel extraction generation marker")
+    except (OSError, UnicodeError) as e:
+        raise ElyxArchiveError("wheel extraction generation marker unavailable") from e
+    libs_base = _checked_artifact_base(plugins_dir, LOCAL_LIBS_DIRNAME, plugin_id)
+    libs_root = os.path.join(libs_base, generation)
+    if os.path.realpath(libs_root) != libs_root:
+        raise ElyxArchiveError("wheel generation must not be a symlink")
     if wheels:
         os.makedirs(libs_root, exist_ok=True)
+        if os.path.realpath(libs_root) != libs_root:
+            raise ElyxArchiveError("wheel generation must not be a symlink")
+    expected_stems = {os.path.splitext(os.path.basename(w))[0] for w in wheels}
+    extracted: List[str] = []
     for wheel_path in wheels:
         stem = os.path.splitext(os.path.basename(wheel_path))[0]
+        if not stem or stem in (".", ".."):
+            raise ElyxArchiveError("invalid wheel name")
         dest = os.path.join(libs_root, stem)
         marker = os.path.join(dest, _WHEEL_MARKER)
-        if not os.path.isfile(marker):
-            tmp = dest + f".tmp{os.getpid()}"
-            shutil.rmtree(tmp, ignore_errors=True)
-            shutil.rmtree(dest, ignore_errors=True)
-            os.makedirs(tmp, exist_ok=True)
+        # Snapshot exact wheel bytes once for both digest and extraction.
+        with tempfile.SpooledTemporaryFile(max_size=1024 * 1024, dir=libs_root) as wheel:
+            digest = hashlib.sha256()
+            source = (approved_snapshot.open(wheel_members[os.path.basename(wheel_path)])
+                      if approved_snapshot is not None else open(wheel_path, "rb"))
+            with source:
+                size = 0
+                for chunk in iter(lambda: source.read(65536), b""):
+                    size += len(chunk)
+                    if size > MAX_ARCHIVE_MEMBER_BYTES:
+                        raise ElyxArchiveError("bundled wheel exceeds size limit")
+                    digest.update(chunk)
+                    wheel.write(chunk)
+            wheel_digest = digest.hexdigest()
+            complete = False
             try:
-                with zipfile.ZipFile(wheel_path) as zf:
-                    _safe_extract(zf, tmp)  # wheels get the same traversal guard
-                with open(os.path.join(tmp, _WHEEL_MARKER), "w") as handle:
-                    handle.write(stem)
-                os.replace(tmp, dest)
-            except Exception:
-                shutil.rmtree(tmp, ignore_errors=True)
-                raise ElyxArchiveError(
-                    f"cannot extract bundled wheel {os.path.basename(wheel_path)!r}"
-                )
+                if not fresh and _safe_generation_tree(dest) and not os.path.islink(marker) and os.stat(marker).st_nlink == 1:
+                    with open(marker, "r", encoding="ascii") as handle:
+                        complete = handle.read(65) == wheel_digest
+            except (OSError, UnicodeError):
+                pass
+            if not complete:
+                tmp = tempfile.mkdtemp(prefix=".wheel-", dir=libs_root)
+                try:
+                    wheel.seek(0)
+                    with zipfile.ZipFile(wheel) as zf:
+                        _safe_extract(zf, tmp)
+                    complete_marker = os.path.join(tmp, _WHEEL_MARKER)
+                    if os.path.lexists(complete_marker):
+                        raise ElyxArchiveError("wheel contains a reserved completion marker")
+                    with open(complete_marker, "x", encoding="ascii") as handle:
+                        handle.write(wheel_digest)
+                        handle.flush()
+                        os.fsync(handle.fileno())
+                    # Only this generation is touched, after its replacement
+                    # wheel is complete. Other generations remain available.
+                    _drop_path(dest)
+                    os.rename(tmp, dest)
+                except Exception:
+                    shutil.rmtree(tmp, ignore_errors=True)
+                    raise ElyxArchiveError(f"cannot extract bundled wheel {os.path.basename(wheel_path)!r}")
         extracted.append(dest)
 
-    # Remove stale extractions from previous releases of this plugin.
+    # Stale wheels in the same generation are live-sync artifacts; other
+    # generations are never pruned here, including the rollback source.
     if os.path.isdir(libs_root):
         for entry in os.listdir(libs_root):
             if entry not in expected_stems:
-                shutil.rmtree(os.path.join(libs_root, entry), ignore_errors=True)
+                _drop_path(os.path.join(libs_root, entry))
 
     return extracted

@@ -20,6 +20,17 @@ object LocalPremiumStatusHelper {
     @JvmStatic
     fun getDocumentId(user: TLRPC.User?): Long? = getStatus(user)?.documentId
 
+    /** Identifies an ornament cached in User independently of whether it is still visible. */
+    @JvmStatic
+    fun getStoredDocumentId(user: TLRPC.User?): Long? {
+        if (user == null || !isLocalUser(user.id)) return null
+        // A disabled feature must not migrate an unscoped legacy value to another account.
+        if (!loadedUsers.contains(user.id) && NaConfig.getPreferences().contains(KEY_PREFIX + user.id)) {
+            initForUser(user.id)
+        }
+        return dataMap[user.id]?.documentId
+    }
+
     @JvmStatic
     fun getStatus(user: TLRPC.User?): LocalEmojiStatusData? {
         if (!NekoConfig.localPremium.Bool()) return null

@@ -15,6 +15,8 @@ public class PluginSettingsTest extends Instrumentation {
     final ArrayList<JSONObject> rows = new ArrayList<>();
     final Map<Object,JSONObject> rowsByItem = new IdentityHashMap<>();
     String lastJson, subPageJson;
+    PluginsController.SettingsAdmission settingsAdmission;
+    AlertDialog settingsEditDialog;
     int[] subPageIndex;
     String[] subPageOwners;
     final List<String> failures = new ArrayList<>();
@@ -30,6 +32,10 @@ public class PluginSettingsTest extends Instrumentation {
     static class PluginsController {
         static final PluginsController engine = new PluginsController();
         static PluginsController getInstance() { return engine; }
+        static class SettingsAdmission {}
+        SettingsAdmission current = new SettingsAdmission();
+        SettingsAdmission capturePluginSettingsAdmission(String id) { return current; }
+        boolean isPluginSettingsAdmissionCurrent(SettingsAdmission admission) { return admission != null && admission == current; }
         String json;
         String getPluginSettingsJson(String id) { return json; }
         void notifySettingChanged(String id,String key,String value) { throw new AssertionError("write on open"); }
@@ -47,8 +53,9 @@ public class PluginSettingsTest extends Instrumentation {
     }
     static class R { static class string { static int Cancel; } }
     String getString(int id) { return "Cancel"; }
-    void showDialog(AlertDialog dialog) { dialogs++; }
+    AlertDialog showDialog(AlertDialog dialog, android.content.DialogInterface.OnDismissListener listener) { dialogs++; return dialog; }
     Context getParentActivity() { return getTargetContext(); }
+    boolean applySettingFromUi(PluginsController.SettingsAdmission admission,String key,String value) { throw new AssertionError("write on open"); }
     void scheduleVisibilityCheck() {}
     void refreshItems() {}
     // METHODS
@@ -68,6 +75,10 @@ public class PluginSettingsTest extends Instrumentation {
             check(rows.size()==1 && rows.get(0).optString("row_id").equals("A"), "lost rows on failed load " + bad);
         }
         load("[]"); check(rows.isEmpty(),"empty response retained actions");
+        load("[" + a + "]");
+        PluginsController.engine.current = null;
+        load(null); check(rows.isEmpty() && lastJson == null, "retired owner kept rows");
+        PluginsController.engine.current = new PluginsController.SettingsAdmission();
         subPageIndex = new int[]{0}; subPageOwners = new String[]{"A"};
         load("[" + b + "," + a + "]");
         check(rows.size()==1 && rows.get(0).optString("key").equals("gain"), "page failed to follow owner");

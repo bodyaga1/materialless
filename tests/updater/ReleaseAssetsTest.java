@@ -63,6 +63,15 @@ public class ReleaseAssetsTest {
         expect("x86_64", "client-x86_64.apk", "client-x86_64.zip", "client-x86_64.apk");
         expect("arm64-v8a", "client.apk", "client.apk");
         expect("arm64-v8a", null, "mapping.zip", "source.zip", "symbols.zip");
+        Build.SUPPORTED_ABIS = new String[]{"arm64-v8a"};
+        JSONObject lower = pickAsset(new JSONArray("materialless-v1.9.3-beta.1-abcdef0-1347.apk"), 1348);
+        if (lower != null) throw new AssertionError("semantic-version increase cannot offer a lower Android code");
+        JSONObject equal = pickAsset(new JSONArray("materialless-v1.9.2-abcdef0-1348.apk"), 1348);
+        if (equal == null) throw new AssertionError("equal-code beta to Stable is valid");
+        JSONObject fallback = pickAsset(new JSONArray("materialless-v1.9.3-beta.1-abcdef0-1347-arm64-v8a.apk", "materialless-v1.9.2-abcdef0-1348.apk"), 1348);
+        if (fallback == null || !fallback.name.endsWith("1348.apk")) throw new AssertionError("skip lower code before ABI selection");
+        if (pickAsset(new JSONArray("materialless-v1.9.3-beta.1-abcdef0-1349.apk"), 1348) == null) throw new AssertionError("higher code is valid");
+        if (pickAsset(new JSONArray("old-release.apk"), 1348) == null) throw new AssertionError("unknown legacy name is not assumed to be a downgrade");
         checkArchive(false);
         checkArchive(true);
         System.out.println("Release APK selection: all checks passed");

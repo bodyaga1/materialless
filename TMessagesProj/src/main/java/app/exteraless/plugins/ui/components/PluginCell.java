@@ -112,21 +112,23 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
         final boolean pinned;
         final boolean isNew;
         final boolean compact;
+        final boolean quarantined;
         final PluginCellDelegate delegate;
 
         Model(Plugin plugin, boolean pinned, boolean isNew, boolean compact, PluginCellDelegate delegate) {
             this.plugin = plugin;
-            this.isNew = isNew;
             this.delegate = delegate;
             id = plugin.id;
+            quarantined = PluginsController.getInstance().isMalformedPluginSource(id);
+            this.isNew = !quarantined && isNew;
             name = plugin.getDisplayName();
             subtitle = plugin.getSubtitle();
             description = plugin.description;
             loadError = plugin.loadError;
             icon = plugin.icon;
-            enabled = plugin.enabled && plugin.loadError == null;
-            hasSettings = plugin.hasSettings;
-            this.pinned = pinned;
+            enabled = !quarantined && plugin.enabled && plugin.loadError == null;
+            hasSettings = !quarantined && plugin.hasSettings;
+            this.pinned = !quarantined && pinned;
             this.compact = compact;
         }
 
@@ -141,7 +143,8 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
                     && hasSettings == other.hasSettings
                     && pinned == other.pinned
                     && isNew == other.isNew
-                    && compact == other.compact;
+                    && compact == other.compact
+                    && quarantined == other.quarantined;
         }
     }
 
@@ -480,6 +483,9 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
         pinButton.setImageResource(model.pinned
                 ? R.drawable.msg_unpin : R.drawable.msg_pin);
         settingsButton.setVisibility(model.enabled && model.hasSettings ? VISIBLE : GONE);
+        pinButton.setVisibility(model.quarantined ? GONE : VISIBLE);
+        permissionsButton.setVisibility(!model.quarantined && delegate instanceof PluginPermissionsDelegate ? VISIBLE : GONE);
+        checkBox.setVisibility(model.quarantined ? GONE : VISIBLE);
         checkBox.setChecked(model.enabled, false);
 
         updateLayout();

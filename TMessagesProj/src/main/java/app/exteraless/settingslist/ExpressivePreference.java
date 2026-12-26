@@ -28,6 +28,7 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
     private final Switch toggle;
     private int top, bottom;
     private int style;
+    private String settingKey, lastBoundSettingKey;
 
     public ExpressivePreference(Context context, Theme.ResourcesProvider provider, boolean check, boolean large) {
         super(context);
@@ -96,7 +97,12 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
         bottom = last ? 26 : 6;
         this.style = style;
         setContentDescription(TextUtils.isEmpty(description) ? label : label + ", " + description);
-        if (toggle != null) toggle.setChecked(checked, isAttachedToWindow() && MaterialMotion.enabled());
+        // Animate a change to this setting, never an old switch state from a recycled row.
+        if (toggle != null) {
+            if (!TextUtils.equals(lastBoundSettingKey, settingKey)) toggle.setCheckedImmediately(checked);
+            else toggle.setChecked(checked, isAttachedToWindow() && MaterialMotion.enabled());
+        }
+        lastBoundSettingKey = settingKey;
         updateColors();
     }
 
@@ -104,9 +110,14 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
         if (toggle != null) toggle.setChecked(checked, isAttachedToWindow() && MaterialMotion.enabled());
     }
 
-    public void drawLinkHighlight(android.graphics.Canvas canvas, int color) {
+    public void setSettingKey(String key) { settingKey = key; }
+
+    public String getSettingKey() { return settingKey; }
+
+    public void drawLinkHighlight(android.graphics.Canvas canvas, int color, float alpha) {
         android.graphics.drawable.GradientDrawable outline = ExpressiveStyle.shape((color & 0xffffff) | 0x22000000, top, bottom);
         outline.setStroke(dp(2), color);
+        outline.setAlpha(Math.round(255 * alpha));
         outline.setBounds(body.getLeft(), body.getTop(), body.getRight(), body.getBottom());
         outline.draw(canvas);
     }

@@ -7,8 +7,8 @@ underscore means English:
     strings_en.yml -> en      strings_ru.json -> ru
     ui_de.yaml     -> de      strings.yml     -> en
 
-Supported formats: .yaml, .yml, .json and .py (a Python locale file is executed
-and its simple, non-callable public values are collected).
+Supported formats: .yaml, .yml, .json and .py (Python locale files are read
+as simple public assignments without executing their code).
 
 Lookup fallback chain: selected locale -> English ("en") -> the key itself.
 The selected locale is the Elyx language setting when set (integrators and the
@@ -26,7 +26,7 @@ from typing import Any, Dict, Optional, Union
 
 import yaml
 
-from .archive import ElyxArchiveError
+from .archive import ElyxArchiveError, read_member
 from .utils import LazyDict
 
 SUPPORTED_EXTENSIONS = (".yaml", ".yml", ".json", ".py")
@@ -120,7 +120,7 @@ def load_strings_from_zip(zf: zipfile.ZipFile, prefix: str) -> Optional[Dict[str
     names = zf.namelist()
     if prefix in names:  # single file
         if Path(prefix).suffix.lower() in SUPPORTED_EXTENSIONS:
-            _load_locale_file(catalog, os.path.basename(prefix), zf.read(prefix))
+            _load_locale_file(catalog, os.path.basename(prefix), read_member(zf, prefix))
         return catalog or None
     dir_prefix = prefix + "/"
     for name in sorted(names):
@@ -130,7 +130,7 @@ def load_strings_from_zip(zf: zipfile.ZipFile, prefix: str) -> Optional[Dict[str
         if "/" in rest or not rest:  # direct children only
             continue
         if Path(rest).suffix.lower() in SUPPORTED_EXTENSIONS:
-            _load_locale_file(catalog, rest, zf.read(name))
+            _load_locale_file(catalog, rest, read_member(zf, name))
     return catalog or None
 
 

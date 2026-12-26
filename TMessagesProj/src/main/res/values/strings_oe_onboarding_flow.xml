@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OBFlowWelcomeIntro">An independent Telegram client for Android with expressive design. Start chatting or choose your own look.</string>
+    <string name="OBFlowArtCaption">A glimpse of materialless · make it yours anytime.</string>
+    <string name="OBFlowCloudTools">Cloud backup</string>
+    <string name="OBFlowCloudAfterLogin">Cloud after sign-in</string>
+    <string name="OBFlowOptionalImport">Import plugins · optional</string>
+</resources>

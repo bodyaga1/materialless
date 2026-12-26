@@ -74,5 +74,7 @@
     <string name="MateriallessLocalReactionLinkText">Привяжите Telegram через бота materialless, чтобы собеседник видел вашу реакцию в materialless.</string>
     <string name="MateriallessLocalReactionLinkAction">Привязать</string>
     <string name="MateriallessLocalReactionError">Не удалось сохранить реакцию materialless</string>
-    <string name="MateriallessLocalPremiumLinkText">Привяжите Telegram через бота materialless, чтобы опубликовать оформление профиля и синхронизировать премиум-реакции.</string>
+    <string name="MateriallessLocalPremiumLinkText">Привяжите Telegram, чтобы опубликовать оформление профиля и синхронизировать премиум-реакции. При привязке клиент отправит одну команду служебному боту materialless.</string>
+    <string name="MateriallessLocalPremiumExistingLinkText">Опубликовать оформление этого аккаунта и синхронизировать премиум-реакции в materialless? Повторная команда боту не нужна.</string>
+    <string name="MateriallessLocalPremiumLinkChanged">Подтверждение оформления или привязка аккаунта изменились. Команда боту не отправлена. Откройте привязку снова и проверьте запрос.</string>
 </resources>

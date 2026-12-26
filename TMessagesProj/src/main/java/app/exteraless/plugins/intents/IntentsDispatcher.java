@@ -23,6 +23,7 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 import app.exteraless.plugins.PluginsController;
+import app.exteraless.plugins.PluginPermissions;
 import app.exteraless.plugins.PluginsWatchdog;
 
 /**
@@ -152,10 +153,11 @@ public final class IntentsDispatcher {
     // ---------- гейты для патчей ядра ----------
 
     public static boolean hasHandlers() {
-        return !handlers.isEmpty();
+        return PluginsController.getInstance().isRuntimeDispatchAllowed() && !handlers.isEmpty();
     }
 
     public static boolean hasBeforeHandlers() {
+        if (!PluginsController.getInstance().isRuntimeDispatchAllowed()) return false;
         for (Handler h : handlers) {
             if (h.before) {
                 return true;
@@ -165,6 +167,7 @@ public final class IntentsDispatcher {
     }
 
     public static boolean hasAfterHandlers() {
+        if (!PluginsController.getInstance().isRuntimeDispatchAllowed()) return false;
         for (Handler h : handlers) {
             if (!h.before) {
                 return true;
@@ -177,7 +180,12 @@ public final class IntentsDispatcher {
 
     /** @return true, если before-хендлер оборвал обработку (оригинал не выполняется). */
     public static boolean dispatchBefore(Map<String, Object> context) {
-        if (handlers.isEmpty() || !PluginsController.getInstance().isEngineEnabled()) {
+        return dispatchBefore(context, PluginsController.getInstance().runtimeDispatchEpoch());
+    }
+
+    /** The caller may carry one admission across the original host operation. */
+    public static boolean dispatchBefore(Map<String, Object> context, long epoch) {
+        if (handlers.isEmpty() || !PluginsController.getInstance().isRuntimeDispatchAllowed(epoch)) {
             return false;
         }
         if (isAlreadyDispatched(context)) {
@@ -187,20 +195,30 @@ public final class IntentsDispatcher {
             if (!handler.before) {
                 continue;
             }
+            if (!PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
+                        || !PluginPermissions.has(handler.pluginId, PluginPermissions.INTENTS)) continue;
             Map<String, Object> handlerContext = matchContext(handler, context);
+            if (!PluginsController.getInstance().isRuntimeDispatchAllowed(epoch)) break;
             if (handlerContext == null || org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen()) {
                 continue;
             }
             PluginsWatchdog watchdog = PluginsController.getInstance().getWatchdog();
             watchdog.notePluginEnter(handler.pluginId);
             try {
+                if (!PluginsController.getInstance().isRuntimeDispatchAllowed(epoch)) break;
+                if (!PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
+                        || !PluginPermissions.has(handler.pluginId, PluginPermissions.INTENTS)) continue;
                 PyObject result = handler.callback.callAttr("__call__", handlerContext);
-                if (isStrictTrue(result)) {
-                    return true;
+                if (!PluginsController.getInstance().isRuntimeDispatchAllowed(epoch)) return false;
+                if (!PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
+                        || !PluginPermissions.has(handler.pluginId, PluginPermissions.INTENTS)) continue;
+                if (isStrictTrue(result) && PluginPermissions.has(handler.pluginId, PluginPermissions.INTENTS)) {
+                    return PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch);
                 }
             } catch (Throwable t) {
                 FileLog.e("IntentsDispatcher: before-handler failed (" + handler.pluginId + ")", t);
-                watchdog.handlePluginError(handler.pluginId, t);
+                if (PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
+                        && PluginPermissions.has(handler.pluginId, PluginPermissions.INTENTS)) watchdog.handlePluginError(handler.pluginId, t);
             } finally {
                 watchdog.notePluginExit(handler.pluginId);
             }
@@ -209,7 +227,11 @@ public final class IntentsDispatcher {
     }
 
     public static void dispatchAfter(Map<String, Object> context) {
-        if (handlers.isEmpty() || !PluginsController.getInstance().isEngineEnabled()) {
+        dispatchAfter(context, PluginsController.getInstance().runtimeDispatchEpoch());
+    }
+
+    public static void dispatchAfter(Map<String, Object> context, long epoch) {
+        if (handlers.isEmpty() || !PluginsController.getInstance().isRuntimeDispatchAllowed(epoch)) {
             return;
         }
         if (isAlreadyDispatched(context)) {
@@ -219,17 +241,24 @@ public final class IntentsDispatcher {
             if (handler.before) {
                 continue;
             }
+            if (!PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
+                        || !PluginPermissions.has(handler.pluginId, PluginPermissions.INTENTS)) continue;
             Map<String, Object> handlerContext = matchContext(handler, context);
+            if (!PluginsController.getInstance().isRuntimeDispatchAllowed(epoch)) break;
             if (handlerContext == null || org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen()) {
                 continue;
             }
             PluginsWatchdog watchdog = PluginsController.getInstance().getWatchdog();
             watchdog.notePluginEnter(handler.pluginId);
             try {
+                if (!PluginsController.getInstance().isRuntimeDispatchAllowed(epoch)) break;
+                if (!PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
+                        || !PluginPermissions.has(handler.pluginId, PluginPermissions.INTENTS)) continue;
                 handler.callback.callAttr("__call__", handlerContext);
             } catch (Throwable t) {
                 FileLog.e("IntentsDispatcher: after-handler failed (" + handler.pluginId + ")", t);
-                watchdog.handlePluginError(handler.pluginId, t);
+                if (PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
+                        && PluginPermissions.has(handler.pluginId, PluginPermissions.INTENTS)) watchdog.handlePluginError(handler.pluginId, t);
             } finally {
                 watchdog.notePluginExit(handler.pluginId);
             }

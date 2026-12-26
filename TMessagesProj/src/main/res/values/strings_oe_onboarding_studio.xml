@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OBStudioPreview">Live preview</string>
+    <string name="OBStudioLayoutTitle">Choose your look</string>
+    <string name="OBStudioCurrent">Current layout</string>
+    <string name="OBStudioCurrentDetail">Keep your style, list and navigation</string>
+    <string name="OBStudioRecommended">Recommended materialless layout</string>
+    <string name="OBStudioClassic">Classic</string>
+    <string name="OBStudioClassicDetail">Telegram style, redesigns off</string>
+    <string name="OBStudioCompact">Compact</string>
+    <string name="OBStudioCompactDetail">Material, flat chats, standard nav</string>
+    <string name="OBStudioExpressiveDock">Expressive + dock</string>
+    <string name="OBStudioExpressiveDockDetail">Chat cards and floating navigation</string>
+    <string name="OBStudioClassicSpacing">Classic spacing</string>
+    <string name="OBStudioChatsCaption">%1$s · %2$s\nExample only · changes not saved yet</string>
+    <string name="OBStudioSettingsCaption">%1$s · %2$s\nExample only · changes not saved yet</string>
+    <string name="OBStudioNavigation">Navigation</string>
+    <string name="OBStudioWork">Work</string>
+    <string name="OBStudioMeetLater">See you later</string>
+</resources>

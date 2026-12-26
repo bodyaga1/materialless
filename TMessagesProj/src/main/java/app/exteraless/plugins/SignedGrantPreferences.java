@@ -87,7 +87,14 @@ final class SignedGrantPreferences implements SharedPreferences {
             if (name == null || name.startsWith(SIG_PREFIX) || !isGrant(name)) {
                 continue;
             }
-            if (wasSealed) {
+            if (requiresStrictSignature(name)) {
+                // Host authority records never have an unsigned migration path.
+                // Retain an invalid value without its signature so nonce and
+                // generation readers cannot mistake key loss for true absence.
+                // App-approval readers treat this as no approval; explicit
+                // re-review/revocation can replace/remove it. Never bless it.
+                editor.remove(SIG_PREFIX + name);
+            } else if (wasSealed) {
                 editor.remove(name).remove(SIG_PREFIX + name);
             } else {
                 String signature = sign(name, entry.getValue());
@@ -131,24 +138,93 @@ final class SignedGrantPreferences implements SharedPreferences {
         }
     }
 
-    private boolean valid(String name, Object value) {
-        if (value == null || !isGrant(name) || key() == null) {
-            return true;
+    /** Separate HMAC domain: authenticate a private rollback snapshot, never arbitrary grant writes. */
+    String signReplacementJournal(byte[] bytes) {
+        if (PluginSinkGate.refuseFromPlugin("signReplacementJournal", false)) return null;
+        return sign("materialless-plugin-replacement-journal-v1", Base64.encodeToString(bytes, Base64.NO_WRAP));
+    }
+
+    private static boolean requiresStrictSignature(String name) {
+        return name != null && (name.startsWith(PluginsConstants.KEY_PLUGIN_ELYX_GENERATION_PREFIX)
+                || name.startsWith(PluginsConstants.KEY_PLUGIN_APP_APPROVAL_PREFIX)
+                || name.startsWith(PluginsConstants.KEY_PLUGIN_REPLACEMENT_NONCE_PREFIX));
+    }
+
+    /** Strict records are strings. Read only the requested key; Android's
+     * getString throws for a wrong stored type. Treat that as invalid, just
+     * as the previous raw getAll lookup did, without copying all grants. */
+    private String strictString(String name) {
+        try {
+            return delegate.getString(name, null);
+        } catch (ClassCastException invalidType) {
+            return null;
         }
-        String signature = delegate.getString(SIG_PREFIX + name, null);
+    }
+
+    private static boolean isApprovalDigest(String value) {
+        if (value == null || value.length() != 64) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (!(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')) return false;
+        }
+        return true;
+    }
+
+    /** Null means genuine absence only. Unauthorized/missing-key state must
+     * stop an ordinary Elyx load before selecting any extracted generation. */
+    String getStrictGeneration(String name) {
+        if (name == null || !name.startsWith(PluginsConstants.KEY_PLUGIN_ELYX_GENERATION_PREFIX) || !isGrant(name))
+            throw new IllegalArgumentException("not an Elyx generation key");
+        if (key() == null) throw new IllegalStateException("Elyx generation signing unavailable; restart app");
+        if (!delegate.contains(name)) return null;
+        String value = strictString(name);
+        if (value == null || !valid(name, value)) {
+            throw new IllegalStateException("Elyx artifact authorization invalid; uninstall and review the archive again");
+        }
+        return value;
+    }
+
+    /** Invalid/missing compatibility authority is simply no override. */
+    String getStrictAppApproval(String name) {
+        if (name == null || !name.startsWith(PluginsConstants.KEY_PLUGIN_APP_APPROVAL_PREFIX) || !isGrant(name)) return null;
+        String value = strictString(name);
+        return isApprovalDigest(value) && valid(name, value) ? value : null;
+    }
+
+    /** A missing nonce is distinct from invalid/key-unavailable authorization. */
+    String getStrictReplacementNonce(String name) {
+        if (name == null || !name.startsWith(PluginsConstants.KEY_PLUGIN_REPLACEMENT_NONCE_PREFIX) || !isGrant(name))
+            throw new IllegalArgumentException("not a replacement nonce key");
+        if (key() == null) throw new IllegalStateException("replacement signing unavailable");
+        if (!delegate.contains(name)) return null;
+        String value = strictString(name);
+        if (value == null || !valid(name, value)) throw new IllegalStateException("replacement authorization invalid");
+        return value;
+    }
+
+    private boolean valid(String name, Object value) {
+        if (value == null || !isGrant(name)) return true;
+        boolean strict = requiresStrictSignature(name);
+        if (key() == null) {
+            if (strict) report(name);
+            return !strict; // preserve legacy compatibility, never generation authority
+        }
+        String signature = strict ? strictString(SIG_PREFIX + name) : delegate.getString(SIG_PREFIX + name, null);
         if (signature == null) {
             report(name);
             return false;
         }
-        String cacheKey = payload(name, value) + '\u0000' + signature;
-        Boolean cached = verified.get(cacheKey);
+        // Strict records must reverify with the actual signing service on
+        // every read. Only legacy records need a cache-key allocation.
+        String cacheKey = strict ? null : payload(name, value) + '\u0000' + signature;
+        Boolean cached = strict ? null : verified.get(cacheKey);
         if (cached != null) {
             return cached;
         }
         String expected = sign(name, value);
         boolean ok = expected != null && MessageDigest.isEqual(
                 expected.getBytes(StandardCharsets.UTF_8), signature.getBytes(StandardCharsets.UTF_8));
-        verified.put(cacheKey, ok);
+        if (!strict) verified.put(cacheKey, ok);
         if (!ok) {
             report(name);
         }
@@ -252,6 +328,7 @@ final class SignedGrantPreferences implements SharedPreferences {
 
     private final class SignedEditor implements Editor {
         private final Editor editor;
+        private boolean strictFailure;
 
         SignedEditor(Editor editor) {
             this.editor = editor;
@@ -262,7 +339,11 @@ final class SignedGrantPreferences implements SharedPreferences {
                 String signature = sign(name, value);
                 if (signature != null) {
                     editor.putString(SIG_PREFIX + name, signature);
-                    verified.put(payload(name, value) + '\u0000' + signature, true);
+                    if (!requiresStrictSignature(name)) verified.put(payload(name, value) + '\u0000' + signature, true);
+                } else if (requiresStrictSignature(name)) {
+                    // The queued write is not signed: decline the entire editor
+                    // so prior authenticated state cannot be overwritten.
+                    strictFailure = true;
                 } else {
                     editor.remove(SIG_PREFIX + name);
                 }
@@ -326,12 +407,12 @@ final class SignedGrantPreferences implements SharedPreferences {
 
         @Override
         public boolean commit() {
-            return editor.commit();
+            return !strictFailure && editor.commit();
         }
 
         @Override
         public void apply() {
-            editor.apply();
+            if (!strictFailure) editor.apply();
         }
     }
 }

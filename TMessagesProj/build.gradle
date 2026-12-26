@@ -25,7 +25,7 @@ idea {
 def buildTimestamp = System.getenv('BUILD_TIMESTAMP') ?: '0'
 def commitId = System.getenv('COMMIT_ID')
 def shortCommit = commitId?.take(7) ?: ''
-def appVersionName = '1.9.2'
+def appVersionName = '1.9.3'
 def upstreamVersionName = findProperty('UPSTREAM_VERSION_NAME') ?: '13.3.1'
 // Count every main-line interval in which the current base version was active.
 // Returning to a previous base version resumes its revision numbering.
@@ -61,7 +61,7 @@ def buildVersionBase = System.getenv('BUILD_VERSION_BASE')?.trim() ?: appVersion
 def buildVersionSuffix = System.getenv('BUILD_VERSION_SUFFIX')?.trim() ?: ''
 def buildVersionName = buildVersionBase + buildVersionSuffix
 def verName = "${buildVersionName}${shortCommit ? "-${shortCommit}" : ''}"
-def verCode = 1347
+def verCode = 1348
 
 def releaseVersionLabel = buildVersionSuffix ? buildVersionName : "${buildVersionBase} v${appSubVersion}"
 tasks.register('writeReleaseMetadata') {
@@ -285,7 +285,12 @@ android {
     // с этим файлом и пропиши KEYSTORE_PASS / ALIAS_NAME / ALIAS_PASS в
     // local.properties; без него сборка подписывается отладочным ключом Android.
     def releaseKeystore = project.file('release.keystore')
-    def hasReleaseKeystore = releaseKeystore.exists() && keystorePwd != null && alias != null
+    def hasReleaseKeystore = releaseKeystore.isFile() && releaseKeystore.length() > 0 &&
+            keystorePwd != null && !keystorePwd.isBlank() && alias != null && !alias.isBlank() &&
+            pwd != null && !pwd.isBlank()
+    if (System.getenv('REQUIRE_RELEASE_SIGNING') == 'true' && !hasReleaseKeystore) {
+        throw new GradleException('A published release requires a complete production signing configuration')
+    }
 
     signingConfigs {
         release {

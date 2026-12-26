@@ -79,16 +79,21 @@ public class AndroidUtil {
     }
 
     public static int getOnlineColor(TLRPC.User user, Theme.ResourcesProvider resourcesProvider) {
+        return getOnlineColor(UserConfig.selectedAccount, user, resourcesProvider);
+    }
+
+    /** Resolve presence against the account that owns the displayed user. */
+    public static int getOnlineColor(int account, TLRPC.User user, Theme.ResourcesProvider resourcesProvider) {
         if (!NaConfig.INSTANCE.getShowOnlineStatus().Bool()) {
             return 0;
         }
         if (user == null || user.status == null || user.bot || user.self) {
             return 0;
         }
-        if (user.status.expires <= 0 && MessagesController.getInstance(UserConfig.selectedAccount).onlinePrivacy.containsKey(user.id)) {
+        if (user.status.expires <= 0 && MessagesController.getInstance(account).onlinePrivacy.containsKey(user.id)) {
             return Theme.getColor(Theme.key_chats_onlineCircle, resourcesProvider);
         }
-        final int diff = user.status.expires - ConnectionsManager.getInstance(UserConfig.selectedAccount).getCurrentTime();
+        final int diff = user.status.expires - ConnectionsManager.getInstance(account).getCurrentTime();
         if (diff > 0) {
             return Theme.getColor(Theme.key_chats_onlineCircle, resourcesProvider);
         } else if (diff > -15 * 60) {

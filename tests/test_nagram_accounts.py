@@ -23,6 +23,7 @@ def nagram_classes(tmp_path_factory):
 public class SharedPreferences {
     public final java.util.Map<String,String> values=new java.util.HashMap<>();
     public String getString(String key,String fallback){return values.getOrDefault(key,fallback);}
+    public boolean contains(String key){return values.containsKey(key);}
     public Editor edit(){return new Editor();}
     public class Editor {
         public Editor putString(String key,String value){values.put(key,value);return this;}
@@ -100,6 +101,11 @@ public class ConnectionsManager {
 }""",
         "org/telegram/ui/Components/BulletinFactory.java": """package org.telegram.ui.Components;
 public class BulletinFactory {public static int errors;public static void showError(Object error){errors++;}}""",
+        "app/exteraless/premium/SharedLocalPremium.java": """package app.exteraless.premium;
+public class SharedLocalPremium {
+    public static final int[] changes = new int[2];
+    public static void appearanceChanged(int account){changes[account]++;}
+}""",
         "tw/nekomimi/nekogram/NekoConfig.java": """package tw.nekomimi.nekogram;
 public class NekoConfig {public static final Config localPremium=new Config();
     public static class Config {public boolean enabled=true;public boolean Bool(){return enabled;}}
@@ -155,6 +161,7 @@ fun android.content.SharedPreferences.edit(action: android.content.SharedPrefere
     "status-switched", "status-clear-legacy", "status-empty-legacy", "status-legacy-migration",
     "color-legacy-api", "status-legacy-api", "local-disabled", "local-logout",
     "status-expired", "status-empty-persisted", "status-collectible",
+    "status-stored-disabled", "status-stored-expired", "status-stored-after-toggle",
     "color-owner", "color-finished",
 ])
 def test_nagram_helpers_keep_the_source_account_and_owner(nagram_classes, scenario):

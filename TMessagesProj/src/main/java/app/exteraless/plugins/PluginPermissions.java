@@ -163,16 +163,16 @@ public final class PluginPermissions {
      * Записать согласие пользователя. Запись появляется всегда, даже пустая — именно
      * её наличие отличает разобранный плагин от попавшего в каталог мимо согласия.
      */
-    public static void setGranted(String pluginId, Collection<String> perms) {
-        if (PluginSinkGate.refuseFromPlugin("setGranted", false)) {
-            return;
-        }
+    public static boolean setGranted(String pluginId, Collection<String> perms) {
+        if (PluginSinkGate.refuseFromPlugin("setGranted", false)) return false;
+        return PluginsController.getInstance().runPluginPolicyMutation(() -> setGrantedLocked(pluginId, perms));
+    }
+
+    private static void setGrantedLocked(String pluginId, Collection<String> perms) {
         SharedPreferences p = prefs();
-        if (p == null || pluginId == null) {
-            return;
-        }
+        if (p == null || pluginId == null) return;
         List<String> clean = sanitize(perms);
-        clean.remove(UI); // ui подразумевается, в строке не храним
+        clean.remove(UI);
         p.edit().putString(prefsKey(pluginId), String.join(",", clean)).apply();
         invalidateCache();
         LOGGED_DENIALS.removeIf(k -> k.startsWith(pluginId + "|"));
@@ -180,36 +180,38 @@ public final class PluginPermissions {
         PluginDenialNotice.reset(pluginId);
     }
 
-    public static void grant(String pluginId, String perm) {
-        if (!isKnown(perm)) {
-            return;
-        }
-        Set<String> current = new LinkedHashSet<>(getEffective(pluginId));
-        current.add(perm);
-        setGranted(pluginId, current);
-        PluginDenialNotice.reset(pluginId);
+    public static boolean grant(String pluginId, String perm) {
+        if (!isKnown(perm) || PluginSinkGate.refuseFromPlugin("grant", false)) return false;
+        return PluginsController.getInstance().runPluginPolicyMutation(() -> {
+            Set<String> current = new LinkedHashSet<>(getEffective(pluginId));
+            current.add(perm);
+            setGrantedLocked(pluginId, current);
+            PluginDenialNotice.reset(pluginId);
+        });
     }
 
-    public static void revoke(String pluginId, String perm) {
-        if (UI.equals(perm)) {
-            return; // ui не отзывается
-        }
-        Set<String> current = new LinkedHashSet<>(getEffective(pluginId));
-        current.remove(perm);
-        setGranted(pluginId, current);
-        PluginDenialNotice.reset(pluginId);
+    public static boolean revoke(String pluginId, String perm) {
+        if (UI.equals(perm) || PluginSinkGate.refuseFromPlugin("revoke", false)) return false;
+        return PluginsController.getInstance().runPluginPolicyMutation(() -> {
+            Set<String> current = new LinkedHashSet<>(getEffective(pluginId));
+            current.remove(perm);
+            setGrantedLocked(pluginId, current);
+            PluginDenialNotice.reset(pluginId);
+        });
     }
 
-    /** Стереть запись (вызывается при удалении плагина). */
-    public static void clear(String pluginId) {
-        if (PluginSinkGate.refuseFromPlugin("clearGrants", true)) {
-            return;
-        }
-        SharedPreferences p = prefs();
-        if (p == null || pluginId == null) {
-            return;
-        }
-        p.edit().remove(prefsKey(pluginId)).apply();
+    /** Clear records only under the plugin lifecycle transaction owner. */
+    public static boolean clear(String pluginId) {
+        if (PluginSinkGate.refuseFromPlugin("clearGrants", true)) return false;
+        return PluginsController.getInstance().runPluginPolicyMutation(() -> {
+            SharedPreferences p = prefs();
+            if (p == null || pluginId == null) return;
+            p.edit().remove(prefsKey(pluginId)).apply();
+            forgetClearedConsent(pluginId);
+        });
+    }
+
+    static void forgetClearedConsent(String pluginId) {
         invalidateCache();
         LOGGED_DENIALS.removeIf(k -> k.startsWith(pluginId + "|"));
         LOGGED_LEGACY.remove(pluginId);

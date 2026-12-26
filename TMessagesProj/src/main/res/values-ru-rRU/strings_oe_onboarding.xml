@@ -17,7 +17,7 @@
     <string name="OBChatCards">Карточки чатов</string>
     <string name="OBChats">Чаты</string>
     <string name="OBCheckingMetadataAndAddingDisabled">Проверяем метаданные и добавляем выключенные плагины…</string>
-    <string name="OBChooseALayoutOrFine">Выбери готовый вариант или настрой детали. Изменения сохранятся только в конце.</string>
+    <string name="OBChooseALayoutOrFine">Выбери стиль или настрой детали. Ничего не сохранится без твоего подтверждения.</string>
     <string name="OBChooseFilesAgain">Выбрать файлы снова</string>
     <string name="OBChooseMoreFiles">Выбрать другие файлы</string>
     <string name="OBChoosePluginFiles">Выбрать файлы</string>

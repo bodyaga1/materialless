@@ -1853,11 +1853,14 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
         frameLayout2.setPadding(dp(9), dp(7), dp(9), dp(7));
 
         if (pickerBottomLayout != null) {
-            BlurredBackgroundDrawable d = iBlur3FactoryLiquidGlass.create(pickerBottomLayout, BlurredBackgroundProviderImpl.inputFieldShareAlert(resourcesProvider));
-            d.setPadding(dp(9));
-            d.setRadius(dp(22));
-            pickerBottomLayout.setBackground(app.exteraless.features.BuiltInFeatures.redesignsEnabled()
-                    ? Theme.createRoundRectDrawable(dp(22), getThemedColor(Theme.key_dialogBackground) | 0xff000000) : d);
+            if (app.exteraless.features.BuiltInFeatures.redesignsEnabled()) {
+                pickerBottomLayout.setBackground(Theme.createRoundRectDrawable(dp(22), getThemedColor(Theme.key_dialogBackground) | 0xff000000));
+            } else {
+                BlurredBackgroundDrawable d = iBlur3FactoryLiquidGlass.create(pickerBottomLayout, BlurredBackgroundProviderImpl.inputFieldShareAlert(resourcesProvider));
+                d.setPadding(dp(9));
+                d.setRadius(dp(22));
+                pickerBottomLayout.setBackground(d);
+            }
             pickerBottomLayout.setPadding(dp(9), dp(9), dp(9), dp(9));
         }
 

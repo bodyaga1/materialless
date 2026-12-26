@@ -3,6 +3,7 @@ package org.telegram.ui.Components.voip;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -29,6 +30,9 @@ public class VoIPBackgroundProvider {
     private int totalHeight = 0;
     private int degree;
     private boolean hasVideo;
+    private boolean requestedHasVideo;
+    private ValueAnimator videoFadeOut;
+    private ValueAnimator audioFadeIn;
     private final Paint whiteVideoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint darkVideoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint darkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -61,44 +65,103 @@ public class VoIPBackgroundProvider {
         views.remove(view);
     }
 
-    public void setHasVideo(boolean hasVideo) {
-        if (this.hasVideo && !hasVideo) {
-            ValueAnimator valueAnimator = ValueAnimator.ofFloat(1f, 0f);
-            valueAnimator.addUpdateListener(animation -> {
-                float val = (float) animation.getAnimatedValue();
-                darkPaint.setAlpha((int) (DARK_LIGHT_DEFAULT_ALPHA * val));
-                darkVideoPaint.setAlpha((int) ((int) (255 * 0.4f) * val));
-                whiteVideoPaint.setAlpha((int) (DARK_LIGHT_DEFAULT_ALPHA * val));
-                invalidateViews();
-            });
-            valueAnimator.setInterpolator(new LinearInterpolator());
-            valueAnimator.setDuration(80);
-            valueAnimator.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator animation) {
-                    VoIPBackgroundProvider.this.hasVideo = false;
-                    darkPaint.setAlpha(DARK_LIGHT_DEFAULT_ALPHA);
-                    darkVideoPaint.setAlpha((int) (255 * 0.4f));
-                    whiteVideoPaint.setAlpha(DARK_LIGHT_DEFAULT_ALPHA);
-                    invalidateViews();
-                }
-            });
-            valueAnimator.start();
-            ValueAnimator valueAnimator2 = ValueAnimator.ofFloat(0f, 1f);
-            valueAnimator2.addUpdateListener(animation -> {
-                float val = (float) animation.getAnimatedValue();
-                darkShaderTools.paint.setAlpha((int) (180 * val));
-                lightShaderTools.paint.setAlpha((int) (255 * val));
-                invalidateViews();
-            });
-            valueAnimator2.setInterpolator(new LinearInterpolator());
-            valueAnimator2.setStartDelay(80);
-            valueAnimator2.setDuration(80);
-            valueAnimator2.start();
-        } else {
-            this.hasVideo = hasVideo;
+    private void resetVideoTransitionPaints() {
+        darkPaint.setAlpha(DARK_LIGHT_DEFAULT_ALPHA);
+        darkVideoPaint.setAlpha((int) (255 * 0.4f));
+        whiteVideoPaint.setAlpha(DARK_LIGHT_DEFAULT_ALPHA);
+        darkShaderTools.paint.setAlpha(180);
+        lightShaderTools.paint.setAlpha(255);
+    }
+
+    public void cancelVideoTransition() {
+        if (videoFadeOut != null) {
+            videoFadeOut.removeAllUpdateListeners();
+            videoFadeOut.removeAllListeners();
+            videoFadeOut.cancel();
+            videoFadeOut = null;
         }
+        if (audioFadeIn != null) {
+            audioFadeIn.removeAllUpdateListeners();
+            audioFadeIn.removeAllListeners();
+            audioFadeIn.cancel();
+            audioFadeIn = null;
+        }
+        hasVideo = requestedHasVideo;
+        resetVideoTransitionPaints();
         invalidateViews();
+    }
+
+    public void setHasVideo(boolean hasVideo) {
+        boolean attached = false;
+        for (View view : views) {
+            if (view.isAttachedToWindow()) {
+                attached = true;
+                break;
+            }
+        }
+        setHasVideo(hasVideo, attached);
+    }
+
+    public void setHasVideo(boolean hasVideo, boolean animated) {
+        if (requestedHasVideo == hasVideo) {
+            if (!animated && (videoFadeOut != null || audioFadeIn != null)) {
+                cancelVideoTransition();
+            }
+            invalidateViews();
+            return;
+        }
+        cancelVideoTransition();
+        requestedHasVideo = hasVideo;
+        if (!animated || hasVideo || !this.hasVideo) {
+            this.hasVideo = hasVideo;
+            invalidateViews();
+            return;
+        }
+
+        // Only the latest request may switch the displayed paint family.
+        videoFadeOut = ValueAnimator.ofFloat(1f, 0f);
+        videoFadeOut.addUpdateListener(animation -> {
+            float val = (float) animation.getAnimatedValue();
+            darkPaint.setAlpha((int) (DARK_LIGHT_DEFAULT_ALPHA * val));
+            darkVideoPaint.setAlpha((int) ((int) (255 * 0.4f) * val));
+            whiteVideoPaint.setAlpha((int) (DARK_LIGHT_DEFAULT_ALPHA * val));
+            invalidateViews();
+        });
+        videoFadeOut.setInterpolator(new LinearInterpolator());
+        videoFadeOut.setDuration(80);
+        videoFadeOut.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (videoFadeOut != animation) {
+                    return;
+                }
+                videoFadeOut = null;
+                VoIPBackgroundProvider.this.hasVideo = false;
+                resetVideoTransitionPaints();
+                darkShaderTools.paint.setAlpha(0);
+                lightShaderTools.paint.setAlpha(0);
+                invalidateViews();
+                audioFadeIn = ValueAnimator.ofFloat(0f, 1f);
+                audioFadeIn.addUpdateListener(fade -> {
+                    float val = (float) fade.getAnimatedValue();
+                    darkShaderTools.paint.setAlpha((int) (180 * val));
+                    lightShaderTools.paint.setAlpha((int) (255 * val));
+                    invalidateViews();
+                });
+                audioFadeIn.setInterpolator(new LinearInterpolator());
+                audioFadeIn.setDuration(80);
+                audioFadeIn.addListener(new AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(Animator animation) {
+                        if (audioFadeIn == animation) {
+                            audioFadeIn = null;
+                        }
+                    }
+                });
+                audioFadeIn.start();
+            }
+        });
+        videoFadeOut.start();
     }
 
     public Canvas getLightCanvas() {
@@ -124,9 +187,19 @@ public class VoIPBackgroundProvider {
     public void setTotalSize(int totalWidth, int totalHeight) {
         this.totalWidth = totalWidth;
         this.totalHeight = totalHeight;
-        this.revealShaderTools = new BitmapShaderTools(totalWidth / REVEAL_SCALE_FACTOR, totalHeight / REVEAL_SCALE_FACTOR);
-        this.revealDarkShaderTools = new BitmapShaderTools(totalWidth / REVEAL_SCALE_FACTOR, totalHeight / REVEAL_SCALE_FACTOR);
-        this.revealDarkShaderTools.paint.setAlpha(180);
+        final int revealWidth = Math.max(1, totalWidth / REVEAL_SCALE_FACTOR);
+        final int revealHeight = Math.max(1, totalHeight / REVEAL_SCALE_FACTOR);
+        if (revealShaderTools != null) {
+            final Bitmap current = revealShaderTools.getBitmap();
+            if (current.getWidth() == revealWidth && current.getHeight() == revealHeight) {
+                return;
+            }
+        }
+        final BitmapShaderTools light = new BitmapShaderTools(revealWidth, revealHeight);
+        final BitmapShaderTools dark = new BitmapShaderTools(revealWidth, revealHeight);
+        dark.paint.setAlpha(180);
+        revealShaderTools = light;
+        revealDarkShaderTools = dark;
     }
 
     public int getTotalHeight() {

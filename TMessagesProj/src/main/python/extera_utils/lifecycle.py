@@ -192,6 +192,15 @@ class ManagedCallback:
             self._detach()
         if fn is None:
             return None
+        if self.scope is not None and not self.allow_stopped and _cleanup_scope.get() is not self.scope:
+            # Mode-fenced ordinary SDK callbacks may arrive before the queued
+            # unload closes their scope. Cleanup tasks/requests retain their
+            # separate lifecycle authorization and host-only callbacks are unchanged.
+            if sys.platform == "android" or hasattr(sys, "getandroidapilevel"):
+                try:
+                    if not _loader()._runtime_dispatch_allowed(plugin_id=self.scope.plugin_id): return None
+                except Exception:
+                    return None
         token = _current.set(self.scope) if self.scope is not None else None
         cleanup_token = _cleanup_scope.set(None)
         request_token = _cleanup_requests.set(self.scope if self.cleanup_task else None)

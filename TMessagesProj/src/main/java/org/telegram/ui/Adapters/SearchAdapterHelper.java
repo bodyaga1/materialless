@@ -90,6 +90,8 @@ public class SearchAdapterHelper {
     private ArrayList<HashtagObject> hashtags;
     private HashMap<String, HashtagObject> hashtagsByText;
     private boolean hashtagsLoadedFromDb = false;
+    private long hashtagsLoadGeneration;
+    private boolean hashtagsLoadPending;
 
     protected static final class DialogSearchResult {
         public TLObject object;
@@ -367,7 +369,13 @@ public class SearchAdapterHelper {
         localServerSearch.clear();
     }
 
+    private void invalidateRecentHashtagLoad() {
+        hashtagsLoadGeneration++;
+        hashtagsLoadPending = false;
+    }
+
     public void unloadRecentHashtags() {
+        invalidateRecentHashtagLoad();
         hashtagsLoadedFromDb = false;
     }
 
@@ -375,9 +383,24 @@ public class SearchAdapterHelper {
         if (hashtagsLoadedFromDb) {
             return true;
         }
-        MessagesStorage.getInstance(currentAccount).getStorageQueue().postRunnable(() -> {
+        if (hashtagsLoadPending) {
+            return false;
+        }
+        final int account = currentAccount;
+        final long owner = UserConfig.getInstance(account).getClientUserId();
+        if (owner == 0) {
+            return false;
+        }
+        final long generation = ++hashtagsLoadGeneration;
+        hashtagsLoadPending = true;
+        final MessagesStorage storage = MessagesStorage.getInstance(account);
+        storage.getStorageQueue().postRunnable(() -> {
             try {
-                SQLiteCursor cursor = MessagesStorage.getInstance(currentAccount).getDatabase().queryFinalized("SELECT id, date FROM hashtag_recent_v2 WHERE 1");
+                if (owner != UserConfig.getInstance(account).getClientUserId()) {
+                    AndroidUtilities.runOnUIThread(() -> finishRecentHashtagLoad(generation, account, owner, null, null));
+                    return;
+                }
+                SQLiteCursor cursor = storage.getDatabase().queryFinalized("SELECT id, date FROM hashtag_recent_v2 WHERE 1");
                 final ArrayList<HashtagObject> arrayList = new ArrayList<>();
                 final HashMap<String, HashtagObject> hashMap = new HashMap<>();
                 while (cursor.next()) {
@@ -397,12 +420,23 @@ public class SearchAdapterHelper {
                         return 0;
                     }
                 });
-                AndroidUtilities.runOnUIThread(() -> setHashtags(arrayList, hashMap));
+                AndroidUtilities.runOnUIThread(() -> finishRecentHashtagLoad(generation, account, owner, arrayList, hashMap));
             } catch (Exception e) {
                 FileLog.e(e);
+                AndroidUtilities.runOnUIThread(() -> finishRecentHashtagLoad(generation, account, owner, null, null));
             }
         });
         return false;
+    }
+
+    private void finishRecentHashtagLoad(long generation, int account, long owner,
+                                         ArrayList<HashtagObject> arrayList, HashMap<String, HashtagObject> hashMap) {
+        if (generation != hashtagsLoadGeneration) return;
+        hashtagsLoadPending = false;
+        if (account == currentAccount && owner == UserConfig.getInstance(account).getClientUserId()
+                && arrayList != null && hashMap != null) {
+            setHashtags(arrayList, hashMap);
+        }
     }
 
     public void addGroupMembers(ArrayList<TLObject> participants) {
@@ -610,11 +644,19 @@ public class SearchAdapterHelper {
     }
 
     public void clearRecentHashtags() {
+        invalidateRecentHashtagLoad();
         hashtags = new ArrayList<>();
         hashtagsByText = new HashMap<>();
-        MessagesStorage.getInstance(currentAccount).getStorageQueue().postRunnable(() -> {
+        // Empty history is authoritative; an earlier read must never restore it.
+        hashtagsLoadedFromDb = true;
+        final int account = currentAccount;
+        final long owner = UserConfig.getInstance(account).getClientUserId();
+        if (owner == 0) return;
+        final MessagesStorage storage = MessagesStorage.getInstance(account);
+        storage.getStorageQueue().postRunnable(() -> {
             try {
-                MessagesStorage.getInstance(currentAccount).getDatabase().executeFast("DELETE FROM hashtag_recent_v2 WHERE 1").stepThis().dispose();
+                if (owner != UserConfig.getInstance(account).getClientUserId()) return;
+                storage.getDatabase().executeFast("DELETE FROM hashtag_recent_v2 WHERE 1").stepThis().dispose();
             } catch (Exception e) {
                 FileLog.e(e);
             }
@@ -622,6 +664,7 @@ public class SearchAdapterHelper {
     }
 
     public void setHashtags(ArrayList<HashtagObject> arrayList, HashMap<String, HashtagObject> hashMap) {
+        invalidateRecentHashtagLoad();
         hashtags = arrayList;
         hashtagsByText = hashMap;
         hashtagsLoadedFromDb = true;

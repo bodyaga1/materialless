@@ -119,8 +119,46 @@ def _dynamic_proxy_base(java_class):
 
 
 def _log_proxy_error() -> None:
-    # Exceptions must not cross the Java callback boundary; log them instead.
+    # Ordinary event exceptions must not escape to Java. Synchronous dex
+    # builder errors are logged here and then propagate to the generator.
     traceback.print_exc()
+
+
+_PROXY_CALLBACK_SKIPPED = object()
+
+
+def _proxy_denied_default(java_class, method_name, value=None):
+    if value is not None:
+        return value
+    try:
+        from extera_utils.plugin_loader import _proxy_return_defaults
+        return _proxy_return_defaults((java_class,)).get(method_name)
+    except ImportError:
+        return None
+
+
+def _is_dex_builder(java_class, method_name):
+    if method_name != "apply":
+        return False
+    try:
+        from extera_utils.plugin_loader import _has_dex_builder_interface
+        return _has_dex_builder_interface((java_class,))
+    except ImportError:
+        return False
+
+
+def _bind_proxy_callback(callback, default=None, fail_loud=False):
+    try:
+        from extera_utils.plugin_loader import _bind_proxy_callback as bind
+    except ImportError:
+        if sys.platform == "android" or hasattr(sys, "getandroidapilevel"):
+            if fail_loud:
+                def denied(*args, **kwargs):
+                    raise PermissionError("plugin class builder was disabled or retired")
+                return denied
+            return lambda *args, **kwargs: default
+        return callback
+    return bind(callback, default, fail_loud=fail_loud)
 
 
 def gen(java_class, method_name: str, return_value: bool = False,
@@ -128,28 +166,37 @@ def gen(java_class, method_name: str, return_value: bool = False,
     """Create (and cache) a proxy class for a single-method Java interface.
 
     Instances take the Python callback plus optional extra args appended to the
-    Java callback arguments. Callback exceptions are logged and swallowed;
-    *default_value* is returned on failure when return_value=True.
+    Java callback arguments. Ordinary event exceptions are logged and
+    swallowed; *default_value* is returned on failure when return_value=True.
+    A synchronous DexMakerHook.apply fails generation instead of returning
+    void success on denial or callback error.
     """
     cache_key = (str(java_class), method_name, bool(return_value))
     cached = _proxy_cache.get(cache_key)
     if cached is not None:
         return cached
     base = _dynamic_proxy_base(java_class)
+    denied_default = _proxy_denied_default(java_class, method_name, default_value if return_value else None)
+    fail_loud = _is_dex_builder(java_class, method_name)
 
     def __init__(self, callback: Callable, *extra_args):
         super(proxy_class, self).__init__()
         self.__dict__["_elyx_callback"] = callback
+        self.__dict__["_elyx_admitted_callback"] = _bind_proxy_callback(callback, _PROXY_CALLBACK_SKIPPED, fail_loud)
         self.__dict__["_elyx_extra"] = extra_args
 
     def _invoke(self, *args):
-        callback = self.__dict__["_elyx_callback"]
+        callback = self.__dict__["_elyx_admitted_callback"]
         extra = self.__dict__["_elyx_extra"]
         try:
             result = callback(*args, *extra)
+            if result is _PROXY_CALLBACK_SKIPPED:
+                return denied_default
             return result if return_value else None
         except Exception:
             _log_proxy_error()
+            if fail_loud:
+                raise
             return default_value if return_value else None
 
     class_name = f"ElyxProxy_{method_name}"
@@ -167,17 +214,24 @@ def gen2(java_class, return_value: bool = False, **methods) -> type:
 
     body: Dict[str, Any] = {"__init__": __init__}
     for method_name, implementation in methods.items():
-        def _make(fn):
+        def _make(fn, name):
+            fail_loud = _is_dex_builder(java_class, name)
+            admitted = _bind_proxy_callback(fn, _PROXY_CALLBACK_SKIPPED, fail_loud)
+            denied_default = _proxy_denied_default(java_class, name)
             def _method(self, *args):
                 try:
-                    result = fn(*args)
+                    result = admitted(*args)
+                    if result is _PROXY_CALLBACK_SKIPPED:
+                        return denied_default
                     return result if return_value else None
                 except Exception:
                     _log_proxy_error()
+                    if fail_loud:
+                        raise
                     return None
             return _method
 
-        body[method_name] = _make(implementation)
+        body[method_name] = _make(implementation, method_name)
     proxy_class = type("ElyxProxy_multi", (base,), body)
     return proxy_class
 

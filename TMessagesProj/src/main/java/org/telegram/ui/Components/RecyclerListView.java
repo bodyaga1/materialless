@@ -96,6 +96,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.Objects;
 
 import tw.nekomimi.nekogram.NekoConfig;
@@ -197,6 +199,8 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     private GestureDetectorFixDoubleTap gestureDetector;
     private View currentChildView;
     private int currentChildPosition;
+    private TapBinding currentChildTapBinding;
+    private final Set<TapBinding> tapBindings = Collections.newSetFromMap(new WeakHashMap<>());
     private boolean interceptedByChild;
     private boolean wasPressed;
     private boolean disallowInterceptTouchEvents;
@@ -1156,21 +1160,66 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         return useLayoutPositionOnClick ? getChildLayoutPosition(child) : getChildAdapterPosition(child);
     }
 
+    // A holder and its index can stay unchanged while the adapter binds a different peer.
+    private static final class TapBinding {
+        final View view;
+        final Adapter adapter;
+        final int position;
+        boolean invalidated;
+
+        TapBinding(View view, Adapter adapter, int position) {
+            this.view = view;
+            this.adapter = adapter;
+            this.position = position;
+        }
+    }
+
+    private TapBinding captureTapBinding(View view, int position) {
+        TapBinding binding = new TapBinding(view, getAdapter(), position);
+        // A notified data change may not have been applied to the old layout row yet.
+        binding.invalidated = binding.adapter == null || position == NO_POSITION || hasPendingAdapterUpdates();
+        if (!binding.invalidated) {
+            tapBindings.add(binding);
+        }
+        return binding;
+    }
+
+    private boolean isTapBindingCurrent(TapBinding binding) {
+        return binding != null && !binding.invalidated && binding.adapter == getAdapter()
+                && binding.view.getParent() == this && getClickChildPosition(binding.view) == binding.position;
+    }
+
+    private void invalidateTapBindings(long start, long end) {
+        // Unrelated row mutations (e.g. a status payload) must not cancel a valid tap.
+        for (TapBinding binding : tapBindings) {
+            if (binding.position >= start && binding.position < end) {
+                binding.invalidated = true;
+            }
+        }
+    }
+
+    private void invalidateTapBindings(View child) {
+        for (TapBinding binding : tapBindings) {
+            if (binding.view == child) {
+                binding.invalidated = true;
+            }
+        }
+    }
+
     private class RecyclerListViewItemClickListener implements OnItemTouchListener {
 
         public RecyclerListViewItemClickListener(Context context) {
             gestureDetector = new GestureDetectorFixDoubleTap(context, new GestureDetectorFixDoubleTap.OnGestureListener() {
-                private View doubleTapView;
-                private int doubleTapPosition = NO_POSITION;
+                private TapBinding doubleTapBinding;
 
                 @Override
                 public boolean onSingleTapUp(MotionEvent e) {
-                    if (currentChildView != null) {
-                        if (onItemClickListenerExtended != null && onItemClickListenerExtended.hasDoubleTap(currentChildView, currentChildPosition)) {
-                            doubleTapView = currentChildView;
-                            doubleTapPosition = currentChildPosition;
+                    TapBinding binding = currentChildTapBinding;
+                    if (isTapBindingCurrent(binding) && binding.view == currentChildView) {
+                        if (onItemClickListenerExtended != null && onItemClickListenerExtended.hasDoubleTap(binding.view, binding.position)) {
+                            doubleTapBinding = binding;
                         } else {
-                            onPressItem(currentChildView, e);
+                            onPressItem(binding, e);
                             return false;
                         }
                     }
@@ -1179,10 +1228,10 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
                 @Override
                 public boolean onSingleTapConfirmed(MotionEvent e) {
-                    View target = doubleTapView;
-                    doubleTapView = null;
-                    if (target != null && doubleTapPosition != NO_POSITION && getClickChildPosition(target) == doubleTapPosition) {
-                        onPressItem(target, e);
+                    TapBinding binding = doubleTapBinding;
+                    doubleTapBinding = null;
+                    if (isTapBindingCurrent(binding)) {
+                        onPressItem(binding, e);
                         return true;
                     }
                     return false;
@@ -1190,22 +1239,23 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
                 @Override
                 public boolean onDoubleTap(MotionEvent e) {
-                    if (matchesDoubleTapTarget(e) && onItemClickListenerExtended != null && onItemClickListenerExtended.hasDoubleTap(doubleTapView, currentChildPosition)) {
-                        onItemClickListenerExtended.onDoubleTap(doubleTapView, currentChildPosition, e.getX(), e.getY());
-                        doubleTapView = null;
+                    if (matchesDoubleTapTarget(e) && onItemClickListenerExtended != null && onItemClickListenerExtended.hasDoubleTap(doubleTapBinding.view, doubleTapBinding.position)) {
+                        onItemClickListenerExtended.onDoubleTap(doubleTapBinding.view, doubleTapBinding.position, e.getX(), e.getY());
+                        doubleTapBinding = null;
                         return true;
                     }
                     return false;
                 }
 
-                private void onPressItem(View cv, MotionEvent e) {
-                    if (cv != null && (onItemClickListener != null || onItemClickListenerExtended != null)) {
+                private void onPressItem(TapBinding binding, MotionEvent e) {
+                    if (isTapBindingCurrent(binding) && (onItemClickListener != null || onItemClickListenerExtended != null)) {
                         final float x = e.getX();
                         final float y = e.getY();
-                        onChildPressed(cv, x, y, true);
-                        final View view = cv;
-                        final int position = getClickChildPosition(view);
-                        if (instantClick && position != -1) {
+                        final View view = binding.view;
+                        final int position = binding.position;
+                        final boolean clickedInstantly = instantClick;
+                        onChildPressed(view, x, y, true);
+                        if (clickedInstantly && isTapBindingCurrent(binding)) {
                             app.exteraless.appearance.TapFeedback.perform(view);
                             try {
                                 view.playSoundEffect(SoundEffectConstants.CLICK);
@@ -1225,30 +1275,29 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                                 }
                                 if (view != null) {
                                     onChildPressed(view, 0, 0, false);
-                                    if (!instantClick) {
+                                    if (!clickedInstantly && isTapBindingCurrent(binding)) {
                                         try {
                                             view.playSoundEffect(SoundEffectConstants.CLICK);
                                         } catch (Exception ignore) {}
                                         view.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_CLICKED);
-                                        if (position != NO_POSITION && getClickChildPosition(view) == position) {
-                                            app.exteraless.appearance.TapFeedback.perform(view);
-                                            if (onItemClickListener != null) {
-                                                onItemClickListener.onItemClick(view, position);
-                                            } else if (onItemClickListenerExtended != null) {
-                                                onItemClickListenerExtended.onItemClick(view, position, x - view.getX(), y - view.getY());
-                                            }
+                                        app.exteraless.appearance.TapFeedback.perform(view);
+                                        if (onItemClickListener != null) {
+                                            onItemClickListener.onItemClick(view, position);
+                                        } else if (onItemClickListenerExtended != null) {
+                                            onItemClickListenerExtended.onItemClick(view, position, x - view.getX(), y - view.getY());
                                         }
                                     }
                                 }
                             }
                         }, ViewConfiguration.getPressedStateDuration());
 
-                        if (selectChildRunnable != null && currentChildView == cv) {
+                        if (selectChildRunnable != null && currentChildView == view) {
                             AndroidUtilities.cancelRunOnUIThread(selectChildRunnable);
                             selectChildRunnable = null;
                             currentChildView = null;
+                            currentChildTapBinding = null;
                             interceptedByChild = false;
-                            removeSelection(cv, e);
+                            removeSelection(view, e);
                         }
                     }
                 }
@@ -1289,10 +1338,12 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
                 @Override
                 public boolean matchesDoubleTapTarget(MotionEvent e) {
-                    return doubleTapView != null && doubleTapView == currentChildView
-                            && doubleTapPosition != NO_POSITION && doubleTapPosition == currentChildPosition
+                    return isTapBindingCurrent(doubleTapBinding) && isTapBindingCurrent(currentChildTapBinding)
+                            && doubleTapBinding.view == currentChildView
+                            && currentChildTapBinding.view == currentChildView
+                            && doubleTapBinding.position == currentChildTapBinding.position
                             && onItemClickListenerExtended != null
-                            && onItemClickListenerExtended.hasDoubleTap(doubleTapView, currentChildPosition);
+                            && onItemClickListenerExtended.hasDoubleTap(doubleTapBinding.view, doubleTapBinding.position);
                 }
 
                 @Override
@@ -1331,6 +1382,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                                 // todo: recursion search ???
 
                                 currentChildView = null;
+                                currentChildTapBinding = null;
                                 break;
                             }
                         }
@@ -1339,6 +1391,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                 currentChildPosition = -1;
                 if (currentChildView != null) {
                     currentChildPosition = getClickChildPosition(currentChildView);
+                    currentChildTapBinding = captureTapBinding(currentChildView, currentChildPosition);
                     MotionEvent childEvent = MotionEvent.obtain(0, 0, event.getActionMasked(), event.getX() - currentChildView.getLeft(), event.getY() - currentChildView.getTop(), 0);
                     if (currentChildView.onTouchEvent(childEvent)) {
                         interceptedByChild = true;
@@ -1395,6 +1448,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                     View pressedChild = currentChildView;
                     onChildPressed(currentChildView, 0, 0, false);
                     currentChildView = null;
+                    currentChildTapBinding = null;
                     interceptedByChild = false;
                     removeSelection(pressedChild, event);
 
@@ -1497,6 +1551,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                 onChildPressed(currentChildView, 0, 0, false);
             }
             currentChildView = null;
+            currentChildTapBinding = null;
             removeSelection(child, null);
         }
         selectorRect.setEmpty();
@@ -1515,6 +1570,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     private final AdapterDataObserver observer = new AdapterDataObserver() {
         @Override
         public void onChanged() {
+            invalidateTapBindings(0, Long.MAX_VALUE);
             checkIfEmpty(true);
             if (resetSelectorOnChanged) {
                 currentFirst = -1;
@@ -1526,7 +1582,18 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         }
 
         @Override
+        public void onItemRangeChanged(int positionStart, int itemCount) {
+            invalidateTapBindings(positionStart, (long) positionStart + itemCount);
+        }
+
+        @Override
+        public void onItemRangeMoved(int fromPosition, int toPosition, int itemCount) {
+            invalidateTapBindings(Math.min(fromPosition, toPosition), (long) Math.max(fromPosition, toPosition) + itemCount);
+        }
+
+        @Override
         public void onItemRangeInserted(int positionStart, int itemCount) {
+            invalidateTapBindings(positionStart, Long.MAX_VALUE);
             checkIfEmpty(true);
             if (pinnedHeader != null && pinnedHeader.getAlpha() == 0) {
                 currentFirst = -1;
@@ -1536,6 +1603,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
         @Override
         public void onItemRangeRemoved(int positionStart, int itemCount) {
+            invalidateTapBindings(positionStart, Long.MAX_VALUE);
             checkIfEmpty(true);
         }
     };
@@ -1602,6 +1670,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                     View child = currentChildView;
                     onChildPressed(currentChildView, 0, 0, false);
                     currentChildView = null;
+                    currentChildTapBinding = null;
                     removeSelection(child, null);
                     interceptedByChild = false;
                 }
@@ -2213,6 +2282,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     }
 
     private int highlightPosition = NO_POSITION;
+    private String highlightedSettingKey;
     public void removeHighlightRow() {
         if (removeHighlighSelectionRunnable != null) {
             AndroidUtilities.cancelRunOnUIThread(removeHighlighSelectionRunnable);
@@ -2260,6 +2330,8 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         if (holder != null && holder.itemView.getBottom() > getPaddingTop()
                 && holder.itemView.getTop() < getHeight() - getPaddingBottom()) {
             positionSelector(highlightPosition = holder.getLayoutPosition(), holder.itemView, false, -1, -1, true);
+            highlightedSettingKey = holder.itemView instanceof app.exteraless.settingslist.ExpressivePreference preference
+                    ? preference.getSettingKey() : null;
             if (selectorDrawable != null) {
                 final Drawable d = selectorDrawable.getCurrent();
                 if (d instanceof TransitionDrawable) {
@@ -2282,6 +2354,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                     removeHighlighSelectionRunnable = null;
                     pendingHighlightPosition = null;
                     highlightPosition = NO_POSITION;
+                    highlightedSettingKey = null;
                     invalidate();
                     if (selectorDrawable != null) {
                         Drawable d = selectorDrawable.getCurrent();
@@ -2530,6 +2603,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             AndroidUtilities.cancelRunOnUIThread(removeHighlighSelectionRunnable);
             removeHighlighSelectionRunnable = null;
             pendingHighlightPosition = null;
+            highlightedSettingKey = null;
         }
         if (selectorDrawable == null) {
             return;
@@ -2583,6 +2657,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             View child = currentChildView;
             onChildPressed(currentChildView, 0, 0, false);
             currentChildView = null;
+            currentChildTapBinding = null;
             if (animated) {
                 removeSelection(child, null);
             }
@@ -2655,6 +2730,10 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     }
 
     @Override public void onChildDetachedFromWindow(View child) {
+        if (selectorView == child && highlightedSettingKey != null && removeHighlighSelectionRunnable != null) {
+            removeHighlightRow();
+        }
+        invalidateTapBindings(child);
         if (materialScroll != null) materialScroll.detached(child);
         super.onChildDetachedFromWindow(child);
     }
@@ -2693,6 +2772,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
     @Override
     public void setAdapter(Adapter adapter) {
+        invalidateTapBindings(0, Long.MAX_VALUE);
         resetScrollMotion();
         final Adapter oldAdapter = getAdapter();
         if (oldAdapter != null) {
@@ -2845,8 +2925,8 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     }
 
     private void drawSelector(Canvas canvas) {
-        if (selectorView instanceof app.exteraless.settingslist.ExpressivePreference
-                && removeHighlighSelectionRunnable == null) return;
+        // The row draws its own pressed ripple; a linked setting gets its shaped outline in drawChild.
+        if (selectorView instanceof app.exteraless.settingslist.ExpressivePreference) return;
         if (sectionsItemDecoration != null || materialSettings) {
             canvas.save();
             clipChild(canvas, selectorView);
@@ -2887,6 +2967,29 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                 child.getTop() + child.getHeight() * .5f);
     }
 
+    private boolean drawChildWithLinkedHighlight(Canvas canvas, View child, long drawingTime) {
+        boolean result = super.drawChild(canvas, child, drawingTime);
+        if (drawSelection && child == selectorView
+                && child instanceof app.exteraless.settingslist.ExpressivePreference preference
+                && removeHighlighSelectionRunnable != null && highlightPosition != NO_POSITION
+                && highlightedSettingKey != null && highlightedSettingKey.equals(preference.getSettingKey())
+                && !hasPendingAdapterUpdates() && child.getParent() == this
+                && getChildAdapterPosition(child) == highlightPosition && child.getVisibility() == VISIBLE
+                && child.getAlpha() > 0) {
+            // Same parent canvas (including scroll appearance / clip) as the row. Apply the child's own matrix once.
+            int save = canvas.save();
+            try {
+                canvas.translate(child.getLeft(), child.getTop());
+                canvas.concat(child.getMatrix());
+                canvas.clipRect(0, 0, child.getWidth(), child.getHeight());
+                preference.drawLinkHighlight(canvas, Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4, resourcesProvider), child.getAlpha());
+            } finally {
+                canvas.restoreToCount(save);
+            }
+        }
+        return result;
+    }
+
     @Override
     public boolean drawChild(Canvas canvas, View child, long drawingTime) {
         app.exteraless.appearance.ScrollMotion.Frame frame = scrollAppearance(child);
@@ -2900,7 +3003,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                     canvas.saveLayerAlpha(child.getLeft(), child.getTop(), child.getRight(), child.getBottom(),
                             Math.round(frame.alpha * 255));
                 }
-                return super.drawChild(canvas, child, drawingTime);
+                return drawChildWithLinkedHighlight(canvas, child, drawingTime);
             } finally {
                 canvas.restoreToCount(save);
             }
@@ -2908,11 +3011,11 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         if ((sectionsItemDecoration != null || materialSettings) && !ignoreClipChild) {
             canvas.save();
             clipChild(canvas, child);
-            boolean r = super.drawChild(canvas, child, drawingTime);
+            boolean r = drawChildWithLinkedHighlight(canvas, child, drawingTime);
             canvas.restore();
             return r;
         } else {
-            return super.drawChild(canvas, child, drawingTime);
+            return drawChildWithLinkedHighlight(canvas, child, drawingTime);
         }
     }
 
@@ -2939,15 +3042,8 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         if (drawSelection && !drawSelectorBehind) {
             drawSelectors2(canvas);
         }
-        if (selectorView instanceof app.exteraless.settingslist.ExpressivePreference preference
-                && removeHighlighSelectionRunnable != null && highlightPosition != NO_POSITION
-                && getChildAdapterPosition(preference) == highlightPosition) {
-            canvas.save();
-            canvas.translate(preference.getX(), preference.getY());
-            preference.drawLinkHighlight(canvas, Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
-            canvas.restore();
-        }
         if (materialSettings && removeHighlighSelectionRunnable != null && selectorView != null
+                && !(selectorView instanceof app.exteraless.settingslist.ExpressivePreference)
                 && highlightPosition != NO_POSITION && getChildAdapterPosition(selectorView) == highlightPosition) {
             if (rowHighlightPaint == null) rowHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             rowHighlightPaint.setColor((settingsPalette().primary & 0x00ffffff) | 0x38000000);
@@ -3024,6 +3120,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
     @Override
     protected void onDetachedFromWindow() {
+        invalidateTapBindings(0, Long.MAX_VALUE);
         resetScrollMotion();
         super.onDetachedFromWindow();
         selectorPosition = NO_POSITION;

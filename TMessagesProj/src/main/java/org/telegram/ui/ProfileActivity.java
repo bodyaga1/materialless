@@ -2639,6 +2639,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onFragmentDestroy() {
+        stopSharedAppearanceRefresh();
         super.onFragmentDestroy();
         if (miniPlayer != null) {
             miniPlayer.setOffsetListener(null);
@@ -4964,8 +4965,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     BottomBuilder switchBuilder = new BottomBuilder(getParentActivity());
                     switchBuilder.addTitle(getString(R.string.AutoCheckUpdateSwitch));
                     switchBuilder.addRadioItem(getString(R.string.AutoCheckUpdateOFF), NaConfig.INSTANCE.getAutoUpdateChannel().Int() == UpdateHelper.UPDATE_OFF, (radioButtonCell) -> {
-                        NaConfig.INSTANCE.getAutoUpdateChannel().setConfigInt(UpdateHelper.UPDATE_OFF);
-                        app.exteraless.updater.GitHubUpdater.setBetaUpdates(false);
+                        app.exteraless.updater.GitHubUpdater.setUpdateChannel(UpdateHelper.UPDATE_OFF, false);
                         switchBuilder.doRadioCheck(radioButtonCell);
                         AndroidUtilities.runOnUIThread(() -> {
                             switchBuilder.dismiss();
@@ -4974,22 +4974,32 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         return Unit.INSTANCE;
                     });
                     switchBuilder.addRadioItem(getString(R.string.AutoCheckUpdateRelease), NaConfig.INSTANCE.getAutoUpdateChannel().Int() == UpdateHelper.UPDATE_CHANNEL_RELEASE && !app.exteraless.updater.GitHubUpdater.betaUpdates(), (radioButtonCell) -> {
-                        NaConfig.INSTANCE.getAutoUpdateChannel().setConfigInt(UpdateHelper.UPDATE_CHANNEL_RELEASE);
-                        app.exteraless.updater.GitHubUpdater.setBetaUpdates(false);
+                        final long selection = app.exteraless.updater.GitHubUpdater.setUpdateChannel(UpdateHelper.UPDATE_CHANNEL_RELEASE, false);
                         switchBuilder.doRadioCheck(radioButtonCell);
                         AndroidUtilities.runOnUIThread(() -> {
                             switchBuilder.dismiss();
-                            Browser.openUrl(context, "tg://update");
+                            if (app.exteraless.updater.GitHubUpdater.isEnabledChannelSelection(selection)) {
+                                if (tw.nekomimi.nekogram.helpers.remote.BaseRemoteHelper.hasMetadataChannel()) {
+                                    Browser.openUrl(context, "tg://update");
+                                } else {
+                                    app.exteraless.updater.GitHubUpdater.checkSelectedChannel(selection);
+                                }
+                            }
                         }, 500);
                         return Unit.INSTANCE;
                     });
                     switchBuilder.addRadioItem(getString(R.string.AutoCheckUpdateBeta), NaConfig.INSTANCE.getAutoUpdateChannel().Int() != UpdateHelper.UPDATE_OFF && app.exteraless.updater.GitHubUpdater.betaUpdates(), (radioButtonCell) -> {
-                        NaConfig.INSTANCE.getAutoUpdateChannel().setConfigInt(UpdateHelper.UPDATE_CHANNEL_RELEASE);
-                        app.exteraless.updater.GitHubUpdater.setBetaUpdates(true);
+                        final long selection = app.exteraless.updater.GitHubUpdater.setUpdateChannel(UpdateHelper.UPDATE_CHANNEL_RELEASE, true);
                         switchBuilder.doRadioCheck(radioButtonCell);
                         AndroidUtilities.runOnUIThread(() -> {
                             switchBuilder.dismiss();
-                            Browser.openUrl(context, "tg://update");
+                            if (app.exteraless.updater.GitHubUpdater.isEnabledChannelSelection(selection)) {
+                                if (tw.nekomimi.nekogram.helpers.remote.BaseRemoteHelper.hasMetadataChannel()) {
+                                    Browser.openUrl(context, "tg://update");
+                                } else {
+                                    app.exteraless.updater.GitHubUpdater.checkSelectedChannel(selection);
+                                }
+                            }
                         }, 500);
                         return Unit.INSTANCE;
                     });
@@ -10705,15 +10715,49 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private int pendingInterfaceUpdateMask;
+    private boolean sharedAppearanceVisible, sharedAppearanceWaiting;
+    private long sharedAppearanceGeneration;
+    private final Runnable sharedAppearanceRefresh = this::refreshSharedAppearance;
+
+    private void stopSharedAppearanceRefresh() {
+        sharedAppearanceVisible = false;
+        sharedAppearanceWaiting = false;
+        sharedAppearanceGeneration++;
+        AndroidUtilities.cancelRunOnUIThread(sharedAppearanceRefresh);
+    }
+
+    private void refreshSharedAppearance() {
+        AndroidUtilities.cancelRunOnUIThread(sharedAppearanceRefresh);
+        if (!sharedAppearanceVisible || sharedAppearanceWaiting || isFinished ||
+                userId <= 0 || userId == getUserConfig().getClientUserId()) return;
+        long delay = SharedLocalPremium.appearanceRefreshDelay(userId);
+        if (delay < 0) return;
+        if (delay > 0) {
+            AndroidUtilities.runOnUIThread(sharedAppearanceRefresh, delay);
+            return;
+        }
+        sharedAppearanceWaiting = true;
+        final long generation = sharedAppearanceGeneration, peer = userId;
+        // Expired appearance is not displayed while the new request is outstanding.
+        updateProfileData(false);
+        if (generation != sharedAppearanceGeneration || !sharedAppearanceVisible || isFinished) return;
+        SharedLocalPremium.load(peer, () -> {
+            if (generation != sharedAppearanceGeneration || peer != userId || !sharedAppearanceVisible || isFinished) return;
+            sharedAppearanceWaiting = false;
+            if (fragmentView != null) updateProfileData(false);
+            refreshSharedAppearance();
+        });
+    }
 
     @Override
     public void onResume() {
         super.onResume();
-        if (userId > 0 && userId != getUserConfig().getClientUserId()) {
-            SharedLocalPremium.load(userId, () -> {
-                if (!isFinished && fragmentView != null) updateProfileData(false);
-            });
+        sharedAppearanceVisible = true;
+        if (fragmentView != null && userId > 0 && userId != getUserConfig().getClientUserId()
+                && SharedLocalPremium.appearanceRefreshDelay(userId) > 0) {
+            updateProfileData(false);
         }
+        refreshSharedAppearance();
         if (userId > 0) {
             MateriallessGifts.loadBadge(currentAccount, userId, () -> {
                 if (!isFinished && fragmentView != null) updateProfileData(false);
@@ -10784,6 +10828,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onPause() {
+        stopSharedAppearanceRefresh();
         super.onPause();
         updateCoverMotion();
         if (undoView != null) {
@@ -12917,6 +12962,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             avatarDrawable.setInfo(currentAccount, user);
 
+            if (sharedAppearanceVisible && !sharedAppearanceWaiting && !user.self) {
+                long delay = SharedLocalPremium.appearanceRefreshDelay(userId);
+                if (delay >= 0) {
+                    AndroidUtilities.cancelRunOnUIThread(sharedAppearanceRefresh);
+                    AndroidUtilities.runOnUIThread(sharedAppearanceRefresh, delay);
+                }
+            }
             final SharedLocalPremium.Appearance shared = user.self ? null : SharedLocalPremium.appearance(userId);
             final MessagesController.PeerColor wasPeerColor = peerColor;
             peerColor = ExpressiveProfile.userColor(currentAccount, user, shared == null ? null : shared.color);

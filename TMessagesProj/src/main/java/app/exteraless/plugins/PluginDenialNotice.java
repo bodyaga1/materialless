@@ -19,6 +19,7 @@ import org.telegram.ui.Components.Bulletin;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.LaunchActivity;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
@@ -238,16 +239,28 @@ public final class PluginDenialNotice {
     }
 
     private static void applyGrant(BaseFragment fragment, String pluginId, String name, String permission, int level) {
-        if (PluginTrustLevel.getLevel(pluginId) < level) {
-            PluginTrustLevel.setLevel(pluginId, level);
+        boolean changed = PluginsController.getInstance().runPluginPolicyMutation(() -> {
+            if (PluginTrustLevel.getLevel(pluginId) < level) PluginTrustLevel.setLevel(pluginId, level);
+            PluginPermissions.grant(pluginId, permission);
+        });
+        if (!changed) {
+            BulletinFactory.of(fragment).createErrorBulletin(LocaleController.getString(R.string.PluginsOperationBusy)).show();
+            return;
         }
-        PluginPermissions.grant(pluginId, permission);
         BulletinFactory.of(fragment)
                 .createSimpleBulletin(R.raw.contact_check,
                         LocaleController.formatString(R.string.PluginGrantedRestart, name),
                         LocaleController.getString(R.string.PluginGrantedRestartAction),
-                        () -> PluginsController.getInstance().reloadPlugin(pluginId))
+                        () -> restartGrantedPlugin(fragment, pluginId))
                 .show();
+    }
+
+    private static void restartGrantedPlugin(BaseFragment fragment, String pluginId) {
+        if (fragment == null || fragment.isFinished || fragment.isPaused() || fragment.getContext() == null) return;
+        PluginPermissionsActivity.showPermissionReloadPending(fragment);
+        WeakReference<BaseFragment> reference = new WeakReference<>(fragment);
+        PluginsController.getInstance().reloadPluginWithResult(pluginId, result ->
+                PluginPermissionsActivity.showReloadFeedback(reference.get(), result, true));
     }
 
     /** Забыть показанное (удаление плагина, смена разрешений). */

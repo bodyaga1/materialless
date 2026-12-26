@@ -18,7 +18,9 @@ public class MigrationUxTest {
     private static final int WELCOME = 0, APPEARANCE = 1, MIGRATE = 2, READY = 3;
     private int page = WELCOME;
     private boolean directMigration, pickerOpen, pickerAwaiting, completing, isFinished, appearanceCommitAttempted;
-    private int reviewEditPage = -1;
+    private int reviewEditPage = -1, reviewOrigin = MIGRATE;
+    private boolean draftChanges;
+    private int completions;
     private boolean importBusy, importInterrupted, importCanceled;
     private int imported, skipped, failed, seenImported, seenSkipped, seenFailed;
     private static class OnboardingImportSession {
@@ -30,6 +32,11 @@ public class MigrationUxTest {
     private static String formatString(String value, Object... args) { return String.format(java.util.Locale.US, value, args); }
     private void syncImport() {}
     private void renderPage(boolean animate) {}
+    private boolean hasDraftChanges() { return draftChanges; }
+    private void complete(boolean skipSetup) {
+        check(!skipSetup, "optional setup unexpectedly discarded a draft");
+        completions++;
+    }
     // PRODUCTION
 
     private static void check(boolean ok, String m) {
@@ -48,6 +55,33 @@ public class MigrationUxTest {
         host.page = MIGRATE;
         host.previousPage();
         check(host.page == APPEARANCE, "regular wizard keeps original back route");
+        host.advanceFromAppearance();
+        check(host.completions == 1 && host.page == APPEARANCE, "unchanged appearance must sign in/close without mandatory import/review");
+        host.draftChanges = true;
+        host.advanceFromAppearance();
+        check(host.page == READY && host.reviewOrigin == APPEARANCE, "changed appearance reviews directly without import");
+        host.previousPage();
+        check(host.page == APPEARANCE, "review returns to actual appearance origin");
+        host.openMigrationFromAppearance();
+        check(host.page == MIGRATE && !host.directMigration, "optional migration originates from appearance");
+        host.previousPage();
+        check(host.page == APPEARANCE, "optional migration Back returns to appearance");
+        host.advanceFromAppearance();
+        host.editReview(MIGRATE);
+        host.advanceFromMigration();
+        check(host.page == READY && host.reviewOrigin == APPEARANCE, "review edit must not change its original back route");
+        host.previousPage();
+        check(host.page == APPEARANCE, "review edit preserved appearance origin");
+        host.openMigrationFromAppearance();
+        host.advanceFromMigration();
+        check(host.page == READY && host.reviewOrigin == MIGRATE, "explicit regular migration leads to review");
+        host.editReview(APPEARANCE);
+        host.advanceFromAppearance();
+        check(host.page == READY && host.reviewOrigin == MIGRATE, "appearance edit preserves migration origin");
+        host.previousPage();
+        check(host.page == MIGRATE, "review returns to explicit migration");
+        check(validReviewOrigin(APPEARANCE) == APPEARANCE && validReviewOrigin(MIGRATE) == MIGRATE &&
+              validReviewOrigin(-1) == MIGRATE, "restored origin fallback");
         host.page = WELCOME;
         host.pickerOpen = true;
         host.openMigrationFromWelcome();
@@ -89,6 +123,13 @@ def test_migration_route_and_phase_labels_run_actual_methods(tmp_path):
     source = HOST.read_text(encoding="utf-8")
     methods = "\n".join(java_block(source, name) for name in (
         "private void openMigrationFromWelcome()",
+        "private void openMigrationFromAppearance()",
+        "private void editReview(",
+        "private boolean hasImportReceipt()",
+        "private boolean shouldReview()",
+        "private void advanceFromAppearance()",
+        "private void advanceFromMigration()",
+        "private static int validReviewOrigin(",
         "private void previousPage()",
         "private int latestFailed()",
         "private String migrationStatus()",
@@ -118,4 +159,9 @@ def test_import_action_trust_and_disclosure_precede_art():
     assert "bringPlugins.setOnClickListener(v -> openMigrationFromWelcome())" in source
     assert "if (page == WELCOME) directMigration = false;" in source
     assert "args.putBoolean(STATE_DIRECT_MIGRATION, directMigration)" in source
+    assert "args.putInt(STATE_REVIEW_ORIGIN, reviewOrigin)" in source
+    assert "reviewOrigin = validReviewOrigin(args.getInt(STATE_REVIEW_ORIGIN, MIGRATE))" in source
+    assert "appearanceImport.setOnClickListener(v -> openMigrationFromAppearance())" in source
+    next_page = java_block(source, "private void nextPage()")
+    assert "if (page == APPEARANCE)" in next_page and "advanceFromAppearance();" in next_page
     assert "if (!status.contentEquals(importStatus.getText()))" in source

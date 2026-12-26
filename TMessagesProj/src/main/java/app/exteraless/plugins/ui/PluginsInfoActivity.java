@@ -7,11 +7,13 @@ import android.view.View;
 import android.widget.FrameLayout;
 
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Cells.TextCheckCell;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.UItem;
@@ -40,7 +42,7 @@ import app.exteraless.plugins.PluginsController;
  *    вовсе (там ставят только тапом по .plugin), но убирать единственный
  *    надёжный способ установки было бы регрессом.
  */
-public class PluginsInfoActivity extends BaseFragment {
+public class PluginsInfoActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
 
     private static final int ID_DEVELOPER_MODE = 1;
     private static final int ID_COMPACT_VIEW = 2;
@@ -55,6 +57,26 @@ public class PluginsInfoActivity extends BaseFragment {
     private static final String DOCS_URL = "https://plugins.exteragram.app";
 
     private UniversalRecyclerView listView;
+
+    @Override
+    public boolean onFragmentCreate() {
+        if (!super.onFragmentCreate()) return false;
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.pluginsUpdated);
+        return true;
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.pluginsUpdated);
+        super.onFragmentDestroy();
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.pluginsUpdated && !isFinished && fragmentView != null && listView != null) {
+            listView.adapter.update(true);
+        }
+    }
 
     @Override
     public View createView(Context context) {
@@ -86,14 +108,19 @@ public class PluginsInfoActivity extends BaseFragment {
 
     private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         PluginsController controller = PluginsController.getInstance();
-        boolean engineOn = controller.isEngineEnabled();
+        boolean ready = !controller.isReplacementRecoveryUnavailable();
+        boolean engineOn = ready && controller.isEngineEnabled();
         boolean safeMode = controller.isSafeMode();
 
         if (app.exteraless.plugins.xposed.XposedHooks.isNativeHooksBroken()) {
-            items.add(UItem.asButton(ID_RETRY_HOOKS, R.drawable.msg_retry, getString(R.string.PluginsRetryHooks)).red());
+            items.add(UItem.asButton(ID_RETRY_HOOKS, R.drawable.msg_retry, getString(R.string.PluginsRetryHooks)).red().setEnabled(ready));
             items.add(UItem.asShadow(getString(R.string.PluginsHooksBrokenInfo)));
         }
         items.add(UItem.asHeader(getString(R.string.Settings)));
+        if (!ready) {
+            items.add(UItem.asShadow(getString(controller.isReplacementRecoveryPending()
+                    ? R.string.PluginsRecoveryInProgress : R.string.PluginsRecoveryRequired)));
+        }
         items.add(PluginUiItem.check(ID_DEVELOPER_MODE,
                         getString(R.string.PluginsDeveloperMode),
                         R.drawable.msg_settings)
@@ -113,7 +140,8 @@ public class PluginsInfoActivity extends BaseFragment {
                 .setEnabled(engineOn));
         items.add(PluginUiItem.check(ID_SAFE_MODE, getString(R.string.PluginsSafeMode),
                         R.drawable.msg_secret)
-                .setChecked(safeMode));
+                .setChecked(safeMode)
+                .setEnabled(ready));
         items.add(UItem.asShadow(getString(R.string.PluginsSafeModeSummary)));
 
         items.add(PluginUiItem.check(ID_UNSAFE_MODE, getString(R.string.PluginsUnsafeMode),
@@ -129,7 +157,8 @@ public class PluginsInfoActivity extends BaseFragment {
                 .setValue("v" + PluginsConstants.SDK_VERSION));
         items.add(UItem.asButton(ID_INSTALL_FROM_FILE, getString(R.string.PluginsInstallFromFile))
                 .accent()
-                .setIcon(R.drawable.msg_add));
+                .setIcon(R.drawable.msg_add)
+                .setEnabled(ready));
         items.add(UItem.asShadow(getString(R.string.PluginsPythonSdkInfo)));
 
         items.add(UItem.asHeader(getString(R.string.PluginsLinks)));
@@ -138,39 +167,60 @@ public class PluginsInfoActivity extends BaseFragment {
         items.add(UItem.asShadow(getString(R.string.PluginsPoweredBy)));
     }
 
+    private boolean matchesCheckedSetting(UItem item, View view, boolean current, boolean available) {
+        if (!available || !item.enabled || !(view instanceof TextCheckCell) || !view.isEnabled()
+                || ((TextCheckCell) view).itemId != item.id || ((TextCheckCell) view).isChecked() != item.checked
+                || item.checked != current) {
+            if (listView != null) listView.adapter.update(true);
+            return false;
+        }
+        return true;
+    }
+
     private void onItemClick(UItem item, View view, int position, float x, float y) {
         if (!item.enabled) {
             return;
         }
         PluginsController controller = PluginsController.getInstance();
+        boolean ready = !controller.isReplacementRecoveryUnavailable();
+        boolean engineOn = ready && controller.isEngineEnabled();
+        boolean safeMode = controller.isSafeMode();
         if (item.id == ID_DEVELOPER_MODE) {
-            controller.setDeveloperMode(!controller.isDeveloperMode());
+            if (!matchesCheckedSetting(item, view, controller.isDeveloperMode(), engineOn && !safeMode)) return;
+            controller.setDeveloperMode(!item.checked);
         } else if (item.id == ID_COMPACT_VIEW) {
-            controller.setCompactView(!controller.isCompactView());
+            if (!matchesCheckedSetting(item, view, controller.isCompactView(), engineOn)) return;
+            controller.setCompactView(!item.checked);
         } else if (item.id == ID_COMPATIBILITY) {
-            boolean enabled = !controller.isCompatibilityMode();
-            controller.setCompatibilityMode(enabled);
+            if (!matchesCheckedSetting(item, view, controller.isCompatibilityMode(), engineOn)) return;
+            controller.setCompatibilityMode(!item.checked);
             BulletinFactory.of(this)
                     .createSimpleBulletin(R.raw.contact_check, getString(R.string.RestartRequired))
                     .show();
         } else if (item.id == ID_SAFE_MODE) {
-            controller.setSafeMode(!controller.isSafeMode());
+            // Watchdog may have enabled Safe Mode while this settings screen
+            // was showing the pre-recovery row. Do not undo that decision on a stale tap.
+            if (!matchesCheckedSetting(item, view, safeMode, ready)) return;
+            controller.setSafeMode(!item.checked);
             BulletinFactory.of(this)
                     .createSimpleBulletin(R.raw.contact_check, getString(R.string.RestartRequired))
                     .show();
         } else if (item.id == ID_UNSAFE_MODE) {
-            if (controller.isUnsafeMode()) {
+            if (!matchesCheckedSetting(item, view, controller.isUnsafeMode(), engineOn && !safeMode)) return;
+            if (item.checked) {
                 controller.setUnsafeMode(false);
             } else {
                 confirmUnsafeMode();
                 return;
             }
         } else if (item.id == ID_RETRY_HOOKS) {
+            if (!ready) return;
             app.exteraless.plugins.xposed.XposedHooks.resetNativeHooksBroken();
             BulletinFactory.of(this)
                     .createSimpleBulletin(R.raw.contact_check, getString(R.string.RestartRequired))
                     .show();
         } else if (item.id == ID_INSTALL_FROM_FILE) {
+            if (!ready) return;
             PluginsActivity.openPluginPicker(this);
             return;
         } else if (item.id == ID_DOCUMENTATION) {
@@ -192,7 +242,13 @@ public class PluginsInfoActivity extends BaseFragment {
                 .setTitle(getString(R.string.PluginsUnsafeMode))
                 .setMessage(getString(R.string.PluginsUnsafeModeConfirm))
                 .setPositiveButton(getString(R.string.PluginsUnsafeModeEnable), (dialog, which) -> {
-                    PluginsController.getInstance().setUnsafeMode(true);
+                    PluginsController controller = PluginsController.getInstance();
+                    if (controller.isReplacementRecoveryUnavailable() || !controller.isEngineEnabled()
+                            || controller.isSafeMode() || controller.isUnsafeMode()) {
+                        if (listView != null) listView.adapter.update(true);
+                        return;
+                    }
+                    controller.setUnsafeMode(true);
                     if (listView != null) {
                         listView.adapter.update(true);
                     }

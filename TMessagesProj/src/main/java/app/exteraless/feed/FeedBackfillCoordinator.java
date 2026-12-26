@@ -18,6 +18,8 @@ final class FeedBackfillCoordinator {
     private static final int MAX_CHANNELS_PER_ROUND = 4;
     private static final int MESSAGES_PER_CHANNEL = 20;
     private static final long ROUND_TIMEOUT_MS = 10000L;
+    private static final long RETRY_DELAY_MS = 1000L;
+    private static final int MAX_RETRY_SHIFT = 3;
 
     private final int currentAccount;
     private final Runnable onRoundFinished;
@@ -28,6 +30,9 @@ final class FeedBackfillCoordinator {
     private int loadIndex;
     private int roundId;
     private boolean running;
+    private boolean roundFailed;
+    private int retryShift;
+    private Runnable roundTimer;
 
     public FeedBackfillCoordinator(int currentAccount, Runnable onRoundFinished) {
         this.currentAccount = currentAccount;
@@ -35,26 +40,48 @@ final class FeedBackfillCoordinator {
     }
 
     private void finishRound() {
+        retryShift = roundFailed ? Math.min(MAX_RETRY_SHIFT, retryShift + 1) : 0;
         cancel();
         onRoundFinished.run();
     }
 
     private void onRoundTimeout(int startedRoundId) {
         if (startedRoundId == roundId && running) {
-            exhausted.addAll(pending);
+            // A timeout says nothing about whether the server has older posts.
+            roundFailed = true;
             finishRound();
         }
     }
 
     private void onResult(long dialogId) {
         if (running && pending.remove(dialogId) && pending.isEmpty()) {
-            finishRound();
+            if (roundFailed) {
+                // FeedController bounds the number of rounds per page. Space out failures
+                // so a disconnected channel cannot cause a tight network retry loop.
+                cancelTimer();
+                final int startedRoundId = roundId;
+                roundTimer = () -> {
+                    if (startedRoundId == roundId && running) finishRound();
+                };
+                AndroidUtilities.runOnUIThread(roundTimer, RETRY_DELAY_MS << retryShift);
+            } else {
+                finishRound();
+            }
+        }
+    }
+
+    private void cancelTimer() {
+        if (roundTimer != null) {
+            AndroidUtilities.cancelRunOnUIThread(roundTimer);
+            roundTimer = null;
         }
     }
 
     public void cancel() {
         running = false;
+        roundFailed = false;
         roundId++;
+        cancelTimer();
         pending.clear();
         if (guid != 0) {
             ConnectionsManager.getInstance(currentAccount).cancelRequestsForGuid(guid);
@@ -64,6 +91,7 @@ final class FeedBackfillCoordinator {
 
     public void clearExhausted() {
         exhausted.clear();
+        retryShift = 0;
     }
 
     public HashSet<Long> getExhaustedSnapshot() {
@@ -71,8 +99,7 @@ final class FeedBackfillCoordinator {
     }
 
     /**
-     * Обработчик {@code NotificationCenter.loadingMessagesFailed}: канал, чей запрос
-     * не прошёл, помечается исчерпанным, чтобы раунд не ждал его вечно.
+     * Ошибка запроса завершает ожидание канала в раунде, но не означает конец истории.
      */
     public void onLoadingMessagesFailed(Object... args) {
         if (!running || (Integer) args[0] != guid) {
@@ -88,7 +115,7 @@ final class FeedBackfillCoordinator {
             }
         }
         if (pending.contains(dialogId)) {
-            exhausted.add(dialogId);
+            roundFailed = true;
             onResult(dialogId);
         }
     }
@@ -130,6 +157,8 @@ final class FeedBackfillCoordinator {
         for (int i = 0; i < channelCount; i++) {
             pending.add(candidates.get(i)[0]);
         }
+        roundTimer = () -> onRoundTimeout(startedRoundId);
+        AndroidUtilities.runOnUIThread(roundTimer, ROUND_TIMEOUT_MS);
 
         MessagesController messagesController = MessagesController.getInstance(currentAccount);
         for (int i = 0; i < channelCount; i++) {
@@ -139,6 +168,5 @@ final class FeedBackfillCoordinator {
                     guid, 0, 0, 0, 0L, 0, loadIndex++, false);
         }
 
-        AndroidUtilities.runOnUIThread(() -> onRoundTimeout(startedRoundId), ROUND_TIMEOUT_MS);
     }
 }

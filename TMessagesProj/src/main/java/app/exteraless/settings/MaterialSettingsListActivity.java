@@ -92,7 +92,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
         add(T_INFO, null, tr("Зажми ручку справа и перетащи карточку. Нажми на карточку, чтобы сменить раздел или скрыть её.",
                 "Drag the handle to move a card. Tap a card to change its section or hide it."), null);
 
-        add(T_HEADER, null, tr("Убрать мусор", "Remove clutter"), null);
+        add(T_HEADER, null, tr("Скрыть отдельные пункты", "Hide settings items"), null);
         add(T_SWITCH, MslConfig.DEBLOAT_PREMIUM, LocaleController.getString(R.string.TelegramPremium), null);
         add(T_SWITCH, MslConfig.DEBLOAT_STARS, LocaleController.getString(R.string.TelegramStars), null);
         add(T_SWITCH, MslConfig.DEBLOAT_TON, LocaleController.getString(R.string.GramEarnings), null);

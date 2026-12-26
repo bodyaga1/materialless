@@ -15,7 +15,9 @@ def test_backfill_rejects_results_from_canceled_rounds(tmp_path):
     stubs = {
         "org/telegram/messenger/AndroidUtilities.java": """package org.telegram.messenger;
 public class AndroidUtilities {public static final java.util.ArrayList<Runnable> tasks=new java.util.ArrayList<>();
-public static void runOnUIThread(Runnable task,long delay){tasks.add(task);}}""",
+public static long lastDelay;
+public static void runOnUIThread(Runnable task,long delay){tasks.add(task);lastDelay=delay;}
+public static void cancelRunOnUIThread(Runnable task){tasks.remove(task);}}""",
         "org/telegram/messenger/MessagesController.java": """package org.telegram.messenger;
 public class MessagesController {public static int lastGuid;
 public static MessagesController getInstance(int account){return new MessagesController();}
@@ -74,3 +76,45 @@ public int resolveRealMessageId(long dialog,int id){return id/100;}}""",
                     str(JAVA / "app/exteraless/feed/FeedRequestNormalizer.java"),
                     str(ROOT / "tests/feed/RequestDialogTest.java")], check=True)
     subprocess.run(["java", "-cp", str(tmp_path), "RequestDialogTest"], check=True)
+
+
+def test_empty_feed_paging_stops_and_user_can_retry(tmp_path):
+    """Run the actual gate, reconciliation, empty-state bind and ChatActivity retry methods."""
+    if not shutil.which("javac"):
+        pytest.skip("JDK required")
+    from java_source import java_block
+    feed = JAVA / "app/exteraless/feed"
+    controller = (feed / "FeedController.java").read_text(encoding="utf-8")
+    integration = (feed / "FeedChatIntegration.java").read_text(encoding="utf-8")
+    empty_state = (feed / "ui/FeedEmptyState.java").read_text(encoding="utf-8")
+    chat = (JAVA / "org/telegram/ui/ChatActivity.java").read_text(encoding="utf-8")
+    limits = "\n".join(line for line in controller.splitlines()
+                       if "private static final int MAX_BACKFILL_ROUNDS =" in line or "private static final int MAX_EMPTY_AUTO_PAGES =" in line)
+    production = {
+        "// CONTROLLER": limits + "\n" + "\n".join(java_block(controller, signature) for signature in (
+            "private void recordEmptyOlderPage()", "public boolean isEmptyRetryRequired()", "public boolean retryEmptyFeed(",
+            "public boolean loadMore(", "public boolean isLoading()", "public FeedStore getStore()", "public void cancelLoads()")),
+        "// INTEGRATION": java_block(integration, "private void updateEmptyFeed("),
+        "// EMPTY_STATE": "\n".join(java_block(empty_state, signature) for signature in (
+            "public static void bind(", "private static void setButton(")),
+        "// CHAT": java_block(chat, "private void requestOlderFeedPage(boolean retry)"),
+    }
+    source = (ROOT / "tests/feed/EmptyPagingTest.java").read_text(encoding="utf-8")
+    for marker, body in production.items():
+        source = source.replace(marker, body)
+    generated = tmp_path / "EmptyPagingTest.java"
+    generated.write_text(source, encoding="utf-8")
+    subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(tmp_path), str(generated)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "EmptyPagingTest"], check=True)
+
+    # Guard the real entry points that can synchronously initiate another load after a feed result.
+    page = java_block(controller, "private void applyOlderPage(")
+    assert page.index("recordEmptyOlderPage()") < page.index("postFeedResults(")
+    initial = java_block(controller, "public boolean loadInitial(")
+    assert initial.count("!isEmptyRetryRequired()") == 2  # paused initial load delivers its cached empty result
+    assert "isEmptyRetryRequired()" in java_block(chat, "private void checkScrollForLoad(")
+    scroll_start = chat.index("messagesSearchListView.setOnScrollListener(")
+    scroll_end = chat.index("glassEngine.addScrolledView(messagesSearchListView)", scroll_start)
+    assert "isEmptyRetryRequired()" in chat[scroll_start:scroll_end]
+    assert "updateEmptyFeed(controller)" in java_block(integration, "public void reconcileWithStore()")
+    assert "requestOlderFeedPage(true)" in java_block(chat, "private void updateSearchListEmptyView()")

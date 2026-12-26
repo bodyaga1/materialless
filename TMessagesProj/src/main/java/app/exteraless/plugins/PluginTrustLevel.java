@@ -66,7 +66,12 @@ public final class PluginTrustLevel {
             return clamp(p.getInt(key, DEFAULT));
         }
         int migrated = migrate(pluginId);
-        p.edit().putInt(key, migrated).apply();
+        // A lazy legacy migration is not allowed to race a replacement snapshot.
+        if (PluginSinkGate.callingPlugin() == null) {
+            PluginsController.getInstance().runPluginPolicyMutation(() -> {
+                if (!p.contains(key)) p.edit().putInt(key, migrated).apply();
+            });
+        }
         return migrated;
     }
 
@@ -90,24 +95,22 @@ public final class PluginTrustLevel {
      * «фильтруются при чтении»: пользователь должен увидеть на экране то же
      * самое, что и получит плагин.
      */
-    public static void setLevel(String pluginId, int level) {
-        if (PluginSinkGate.refuseFromPlugin("setLevel", false)) {
-            return;
-        }
-        SharedPreferences p = prefs();
-        if (p == null || pluginId == null) {
-            return;
-        }
-        int value = clamp(level);
-        p.edit().putInt(prefsKey(pluginId), value).apply();
-        PluginPermissions.invalidateCache();
-        if (value == ISOLATED) {
-            PluginPermissions.setGranted(pluginId, new ArrayList<>());
-        } else if (value == GATED) {
-            PluginPermissions.revoke(pluginId, PluginPermissions.HOOKS);
-            PluginPermissions.revoke(pluginId, PluginPermissions.NATIVE);
-        }
-        FileLog.d("PluginTrustLevel: " + pluginId + " -> " + name(value));
+    public static boolean setLevel(String pluginId, int level) {
+        if (PluginSinkGate.refuseFromPlugin("setLevel", false)) return false;
+        return PluginsController.getInstance().runPluginPolicyMutation(() -> {
+            SharedPreferences p = prefs();
+            if (p == null || pluginId == null) return;
+            int value = clamp(level);
+            p.edit().putInt(prefsKey(pluginId), value).apply();
+            PluginPermissions.invalidateCache();
+            if (value == ISOLATED) {
+                PluginPermissions.setGranted(pluginId, new ArrayList<>());
+            } else if (value == GATED) {
+                PluginPermissions.revoke(pluginId, PluginPermissions.HOOKS);
+                PluginPermissions.revoke(pluginId, PluginPermissions.NATIVE);
+            }
+            FileLog.d("PluginTrustLevel: " + pluginId + " -> " + name(value));
+        });
     }
 
     /** Уровень позволяет выдавать это разрешение? */
@@ -129,15 +132,15 @@ public final class PluginTrustLevel {
     }
 
     /** Забыть уровень (удаление плагина). */
-    public static void clear(String pluginId) {
-        if (PluginSinkGate.refuseFromPlugin("clearLevel", true)) {
-            return;
-        }
-        SharedPreferences p = prefs();
-        if (p != null && pluginId != null) {
-            p.edit().remove(prefsKey(pluginId)).apply();
-            PluginPermissions.invalidateCache();
-        }
+    public static boolean clear(String pluginId) {
+        if (PluginSinkGate.refuseFromPlugin("clearLevel", true)) return false;
+        return PluginsController.getInstance().runPluginPolicyMutation(() -> {
+            SharedPreferences p = prefs();
+            if (p != null && pluginId != null) {
+                p.edit().remove(prefsKey(pluginId)).apply();
+                PluginPermissions.invalidateCache();
+            }
+        });
     }
 
     private static int clamp(int level) {

@@ -367,10 +367,11 @@ public class Browser {
     // пройдут через диспетч LaunchActivity.handleIntent (там from_intent=true).
     public static void openUrl(final Context context, Uri uri, boolean _allowCustom, boolean tryTelegraph, boolean forceNotInternalForApps, Progress inCaseLoading, String browser, boolean allowIntent, boolean allowInAppBrowser, boolean forceRequest, boolean keepWebAuthTokens) {
         uri = app.exteraless.links.LinkCleaner.clean(uri);
-        if (uri != null && app.exteraless.plugins.PluginsController.getInstance().isEngineEnabled()
+        final long pluginEpoch = uri == null ? -1 : app.exteraless.plugins.PluginsController.getInstance().runtimeDispatchEpoch();
+        if (uri != null && app.exteraless.plugins.PluginsController.getInstance().isRuntimeDispatchAllowed(pluginEpoch)
                 && app.exteraless.plugins.intents.IntentsDispatcher.hasHandlers()) {
             java.util.Map<String, Object> pluginContext = app.exteraless.plugins.intents.IntentsDispatcher.buildUriContext(uri, UserConfig.selectedAccount, false);
-            if (app.exteraless.plugins.intents.IntentsDispatcher.dispatchBefore(pluginContext)) {
+            if (app.exteraless.plugins.intents.IntentsDispatcher.dispatchBefore(pluginContext, pluginEpoch)) {
                 return;
             }
             app.exteraless.plugins.intents.IntentsDispatcher.beginUriDispatch();
@@ -378,7 +379,7 @@ public class Browser {
                 openUrlInternal(context, uri, _allowCustom, tryTelegraph, forceNotInternalForApps, inCaseLoading, browser, allowIntent, allowInAppBrowser, forceRequest, keepWebAuthTokens);
             } finally {
                 app.exteraless.plugins.intents.IntentsDispatcher.endUriDispatch();
-                app.exteraless.plugins.intents.IntentsDispatcher.dispatchAfter(pluginContext);
+                app.exteraless.plugins.intents.IntentsDispatcher.dispatchAfter(pluginContext, pluginEpoch);
             }
             return;
         }

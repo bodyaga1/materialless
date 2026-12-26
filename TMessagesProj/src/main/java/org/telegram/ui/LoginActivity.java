@@ -608,6 +608,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 ColorUtils.setAlphaComponent(LoginTheme.primary(), 0x33)));
     }
 
+    private static void restartLoginBadgeAnimation(RLottieImageView imageView) {
+        RLottieDrawable drawable = imageView.getAnimatedDrawable();
+        if (drawable != null) {
+            drawable.setCurrentFrame(0, false);
+            imageView.playAnimation();
+        }
+    }
+
     private PopupWindow loginMenuWindow;
     private View loginMenuCard;
     private boolean loginMenuClosing;
@@ -6297,8 +6305,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     codeField.requestFocus();
                     codeField.setSelection(codeField.length());
                     showKeyboard(codeField);
-                    lockImageView.getAnimatedDrawable().setCurrentFrame(0, false);
-                    lockImageView.playAnimation();
+                    restartLoginBadgeAnimation(lockImageView);
                 }
             }, SHOW_DELAY);
         }
@@ -6861,8 +6868,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         public void onShow() {
             super.onShow();
             AndroidUtilities.runOnUIThread(() -> {
-                inboxImageView.getAnimatedDrawable().setCurrentFrame(0, false);
-                inboxImageView.playAnimation();
+                restartLoginBadgeAnimation(inboxImageView);
                 emailField.requestFocus();
                 AndroidUtilities.showKeyboard(emailField);
             }, SHOW_DELAY);
@@ -8018,8 +8024,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         public void onShow() {
             super.onShow();
             AndroidUtilities.runOnUIThread(() -> {
-                inboxImageView.getAnimatedDrawable().setCurrentFrame(0, false);
-                inboxImageView.playAnimation();
+                restartLoginBadgeAnimation(inboxImageView);
                 if (codeFieldContainer != null) {
                     codeFieldContainer.codeField[0].requestFocus();
                 }

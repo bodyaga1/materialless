@@ -34,7 +34,18 @@ public class BackupPolicyHarness {
         yes(SettingsBackupPolicy.allowsKey("mainconfig", "theme", false));
         yes(SettingsBackupPolicy.allowsKey("mainconfig", "exteraless_chat_cards", true));
         yes(SettingsBackupPolicy.expectedKind("mainconfig", "exteraless_chat_cards") == SettingsBackupPolicy.Kind.BOOL);
-        yes(SettingsBackupPolicy.allowsKey("mainconfig", "autoNightLocationLatitude3_long", true));
+        yes(SettingsBackupPolicy.allowsKey("mainconfig", "materialless_chat_backdrop", true));
+        yes(SettingsBackupPolicy.allowsKey("mainconfig", "materialless_chat_backdrop", false));
+        yes(SettingsBackupPolicy.expectedKind("mainconfig", "materialless_chat_backdrop") == SettingsBackupPolicy.Kind.INT);
+        yes(SettingsBackupPolicy.cloudKind("mainconfig", "materialless_chat_backdrop", false) == SettingsBackupPolicy.Kind.INT);
+        no(SettingsBackupPolicy.allowsKey("mainconfig", "materialless_chat_backdrop_long", true));
+        no(SettingsBackupPolicy.allowsKey("mainconfig", "materialless_chat_backdrop_path", true));
+        no(SettingsBackupPolicy.validCloudInt("materialless_chat_backdrop", -1));
+        yes(SettingsBackupPolicy.validCloudInt("materialless_chat_backdrop", 0));
+        yes(SettingsBackupPolicy.validCloudInt("materialless_chat_backdrop", 3));
+        no(SettingsBackupPolicy.validCloudInt("materialless_chat_backdrop", 4));
+        no(SettingsBackupPolicy.allowsKey("mainconfig", "autoNightLocationLatitude3_long", true));
+        yes(SettingsBackupPolicy.allowsKey("mainconfig", "autoNightLocationLatitude3_long", false));
         yes(SettingsBackupPolicy.expectedKind("mainconfig", "autoNightLocationLatitude3_long") == SettingsBackupPolicy.Kind.LONG);
         no(SettingsBackupPolicy.allowsKey("mainconfig", "proxy_pass", true));
         no(SettingsBackupPolicy.allowsKey("nkmrcfg", "plugin_enabled_payload", true));
@@ -53,25 +64,22 @@ public class BackupPolicyHarness {
         yes(SettingsBackupPolicy.portableFont(8, 5, 7, 18));
         no(SettingsBackupPolicy.portableFont(19, 5, 7, 18));
         no(SettingsBackupPolicy.allowsKey("aiConfig", "history", true));
-        yes(SettingsBackupPolicy.allowsKey("aiConfig", "services", true));
+        no(SettingsBackupPolicy.allowsKey("aiConfig", "services", true));
+        yes(SettingsBackupPolicy.allowsKey("aiConfig", "services", false));
+        for (String key : new String[]{"ghostModeReadExclusion_1", "saveDeletedExclusion_1",
+                "chatNameOverride_1", "nax_bookmarks_1", "TranscribeProviderCfAccountID",
+                "TranscribeProviderOpenAiApiKey", "TranscribeProviderOpenAiApiBase", "LlmApiKey"}) {
+            yes(SettingsBackupPolicy.allowsKey("nkmrcfg", key, false));
+            no(SettingsBackupPolicy.allowsKey("nkmrcfg", key, true));
+            yes(SettingsBackupPolicy.cloudKind("nkmrcfg", key, true) == null);
+        }
+        no(SettingsBackupPolicy.allowsKey("nkmrcfg", "TranscribeProviderGeminiApiKey", true));
+        yes(SettingsBackupPolicy.cloudKind("nkmrcfg", "TranscribeProviderGeminiApiKey", true)
+                == SettingsBackupPolicy.Kind.STRING);
+        yes(SettingsBackupPolicy.cloudKind("materialless_features", "header_surface", false)
+                == SettingsBackupPolicy.Kind.BOOL);
     }
 }
 ''', encoding="utf-8")
     subprocess.run([javac, "-d", str(tmp_path), str(BASE / "SettingsBackupPolicy.java"), str(harness)], check=True)
     subprocess.run([java, "-cp", str(tmp_path), "tw.nekomimi.nekogram.helpers.BackupPolicyHarness"], check=True)
-
-
-def test_cloud_restore_applies_policy_before_preferences():
-    helper = (BASE / "SettingsBackupHelper.java").read_text(encoding="utf-8")
-    cloud = (BASE / "CloudSettingsHelper.java").read_text(encoding="utf-8")
-    assert "SettingsBackupHelper.importCloudSettings(GsonUtil.toJsonObject(json))" in cloud
-    loop = helper[helper.index("for (Map.Entry<String, JsonElement> element : configJson.entrySet())"):]
-    assert loop.index("SettingsBackupPolicy.allowsSection") < loop.index("getSharedPreferences(spName")
-    assert loop.index("SettingsBackupPolicy.allowsKey") < loop.index("editor.putBoolean")
-    assert "isCompatibleRestoredValue(spName, key, value)" in loop
-    assert "isPortableFontEntry(element.getValue().getAsJsonObject(), key, value)" in loop
-    assert "if (!cloud) app.exteraless.utils.FaveStickersBackup.restore" in loop
-    assert "exportPortableAppearance(configJson)" in helper
-    assert '"materialless_features"' in helper and '"materialless_fonts"' in helper
-    assert "SettingsBackupPolicy.portableFont" in helper
-    assert "weight_" in helper

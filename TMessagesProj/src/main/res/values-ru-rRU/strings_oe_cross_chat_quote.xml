@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OECrossChatQuoteDraftKept">Черновик этого чата сохранён. Цитата не добавлена.</string>
+    <string name="OECrossChatQuoteSelectTopic">Чтобы добавить цитату, выберите конкретную тему.</string>
+    <string name="OECrossChatQuoteTargetUnavailable">Не удалось открыть выбранный чат или тему.</string>
+</resources>

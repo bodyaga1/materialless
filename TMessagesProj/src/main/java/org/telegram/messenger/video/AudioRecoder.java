@@ -27,6 +27,7 @@ public class AudioRecoder {
     private final MediaCodec.BufferInfo encoderOutputBufferInfo = new MediaCodec.BufferInfo();
 
     private final MediaCodec encoder;
+    private boolean released;
 
 
     private boolean extractorDone = false;
@@ -47,41 +48,76 @@ public class AudioRecoder {
     private long totalDurationUs;
 
     public AudioRecoder(ArrayList<AudioInput> audioInputs, long totalDurationUs) throws IOException {
+        // The caller owns inputs until this constructor succeeds.
         this.audioInputs = audioInputs;
         this.totalDurationUs = totalDurationUs;
-        mainInput = audioInputs.get(0);
-
-        for (int i = 0; i < audioInputs.size(); i++) {
-            if (audioInputs.get(i).getSampleRate() > sampleRate) {
-                sampleRate = audioInputs.get(i).getSampleRate();
+        MediaCodec createdEncoder = null;
+        boolean initialized = false;
+        try {
+            mainInput = audioInputs.get(0);
+            for (int i = 0; i < audioInputs.size(); i++) {
+                if (audioInputs.get(i).getSampleRate() > sampleRate) {
+                    sampleRate = audioInputs.get(i).getSampleRate();
+                }
             }
-        }
 
-        encoder = MediaCodec.createEncoderByType(MediaController.AUDIO_MIME_TYPE);
-        format = MediaFormat.createAudioFormat(MediaController.AUDIO_MIME_TYPE,
-                sampleRate,
-                channelCount
-        );
-        format.setInteger(MediaFormat.KEY_BIT_RATE, DEFAULT_BIT_RATE);
-        encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-        encoder.start();
+            createdEncoder = MediaCodec.createEncoderByType(MediaController.AUDIO_MIME_TYPE);
+            encoder = createdEncoder;
+            format = MediaFormat.createAudioFormat(MediaController.AUDIO_MIME_TYPE,
+                    sampleRate, channelCount);
+            format.setInteger(MediaFormat.KEY_BIT_RATE, DEFAULT_BIT_RATE);
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            encoder.start();
 
-        encoderInputBuffers = encoder.getInputBuffers();
-        encoderOutputBuffers = encoder.getOutputBuffers();
-
-        for (int i = 0; i < audioInputs.size(); i++) {
-            audioInputs.get(i).start(sampleRate, channelCount);
+            encoderInputBuffers = encoder.getInputBuffers();
+            encoderOutputBuffers = encoder.getOutputBuffers();
+            for (int i = 0; i < audioInputs.size(); i++) {
+                audioInputs.get(i).start(sampleRate, channelCount);
+            }
+            initialized = true;
+        } finally {
+            if (!initialized && createdEncoder != null) {
+                releaseCodec(createdEncoder);
+            }
         }
     }
 
     public void release() {
+        if (released) {
+            return;
+        }
+        released = true;
         try {
-            encoder.stop();
-            for (int i = 0; i < audioInputs.size(); i++) {
-                audioInputs.get(i).release();
-            }
+            releaseCodec(encoder);
+        } finally {
+            releaseInputs(audioInputs);
+        }
+    }
+
+    private static void releaseCodec(MediaCodec codec) {
+        try {
+            codec.stop();
         } catch (Exception e) {
             FileLog.e(e);
+        } finally {
+            try {
+                codec.release();
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        }
+    }
+
+    static void releaseInputs(ArrayList<AudioInput> audioInputs) {
+        if (audioInputs == null) {
+            return;
+        }
+        for (int i = 0; i < audioInputs.size(); i++) {
+            try {
+                audioInputs.get(i).release();
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
         }
     }
 
@@ -119,53 +155,45 @@ public class AudioRecoder {
             }
             if (encoderOutputBufferIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
                 encoderOutputBuffers = encoder.getOutputBuffers();
+                return encoderDone;
             }
-            if (encoderOutputBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+            if (encoderOutputBufferIndex < 0) {
                 return encoderDone;
             }
 
-            ByteBuffer encoderOutputBuffer =
-                    encoderOutputBuffers[encoderOutputBufferIndex];
-            if ((encoderOutputBufferInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
-                    != 0) {
+            try {
+                ByteBuffer encoderOutputBuffer = encoderOutputBuffers[encoderOutputBufferIndex];
+                if ((encoderOutputBufferInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                    return encoderDone;
+                }
+                if (encoderOutputBufferInfo.size != 0) {
+                    muxer.writeSampleData(audioTrackIndex, encoderOutputBuffer, encoderOutputBufferInfo, false);
+                }
+                if ((encoderOutputBufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                    encoderDone = true;
+                }
+            } finally {
                 encoder.releaseOutputBuffer(encoderOutputBufferIndex, false);
-                return encoderDone;
             }
-
-            if (encoderOutputBufferInfo.size != 0) {
-                muxer.writeSampleData(audioTrackIndex, encoderOutputBuffer, encoderOutputBufferInfo, false);
-            }
-            if ((encoderOutputBufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                encoderDone = true;
-            }
-            encoder.releaseOutputBuffer(encoderOutputBufferIndex, false);
         }
 
         return encoderDone;
     }
 
     private void mix(ShortBuffer inputBuffer) {
-        final int size = inputBuffer.remaining();
-
-        for (int i = 0; i < size; i++) {
-            if (!isInputAvailable()) break;
-
-            boolean put = false;
-            short result = 0;
-
-            for (int j = 0; j < audioInputs.size(); j++) {
-                if (!isInputAvailable()) break;
-
-                AudioInput input = audioInputs.get(j);
-                if (input.hasRemaining()) {
-                    short value = input.getNext();
-                    //controlling volume
-                    value = (short) (value * input.getVolume());
-                    result += value / audioInputs.size();
-                    put = true;
+        while (inputBuffer.remaining() >= channelCount && isInputAvailable()) {
+            // Complete the interleaved frame even if the main input ends on its last channel.
+            for (int channel = 0; channel < channelCount; channel++) {
+                short result = 0;
+                for (int i = 0; i < audioInputs.size(); i++) {
+                    AudioInput input = audioInputs.get(i);
+                    if (input.hasRemaining()) {
+                        short value = (short) (input.getNext() * input.getVolume());
+                        result += value / audioInputs.size();
+                    }
                 }
+                inputBuffer.put(result);
             }
-            if (put) inputBuffer.put(result);
         }
     }
 

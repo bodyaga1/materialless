@@ -110,6 +110,8 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
     protected void attachBaseContext(Context base) {
         systemUncaughtExceptionHandler = Thread.getDefaultUncaughtExceptionHandler();
         super.attachBaseContext(base);
+        // Only the main process on a demonstrably clean install seeds cosmetic defaults.
+        app.exteraless.onboarding.FreshAppearanceDefaults.initialize(base);
         try {
             applicationContext = getApplicationContext();
         } catch (Throwable ignore) {

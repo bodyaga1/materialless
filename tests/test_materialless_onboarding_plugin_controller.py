@@ -15,6 +15,8 @@ HARNESS = r"""
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.Executor;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 
 public class MigrationControllerTest {
@@ -25,7 +27,10 @@ public class MigrationControllerTest {
     private final Map<String, Plugin> plugins = new HashMap<>();
     private final Preferences preferences = new Preferences();
     private final Executor fileExecutor = Runnable::run;
+    private final ReentrantLock lifecycleMutation = new ReentrantLock();
+    private String replacingPluginId;
 
+    static boolean recovering, changeStage, lateForeign;
     static boolean refuse, engineStarted = true, archiveSafe = true, failCopy, failPlacement, failCommit;
     static String parsedId = "hello";
     static boolean invalidMetadata, sawMetadata, sawIsolation, callbackCalled, okResult;
@@ -73,6 +78,23 @@ public class MigrationControllerTest {
         boolean isMigrationSafeArchive(String path) { return archiveSafe; }
     }
     static class FileLog { static void e(String message, Exception error) {} }
+    static class PluginVersionRequirements {
+        static String fingerprint(File f) throws Exception {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(java.nio.file.Files.readAllBytes(f.toPath())));
+        }
+        static boolean matchesReview(File f,String digest) throws Exception {return digest.equals(fingerprint(f));}
+    }
+    static class PluginReplacementState {
+        static final Disk DISK=new Disk();
+        static class Disk {
+            boolean linkInitial(File staged,File dest) throws IOException {
+                if(failPlacement)throw new IOException("placement failed");
+                try {java.nio.file.Files.createLink(dest.toPath(),staged.toPath());return true;}
+                catch(java.nio.file.FileAlreadyExistsException e){return false;}
+            }
+            void syncDirectory(File dir) throws IOException {}
+        }
+    }
 
     class Preferences {
         private final Map<String, Boolean> values = new HashMap<>();
@@ -106,7 +128,18 @@ public class MigrationControllerTest {
         return false;
     }
     boolean awaitEngineStarted() { return engineStarted; }
-    Plugin readPluginMetadata(File source, boolean cache) { return readPluginMetadata(source); }
+    boolean isReplacementRecoveryUnavailable(){return recovering;}
+    void unlockLifecycleMutation(){lifecycleMutation.unlock();}
+    static boolean hasCanonicalEntry(File dir,String id) throws IOException {
+        var names=dir.list();if(names==null)throw new IOException("cannot list");
+        for(String ext:new String[]{".py",".plugin",".elyx",".eaf"})if(Arrays.asList(names).contains(id+ext))return true;
+        return false;
+    }
+    Plugin readPluginMetadata(File source, boolean cache) throws IOException {
+        check(!cache&&source.getName().startsWith(".migration-"),"metadata must read only uncached staging bytes");
+        if(changeStage)java.nio.file.Files.write(source.toPath(),new byte[]{99});
+        return readPluginMetadata(source);
+    }
     Plugin readPluginMetadata(File source) {
         sawMetadata = true;
         Plugin p = new Plugin();
@@ -116,11 +149,6 @@ public class MigrationControllerTest {
     }
     void copyFile(File source, File staged) throws IOException {
         if (failCopy) throw new IOException("copy failed");
-        if (failPlacement) {
-            // Simulate staging disappearing before rename.
-            staged.delete();
-            return;
-        }
         java.nio.file.Files.copy(source.toPath(), staged.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
     void markUnconsented(String id) {
@@ -133,6 +161,9 @@ public class MigrationControllerTest {
         sawIsolation = true;
         PluginPermissions.records.add(id);
         PluginTrustLevel.isolated.add(id);
+        if(lateForeign)try {
+            java.nio.file.Files.write(new File(directory,id+".plugin").toPath(),new byte[]{55});
+        }catch(IOException e){throw new RuntimeException(e);}
     }
     static void deliver(InstallCallback callback, boolean ok, String error, Plugin plugin) {
         if (callback != null) callback.onResult(ok, error, plugin);
@@ -152,6 +183,8 @@ public class MigrationControllerTest {
         String expectedId = null, extension = ".plugin";
         File existing = new File(dir, "hello.py");
         boolean expectSuccess = false;
+        CountDownLatch releaseBusy = new CountDownLatch(1), locked = new CountDownLatch(1);
+        Thread busyOwner=null;
         switch (args[0]) {
             case "success":
                 expectSuccess = true;
@@ -206,6 +239,19 @@ public class MigrationControllerTest {
             case "prior-setting":
                 host.preferences.values.put(ENABLED_KEY + "hello", true);
                 break;
+            case "recovering":
+                recovering=true;
+                break;
+            case "busy":
+                busyOwner=new Thread(()->{host.lifecycleMutation.lock();try{locked.countDown();releaseBusy.await();}catch(InterruptedException e){throw new RuntimeException(e);}finally{host.lifecycleMutation.unlock();}});
+                busyOwner.start();locked.await();
+                break;
+            case "changed-stage":
+                changeStage=true;
+                break;
+            case "late-foreign":
+                lateForeign=true;
+                break;
             case "copy-fail":
                 failCopy = true;
                 break;
@@ -228,11 +274,13 @@ public class MigrationControllerTest {
             errorResult = error;
             if (ok) check(plugin != null && !plugin.enabled, "New plugin result must be disabled");
         });
+        releaseBusy.countDown();if(busyOwner!=null)busyOwner.join();
+        check(!host.lifecycleMutation.isLocked(),"Lifecycle lock leaked");
         check(callbackCalled && okResult == expectSuccess, "Unexpected migration result: " + errorResult);
         check(source.isFile(), "Never delete a selected source file");
         check(Arrays.equals(sourceBytes, java.nio.file.Files.readAllBytes(source.toPath())), "Source must not change");
         for (File file : dir.listFiles()) {
-            check(!file.getName().endsWith(".tmp"), "Cleanup temporary install file");
+            check(!file.getName().startsWith(".migration-"), "Cleanup temporary install file");
         }
         if (expectSuccess) {
             check(sawMetadata && sawIsolation, "Validate metadata and isolate before publish");
@@ -259,6 +307,12 @@ public class MigrationControllerTest {
                 check(MIGRATION_ALREADY_PRESENT.equals(errorResult), "Existing disk plugin must be skipped");
                 check(Arrays.equals(new byte[]{42}, java.nio.file.Files.readAllBytes(existing.toPath())),
                         "Installed plugin must not be overwritten");
+            } else if ("late-foreign".equals(args[0])) {
+                check(MIGRATION_ALREADY_PRESENT.equals(errorResult),"Late canonical entry must be skipped");
+                check(Arrays.equals(new byte[]{55},java.nio.file.Files.readAllBytes(new File(dir,"hello.plugin").toPath())),"Late canonical entry unchanged");
+                check(dir.listFiles().length==1&&!host.plugins.containsKey("hello"),"Only foreign source remains");
+                check(Boolean.FALSE.equals(host.preferences.values.get(ENABLED_KEY+"hello")),"Late canonical entry remains conservatively disabled");
+                return;
             } else {
                 check(dir.listFiles().length == 0, "Failed migration must publish no files");
             }
@@ -299,6 +353,7 @@ def install_classes(tmp_path_factory):
     "success", "archive", "unsafe-archive", "caller-plugin", "bad-extension", "engine-fail",
     "invalid", "id-mismatch", "bad-id", "duplicate", "registered", "prior-permission",
     "prior-setting", "orphan-reservation", "orphan-reservation-isolated", "copy-fail", "commit-fail", "placement-fail",
+    "recovering", "busy", "changed-stage", "late-foreign",
 ])
 def test_migration_install_is_disabled_and_non_destructive(install_classes, tmp_path, scenario):
     subprocess.run(["java", "-ea", "-cp", str(install_classes), "MigrationControllerTest",

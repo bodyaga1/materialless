@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OECrossChatQuoteDraftKept">This chat’s draft was kept. The quote wasn’t added.</string>
+    <string name="OECrossChatQuoteSelectTopic">Choose a specific topic to add the quote.</string>
+    <string name="OECrossChatQuoteTargetUnavailable">The selected chat or topic could not be opened.</string>
+</resources>

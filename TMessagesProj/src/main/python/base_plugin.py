@@ -962,11 +962,20 @@ class BasePlugin:
 
     def set_setting(self, key: str, value, reload_settings: bool = False):
         if not self._exteraless_bridge_available():
+            # The checked host editor has already imported this module;
+            # avoid initializing any bridge for ordinary standalone callers.
+            mirror = sys.modules.get("plugin_settings")
+            if mirror is not None:
+                mirror._fail_ui_write(self._exteraless_plugin_id, key)
             return
         try:
             raw = json.dumps(value, ensure_ascii=False)
-            PythonBridge.setSetting(self._exteraless_plugin_id, key, raw, bool(reload_settings))
+            from plugin_settings import _write_setting_json
+            _write_setting_json(PythonBridge, self._exteraless_plugin_id, key, raw, bool(reload_settings))
         except Exception as e:
+            mirror = sys.modules.get("plugin_settings")
+            if mirror is not None:
+                mirror._fail_ui_write(self._exteraless_plugin_id, key)
             self._exteraless_drop_settings_cache()
             self.log(f"set_setting({key!r}) failed: {e}")
             return
@@ -985,13 +994,20 @@ class BasePlugin:
 
     def import_settings(self, settings: dict, reload_settings: bool = True):
         if not self._exteraless_bridge_available():
+            mirror = sys.modules.get("plugin_settings")
+            if mirror is not None:
+                mirror._fail_ui_write(self._exteraless_plugin_id)
             return
         try:
-            from plugin_settings import encode_values
-            PythonBridge.importSettings(self._exteraless_plugin_id,
-                                        json.dumps(encode_values(settings), ensure_ascii=False),
-                                        bool(reload_settings))
+            from plugin_settings import encode_values, _write_settings_json
+            values = encode_values(settings)
+            _write_settings_json(PythonBridge, self._exteraless_plugin_id,
+                                 json.dumps(values, ensure_ascii=False),
+                                 False, bool(reload_settings), values.keys())
         except Exception as e:
+            mirror = sys.modules.get("plugin_settings")
+            if mirror is not None:
+                mirror._fail_ui_write(self._exteraless_plugin_id)
             self.log(f"import_settings() failed: {e}")
 
     # ---- hook registration ----

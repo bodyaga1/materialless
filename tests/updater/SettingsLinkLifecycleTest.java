@@ -1,5 +1,7 @@
 import java.util.*;
 import java.util.function.IntSupplier;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 public class SettingsLinkLifecycleTest {
     static class View {
@@ -30,13 +32,14 @@ public class SettingsLinkLifecycleTest {
         Manager layoutManager;
         BaseNekoSettingsActivity listAdapter;
         final Map<String, Integer> rowMap = new HashMap<>();
+        final Map<Integer, String> rowMapReverse = new HashMap<>();
         int rowCount = 8, refreshed;
         int dp(int n) { return n; }
         void notifyDataSetChanged() { refreshed++; }
-        boolean expandGroupFor(String key) {
-            if (!"hidden".equals(key)) return false;
-            rowMap.put(key, 6);
-            return true;
+        boolean groupExpanded;
+        void updateRows() {
+            if (groupExpanded) rowMap.put("hidden", 6);
+            else rowMap.remove("hidden");
         }
         void create() {
             fragmentView = new View();
@@ -46,6 +49,7 @@ public class SettingsLinkLifecycleTest {
             onViewCreated(fragmentView);
             listView.layout();
         }
+        // ADD_ROWS
         // BASE
     }
     static class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
@@ -54,8 +58,26 @@ public class SettingsLinkLifecycleTest {
         MateriallessSettingsActivity() { this(PAGE_MAIN); }
         MateriallessSettingsActivity(int page) { this.page=page; }
         boolean presentFragment(MateriallessSettingsActivity target) { return false; }
+        @Override protected List<CollapsibleGroup> collapsibleGroups() {
+            return List.of(new CollapsibleGroup(() -> groupExpanded, value -> groupExpanded = value));
+        }
         void buildRowsForSearch() { rowMap.put(new String[]{"interface", "inputPlate", "messageMotion", "pushServiceType", "localPremium"}[page], 2); }
         // NAVIGATION
+    }
+    static class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
+        static final int SCREEN_HIDING = 3;
+        final int screen = SCREEN_HIDING;
+        boolean hideAiExpanded, hideSettingsExpanded, hideReactionsExpanded, premiumElementsExpanded;
+        final boolean premium;
+        OpenExteraChatsActivity(boolean premium) { this.premium = premium; updateRows(); }
+        OpenExteraChatsActivity getUserConfig() { return this; }
+        boolean isPremium() { return premium; }
+        @Override protected void updateRows() {
+            rowCount = 0;
+            rowMap.clear(); rowMapReverse.clear();
+            updateHidingRows();
+        }
+        // HIDING_ROWS
     }
     static void expect(boolean b) { if (!b) throw new AssertionError(); }
     public static void main(String[] args) {
@@ -113,9 +135,43 @@ public class SettingsLinkLifecycleTest {
             case "unknown":
                 screen.scrollToRow("gone",failure); screen.listView.layout();
                 expect(unknown[0]==1 && screen.layoutManager.last==-1); break;
+            case "groupCase":
+                screen.scrollToRow("HIDDEN",failure); screen.listView.layout();
+                expect(screen.layoutManager.last==6 && screen.refreshed==1 && unknown[0]==0); break;
             case "group":
                 screen.scrollToRow("hidden",failure); screen.listView.layout();
                 expect(screen.layoutManager.last==6 && screen.refreshed==1); break;
+            case "hidingAliases":
+                // The exact production row builder formerly put child aliases on the parent while collapsed.
+                for (boolean premium : new boolean[]{false, true}) {
+                    String[] keys = {"hideAccountsSection", "hidePremiumSection", "hideHelpSection"};
+                    for (int i = 0; i < keys.length; i++) {
+                        String key = keys[i];
+                        String legacy = Character.toUpperCase(key.charAt(0)) + key.substring(1);
+                        for (String request : new String[]{key, legacy, key.toUpperCase(Locale.ROOT)}) {
+                            var hiding = new OpenExteraChatsActivity(premium);
+                            hiding.create();
+                            expect(!hiding.hideSettingsExpanded && hiding.hideAccountsSectionRow == -1);
+                            hiding.scrollToRow(request, failure);
+                            hiding.listView.layout();
+                            int child = new int[]{hiding.hideAccountsSectionRow, hiding.hidePremiumSectionRow, hiding.hideHelpSectionRow}[i];
+                            expect(hiding.hideSettingsExpanded && !hiding.hideAiExpanded && hiding.refreshed == 1);
+                            expect(child == hiding.hideSettingsGroupRow + i + 1);
+                            expect(hiding.layoutManager.last == child && hiding.listView.pending.getAsInt() == child);
+                            expect(key.equals(hiding.rowMapReverse.get(child)) && unknown[0] == 0);
+                        }
+                    }
+                    var parent = new OpenExteraChatsActivity(premium);
+                    parent.create();
+                    parent.scrollToRow("HIDESETTINGSSECTIONS", failure); parent.listView.layout();
+                    expect(!parent.hideSettingsExpanded && !parent.hideAiExpanded && parent.refreshed == 0);
+                    expect(parent.layoutManager.last == parent.hideSettingsGroupRow && unknown[0] == 0);
+                    parent.scrollToRow("HIDEACTIONBARSTATUS", failure); parent.listView.layout();
+                    expect(unknown[0] == (premium ? 0 : 1));
+                    if (premium) expect(parent.layoutManager.last == parent.hideActionBarStatusRow);
+                    unknown[0] = 0;
+                }
+                break;
             case "transition":
                 screen.inTransitionAnimation = true;
                 screen.scrollToRow("inputPlate",failure); screen.listView.layout();

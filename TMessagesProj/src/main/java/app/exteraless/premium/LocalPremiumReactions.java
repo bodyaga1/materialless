@@ -11,6 +11,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.Components.BulletinFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -50,16 +51,33 @@ public final class LocalPremiumReactions {
 
     public static void confirmLink(BaseFragment fragment, SharedLocalPremium.Result result) {
         if (fragment.getParentActivity() == null) return;
-        final boolean premium = NekoConfig.localPremium.Bool();
+        final int account = fragment.getCurrentAccount();
+        final long userId = UserConfig.getInstance(account).getClientUserId();
+        final boolean premium = NekoConfig.localPremium.Bool() && !SharedLocalPremium.pendingRevocation(userId);
+        final SharedLocalPremium.AppearanceLinkReview review = premium ? SharedLocalPremium.reviewAppearanceLink(account) : null;
         fragment.showDialog(new AlertDialog.Builder(fragment.getParentActivity(), fragment.getResourceProvider())
                 .setTitle(LocaleController.getString(R.string.MateriallessLocalReactionLinkTitle))
-                .setMessage(premium ? LocaleController.getString(R.string.MateriallessLocalPremiumLinkText)
+                .setMessage(premium ? (!review.needsLink()
+                        ? LocaleController.getString(R.string.MateriallessLocalPremiumExistingLinkText)
+                        : LocaleController.getString(R.string.MateriallessLocalPremiumLinkText))
                         : LocaleController.getString(R.string.MateriallessLocalReactionLinkText))
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
                 .setPositiveButton(LocaleController.getString(R.string.MateriallessLocalReactionLinkAction),
                         (dialog, which) -> {
-                            if (premium) SharedLocalPremium.activate(fragment.getCurrentAccount(), result);
-                            else SharedLocalPremium.linkForGifts(fragment.getCurrentAccount(), result);
+                            if (fragment.isFinished || fragment.getCurrentAccount() != account || UserConfig.getInstance(account).getClientUserId() != userId) {
+                                result.done(false);
+                            } else if (premium) {
+                                SharedLocalPremium.activateReviewed(review, ok -> {
+                                    result.done(ok);
+                                    if (!ok && !review.needsLink() && SharedLocalPremium.appearanceLinkChanged(review)
+                                            && !fragment.isFinished && !fragment.isPaused() && fragment.getParentActivity() != null
+                                            && fragment.getCurrentAccount() == account
+                                            && UserConfig.getInstance(account).getClientUserId() == userId) {
+                                        BulletinFactory.of(fragment).createErrorBulletin(LocaleController.getString(
+                                                R.string.MateriallessLocalPremiumLinkChanged)).show();
+                                    }
+                                });
+                            } else SharedLocalPremium.linkForGifts(account, result);
                         })
                 .create());
     }

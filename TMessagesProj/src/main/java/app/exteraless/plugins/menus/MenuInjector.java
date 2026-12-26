@@ -104,6 +104,7 @@ public final class MenuInjector {
 
     /** Видимость пункта по MVEL-condition; null/пустое = виден, ошибка вычисления = скрыт. */
     public static boolean isVisible(MenuItemRecord item, Map<String, Object> context) {
+        if (!PluginsController.getInstance().isRuntimeDispatchAllowed()) return false;
         if (item.condition == null || item.condition.isEmpty()) {
             return true;
         }
@@ -197,7 +198,7 @@ public final class MenuInjector {
                                        ArrayList<Integer> options) {
         messageMenuEntries.clear();
         messageMenuContext = null;
-        if (!PluginsController.getInstance().isEngineEnabled()) {
+        if (!PluginsController.getInstance().isRuntimeDispatchAllowed()) {
             return;
         }
         List<MenuItemRecord> records =
@@ -308,7 +309,7 @@ public final class MenuInjector {
      * @param onItemClick колбэк закрытия шторки из DrawerMenuView (может быть null)
      */
     public static void appendDrawerItems(LinearLayout container, int currentAccount, Runnable onItemClick) {
-        if (container == null || !PluginsController.getInstance().isEngineEnabled()
+        if (container == null || !PluginsController.getInstance().isRuntimeDispatchAllowed()
                 || MainMenuLayout.getLayout().contains(MainMenuItem.PLUGINS.getId())) {
             return;
         }
@@ -385,7 +386,7 @@ public final class MenuInjector {
                                                     Map<String, Object> contextData,
                                                     Theme.ResourcesProvider resourcesProvider,
                                                     SwipeBackMenu previous) {
-        if (headerItem == null || !PluginsController.getInstance().isEngineEnabled()) {
+        if (headerItem == null || !PluginsController.getInstance().isRuntimeDispatchAllowed()) {
             return previous;
         }
         ActionBarPopupWindow.ActionBarPopupWindowLayout popupLayout = headerItem.getPopupLayout();
@@ -429,7 +430,7 @@ public final class MenuInjector {
      * {@code DialogsActivity.showItemOptions} перед {@code io.show()}.
      */
     public static List<MainMenuHelper.MenuItemInfo> mainMenuItems(int currentAccount, BaseFragment fragment) {
-        if (!PluginsController.getInstance().isEngineEnabled()) {
+        if (!PluginsController.getInstance().isRuntimeDispatchAllowed()) {
             return Collections.emptyList();
         }
         LinkedHashSet<MenuItemRecord> records = new LinkedHashSet<>(
@@ -459,7 +460,7 @@ public final class MenuInjector {
     }
 
     public static void appendMainMenuItems(ItemOptions io, int currentAccount, BaseFragment fragment) {
-        if (io == null || !PluginsController.getInstance().isEngineEnabled()) {
+        if (io == null || !PluginsController.getInstance().isRuntimeDispatchAllowed()) {
             return;
         }
         if (MainMenuLayout.isCustomized() && MainMenuLayout.getLayout().contains(MainMenuItem.PLUGINS.getId())) {

@@ -89,6 +89,40 @@ public class NagramAccountTest {
         screen.initializeColorScreen();
         TLRPC.User source = new TLRPC.User(100), other = new TLRPC.User(200);
         UserConfig.selectedAccount = 1;
+        if (scenario.startsWith("status-stored-")) {
+            String sourceKey = LocalPremiumStatusHelper.KEY_PREFIX + 100;
+            String otherKey = LocalPremiumStatusHelper.KEY_PREFIX + 200;
+            if (scenario.equals("status-stored-after-toggle")) {
+                TLRPC.TL_emojiStatus status = new TLRPC.TL_emojiStatus();
+                status.document_id = 77;
+                screen.new_emoji_status = status;
+                screen.applyStatus();
+                check(Objects.equals(LocalPremiumStatusHelper.getDocumentId(source), 77L),
+                        "Local choice not saved before disabling");
+                NekoConfig.localPremium.enabled = false;
+            } else if (scenario.equals("status-stored-disabled")) {
+                NaConfig.getPreferences().values.put(sourceKey, "{\"documentId\":77,\"until\":0}");
+                NaConfig.useLocalEmojiStatusData.value = "{\"documentId\":99,\"until\":0}";
+                NekoConfig.localPremium.enabled = false;
+            } else {
+                NaConfig.getPreferences().values.put(sourceKey, "{\"documentId\":77,\"until\":1}");
+            }
+            int[] changesBefore = app.exteraless.premium.SharedLocalPremium.changes.clone();
+            check(LocalPremiumStatusHelper.getDocumentId(source) == null,
+                    "Disabled or expired ornament still rendered");
+            check(Objects.equals(LocalPremiumStatusHelper.getStoredDocumentId(source), 77L),
+                    "Stored local ornament not recognized independently of visibility");
+            check(LocalPremiumStatusHelper.getStoredDocumentId(other) == null
+                            && !NaConfig.getPreferences().contains(otherKey),
+                    "Stored lookup migrated an unscoped legacy ornament to another account");
+            UserConfig.getInstance(0).owner = 300;
+            check(LocalPremiumStatusHelper.getStoredDocumentId(source) == null
+                            && LocalPremiumStatusHelper.getStoredDocumentId(new TLRPC.User(300)) == null,
+                    "Stored lookup crossed logout or replacement owner");
+            check(Arrays.equals(changesBefore, app.exteraless.premium.SharedLocalPremium.changes),
+                    "A read triggered appearance publication");
+            return;
+        }
         if (scenario.equals("color-owner") || scenario.equals("color-finished")) {
             if (scenario.equals("color-owner")) UserConfig.getInstance(0).owner = 300;
             else screen.isFinished = true;

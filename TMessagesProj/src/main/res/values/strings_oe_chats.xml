@@ -202,4 +202,9 @@
     <string name="OECrossAccountForwardDone">Forwarded via %1$s</string>
     <string name="OECrossAccountForwardFailed">Couldn\'t forward via %1$s: %2$s</string>
     <string name="OECrossAccountForwardNotDelivered">messages didn\'t reach the other account</string>
+    <string name="OEChatsPinnedHashtags">Pinned hashtags</string>
+    <string name="OEChatsPinnedHashtagsInfo">Show your favorite hashtags first while writing a message</string>
+    <string name="OEChatsPinnedHashtagsInstructions">Enter one hashtag per line, up to %1$d. Suggestions follow this order and are only saved on this device for this account.</string>
+    <string name="OEChatsPinnedHashtagsExample">#Notes</string>
+    <string name="OEChatsPinnedHashtagsInvalid">Use one valid hashtag per line and stay within the limit. A hashtag needs at least one letter.</string>
 </resources>

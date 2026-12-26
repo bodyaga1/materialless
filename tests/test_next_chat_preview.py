@@ -103,7 +103,8 @@ class NextChatPreviewTest {
         chat = DRAWABLE.with_name("ChatActivity.java").read_text(encoding="utf-8")
         drawable = DRAWABLE.read_text(encoding="utf-8")
         chat_methods = "\n".join(java_block(chat, signature) for signature in (
-            "private boolean canPullToNextChat()", "private void prepareNextChatPreview()",
+            "private boolean hasPendingForwardHistory()", "private boolean canPullToNextChat()",
+            "private void prepareNextChatPreview()",
             "private void finishNextChatGesture(boolean",
         ))
         drawable_methods = "\n".join(java_block(drawable, signature) for signature in (
@@ -166,7 +167,9 @@ class NextChatGestureTest {
     }
 
     ChatPullingDownDrawable pullingDownDrawable;
-    boolean openingNextChat, isTopic, sheetOpen;
+    boolean openingNextChat, isTopic, sheetOpen, hideForwardEndReached;
+    boolean[] forwardEndReached = {true, true};
+    long mergeDialogId;
     int currentAccount, dialogFolderId, dialogFilterId, opened, retracts;
     long dialog_id;
     float pullingDownOffset;
@@ -249,6 +252,33 @@ class NextChatGestureTest {
         chat.finishNextChatGesture(true);
         drawable.showReleaseAnimator.end();
         assert chat.opened == 2 && drawable.showReleaseAnimator == null;
+
+        var paged = new NextChatGestureTest();
+        paged.pullingDownOffset = 110;
+        paged.prepareNextChatPreview();
+        paged.forwardEndReached[0] = false;
+        assert !paged.canPullToNextChat() : "main history is still loading newer messages";
+        paged.finishNextChatGesture(true);
+        assert paged.opened == 0 && paged.retracts == 1 : "release retracts on a loading row";
+
+        paged.forwardEndReached[0] = true;
+        paged.mergeDialogId = -1;
+        paged.forwardEndReached[1] = false;
+        assert !paged.canPullToNextChat() : "merged history is still loading newer messages";
+        paged.finishNextChatGesture(true);
+        assert paged.opened == 0 && paged.retracts == 2 : "merged loading row also retracts";
+
+        paged.forwardEndReached[1] = true;
+        assert paged.canPullToNextChat() : "loading completion enables the next real swipe";
+        paged.finishNextChatGesture(true);
+        assert paged.opened == 1 : "latest edge opens the next chat";
+
+        paged.mergeDialogId = 0;
+        paged.forwardEndReached[0] = false;
+        paged.hideForwardEndReached = true;
+        assert paged.canPullToNextChat() : "channels with intentionally hidden paging still allow the gesture";
+        paged.finishNextChatGesture(true);
+        assert paged.opened == 2;
     }
 }
 """

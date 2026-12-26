@@ -63,6 +63,7 @@ public class VoIpGradientLayout extends FrameLayout {
     private int clipCx = 0;
     private int clipCy = 0;
     private ValueAnimator callingAnimator;
+    private ValueAnimator revealAnimator;
     private ValueAnimator badConnectionAnimator;
     private AnimatorSet connectedAnimatorSet;
     private final AnimatorSet defaultAnimatorSet;
@@ -71,6 +72,7 @@ public class VoIpGradientLayout extends FrameLayout {
     public volatile boolean lockDrawing = false;
     private final VoIPBackgroundProvider backgroundProvider;
     private boolean allowAnimations;
+    private boolean attached;
 
     private class PureColorDrawable extends Drawable {
         private final int color;
@@ -144,15 +146,56 @@ public class VoIpGradientLayout extends FrameLayout {
         defaultAnimatorSet.setInterpolator(new LinearInterpolator());
         defaultAnimatorSet.playTogether(rotationAnimator);
         defaultAnimatorSet.setDuration(12000);
-        if (allowAnimations) {
-            defaultAnimatorSet.start();
-        }
         switchToCalling();
     }
 
     @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        attached = true;
+        // System PiP can reattach the same view. Restart only its current state.
+        if (allowAnimations) {
+            defaultAnimatorSet.start();
+        }
+        if (state == GradientState.CALLING) {
+            if (allowAnimations && callingAnimator != null) {
+                callingAnimator.start();
+            }
+        } else if (isConnectedCalled()) {
+            if (connectedAnimatorSet == null) {
+                switchToConnectedAnimator();
+            } else if (allowAnimations) {
+                connectedAnimatorSet.start();
+            }
+        }
+        if (allowAnimations && isPaused) {
+            defaultAnimatorSet.pause();
+            if (connectedAnimatorSet != null) {
+                connectedAnimatorSet.pause();
+            }
+        }
+        invalidate();
+    }
+
+    @Override
     protected void onDetachedFromWindow() {
+        attached = false;
         super.onDetachedFromWindow();
+        if (revealAnimator != null) {
+            // Canceling dispatches onAnimationEnd, which would restart the background.
+            revealAnimator.removeAllUpdateListeners();
+            revealAnimator.removeAllListeners();
+            revealAnimator.cancel();
+            revealAnimator = null;
+            showClip = false;
+            backgroundProvider.setReveal(false);
+            alphaGreen = 255;
+            alphaBlueGreen = 0;
+            alphaBlueViolet = 0;
+        }
+        backgroundProvider.cancelVideoTransition();
+        cancelBadConnectionAnimator();
+        alphaOrangeRed = state == GradientState.BAD_CONNECTION ? 255 : 0;
         if (defaultAnimatorSet != null) {
             defaultAnimatorSet.cancel();
         }
@@ -179,7 +222,7 @@ public class VoIpGradientLayout extends FrameLayout {
         callingAnimator.setRepeatMode(ValueAnimator.RESTART);
         callingAnimator.setInterpolator(new LinearInterpolator());
         callingAnimator.setDuration(12000);
-        if (allowAnimations) {
+        if (attached && allowAnimations) {
             callingAnimator.start();
         }
     }
@@ -202,6 +245,14 @@ public class VoIpGradientLayout extends FrameLayout {
             callingAnimator.cancel();
             callingAnimator = null;
         }
+        if (!attached || !animated) {
+            alphaGreen = 255;
+            alphaBlueGreen = 0;
+            alphaBlueViolet = 0;
+            switchToConnectedAnimator();
+            invalidate();
+            return;
+        }
         clipCx = x;
         clipCy = y;
         int w = AndroidUtilities.displaySize.x;
@@ -214,15 +265,20 @@ public class VoIpGradientLayout extends FrameLayout {
 
         showClip = true;
         backgroundProvider.setReveal(true);
-        ValueAnimator revealAnimator = ValueAnimator.ofFloat(0f, (float) revealMaxRadius);
-        revealAnimator.addUpdateListener(animation -> {
+        final ValueAnimator animator = ValueAnimator.ofFloat(0f, (float) revealMaxRadius);
+        revealAnimator = animator;
+        animator.addUpdateListener(animation -> {
             clipRadius = (float) animation.getAnimatedValue();
             invalidate();
             backgroundProvider.invalidateViews();
         });
-        revealAnimator.addListener(new AnimatorListenerAdapter() {
+        animator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
+                if (revealAnimator != animation) {
+                    return;
+                }
+                revealAnimator = null;
                 showClip = false;
                 backgroundProvider.setReveal(false);
                 if (allowAnimations) {
@@ -234,12 +290,12 @@ public class VoIpGradientLayout extends FrameLayout {
                 switchToConnectedAnimator();
             }
         });
-        revealAnimator.setDuration(animated ? 400 : 0);
-        revealAnimator.start();
+        animator.setDuration(400);
+        animator.start();
     }
 
     private void switchToConnectedAnimator() {
-        if (connectedAnimatorSet != null) {
+        if (!attached || connectedAnimatorSet != null) {
             return;
         }
         if (callingAnimator != null) {
@@ -277,11 +333,26 @@ public class VoIpGradientLayout extends FrameLayout {
         invalidate();
     }
 
+    private void cancelBadConnectionAnimator() {
+        if (badConnectionAnimator != null) {
+            badConnectionAnimator.removeAllUpdateListeners();
+            badConnectionAnimator.cancel();
+            badConnectionAnimator = null;
+        }
+    }
+
     public void showToBadConnection() {
-        if (state == GradientState.BAD_CONNECTION) {
+        if (!attached || state == GradientState.BAD_CONNECTION) {
             return;
         }
         state = GradientState.BAD_CONNECTION;
+        cancelBadConnectionAnimator();
+        if (!allowAnimations) {
+            alphaOrangeRed = 255;
+            invalidate();
+            backgroundProvider.invalidateViews();
+            return;
+        }
         badConnectionAnimator = ValueAnimator.ofInt(alphaOrangeRed, 255);
         badConnectionAnimator.addUpdateListener(animation -> {
             alphaOrangeRed = (int) animation.getAnimatedValue();
@@ -293,14 +364,17 @@ public class VoIpGradientLayout extends FrameLayout {
     }
 
     public void hideBadConnection() {
-        if (state == GradientState.CONNECTED) {
+        if (!attached || state == GradientState.CONNECTED) {
             return;
         }
         state = GradientState.CONNECTED;
         switchToConnectedAnimator();
-        if (badConnectionAnimator != null) {
-            badConnectionAnimator.removeAllUpdateListeners();
-            badConnectionAnimator.cancel();
+        cancelBadConnectionAnimator();
+        if (!allowAnimations) {
+            alphaOrangeRed = 0;
+            invalidate();
+            backgroundProvider.invalidateViews();
+            return;
         }
         badConnectionAnimator = ValueAnimator.ofInt(alphaOrangeRed, 0);
         badConnectionAnimator.addUpdateListener(animation -> {

@@ -22,6 +22,7 @@ public class PyMethodHook extends XC_MethodHook {
 
     private final String pluginId;
     private final ThreadLocal<java.util.IdentityHashMap<MethodHookParam, ActionBar.UnreadImageView>> badgeDraws = new ThreadLocal<>();
+    private final ThreadLocal<java.util.IdentityHashMap<MethodHookParam, Long>> afterAdmissions = new ThreadLocal<>();
     private final PyObject handler;
     private final PyObject beforeCall;
     private final PyObject afterCall;
@@ -71,12 +72,35 @@ public class PyMethodHook extends XC_MethodHook {
         this.afterFilters = afterFilters;
     }
 
+    private Long takeAfterAdmission(MethodHookParam param) {
+        java.util.IdentityHashMap<MethodHookParam, Long> admissions = afterAdmissions.get();
+        if (admissions == null) return null;
+        Long epoch = admissions.remove(param);
+        if (admissions.isEmpty()) afterAdmissions.remove();
+        return epoch;
+    }
+
+    private void rememberAfterAdmission(MethodHookParam param, long epoch) {
+        java.util.IdentityHashMap<MethodHookParam, Long> admissions = afterAdmissions.get();
+        if (admissions == null) {
+            admissions = new java.util.IdentityHashMap<>();
+            afterAdmissions.set(admissions);
+        }
+        admissions.put(param, epoch);
+    }
+
     @Override
     protected void beforeHookedMethod(MethodHookParam param) {
+        final long epoch = XposedHooks.runtimeEpoch();
+        // Xposed calls before even for after-only hooks. Pair by exact invocation
+        // identity, not current mode at after time (an OFF->ON can retire this hook).
+        if (afterCall != null) takeAfterAdmission(param);
+        if (!XposedHooks.canDispatch(pluginId, epoch)) return;
+        if (afterCall != null) rememberAfterAdmission(param, epoch);
         if (afterCall != null && param.thisObject instanceof ActionBar.UnreadImageView
                 && param.method != null && "onDraw".equals(param.method.getName())
                 && HookFilter.evaluateAll(afterFilters, param, false)
-                && ownsUnreadBadge(param.thisObject)) {
+                && XposedHooks.canDispatch(pluginId, epoch) && ownsUnreadBadge(param.thisObject)) {
             ActionBar.UnreadImageView view = (ActionBar.UnreadImageView) param.thisObject;
             java.util.IdentityHashMap<MethodHookParam, ActionBar.UnreadImageView> draws = badgeDraws.get();
             if (draws == null) {
@@ -87,17 +111,20 @@ public class PyMethodHook extends XC_MethodHook {
             view.beginPluginUnreadBadge();
         }
         if (beforeCall != null && HookFilter.evaluateAll(beforeFilters, param, false)) {
-            XposedHooks.callPython(pluginId, beforeCall, param, beforeStats);
-            HookNumbers.coerce(param);
+            XposedHooks.PyResult result = XposedHooks.callPython(pluginId, beforeCall, param, beforeStats, epoch);
+            // Coercion is cleanup for an entered hook that may already have
+            // mutated the param, not work for a denied/no-op callback.
+            if (result.invoked) HookNumbers.coerce(param);
         }
     }
 
     @Override
     protected void afterHookedMethod(MethodHookParam param) {
         try {
-            if (afterCall != null && HookFilter.evaluateAll(afterFilters, param, true)) {
-                XposedHooks.callPython(pluginId, afterCall, param, afterStats);
-                HookNumbers.coerce(param);
+            final Long epoch = takeAfterAdmission(param);
+            if (epoch != null && XposedHooks.canDispatch(pluginId, epoch) && afterCall != null && HookFilter.evaluateAll(afterFilters, param, true)) {
+                XposedHooks.PyResult result = XposedHooks.callPython(pluginId, afterCall, param, afterStats, epoch);
+                if (result.invoked) HookNumbers.coerce(param);
             }
         } finally {
             java.util.IdentityHashMap<MethodHookParam, ActionBar.UnreadImageView> draws = badgeDraws.get();

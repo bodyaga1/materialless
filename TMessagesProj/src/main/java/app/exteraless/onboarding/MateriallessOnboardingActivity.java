@@ -39,7 +39,7 @@ import app.exteraless.settingslist.ExpressiveStyle;
 import tw.nekomimi.nekogram.helpers.AppRestartHelper;
 
 /**
- * A first-run entry with a separate optional three-step setup; account authentication
+ * A first-run entry with optional appearance editing and migration; account authentication
  * remains entirely in Telegram's login fragment. The classic intro is still available.
  * Appearance preferences stay staged until the explicit Save action.
  * Plugin imports are explicit file-picker operations and remain disabled for later review.
@@ -61,6 +61,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     private static final String STATE_DIRECT_MIGRATION = "materialless_onboarding_direct_migration";
     private static final String STATE_MIGRATION_HELP = "materialless_onboarding_migration_help";
     private static final String STATE_REVIEW_EDIT = "materialless_onboarding_review_edit";
+    private static final String STATE_REVIEW_ORIGIN = "materialless_onboarding_review_origin";
     private static final String STATE_APPLY_ATTEMPTED = "materialless_onboarding_apply_attempted";
     private static final String STATE_APPLY_PARTIAL = "materialless_onboarding_apply_partial";
     private static final String STATE_APPLY_RESTART = "materialless_onboarding_apply_restart";
@@ -68,6 +69,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     private final boolean fromSettings;
     private boolean directMigration, migrationHelpExpanded;
     private int reviewEditPage = -1;
+    private int reviewOrigin = MIGRATE;
     // Once an explicit save has run, a rejected navigation or view rebuild must
     // not apply the same draft twice or pretend the user's changes are unsaved.
     private boolean appearanceCommitAttempted, appearanceCommitPartial, appearanceCommitRestart;
@@ -99,7 +101,8 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     private int adaptiveGeneration;
     private ImageView back;
     private TextView skip, stepLabel, primary, picker, importStatus, classicIntro, exitHint, bringPlugins, cloudSettings;
-    private LinearLayout rail;
+    private LinearLayout rail, entryUtilities;
+    private TextView appearanceImport;
     private final View[] progress = new View[PAGE_COUNT];
     private OnboardingPersonalization personalization;
     private OnboardingPersonalization.Draft draft;
@@ -143,6 +146,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         AndroidUtilities.cancelRunOnUIThread(importPoll);
         cancelAdaptiveLayout();
         cancelPageMotion();
+        if (personalization != null) personalization.setOnDraftChanged(null);
         super.onFragmentDestroy();
     }
 
@@ -212,6 +216,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         renderedPage = -1;
         if (personalization != null) {
             draft = personalization.snapshot();
+            personalization.setOnDraftChanged(null);
             personalization = null;
         }
         actionBar.setAddToContainer(false);
@@ -257,13 +262,6 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
 
         TextView wordmark = ExpressiveStyle.label(context, "materialless", 22, colors.text, true);
         topRow.addView(wordmark, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
-        classicIntro = button(context, getString(R.string.OBLanguageIntro), false);
-        classicIntro.setTextSize(14);
-        classicIntro.setMinHeight(dp(48));
-        classicIntro.setPaddingRelative(dp(10), dp(8), dp(10), dp(8));
-        classicIntro.setContentDescription(getString(R.string.OBUseTelegramSClassicWelcome));
-        classicIntro.setOnClickListener(v -> requestExit(true));
-        header.addView(classicIntro, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 4));
 
         stepLabel = ExpressiveStyle.label(context, "", 12, colors.secondary, true);
         header.addView(stepLabel, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 9));
@@ -291,6 +289,11 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         body = vertical(context);
         body.setPaddingRelative(dp(20), dp(8), dp(20), dp(12));
         scrollContent.addView(body, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        // Bloom: the brand vignette belongs between the welcome's title and its actions.
+        // On very short or big-text windows adaptToWindow moves the actions ahead of art.
+        welcomeArt = vertical(context);
+        welcomeArt.setPaddingRelative(dp(20), 0, dp(20), dp(12));
+        scrollContent.addView(welcomeArt, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         scroll.addView(scrollContent, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         screen.addView(scroll, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1));
         appearancePreviewSlot = vertical(context);
@@ -317,9 +320,10 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
             if (page == WELCOME && !fromSettings) nextPage();
             else requestExit(false);
         });
-        // All three Welcome decisions remain visible, even when the art has to scroll.
-        // On later steps the exit action again occupies the entire secondary row.
-        LinearLayout alternatives = new LinearLayout(context) {
+        // One prominent sign-in path and one tonal appearance path. File migration and
+        // cloud restore are optional utility actions, not competing setup steps.
+        footer.addView(skip, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 8));
+        entryUtilities = new LinearLayout(context) {
             @Override
             protected void onMeasure(int widthSpec, int heightSpec) {
                 boolean two = getChildCount() == 2 && getChildAt(1).getVisibility() == VISIBLE;
@@ -339,27 +343,25 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                 super.onMeasure(widthSpec, heightSpec);
             }
         };
-        alternatives.setGravity(Gravity.CENTER_VERTICAL);
-        footer.addView(alternatives, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 8));
-        alternatives.addView(skip, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
-        bringPlugins = button(context, getString(R.string.OBImportPlugins), false);
-        bringPlugins.setMinHeight(dp(48));
-        bringPlugins.setPaddingRelative(dp(12), dp(8), dp(12), dp(8));
+        entryUtilities.setGravity(Gravity.CENTER_VERTICAL);
+        footer.addView(entryUtilities, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 10));
+        bringPlugins = utilityButton(context, getString(R.string.OBImportPlugins));
         bringPlugins.setOnClickListener(v -> openMigrationFromWelcome());
-        LinearLayout.LayoutParams importButton = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1);
-        importButton.setMarginStart(dp(8));
-        alternatives.addView(bringPlugins, importButton);
-        cloudSettings = button(context, getString(fromSettings ? R.string.OBCloudTools : R.string.OBCloudRestoreAfterLogin), false);
-        cloudSettings.setMinHeight(dp(48));
+        entryUtilities.addView(bringPlugins, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+        cloudSettings = utilityButton(context, getString(fromSettings ? R.string.OBFlowCloudTools : R.string.OBFlowCloudAfterLogin));
+        cloudSettings.setContentDescription(getString(fromSettings ? R.string.OBCloudTools : R.string.OBCloudRestoreAfterLogin));
         cloudSettings.setOnClickListener(v -> requestCloudSettings());
-        footer.addView(cloudSettings, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 8));
+        LinearLayout.LayoutParams cloudButtonParams = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1);
+        cloudButtonParams.setMarginStart(dp(8));
+        entryUtilities.addView(cloudSettings, cloudButtonParams);
+        classicIntro = utilityButton(context, getString(R.string.OBLanguageIntro));
+        classicIntro.setContentDescription(getString(R.string.OBUseTelegramSClassicWelcome));
+        classicIntro.setOnClickListener(v -> requestExit(true));
+        footer.addView(classicIntro, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 4));
         exitHint = ExpressiveStyle.label(context, "", 12, colors.secondary, false);
         exitHint.setGravity(Gravity.CENTER);
         footer.addView(exitHint, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 4));
 
-        welcomeArt = vertical(context);
-        welcomeArt.setPaddingRelative(dp(20), 0, dp(20), dp(12));
-        scrollContent.addView(welcomeArt, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         screen.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (v == screen && (r-l != or-ol || b-t != ob-ot)) queueAdaptiveLayout();
         });
@@ -438,11 +440,14 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         boolean pinFooter = canPinFooter(availableWidth, availableHeight, footerHeight, fontScale);
         jumpToActions.setVisibility(!pinFooter && page != WELCOME ? View.VISIBLE : View.GONE);
         ViewGroup target = pinFooter ? screen : scrollContent;
-        if (footer.getParent() != target) {
+        boolean artFirst = page == WELCOME && shouldPutWelcomeArtBeforeActions(availableHeight, fontScale);
+        boolean reorderInlineFooter = !pinFooter && footer.getParent() == scrollContent
+                && artFirst != (scrollContent.indexOfChild(welcomeArt) < scrollContent.indexOfChild(footer));
+        if (footer.getParent() != target || reorderInlineFooter) {
             View focused = footer.findFocus();
             ((ViewGroup) footer.getParent()).removeView(footer);
             if (pinFooter) screen.addView(footer, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-            else scrollContent.addView(footer, scrollContent.indexOfChild(welcomeArt),
+            else scrollContent.addView(footer, scrollContent.indexOfChild(welcomeArt) + (artFirst ? 1 : 0),
                     new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
             if (focused != null) focused.requestFocus();
         }
@@ -460,11 +465,18 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                 appearancePreviewSlot.setVisibility(View.VISIBLE);
             } else appearancePreviewSlot.setVisibility(View.GONE);
         }
+        if (page == APPEARANCE && personalization != null && !pinPreview) {
+            personalization.setInlinePreviewViewport(availableHeight, fontScale);
+        }
     }
 
     private static boolean canPinFooter(int width, int height, int footerHeight, float fontScale) {
         return width >= dp(340) && height >= dp(570) && fontScale <= 1.25f
                 && height - footerHeight >= dp(360);
+    }
+
+    private static boolean shouldPutWelcomeArtBeforeActions(int height, float fontScale) {
+        return height >= dp(520) && fontScale <= 1.3f;
     }
 
     private static boolean canPinPreview(int width, int height, int footerHeight) {
@@ -492,6 +504,16 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                 info.setClassName("android.widget.Button");
             }
         });
+        return view;
+    }
+
+    private TextView utilityButton(Context context, String title) {
+        TextView view = button(context, title, false);
+        view.setTextSize(14);
+        view.setMinHeight(dp(48));
+        view.setPaddingRelative(dp(10), dp(8), dp(10), dp(8));
+        view.setTextColor(colors.text);
+        view.setBackground(ExpressiveStyle.button(colors.canvas, 20, colors.outline));
         return view;
     }
 
@@ -571,6 +593,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     private void ensurePersonalization(Context context) {
         if (personalization == null) {
             personalization = new OnboardingPersonalization(context, getResourceProvider(), draft);
+            personalization.setOnDraftChanged(this::updateChrome);
         }
     }
 
@@ -587,6 +610,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         welcomeArt.setVisibility(page == WELCOME ? View.VISIBLE : View.GONE);
         picker = null;
         importStatus = null;
+        appearanceImport = null;
         TextView pageTitle;
 
         switch (page) {
@@ -601,6 +625,11 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                     ((ViewGroup) choices.getParent()).removeView(choices);
                 }
                 body.addView(choices, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 16));
+                if (reviewEditPage != APPEARANCE) {
+                    appearanceImport = utilityButton(context, getString(R.string.OBFlowOptionalImport));
+                    appearanceImport.setOnClickListener(v -> openMigrationFromAppearance());
+                    body.addView(appearanceImport, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 16));
+                }
                 break;
             case MIGRATE:
                 pageTitle = heading(context, getString(R.string.OBBringYourPlugins));
@@ -639,20 +668,23 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                     body.addView(editAppearance, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 6));
                 }
 
-                TextView importHeading = ExpressiveStyle.label(context, getString(R.string.OBPluginImport), 16, colors.text, true);
-                if (android.os.Build.VERSION.SDK_INT >= 28) importHeading.setAccessibilityHeading(true);
-                body.addView(importHeading, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 16));
-                // The operation may still settle while its owner is on the review page.
-                importStatus = ExpressiveStyle.label(context, "", 14, colors.secondary, false);
-                importStatus.setLineSpacing(dp(2), 1f);
-                importStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-                body.addView(importStatus, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 6));
-                if (!appearanceCommitAttempted) {
-                    TextView editPlugins = button(context, getString(R.string.OBReviewOrChoosePlugins), false);
-                    editPlugins.setOnClickListener(v -> editReview(MIGRATE));
-                    body.addView(editPlugins, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 6));
+                if (hasImportReceipt()) {
+                    TextView importHeading = ExpressiveStyle.label(context, getString(R.string.OBPluginImport), 16, colors.text, true);
+                    if (android.os.Build.VERSION.SDK_INT >= 28) importHeading.setAccessibilityHeading(true);
+                    body.addView(importHeading, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 16));
+                    // The operation may still settle while its owner is on the review page.
+                    importStatus = ExpressiveStyle.label(context, "", 14, colors.secondary, false);
+                    importStatus.setLineSpacing(dp(2), 1f);
+                    importStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                    body.addView(importStatus, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 6));
+                    paragraph(context, getString(R.string.OBPluginImportsAreAddedDisabled), 12);
                 }
-                paragraph(context, getString(R.string.OBPluginImportsAreAddedDisabled), 12);
+                if (!appearanceCommitAttempted) {
+                    TextView editPlugins = utilityButton(context, getString(hasImportReceipt() ?
+                            R.string.OBReviewOrChoosePlugins : R.string.OBFlowOptionalImport));
+                    editPlugins.setOnClickListener(v -> editReview(MIGRATE));
+                    body.addView(editPlugins, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 12));
+                }
                 break;
             default:
                 pageTitle = heading(context, getString(fromSettings ? R.string.OBSettingsEntryTitle : R.string.OBWelcomeTitle));
@@ -671,12 +703,12 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                 }
                 paragraph(context, fromSettings
                         ? getString(R.string.OBPersonalizeTheLookOrImport)
-                        : getString(R.string.OBWelcomeIntro), 10);
+                        : getString(R.string.OBFlowWelcomeIntro), 10);
                 OnboardingHeroView entryArt = new OnboardingHeroView(context, getResourceProvider());
                 entryArt.setScene(OnboardingHeroView.WELCOME);
                 welcomeArt.addView(entryArt, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 6));
                 TextView artCaption = ExpressiveStyle.label(context,
-                        getString(R.string.OBWelcomeArtCaption),
+                        getString(R.string.OBFlowArtCaption),
                         12, colors.secondary, false);
                 artCaption.setGravity(Gravity.CENTER);
                 welcomeArt.addView(artCaption, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 6));
@@ -739,13 +771,14 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         classicIntro.setVisibility(atEntry && !fromSettings ? View.VISIBLE : View.GONE);
         classicIntro.setEnabled(!completing);
         stepLabel.setVisibility(atEntry ? View.GONE : View.VISIBLE);
-        rail.setVisibility(atEntry || directMigration || reviewEditPage != -1 ? View.GONE : View.VISIBLE);
+        rail.setVisibility(atEntry || page == MIGRATE || directMigration || reviewEditPage != -1 ? View.GONE : View.VISIBLE);
         setTextIfChanged(stepLabel, reviewEditPage != -1
                 ? page == APPEARANCE ? getString(R.string.OBEditingAppearance) : getString(R.string.OBEditingImport)
-                : directMigration
-                    ? page == MIGRATE ? getString(R.string.OBImportOptional) : getString(R.string.OBReviewSetup2)
-                    : formatString(R.string.OBStepProgress, page, PAGE_COUNT - 1));
+                : page == MIGRATE ? getString(R.string.OBImportOptional)
+                : directMigration ? getString(R.string.OBReviewSetup2)
+                : formatString(R.string.OBStepProgress, page == APPEARANCE ? 1 : 2, 2));
         progress[WELCOME].setVisibility(View.GONE);
+        progress[MIGRATE].setVisibility(View.GONE);
         for (int i = 1; i < progress.length; i++) {
             int tint = i <= page ? colors.primary : colors.outline;
             if (!Integer.valueOf(tint).equals(progress[i].getTag())) {
@@ -760,7 +793,8 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                     : hasDraftChanges ? getString(R.string.OBSignInWithoutSaving) : getString(R.string.OBSignInToTelegram);
         } else if (page == APPEARANCE) {
             label = reviewEditPage == APPEARANCE ? getString(R.string.OBReturnToReview)
-                    : getString(R.string.OBNextPluginImport);
+                    : shouldReview() ? getString(R.string.OBNextReview)
+                    : getString(fromSettings ? R.string.OBClose : R.string.OBSignInToTelegram);
         } else if (page == MIGRATE) {
             label = importBusy
                     ? importStopping ? getString(R.string.OBContinueWithoutWaiting)
@@ -777,7 +811,12 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         setProminent(primary, page != MIGRATE || !preferPicker());
         primary.setEnabled(canAdvance);
         primary.setAlpha(canAdvance ? 1f : .45f);
+        entryUtilities.setVisibility(atEntry ? View.VISIBLE : View.GONE);
         bringPlugins.setVisibility(atEntry ? View.VISIBLE : View.GONE);
+        if (appearanceImport != null) {
+            setTextIfChanged(appearanceImport, getString(importBusy ? R.string.OBViewImport : R.string.OBFlowOptionalImport));
+            appearanceImport.setEnabled(!pickerOpen && !completing);
+        }
         cloudSettings.setVisibility(atEntry ? View.VISIBLE : View.GONE);
         cloudSettings.setEnabled(atEntry && !pickerOpen && !completing);
         bringPlugins.setEnabled(atEntry && !pickerOpen && !completing);
@@ -788,7 +827,10 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                 : fromSettings ? getString(R.string.OBCloseWithoutSaving)
                 : getString(R.string.OBSignInWithoutSaving));
         // No duplicate escape action after an unchanged setup: the primary already exits.
-        skip.setVisibility(appearanceCommitAttempted || page == READY && !hasDraftChanges && canAdvance ? View.GONE : View.VISIBLE);
+        skip.setVisibility(appearanceCommitAttempted
+                || page == READY && !hasDraftChanges && canAdvance
+                || page == APPEARANCE && reviewEditPage == -1 && !shouldReview()
+                ? View.GONE : View.VISIBLE);
         boolean canExit = !completing;
         skip.setEnabled(canExit);
         skip.setAlpha(canExit ? 1f : .45f);
@@ -922,6 +964,15 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         renderPage(true);
     }
 
+    private void openMigrationFromAppearance() {
+        syncImport();
+        if (page != APPEARANCE || reviewEditPage != -1 || pickerOpen || completing || isFinished) return;
+        pickerAwaiting = false;
+        directMigration = false;
+        page = MIGRATE;
+        renderPage(true);
+    }
+
     private void editReview(int target) {
         if (page != READY || completing || appearanceCommitAttempted || pickerOpen || isFinished) return;
         if (target != APPEARANCE && target != MIGRATE) return;
@@ -936,7 +987,9 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                 || imported + skipped + failed > 0;
     }
 
-    private boolean shouldReview() { return hasDraftChanges() || hasImportReceipt(); }
+    private boolean shouldReview() {
+        return hasDraftChanges() || hasImportReceipt();
+    }
 
     private void advanceFromMigration() {
         pickerAwaiting = false;
@@ -946,6 +999,22 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
             complete(false);
             return;
         }
+        if (!returning) reviewOrigin = MIGRATE;
+        page = READY;
+        renderPage(true);
+    }
+
+    private void advanceFromAppearance() {
+        pickerAwaiting = false;
+        if (reviewEditPage == APPEARANCE) {
+            reviewEditPage = -1;
+        } else {
+            if (!shouldReview()) {
+                complete(false);
+                return;
+            }
+            reviewOrigin = APPEARANCE;
+        }
         page = READY;
         renderPage(true);
     }
@@ -954,10 +1023,8 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         syncImport();
         if (pickerOpen || completing || isFinished) return;
         if (page == WELCOME) directMigration = false;
-        if (page == APPEARANCE && reviewEditPage == APPEARANCE) {
-            reviewEditPage = -1;
-            page = READY;
-            renderPage(true);
+        if (page == APPEARANCE) {
+            advanceFromAppearance();
             return;
         }
         if (page == MIGRATE) pickerAwaiting = false;
@@ -992,7 +1059,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
             reviewEditPage = -1;
             page = READY;
         } else {
-            page = page == MIGRATE && directMigration ? WELCOME : page - 1;
+            page = page == READY ? reviewOrigin : page == MIGRATE && directMigration ? WELCOME : page - 1;
             if (page == WELCOME) directMigration = false;
         }
         renderPage(true);
@@ -1238,6 +1305,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         args.putInt(STATE_PICKER_CODE, pickerRequestCode);
         args.putInt(STATE_PAGE, page);
         args.putInt(STATE_REVIEW_EDIT, reviewEditPage);
+        args.putInt(STATE_REVIEW_ORIGIN, reviewOrigin);
         args.putBoolean(STATE_APPLY_ATTEMPTED, appearanceCommitAttempted);
         args.putBoolean(STATE_APPLY_PARTIAL, appearanceCommitPartial);
         args.putBoolean(STATE_APPLY_RESTART, appearanceCommitRestart);
@@ -1250,12 +1318,17 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         args.putInt(STATE_FAILED, failed);
     }
 
+    private static int validReviewOrigin(int saved) {
+        return saved == APPEARANCE ? APPEARANCE : MIGRATE;
+    }
+
     @Override
     public void restoreSelfArgs(Bundle args) {
         super.restoreSelfArgs(args);
         if (args == null) return;
         page = Math.max(WELCOME, Math.min(READY, args.getInt(STATE_PAGE, WELCOME)));
         reviewEditPage = args.getInt(STATE_REVIEW_EDIT, -1);
+        reviewOrigin = validReviewOrigin(args.getInt(STATE_REVIEW_ORIGIN, MIGRATE));
         if (reviewEditPage != page || (page != APPEARANCE && page != MIGRATE)) reviewEditPage = -1;
         appearanceCommitAttempted = args.getBoolean(STATE_APPLY_ATTEMPTED, false);
         appearanceCommitPartial = args.getBoolean(STATE_APPLY_PARTIAL, false);

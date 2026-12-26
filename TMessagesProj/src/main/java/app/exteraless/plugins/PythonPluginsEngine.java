@@ -47,6 +47,20 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
         return pluginInstances;
     }
 
+    /** Host publication identity, distinct even if a plugin reuses a Python
+     * singleton object across two lifecycle loads. The public SDK map alone
+     * is not a settings-generation authority. */
+    static final class SettingsRuntime {
+        final PyObject instance;
+        SettingsRuntime(PyObject instance) { this.instance = instance; }
+    }
+
+    private final ConcurrentHashMap<String, SettingsRuntime> settingsRuntimes = new ConcurrentHashMap<>();
+
+    SettingsRuntime getSettingsRuntime(String id) {
+        return settingsRuntimes.get(id);
+    }
+
     public static PythonPluginsEngine getInstance() {
         if (instance == null) {
             synchronized (PythonPluginsEngine.class) {
@@ -123,6 +137,10 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
 
     /** Идемпотентный запуск интерпретатора. Колбэк придёт на потоке executor'а. */
     public void ensureStarted(Context appContext, StartCallback callback) {
+        if (PluginsController.getInstance().isReplacementRecoveryUnavailable()) {
+            if (callback != null) callback.onStarted(false);
+            return;
+        }
         if (started || startFailed) {
             if (callback != null) {
                 callback.onStarted(started);
@@ -130,6 +148,11 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
             return;
         }
         executor.execute(() -> {
+            // Recovery may have become unavailable between queueing and execution.
+            if (PluginsController.getInstance().isReplacementRecoveryUnavailable()) {
+                if (callback != null) callback.onStarted(false);
+                return;
+            }
             try {
                 if (!Python.isStarted()) {
                     long t0 = System.currentTimeMillis();
@@ -250,13 +273,24 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
         }
     }
 
-    /** Migration sources are temporary and must not populate persistent or in-memory metadata caches. */
+    /** Migration sources are private snapshots and must not populate metadata caches. */
     public String readMigrationMetadataJson(String path) {
         if (!started || loader == null) return null;
         try {
             return loader.callAttr("read_migration_metadata_json", path).toJava(String.class);
         } catch (Throwable t) {
             FileLog.e("PluginsEngine: migration metadata failed", t);
+            return null;
+        }
+    }
+
+    /** Parse a host-owned source snapshot without consulting any path/time cache. */
+    String readMetadataJsonUncached(String path) {
+        if (!started) return null;
+        try {
+            return loader.callAttr("read_metadata_json_uncached", path).toJava(String.class);
+        } catch (Throwable t) {
+            FileLog.e("PluginsEngine: uncached metadata read failed for " + path, t);
             return null;
         }
     }
@@ -285,7 +319,10 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
         if (PluginSinkGate.refuseFromPlugin("loadPlugin", true)) {
             return "{\"ok\":false,\"error\":\"not allowed\"}";
         }
-        dropSettingsJson(plugin.id);
+        if (!PluginsController.getInstance().canLoadPlugin(plugin)) {
+            return "{\"ok\":false,\"blockedByMode\":true,\"error\":\"plugin load disabled\"}";
+        }
+        retireSettingsRuntime(plugin.id);
         if (!started) {
             return "{\"ok\":false,\"error\":\"engine not started\"}";
         }
@@ -298,11 +335,14 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
         // Загрузка — единственный заход, который пишется в маркер сразу.
         watchdog.notePluginEnter(plugin.id, true);
         final PluginToggleTrace trace = PluginToggleTrace.current();
+        final String trialToken = PluginsController.getInstance().beginReplacementExecution(plugin.id);
+        final boolean restoreTrial = PluginsController.getInstance().isRestoringReplacementExecution(trialToken);
+        final boolean preservePip = PluginsController.getInstance().isPreservingPipReplacementExecution(trialToken);
         try {
             if (trace != null) {
                 trace.beforePython();
             }
-            String result = loader.callAttr("load_plugin", plugin.path, plugin.id).toJava(String.class);
+            String result = loader.callAttr("load_plugin", plugin.path, plugin.id, trialToken, restoreTrial, preservePip).toJava(String.class);
             if (trace != null) {
                 trace.afterPython(result);
             }
@@ -312,18 +352,22 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
         } catch (Throwable t) {
             watchdog.handlePluginError(plugin.id, t);
             return "{\"ok\":false,\"error\":" + quote(t.getMessage()) + "}";
+        } finally {
+            PluginsController.getInstance().endReplacementExecution(trialToken);
         }
     }
 
     private void rememberInstance(String pluginId) {
         try {
-            PyObject value = loader.callAttr("get_plugin_instance", pluginId);
-            if (value == null || "None".equals(value.toString())) {
-                pluginInstances.remove(pluginId);
-            } else {
-                pluginInstances.put(pluginId, value);
-            }
+            // The loader's dictionary presence is authoritative. Never ask a
+            // plugin instance to stringify itself to decide if it exists:
+            // a legitimate __str__ can return "None" or raise.
+            PyObject loaded = loader.callAttr("is_loaded", pluginId);
+            PyObject value = loaded != null && Boolean.TRUE.equals(loaded.toJava(Boolean.class))
+                    ? loader.callAttr("get_plugin_instance", pluginId) : null;
+            publishSettingsRuntime(pluginId, value);
         } catch (Throwable t) {
+            retireSettingsRuntime(pluginId);
             FileLog.e("PluginsEngine: cannot cache instance of " + pluginId, t);
         }
     }
@@ -377,34 +421,67 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
         if (plugin == null) {
             plugin = PluginsController.getInstance().getPlugin(pluginId);
         }
-        if (plugin == null) {
-            return;
+        if (plugin == null) return;
+        unloadPluginInternal(pluginId, plugin, false);
+    }
+
+    /** Host deferred OFF needs an actual retirement result, not the legacy
+     * void ABI's best-effort cleanup. Never allow plugin-origin cleanup. */
+    boolean unloadForDisable(String id, Plugin plugin) {
+        if (id == null || PluginSinkGate.refuseFromPlugin("unloadForDisable", false)
+                || !PluginsController.getInstance().ownsLifecycleMutation()) return false;
+        if (plugin != null) unloadingPlugins.put(id, plugin);
+        try {
+            return unloadPluginInternal(id, plugin, true);
+        } finally {
+            if (plugin != null) unloadingPlugins.remove(id, plugin);
         }
-        dropSettingsJson(plugin.id);
-        releaseSettingsFactories(plugin.id);
+    }
+
+    private boolean unloadPluginInternal(String id, Plugin plugin, boolean verifyRetirement) {
+        retireSettingsRuntime(id);
+        releaseSettingsFactories(id);
         if (!started) {
-            return;
+            if (verifyRetirement) {
+                if (plugin != null) plugin.loaded = false;
+                pluginInstances.remove(id);
+            }
+            return verifyRetirement;
         }
         PluginsWatchdog watchdog = PluginsController.getInstance().getWatchdog();
-        watchdog.notePluginEnter(plugin.id);
+        watchdog.notePluginEnter(id);
         final PluginToggleTrace trace = PluginToggleTrace.current();
         try {
             if (trace != null) {
                 trace.beforePython();
             }
-            PyObject result = loader.callAttr("unload_plugin", plugin.id);
+            PyObject result = loader.callAttr("unload_plugin", id);
             if (trace != null) {
                 trace.afterPython(result == null ? null : result.toString());
             }
         } catch (Throwable t) {
-            FileLog.e("PluginsEngine: unload failed for " + plugin.id, t);
+            FileLog.e("PluginsEngine: unload failed for " + id, t);
         } finally {
-            watchdog.notePluginExit(plugin.id);
+            watchdog.notePluginExit(id);
         }
-        plugin.loaded = false;
-        pluginInstances.remove(plugin.id);
+        if (verifyRetirement) {
+            try {
+                // Python removes the record in _unload_record before calling
+                // on_plugin_unload. An exception there need not imply a live
+                // plugin, but a failed bridge/verification must not report OFF
+                // completed or permit an explicit enable over an unknown record.
+                PyObject loaded = loader.callAttr("is_loaded", id);
+                if (loaded == null || !Boolean.FALSE.equals(loaded.toJava(Boolean.class))) return false;
+            } catch (Throwable t) {
+                FileLog.e("PluginsEngine: cannot verify disabled plugin " + id, t);
+                return false;
+            }
+        }
+        if (plugin != null) plugin.loaded = false;
+        pluginInstances.remove(id);
         // Пункты меню плагина сняты вместе с ним — подменю надо пересобрать.
         PluginsController.getInstance().notifyMenuItemsUpdated();
+        return true;
     }
 
     /** Полная деинсталляция на Python-стороне: pip-зависимости (refcount),
@@ -416,8 +493,10 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
         if (!started) {
             return;
         }
+        final String cleanupToken = PluginsController.getInstance().currentUninstallCleanupToken(pluginId);
+        if (cleanupToken == null) return;
         try {
-            loader.callAttr("uninstall_plugin", pluginId);
+            loader.callAttr("uninstall_plugin", pluginId, cleanupToken);
         } catch (Throwable t) {
             FileLog.e("PluginsEngine: uninstall cleanup failed for " + pluginId, t);
         }
@@ -426,32 +505,56 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
     // ---------- события и хуки (синхронно, из потока вызывающего) ----------
 
     public void callAppEvent(String pluginId, String event) {
-        callSimple(pluginId, "call_app_event", event);
+        callAppEvent(pluginId, event, PluginsController.getInstance().runtimeDispatchEpoch());
+    }
+
+    void callAppEvent(String pluginId, String event, long epoch) {
+        callHookAtEpoch(pluginId, "call_app_event", epoch, null, event);
     }
 
     public HookResult callSendMessageHook(String pluginId, int account, Object params) {
-        PyObject result = callHook(pluginId, "call_send_message_hook", account, params);
-        return resultOf(result);
+        return callSendMessageHook(pluginId, account, params, PluginsController.getInstance().runtimeDispatchEpoch());
+    }
+
+    HookResult callSendMessageHook(String pluginId, int account, Object params, long epoch) {
+        PyObject result = callHookAtEpoch(pluginId, "call_send_message_hook", epoch, PluginPermissions.MESSAGES_SEND, account, params);
+        return resultOfAtEpoch(result, epoch, pluginId, PluginPermissions.MESSAGES_SEND);
     }
 
     public HookResult callPreRequestHook(String pluginId, int account, String requestName, Object request) {
-        PyObject result = callHook(pluginId, "call_pre_request_hook", account, requestName, request);
-        return resultOf(result);
+        return callPreRequestHook(pluginId, account, requestName, request, PluginsController.getInstance().runtimeDispatchEpoch());
+    }
+
+    HookResult callPreRequestHook(String pluginId, int account, String requestName, Object request, long epoch) {
+        PyObject result = callHookAtEpoch(pluginId, "call_pre_request_hook", epoch, PluginPermissions.MESSAGES_READ, account, requestName, request);
+        return resultOfAtEpoch(result, epoch, pluginId, PluginPermissions.MESSAGES_READ);
     }
 
     public HookResult callPostRequestHook(String pluginId, int account, String requestName, Object response, Object error) {
-        PyObject result = callHook(pluginId, "call_post_request_hook", account, requestName, response, error);
-        return resultOf(result);
+        return callPostRequestHook(pluginId, account, requestName, response, error, PluginsController.getInstance().runtimeDispatchEpoch());
+    }
+
+    HookResult callPostRequestHook(String pluginId, int account, String requestName, Object response, Object error, long epoch) {
+        PyObject result = callHookAtEpoch(pluginId, "call_post_request_hook", epoch, PluginPermissions.MESSAGES_READ, account, requestName, response, error);
+        return resultOfAtEpoch(result, epoch, pluginId, PluginPermissions.MESSAGES_READ);
     }
 
     public HookResult callUpdateHook(String pluginId, int account, String updateName, Object update) {
-        PyObject result = callHook(pluginId, "call_update_hook", account, updateName, update);
-        return resultOf(result);
+        return callUpdateHook(pluginId, account, updateName, update, PluginsController.getInstance().runtimeDispatchEpoch());
+    }
+
+    HookResult callUpdateHook(String pluginId, int account, String updateName, Object update, long epoch) {
+        PyObject result = callHookAtEpoch(pluginId, "call_update_hook", epoch, PluginPermissions.MESSAGES_READ, account, updateName, update);
+        return resultOfAtEpoch(result, epoch, pluginId, PluginPermissions.MESSAGES_READ);
     }
 
     public HookResult callUpdatesHook(String pluginId, int account, String containerName, Object updates) {
-        PyObject result = callHook(pluginId, "call_updates_hook", account, containerName, updates);
-        return resultOf(result);
+        return callUpdatesHook(pluginId, account, containerName, updates, PluginsController.getInstance().runtimeDispatchEpoch());
+    }
+
+    HookResult callUpdatesHook(String pluginId, int account, String containerName, Object updates, long epoch) {
+        PyObject result = callHookAtEpoch(pluginId, "call_updates_hook", epoch, PluginPermissions.MESSAGES_READ, account, containerName, updates);
+        return resultOfAtEpoch(result, epoch, pluginId, PluginPermissions.MESSAGES_READ);
     }
 
     // ---------- экран настроек плагина ----------
@@ -482,21 +585,56 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
         }
     }
 
-    public String getSettingsJson(String pluginId) {
-        if (!started) {
-            return null;
+    /** Direct Elyx developer reload uses the same host lifecycle token, but
+     * does not call Java loadPlugin/rememberInstance. Do not retain its old
+     * instance or the old settings schema. No plugin method is called here. */
+    void publishDeveloperSettingsRuntime(String id, PyObject instance) {
+        publishSettingsRuntime(id, instance);
+    }
+
+    private void retireSettingsRuntime(String id) {
+        settingsRuntimes.remove(id);
+        dropSettingsJson(id);
+    }
+
+    private void publishSettingsRuntime(String id, PyObject instance) {
+        retireSettingsRuntime(id);
+        if (instance == null) {
+            pluginInstances.remove(id);
+        } else {
+            pluginInstances.put(id, instance);
+            settingsRuntimes.put(id, new SettingsRuntime(instance));
         }
+    }
+
+    private boolean isSettingsRuntimeCurrent(String id, SettingsRuntime runtime, long epoch) {
+        return started && runtime != null && settingsRuntimes.get(id) == runtime
+                && pluginInstances.get(id) == runtime.instance
+                && PluginsController.getInstance().isPluginRuntimeDispatchAllowed(id, epoch);
+    }
+
+    public String getSettingsJson(String pluginId) {
+        if (pluginId == null) return null;
+        final long epoch = PluginsController.getInstance().runtimeDispatchEpoch();
+        final SettingsRuntime runtime = getSettingsRuntime(pluginId);
+        if (!isSettingsRuntimeCurrent(pluginId, runtime, epoch)) return null;
         Object[] cached = settingsJsonCache.get(pluginId);
         long now = android.os.SystemClock.elapsedRealtime();
-        if (cached != null && now - (Long) cached[1] < SETTINGS_JSON_TTL_MS) {
+        if (cached != null && cached[2] == runtime && now - (Long) cached[1] < SETTINGS_JSON_TTL_MS
+                && isSettingsRuntimeCurrent(pluginId, runtime, (Long) cached[3])) {
             return (String) cached[0];
         }
         PluginsWatchdog watchdog = PluginsController.getInstance().getWatchdog();
         watchdog.notePluginEnter(pluginId);
         try {
-            String json = loader.callAttr("get_settings_json", pluginId).toJava(String.class);
-            if (json != null) {
-                settingsJsonCache.put(pluginId, new Object[]{json, now});
+            if (!isSettingsRuntimeCurrent(pluginId, runtime, epoch)) return null;
+            PyObject result = loader.callAttr("get_settings_json", pluginId, epoch, runtime.instance);
+            String json = result == null ? null : result.toJava(String.class);
+            if (!isSettingsRuntimeCurrent(pluginId, runtime, epoch)) return null;
+            if (json != null && !"null".equals(json)) {
+                // Even if retirement races this put, no new-generation cache
+                // hit can accept the retired identity or epoch.
+                settingsJsonCache.put(pluginId, new Object[]{json, now, runtime, epoch});
             }
             return json;
         } catch (Throwable t) {
@@ -515,13 +653,16 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
 
     public Object getSettingsCustomContent(String pluginId, String viewId,
                                            android.content.Context context) {
-        if (!started) {
+        final long epoch = PluginsController.getInstance().runtimeDispatchEpoch();
+        if (!started || !PluginsController.getInstance().isPluginRuntimeDispatchAllowed(pluginId, epoch)) {
             return null;
         }
         PluginsWatchdog watchdog = PluginsController.getInstance().getWatchdog();
         watchdog.notePluginEnter(pluginId);
         try {
-            PyObject result = loader.callAttr("get_custom_setting_view", pluginId, viewId, context);
+            if (!PluginsController.getInstance().isPluginRuntimeDispatchAllowed(pluginId, epoch)) return null;
+            PyObject result = loader.callAttr("get_custom_setting_view", pluginId, viewId, context, epoch);
+            if (!PluginsController.getInstance().isPluginRuntimeDispatchAllowed(pluginId, epoch)) return null;
             Object content = result == null ? null : result.toJava(Object.class);
             if (content instanceof CustomSetting) {
                 CustomSetting setting = (CustomSetting) content;
@@ -529,6 +670,7 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
                 if (factory == null) {
                     return setting.getItem();
                 }
+                if (!PluginsController.getInstance().isPluginRuntimeDispatchAllowed(pluginId, epoch)) return null;
                 registerSettingsFactory(pluginId, factory);
                 UItem item = factory.create(PluginsController.getInstance().getPlugin(pluginId),
                         setting, setting.getFactoryArgs());
@@ -571,7 +713,9 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
     }
 
     public boolean dispatchSettingsCustomClick(String pluginId, UItem item, View view, boolean longClick) {
-        if (!started || item == null || !(item.settingItem instanceof CustomSetting)) {
+        final long epoch = PluginsController.getInstance().runtimeDispatchEpoch();
+        if (!started || !PluginsController.getInstance().isPluginRuntimeDispatchAllowed(pluginId, epoch)
+                || item == null || !(item.settingItem instanceof CustomSetting)) {
             return false;
         }
         CustomSetting.Factory<?> factory = ((CustomSetting) item.settingItem).getFactory();
@@ -582,6 +726,7 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
         PluginsWatchdog watchdog = PluginsController.getInstance().getWatchdog();
         watchdog.notePluginEnter(pluginId);
         try {
+            if (!PluginsController.getInstance().isPluginRuntimeDispatchAllowed(pluginId, epoch)) return false;
             if (longClick) {
                 factory.onLongClick(plugin, item, view);
             } else {
@@ -598,6 +743,70 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
     public void notifySettingChanged(String pluginId, String key, String jsonValue) {
         dropSettingsJson(pluginId);
         callSimple(pluginId, "notify_setting_changed", key, jsonValue);
+    }
+
+    boolean tryNotifySettingChanged(PluginsController.SettingsAdmission admission, String key,
+                                    String jsonValue) {
+        PluginsController controller = PluginsController.getInstance();
+        if (!controller.isPluginSettingsAdmissionCurrent(admission)) return false;
+        dropSettingsJson(admission.id);
+        try {
+            PyObject result = callHookAtEpoch(admission.id, "try_notify_setting_changed",
+                    admission.epoch, null, key, jsonValue, admission.runtime.instance);
+            return result != null && Boolean.TRUE.equals(result.toJava(Boolean.class))
+                    && controller.isPluginSettingsAdmissionCurrent(admission);
+        } catch (Throwable t) {
+            FileLog.e("PluginsEngine: settings edit acknowledgment failed", t);
+            return false;
+        } finally {
+            // Callback code can read/refresh settings while changing them.
+            // Rebind after it returns, including normalized or rejected writes.
+            dropSettingsJson(admission.id);
+        }
+    }
+
+    /** Only the authenticated host replacement lifecycle uses these private refs. */
+    boolean beginPipPreserveLease(String token) {
+        if (!started || PluginSinkGate.refuseFromPlugin("beginPipPreserveLease", false)) return false;
+        try {
+            PyObject result = loader.callAttr("begin_pip_preserve_lease", token);
+            return result != null && result.toBoolean();
+        } catch (Throwable t) {
+            FileLog.e("PluginsEngine: cannot acquire plugin dependency preservation lease", t);
+            return false;
+        }
+    }
+
+    boolean endPipPreserveLease(String token) {
+        if (!started || PluginSinkGate.refuseFromPlugin("endPipPreserveLease", false)) return false;
+        try {
+            PyObject result = loader.callAttr("end_pip_preserve_lease", token);
+            return result != null && result.toBoolean();
+        } catch (Throwable t) {
+            FileLog.e("PluginsEngine: cannot release plugin dependency preservation lease", t);
+            return false;
+        }
+    }
+
+    String snapshotPipReferences(String pluginId) {
+        if (!started || PluginSinkGate.refuseFromPlugin("snapshotPipReferences", false)) return null;
+        try {
+            return loader.callAttr("snapshot_pip_references", pluginId).toJava(String.class);
+        } catch (Throwable t) {
+            FileLog.e("PluginsEngine: cannot snapshot plugin dependencies", t);
+            return null;
+        }
+    }
+
+    boolean restorePipReferences(String pluginId, String snapshot) {
+        if (!started || PluginSinkGate.refuseFromPlugin("restorePipReferences", false)) return false;
+        try {
+            loader.callAttr("restore_pip_references", pluginId, snapshot);
+            return true;
+        } catch (Throwable t) {
+            FileLog.e("PluginsEngine: cannot restore plugin dependencies", t);
+            return false;
+        }
     }
 
     public void invalidateSettingsMirror(String pluginId) {
@@ -624,24 +833,46 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
     }
 
     private PyObject callHook(String pluginId, String method, Object... args) {
-        if (!started || org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen()) {
+        return callHookAtEpoch(pluginId, method, PluginsController.getInstance().runtimeDispatchEpoch(), null, args);
+    }
+
+    private PyObject callHookAtEpoch(String pluginId, String method, long epoch, String permission, Object... args) {
+        PluginsController controller = PluginsController.getInstance();
+        if (!started || !controller.isPluginRuntimeDispatchAllowed(pluginId, epoch) || !hasHookPermission(pluginId, permission) || org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen()) {
             return null;
         }
         PluginsWatchdog watchdog = PluginsController.getInstance().getWatchdog();
         watchdog.notePluginEnter(pluginId);
         String previousRuntime = PluginRuntime.enter(pluginId);
         try {
-            Object[] callArgs = new Object[args.length + 1];
+            Object[] callArgs = new Object[args.length + 2];
             callArgs[0] = pluginId;
             System.arraycopy(args, 0, callArgs, 1, args.length);
-            return loader.callAttr(method, callArgs);
+            callArgs[callArgs.length - 1] = epoch;
+            if (!controller.isPluginRuntimeDispatchAllowed(pluginId, epoch) || !hasHookPermission(pluginId, permission)) return null;
+            PyObject result = loader.callAttr(method, callArgs);
+            // An already entered callback cannot be interrupted. Do not apply a
+            // late returned hook result after the user has switched the engine off.
+            return controller.isPluginRuntimeDispatchAllowed(pluginId, epoch) && hasHookPermission(pluginId, permission) ? result : null;
         } catch (Throwable t) {
-            watchdog.handlePluginError(pluginId, t);
+            if (controller.isPluginRuntimeDispatchAllowed(pluginId, epoch) && hasHookPermission(pluginId, permission)) watchdog.handlePluginError(pluginId, t);
+            else FileLog.e("PluginsEngine: stale runtime callback failed for " + pluginId, t);
             return null;
         } finally {
             PluginRuntime.exit(previousRuntime);
             watchdog.notePluginExit(pluginId);
         }
+    }
+
+    private static boolean hasHookPermission(String pluginId, String permission) {
+        return permission == null || PluginPermissions.has(pluginId, permission);
+    }
+
+    private static HookResult resultOfAtEpoch(PyObject result, long epoch, String pluginId, String permission) {
+        PluginsController controller = PluginsController.getInstance();
+        if (!controller.isPluginRuntimeDispatchAllowed(pluginId, epoch) || !hasHookPermission(pluginId, permission)) return HookResult.DEFAULT;
+        HookResult parsed = resultOf(result);
+        return controller.isPluginRuntimeDispatchAllowed(pluginId, epoch) && hasHookPermission(pluginId, permission) ? parsed : HookResult.DEFAULT;
     }
 
     private static HookResult resultOf(PyObject result) {

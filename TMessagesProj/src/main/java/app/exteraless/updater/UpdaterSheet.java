@@ -83,9 +83,12 @@ public class UpdaterSheet extends BottomSheet {
 
     private int state = -1;
     private int requestId;
+    private int requestChannel;
+    private int downloadId;
     private boolean downloading;
     private boolean dismissed;
     private GitHubUpdater.Release release;
+    private String requestProblem;
 
     public UpdaterSheet(BaseFragment fragment) {
         super(fragment.getParentActivity(), false, fragment.getResourceProvider());
@@ -277,14 +280,21 @@ public class UpdaterSheet extends BottomSheet {
             return;
         }
         int channel = index == 0 ? UpdateHelper.UPDATE_OFF : UpdateHelper.UPDATE_CHANNEL_RELEASE;
-        NaConfig.INSTANCE.getAutoUpdateChannel().setConfigInt(channel);
-        GitHubUpdater.setBetaUpdates(index == 2);
+        GitHubUpdater.setUpdateChannel(channel, index == 2);
         if (channel == UpdateHelper.UPDATE_OFF) {
             UpdateHelper.cleanAppUpdate();
         }
         animateLayout();
         updateChannel();
-        if (!downloading) {
+        if (downloading) {
+            // Keep the download busy until its terminal callback releases the
+            // updater, but immediately remove the old channel's offer.
+            ++requestId;
+            release = null;
+            requestProblem = null;
+            setState(STATE_CHECKING);
+            GitHubUpdater.cancelDownload();
+        } else {
             check();
         }
     }
@@ -305,14 +315,22 @@ public class UpdaterSheet extends BottomSheet {
 
     private void check() {
         final int id = ++requestId;
+        final int channel = requestChannel = currentChannelIndex();
         release = null;
+        requestProblem = null;
         setState(STATE_CHECKING);
-        GitHubUpdater.fetch((found, newer, failed) -> {
+        GitHubUpdater.fetchDetailed((found, newer, failed, reason, stale) -> {
             if (dismissed || id != requestId) {
                 return;
             }
+            if (stale || channel != currentChannelIndex()) {
+                updateChannel();
+                check();
+                return;
+            }
             release = found;
-            if (failed || found == null && !TextUtils.isEmpty(GitHubUpdater.problem())) {
+            requestProblem = reason;
+            if (failed || found == null && !TextUtils.isEmpty(requestProblem)) {
                 setState(STATE_FAILED);
             } else if (found != null && Boolean.TRUE.equals(newer)) {
                 setState(STATE_AVAILABLE);
@@ -360,22 +378,20 @@ public class UpdaterSheet extends BottomSheet {
                 iconColor = red;
                 iconBackground = ColorUtils.setAlphaComponent(red, 0x26);
                 statusTitle.setText(getString(R.string.OEUpdateCheckFailed));
-                subtitle = TextUtils.isEmpty(GitHubUpdater.problem())
-                        ? getString(R.string.OEUpdaterFailedInfo) : GitHubUpdater.problem();
+                subtitle = TextUtils.isEmpty(requestProblem)
+                        ? getString(R.string.OEUpdaterFailedInfo) : requestProblem;
                 break;
         }
         statusImage.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
         ((View) statusImage.getParent()).setBackground(Theme.createCircleDrawable(dp(44), iconBackground));
         statusSubtitle.setText(subtitle);
         statusSubtitle.setVisibility(TextUtils.isEmpty(subtitle) ? View.GONE : View.VISIBLE);
-        if (!checking) {
-            boolean hasNotes = value == STATE_AVAILABLE && release != null && !TextUtils.isEmpty(release.notes());
-            if (hasNotes) {
-                notesView.update(release.displayVersion(), release.notes(), release.revisionNotes, resourcesProvider);
-                notesScroll.scrollTo(0, 0);
-            }
-            notesScroll.setVisibility(hasNotes ? View.VISIBLE : View.GONE);
+        boolean hasNotes = value == STATE_AVAILABLE && release != null && !TextUtils.isEmpty(release.notes());
+        if (hasNotes) {
+            notesView.update(release.displayVersion(), release.notes(), release.revisionNotes, resourcesProvider);
+            notesScroll.scrollTo(0, 0);
         }
+        notesScroll.setVisibility(hasNotes ? View.VISIBLE : View.GONE);
         updateAction();
     }
 
@@ -405,7 +421,7 @@ public class UpdaterSheet extends BottomSheet {
     }
 
     private void updateAction() {
-        progressView.setVisibility(downloading ? View.VISIBLE : View.GONE);
+        progressView.setVisibility(downloading && state == STATE_AVAILABLE ? View.VISIBLE : View.GONE);
         actionButton.setVisibility(View.VISIBLE);
         actionButton.setEnabled(state != STATE_CHECKING);
         actionButton.setAlpha(state == STATE_CHECKING ? 0.5f : 1f);
@@ -444,14 +460,24 @@ public class UpdaterSheet extends BottomSheet {
         if (activity == null || release == null || GitHubUpdater.isDownloading()) {
             return;
         }
+        if (requestChannel != currentChannelIndex() || !GitHubUpdater.isCurrentChannelRelease(release)) {
+            updateChannel();
+            check();
+            return;
+        }
+        final int id = ++downloadId;
+        final int request = requestId;
+        final int channel = requestChannel;
+        final GitHubUpdater.Release selected = release;
         downloading = true;
         progressView.setProgress(0, false);
         animateLayout();
         updateAction();
-        GitHubUpdater.download(activity, release, new GitHubUpdater.DownloadListener() {
+        GitHubUpdater.download(activity, selected, new GitHubUpdater.DownloadListener() {
             @Override
             public void onProgress(long done, long total) {
-                if (dismissed || total <= 0) {
+                if (dismissed || !downloading || id != downloadId || request != requestId
+                        || channel != currentChannelIndex() || !GitHubUpdater.isCurrentChannelRelease(selected) || total <= 0) {
                     return;
                 }
                 progressView.setProgress(done / (float) total, true);
@@ -461,8 +487,19 @@ public class UpdaterSheet extends BottomSheet {
 
             @Override
             public void onFinished(boolean success, boolean canceled) {
+                if (!downloading || id != downloadId) {
+                    return;
+                }
                 downloading = false;
                 if (dismissed) {
+                    return;
+                }
+                if (request != requestId || channel != currentChannelIndex()
+                        || !GitHubUpdater.isCurrentChannelRelease(selected)) {
+                    // A canceled or stale download must never restore an
+                    // obsolete offer. The global download slot is free now.
+                    updateChannel();
+                    check();
                     return;
                 }
                 if (success) {

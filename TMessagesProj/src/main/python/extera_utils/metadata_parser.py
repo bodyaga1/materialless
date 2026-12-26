@@ -50,15 +50,20 @@ _metadata_cache: Dict[str, Any] = {}
 _roots_cache: Dict[str, Any] = {}
 
 
-def _file_key(path: str):
+def _source_bytes_and_key(path: str):
+    import hashlib
     try:
-        st = os.stat(path)
-    except OSError:
-        return None
-    return (st.st_size, st.st_mtime_ns)
+        with open(path, "rb") as handle:
+            source = handle.read(MAX_SOURCE_BYTES + 1)
+            timestamp = os.fstat(handle.fileno()).st_mtime_ns
+    except OSError as e:
+        raise PluginMetadataError(f"cannot read plugin file {path!r}: {e}")
+    if len(source) > MAX_SOURCE_BYTES:
+        raise PluginMetadataError("plugin source exceeds size limit")
+    return source, (len(source), timestamp, hashlib.sha256(source).hexdigest())
 
 
-_DISK_CACHE_VERSION = 1
+_DISK_CACHE_VERSION = 5
 
 
 def _disk_cache_path(path: str) -> str:
@@ -76,6 +81,7 @@ def _load_disk_cache(path: str, key):
         return None
     if not isinstance(data, dict) or data.get("v") != _DISK_CACHE_VERSION \
             or data.get("size") != key[0] or data.get("mtime_ns") != key[1] \
+            or data.get("sha256") != key[2] \
             or not isinstance(data.get("meta"), dict) or not isinstance(data.get("roots"), list):
         return None
     return data["meta"], data["roots"]
@@ -91,7 +97,7 @@ def _store_disk_cache(path: str, key, meta, roots) -> None:
             return
         os.makedirs(os.path.dirname(target), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as handle:
-            json.dump({"v": _DISK_CACHE_VERSION, "size": key[0], "mtime_ns": key[1],
+            json.dump({"v": _DISK_CACHE_VERSION, "size": key[0], "mtime_ns": key[1], "sha256": key[2],
                        "meta": meta, "roots": list(roots)}, handle, ensure_ascii=False)
         os.replace(tmp, target)
     except Exception:
@@ -117,58 +123,142 @@ def top_level_import_roots(nodes):
 
 
 def import_roots(path: str):
-    key = _file_key(path)
+    source, key = _source_bytes_and_key(path)
     cached = _roots_cache.get(path)
-    if key is not None and cached is not None and cached[0] == key:
+    if cached is not None and cached[0] == key:
         return list(cached[1])
-    with open(path, encoding="utf-8") as source:
-        tree = ast.parse(source.read(), filename=path)
+    tree = _source_tree(source, path)
     roots = list(dict.fromkeys(top_level_import_roots(tree.body)))
-    if key is not None:
-        _roots_cache[path] = (key, tuple(roots))
+    _roots_cache[path] = (key, tuple(roots))
     return roots
 
 
-def _extract_constants(path: str) -> Dict[str, Any]:
-    """Pull top-level literal assignments out of a plugin source without running it."""
-    key = _file_key(path)
-    try:
-        with open(path, "r", encoding="utf-8") as handle:
-            source = handle.read()
-    except OSError as e:
-        raise PluginMetadataError(f"cannot read plugin file {path!r}: {e}")
+# Static policy must come from the exact source bytes which will execute. A
+# declaration that is present but unsupported is not the same as omission.
+_EXECUTION_FIELDS = frozenset({"__id__", "__name__", "__app_version__", "__sdk_version__",
+                              "__min_version__", "__beta__", "__permissions__", "__requirements__"})
+_MANAGED_FIELDS = _EXECUTION_FIELDS - {"__name__"}
+_VERSION_POLICY = re.compile(r"(?:>=|<=|==|>|<)?\s*[0-9]{1,9}(?:\.[0-9]{1,9}){0,3}")
+_VERSION_FIELDS = frozenset({"__app_version__", "__sdk_version__", "__min_version__"})
+_NUMERIC_VERSION_LITERAL = re.compile(r"[0-9]{1,9}(?:\.[0-9]{1,9})?")
+_SOURCE_LINE_END = re.compile(br"\r\n?|\n")
+_NON_ASCII_BYTE = re.compile(br"[\x80-\xff]")
 
-    try:
-        tree = ast.parse(source, filename=path)
-    except SyntaxError as e:
-        raise PluginMetadataError(f"plugin file {path!r} has a syntax error: {e}")
 
-    if key is not None:
-        try:
-            _roots_cache[path] = (key, tuple(dict.fromkeys(top_level_import_roots(tree.body))))
-        except Exception:
-            pass
+def _source_text(source):
+    if isinstance(source, str):
+        return source
+    # ast.parse(bytes) has already accepted the Python source. Match its
+    # universal newlines and ASCII PEP 263 cookie detection: tokenize's
+    # raw BytesIO.readline ignores bare CR, and its cookie probe decodes
+    # comments as UTF-8 even when the real parser accepted another encoding.
+    # Only the first two physical lines are inspected for encoding. Preserve
+    # their ASCII syntax and BOM; non-ASCII comment bytes cannot be a cookie.
+    # Decode the ORIGINAL, unmodified bytes for AST source extraction.
+    offset = 0
 
-    constants: Dict[str, Any] = {}
+    def encoding_line():
+        nonlocal offset
+        if offset >= len(source):
+            return b""
+        start = offset
+        end = _SOURCE_LINE_END.search(source, start)
+        offset = len(source) if end is None else end.end()
+        line = bytes(source[start:offset if end is None else end.start()])
+        bom = b"\xef\xbb\xbf" if start == 0 and line.startswith(b"\xef\xbb\xbf") else b""
+        return bom + _NON_ASCII_BYTE.sub(b"?", line[len(bom):]) + (b"\n" if end is not None else b"")
+
+    encoding, _ = tokenize.detect_encoding(encoding_line)
+    return source.decode(encoding)
+
+
+def _constant_assignments(tree, source):
+    constants = {}
+    text = None
+    def unsupported(node):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if node.name in _EXECUTION_FIELDS:
+                raise PluginMetadataError(f"unsupported policy declaration: {node.name}")
+            # Class and function local assignments aren't module metadata.
+            return
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)) \
+                and node.id in _EXECUTION_FIELDS:
+            raise PluginMetadataError(f"unsupported policy declaration: {node.id}")
+        if isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            root = node
+            while isinstance(root, (ast.Attribute, ast.Subscript)):
+                root = root.value
+            if isinstance(root, ast.Name) and root.id in _EXECUTION_FIELDS:
+                raise PluginMetadataError(f"unsupported policy mutation: {root.id}")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            root = node.func.value
+            if isinstance(root, ast.Name) and root.id in _EXECUTION_FIELDS and node.func.attr in {
+                "append", "extend", "insert", "remove", "pop", "clear", "sort", "reverse", "update", "add", "discard"
+            }:
+                raise PluginMetadataError(f"unsupported policy mutation: {root.id}")
+        if isinstance(node, ast.alias) and (node.asname or node.name.partition(".")[0]) in _EXECUTION_FIELDS:
+            raise PluginMetadataError("policy declarations must be literal values")
+        if isinstance(node, ast.ExceptHandler) and node.name in _EXECUTION_FIELDS:
+            raise PluginMetadataError(f"unsupported policy declaration: {node.name}")
+        for child in ast.iter_child_nodes(node):
+            unsupported(child)
+
     for node in tree.body:
         target = None
         value_node = None
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 \
-                and isinstance(node.targets[0], ast.Name):
-            target = node.targets[0].id
-            value_node = node.value
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) \
-                and node.value is not None:
-            target = node.target.id
-            value_node = node.value
-        if target is None or target not in _METADATA_KEYS or target in constants:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            target, value_node = node.targets[0].id, node.value
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+            target, value_node = node.target.id, node.value
+        if target is None or target not in _METADATA_KEYS:
+            unsupported(node)
+            continue
+        if target in constants:
+            if target in _EXECUTION_FIELDS:
+                raise PluginMetadataError(f"duplicate policy declaration: {target}")
+            continue
+        # Legacy plain headers also use unquoted decimal versions. Read
+        # only a direct numeric literal's exact spelling: converting a
+        # Python float to str would turn a minimum 12.10 into 12.1 and could
+        # admit an incompatible plugin. Never coerce expressions, bools,
+        # signed/exponent/complex or non-decimal Python number spellings.
+        if (target in _VERSION_FIELDS and isinstance(value_node, ast.Constant)
+                and type(value_node.value) in (int, float)):
+            try:
+                if text is None:
+                    text = _source_text(source)
+                spelling = ast.get_source_segment(text, value_node)
+            except (SyntaxError, UnicodeError, LookupError, ValueError) as e:
+                raise PluginMetadataError(f"invalid version constraint: {target}") from e
+            if spelling is None or not _NUMERIC_VERSION_LITERAL.fullmatch(spelling):
+                raise PluginMetadataError(f"invalid version constraint: {target}")
+            constants[target] = spelling
             continue
         try:
             constants[target] = ast.literal_eval(value_node)
-        except (ValueError, SyntaxError, TypeError, MemoryError):
-            # Dynamic / non-literal metadata is ignored by design.
-            pass
+        except (ValueError, SyntaxError, TypeError):
+            if target in _EXECUTION_FIELDS:
+                raise PluginMetadataError(f"policy declaration must be literal: {target}")
     return constants
+
+
+def _source_tree(source, path):
+    try:
+        return ast.parse(source, filename=path)
+    except (SyntaxError, ValueError) as e:
+        raise PluginMetadataError(f"plugin file {path!r} has a syntax error: {e}")
+
+
+
+
+def source_policy(source, path, *, allow_headerless):
+    """Return normalized metadata and import roots from a single byte snapshot."""
+    tree = _source_tree(source, path)
+    constants = _constant_assignments(tree, source)
+    roots = tuple(dict.fromkeys(top_level_import_roots(tree.body)))
+    if allow_headerless and not _MANAGED_FIELDS.intersection(constants):
+        return None, roots
+    return _metadata_from_constants(constants), roots
 
 
 def _validate_plugin_id(plugin_id: Any) -> str:
@@ -249,27 +339,22 @@ def read_metadata(path: str) -> Dict[str, Any]:
     permissions_declared.
     Raises PluginMetadataError with a human-readable message on any problem.
     """
-    key = _file_key(path)
+    source, key = _source_bytes_and_key(path)
     cached = _metadata_cache.get(path)
-    if key is not None and cached is not None and cached[0] == key:
+    if cached is not None and cached[0] == key:
         return copy.deepcopy(cached[1])
     stored = _load_disk_cache(path, key)
     if stored is not None:
         meta, roots = stored
-        _roots_cache[path] = (key, tuple(roots))
     else:
-        meta = _read_metadata_uncached(path)
-        roots_entry = _roots_cache.get(path)
-        if roots_entry is not None and roots_entry[0] == key:
-            _store_disk_cache(path, key, meta, roots_entry[1])
-    if key is not None:
-        _metadata_cache[path] = (key, copy.deepcopy(meta))
+        meta, roots = source_policy(source, path, allow_headerless=False)
+        _store_disk_cache(path, key, meta, roots)
+    _roots_cache[path] = (key, tuple(roots))
+    _metadata_cache[path] = (key, copy.deepcopy(meta))
     return meta
 
 
-def _read_metadata_uncached(path: str) -> Dict[str, Any]:
-    constants = _extract_constants(path)
-
+def _metadata_from_constants(constants):
     plugin_id = _validate_plugin_id(constants.get("__id__"))
 
     name = constants.get("__name__")
@@ -282,13 +367,35 @@ def _read_metadata_uncached(path: str) -> Dict[str, Any]:
     if not isinstance(version, str):
         version = str(version)
 
-    app_version: Optional[str] = constants.get("__app_version__")
-    min_version = constants.get("__min_version__")
-    if app_version is None and min_version is not None:
-        # Legacy alias: __min_version__ = "12.5.1" means __app_version__ = ">=12.5.1".
-        app_version = f">={min_version}"
+    versions = {}
+    for key in ("__app_version__", "__sdk_version__", "__min_version__"):
+        # A literal None has always meant no constraint in the legacy SDK.
+        # It is not a dynamic declaration, false, an empty string or a malformed version.
+        if key in constants and constants[key] is not None:
+            value = constants[key]
+            if not isinstance(value, str) or not _VERSION_POLICY.fullmatch(value.strip()):
+                raise PluginMetadataError(f"invalid version constraint: {key}")
+            versions[key] = re.sub(r"\s+", "", value.strip())
+    app_version = versions.get("__app_version__")
+    min_version = versions.get("__min_version__")
+    if min_version is not None:
+        if not min_version.startswith((">", "<", "=")):
+            min_version = ">=" + min_version
+        normalized_app = app_version
+        if normalized_app is not None and not normalized_app.startswith((">", "<", "=")):
+            normalized_app = ">=" + normalized_app
+        if normalized_app is not None and normalized_app != min_version:
+            raise PluginMetadataError("conflicting __app_version__ and __min_version__")
+        if app_version is None:
+            app_version = min_version
+    # Published legacy headers use literal None for unspecified/non-beta.
+    raw_beta = constants.get("__beta__")
+    if raw_beta is not None and type(raw_beta) is not bool:
+        raise PluginMetadataError("__beta__ must be a boolean or None")
 
-    requirements = constants.get("__requirements__") or []
+    requirements = constants.get("__requirements__", [])
+    if requirements is None:
+        requirements = []
     # Published plugins write both forms: a list, and a bare string for a single
     # dependency (``__requirements__ = "cachetools"``). Rejecting the string
     # would refuse the plugin outright, so normalise instead.
@@ -299,7 +406,10 @@ def _read_metadata_uncached(path: str) -> Dict[str, Any]:
         raise PluginMetadataError("__requirements__ must be a string or a list of PEP 508 strings")
 
     declared_permissions = "__permissions__" in constants
-    permissions = _validate_permissions(constants.get("__permissions__") or []) \
+    # Explicit None preserves the legacy explicitly-declared empty permission
+    # list; do not confuse it with omission or grant additional permissions.
+    raw_permissions = constants.get("__permissions__")
+    permissions = _validate_permissions([] if raw_permissions is None else raw_permissions) \
         if declared_permissions else []
 
     return {
@@ -310,8 +420,8 @@ def _read_metadata_uncached(path: str) -> Dict[str, Any]:
         "version": version,
         "icon": constants.get("__icon__"),
         "app_version": app_version,
-        "sdk_version": constants.get("__sdk_version__"),
-        "beta": bool(constants.get("__beta__", False)),
+        "sdk_version": versions.get("__sdk_version__"),
+        "beta": raw_beta is True,
         "requirements": list(requirements),
         # A plugin that declares nothing gets "ui" only — but only once the user has
         # consented at install time; the Java side keeps "declared nothing at all"

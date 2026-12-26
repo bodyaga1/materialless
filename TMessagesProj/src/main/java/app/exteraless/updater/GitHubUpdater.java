@@ -4,11 +4,14 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.text.TextUtils;
 
 import androidx.core.content.FileProvider;
+import androidx.core.content.pm.PackageInfoCompat;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -60,6 +63,7 @@ public final class GitHubUpdater {
     private static final String KEY_BETA_UPDATES = "beta_updates";
     private static final String KEY_SKIPPED = "skipped_tag";
     private static final Pattern VERSION = Pattern.compile("(?<![\\d.])(\\d+)\\.(\\d+)\\.(\\d+)(?!\\d|\\.\\d)");
+    private static final Pattern APK_BUILD_CODE = Pattern.compile("^materialless-v\\d+\\.\\d+\\.\\d+(?:-beta\\.\\d+)?(?:-[0-9a-f]{7})?-(\\d+)(?:-universal|-arm64-v8a|-x86_64)?\\.apk$", Pattern.CASE_INSENSITIVE);
     private static final Pattern APK_ABI = Pattern.compile("(?:^|[^a-z0-9])(arm64-v8a|armeabi-v7a|armeabi|x86_64|x86)(?=$|[^a-z0-9])");
 
     private static volatile OkHttpClient client;
@@ -112,8 +116,11 @@ public final class GitHubUpdater {
         return prefs().getInt(KEY_AUTO_HOURS, DEFAULT_AUTO_HOURS);
     }
 
-    public static void setAutoHours(int hours) {
+    public static synchronized void setAutoHours(int hours) {
+        if (autoHours() == hours) return;
         prefs().edit().putInt(KEY_AUTO_HOURS, hours).apply();
+        invalidateAutomaticCheck();
+        notifyChanged();
     }
 
     /** Получать ли beta/pre-release сборки; по умолчанию только стабильные релизы. */
@@ -121,16 +128,97 @@ public final class GitHubUpdater {
         return prefs().getBoolean(KEY_BETA_UPDATES, false);
     }
 
-    public static void setBetaUpdates(boolean enabled) {
-        if (betaUpdates() == enabled) {
-            return;
+    private static long channelGeneration;
+
+    private record ChannelSelection(boolean beta, long generation) {}
+
+    private static synchronized ChannelSelection channelSelection() {
+        return new ChannelSelection(betaUpdates(), channelGeneration);
+    }
+
+    public static synchronized void setBetaUpdates(boolean enabled) {
+        setUpdateChannel(NaConfig.INSTANCE.getAutoUpdateChannel().Int(), enabled);
+    }
+
+    /** Change both legacy channel and beta policy at the same invalidation boundary.
+     * Off→Stable→Off and Stable→Off→Stable must retire old automatic work too. */
+    public static synchronized long setUpdateChannel(int channel, boolean beta) {
+        if (NaConfig.INSTANCE.getAutoUpdateChannel().Int() == channel && betaUpdates() == beta) {
+            return channelGeneration;
         }
-        prefs().edit().putBoolean(KEY_BETA_UPDATES, enabled).apply();
+        if (NaConfig.INSTANCE.getAutoUpdateChannel().Int() != channel) {
+            NaConfig.INSTANCE.getAutoUpdateChannel().setConfigInt(channel);
+        }
+        if (betaUpdates() != beta) {
+            prefs().edit().putBoolean(KEY_BETA_UPDATES, beta).apply();
+        }
+        long generation = ++channelGeneration;
+        invalidateAutomaticCheck();
         available = null;
         availableChecked = false;
         availableAt = 0;
+        lastFailed = false;
         problem = null;
         notifyChanged();
+        return generation;
+    }
+
+    /** A delayed radio-selection action must not run for a channel already left. */
+    public static synchronized boolean isEnabledChannelSelection(long generation) {
+        return generation == channelGeneration && NaConfig.INSTANCE.getAutoUpdateChannel().Int() != UpdateHelper.UPDATE_OFF;
+    }
+
+    private record AutomaticCheck(ChannelSelection selection, long policyGeneration, boolean selectionInitiated) {}
+    private static long automaticPolicyGeneration;
+    private static AutomaticCheck automaticCheck;
+
+    private static boolean automaticEnabled(boolean selectionInitiated) {
+        // Explicit radio selection requests a check irrespective of the
+        // periodic background interval, while still requiring an enabled channel.
+        return NaConfig.INSTANCE.getAutoUpdateChannel().Int() != UpdateHelper.UPDATE_OFF
+                && (selectionInitiated || autoHours() > 0);
+    }
+
+    private static synchronized void invalidateAutomaticCheck() {
+        automaticPolicyGeneration++;
+        if (automaticCheck != null) {
+            automaticCheck = null;
+            checking = false;
+        }
+    }
+
+    private static synchronized AutomaticCheck beginAutomaticCheck(boolean selectionInitiated) {
+        if (!automaticEnabled(selectionInitiated) || checking || isDownloading()) return null;
+        checking = true;
+        automaticCheck = new AutomaticCheck(channelSelection(), automaticPolicyGeneration, selectionInitiated);
+        return automaticCheck;
+    }
+
+    private static synchronized boolean automaticPolicyCurrent(AutomaticCheck scope) {
+        return automaticEnabled(scope.selectionInitiated()) && scope.policyGeneration() == automaticPolicyGeneration
+                && scope.selection().equals(channelSelection());
+    }
+
+    private static synchronized boolean automaticCheckCurrent(AutomaticCheck scope) {
+        return automaticCheck == scope && automaticPolicyCurrent(scope);
+    }
+
+    private static synchronized boolean finishAutomaticCheck(AutomaticCheck scope, Release found,
+            Boolean newer, boolean failed, String reason, boolean stale) {
+        // A retired automatic job never resets a newer manual/automatic job.
+        if (automaticCheck != scope) return false;
+        boolean accepted = !stale && automaticPolicyCurrent(scope);
+        automaticCheck = null;
+        checking = false;
+        if (accepted) {
+            problem = reason;
+            lastFailed = failed;
+            rememberAvailable(found, newer, failed);
+            if (!failed) prefs().edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply();
+        }
+        notifyChanged();
+        // State listeners can change the selection synchronously.
+        return accepted && automaticPolicyCurrent(scope);
     }
 
     private static long autoInterval() {
@@ -160,7 +248,8 @@ public final class GitHubUpdater {
         }
         checking = true;
         notifyChanged();
-        fetch((found, isNewer, failed) -> {
+        fetchCurrentChannel((found, isNewer, failed, reason, stale) -> {
+            problem = reason;
             checking = false;
             lastFailed = failed;
             rememberAvailable(found, isNewer, failed);
@@ -198,21 +287,16 @@ public final class GitHubUpdater {
      * Раз в выбранный интервал, при выключенных обновлениях или режиме «вручную» не делает ничего.
      */
     public static void refreshAvailable(Runnable changed) {
-        if (NaConfig.INSTANCE.getAutoUpdateChannel().Int() == UpdateHelper.UPDATE_OFF || checking || isDownloading() || autoHours() == 0) {
-            return;
-        }
         if (availableChecked && Math.abs(System.currentTimeMillis() - availableAt) < autoInterval()) {
             return;
         }
-        checking = true;
+        AutomaticCheck scope = beginAutomaticCheck(false);
+        if (scope == null) return;
         notifyChanged();
-        fetch((found, isNewer, failed) -> {
-            checking = false;
-            lastFailed = failed;
-            rememberAvailable(found, isNewer, failed);
-            notifyChanged();
+        fetch(false, scope, (found, isNewer, failed, reason, stale) -> {
+            finishAutomaticCheck(scope, found, isNewer, failed, reason, stale);
             if (changed != null) {
-                changed.run();
+                changed.run(); // refresh current UI state, even after cancellation
             }
         });
     }
@@ -227,6 +311,7 @@ public final class GitHubUpdater {
         public long published;
         public boolean prerelease;
         public boolean beta;
+        private long channelGeneration;
         public String changelog;
         public String revisionNotes;
         private String revisionNotesEn, revisionNotesRu;
@@ -256,6 +341,12 @@ public final class GitHubUpdater {
         void onChecked(Release release, Boolean newer, boolean failed);
     }
 
+    public interface DetailedCheckCallback {
+        void onChecked(Release release, Boolean newer, boolean failed, String problem, boolean stale);
+    }
+
+    private record Lookup(Release release, String problem) {}
+
     public interface DownloadListener {
         void onProgress(long done, long total);
 
@@ -281,22 +372,48 @@ public final class GitHubUpdater {
         return ApplicationLoader.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    /** Radio selection requests an immediate check even with periodic checks disabled,
+     * but is still tied to that enabled channel. It is not a forced manual update link. */
+    public static synchronized void checkSelectedChannel(long generation) {
+        if (!isEnabledChannelSelection(generation)) return;
+        AutomaticCheck scope = beginAutomaticCheck(true);
+        if (scope != null) startAutomaticOfferCheck(scope);
+    }
+
+    private static void startAutomaticOfferCheck(AutomaticCheck scope) {
+        final boolean selectionInitiated = scope.selectionInitiated();
+        notifyChanged();
+        fetch(false, scope, (found, isNewer, failed, reason, stale) -> {
+            if (!finishAutomaticCheck(scope, found, isNewer, failed, reason, stale)
+                    || !automaticPolicyCurrent(scope)) return;
+            boolean offer = found != null && (Boolean.TRUE.equals(isNewer) || selectionInitiated && isNewer == null);
+            if (offer && (selectionInitiated || !TextUtils.equals(found.tag, prefs().getString(KEY_SKIPPED, null)))) {
+                if (automaticPolicyCurrent(scope)) show(found);
+            } else if (selectionInitiated && automaticPolicyCurrent(scope)) {
+                if (found == null && !failed && reason != null) {
+                    bulletin(reason, true);
+                } else {
+                    bulletin(failed ? LocaleController.getString(R.string.OEUpdateCheckFailed)
+                            : LocaleController.getString(R.string.YourVersionIsLatestNax), failed);
+                }
+            }
+        });
+    }
+
     public static void check(boolean force) {
-        int channel = NaConfig.INSTANCE.getAutoUpdateChannel().Int();
         if (!force) {
-            if (channel == UpdateHelper.UPDATE_OFF) {
-                return;
-            }
-            if (autoHours() == 0 || Math.abs(System.currentTimeMillis() - lastCheck()) < autoInterval()) {
-                return;
-            }
+            if (Math.abs(System.currentTimeMillis() - lastCheck()) < autoInterval()) return;
+            AutomaticCheck scope = beginAutomaticCheck(false);
+            if (scope != null) startAutomaticOfferCheck(scope);
+            return;
         }
         if (checking || isDownloading()) {
             return;
         }
         checking = true;
         notifyChanged();
-        fetch((found, isNewer, failed) -> {
+        fetchCurrentChannel((found, isNewer, failed, reason, stale) -> {
+            problem = reason;
             checking = false;
             lastFailed = failed;
             rememberAvailable(found, isNewer, failed);
@@ -317,21 +434,39 @@ public final class GitHubUpdater {
         });
     }
 
+    /** Raw checks belong to UpdaterSheet, which already ignores superseded requests. */
     public static void fetch(CheckCallback callback) {
-        final boolean includePrerelease = betaUpdates();
+        fetchDetailed((found, newer, failed, reason, stale) -> callback.onChecked(found, newer, failed || stale));
+    }
+
+    public static void fetchDetailed(DetailedCheckCallback callback) {
+        fetch(false, null, callback);
+    }
+
+    private static void fetchCurrentChannel(DetailedCheckCallback callback) {
+        fetch(true, null, callback);
+    }
+
+    private static void fetch(boolean followChannelChanges, AutomaticCheck automatic, DetailedCheckCallback callback) {
+        final ChannelSelection selection = automatic == null ? channelSelection() : automatic.selection();
         new Thread(() -> {
             Release release = null;
             Boolean newer = null;
             boolean failed = false;
+            String requestProblem = null;
             try {
-                release = latest(includePrerelease);
-                if (release != null) {
-                    newer = isNewer(release);
-                    if (Boolean.TRUE.equals(newer)) {
-                        loadChangelog(release);
+                if (automatic == null || automaticCheckCurrent(automatic)) {
+                    Lookup lookup = latest(selection.beta(), automatic);
+                    release = lookup.release();
+                    requestProblem = lookup.problem();
+                    if (release != null && (automatic == null || automaticCheckCurrent(automatic))) {
+                        release.channelGeneration = selection.generation();
+                        newer = isNewer(release, selection.beta(), automatic);
+                        if (Boolean.TRUE.equals(newer) && (automatic == null || automaticCheckCurrent(automatic))) {
+                            loadChangelog(release, automatic);
+                        }
                     }
                 }
-                prefs().edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply();
             } catch (Exception e) {
                 failed = true;
                 FileLog.e("GitHubUpdater: check failed", e);
@@ -339,7 +474,25 @@ public final class GitHubUpdater {
             final Release found = release;
             final Boolean isNewer = newer;
             final boolean error = failed;
-            AndroidUtilities.runOnUIThread(() -> callback.onChecked(found, isNewer, error));
+            final String reason = requestProblem;
+            AndroidUtilities.runOnUIThread(() -> {
+                final boolean currentChannel = selection.equals(channelSelection());
+                if (automatic != null && (!currentChannel || !automaticCheckCurrent(automatic))) {
+                    callback.onChecked(null, null, false, null, true);
+                    return;
+                }
+                if (followChannelChanges && !currentChannel) {
+                    // The settings screen does not start a parallel check while this one is running.
+                    // Retry without offering an update from the channel the user just left.
+                    fetchCurrentChannel(callback);
+                    return;
+                }
+                if (automatic == null && currentChannel && !error) {
+                    prefs().edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply();
+                }
+                callback.onChecked(currentChannel ? found : null, currentChannel ? isNewer : null,
+                        error, currentChannel ? reason : null, !currentChannel);
+            });
         }, "gh-updater").start();
     }
 
@@ -364,11 +517,13 @@ public final class GitHubUpdater {
         }
     }
 
-    private static void loadChangelog(Release release) {
+    private static void loadChangelog(Release release, AutomaticCheck automatic) {
         final String lang = "ru".equals(LocaleController.getInstance().getCurrentLocale().getLanguage()) ? "ru" : "en";
+        if (automatic != null && !automaticCheckCurrent(automatic)) return;
         loadRevisionNotes(release, lang);
         final String[] languages = "ru".equals(lang) ? new String[]{"ru", "en"} : new String[]{"en"};
         for (String language : languages) {
+            if (automatic != null && !automaticCheckCurrent(automatic)) return;
             final String url = "https://raw.githubusercontent.com/" + REPO + "/" + Uri.encode(release.tag)
                     + "/TMessagesProj/src/main/assets/changelog/" + language + ".md";
             final Request request = new Request.Builder().url(url).header("User-Agent", "materialless").build();
@@ -433,36 +588,78 @@ public final class GitHubUpdater {
         return "ru".equals(lang) ? ru : en;
     }
 
-    private static Release latest(boolean includePrerelease) throws Exception {
-        problem = null;
-        JSONObject wrapper = getJson(API + "/releases?per_page=10");
+    /** Published from an older base; these exact Beta versions must not be offered again. */
+    private static boolean isWithdrawnBeta(JSONObject release) {
+        String tag = release.optString("tag_name");
+        String expectedCommit = switch (tag) {
+            case "1.9.3-beta.1" -> "fabdeffbcef340421e481f64b399f031ec0ba0a1";
+            case "1.9.3-beta.2" -> "0c25f9b8ba146e4ca4db8b41bc8e8f08ea572b23";
+            default -> null;
+        };
+        if (expectedCommit == null) return false;
+        if (!expectedCommit.equals(release.optString("target_commitish"))) {
+            FileLog.w("GitHubUpdater: retired Beta tag has an unexpected target: " + tag);
+        }
+        // Do not repurpose the withdrawn tag, including when its target metadata is missing.
+        return true;
+    }
+
+    private static Lookup latest(boolean includePrerelease, AutomaticCheck automatic) throws Exception {
+        final int pageSize = 10;
+        JSONObject wrapper = getJson(API + "/releases?per_page=" + pageSize);
         JSONArray releases = wrapper == null ? null : wrapper.optJSONArray("items");
         if (releases == null) {
-            problem = tr("Репозиторий " + REPO + " не найден или закрыт: без токена GitHub отдаёт 404",
-                    "Repository " + REPO + " not found or private: GitHub returns 404 without a token");
-            return null;
+            return new Lookup(null, tr("Репозиторий " + REPO + " не найден или закрыт: без токена GitHub отдаёт 404",
+                    "Repository " + REPO + " not found or private: GitHub returns 404 without a token"));
         }
         if (releases.length() == 0) {
-            problem = tr("В репозитории нет ни одного GitHub Release: дождись, пока релизный workflow опубликует релиз",
-                    "The repository has no GitHub Release yet: wait until the release workflow publishes one");
-            return null;
+            return new Lookup(null, tr("В репозитории нет ни одного GitHub Release: дождись, пока релизный workflow опубликует релиз",
+                    "The repository has no GitHub Release yet: wait until the release workflow publishes one"));
+        }
+        // Beta releases are retained. A full first page may contain only
+        // Betas and hide the current Stable; check that independent endpoint.
+        // On a short page all published releases were already enumerated.
+        final int listed = releases.length();
+        JSONObject publishedStable = null;
+        Exception stableLookupFailure = null;
+        if (listed >= pageSize) {
+            if (automatic != null && !automaticCheckCurrent(automatic)) return new Lookup(null, null);
+            try {
+                publishedStable = getJson(API + "/releases/latest");
+            } catch (Exception failure) {
+                // A failed supplementary lookup must not discard a valid listed release.
+                stableLookupFailure = failure;
+                FileLog.e("GitHubUpdater: latest Stable lookup failed", failure);
+            }
         }
         boolean skippedPre = false;
         boolean skippedAssets = false;
-        Release best = null;
-        for (int i = 0; i < releases.length(); i++) {
-            JSONObject item = releases.optJSONObject(i);
-            if (item == null || item.optBoolean("draft")) {
+        boolean skippedBuildCode = false;
+        Release bestStable = null;
+        Release bestBeta = null;
+        for (int i = 0; i < listed + (publishedStable == null ? 0 : 1); i++) {
+            boolean fromLatestStable = i == listed;
+            JSONObject item = fromLatestStable ? publishedStable : releases.optJSONObject(i);
+            if (item == null || item.optBoolean("draft") || isWithdrawnBeta(item)
+                    || fromLatestStable && TextUtils.isEmpty(item.optString("tag_name"))) {
                 continue;
             }
             final boolean prerelease = item.optBoolean("prerelease");
-            if (prerelease && !includePrerelease) {
+            final boolean beta = prerelease || isBetaVersion(item.optString("tag_name"), item.optString("name"));
+            // The Stable endpoint cannot supply a Beta candidate, even with Beta opted in.
+            if (fromLatestStable && beta) continue;
+            if (beta && !includePrerelease) {
                 skippedPre = true;
                 continue;
             }
-            JSONObject asset = pickAsset(item.optJSONArray("assets"));
+            JSONArray releaseAssets = item.optJSONArray("assets");
+            JSONObject asset = pickAsset(releaseAssets, BuildConfig.VERSION_CODE);
             if (asset == null) {
-                skippedAssets = true;
+                if (pickAsset(releaseAssets) != null) {
+                    skippedBuildCode = true;
+                } else {
+                    skippedAssets = true;
+                }
                 continue;
             }
             Release release = new Release();
@@ -470,7 +667,12 @@ public final class GitHubUpdater {
             release.name = item.optString("name", release.tag);
             release.body = item.optString("body", "");
             release.prerelease = prerelease;
-            release.beta = prerelease || isBetaVersion(release.tag, release.name);
+            release.beta = beta || isBetaVersion(asset.optString("name"));
+            if (fromLatestStable && release.beta) continue;
+            if (release.beta && !includePrerelease) {
+                skippedPre = true;
+                continue;
+            }
             release.apkUrl = asset.optString("browser_download_url");
             release.apkName = asset.optString("name");
             release.apkSize = asset.optLong("size");
@@ -487,29 +689,43 @@ public final class GitHubUpdater {
             release.published = parseDate(item.optString("published_at"));
             // GitHub отдаёт релизы не по дате публикации (сортирует по дате коммита тега), поэтому первый в списке
             // не обязательно новейший: берём лучший из всех подходящих
-            if (best == null || isBetter(release, best)) {
-                best = release;
+            if (release.beta) {
+                if (bestBeta == null || isBetter(release, bestBeta, false)) bestBeta = release;
+            } else {
+                if (bestStable == null || isBetter(release, bestStable, false)) bestStable = release;
             }
         }
-        if (best != null) {
-            return best;
+        if (bestBeta != null && (bestStable == null || isBetter(bestBeta, bestStable, includePrerelease))) {
+            return new Lookup(bestBeta, null);
+        }
+        if (bestStable != null) {
+            return new Lookup(bestStable, null);
+        }
+        // No usable listed release and the supplemental lookup failed:
+        // do not claim that Stable is absent or that the app is up to date.
+        if (stableLookupFailure != null) throw stableLookupFailure;
+        if (skippedBuildCode) {
+            return new Lookup(null, tr("Доступные сборки имеют меньший код версии, чем установленная.",
+                    "Available builds have a lower Android version code than the installed app."));
         }
         if (skippedAssets) {
-            problem = tr("У релизов нет файла .apk или .zip: прикрепи его к релизу (Assets)",
-                    "The releases have no .apk or .zip file: attach it to the release (Assets)");
-        } else if (skippedPre) {
-            problem = tr("Доступны только pre-release сборки: включи «Получать бета-обновления»",
-                    "Only pre-release builds are available: enable “Get beta updates”");
+            return new Lookup(null, tr("У релизов нет файла .apk или .zip: прикрепи его к релизу (Assets)",
+                    "The releases have no .apk or .zip file: attach it to the release (Assets)"));
         }
-        return null;
+        if (skippedPre) {
+            return new Lookup(null, tr("Доступны только pre-release сборки: включи «Получать бета-обновления»",
+                    "Only pre-release builds are available: enable “Get beta updates”"));
+        }
+        return new Lookup(null, null);
     }
 
     /** Новее ли релиз a, чем b: по версии, а при равных версиях по времени публикации. */
-    private static boolean isBetter(Release a, Release b) {
+    private static boolean isBetter(Release a, Release b, boolean includePrerelease) {
         VersionInfo va = parseVersion(a.tag, a.name, a.apkName);
         VersionInfo vb = parseVersion(b.tag, b.name, b.apkName);
         if (va != null && vb != null) {
-            int order = compareVersionInfo(va, vb);
+            int order = compareUpdateVersion(va, apkBuildCode(a.apkName), vb, apkBuildCode(b.apkName),
+                    includePrerelease);
             if (order != 0) {
                 return order > 0;
             }
@@ -522,6 +738,10 @@ public final class GitHubUpdater {
      * (такой лежит у релизов сборки). Внутри каждой группы приоритет: своя архитектура, universal, любой.
      */
     private static JSONObject pickAsset(JSONArray assets) {
+        return pickAsset(assets, 0);
+    }
+
+    private static JSONObject pickAsset(JSONArray assets, int installedCode) {
         if (assets == null) {
             return null;
         }
@@ -533,7 +753,7 @@ public final class GitHubUpdater {
             String name = asset == null ? "" : asset.optString("name").toLowerCase(Locale.ROOT);
             boolean apk = name.endsWith(".apk");
             boolean zip = name.endsWith(".zip");
-            if (!apk && !zip) {
+            if (!apk && !zip || apk && isLowerBuildCode(name, installedCode)) {
                 continue;
             }
             if (zip && (name.contains("mapping") || name.contains("symbols") || name.contains("source"))) {
@@ -551,6 +771,23 @@ public final class GitHubUpdater {
             }
         }
         return best;
+    }
+
+    /** Recognize the actual APK naming convention; do not guess a code from an unfamiliar asset. */
+    private static Long apkBuildCode(String name) {
+        if (name == null) return null;
+        Matcher match = APK_BUILD_CODE.matcher(name);
+        if (!match.matches()) return null;
+        try {
+            return Long.parseLong(match.group(1));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isLowerBuildCode(String name, int installedCode) {
+        Long code = apkBuildCode(name);
+        return code != null && code < installedCode;
     }
 
     private static int apkScore(String name, String abi) {
@@ -676,33 +913,52 @@ public final class GitHubUpdater {
         return a.beta ? Integer.compare(a.betaNumber, b.betaNumber) : 0;
     }
 
-    private static boolean isBetaVersion(String... sources) {
-        VersionInfo info = parseVersion(sources);
-        return info != null && info.beta;
+    // Keep SemVer intact. On the opt-in channel only, a newer Android build
+    // can bridge Stable and Beta of the same version; never infer its code.
+    private static int compareUpdateVersion(VersionInfo a, Long aCode, VersionInfo b, Long bCode,
+                                            boolean includePrerelease) {
+        if (includePrerelease && a.beta != b.beta
+                && a.major == b.major && a.minor == b.minor && a.patch == b.patch
+                && aCode != null && bCode != null && !aCode.equals(bCode)) {
+            return Long.compare(aCode, bCode);
+        }
+        return compareVersionInfo(a, b);
     }
 
-    private static Integer compareVersion(Release release) {
+    private static boolean isBetaVersion(String... sources) {
+        for (String source : sources) {
+            if (source != null && BETA_VERSION.matcher(source).find()) return true;
+        }
+        return false;
+    }
+
+    private static Integer compareVersion(Release release, boolean includePrerelease) {
         VersionInfo remote = parseVersion(release.tag, release.name, release.apkName);
         VersionInfo local = parseVersion(BuildVars.BUILD_VERSION_STRING);
         if (remote == null || local == null) {
             return null;
         }
-        return compareVersionInfo(remote, local);
+        return compareUpdateVersion(remote, apkBuildCode(release.apkName), local,
+                (long) BuildConfig.VERSION_CODE, includePrerelease);
     }
 
-    private static Boolean isNewer(Release release) throws Exception {
-        Integer versionOrder = compareVersion(release);
+    private static Boolean isNewer(Release release, boolean includePrerelease, AutomaticCheck automatic) throws Exception {
+        Integer versionOrder = compareVersion(release, includePrerelease);
         if (versionOrder != null && versionOrder != 0) {
             return versionOrder > 0;
         }
         String commit = BuildConfig.BUILD_COMMIT_ID;
         if (!TextUtils.isEmpty(commit)) {
+            if (automatic != null && !automaticCheckCurrent(automatic)) return null;
             JSONObject compare = getJson(API + "/compare/" + commit + "..." + Uri.encode(release.tag));
             if (compare != null) {
                 return compare.optInt("ahead_by", 0) > 0;
             }
         }
         if (BuildConfig.BUILD_TIMESTAMP > 0) {
+            // A compare 404 may have completed after Off was selected. Do not
+            // start the timestamp fallback for an already retired auto check.
+            if (automatic != null && !automaticCheckCurrent(automatic)) return null;
             JSONObject item = getJson(API + "/releases/tags/" + Uri.encode(release.tag));
             long published = item == null ? 0 : parseDate(item.optString("published_at"));
             return published > BuildConfig.BUILD_TIMESTAMP * 1000L;
@@ -774,6 +1030,11 @@ public final class GitHubUpdater {
         if (download != null) {
             return;
         }
+        if (!mayHandOff(release, false)) {
+            listener.onFinished(false, false);
+            bulletin(LocaleController.getString(R.string.OEUpdateDownloadFailed), true);
+            return;
+        }
         File dir = new File(activity.getCacheDir(), "updates");
         if (!dir.exists() && !dir.mkdirs()) {
             bulletin(LocaleController.getString(R.string.OEUpdateDownloadFailed), true);
@@ -795,6 +1056,7 @@ public final class GitHubUpdater {
         notifyChanged();
         new Thread(() -> {
             boolean ok = false;
+            boolean archiveBeta = false;
             File result = target;
             try (Response response = call.execute()) {
                 ResponseBody body = response.body();
@@ -833,6 +1095,7 @@ public final class GitHubUpdater {
                     result = extractApk(target, dir);
                     target.delete();
                 }
+                archiveBeta = verifyDownloadedApk(activity, result, release);
                 ok = true;
             } catch (Exception e) {
                 if (!call.isCanceled()) {
@@ -841,13 +1104,14 @@ public final class GitHubUpdater {
             }
             final boolean success = ok;
             final File apk = result;
+            final boolean betaApk = archiveBeta;
             AndroidUtilities.runOnUIThread(() -> {
                 final boolean canceled = call.isCanceled();
                 download = null;
                 notifyChanged();
-                if (success && !canceled) {
-                    listener.onFinished(true, false);
-                    install(activity, apk);
+                if (success && !canceled && mayHandOff(release, betaApk)) {
+                    boolean handedOff = install(activity, apk);
+                    listener.onFinished(handedOff, false);
                 } else {
                     target.delete();
                     if (!apk.equals(target)) {
@@ -862,16 +1126,46 @@ public final class GitHubUpdater {
         }, "gh-updater-download").start();
     }
 
-    private static void install(Activity activity, File file) {
+    // Verify the actual archive even if the asset filename was unrecognized or was a ZIP.
+    private static boolean verifyDownloadedApk(Activity activity, File apk, Release release) throws Exception {
+        PackageManager manager = activity.getPackageManager();
+        PackageInfo archive = manager.getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+        PackageInfo installed = manager.getPackageInfo(activity.getPackageName(), 0);
+        if (archive == null || !activity.getPackageName().equals(archive.packageName)) {
+            throw new IllegalStateException("Downloaded APK package does not match the installed app");
+        }
+        long code = PackageInfoCompat.getLongVersionCode(archive);
+        Long namedCode = apkBuildCode(release.apkName);
+        if (code < PackageInfoCompat.getLongVersionCode(installed)
+                || namedCode != null && code != namedCode) {
+            throw new IllegalStateException("Downloaded APK version code is incompatible");
+        }
+        return isBetaVersion(archive.versionName);
+    }
+
+    /** A release can be installable on another channel yet no longer describe its current offer. */
+    static boolean isCurrentChannelRelease(Release release) {
+        return release != null && release.channelGeneration == channelSelection().generation();
+    }
+
+    private static boolean mayHandOff(Release release, boolean archiveBeta) {
+        ChannelSelection selection = channelSelection();
+        return !(release.beta || archiveBeta)
+                || selection.beta() && release.channelGeneration == selection.generation();
+    }
+
+    private static boolean install(Activity activity, File file) {
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             intent.setDataAndType(FileProvider.getUriForFile(activity, ApplicationLoader.getApplicationId() + ".provider", file),
                     "application/vnd.android.package-archive");
             activity.startActivity(intent);
+            return true;
         } catch (Exception e) {
             FileLog.e(e);
             bulletin(LocaleController.getString(R.string.OEUpdateDownloadFailed), true);
+            return false;
         }
     }
 }
