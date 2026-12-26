@@ -86,7 +86,8 @@ public class AlbumSelection {
     run(tmp_path, 'AlbumSelection', code)
 
 
-def test_history_has_one_ordered_source_revision_series(tmp_path):
+@pytest.mark.parametrize("archive", [True, False])
+def test_history_has_one_ordered_source_revision_series(tmp_path, archive):
     source = (JAVA / 'app/exteraless/updater/ChangelogHelper.java').read_text()
     start = source.index('        List<ReleaseChangelog.Revision> revisions =', source.index('private static boolean showHistory('))
     end = source.index('        String title =', start)
@@ -108,4 +109,9 @@ public class HistoryOrder {
   if(start!=0)throw new AssertionError("Open latest revision");
  }
 }'''.replace('METHODS',methods).replace('CATALOG', source[start:end])
+    if not archive:
+        code = code.replace('if(key.startsWith("revisions"))return ', 'if(key.startsWith("revisions"))return ""; /*')
+        code = code.replace('  return "## 1.9.3-beta.3', '  */ return "## 1.9.3-beta.3')
+        code = code.replace('List.of("1.9.3 v4","1.9.3 v3","1.9.3 v2","1.9.3 v1","1.9.2")',
+                            'List.of("1.9.3-beta.6","1.9.3-beta.5","1.9.3-beta.3","1.9.2")')
     run(tmp_path, 'HistoryOrder', code, [JAVA / 'app/exteraless/updater/ReleaseChangelog.java'])

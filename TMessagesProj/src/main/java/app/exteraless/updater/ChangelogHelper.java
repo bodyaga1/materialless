@@ -181,7 +181,11 @@ public final class ChangelogHelper {
         // When the source archive exists, use its complete ordered history once.
         sections.removeIf(section -> ReleaseChangelog.isBeta(section.version)
                 && revisions.stream().anyMatch(revision -> revision.base.equals(ReleaseChangelog.base(section.version))));
-        sections.sort((a, b) -> compare(b.version, a.version));
+        sections.sort((a, b) -> {
+            int baseOrder = compare(b.version, a.version);
+            return baseOrder != 0 ? baseOrder : Integer.compare(
+                    ReleaseChangelog.betaNumber(b.version), ReleaseChangelog.betaNumber(a.version));
+        });
         int start = -1;
         for (Section section : sections) {
             String body = section.body.trim();
