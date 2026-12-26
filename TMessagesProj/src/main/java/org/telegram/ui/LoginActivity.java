@@ -11,6 +11,8 @@ package org.telegram.ui;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import app.exteraless.appearance.ChatHeaderUiHelper;
+import app.exteraless.settingslist.ExpressiveStyle;
 import tw.nekomimi.nekogram.helpers.LoginTheme;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -49,6 +51,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.ConnectivityManager;
 import android.net.Uri;
@@ -83,6 +86,8 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.Animation;
 import android.view.animation.AnimationUtils;
@@ -990,10 +995,12 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             }
         });
         backButtonView.setContentDescription(getString(R.string.AccDescrGoBack));
-        int padding = AndroidUtilities.dp(LoginTheme.isActive() ? 12 : 4);
+        int padding = AndroidUtilities.dp(LoginTheme.isActive() ? 11 : 4);
         backButtonView.setPadding(padding, padding, padding, padding);
         if (LoginTheme.isActive()) {
-            sizeNotifierFrameLayout.addView(backButtonView, LayoutHelper.createFrame(48, 48, Gravity.LEFT | Gravity.TOP, 18, 16, 0, 0));
+            FrameLayout.LayoutParams params = LayoutHelper.createFrame(46, 46, Gravity.LEFT | Gravity.TOP);
+            params.leftMargin = ChatHeaderUiHelper.getEdgeMargin();
+            sizeNotifierFrameLayout.addView(backButtonView, params);
         } else {
             sizeNotifierFrameLayout.addView(backButtonView, LayoutHelper.createFrame(32, 32, Gravity.LEFT | Gravity.TOP, 16, 16, 0, 0));
         }
@@ -1040,7 +1047,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         });
         moreButtonView.setContentDescription(LocaleController.getString(R.string.AccDescrMoreOptions));
         if (LoginTheme.isActive()) {
-            sizeNotifierFrameLayout.addView(moreButtonView, LayoutHelper.createFrame(48, 48, Gravity.RIGHT | Gravity.TOP, 0, 16, 18, 0));
+            FrameLayout.LayoutParams params = LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.TOP);
+            params.rightMargin = ChatHeaderUiHelper.getEdgeMargin();
+            sizeNotifierFrameLayout.addView(moreButtonView, params);
         } else {
             sizeNotifierFrameLayout.addView(moreButtonView, LayoutHelper.createFrame(32, 32, Gravity.RIGHT | Gravity.TOP, 16, 16, 16, 16));
         }
@@ -3281,22 +3290,19 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                     SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                                     if (preferences.getBoolean("firstlogin", true) || getParentActivity().shouldShowRequestPermissionRationale(Manifest.permission.READ_PHONE_STATE) || getParentActivity().shouldShowRequestPermissionRationale(Manifest.permission.READ_CALL_LOG)) {
                                         preferences.edit().putBoolean("firstlogin", false).commit();
-                                        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
-
-                                        builder.setPositiveButton(getString("Continue", R.string.Continue), null);
                                         int resId;
+                                        String message;
                                         if (!allowCall && (!allowCancelCall || !allowReadCallLog)) {
-                                            builder.setMessage(getString("AllowReadCallAndLog", R.string.AllowReadCallAndLog));
+                                            message = getString("AllowReadCallAndLog", R.string.AllowReadCallAndLog);
                                             resId = R.raw.calls_log;
                                         } else if (!allowCancelCall || !allowReadCallLog) {
-                                            builder.setMessage(getString("AllowReadCallLog", R.string.AllowReadCallLog));
+                                            message = getString("AllowReadCallLog", R.string.AllowReadCallLog);
                                             resId = R.raw.calls_log;
                                         } else {
-                                            builder.setMessage(getString("AllowReadCall", R.string.AllowReadCall));
+                                            message = getString("AllowReadCall", R.string.AllowReadCall);
                                             resId = R.raw.incoming_calls;
                                         }
-                                        builder.setTopAnimation(resId, 46, false, Theme.getColor(Theme.key_dialogTopBackground)); builder.setTopBackgroundColorKey(Theme.key_dialogTopBackground, null);
-                                        permissionsDialog = showDialog(builder.create());
+                                        permissionsDialog = showDialog(createLoginPermissionDialog(getParentActivity(), message, resId));
                                         confirmedNumber = true;
                                     } else {
                                         try {
@@ -3358,22 +3364,19 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                         SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                         if (preferences.getBoolean("firstlogin", true) || getParentActivity().shouldShowRequestPermissionRationale(Manifest.permission.READ_PHONE_STATE) || getParentActivity().shouldShowRequestPermissionRationale(Manifest.permission.READ_CALL_LOG)) {
                             preferences.edit().putBoolean("firstlogin", false).commit();
-                            AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
-
-                            builder.setPositiveButton(getString("Continue", R.string.Continue), null);
                             int resId;
+                            String message;
                             if (!allowCall && (!allowCancelCall || !allowReadCallLog)) {
-                                builder.setMessage(getString("AllowReadCallAndLog", R.string.AllowReadCallAndLog));
+                                message = getString("AllowReadCallAndLog", R.string.AllowReadCallAndLog);
                                 resId = R.raw.calls_log;
                             } else if (!allowCancelCall || !allowReadCallLog) {
-                                builder.setMessage(getString("AllowReadCallLog", R.string.AllowReadCallLog));
+                                message = getString("AllowReadCallLog", R.string.AllowReadCallLog);
                                 resId = R.raw.calls_log;
                             } else {
-                                builder.setMessage(getString("AllowReadCall", R.string.AllowReadCall));
+                                message = getString("AllowReadCall", R.string.AllowReadCall);
                                 resId = R.raw.incoming_calls;
                             }
-                            builder.setTopAnimation(resId, 46, false, Theme.getColor(Theme.key_dialogTopBackground)); builder.setTopBackgroundColorKey(Theme.key_dialogTopBackground, null);
-                            permissionsDialog = showDialog(builder.create());
+                            permissionsDialog = showDialog(createLoginPermissionDialog(getParentActivity(), message, resId));
                             confirmedNumber = true;
                         } else {
                             try {
@@ -3634,12 +3637,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                     SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                                     if (preferences.getBoolean("firstloginshow", true) || getParentActivity().shouldShowRequestPermissionRationale(Manifest.permission.READ_PHONE_STATE)) {
                                         preferences.edit().putBoolean("firstloginshow", false).commit();
-                                        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
-
-                                        builder.setTopAnimation(R.raw.incoming_calls, 46, false, Theme.getColor(Theme.key_dialogTopBackground)); builder.setTopBackgroundColorKey(Theme.key_dialogTopBackground, null);
-                                        builder.setPositiveButton(getString("Continue", R.string.Continue), null);
-                                        builder.setMessage(getString("AllowFillNumber", R.string.AllowFillNumber));
-                                        permissionsShowDialog = showDialog(builder.create(), true, null);
+                                        permissionsShowDialog = showDialog(createLoginPermissionDialog(getParentActivity(),
+                                                getString("AllowFillNumber", R.string.AllowFillNumber), R.raw.incoming_calls), true, null);
                                         needRequestPermissions = true;
                                     } else {
                                         getParentActivity().requestPermissions(callbackPermissionItems.toArray(new String[0]), BasePermissionsActivity.REQUEST_CODE_CALLS);
@@ -4540,13 +4539,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                         String finalNetworkOperator = networkOperator;
                         getConnectionsManager().sendRequest(req, null, ConnectionsManager.RequestFlagWithoutLogin);
                         if (currentType == AUTH_TYPE_MESSAGE) {
-                            new AlertDialog.Builder(context)
-                                    .setTitle(LocaleController.getString(R.string.RestorePasswordNoEmailTitle))
-                                    .setMessage(AndroidUtilities.replaceTags(LocaleController.getString("DidNotGetTheCodeBlameDurov", R.string.DidNotGetTheCodeBlameDurov)))
-                                    .setPositiveButton(LocaleController.getString(R.string.Close), null)
-                                    .setNeutralButton(LocaleController.getString(R.string.InstallOfficialApp),
-                                            (dialog, which) -> context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=org.telegram.messenger"))))
-                                    .show();
+                            showOfficialAppDialog(context);
                             return;
                         }
                         new AlertDialog.Builder(context)
@@ -9445,6 +9438,129 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         showDialog(builder.create());
     }
 
+    private static Dialog createLoginPermissionDialog(Context context, CharSequence message, int animation) {
+        if (!LoginTheme.isActive()) {
+            AlertDialog.Builder builder = new AlertDialog.Builder(context);
+            builder.setTopAnimation(animation, 46, false, Theme.getColor(Theme.key_dialogTopBackground));
+            builder.setTopBackgroundColorKey(Theme.key_dialogTopBackground, null);
+            return builder.setMessage(message).setPositiveButton(getString(R.string.Continue), null).create();
+        }
+
+        LinearLayout card = createLoginDialogCard(context);
+        card.addView(createLoginDialogBadge(context, R.drawable.outline_profile_call_24),
+                LayoutHelper.createLinear(76, 76, Gravity.CENTER_HORIZONTAL));
+        TextView body = loginDialogText(context, message, 20, LoginTheme.onSurface(), true, Gravity.CENTER);
+        body.setLineSpacing(dp(2), 1f);
+        card.addView(body, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 24, 0, 24));
+
+        Dialog dialog = createLoginDialog(context, card);
+        addLoginDialogAction(card, getString(R.string.Continue), true, 0, dialog::dismiss);
+        return dialog;
+    }
+
+    private void showOfficialAppDialog(Context context) {
+        String title = getString(R.string.RestorePasswordNoEmailTitle);
+        CharSequence message = AndroidUtilities.replaceTags(getString("DidNotGetTheCodeBlameDurov", R.string.DidNotGetTheCodeBlameDurov));
+        Runnable install = () -> context.startActivity(new Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://play.google.com/store/apps/details?id=org.telegram.messenger")));
+        if (!LoginTheme.isActive()) {
+            new AlertDialog.Builder(context)
+                    .setTitle(title)
+                    .setMessage(message)
+                    .setPositiveButton(getString(R.string.Close), null)
+                    .setNeutralButton(getString(R.string.InstallOfficialApp), (dialog, which) -> install.run())
+                    .show();
+            return;
+        }
+
+        LinearLayout card = createLoginDialogCard(context);
+        LinearLayout header = new LinearLayout(context);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(createLoginDialogBadge(context, R.drawable.baseline_warning_24), LayoutHelper.createLinear(76, 76));
+        TextView titleView = loginDialogText(context, title, 26, LoginTheme.onSurface(), true, Gravity.START);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f);
+        titleParams.setMarginStart(dp(16));
+        header.addView(titleView, titleParams);
+        card.addView(header, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        TextView body = loginDialogText(context, message, 14, LoginTheme.onSurfaceVariant(), false, Gravity.START);
+        body.setLineSpacing(dp(3), 1f);
+        card.addView(body, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 16, 0, 16));
+
+        Dialog dialog = createLoginDialog(context, card);
+        addLoginDialogAction(card, getString(R.string.InstallOfficialApp), true, 0, () -> {
+            dialog.dismiss();
+            install.run();
+        });
+        addLoginDialogAction(card, getString(R.string.Close), false, 6, dialog::dismiss);
+        showDialog(dialog);
+    }
+
+    private static LinearLayout createLoginDialogCard(Context context) {
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        card.setPadding(dp(20), dp(24), dp(20), dp(20));
+        card.setBackground(Theme.createRoundRectDrawable(dp(32), LoginTheme.containerHigh()));
+        return card;
+    }
+
+    private static Dialog createLoginDialog(Context context, LinearLayout card) {
+        ScrollView scroll = new ScrollView(context);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipToPadding(false);
+        scroll.setPadding(dp(8), dp(8), dp(8), dp(8));
+        scroll.addView(card, LayoutHelper.createScroll(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
+        Dialog dialog = new Dialog(context);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(scroll);
+        Window window = dialog.getWindow();
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        int width = Math.min(context.getResources().getDisplayMetrics().widthPixels, dp(420));
+        window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM | WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        window.setDimAmount(.60f);
+        return dialog;
+    }
+
+    private static ImageView createLoginDialogBadge(Context context, int icon) {
+        ImageView badge = ExpressiveStyle.badge(context, icon, LoginTheme.primary(), 8, 24);
+        badge.setColorFilter(LoginTheme.onPrimary());
+        return badge;
+    }
+
+    private static TextView loginDialogText(Context context, CharSequence text, int size, int color, boolean bold, int gravity) {
+        TextView view = new TextView(context);
+        view.setText(text);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+        view.setTextColor(color);
+        view.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        view.setGravity(gravity);
+        return view;
+    }
+
+    private static TextView loginDialogAction(Context context, CharSequence label, boolean primary, int radius) {
+        TextView button = loginDialogText(context, label, 14, Color.TRANSPARENT, true, Gravity.CENTER);
+        button.setPadding(dp(10), dp(8), dp(10), dp(8));
+        button.setMinHeight(dp(48));
+        styleLoginDialogAction(button, primary, radius);
+        return button;
+    }
+
+    private static void styleLoginDialogAction(TextView button, boolean primary, int radius) {
+        int fill = primary ? LoginTheme.primary() : ColorUtils.blendARGB(LoginTheme.containerHigh(), LoginTheme.primary(), .09f);
+        int ink = primary ? LoginTheme.onPrimary() : LoginTheme.onSurface();
+        button.setTextColor(ink);
+        button.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, radius, radius), ink));
+    }
+
+    private static void addLoginDialogAction(LinearLayout card, CharSequence label, boolean primary, int topMargin, Runnable callback) {
+        TextView button = loginDialogAction(card.getContext(), label, primary, 28);
+        button.setOnClickListener(v -> callback.run());
+        card.addView(button, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, topMargin, 0, 0));
+    }
+
     private final static class PhoneNumberConfirmView extends FrameLayout {
         private IConfirmDialogCallback callback;
         private ViewGroup fragmentView;
@@ -9463,6 +9579,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private FrameLayout popupLayout;
 
         private boolean dismissed;
+        private final boolean expressive = LoginTheme.isActive();
 
         private PhoneNumberConfirmView(@NonNull Context context, ViewGroup fragmentView, View fabContainer, String numberText, IConfirmDialogCallback callback) {
             super(context);
@@ -9476,7 +9593,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             addView(blurredView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
             dimmView = new View(getContext());
-            dimmView.setBackgroundColor(0x40000000);
+            dimmView.setBackgroundColor(expressive ? 0x99000000 : 0x40000000);
             dimmView.setAlpha(0);
             addView(dimmView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
@@ -9493,6 +9610,12 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             addView(fabButton, LayoutHelper.createFrame(56, 56, Gravity.TOP | Gravity.LEFT));
 
             popupLayout = new FrameLayout(context);
+            if (expressive) {
+                fabButton.setVisibility(INVISIBLE);
+                addExpressiveCard(context, numberText);
+                updateColors();
+                return;
+            }
 
             addView(popupLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 140, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 24, 0, 24, 0));
 
@@ -9536,6 +9659,32 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             updateColors();
         }
 
+        private void addExpressiveCard(Context context, String numberText) {
+            addView(popupLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 8, 8, 8, 8));
+            LinearLayout card = createLoginDialogCard(context);
+            card.setClickable(true);
+            popupLayout.addView(card, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            card.setBackground(null);
+            confirmMessageView = loginDialogText(context, getString(R.string.ConfirmCorrectNumber), 16,
+                    LoginTheme.onSurfaceVariant(), false, Gravity.START);
+            card.addView(confirmMessageView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            numberView = loginDialogText(context, numberText, 30, LoginTheme.onSurface(), true, Gravity.START);
+            numberView.setTextDirection(View.TEXT_DIRECTION_LTR);
+            card.addView(numberView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 24));
+
+            LinearLayout buttons = new LinearLayout(context);
+            editTextView = loginDialogAction(context, getString(R.string.Edit), false, 16);
+            editTextView.setOnClickListener(v -> callback.onEditPressed(this, editTextView));
+            LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f);
+            editParams.setMarginEnd(dp(6));
+            buttons.addView(editTextView, editParams);
+            confirmTextView = loginDialogAction(context, getString(R.string.CheckPhoneNumberYes), true, 28);
+            confirmTextView.setOnClickListener(v -> callback.onConfirmPressed(this, confirmTextView));
+            buttons.addView(confirmTextView, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1.3f));
+            card.addView(buttons, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        }
+
         private final PointF pointF = new PointF();
         private void updateFabPosition() {
             ViewPositionWatcher.computeCoordinatesInParent(fabContainer, fragmentView, pointF);
@@ -9549,6 +9698,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private void updateColors() {
             fabTransform.setColor(Theme.getColor(Theme.key_chats_actionIcon));
             fabTransform.setBackgroundColor(Theme.getColor(Theme.key_chats_actionBackground));
+            if (expressive) {
+                popupLayout.setBackground(Theme.createRoundRectDrawable(dp(32), LoginTheme.containerHigh()));
+                confirmMessageView.setTextColor(LoginTheme.onSurfaceVariant());
+                numberView.setTextColor(LoginTheme.onSurface());
+                styleLoginDialogAction(editTextView, false, 16);
+                styleLoginDialogAction(confirmTextView, true, 28);
+                return;
+            }
             final int popupColor = Theme.getColor(Theme.key_dialogBackground);
             if (popupLayout.getBackground() == null) {
                 popupLayout.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(12), popupColor));
@@ -9568,6 +9725,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
             super.onLayout(changed, left, top, right, bottom);
 
+            if (expressive) return;
+
             int height = popupLayout.getMeasuredHeight();
             int popupBottom = (int) (fabButton.getTranslationY() - AndroidUtilities.dp(32));
             popupLayout.layout(popupLayout.getLeft(), popupBottom - height, popupLayout.getRight(), popupBottom);
@@ -9580,19 +9739,22 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 public void onAnimationStart(Animator animation) {
                     fabContainer.setVisibility(GONE);
 
-                    // TODO: Generify this code, currently it's a clone
-                    float scaleFactor = 10;
-                    int w = (int) (fragmentView.getMeasuredWidth() / scaleFactor);
-                    int h = (int) (fragmentView.getMeasuredHeight() / scaleFactor);
-                    Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                    Canvas canvas = new Canvas(bitmap);
-                    canvas.scale(1.0f / scaleFactor, 1.0f / scaleFactor);
-                    canvas.drawColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-                    fragmentView.draw(canvas);
-                    Utilities.stackBlurBitmap(bitmap, Math.max(8, Math.max(w, h) / 150));
-                    blurredView.setBackground(new BitmapDrawable(getContext().getResources(), bitmap));
-                    blurredView.setAlpha(0.0f);
-                    blurredView.setVisibility(View.VISIBLE);
+                    if (!expressive) {
+                        // TODO: Generify this code, currently it's a clone
+                        float scaleFactor = 10;
+                        int w = (int) (fragmentView.getMeasuredWidth() / scaleFactor);
+                        int h = (int) (fragmentView.getMeasuredHeight() / scaleFactor);
+                        Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                        Canvas canvas = new Canvas(bitmap);
+                        canvas.scale(1.0f / scaleFactor, 1.0f / scaleFactor);
+                        canvas.drawColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+                        fragmentView.draw(canvas);
+                        Utilities.stackBlurBitmap(bitmap, Math.max(8, Math.max(w, h) / 150));
+                        blurredView.setBackground(new BitmapDrawable(getContext().getResources(), bitmap));
+                        blurredView.setAlpha(0.0f);
+                        blurredView.setVisibility(View.VISIBLE);
+
+                    }
 
                     fragmentView.addView(PhoneNumberConfirmView.this);
                 }
@@ -9600,7 +9762,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 @Override
                 public void onAnimationEnd(Animator animation) {
                     if (AndroidUtilities.isAccessibilityTouchExplorationEnabled()) {
-                        fabButton.requestFocus();
+                        (expressive ? confirmTextView : fabButton).requestFocus();
                     }
                 }
             });
@@ -9620,6 +9782,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         }
 
         private void animateProgress(Runnable callback) {
+            if (expressive) {
+                editTextView.setEnabled(false);
+                confirmTextView.setEnabled(false);
+            }
             fabButton.setProgressVisible(true, true);
             AndroidUtilities.runOnUIThread(callback, 400);
         }

@@ -80,6 +80,11 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
     private CharSequence searchFieldHint;
     private CharSequence pendingSearchFieldText;
     private boolean searchFieldVisible;
+    private boolean stationarySearchField;
+
+    public void setStationarySearchField(boolean value) {
+        stationarySearchField = value;
+    }
 
     private boolean actionModeVisible;
 
@@ -621,7 +626,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         if (child == menu && !solidButtons && isMenuPillInOverlay()) {
             return false; // the overlay draws the buttons inside the menu growing out of their pill
         }
-        if (child == searchLayout && getSearchFactor() < 1f) {
+        if (child == searchLayout && !stationarySearchField && getSearchFactor() < 1f) {
             computeMenuPill(menuPillRect);
             canvas.save();
             canvas.clipRect(menuPillRect);
@@ -1603,8 +1608,10 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         }
         if (searchLayout != null) {
             setAlphaAndVisibility(searchLayout, sk);
-            computeMenuPill(menuPillRect);
-            searchLayout.setTranslationX(Math.max(0, menuPillRect.left - getSearchPillLeft()));
+            if (!stationarySearchField) {
+                computeMenuPill(menuPillRect);
+            }
+            searchLayout.setTranslationX(stationarySearchField ? 0 : Math.max(0, menuPillRect.left - getSearchPillLeft()));
         }
         if (hasBackButton()) {
             backButton.setVisibility(VISIBLE);

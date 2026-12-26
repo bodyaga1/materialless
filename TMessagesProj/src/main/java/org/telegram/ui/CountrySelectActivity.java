@@ -19,6 +19,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -35,11 +36,12 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.ActionBar;
-import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
+
+import tw.nekomimi.nekogram.helpers.LoginTheme;
 import org.telegram.ui.ActionBar.ThemeDescription;
 import org.telegram.ui.Cells.DividerCell;
 import org.telegram.ui.Cells.LetterSectionCell;
@@ -78,7 +80,7 @@ public class CountrySelectActivity extends BaseFragment {
 
     private boolean searchWas;
     private boolean searching;
-    private boolean needPhoneCode;
+    private final boolean needPhoneCode;
 
     private boolean disableAnonymousNumbers;
 
@@ -117,35 +119,63 @@ public class CountrySelectActivity extends BaseFragment {
     }
 
     @Override
-    public View createView(Context context) {
-        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        actionBar.setAllowOverlayTitle(false);
-        actionBar.setTitle(LocaleController.getString(R.string.ChooseCountry));
-        final boolean material = RecyclerListView.materialSettingsEnabled();
-        if (!material && tw.nekomimi.nekogram.helpers.LoginTheme.isActive()) {
-            actionBar.setCenterTitleAndGlass(true);
-            actionBar.setSeparateGlassButtons(true);
-            actionBar.doNotDrawCenterGlass = false;
-            actionBar.setupGlass(getBaseSimpleGlass().factoryColor,
-                    org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl.simpleActionBar(getResourceProvider()));
+    protected boolean useSimpleActionBar() {
+        return needPhoneCode;
+    }
+
+    @Override
+    public Theme.ResourcesProvider getResourceProvider() {
+        return needPhoneCode ? countryColors : super.getResourceProvider();
+    }
+
+    private final Theme.ResourcesProvider countryColors = key -> {
+        if (LoginTheme.isActive()) {
+            if (key == Theme.key_chat_messagePanelBackground) {
+                return LoginTheme.containerHigh();
+            }
+            if (key == Theme.key_chat_messagePanelIcons || key == Theme.key_windowBackgroundWhiteGrayIcon) {
+                return LoginTheme.onSurfaceVariant();
+            }
         }
+        return Theme.getColor(key, super.getResourceProvider());
+    };
 
-        ThemeBind.backgroundColor(actionBar, Theme.key_windowBackgroundWhite);
-        ThemeBind.actionBarItemsColor(actionBar, Theme.key_windowBackgroundWhiteBlackText, false);
-        ThemeBind.actionBarItemsBackgroundColor(actionBar, Theme.key_actionBarWhiteSelector, false);
-        ThemeBind.actionBarTitleColor(actionBar, Theme.key_windowBackgroundWhiteBlackText);
-
-        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+    @Override
+    public View createView(Context context) {
+        final boolean material = RecyclerListView.materialSettingsEnabled();
+        final String title = LocaleController.getString(R.string.ChooseCountry);
+        final ActionBar.ActionBarMenuOnItemClick menuClick = new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
                 if (id == -1) {
                     finishFragment();
                 }
             }
-        });
+        };
 
-        ActionBarMenu menu = actionBar.createMenu();
-        ActionBarMenuItem item = menu.addItem(0, R.drawable.outline_header_search).setIsSearchField(true).setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
+        final ActionBarMenuItem item;
+        if (simpleActionBar != null) {
+            simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
+            simpleActionBar.setTitle(title);
+            simpleActionBar.setSolidButtons(true);
+            simpleActionBar.setSettingsTitlePlate(true);
+            simpleActionBar.setFitTitlePlateToButtons(true);
+            simpleActionBar.setStationarySearchField(true);
+            simpleActionBar.setActionBarMenuOnItemClick(menuClick);
+            item = simpleActionBar.createMenu().addItem(0, R.drawable.outline_header_search);
+        } else {
+            actionBar.setBackButtonImage(R.drawable.ic_ab_back);
+            actionBar.setAllowOverlayTitle(false);
+            actionBar.setTitle(title);
+            ThemeBind.backgroundColor(actionBar, Theme.key_windowBackgroundWhite);
+            ThemeBind.actionBarItemsColor(actionBar, Theme.key_windowBackgroundWhiteBlackText, false);
+            ThemeBind.actionBarItemsBackgroundColor(actionBar, Theme.key_actionBarWhiteSelector, false);
+            ThemeBind.actionBarTitleColor(actionBar, Theme.key_windowBackgroundWhiteBlackText);
+            actionBar.setActionBarMenuOnItemClick(menuClick);
+            item = actionBar.createMenu().addItem(0, R.drawable.outline_header_search);
+            if (material) applyStandaloneSettingsHeader();
+        }
+        item.setIsSearchField(true).setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
             @Override
             public void onSearchExpand() {
                 searching = true;
@@ -178,11 +208,11 @@ public class CountrySelectActivity extends BaseFragment {
             }
         });
         item.setSearchFieldHint(LocaleController.getString(R.string.Search));
-
-        actionBar.setSearchTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText), true);
-        actionBar.setSearchTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText), false);
-        actionBar.setSearchCursorColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        if (material) applyStandaloneSettingsHeader();
+        if (actionBar != null) {
+            actionBar.setSearchTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText), true);
+            actionBar.setSearchTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText), false);
+            actionBar.setSearchCursorColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        }
 
         searching = false;
         searchWas = false;
@@ -190,8 +220,17 @@ public class CountrySelectActivity extends BaseFragment {
         listViewAdapter = new CountryAdapter(context, existingCountries, disableAnonymousNumbers);
         searchListViewAdapter = new CountrySearchAdapter(context, listViewAdapter.getCountries());
 
-        fragmentView = new FrameLayout(context);
-        FrameLayout frameLayout = (FrameLayout) fragmentView;
+        FrameLayout frameLayout = new FrameLayout(context);
+        if (simpleActionBar != null) {
+            LinearLayout root = new LinearLayout(context);
+            root.setOrientation(LinearLayout.VERTICAL);
+            AndroidUtilities.removeFromParent(simpleActionBar);
+            root.addView(simpleActionBar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            root.addView(frameLayout, new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, 0, 1f));
+            fragmentView = root;
+        } else {
+            fragmentView = frameLayout;
+        }
 
         emptyView = new EmptyTextProgressView(context);
         emptyView.showTextView();
@@ -200,7 +239,7 @@ public class CountrySelectActivity extends BaseFragment {
 
         listView = new RecyclerListView(context);
         listView.setSectionsType(RecyclerListView.SECTIONS_TYPE_FAST_SCROLL_ONLY);
-        if (material || tw.nekomimi.nekogram.helpers.LoginTheme.isActive()) {
+        if (material || LoginTheme.isActive()) {
             listView.setSettingsSections();
             listView.setSectionsDrawBackground(true);
         }
@@ -610,10 +649,10 @@ public class CountrySelectActivity extends BaseFragment {
         ArrayList<ThemeDescription> themeDescriptions = new ArrayList<>();
 
 
-        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_SEARCH, null, null, null, null, Theme.key_actionBarDefaultSearch));
-        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_SEARCHPLACEHOLDER, null, null, null, null, Theme.key_actionBarDefaultSearchPlaceholder));
-
-
+        if (actionBar != null) {
+            themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_SEARCH, null, null, null, null, Theme.key_actionBarDefaultSearch));
+            themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_SEARCHPLACEHOLDER, null, null, null, null, Theme.key_actionBarDefaultSearchPlaceholder));
+        }
 
         themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_FASTSCROLL, null, null, null, null, Theme.key_fastScrollActive));
         themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_FASTSCROLL, null, null, null, null, Theme.key_fastScrollInactive));

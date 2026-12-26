@@ -1,3 +1,9 @@
+## 1.9.2
+- Aligned the sign-in header buttons with the edges used in proxy settings.
+- Restyled the phone-number confirmation, call permission, and official-app prompts in Material 3 Expressive with system fonts.
+- The phone country picker uses theme colors and keeps the search field in place. Header buttons have individual surfaces.
+- Restyled the new sign-in warning with a rounded card and distinct confirmation and denial buttons.
+
 ## 1.9.1
 - Updates are split into Stable and Beta channels: update settings now include a “Get beta updates” switch.
 - Beta builds are published as pre-releases, show a Beta badge in the changelog, and are excluded from the stable channel while the switch is off.
