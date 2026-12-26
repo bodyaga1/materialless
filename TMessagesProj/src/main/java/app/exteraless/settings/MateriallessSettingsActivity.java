@@ -187,6 +187,11 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     refreshDesign();
                 });
 
+        if (ChatCardStyle.enabled()) {
+            link("chatBackdrop", tr("Фон списка чатов", "Chat list background"),
+                    chatBackdropNames()[ChatCardStyle.getBackdropPreset()], R.drawable.msg_theme, this::chooseChatBackdrop);
+        }
+
         header("Подложки", "Surfaces");
         toggle("headerSurface", tr("Общий фон шапок", "Header backdrop"), R.drawable.msg_customize,
                 BuiltInFeatures::headerSurface, () -> changePlate(BuiltInFeatures.HEADER_SURFACE, !BuiltInFeatures.headerSurface()));
@@ -481,6 +486,20 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     if (BuiltInFeatures.largeCards() == (which == 1)) return;
                     BuiltInFeatures.setBool(BuiltInFeatures.LARGE_CARDS, which == 1);
                     refreshDesign();
+                }));
+    }
+
+    private String[] chatBackdropNames() {
+        return new String[]{tr("Как в теме", "Theme default"), tr("Нейтральный", "Neutral"),
+                tr("Тональный", "Tonal"), tr("Контрастный", "High separation")};
+    }
+
+    private void chooseChatBackdrop() {
+        showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(getParentActivity(), chatBackdropNames(),
+                tr("Фон списка чатов", "Chat list background"), ChatCardStyle.getBackdropPreset(), (dialog, preset) -> {
+                    ChatCardStyle.setBackdropPreset(preset);
+                    updateRows();
+                    if (listAdapter != null) listAdapter.notifyDataSetChanged();
                 }));
     }
 

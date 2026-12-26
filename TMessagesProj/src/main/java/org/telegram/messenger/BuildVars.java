@@ -25,6 +25,15 @@ public class BuildVars {
     public static boolean CHECK_UPDATES = true;
     public static boolean NO_SCOPED_STORAGE = Build.VERSION.SDK_INT <= 29;
     public static String BUILD_VERSION_STRING = BuildConfig.BUILD_VERSION_STRING;
+    /**
+     * Базовая версия Telegram/exteraGram (сейчас 13.3.1), на API которой основан клиент.
+     * Берётся из UPSTREAM_VERSION_NAME в gradle.properties, а не из версии materialless.
+     */
+    public static final String UPSTREAM_VERSION_NAME = BuildConfig.UPSTREAM_VERSION_NAME;
+
+    public static String getUpstreamVersionName() {
+        return UPSTREAM_VERSION_NAME;
+    }
 
     public static String displayVersion() {
         return displayVersion(BUILD_VERSION_STRING);

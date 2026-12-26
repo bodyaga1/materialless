@@ -261,7 +261,8 @@ public class GestureDetectorFixDoubleTap {
                         if (hadTapMessage) mHandler.removeMessages(TAP);
                         if ((mCurrentDownEvent != null) && (mPreviousUpEvent != null)
                                 && hadTapMessage && isConsideredDoubleTap(
-                                mCurrentDownEvent, mPreviousUpEvent, ev)) {
+                                mCurrentDownEvent, mPreviousUpEvent, ev)
+                                && mListener.matchesDoubleTapTarget(ev)) {
                             // This is a second tap
                             mIsDoubleTapping = true;
                             // Give a callback with the first tap of the double-tap
@@ -269,7 +270,9 @@ public class GestureDetectorFixDoubleTap {
                             // Give a callback with down event of the double-tap
                             handled |= mDoubleTapListener.onDoubleTapEvent(ev);
                         } else {
-                            // This is a first tap
+                            if (hadTapMessage && mPreviousUpEvent != null && mCurrentDownEvent != null) {
+                                mDoubleTapListener.onSingleTapConfirmed(mPreviousUpEvent);
+                            }
                             mHandler.sendEmptyMessageDelayed(TAP, DOUBLE_TAP_TIMEOUT);
                         }
                     }
@@ -510,6 +513,10 @@ public class GestureDetectorFixDoubleTap {
     }
 
     public static class OnGestureListener extends GestureDetector.SimpleOnGestureListener {
+        public boolean matchesDoubleTapTarget(MotionEvent e) {
+            return true;
+        }
+
         public boolean hasDoubleTap(MotionEvent e) {
             return false;
         }

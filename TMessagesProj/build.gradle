@@ -26,6 +26,7 @@ def buildTimestamp = System.getenv('BUILD_TIMESTAMP') ?: '0'
 def commitId = System.getenv('COMMIT_ID')
 def shortCommit = commitId?.take(7) ?: ''
 def appVersionName = '1.9.2'
+def upstreamVersionName = findProperty('UPSTREAM_VERSION_NAME') ?: '13.3.1'
 // Count every main-line interval in which the current base version was active.
 // Returning to a previous base version resumes its revision numbering.
 // A maintenance build can keep the previous revision with the Release-Revision: reuse trailer.
@@ -231,6 +232,7 @@ android {
         manifestPlaceholders += [MAPS_API_KEY: mapsKey, GLYPH_API_KEY: glyphKey]
 
         buildConfigField 'String', 'BUILD_VERSION_STRING', '"' + buildVersionName + '"'
+        buildConfigField 'String', 'UPSTREAM_VERSION_NAME', '"' + upstreamVersionName + '"'
         buildConfigField 'int', 'BUILD_SUB_VERSION', appSubVersion.toString()
         buildConfigField 'String', 'BUILD_COMMIT_ID', '"' + shortCommit + '"'
         buildConfigField 'String', 'OFFICIAL_VERSION', '"' + officialVer + '"'

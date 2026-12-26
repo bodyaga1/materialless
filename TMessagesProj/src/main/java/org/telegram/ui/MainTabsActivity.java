@@ -251,7 +251,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         source.setupRenderer(new RenderNodeWithHash.Renderer() {
             @Override
             public void renderNodeCalculateHash(IBlur3Hash hash) {
-                hash.add(getThemedColor(Theme.key_windowBackgroundWhite));
+                hash.add(getTabSourceBackgroundColor());
                 hash.add(SharedConfig.chatBlurEnabled());
 
                 for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
@@ -284,7 +284,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 final int width = fragmentView.getMeasuredWidth();
                 final int height = fragmentView.getMeasuredHeight();
 
-                canvas.drawColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                canvas.drawColor(getTabSourceBackgroundColor());
 
                 for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
                     final FragmentState state = fragmentsArr.valueAt(a);
@@ -343,11 +343,16 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         };
     }
 
+    private int getTabSourceBackgroundColor() {
+        return app.exteraless.appearance.ChatCardStyle.hasCustomBackdrop()
+                ? getEstBackgroundColor() : getThemedColor(Theme.key_windowBackgroundWhite);
+    }
+
     private int getEstBackgroundColor() {
         return ColorUtils.blendARGB(
                 getThemedColor(Theme.key_windowBackgroundGray),
-                getThemedColor(Theme.key_windowBackgroundWhite),
-                viewPager != null ? viewPager.getPositionVisibility(0) : 1);
+                dialogsActivity == null ? getThemedColor(Theme.key_windowBackgroundWhite) : dialogsActivity.getChatBackdropColor(),
+                viewPager != null ? viewPager.getPositionVisibility(getPositionChats()) : 1);
     }
 
     /** The fade over the content behind the tabs; a menu's item lifted out of the content passes under it too. */

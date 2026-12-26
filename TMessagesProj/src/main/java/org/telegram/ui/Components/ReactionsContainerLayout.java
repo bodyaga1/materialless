@@ -4,6 +4,13 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import app.exteraless.premium.LocalPremiumReactions;
 
+import androidx.dynamicanimation.animation.FloatPropertyCompat;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
+
+import app.exteraless.appearance.MaterialMotion;
+import app.exteraless.player.PlayerColors;
+
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.LayoutTransition;
@@ -241,6 +248,9 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     private boolean compactMessageMenu;
     private int compactReactionLimit = COMPACT_MESSAGE_REACTION_LIMIT;
     private boolean allReactionsIsDefault;
+    private PlayerColors reactionColors;
+    private final Paint panelOutline = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF selectedBounds = new RectF();
     private final Paint selectedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint starSelectedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     ChatScrimPopupContainerLayout parentLayout;
@@ -482,7 +492,19 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
 
     public void setCompactMessageMenu(boolean compact) {
         compactMessageMenu = compact;
-        if (compact) recyclerListView.setPadding(dp(4), 0, dp(4), 0);
+        if (compact) {
+            recyclerListView.setPadding(dp(4), 0, dp(4), 0);
+            reactionColors = PlayerColors.fromTheme(resourcesProvider);
+            applyReactionColors();
+        }
+    }
+
+    private void applyReactionColors() {
+        bgPaint.setColor(reactionColors.surfaceContainer);
+        selectedPaint.setColor(reactionColors.secondaryContainer);
+        panelOutline.setColor(reactionColors.outlineVariant);
+        panelOutline.setStyle(Paint.Style.STROKE);
+        panelOutline.setStrokeWidth(dp(1));
     }
 
     public boolean isCompactMessageMenu() {
@@ -783,7 +805,12 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 float sc = transitionProgress;
                 canvas.scale(sc, sc, pivotX, getHeight() / 2f);
             }
-            if (type == TYPE_STORY || delegate.drawBackground()) {
+            if (reactionColors != null) {
+                canvas.drawRoundRect(rect, radius, radius, bgPaint);
+                rect.inset(.5f, .5f);
+                canvas.drawRoundRect(rect, radius, radius, panelOutline);
+                rect.inset(-.5f, -.5f);
+            } else if (type == TYPE_STORY || delegate.drawBackground()) {
                 delegate.drawRoundRect(canvas, rect, radius, getX(), getY(), 255, false);
             } else if (glassBackground != null) {
                 // openExtera: стеклянная плашка вместо заливки bgPaint.
@@ -1155,7 +1182,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     public void updateColors() {
         try {
             if (bgPaint != null && type != TYPE_STORY_LIKES && type != TYPE_STICKER_SET_EMOJI) {
-                final int color = Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider);
+                final int color = reactionColors == null ? Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider) : reactionColors.surfaceContainer;
                 if (bgPaint.getColor() != color) {
                     final int alpha = bgPaint.getAlpha();
                     bgPaint.setColor(color);
@@ -1653,19 +1680,48 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         }
     }
 
+    private static final FloatPropertyCompat<ReactionsContainerLayout> REVEAL_PROGRESS =
+            new FloatPropertyCompat<>("reactionReveal") {
+                @Override
+                public float getValue(ReactionsContainerLayout view) {
+                    return view.transitionProgress;
+                }
+
+                @Override
+                public void setValue(ReactionsContainerLayout view, float value) {
+                    view.setTransitionProgress(value);
+                }
+            };
+    private SpringAnimation revealSpring;
+
     public void startEnterAnimation(boolean animatePopup) {
         this.animatePopup = animatePopup;
+        if (revealSpring != null) revealSpring.cancel();
+        if (reactionColors != null) {
+            setAlpha(1f);
+            if (!MaterialMotion.enabled()) {
+                setTransitionProgress(1f);
+                return;
+            }
+            setTransitionProgress(.87f);
+            notificationsLocker.lock();
+            revealSpring = new SpringAnimation(this, REVEAL_PROGRESS, 1f);
+            revealSpring.setMinimumVisibleChange(.004f);
+            revealSpring.getSpring().setStiffness(SpringForce.STIFFNESS_HIGH)
+                    .setDampingRatio(SpringForce.DAMPING_RATIO_LOW_BOUNCY);
+            revealSpring.addEndListener((animation, canceled, value, velocity) -> {
+                revealSpring = null;
+                notificationsLocker.unlock();
+            });
+            revealSpring.start();
+            return;
+        }
         setTransitionProgress(0);
         setAlpha(1f);
         notificationsLocker.lock();
-        ObjectAnimator animator;
-        if (allowSmoothEnterTransition()) {
-            animator = ObjectAnimator.ofFloat(this, ReactionsContainerLayout.TRANSITION_PROGRESS_VALUE, 0f, 1f).setDuration(250);
-            animator.setInterpolator(new OvershootInterpolator(0.5f));
-        } else {
-            animator = ObjectAnimator.ofFloat(this, ReactionsContainerLayout.TRANSITION_PROGRESS_VALUE, 0f, 1f).setDuration(250);
-            animator.setInterpolator(new OvershootInterpolator(0.5f));
-        }
+        ObjectAnimator animator = ObjectAnimator.ofFloat(this, TRANSITION_PROGRESS_VALUE, 0f, 1f);
+        animator.setDuration(250);
+        animator.setInterpolator(new OvershootInterpolator(.5f));
         animator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
@@ -1677,6 +1733,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     }
 
     public void startCloseAnimation() {
+        if (revealSpring != null) revealSpring.cancel();
         setTransitionProgress(0);
         setAlpha(1f);
         notificationsLocker.lock();
@@ -1751,7 +1808,10 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     }
 
     public void setCustomEmojiReactionsBackground(boolean isNeed) {
-        if (isNeed) {
+        if (reactionColors != null) {
+            customEmojiReactionsIconView.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(12),
+                    reactionColors.surfaceHigh, reactionColors.secondaryContainer));
+        } else if (isNeed) {
             ThemeBind.selectorBackground(customEmojiReactionsIconView, Theme.createSimpleSelectorCircleDrawable(dp(28), Color.TRANSPARENT, ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_listSelector), 40)), null, ThemeBind.alpha(Theme.key_listSelector, 40));
         } else {
             customEmojiReactionsIconView.setBackground(null);
@@ -2451,17 +2511,22 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
             }
         };
 
+        private org.telegram.messenger.ImageReceiver roundedEmojiReceiver;
+        private int roundedEmojiPosition;
+        private boolean roundedEmojiSelected;
         float pressedX, pressedY;
         boolean pressed;
         boolean touchable = true;
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
-            if (!touchable || cancelPressedAnimation != null) {
-                return false;
-            }
-            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+            if (!touchable) return false;
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                if (cancelPressedAnimation != null) cancelPressedAnimation.end();
                 pressed = true;
+                if (reactionColors != null && MaterialMotion.enabled()) {
+                    animate().scaleX(.93f).scaleY(.93f).setDuration(65).start();
+                }
                 pressedX = event.getX();
                 pressedY = event.getY();
                 if (sideScale == 1f && !isLocked && type != TYPE_TAGS && type != TYPE_STICKER_SET_EMOJI && type != TYPE_MESSAGE_EFFECTS && (delegate == null || delegate.allowLongPress())) {
@@ -2472,8 +2537,9 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
             boolean cancelByMove = event.getAction() == MotionEvent.ACTION_MOVE && (Math.abs(pressedX - event.getX()) > touchSlop || Math.abs(pressedY - event.getY()) > touchSlop);
             if (cancelByMove || event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
                 if (event.getAction() == MotionEvent.ACTION_UP && pressed && (pressedReaction == null || pressedProgress > 0.8f) && delegate != null) {
-                    clicked = true;
-                    if (System.currentTimeMillis() - lastReactionSentTime > 300) {
+                    if (currentReaction != null && (reactionColors != null && pressedReaction == null
+                            || System.currentTimeMillis() - lastReactionSentTime > 300)) {
+                        clicked = true;
                         lastReactionSentTime = System.currentTimeMillis();
                         delegate.onReactionClicked(this, currentReaction, pressedProgress > 0.8f, false);
                     }
@@ -2483,6 +2549,10 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 }
 
                 AndroidUtilities.cancelRunOnUIThread(longPressRunnable);
+                if (pressed && reactionColors != null && MaterialMotion.enabled()) {
+                    animate().scaleX(1f).scaleY(1f).setDuration(125)
+                            .setInterpolator(new OvershootInterpolator(.5f)).start();
+                }
                 pressed = false;
             }
             return true;
@@ -2490,14 +2560,22 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
 
         @Override
         protected void dispatchDraw(Canvas canvas) {
-            if (selected && drawSelected) {
+            if (selected && drawSelected && reactionColors != null && currentReaction != null && !currentReaction.isStar) {
+                float inset = dp(2);
+                selectedBounds.set(inset, inset, getWidth() - inset, getHeight() - inset);
+                canvas.drawRoundRect(selectedBounds, dp(13), dp(13), selectedPaint);
+            } else if (selected && drawSelected) {
                 canvas.drawCircle(getMeasuredWidth() >> 1, getMeasuredHeight() >> 1, (getMeasuredWidth() >> 1) - dp(1), currentReaction != null && currentReaction.isStar ? starSelectedPaint : selectedPaint);
             }
-            if (loopImageView.animatedEmojiDrawable != null && loopImageView.animatedEmojiDrawable.getImageReceiver() != null) {
+            var emojiReceiver = loopImageView.animatedEmojiDrawable == null ? null : loopImageView.animatedEmojiDrawable.getImageReceiver();
+            if (emojiReceiver != null && (emojiReceiver != roundedEmojiReceiver || roundedEmojiPosition != position || roundedEmojiSelected != selected)) {
+                roundedEmojiReceiver = emojiReceiver;
+                roundedEmojiPosition = position;
+                roundedEmojiSelected = selected;
                 if (position == 0) {
-                    loopImageView.animatedEmojiDrawable.getImageReceiver().setRoundRadius(dp(6), 0, 0, dp(6));
+                    emojiReceiver.setRoundRadius(dp(6), 0, 0, dp(6));
                 } else {
-                    loopImageView.animatedEmojiDrawable.getImageReceiver().setRoundRadius(selected ? dp(6) : 0);
+                    emojiReceiver.setRoundRadius(selected ? dp(6) : 0);
                 }
             }
             if (currentReaction != null && currentReaction.isStar && particles != null && LiteMode.isEnabled(LiteMode.FLAG_ANIMATED_EMOJI_REACTIONS) && LiteMode.isEnabled(LiteMode.FLAG_PARTICLES)) {
@@ -2598,6 +2676,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        if (revealSpring != null) revealSpring.cancel();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatInfoDidLoad);
         if (type == TYPE_MESSAGE_EFFECTS) {
@@ -2791,6 +2870,11 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                         ThemeBind.colorFilter(customEmojiReactionsIconView, Theme.key_dialogBackground, PorterDuff.Mode.MULTIPLY);
                     }
                     ThemeBind.selectorBackground(customEmojiReactionsIconView, Theme.createSimpleSelectorCircleDrawable(dp(28), Color.TRANSPARENT, ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_listSelector), 40)), null, ThemeBind.alpha(Theme.key_listSelector, 40));
+                    if (reactionColors != null) {
+                        ThemeBind.clear(customEmojiReactionsIconView);
+                        customEmojiReactionsIconView.setColorFilter(reactionColors.onSurface);
+                        setCustomEmojiReactionsBackground(true);
+                    }
                     if (!compactMessageMenu) customEmojiReactionsIconView.setPadding(dp(2), dp(2), dp(2), dp(2));
                     customEmojiReactionsIconView.setContentDescription(LocaleController.getString(R.string.AccDescrExpandPanel));
                     customReactionsContainer.addView(customEmojiReactionsIconView, LayoutHelper.createFrame(30, 30, Gravity.CENTER));

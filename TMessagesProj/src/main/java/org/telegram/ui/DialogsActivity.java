@@ -27,6 +27,8 @@ import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
 import static org.telegram.ui.Components.AlertsCreator.createClearOrDeleteDialogsAlert;
 
+import app.exteraless.appearance.ChatCardStyle;
+
 import android.Manifest;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -877,6 +879,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
     };
 
+    private int lastChatBackdropColor;
+
+    private boolean usesChatBackdrop() {
+        return !onlySelect && !inPreviewMode && communityId == 0 && ChatCardStyle.hasCustomBackdrop();
+    }
+
+    public int getChatBackdropColor() {
+        return usesChatBackdrop() ? ChatCardStyle.backdropColor(getResourceProvider())
+                : getThemedColor(Theme.key_windowBackgroundWhite);
+    }
+
     private class ContentView extends SizeNotifierFrameLayout {
         private final app.exteraless.appearance.SelectionGarland lights = new app.exteraless.appearance.SelectionGarland();
 
@@ -1054,6 +1067,15 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         protected void dispatchDraw(Canvas canvas) {
+            if (usesChatBackdrop()) {
+                final int color = getChatBackdropColor();
+                canvas.drawColor(color);
+                actionBarDefaultPaint.setColor(color);
+                if (topBubblesFadeView != null && lastChatBackdropColor != color) {
+                    topBubblesFadeView.setColor(color);
+                    lastChatBackdropColor = color;
+                }
+            }
             glassEngine.invalidate();
             if (invalidateScrollY && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment()) && progressToActionMode == 0) {
                 invalidateScrollY = false;
@@ -1114,7 +1136,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             float storiesAlpha = 1f;
             if (whiteActionBar) {
                 if (searchAnimationProgress == 1f) {
-                    actionBarSearchPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                    actionBarSearchPaint.setColor(getChatBackdropColor());
                 } else if (searchAnimationProgress == 0) {
                     if (fragmentSearchField != null) {
                         fragmentSearchField.setTranslationY(scrollYOffset + getSearchFieldAdditionOffset());
@@ -1125,7 +1147,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     drawBlurRect(canvas, 0, blurBounds, searchAnimationProgress == 1f ? actionBarSearchPaint : actionBarDefaultPaint, true);
                 }
                 if (searchAnimationProgress > 0 && searchAnimationProgress < 1f) {
-                    actionBarSearchPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                    actionBarSearchPaint.setColor(getChatBackdropColor());
                     if (searchIsShowed || !searchWasFullyShowed) {
                     } else {
                         blurBounds.set(0, top, getMeasuredWidth(), top + actionBarHeight - dp(2 * searchAnimationProgress));
@@ -1137,7 +1159,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             } else if (!inPreviewMode) {
                 if (progressToActionMode > 0) {
-                    actionBarSearchPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                    actionBarSearchPaint.setColor(getChatBackdropColor());
                     blurBounds.set(0, Math.max(0, top), getMeasuredWidth(), top + actionBarHeight - dp(2 * searchAnimationProgress));
                     drawBlurRect(canvas, 0, blurBounds, actionBarSearchPaint, true);
                 } else if (searchAnimationProgress > 0f || (!headerPlateOn && !onlySelect)) {
@@ -1229,7 +1251,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             }
             if (!hasMainTabs && communityId == 0) {
-                AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundWhite), navigationBarHeight);
+                AndroidUtilities.drawNavigationBarProtection(canvas, this, getChatBackdropColor(), navigationBarHeight);
             }
             wasDrawn = true;
         }
@@ -2132,7 +2154,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
 
             if (drawMovingViewsOverlayed()) {
-                paint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                paint.setColor(getChatBackdropColor());
                 for (int i = 0; i < getChildCount(); i++) {
                     View view = getChildAt(i);
 
@@ -2874,7 +2896,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     public DialogsActivity(Bundle args) {
         super(args);
 
-        iBlur3SourceColor = glassEngine.createThemedColorSource(() -> getThemedColor(Theme.key_windowBackgroundWhite));
+        iBlur3SourceColor = glassEngine.createThemedColorSource(this::getChatBackdropColor);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             scrollableViewNoiseSuppressor = new DownscaleScrollableNoiseSuppressor();
 
@@ -5056,7 +5078,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             contentView.addView(headerPlate, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         }
         topBubblesFadeView = new DialogsActivityTopBubblesFadeView(context);
-        topBubblesFadeView.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        topBubblesFadeView.setColor(getChatBackdropColor());
         contentView.addView(topBubblesFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 100, Gravity.TOP));
 
         searchViewPagerIndex = contentView.getChildCount();
@@ -5766,7 +5788,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             contentView.addView(blurredView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         }
 
-        actionBarDefaultPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+        actionBarDefaultPaint.setColor(getChatBackdropColor());
         /*
         if (inPreviewMode) {
             final TLRPC.User currentUser = getUserConfig().getCurrentUser();
@@ -7521,6 +7543,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onResume() {
         super.onResume();
+        actionBarDefaultPaint.setColor(getChatBackdropColor());
+        if (topBubblesFadeView != null) topBubblesFadeView.setColor(getChatBackdropColor());
+        if (usesChatBackdrop() && searchViewPager != null) searchViewPager.setBackground(null);
+        if (fragmentView != null) fragmentView.invalidate();
         if (cornerButton != null) {
             cornerButton.updateColors();
             updateDrawerButton();
@@ -8110,7 +8136,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             setDialogsListFrozen(true);
             viewPages[0].listView.setVerticalScrollBarEnabled(false);
             if (searchViewPager != null) {
-                ThemeBind.backgroundColor(searchViewPager, Theme.key_windowBackgroundWhite, getResourceProvider());
+                if (usesChatBackdrop()) {
+                    searchViewPager.setBackground(null);
+                } else {
+                    ThemeBind.backgroundColor(searchViewPager, Theme.key_windowBackgroundWhite, getResourceProvider());
+                }
             }
             searchAnimator = new AnimatorSet();
             ArrayList<Animator> animators = new ArrayList<>();
@@ -9592,7 +9622,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         int w = (int) (fragmentView.getMeasuredWidth() / 9.0f);
         int h = (int) (fragmentView.getMeasuredHeight() / 9.0f);
         Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        bitmap.eraseColor(getThemedColor(Theme.key_windowBackgroundWhite));
+        bitmap.eraseColor(getChatBackdropColor());
         Canvas canvas = new Canvas(bitmap);
         canvas.scale(1.0f / 9.0f, 1.0f / 9.0f);
         fragmentView.draw(canvas);
@@ -13376,7 +13406,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (!searching && rightSlidingDialogContainer != null && rightSlidingDialogContainer.getFragment() != null) {
             return rightSlidingDialogContainer.getFragment().isLightStatusBar();
         }
-        int color = getThemedColor(Theme.key_windowBackgroundWhite);
+        int color = getChatBackdropColor();
         return ColorUtils.calculateLuminance(color) > 0.7f;
     }
 
@@ -13668,14 +13698,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         - (communityId != 0 ? h : 0)
                         + (topPanelLayout != null ? (int) topPanelLayout.getAnimatedHeightWithPadding(dp(7)) : 0);
 
-                    gradientDrawable.setColor(Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundWhite), 0.7f));
+                    gradientDrawable.setColor(Theme.multAlpha(getChatBackdropColor(), 0.7f));
                     gradientDrawable.setInsets(0, t, 0, 0);
                     gradientDrawable.setBounds(0, 0, getMeasuredWidth(), t + h);
                     gradientDrawable.draw(canvas);
                 }
 
                 if (navigationBarHeight > dp(32)) {
-                    gradientDrawable2.setColor(Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundWhite), 0.9f));
+                    gradientDrawable2.setColor(Theme.multAlpha(getChatBackdropColor(), 0.9f));
                     gradientDrawable2.setBounds(0, getMeasuredHeight() - navigationBarHeight, getMeasuredWidth(), getMeasuredHeight());
                     gradientDrawable2.draw(canvas);
                 }
@@ -15446,7 +15476,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     public void onThemeColorsChanged() {
         try {
             super.onThemeColorsChanged();
-            actionBarDefaultPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+            actionBarDefaultPaint.setColor(getChatBackdropColor());
             cellDelegateThemeColors();
             updateExtraThemeColors();
         } catch (Exception e) {
@@ -15605,12 +15635,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         floatingButtonStories.updateColors();
                     }
 
-                    iBlur3SourceColor.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                    iBlur3SourceColor.setColor(getChatBackdropColor());
                     if (topPanelLayout != null) {
                         topPanelLayout.updateColors();
                     }
                     if (topBubblesFadeView != null) {
-                        topBubblesFadeView.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+                        topBubblesFadeView.setColor(getChatBackdropColor());
                     }
                     if (fragmentContextView != null) {
                         fragmentContextView.updateColors();

@@ -35,6 +35,7 @@ public class SettingsNavigationTest {
         private static boolean enabled = true;
 
         static boolean enabled() { return enabled; }
+        static int getBackdropPreset() { return 0; }
         static void setEnabled(boolean value) { enabled = value; }
     }
     static class AppearanceConfig { static Flag floatingDock=new Flag(),localPremiumFolderIcons=new Flag(); }
@@ -134,6 +135,8 @@ public class SettingsNavigationTest {
         // PRODUCTION_ROWS
         @Override BaseNekoSettingsActivity getParentLayout(){return null;}
         void changePlate(String key,boolean value){BuiltInFeatures.setBool(key,value);}
+        String[] chatBackdropNames(){return new String[]{"Theme default", "Neutral", "Tonal", "High separation"};}
+        void chooseChatBackdrop(){}
         void showRestartHint(){} void chooseSplashSpeed(){}
         void toggleRedesigns(){BuiltInFeatures.setBool(BuiltInFeatures.MATERIALLESS_REDESIGNS,!BuiltInFeatures.redesignsEnabled());refreshDesign();}
         void refreshDesign(){updateRows();} void chooseCardSize(){} void choosePlateStyle(){} void chooseScrollBlurStrength(){}
@@ -229,8 +232,10 @@ public class SettingsNavigationTest {
         appearance.open("scrollBlur");
         expect(!BuiltInFeatures.scrollBlur() && BuiltInFeatures.scrollAppear(), "motion blur is independent");
         expect(appearance.find("chatCards").checked.getAsBoolean(), "chat cards are enabled by default");
+        expect(appearance.find("chatBackdrop").subtitle.equals("Theme default"), "shows the current card backdrop");
         appearance.open("chatCards");
         expect(!ChatCardStyle.enabled(), "switch disables chat cards");
+        expect(appearance.rows.stream().noneMatch(row -> "chatBackdrop".equals(row.key)), "backdrop setting requires cards");
         expect(!appearance.find("chatCards").checked.getAsBoolean(), "switch reads the disabled state after rebuilding");
         appearance.open("chatCards");
         expect(ChatCardStyle.enabled(), "switch re-enables chat cards");

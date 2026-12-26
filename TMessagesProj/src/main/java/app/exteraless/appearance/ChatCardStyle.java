@@ -27,7 +27,14 @@ public final class ChatCardStyle {
     private static final float SMALL_RADIUS_DP = 10f;
     private static final float GAP_DP = 1.5f;
 
+    public static final int BACKDROP_THEME = 0;
+    public static final int BACKDROP_NEUTRAL = 1;
+    public static final int BACKDROP_TONAL = 2;
+    public static final int BACKDROP_CONTRAST = 3;
+    private static final String BACKDROP_PREF_KEY = "materialless_chat_backdrop";
+
     private static Boolean enabled;
+    private static int backdropPreset = -1;
 
     private static final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Path path = new Path();
@@ -48,6 +55,48 @@ public final class ChatCardStyle {
         MessagesController.getGlobalMainSettings().edit().putBoolean(PREF_KEY, value).apply();
     }
 
+    public static int getBackdropPreset() {
+        if (backdropPreset < 0) {
+            int value = MessagesController.getGlobalMainSettings().getInt(BACKDROP_PREF_KEY, BACKDROP_THEME);
+            backdropPreset = Math.max(BACKDROP_THEME, Math.min(BACKDROP_CONTRAST, value));
+        }
+        return backdropPreset;
+    }
+
+    public static void setBackdropPreset(int preset) {
+        if (preset < BACKDROP_THEME || preset > BACKDROP_CONTRAST || preset == getBackdropPreset()) return;
+        backdropPreset = preset;
+        MessagesController.getGlobalMainSettings().edit().putInt(BACKDROP_PREF_KEY, preset).apply();
+    }
+
+    public static boolean hasCustomBackdrop() {
+        return enabled() && getBackdropPreset() != BACKDROP_THEME;
+    }
+
+    public static int backdropColor(Theme.ResourcesProvider provider) {
+        final int background = Theme.getColor(Theme.key_windowBackgroundWhite, provider);
+        if (!hasCustomBackdrop()) return background;
+
+        final boolean dark = ColorUtils.calculateLuminance(background) < .5;
+        final int neutral = dark ? android.graphics.Color.BLACK : android.graphics.Color.WHITE;
+        switch (getBackdropPreset()) {
+            case BACKDROP_NEUTRAL:
+                return ColorUtils.blendARGB(background, neutral, .24f);
+            case BACKDROP_TONAL:
+                final app.exteraless.player.PlayerColors colors = app.exteraless.player.PlayerColors.fromTheme(provider);
+                // Leave at least half the luminance gap between the base and the cards.
+                final int tinted = ColorUtils.blendARGB(background, colors.primaryContainer, .07f);
+                final double baseLightness = ColorUtils.calculateLuminance(background);
+                final double tintLightness = ColorUtils.calculateLuminance(tinted);
+                final double midpoint = (baseLightness + ColorUtils.calculateLuminance(cardColor(provider))) * .5;
+                return (dark ? tintLightness <= midpoint : tintLightness >= midpoint) ? tinted : background;
+            case BACKDROP_CONTRAST:
+                return ColorUtils.blendARGB(background, neutral, .55f);
+            default:
+                return background;
+        }
+    }
+
     /** Боковые отступы и зазор между плитками: ставится на LayoutParams ячейки один раз при создании. */
     public static void applyMargins(View view) {
         final ViewGroup.LayoutParams lp = view.getLayoutParams();
@@ -62,7 +111,9 @@ public final class ChatCardStyle {
     public static int cardColor(Theme.ResourcesProvider resourcesProvider) {
         final int bg = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
         final int fg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
-        return ColorUtils.blendARGB(bg, fg, 0.07f);
+        int preset = getBackdropPreset();
+        float separation = preset == BACKDROP_CONTRAST ? .17f : preset == BACKDROP_THEME ? .07f : .11f;
+        return ColorUtils.blendARGB(bg, fg, separation);
     }
 
     public static void drawCard(Canvas canvas, RectF rect, boolean first, boolean last, Theme.ResourcesProvider resourcesProvider) {

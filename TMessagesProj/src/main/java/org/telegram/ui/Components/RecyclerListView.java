@@ -1161,12 +1161,14 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         public RecyclerListViewItemClickListener(Context context) {
             gestureDetector = new GestureDetectorFixDoubleTap(context, new GestureDetectorFixDoubleTap.OnGestureListener() {
                 private View doubleTapView;
+                private int doubleTapPosition = NO_POSITION;
 
                 @Override
                 public boolean onSingleTapUp(MotionEvent e) {
                     if (currentChildView != null) {
                         if (onItemClickListenerExtended != null && onItemClickListenerExtended.hasDoubleTap(currentChildView, currentChildPosition)) {
                             doubleTapView = currentChildView;
+                            doubleTapPosition = currentChildPosition;
                         } else {
                             onPressItem(currentChildView, e);
                             return false;
@@ -1177,19 +1179,18 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
                 @Override
                 public boolean onSingleTapConfirmed(MotionEvent e) {
-                    if (doubleTapView != null && onItemClickListenerExtended != null) {
-                        if (onItemClickListenerExtended.hasDoubleTap(doubleTapView, currentChildPosition)) {
-                            onPressItem(doubleTapView, e);
-                            doubleTapView = null;
-                            return true;
-                        }
+                    View target = doubleTapView;
+                    doubleTapView = null;
+                    if (target != null && doubleTapPosition != NO_POSITION && getClickChildPosition(target) == doubleTapPosition) {
+                        onPressItem(target, e);
+                        return true;
                     }
                     return false;
                 }
 
                 @Override
                 public boolean onDoubleTap(MotionEvent e) {
-                    if (doubleTapView != null && onItemClickListenerExtended != null && onItemClickListenerExtended.hasDoubleTap(doubleTapView, currentChildPosition)) {
+                    if (matchesDoubleTapTarget(e) && onItemClickListenerExtended != null && onItemClickListenerExtended.hasDoubleTap(doubleTapView, currentChildPosition)) {
                         onItemClickListenerExtended.onDoubleTap(doubleTapView, currentChildPosition, e.getX(), e.getY());
                         doubleTapView = null;
                         return true;
@@ -1203,7 +1204,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                         final float y = e.getY();
                         onChildPressed(cv, x, y, true);
                         final View view = cv;
-                        final int position = currentChildPosition;
+                        final int position = getClickChildPosition(view);
                         if (instantClick && position != -1) {
                             app.exteraless.appearance.TapFeedback.perform(view);
                             try {
@@ -1229,7 +1230,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                                             view.playSoundEffect(SoundEffectConstants.CLICK);
                                         } catch (Exception ignore) {}
                                         view.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_CLICKED);
-                                        if (position != -1) {
+                                        if (position != NO_POSITION && getClickChildPosition(view) == position) {
                                             app.exteraless.appearance.TapFeedback.perform(view);
                                             if (onItemClickListener != null) {
                                                 onItemClickListener.onItemClick(view, position);
@@ -1242,7 +1243,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                             }
                         }, ViewConfiguration.getPressedStateDuration());
 
-                        if (selectChildRunnable != null) {
+                        if (selectChildRunnable != null && currentChildView == cv) {
                             AndroidUtilities.cancelRunOnUIThread(selectChildRunnable);
                             selectChildRunnable = null;
                             currentChildView = null;
@@ -1284,6 +1285,14 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                 @Override
                 public boolean onDown(MotionEvent e) {
                     return false;
+                }
+
+                @Override
+                public boolean matchesDoubleTapTarget(MotionEvent e) {
+                    return doubleTapView != null && doubleTapView == currentChildView
+                            && doubleTapPosition != NO_POSITION && doubleTapPosition == currentChildPosition
+                            && onItemClickListenerExtended != null
+                            && onItemClickListenerExtended.hasDoubleTap(doubleTapView, currentChildPosition);
                 }
 
                 @Override

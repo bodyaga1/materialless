@@ -2,7 +2,7 @@ import java.util.*;
 
 public class DockHiddenAccountsTest {
     static class Host {int getCurrentAccount(){return 0;}}
-    static class Entry {String id,icon;CharSequence label;boolean selected;Runnable action;}
+    static class Entry {String id,icon;CharSequence label;boolean selected;int account;Runnable action;}
     static class TLRPC {static class User {}}
     static class UserConfig {
         static int MAX_ACCOUNT_COUNT=3;
@@ -23,6 +23,9 @@ public class DockHiddenAccountsTest {
         List<Entry> entries=dock.accountEntries();
         List<String> ids=new ArrayList<>();for(Entry entry:entries)ids.add(entry.id);
         if(!ids.equals(Arrays.asList("account_0","account_2")))throw new AssertionError("Dock exposed a hidden account: "+ids);
+        if (entries.get(0).account != 0 || entries.get(1).account != 2 || !entries.get(0).selected || entries.get(1).selected) {
+            throw new AssertionError("Account row lost its source index or selection");
+        }
         tw.nekomimi.nekogram.helpers.PasscodeHelper.hiddenAccount=2;
         entries.get(1).action.run();
         if(LaunchActivity.instance.switched!=-1)throw new AssertionError("An old menu switched to a newly hidden account");

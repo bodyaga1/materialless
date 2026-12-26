@@ -1,5 +1,7 @@
 package app.exteraless.plugins;
 
+import org.telegram.messenger.BuildVars;
+
 /**
  * Константы движка плагинов exteraless.
  * Аналог com.exteragram.messenger.plugins.PluginsConstants из exteraGram 12.9.0,
@@ -89,11 +91,12 @@ public final class PluginsConstants {
     /**
      * Версия приложения, о которой мы заявляем плагинам в проверке {@code __app_version__} / {@code __min_version__}.
      *
-     * Плагины пишутся под нумерацию exteraGram и просят, например, {@code >=11.12.0} или {@code >=12.5.1}.
-     * Своя версия клиента (1.4.x) для этой проверки не годится: все такие плагины получали
-     * «requires app …» и не включались. Значение — версия exteraGram, на API которой опирается клиент.
+     * Плагины пишутся под нумерацию exteraGram и просят, например, {@code >=11.12.0}, {@code >=12.5.1}
+     * или {@code >=13.1.1}. Своя версия клиента (materialless 1.9.x) для этой проверки не годится:
+     * все такие плагины получали «requires app …» и не включались. Значение — базовая версия
+     * Telegram/exteraGram (сейчас 13.3.1), на API которой опирается клиент.
      */
-    public static final String APP_COMPAT_VERSION = "12.9.2";
+    public static final String APP_COMPAT_VERSION = BuildVars.UPSTREAM_VERSION_NAME;
 
     /** Имя движка в карте getEngines(); плагины каталога берут его отсюда. */
     public static final String PYTHON = "python";
