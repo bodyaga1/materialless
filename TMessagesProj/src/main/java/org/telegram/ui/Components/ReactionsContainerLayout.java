@@ -4,6 +4,10 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import app.exteraless.premium.LocalPremiumReactions;
 
+import androidx.dynamicanimation.animation.FloatPropertyCompat;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
+
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.player.PlayerColors;
 
@@ -1676,13 +1680,47 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         }
     }
 
+    private static final FloatPropertyCompat<ReactionsContainerLayout> REVEAL_PROGRESS =
+            new FloatPropertyCompat<>("reactionReveal") {
+                @Override
+                public float getValue(ReactionsContainerLayout view) {
+                    return view.transitionProgress;
+                }
+
+                @Override
+                public void setValue(ReactionsContainerLayout view, float value) {
+                    view.setTransitionProgress(value);
+                }
+            };
+    private SpringAnimation revealSpring;
+
     public void startEnterAnimation(boolean animatePopup) {
         this.animatePopup = animatePopup;
+        if (revealSpring != null) revealSpring.cancel();
+        if (reactionColors != null) {
+            setAlpha(1f);
+            if (!MaterialMotion.enabled()) {
+                setTransitionProgress(1f);
+                return;
+            }
+            setTransitionProgress(.87f);
+            notificationsLocker.lock();
+            revealSpring = new SpringAnimation(this, REVEAL_PROGRESS, 1f);
+            revealSpring.setMinimumVisibleChange(.004f);
+            revealSpring.getSpring().setStiffness(SpringForce.STIFFNESS_HIGH)
+                    .setDampingRatio(SpringForce.DAMPING_RATIO_LOW_BOUNCY);
+            revealSpring.addEndListener((animation, canceled, value, velocity) -> {
+                revealSpring = null;
+                notificationsLocker.unlock();
+            });
+            revealSpring.start();
+            return;
+        }
         setTransitionProgress(0);
         setAlpha(1f);
         notificationsLocker.lock();
         ObjectAnimator animator = ObjectAnimator.ofFloat(this, TRANSITION_PROGRESS_VALUE, 0f, 1f);
-        animator.setDuration(reactionColors == null ? 250 : MaterialMotion.enabled() ? 170 : 0);
+        animator.setDuration(250);
         animator.setInterpolator(new OvershootInterpolator(.5f));
         animator.addListener(new AnimatorListenerAdapter() {
             @Override
@@ -1695,6 +1733,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     }
 
     public void startCloseAnimation() {
+        if (revealSpring != null) revealSpring.cancel();
         setTransitionProgress(0);
         setAlpha(1f);
         notificationsLocker.lock();
@@ -2637,6 +2676,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        if (revealSpring != null) revealSpring.cancel();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatInfoDidLoad);
         if (type == TYPE_MESSAGE_EFFECTS) {

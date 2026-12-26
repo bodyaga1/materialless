@@ -2140,6 +2140,8 @@ public class FloatingDockView extends LinearLayout {
         boolean leftAnchor;
         boolean finished;
 
+        SpringAnimation revealSpring;
+
         DockMenuGesture(PopupWindow window, View anchor, ScrollView scroll, LinearLayout rows) {
             this.window = window;
             this.anchor = anchor;
@@ -2164,6 +2166,7 @@ public class FloatingDockView extends LinearLayout {
             leftAnchor |= !contains(anchor, x, y);
             View row = null;
             if (leftAnchor) {
+                if (revealSpring != null) revealSpring.cancel();
                 scroll.animate().cancel();
                 scroll.setAlpha(1f);
                 scroll.setScaleY(1f);
@@ -2255,7 +2258,7 @@ public class FloatingDockView extends LinearLayout {
         final Context ctx = anchor.getContext();
         final FloatingDockStyle.Colors c = colors != null ? colors : FloatingDockStyle.compute(resourcesProvider);
         final PlayerColors palette = "profile".equals(key) && !(host instanceof PreviewHost)
-                ? PlayerColors.fromSeed(PlayerColors.noCoverSeed(resourcesProvider), PlayerColors.isDark(resourcesProvider)) : null;
+                ? PlayerColors.fromTheme(resourcesProvider) : null;
         final int textColor = palette == null ? FloatingDockStyle.readable(c.unsel, c.bar) : palette.onSurface;
 
         LinearLayout card = new LinearLayout(ctx);
@@ -2428,7 +2431,7 @@ public class FloatingDockView extends LinearLayout {
             }
             int duration = durationFor("menu");
             int reveal = FloatingDockConfig.num("menu_reveal");
-            if (palette != null && gesture == null && MaterialMotion.enabled()) {
+            if (palette != null && MaterialMotion.enabled()) {
                 scroll.setPivotY(down ? 0 : height);
                 scroll.setScaleY(.94f);
                 scroll.setAlpha(0f);
@@ -2436,6 +2439,7 @@ public class FloatingDockView extends LinearLayout {
                 SpringAnimation spring = new SpringAnimation(scroll, SpringAnimation.SCALE_Y, 1f);
                 spring.getSpring().setStiffness(SpringForce.STIFFNESS_MEDIUM)
                         .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY);
+                if (gesture != null) gesture.revealSpring = spring;
                 spring.start();
             } else if (duration > 0) {
                 scroll.setPivotX(position[0] + anchor.getWidth() / 2f - x);
