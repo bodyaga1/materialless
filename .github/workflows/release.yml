@@ -227,18 +227,76 @@ jobs:
           APK_DIR="TMessagesProj/build/outputs/apk/release"
           REVISION_DIR="TMessagesProj/build/generated/revisionNotes/changelog"
           PINNED_RELEASE_ID=""
-          read_release_state() {
-            local metadata
-            metadata=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
-              --jq ".[] | select(.tag_name == \"$TAG\") | [.id,.draft,.target_commitish] | @tsv")
+          PINNED_DRAFT_TAG=""
+          DRAFT_MARKER="<!-- materialless-release-tag:$TAG -->"
+          if [ "$CHANNEL" = beta ]; then
+            RELEASE_TITLE="materialless $TAG · Beta"
+            EXPECTED_PRERELEASE=true
+          else
+            RELEASE_TITLE="materialless $VERSION_LABEL"
+            EXPECTED_PRERELEASE=false
+          fi
+          parse_release_state() {
+            local release="$1" metadata
             RELEASE_ID=""
             DRAFT=""
             DRAFT_TARGET=""
-            if [ -n "$metadata" ]; then
-              [[ "$metadata" != *$'\n'* ]] || { echo "Ambiguous GitHub release for $TAG" >&2; exit 1; }
-              IFS=$'\t' read -r RELEASE_ID DRAFT DRAFT_TARGET <<< "$metadata"
-              [[ "$RELEASE_ID" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid GitHub release ID" >&2; exit 1; }
+            ACTUAL_TAG=""
+            [ "$release" != null ] || return 0
+            # A placeholder is owned only by an exact marker, target and title.
+            # An unmarked draft at this checkout is never adopted by its title.
+            jq -e --arg tag "$TAG" --arg commit "$CHECKOUT_COMMIT" \
+              --arg title "$RELEASE_TITLE" --arg marker "$DRAFT_MARKER" --arg pre "$EXPECTED_PRERELEASE" '
+              (.id | type == "number" and . > 0 and floor == .)
+              and (.draft | type == "boolean")
+              and .prerelease == ($pre == "true")
+              and (if .draft then
+                .target_commitish == $commit and .name == $title and
+                (.tag_name == $tag or
+                 ((.tag_name // "" | test("^untagged-[0-9a-f]{20}$")) and
+                  ((.body // "" | split("\n") | index($marker)) != null)))
+              else .tag_name == $tag end)' <<< "$release" > /dev/null || \
+                { echo "Unexpected or unowned GitHub release/draft for $TAG; review it manually" >&2; exit 1; }
+            metadata=$(jq -er '[.id,.draft,.target_commitish,.tag_name] | @tsv' <<< "$release")
+            IFS=$'\t' read -r RELEASE_ID DRAFT DRAFT_TARGET ACTUAL_TAG <<< "$metadata"
+            [[ "$RELEASE_ID" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid GitHub release ID" >&2; exit 1; }
+            if [ -n "$PINNED_RELEASE_ID" ]; then
+              [ "$RELEASE_ID" = "$PINNED_RELEASE_ID" ] || { echo "GitHub draft identity changed" >&2; exit 1; }
+              [ "$ACTUAL_TAG" = "$TAG" ] || { [ "$DRAFT" = true ] && [ "$ACTUAL_TAG" = "$PINNED_DRAFT_TAG" ]; } || \
+                { echo "GitHub draft tag identity changed" >&2; exit 1; }
             fi
+          }
+          read_release_state() {
+            local release
+            if [ -n "$PINNED_RELEASE_ID" ]; then
+              release=$(gh api "repos/$GITHUB_REPOSITORY/releases/$PINNED_RELEASE_ID")
+            else
+              # Find exact tags and retryable drafts. A different-target unmarked
+              # orphan is ignored, but an unmarked same-target candidate fails closed.
+              release=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" | jq -cs --arg tag "$TAG" \
+                --arg marker "$DRAFT_MARKER" --arg title "$RELEASE_TITLE" --arg commit "$CHECKOUT_COMMIT" '
+                map(.[]) | map(select(.tag_name == $tag or
+                  (.draft == true and (.tag_name // "" | test("^untagged-[0-9a-f]{20}$")) and
+                   (((.body // "" | split("\n") | index($marker)) != null) or
+                    (.name == $title and .target_commitish == $commit))))) |
+                if length == 1 then .[0] elif length == 0 then null
+                else error("Ambiguous GitHub release/draft for intended tag") end')
+            fi
+            parse_release_state "$release"
+          }
+          create_reviewed_draft() {
+            local release
+            printf '\n\n%s\n' "$DRAFT_MARKER" >> "$NOTES_FILE"
+            # GitHub may return an untagged placeholder even for the intended
+            # tag. Bind subsequent operations to the authoritative API ID.
+            release=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$TAG" -f target_commitish="$CHECKOUT_COMMIT" -f name="$RELEASE_TITLE" \
+              -F "body=@$NOTES_FILE" -F draft=true -F prerelease="$EXPECTED_PRERELEASE" -f make_latest=false)
+            parse_release_state "$release"
+            [ "$DRAFT" = true ] || { echo "Draft create returned a non-draft release" >&2; exit 1; }
+            PINNED_RELEASE_ID="$RELEASE_ID"
+            PINNED_DRAFT_TAG="$ACTUAL_TAG"
+            verify_release_target
           }
           verify_release_target() {
             local remote_tags
@@ -300,6 +358,7 @@ jobs:
             verify_remote_assets
             verify_beta_publication
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$PINNED_RELEASE_ID" \
+              -f tag_name="$TAG" -f target_commitish="$CHECKOUT_COMMIT" \
               -F draft=false -F prerelease="$prerelease" -f make_latest="$latest" > /dev/null
             # Detect any external concurrent edit before notifying Telegram. Never
             # silently remove assets or revert an already-published release.
@@ -314,7 +373,10 @@ jobs:
           }
           read_release_state
           verify_release_target
-          if [ "$DRAFT" = true ]; then PINNED_RELEASE_ID="$RELEASE_ID"; fi
+          if [ "$DRAFT" = true ]; then
+            PINNED_RELEASE_ID="$RELEASE_ID"
+            PINNED_DRAFT_TAG="$ACTUAL_TAG"
+          fi
           if [ "$DRAFT" = false ]; then
             echo "$TAG is already published"
           else
@@ -323,8 +385,7 @@ jobs:
               if [ "$DRAFT" != true ]; then
                 python3 .github/scripts/release_notes.py "$TAG" "$SHORT" --channel beta \
                   --commits "$CI_COMMITS_FILE" > "$NOTES_FILE"
-                gh release create "$TAG" --draft --target "$CHECKOUT_COMMIT" --prerelease --latest=false \
-                  --title "materialless $TAG · Beta" --notes-file "$NOTES_FILE"
+                create_reviewed_draft
               fi
               upload_and_publish true false
             else
@@ -334,8 +395,7 @@ jobs:
                   --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > "$STABLE_TAGS_FILE"
                 python3 .github/scripts/release_notes.py "$VERSION_LABEL" "$SHORT" --channel stable \
                   --published-stable-tags "$STABLE_TAGS_FILE" --commits "$CI_COMMITS_FILE" > "$NOTES_FILE"
-                gh release create "$TAG" --draft --target "$CHECKOUT_COMMIT" --latest=false \
-                  --title "materialless $VERSION_LABEL" --notes-file "$NOTES_FILE"
+                create_reviewed_draft
               fi
               upload_and_publish false true
             fi

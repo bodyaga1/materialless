@@ -30,7 +30,7 @@ s = json.loads(p.read_text())
 s["calls"].append(args)
 repo = "repos/owner/repo/releases"
 release = s["release"]
-rid = str(release["id"])
+rid = str(release["id"]) if release else ""
 # Persist calls even when the real shell is expected to abort.
 def save(): p.write_text(json.dumps(s))
 def output(value): print(json.dumps(value))
@@ -38,9 +38,33 @@ if args[:2] == ["api", repo + "/latest"]:
     save()
     if s.get("inject") == "missing_stable": raise SystemExit(1)
     print("1.9.2-v2")
-elif args[:2] == ["api", "--paginate"] and repo in args:
+elif args[:3] == ["api", "--paginate", repo]:
     save()
-    print(f'{rid}\t{str(release["draft"]).lower()}\t{release["target_commitish"]}')
+    if "--jq" in args:  # Stable notes history
+        print("v1.9.2")
+    else:
+        output(s.get("old_releases", []))
+        output([release] if release else [])
+elif args == ["api", f"{repo}/{rid}"] and release:
+    save()
+    output(release)
+elif args[:4] == ["api", "--method", "POST", repo]:
+    assert release is None and not s["assets"], args
+    fields = dict(a.split("=", 1) for a in args[4:] if "=" in a)
+    assert fields["draft"] == "true" and fields["make_latest"] == "false"
+    assert fields["tag_name"] == os.environ["RELEASE_TAG"]
+    assert fields["target_commitish"] == "a" * 40
+    body = Path(fields["body"][1:]).read_text()
+    release = {"id": 42, "draft": True, "target_commitish": fields["target_commitish"],
+               "tag_name": "untagged-" + "9" * 20, "prerelease": fields["prerelease"] == "true",
+               "name": fields["name"], "body": body}
+    if s.get("inject") == "create_wrong_target":
+        release["target_commitish"] = "b" * 40
+    if s.get("inject") == "create_wrong_marker":
+        release["body"] = "unowned"
+    s["release"] = release
+    save()
+    output(release)
 elif args[:2] == ["api", "--paginate"] and args[2] == f"{repo}/{rid}/assets?per_page=100":
     save()
     # Match gh api's concatenated JSON responses across multiple pages.
@@ -60,6 +84,8 @@ elif args[:3] == ["api", "--method", "POST"]:
         s["injected"] = True
     if s.get("inject") == "replace_draft":
         release["id"] += 1
+    if s.get("inject") == "replace_placeholder":
+        release["tag_name"] = "untagged-" + "8" * 20
     if s.get("inject") == "beta_moves_after_upload":
         s["beta_head"] = "c" * 40
     save()
@@ -67,6 +93,9 @@ elif args[:3] == ["api", "--method", "POST"]:
 elif args[:3] == ["api", "--method", "PATCH"]:
     assert args[3] == f"{repo}/{rid}" and release["draft"], args
     assert "draft=false" in args and ("prerelease=true" in args or "prerelease=false" in args), args
+    assert "tag_name=" + os.environ["RELEASE_TAG"] in args
+    assert "target_commitish=" + "a" * 40 in args
+    release["tag_name"] = os.environ["RELEASE_TAG"]
     release["draft"] = False
     if s.get("inject") == "stale_after_publish":
         s["assets"].append({"id": 901, "name": "old.zip", "state": "uploaded", "size": 1, "digest": "sha256:" + "c" * 64})
@@ -85,9 +114,11 @@ import json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
 s = json.loads(Path(os.environ["MOCK_RELEASE_STATE"]).read_text())
-sha = s["release"]["target_commitish"]
+sha = "a" * 40
 if args == ["rev-parse", "HEAD"]: print(sha)
-elif args[:3] == ["ls-remote", "--tags", "origin"]: print(sha + "\trefs/tags/" + os.environ["RELEASE_TAG"])
+elif args[:3] == ["ls-remote", "--tags", "origin"]:
+    if s["release"] and s["release"]["tag_name"] == os.environ["RELEASE_TAG"]:
+        print(s["release"]["target_commitish"] + "\trefs/tags/" + os.environ["RELEASE_TAG"])
 elif args == ["check-ref-format", "refs/tags/1.9.2-v2"]: pass
 elif args == ["ls-remote", "--exit-code", "origin", "refs/tags/1.9.2-v2", "refs/tags/1.9.2-v2^{}"]:
     print("b" * 40 + "\trefs/tags/1.9.2-v2")
@@ -122,8 +153,18 @@ class ReleaseAssetTests(unittest.TestCase):
         manifest.write_text(json.dumps(expected))
         (path / "TMessagesProj/build/release-version.txt").write_text(version)
         (path / ".github/scripts").mkdir(parents=True)
-        for script in ("verify_release_assets.py", "verify_release_target.py"):
+        for script in ("verify_release_assets.py", "verify_release_target.py", "release_notes.py", "revision_notes.py"):
             shutil.copyfile(SCRIPTS / script, path / ".github/scripts" / script)
+        curated_dir = path / ".github/changelog"
+        assets_dir = path / "TMessagesProj/src/main/assets/changelog"
+        curated_dir.mkdir(parents=True)
+        assets_dir.mkdir(parents=True)
+        for lang in ("ru", "en"):
+            notes = f"## {tag}\n- {lang} fixture notes\n"
+            (curated_dir / f"{lang}.md").write_text(notes)
+            (assets_dir / f"{lang}.md").write_text(notes)
+        commits = path / "commits.txt"
+        commits.write_text("Test commit\n")
         bin_dir = path / "bin"
         bin_dir.mkdir()
         for tool, code in (("git", FAKE_GIT), ("gh", FAKE_GH)):
@@ -131,14 +172,19 @@ class ReleaseAssetTests(unittest.TestCase):
             executable.write_text(code)
             executable.chmod(0o755)
         remote = [record(name, value, i + 1) for i, (name, value) in enumerate(expected.items())]
-        state = {"release": {"id": 42, "draft": True, "target_commitish": SHA}, "assets": remote if present == "all" else remote[:1], "calls": [], "inject": inject}
+        release = {"id": 42, "draft": True, "target_commitish": SHA, "tag_name": tag,
+                   "prerelease": channel == "beta", "body": "Existing notes",
+                   "name": f"materialless {tag} · Beta" if channel == "beta" else f"materialless {version}"}
+        state = {"release": release, "assets": remote if present == "all" else remote[:1],
+                 "calls": [], "inject": inject}
         p = path / "remote.json"
         p.write_text(json.dumps(state))
         out = path / "output"
         env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ["PATH"],
                    MOCK_RELEASE_STATE=str(p), CHANNEL=channel, RELEASE_TAG=tag,
                    GITHUB_REPOSITORY="owner/repo", RUNNER_TEMP=str(path), GITHUB_OUTPUT=str(out),
-                   VERSION_BASE=version, VERSION_SUFFIX=suffix, VERSION_CODE="1348")
+                   VERSION_BASE=version, VERSION_SUFFIX=suffix, VERSION_CODE="1348",
+                   CI_COMMITS_FILE=str(commits))
         return expected, p, env, out, apk
 
     def run_publish(self, path, state, env, out):
@@ -242,6 +288,68 @@ class ReleaseAssetTests(unittest.TestCase):
                 if inject == "beta_moves_after_upload":
                     self.assertTrue(any("POST" in call for call in current["calls"]))
                     self.assertIn("Beta branch moved during build", result.stderr)
+
+    def test_create_placeholder_draft_ignores_different_target_unmarked_orphan(self):
+        for channel in ("stable", "beta"):
+            with self.subTest(channel=channel), tempfile.TemporaryDirectory() as work:
+                path = Path(work)
+                expected, state, env, out, _ = self.fixture(path, channel)
+                current = json.loads(state.read_text())
+                orphan = dict(current["release"], id=77, tag_name="untagged-" + "7"*20,
+                              target_commitish="b"*40)
+                current.update(release=None, assets=[], old_releases=[orphan])
+                state.write_text(json.dumps(current))
+                result, current, published = self.run_publish(path, state, env, out)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(published)
+                self.assertEqual(current["release"]["tag_name"], env["RELEASE_TAG"])
+                self.assertEqual(current["old_releases"], [orphan])
+                self.assertEqual(assets.check_assets(expected, [current["assets"]]), [])
+                self.assertEqual(len([c for c in current["calls"] if c[:4] ==
+                                     ["api", "--method", "POST", "repos/owner/repo/releases"]]), 1)
+                self.assertTrue(any(c == ["api", "repos/owner/repo/releases/42"] for c in current["calls"]))
+
+    def test_marked_placeholder_retry_and_ambiguous_or_unowned_drafts(self):
+        for mode in ("marked", "unmarked", "ambiguous", "wrong_target", "changed_placeholder"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as work:
+                path = Path(work)
+                expected, state, env, out, _ = self.fixture(path, "beta", "some")
+                current = json.loads(state.read_text())
+                release = current["release"]
+                release["tag_name"] = "untagged-" + "9"*20
+                if mode != "unmarked":
+                    release["body"] += "\n<!-- materialless-release-tag:" + env["RELEASE_TAG"] + " -->\n"
+                if mode == "ambiguous":
+                    current["old_releases"] = [dict(release, id=43)]
+                if mode == "wrong_target":
+                    release["target_commitish"] = "b"*40
+                if mode == "changed_placeholder":
+                    current["inject"] = "replace_placeholder"
+                state.write_text(json.dumps(current))
+                result, current, published = self.run_publish(path, state, env, out)
+                self.assertEqual(result.returncode == 0, mode == "marked", result.stderr)
+                self.assertEqual(published, mode == "marked")
+                if mode == "marked":
+                    self.assertEqual(assets.check_assets(expected, [current["assets"]]), [])
+                else:
+                    self.assertFalse(any("PATCH" in call for call in current["calls"]))
+                self.assertFalse(any(call[:4] ==
+                                     ["api", "--method", "POST", "repos/owner/repo/releases"]
+                                     for call in current["calls"]))
+
+    def test_wrong_create_response_never_uploads_or_publishes(self):
+        for inject in ("create_wrong_target", "create_wrong_marker"):
+            with self.subTest(inject=inject), tempfile.TemporaryDirectory() as work:
+                path = Path(work)
+                _, state, env, out, _ = self.fixture(path, "beta", inject=inject)
+                current = json.loads(state.read_text())
+                current.update(release=None, assets=[])
+                state.write_text(json.dumps(current))
+                result, current, published = self.run_publish(path, state, env, out)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(published)
+                self.assertFalse(any("PATCH" in call or any("uploads.github.com" in a for a in call)
+                                     for call in current["calls"]))
 
     def test_beta_publication_never_deletes_previous_releases(self):
         self.assertNotIn("gh release delete", PUBLISH)
