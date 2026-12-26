@@ -6,6 +6,8 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -34,7 +36,14 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
+
+import app.exteraless.player.PlayerColors;
+import app.exteraless.settingslist.ExpressiveSettings;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
@@ -48,6 +57,10 @@ import org.telegram.ui.ChatActivity;
 import org.telegram.ui.ContactsActivity;
 import org.telegram.ui.DialogsActivity;
 import org.telegram.ui.LaunchActivity;
+import org.telegram.ui.LoginActivity;
+import org.telegram.ui.Components.AvatarDrawable;
+import org.telegram.ui.Components.BackupImageView;
+import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.ProfileActivity;
 import org.telegram.ui.SettingsActivity;
 
@@ -144,6 +157,8 @@ public class FloatingDockView extends LinearLayout {
         CharSequence label;
         String icon;
         boolean selected;
+        boolean addAccount;
+        int account = -1;
         Runnable action;
     }
 
@@ -1960,7 +1975,7 @@ public class FloatingDockView extends LinearLayout {
             Entry e = new Entry();
             e.id = "account_" + account;
             e.label = name.trim();
-            e.icon = "profile";
+            e.account = account;
             e.selected = account == current;
             e.action = () -> switchAccount(acc);
             byAccount.put(account, e);
@@ -2035,6 +2050,23 @@ public class FloatingDockView extends LinearLayout {
             case "profile":
                 try {
                     entries.addAll(accountEntries());
+                    int limit = UserConfig.hasPremiumOnAccounts()
+                            ? UserConfig.MAX_ACCOUNT_COUNT : UserConfig.MAX_ACCOUNT_DEFAULT_COUNT;
+                    if (UserConfig.getActivatedAccountsCount() < limit) {
+                        Entry add = new Entry();
+                        add.addAccount = true;
+                        add.label = LocaleController.getString(R.string.AddAccount);
+                        add.action = () -> {
+                            if (LaunchActivity.instance == null || UserConfig.getActivatedAccountsCount() >= limit) return;
+                            for (int slot = UserConfig.MAX_ACCOUNT_COUNT - 1; slot >= 0; slot--) {
+                                if (!UserConfig.getInstance(slot).isClientActivated()) {
+                                    LaunchActivity.instance.presentFragment(new LoginActivity(slot));
+                                    return;
+                                }
+                            }
+                        };
+                        entries.add(add);
+                    }
                 } catch (Throwable e) {
                     log("account list unavailable: " + e);
                 }
@@ -2139,7 +2171,7 @@ public class FloatingDockView extends LinearLayout {
                 if (contains(scroll, x, y)) {
                     for (int i = 1; i < rows.getChildCount(); i++) {
                         View candidate = rows.getChildAt(i);
-                        if (contains(candidate, x, y)) {
+                        if (candidate.isClickable() && contains(candidate, x, y)) {
                             row = candidate;
                             break;
                         }
@@ -2176,6 +2208,45 @@ public class FloatingDockView extends LinearLayout {
         }
     }
 
+    private View accountAvatar(Context context, Entry entry, PlayerColors palette) {
+        final TLRPC.User user = UserConfig.getInstance(entry.account).getCurrentUser();
+        BackupImageView avatar = new BackupImageView(context) {
+            private final Path outer = new Path();
+            private final Path inner = new Path();
+
+            @Override
+            protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+                super.onSizeChanged(w, h, oldw, oldh);
+                float r = Math.min(w, h) / 2f;
+                outer.rewind();
+                inner.rewind();
+                if (entry.selected) {
+                    ExpressiveSettings.cookie(outer, w / 2f, h / 2f, r, 8, .079f);
+                    ExpressiveSettings.cookie(inner, w / 2f, h / 2f, r - dp(2), 8, .079f);
+                } else {
+                    inner.addCircle(w / 2f, h / 2f, r - dp(2), Path.Direction.CW);
+                }
+            }
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                int save = canvas.save();
+                if (entry.selected) {
+                    canvas.clipPath(outer);
+                    canvas.drawColor(palette.primary);
+                }
+                canvas.clipPath(inner);
+                super.onDraw(canvas);
+                canvas.restoreToCount(save);
+            }
+        };
+        AvatarDrawable fallback = new AvatarDrawable();
+        if (user != null) fallback.setInfo(entry.account, user);
+        avatar.getImageReceiver().setCurrentAccount(entry.account);
+        avatar.setForUserOrChat(user, fallback);
+        return avatar;
+    }
+
     private boolean showTabMenu(String key, View anchor) {
         if (!attached || anchor == null || !anchor.isAttachedToWindow()) {
             return false;
@@ -2183,15 +2254,17 @@ public class FloatingDockView extends LinearLayout {
         dismissPopup();
         final Context ctx = anchor.getContext();
         final FloatingDockStyle.Colors c = colors != null ? colors : FloatingDockStyle.compute(resourcesProvider);
-        final int textColor = FloatingDockStyle.readable(c.unsel, c.bar);
+        final PlayerColors palette = "profile".equals(key) && !(host instanceof PreviewHost)
+                ? PlayerColors.fromSeed(PlayerColors.noCoverSeed(resourcesProvider), PlayerColors.isDark(resourcesProvider)) : null;
+        final int textColor = palette == null ? FloatingDockStyle.readable(c.unsel, c.bar) : palette.onSurface;
 
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(VERTICAL);
         card.setPadding(dp(8), dp(8), dp(8), dp(8));
         int radius = dp(FloatingDockConfig.num("menu_radius"));
-        GradientDrawable background = FloatingDockStyle.pill(c.bar, radius);
+        GradientDrawable background = FloatingDockStyle.pill(palette == null ? c.bar : palette.surfaceContainer, radius);
         background.setCornerRadius(radius);
-        background.setStroke(dp(FloatingDockConfig.num("border_width")), FloatingDockStyle.opaque(c.border));
+        background.setStroke(dp(FloatingDockConfig.num("border_width")), palette == null ? FloatingDockStyle.opaque(c.border) : palette.outlineVariant);
 
         TextView heading = new TextView(ctx);
         heading.setText(labelOf(key));
@@ -2212,43 +2285,87 @@ public class FloatingDockView extends LinearLayout {
             row.setPadding(dp(12), dp(4), dp(12), dp(4));
             row.setMinimumHeight(dp(FloatingDockConfig.num("menu_row_height")));
             row.setFocusable(true);
-            int rgb = entry.selected ? FloatingDockStyle.readable(c.sel, c.indicator) : textColor;
+            boolean isAccount = entry.account >= 0;
+            int rgb = entry.selected && palette != null ? palette.onSecondaryContainer : textColor;
             if (entry.selected) {
-                int ir = dp(FloatingDockConfig.num("indicator_radius"));
-                row.setBackground(FloatingDockStyle.pill(c.indicator, ir > 0 ? ir : dp(16)));
+                row.setBackground(FloatingDockStyle.pill(palette.secondaryContainer, dp(18)));
                 row.setSelected(true);
             }
-            FloatingDockStyle.touchFeedback(row, rgb, dp(16), true);
-            ImageView icon = new ImageView(ctx);
-            icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            icon.setImageDrawable(FloatingDockIcons.icon(ctx, entry.icon, rgb, false, dp(22)));
-            int menuIcons = FloatingDockConfig.num("menu_icon_style");
-            if (menuIcons == 0) {
-                icon.setPadding(dp(5), dp(5), dp(5), dp(5));
-                icon.setBackground(FloatingDockStyle.pill(c.indicator, dp(16)));
+            if (isAccount || entry.addAccount) {
+                row.setMinimumHeight(dp(54));
+                if (MaterialMotion.enabled()) ScaleStateListAnimator.apply(row, .035f, 1.15f);
             }
-            int menuIconSize = dp(menuIcons == 0 ? 32 : 24);
-            if (menuIcons != 2) row.addView(icon, new LinearLayout.LayoutParams(menuIconSize, menuIconSize));
+            FloatingDockStyle.touchFeedback(row, rgb, dp(18), true);
+            int menuIcons = FloatingDockConfig.num("menu_icon_style");
+            View icon;
+            if (isAccount) {
+                icon = accountAvatar(ctx, entry, palette);
+            } else {
+                ImageView image = new ImageView(ctx);
+                if (entry.addAccount) {
+                    image.setImageResource(R.drawable.msg_addbot);
+                    image.setColorFilter(palette.primary);
+                } else {
+                    image.setImageDrawable(FloatingDockIcons.icon(ctx, entry.icon, rgb, false, dp(22)));
+                }
+                if (menuIcons == 0 || entry.addAccount) {
+                    image.setPadding(dp(6), dp(6), dp(6), dp(6));
+                    image.setBackground(FloatingDockStyle.pill(palette == null ? c.indicator : palette.surfaceHigh, dp(16)));
+                }
+                icon = image;
+            }
+            icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            int menuIconSize = dp(palette != null ? 40 : menuIcons == 0 ? 32 : 24);
+            boolean showIcon = palette != null || menuIcons != 2;
+            if (showIcon) row.addView(icon, new LinearLayout.LayoutParams(menuIconSize, menuIconSize));
             TextView label = new TextView(ctx);
-            label.setText(entry.selected ? TextUtils.concat(entry.label, "  ✓") : entry.label);
+            label.setText(entry.label);
             label.setTextColor(FloatingDockStyle.opaque(rgb));
             label.setTextSize(15f);
             label.setMaxLines(2);
             label.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
-            if (menuIcons != 2) lp.setMarginStart(dp(12));
+            if (showIcon) lp.setMarginStart(dp(12));
             row.addView(label, lp);
+            if (isAccount) {
+                TextView check = new TextView(ctx);
+                check.setText("✓");
+                check.setGravity(Gravity.CENTER);
+                check.setTextColor(palette.primary);
+                check.setVisibility(entry.selected ? VISIBLE : INVISIBLE);
+                check.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+                row.addView(check, new LinearLayout.LayoutParams(dp(26), -2));
+            }
             row.setContentDescription(label.getText());
             row.setOnClickListener(v -> {
                 if (window != popup || !attached) {
                     return;
                 }
-                dismissPopup();
-                if (host.getCurrentAccount() == account) {
-                    entry.action.run();
+                if (isAccount || entry.addAccount) haptic(v);
+                Runnable action = () -> {
+                    if (window != popup) return;
+                    dismissPopup();
+                    if (attached && host.getCurrentAccount() == account && actionToken == myActionToken) entry.action.run();
+                };
+                if (palette != null && window.getContentView().isEnabled() && MaterialMotion.enabled()) {
+                    View content = window.getContentView();
+                    content.setEnabled(false);
+                    content.animate().cancel();
+                    content.animate().alpha(0f).scaleY(.95f).setDuration(MaterialMotion.PRESS)
+                            .withEndAction(action).start();
+                } else if (window.getContentView().isEnabled()) {
+                    action.run();
                 }
             });
-            card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+            if (entry.addAccount) {
+                View divider = new View(ctx);
+                divider.setBackgroundColor(palette.outlineVariant);
+                LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(-1, dp(1));
+                dividerParams.setMargins(dp(12), dp(6), dp(12), dp(6));
+                card.addView(divider, dividerParams);
+            }
+            card.addView(row, rowParams);
         }
 
         ScrollView scroll = new ScrollView(ctx);
@@ -2311,7 +2428,16 @@ public class FloatingDockView extends LinearLayout {
             }
             int duration = durationFor("menu");
             int reveal = FloatingDockConfig.num("menu_reveal");
-            if (duration > 0) {
+            if (palette != null && gesture == null && MaterialMotion.enabled()) {
+                scroll.setPivotY(down ? 0 : height);
+                scroll.setScaleY(.94f);
+                scroll.setAlpha(0f);
+                scroll.animate().alpha(1f).setDuration(MaterialMotion.PRESS).start();
+                SpringAnimation spring = new SpringAnimation(scroll, SpringAnimation.SCALE_Y, 1f);
+                spring.getSpring().setStiffness(SpringForce.STIFFNESS_MEDIUM)
+                        .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY);
+                spring.start();
+            } else if (duration > 0) {
                 scroll.setPivotX(position[0] + anchor.getWidth() / 2f - x);
                 scroll.setPivotY(down ? 0 : height);
                 scroll.setAlpha(0f);
