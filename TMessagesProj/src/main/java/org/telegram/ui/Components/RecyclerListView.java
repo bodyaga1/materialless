@@ -1204,7 +1204,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                         final float y = e.getY();
                         onChildPressed(cv, x, y, true);
                         final View view = cv;
-                        final int position = currentChildPosition;
+                        final int position = getClickChildPosition(view);
                         if (instantClick && position != -1) {
                             app.exteraless.appearance.TapFeedback.perform(view);
                             try {
@@ -1230,7 +1230,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                                             view.playSoundEffect(SoundEffectConstants.CLICK);
                                         } catch (Exception ignore) {}
                                         view.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_CLICKED);
-                                        if (position != -1) {
+                                        if (position != NO_POSITION && getClickChildPosition(view) == position) {
                                             app.exteraless.appearance.TapFeedback.perform(view);
                                             if (onItemClickListener != null) {
                                                 onItemClickListener.onItemClick(view, position);
@@ -1243,7 +1243,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                             }
                         }, ViewConfiguration.getPressedStateDuration());
 
-                        if (selectChildRunnable != null) {
+                        if (selectChildRunnable != null && currentChildView == cv) {
                             AndroidUtilities.cancelRunOnUIThread(selectChildRunnable);
                             selectChildRunnable = null;
                             currentChildView = null;
