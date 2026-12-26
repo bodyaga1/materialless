@@ -2845,14 +2845,6 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     }
 
     private void drawSelector(Canvas canvas) {
-        if (selectorView instanceof app.exteraless.settingslist.ExpressivePreference preference
-                && removeHighlighSelectionRunnable != null) {
-            canvas.save();
-            canvas.translate(preference.getLeft(), preference.getTop());
-            preference.drawLinkHighlight(canvas, Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
-            canvas.restore();
-            return;
-        }
         if (selectorView instanceof app.exteraless.settingslist.ExpressivePreference
                 && removeHighlighSelectionRunnable == null) return;
         if (sectionsItemDecoration != null || materialSettings) {
@@ -2946,6 +2938,14 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         super.dispatchDraw(canvas);
         if (drawSelection && !drawSelectorBehind) {
             drawSelectors2(canvas);
+        }
+        if (selectorView instanceof app.exteraless.settingslist.ExpressivePreference preference
+                && removeHighlighSelectionRunnable != null && highlightPosition != NO_POSITION
+                && getChildAdapterPosition(preference) == highlightPosition) {
+            canvas.save();
+            canvas.translate(preference.getX(), preference.getY());
+            preference.drawLinkHighlight(canvas, Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
+            canvas.restore();
         }
         if (materialSettings && removeHighlighSelectionRunnable != null && selectorView != null
                 && highlightPosition != NO_POSITION && getChildAdapterPosition(selectorView) == highlightPosition) {
