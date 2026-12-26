@@ -114,6 +114,16 @@ public class SettingsNavigationTest {
     static class SharedLocalPremium {
         static boolean hasGiftSession(int account) { return false; }
         static boolean enabled(long userId) { return false; }
+        static final Set<Long> hiddenDecorations = new HashSet<>();
+        static boolean hideNameDecoration(long userId) {
+            return hiddenDecorations.contains(userId);
+        }
+
+        static void setHideNameDecoration(int account, boolean hide) {
+            long userId = org.telegram.messenger.UserConfig.getInstance(account).getClientUserId();
+            if (hide) hiddenDecorations.add(userId);
+            else hiddenDecorations.remove(userId);
+        }
     }
     static class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         int currentAccount;
@@ -143,8 +153,19 @@ public class SettingsNavigationTest {
         MateriallessSettingsActivity premium = (MateriallessSettingsActivity) root.open("localPremiumMenu");
         premium.updateRows();
         premium.verifyRows();
+        expect(premium.rows.stream().noneMatch(row -> "hideLocalPremiumNameDecoration".equals(row.key)),
+                "name decoration setting is shown only when Local Premium is enabled");
         premium.open("localPremium");
+        premium.updateRows();
         expect(premium.find("localPremium").checked.getAsBoolean(), "Local Premium switch is on its own page");
+        expect(!premium.find("hideLocalPremiumNameDecoration").checked.getAsBoolean(), "name decoration is visible by default");
+        premium.open("hideLocalPremiumNameDecoration");
+        premium.updateRows();
+        expect(premium.find("hideLocalPremiumNameDecoration").checked.getAsBoolean()
+                        && premium.find("localPremium").checked.getAsBoolean(),
+                "hiding the name decoration keeps Local Premium enabled");
+        premium.open("hideLocalPremiumNameDecoration");
+        expect(!premium.find("hideLocalPremiumNameDecoration").checked.getAsBoolean(), "name decoration can be restored");
         premium.open("localPremiumReactions");
         expect(premium.linkRequested && premium.find("localPremiumReactions").checked == null,
                 "account linking is reachable without an extra switch");

@@ -1,3 +1,26 @@
+## 1.9.2-beta.1
+- Updated account recovery sheets, themed actions and shaped icons.
+- Smoothed settings switches and made the forwarding copy button opaque.
+- Separated story reply controls and improved small profile avatar quality.
+- Fixed settings link recognition and card outline highlighting.
+
+## 1.9.2
+- Aligned the sign-in header buttons with the edges used in proxy settings.
+- Restyled the phone-number confirmation, call permission, and official-app prompts in Material 3 Expressive with system fonts.
+- The phone country picker uses theme colors and keeps the search field in place. Header buttons have individual surfaces.
+- Restyled the new sign-in warning with a rounded card and distinct confirmation and denial buttons.
+
+**v2 updates**
+- Phone confirmation actions have equal widths, and the change-number prompt shows the current number on its own surface.
+- Local Premium emoji are visible in chats and recipient pickers. A new setting hides the name star and emoji while preserving Premium features and badges.
+- Profile avatars with stories have two rings, with the level badge overlaid. Closing a story smoothly restores the cookie shape.
+- Updated the story reply field to match materialless and restored exteraless switch geometry and motion.
+
+## 1.9.1
+- Updates are split into Stable and Beta channels: update settings now include a “Get beta updates” switch.
+- Beta builds are published as pre-releases, show a Beta badge in the changelog, and are excluded from the stable channel while the switch is off.
+- The Select Range button no longer falls back to Reply and shows a hint when a range cannot be selected yet.
+
 ## 1.9.0
 - Added an opaque themed background to the chat mini-player so messages no longer show through it.
 - The mini-player now applies appearance settings for shape, cover, colors, compact mode, artist visibility and buttons.

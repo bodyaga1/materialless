@@ -7,7 +7,10 @@ import android.os.SystemClock;
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.UserObject;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
@@ -20,9 +23,9 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -43,7 +46,7 @@ public final class SharedLocalPremium {
     // Profile and subscription state below is accessed on the UI thread.
     private static final HashMap<Long, Boolean> changing = new HashMap<>();
     private static final LinkedHashMap<Long, CachedProfile> profiles = new LinkedHashMap<>(32, .75f, true);
-    private static final HashMap<Long, ArrayList<Runnable>> loading = new HashMap<>();
+    private static final HashMap<Long, LinkedHashSet<Runnable>> loading = new HashMap<>();
 
     private record BadgeAccess(boolean allowed, long expires) {}
     private static final HashMap<Long, BadgeAccess> badgeAccess = new HashMap<>();
@@ -75,6 +78,64 @@ public final class SharedLocalPremium {
         }
     }
 
+    public static boolean hideNameDecoration(long userId) {
+        return prefs().getBoolean("hide_name_decoration_" + userId, false);
+    }
+
+    public static void setHideNameDecoration(int account, boolean hide) {
+        long userId = UserConfig.getInstance(account).getClientUserId();
+        if (userId <= 0) return;
+        prefs().edit().putBoolean("hide_name_decoration_" + userId, hide).apply();
+        appearanceChanged(account);
+        for (int i = 0; i < UserConfig.MAX_ACCOUNT_COUNT; i++) {
+            if (UserConfig.getInstance(i).isClientActivated()) {
+                NotificationCenter.getInstance(i).postNotificationName(
+                        NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_EMOJI_STATUS);
+            }
+        }
+    }
+
+    /** Resolves the name ornament without modifying Telegram's user or premium state. */
+    public static TLRPC.EmojiStatus nameStatus(TLRPC.User user) {
+        if (user == null || MessagesController.isSupportUser(user)) return null;
+        long serverStatus = DialogObject.getEmojiStatusDocumentId(user.emoji_status);
+        long documentId;
+        if (LocalPremiumStatusHelper.isLocalUser(user.id)) {
+            Long local = LocalPremiumStatusHelper.getDocumentId(user);
+            boolean hidden = hideNameDecoration(user.id);
+            // The status selected on this device is also cached in User.emoji_status.
+            if (serverStatus != 0 && (user.premium || !hidden || local == null || serverStatus != local)) {
+                return user.emoji_status;
+            }
+            documentId = !hidden && local != null ? local : 0;
+        } else {
+            if (serverStatus != 0) return user.emoji_status;
+            Appearance shared = appearance(user.id);
+            documentId = shared != null && shared.icon ? shared.activeStatusDocumentId() : 0;
+        }
+        if (documentId == 0) return null;
+        TLRPC.TL_emojiStatus status = new TLRPC.TL_emojiStatus();
+        status.document_id = documentId;
+        return status;
+    }
+
+    public static boolean showNameStar(TLRPC.User user) {
+        if (user == null || MessagesController.isSupportUser(user)) return false;
+        if (user.premium) return true;
+        if (LocalPremiumStatusHelper.isLocalUser(user.id)) {
+            return NekoConfig.localPremium.Bool() && !hideNameDecoration(user.id);
+        }
+        Appearance shared = appearance(user.id);
+        return shared != null && shared.icon;
+    }
+
+    public static void loadNameDecoration(TLRPC.User user, Runnable callback) {
+        if (user != null && !user.bot && !UserObject.isDeleted(user)
+                && !MessagesController.isSupportUser(user) && !LocalPremiumStatusHelper.isLocalUser(user.id)) {
+            load(user.id, callback);
+        }
+    }
+
     private static long readDocumentId(JSONObject data, String field) {
         try {
             // Android's JSONObject.optLong parses numeric strings through double, losing Telegram ID bits.
@@ -86,10 +147,11 @@ public final class SharedLocalPremium {
 
     private static final class CachedProfile {
         final Appearance appearance;
-        final long expires = SystemClock.elapsedRealtime() + CACHE_MS;
+        final long expires;
 
-        CachedProfile(Appearance appearance) {
+        CachedProfile(Appearance appearance, long ttl) {
             this.appearance = appearance;
+            expires = SystemClock.elapsedRealtime() + ttl;
         }
     }
 
@@ -114,27 +176,37 @@ public final class SharedLocalPremium {
         if (userId <= 0 || userId == BOT_ID) return;
         CachedProfile cached = profiles.get(userId);
         if (cached != null && cached.expires > SystemClock.elapsedRealtime()) return;
-        ArrayList<Runnable> waiting = loading.get(userId);
+        LinkedHashSet<Runnable> waiting = loading.get(userId);
         if (waiting != null) {
             waiting.add(callback);
             return;
         }
-        waiting = new ArrayList<>();
+        waiting = new LinkedHashSet<>();
         waiting.add(callback);
         loading.put(userId, waiting);
         reads.execute(() -> {
             try {
                 JSONObject data = request("GET", "/v1/profiles/" + userId, null, null, 404);
-                CachedProfile result = new CachedProfile(data == null ? null : new Appearance(data));
+                CachedProfile result = new CachedProfile(data == null ? null : new Appearance(data), CACHE_MS);
                 AndroidUtilities.runOnUIThread(() -> {
-                    profiles.put(userId, result);
-                    if (profiles.size() > 256) profiles.remove(profiles.keySet().iterator().next());
-                    for (Runnable listener : loading.remove(userId)) listener.run();
+                    cacheProfile(userId, result);
+                    LinkedHashSet<Runnable> listeners = loading.remove(userId);
+                    if (result.appearance != null || cached != null && cached.appearance != null) {
+                        for (Runnable listener : listeners) listener.run();
+                    }
                 });
             } catch (Exception e) {
-                AndroidUtilities.runOnUIThread(() -> loading.remove(userId));
+                AndroidUtilities.runOnUIThread(() -> {
+                    loading.remove(userId);
+                    cacheProfile(userId, new CachedProfile(cached == null ? null : cached.appearance, 30_000));
+                });
             }
         });
+    }
+
+    private static void cacheProfile(long userId, CachedProfile profile) {
+        profiles.put(userId, profile);
+        if (profiles.size() > 256) profiles.remove(profiles.keySet().iterator().next());
     }
 
     public static void activate(int account, Result result) {
@@ -257,12 +329,13 @@ public final class SharedLocalPremium {
             Long emoji = LocalPeerColorHelper.getProfileEmojiId(user);
             data.put("profile_color_id", color == null || color < 0 ? JSONObject.NULL : color);
             data.put("profile_emoji_id", emoji == null || emoji == 0 ? JSONObject.NULL : Long.toString(emoji));
-            LocalEmojiStatusData status = LocalPremiumStatusHelper.getStatus(user);
+            boolean hidden = hideNameDecoration(user.id);
+            LocalEmojiStatusData status = hidden ? null : LocalPremiumStatusHelper.getStatus(user);
             Long statusId = status == null ? null : status.getDocumentId();
             Integer statusUntil = status == null ? null : status.getUntil();
             data.put("emoji_status_id", statusId == null || statusId <= 0 ? JSONObject.NULL : Long.toString(statusId));
             data.put("emoji_status_until", statusUntil == null ? JSONObject.NULL : statusUntil);
-            data.put("show_premium_icon", true);
+            data.put("show_premium_icon", !hidden);
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }

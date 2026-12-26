@@ -8,6 +8,8 @@
 
 package org.telegram.ui.Cells;
 
+import app.exteraless.premium.SharedLocalPremium;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.LocaleController.getString;
@@ -732,6 +734,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     private boolean drawVerified;
     private boolean drawBotVerified;
+    private final Runnable onNameDecorationLoaded = () -> {
+        if (isAttachedToWindow()) {
+            invalidateLastDrawnState();
+            update(MessagesController.UPDATE_MASK_EMOJI_STATUS, false);
+        }
+    };
+
     private boolean drawPremium;
     private final View emojiStatusView;
     private final View botVerificationView;
@@ -1124,6 +1133,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        SharedLocalPremium.loadNameDecoration(user, onNameDecorationLoaded);
         avatarImage.onAttachedToWindow();
         for (int i = 0; i < thumbImage.length; ++i) {
             thumbImage[i].onAttachedToWindow();
@@ -1701,21 +1711,25 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             drawVerified = !forbidVerified && user.verified;
                             drawBotVerified = !forbidVerified && !UserObject.isUserSelf(user) && user.bot_verification_icon != 0;
                         }
-                        drawPremium = MessagesController.getInstance(currentAccount).isPremiumUser(user) && UserConfig.getInstance(currentAccount).clientUserId != user.id && user.id != 0;
+                        if (isAttachedToWindow()) {
+                            SharedLocalPremium.loadNameDecoration(user, onNameDecorationLoaded);
+                        }
+                        TLRPC.EmojiStatus displayStatus = SharedLocalPremium.nameStatus(user);
+                        long emojiStatusId = DialogObject.getEmojiStatusDocumentId(displayStatus);
+                        drawPremium = UserConfig.getInstance(currentAccount).clientUserId != user.id
+                                && (emojiStatusId != 0 || SharedLocalPremium.showNameStar(user));
                         if (drawPremium) {
-                            Long emojiStatusId = UserObject.getEmojiStatusDocumentId(user);
+                            nameLayoutEllipsizeByGradient = true;
                             emojiStatus.center = LocaleController.isRTL;
-                            if (emojiStatusId != null) {
-                                nameLayoutEllipsizeByGradient = true;
+                            if (emojiStatusId != 0) {
                                 emojiStatus.set(emojiStatusId, false);
-                                emojiStatus.setParticles(DialogObject.isEmojiStatusCollectible(user.emoji_status), false);
+                                emojiStatus.setParticles(DialogObject.isEmojiStatusCollectible(displayStatus), false);
                             } else {
-                                nameLayoutEllipsizeByGradient = true;
                                 emojiStatus.set(PremiumGradient.getInstance().premiumStarDrawableMini, false);
                                 emojiStatus.setParticles(false, false);
                             }
                         }
-                        if (!drawVerified && drawScam == 0 && (!drawPremium || UserObject.getEmojiStatusDocumentId(user) == null)) {
+                        if (!drawVerified && drawScam == 0 && (!drawPremium || emojiStatusId == 0)) {
                             showBadges(user);
                         }
                     }
@@ -3670,15 +3684,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     long dialogBotVerificationIcon = 0;
                     if (user != null) {
                         user = MessagesController.getInstance(currentAccount).getUser(user.id);
-                        if (user != null && DialogObject.getEmojiStatusDocumentId(user.emoji_status) != 0) {
-                            nameLayoutEllipsizeByGradient = true;
-                            emojiStatus.set(DialogObject.getEmojiStatusDocumentId(user.emoji_status), animated);
-                            emojiStatus.setParticles(DialogObject.isEmojiStatusCollectible(user.emoji_status), animated);
-                        } else {
-                            nameLayoutEllipsizeByGradient = true;
-                            emojiStatus.set(PremiumGradient.getInstance().premiumStarDrawableMini, animated);
-                            emojiStatus.setParticles(false, animated);
-                        }
+                        invalidateLastDrawnState();
+                        continueUpdate = true;
                         dialogBotVerificationIcon = DialogObject.getBotVerificationIcon(user);
                         invalidate = true;
                     }

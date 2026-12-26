@@ -22569,7 +22569,7 @@ public class ChatActivity extends BaseFragment implements
                 } else if (threadMessageId > 0) {
                     final TLRPC.User user = getMessagesController().getUser(threadMessageId);
                     if (user != null) {
-                        avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(user))), user.scam, user.fake, user.verified, user.premium, user.emoji_status, animated);
+                        avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(user))), user.scam, user.fake, user.verified, SharedLocalPremium.showNameStar(user), SharedLocalPremium.nameStatus(user), animated);
                     } else {
                         avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(currentChat.title)), currentChat.scam, currentChat.fake, currentChat.verified, false, currentChat.emoji_status, animated);
                     }
@@ -22650,12 +22650,12 @@ public class ChatActivity extends BaseFragment implements
                 avatarContainer.setTitle(LocaleController.getString(R.string.SavedMessages));
             } else if (!MessagesController.isSupportUser(currentUser) && getContactsController().contactsDict.get(currentUser.id) == null && (getContactsController().contactsDict.size() != 0 || !getContactsController().isLoadingContacts())) {
                 if (!TextUtils.isEmpty(currentUser.phone)) {
-                    avatarContainer.setTitle(PhoneFormat.getInstance().format("+" + currentUser.phone), currentUser.scam, currentUser.fake, currentUser.verified, getMessagesController().isPremiumUser(currentUser), currentUser.emoji_status, animated);
+                    avatarContainer.setTitle(PhoneFormat.getInstance().format("+" + currentUser.phone), currentUser.scam, currentUser.fake, currentUser.verified, SharedLocalPremium.showNameStar(currentUser), SharedLocalPremium.nameStatus(currentUser), animated);
                 } else {
-                    avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(currentUser))), currentUser.scam, currentUser.fake, currentUser.verified, getMessagesController().isPremiumUser(currentUser), currentUser.emoji_status, animated);
+                    avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(currentUser))), currentUser.scam, currentUser.fake, currentUser.verified, SharedLocalPremium.showNameStar(currentUser), SharedLocalPremium.nameStatus(currentUser), animated);
                 }
             } else {
-                avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(currentUser))), currentUser.scam, currentUser.fake, currentUser.verified, getMessagesController().isPremiumUser(currentUser), !MessagesController.isSupportUser(currentUser) ? currentUser.emoji_status : null, animated);
+                avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(currentUser))), currentUser.scam, currentUser.fake, currentUser.verified, SharedLocalPremium.showNameStar(currentUser), SharedLocalPremium.nameStatus(currentUser), animated);
             }
         }
         setParentActivityTitle(avatarContainer.getTitleTextView().getText());
@@ -33747,6 +33747,9 @@ public class ChatActivity extends BaseFragment implements
         updateTitle(false);
         if (chatMode == MODE_DEFAULT && currentUser != null && !currentUser.bot) {
             long giftOwner = currentUser.id;
+            SharedLocalPremium.loadNameDecoration(currentUser, () -> {
+                if (!isFinished && currentUser != null && currentUser.id == giftOwner) updateTitle(true);
+            });
             app.exteraless.gifts.MateriallessGifts.loadBadge(currentAccount, giftOwner, () -> {
                 if (isFinished || avatarContainer == null) return;
                 updateTitle(false);

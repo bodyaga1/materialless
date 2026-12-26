@@ -238,3 +238,8 @@
 ## 1.9.0 v6
 - Added an opaque themed background to the chat mini-player so messages no longer show through it.
 - The mini-player now applies appearance settings for shape, cover, colors, compact mode, artist visibility and buttons.
+
+## 1.9.1 v1
+- Updates are split into Stable and Beta channels: update settings now include a “Get beta updates” switch.
+- Beta builds are published as pre-releases, show a Beta badge in the changelog, and are excluded from the stable channel while the switch is off.
+- The Select Range button no longer falls back to Reply and shows a hint when a range cannot be selected yet.

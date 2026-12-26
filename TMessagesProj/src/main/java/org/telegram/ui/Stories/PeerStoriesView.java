@@ -1,5 +1,7 @@
 package org.telegram.ui.Stories;
 
+import app.exteraless.features.BuiltInFeatures;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.lerp;
 import static org.telegram.messenger.LocaleController.getString;
@@ -54,6 +56,7 @@ import android.view.SurfaceView;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewPropertyAnimator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -187,6 +190,7 @@ import org.telegram.utils.glass.source.GlassSource;
 import org.telegram.utils.glass.source.GlassSourceColor;
 import org.telegram.utils.glass.source.GlassSourceRenderNode;
 import org.telegram.ui.Components.chat.ViewPositionWatcher;
+import org.telegram.ui.Components.chat.ChatInputViewsContainer;
 import org.telegram.ui.Components.chat.layouts.ChatActivitySideControlsButtonsLayout;
 import org.telegram.ui.Components.voip.CellFlickerDrawable;
 import org.telegram.ui.DialogsActivity;
@@ -346,6 +350,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
     BlurredBackgroundDrawable emojiKeyboardBackground;
 
     Paint inputBackgroundPaint;
+    private final Paint storyReplySurface = new Paint(Paint.ANTI_ALIAS_FLAG);
     Paint inputTopBorderPaint;
     Paint inputBottomBorderPaint;
 
@@ -3289,6 +3294,11 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                 super.setHorizontalPadding(leftPadding, rightPadding, progress, allowShare);
             }
 
+            @Override
+            protected float getCollapsedTextTranslationX(float leftPadding) {
+                return useMaterialStoryReply() ? dp(10) : super.getCollapsedTextTranslationX(leftPadding);
+            }
+
             private Animator messageEditTextAnimator;
             private int chatActivityEnterViewAnimateFromTop;
             int lastContentViewHeight;
@@ -3695,6 +3705,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
         }
 
         sideControlsButtonsLayout = new ChatActivitySideControlsButtonsLayout(getContext(), resourcesProvider, blurredBackgroundColorProvider, blurredBackgroundDrawableFactory);
+        sideControlsButtonsLayout.setSolidButtons(BuiltInFeatures.redesignsEnabled());
         sideControlsButtonsLayout.setOnClickListener(this::onSideControlButtonOnClick);
         addView(sideControlsButtonsLayout, LayoutHelper.createFrame(57, 300, Gravity.RIGHT | Gravity.BOTTOM));
         sideControlsButtonsLayout.setVisibility(View.GONE);
@@ -7747,6 +7758,21 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
         }
     }
 
+    private boolean useMaterialStoryReply() {
+        return BuiltInFeatures.redesignsEnabled() && dialogId > 0 && !currentStory.isLive
+                && chatActivityEnterView != null && chatActivityEnterView.isEnabled();
+    }
+
+    private float collapsedReplyTextOffset(EditTextCaption field, float centerY) {
+        float textCenter = field.getTop() + (field.getHeight() + field.getPaddingTop() - field.getPaddingBottom()) / 2f;
+        ViewParent ancestor = field.getParent();
+        while (ancestor instanceof View parent && parent != this) {
+            textCenter += parent.getY() - parent.getScrollY();
+            ancestor = parent.getParent();
+        }
+        return centerY - textCenter;
+    }
+
     private boolean hideCaptionWithInterface() {
         return true;//storyCaptionView.getProgressToBlackout() == 0;;
     }
@@ -7766,6 +7792,17 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             boolean rez = super.drawChild(canvas, child, drawingTime);
             canvas.restore();
             return rez;
+        } else if (child == bottomActionsLinearLayout && useMaterialStoryReply()) {
+            storyReplySurface.setColor(Theme.getColor(Theme.key_chat_messagePanelBackground, resourcesProvider) | 0xff000000);
+            storyReplySurface.setAlpha((int) (255 * child.getAlpha()));
+            for (int i = 0; i < bottomActionsLinearLayout.getChildCount(); i++) {
+                View action = bottomActionsLinearLayout.getChildAt(i);
+                if (action.getVisibility() == View.VISIBLE && action.getAlpha() > 0) {
+                    canvas.drawCircle(child.getX() + action.getX() + action.getWidth() / 2f,
+                            child.getY() + action.getY() + action.getHeight() / 2f,
+                            dp(20), storyReplySurface);
+                }
+            }
         } else if (child == chatActivityEnterView) {
             if (progressToKeyboard > 0 && !currentStory.isLive) {
                 sharedResources.dimPaint.setAlpha((int) (0xFF * 0.25f * progressToKeyboard));
@@ -7798,22 +7835,37 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                     rightOffset += dp(46);
                 }
             }
+            boolean materialReply = useMaterialStoryReply();
+            float collapsedBottom = chatActivityEnterView.getY() + chatActivityEnterView.getMeasuredHeight()
+                    - dp(materialReply ? 2 : 5);
             sharedResources.rect2.set(
                 dp(10) + leftOffset,
-                (chatActivityEnterView.getY() + chatActivityEnterView.getMeasuredHeight() - dp(5) - dp(38)),
+                collapsedBottom - dp(materialReply ? 44 : 38),
                 getMeasuredWidth() - dp(10) - rightOffset,
-                (chatActivityEnterView.getY() + chatActivityEnterView.getMeasuredHeight() - dp(5))
+                collapsedBottom
             );
             chatActivityEnterView.setTranslationX(leftOffset * (1f - progressToKeyboard));
-            float editFieldTy = 0;
-            if (chatActivityEnterView.getMeasuredHeight() > dp(50)) {
-                editFieldTy += (1f - progressToKeyboard) * (chatActivityEnterView.getMeasuredHeight() - dp(50));
-            }
-            editFieldTy += -dp(2) * (1f - progressToKeyboard);
-            chatActivityEnterView.getEditField().setTranslationY(editFieldTy);
-            float radius = dp(50) / 2f;
+            EditTextCaption editField = chatActivityEnterView.getEditField();
+            float editFieldTy = materialReply
+                    ? collapsedReplyTextOffset(editField, sharedResources.rect2.centerY())
+                    : Math.max(0, chatActivityEnterView.getMeasuredHeight() - dp(50)) - dp(2);
+            editField.setTranslationY(editFieldTy * (1f - progressToKeyboard));
+            float radius = dp(materialReply ? ChatInputViewsContainer.INPUT_BUBBLE_RADIUS : 25);
             AndroidUtilities.lerp(sharedResources.rect2, sharedResources.rect1, progressToKeyboard, sharedResources.finalRect);
-            if (inputFieldBackground != null) {
+            if (materialReply) {
+                int surface = ColorUtils.blendARGB(
+                        Theme.getColor(Theme.key_chat_messagePanelBackground, resourcesProvider),
+                        Theme.getColor(Theme.key_windowBackgroundWhiteValueText), .10f);
+                storyReplySurface.setColor(surface | 0xff000000);
+                storyReplySurface.setAlpha((int) (0xFF * (1f - progressToDismiss) * getHideInterfaceAlpha() * (1f - outT)));
+                if (progressToKeyboard < 1f) {
+                    float circle = dp(22);
+                    float left = sharedResources.finalRect.left;
+                    canvas.drawCircle(left + circle, sharedResources.finalRect.centerY(), circle, storyReplySurface);
+                    sharedResources.finalRect.left += dp(50) * (1f - progressToKeyboard);
+                }
+                canvas.drawRoundRect(sharedResources.finalRect, radius, radius, storyReplySurface);
+            } else if (inputFieldBackground != null) {
                 inputFieldBackground.setBounds((int) sharedResources.finalRect.left, (int) sharedResources.finalRect.top, (int) sharedResources.finalRect.right, (int) sharedResources.finalRect.bottom);
                 inputFieldBackground.setRadius(radius);
                 inputFieldBackground.setAlpha((int) (0xFF * (1f - progressToDismiss) * getHideInterfaceAlpha() * (1f - outT)));
@@ -7823,7 +7875,9 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             }
             if (progressToKeyboard < 0.5f) {
                 canvas.save();
-                canvas.clipRect(sharedResources.finalRect);
+                canvas.clipRect(materialReply ? sharedResources.finalRect.left - dp(50) * (1f - progressToKeyboard)
+                        : sharedResources.finalRect.left, sharedResources.finalRect.top,
+                        sharedResources.finalRect.right, sharedResources.finalRect.bottom);
                 boolean rez = super.drawChild(canvas, child, drawingTime);
                 canvas.restore();
                 return rez;

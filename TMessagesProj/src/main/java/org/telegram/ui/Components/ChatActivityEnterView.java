@@ -21170,7 +21170,13 @@ public class ChatActivityEnterView extends FrameLayout implements
         return paint != null ? paint : Theme.getThemePaint(paintKey);
     }
 
+    protected float getCollapsedTextTranslationX(float leftPadding) {
+        return -leftPadding - (messageEditText == null ? 0
+                : dp(40) + (senderSelectView != null && senderSelectView.getVisibility() == View.VISIBLE ? dp(18) : 0));
+    }
+
     public void setHorizontalPadding(float leftPadding, float rightPadding, float progress, boolean allowShare) {
+        float originalLeftPadding = leftPadding;
         leftPadding *= (1f - progress);
         rightPadding *= (1f - progress);
         float s = 0.5f + 0.5f * progress;
@@ -21178,7 +21184,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         emojiButtonPaddingAlpha = progress;
         updateEmojiButtonParams();
         emojiButton.setTranslationX(-leftPadding);
-        messageTextPaddingTranslationX = -leftPadding - (messageEditText == null ? 0 : dp(40) + (senderSelectView != null && senderSelectView.getVisibility() == View.VISIBLE ? dp(18) : 0)) * (1f - progress);
+        messageTextPaddingTranslationX = getCollapsedTextTranslationX(originalLeftPadding) * (1f - progress);
         if (recordDeleteImageView != null) {
             recordDeleteImageView.setTranslationX(-leftPadding);
         }

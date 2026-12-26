@@ -14,6 +14,7 @@ import android.widget.LinearLayout;
 import androidx.annotation.NonNull;
 
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Cells.UnconfirmedAuthHintCell;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 
 import me.vkryl.android.animator.ListAnimator;
@@ -98,21 +99,24 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
         return super.verifyDrawable(who) || callFragmentContextView != null && callFragmentContextView.getCapsuleBlobDrawable() == who;
     }
 
+    private boolean needsSharedBackground() {
+        boolean materialVoice = callFragmentContextView != null && callFragmentContextView.hasMaterialVoiceBar();
+        for (int i = 0; i < getEntriesCount(); i++) {
+            final ListAnimator.Entry<AnimatedLinearLayout.Holder> entry = getEntry(i);
+            final View view = entry.item.view;
+            if (entry.getVisibility() > 0 && !(view instanceof UnconfirmedAuthHintCell)
+                    && !(materialVoice && isCallView(view))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         if (getMetadata().getTotalVisibility() == 0) return;
 
-        boolean onlyVoice = callFragmentContextView != null && callFragmentContextView.hasMaterialVoiceBar();
-        if (onlyVoice) {
-            for (int i = 0; i < getEntriesCount(); i++) {
-                final ListAnimator.Entry<AnimatedLinearLayout.Holder> entry = getEntry(i);
-                if (entry.getVisibility() > 0 && !isCallView(entry.item.view)) {
-                    onlyVoice = false;
-                    break;
-                }
-            }
-        }
-        if (backgroundDrawable != null && !onlyVoice) {
+        if (backgroundDrawable != null && needsSharedBackground()) {
             backgroundDrawable.draw(canvas);
         }
 

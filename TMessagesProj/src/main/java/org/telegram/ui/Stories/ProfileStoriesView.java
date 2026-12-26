@@ -1101,6 +1101,14 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
                 holder.clipParent = (View) getParent();
                 holder.radialProgressUpload = radialProgress;
                 holder.checkParentScale = true;
+                if (materialStoryRing) {
+                    final Path avatarMorph = new Path();
+                    holder.drawClip = (canvas, bounds, progress, opening) -> {
+                        ExpressiveProfile.avatarMask(avatarMorph, bounds.left, bounds.top,
+                                bounds.width(), bounds.height(), 0f, 1f - progress);
+                        canvas.clipPath(avatarMorph);
+                    };
+                }
                 return true;
             }
 

@@ -9,6 +9,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.text.SpannableString;
 import android.text.SpannableStringBuilder;
@@ -20,7 +21,6 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.Space;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -51,13 +51,14 @@ import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 
 import java.util.ArrayList;
 
+import app.exteraless.settingslist.ExpressiveStyle;
+
 public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colorable {
 
     private final LinearLayout linearLayout;
     private final TextView titleTextView;
     private final TextView messageTextView;
 
-    private final LinearLayout buttonsLayout;
     private final TextViewWithLoading yesButton;
     private final TextViewWithLoading noButton;
 
@@ -68,46 +69,36 @@ public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colora
 
         linearLayout = new LinearLayout(context);
         linearLayout.setOrientation(LinearLayout.VERTICAL);
+        linearLayout.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        linearLayout.setPadding(dp(16), dp(14), dp(16), dp(12));
 
         titleTextView = new TextView(context);
         titleTextView.setGravity(Gravity.CENTER);
-        titleTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        titleTextView.setTypeface(AndroidUtilities.bold());
+        titleTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        titleTextView.setTypeface(Typeface.DEFAULT_BOLD);
         titleTextView.setText(LocaleController.getString(R.string.UnconfirmedAuthTitle));
-        linearLayout.addView(titleTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, Gravity.TOP | Gravity.FILL_HORIZONTAL, 28,  8, 28, 0));
+        linearLayout.addView(titleTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         messageTextView = new TextView(context);
         messageTextView.setGravity(Gravity.CENTER);
-        messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-        messageTextView.setLineSpacing(dpf2(2), 1);
-        linearLayout.addView(messageTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, Gravity.TOP | Gravity.FILL_HORIZONTAL, 28,  2, 28, 0));
+        messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        messageTextView.setLineSpacing(dpf2(2), 1f);
+        linearLayout.addView(messageTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
 
-        buttonsLayout = new LinearLayout(context);
-        buttonsLayout.setOrientation(LinearLayout.HORIZONTAL);
-        buttonsLayout.setGravity(Gravity.CENTER);
-
-        buttonsLayout.addView(new Space(context), LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 1, Gravity.CENTER, 1));
+        LinearLayout buttonsLayout = new LinearLayout(context);
+        buttonsLayout.setGravity(Gravity.CENTER_VERTICAL);
 
         yesButton = new TextViewWithLoading(context);
-        yesButton.setPadding(dp(10), dp(5), dp(10), dp(7));
-        yesButton.setTypeface(AndroidUtilities.bold());
-        yesButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.22f);
         yesButton.setText(LocaleController.getString(R.string.UnconfirmedAuthConfirm));
-        buttonsLayout.addView(yesButton, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 30));
-
-        buttonsLayout.addView(new Space(context), LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 1, Gravity.CENTER, 1));
+        LinearLayout.LayoutParams yesParams = new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f);
+        yesParams.setMarginEnd(dp(6));
+        buttonsLayout.addView(yesButton, yesParams);
 
         noButton = new TextViewWithLoading(context);
-        noButton.setPadding(dp(10), dp(5), dp(10), dp(7));
-        noButton.setTypeface(AndroidUtilities.bold());
-        noButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.22f);
         noButton.setText(LocaleController.getString(R.string.UnconfirmedAuthDeny));
-        buttonsLayout.addView(noButton, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 30));
+        buttonsLayout.addView(noButton, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
 
-        buttonsLayout.addView(new Space(context), LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 1, Gravity.CENTER, 1));
-
-        linearLayout.addView(buttonsLayout, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 28, 4, 28, 8));
-
+        linearLayout.addView(buttonsLayout, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 0));
         addView(linearLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         updateColors();
@@ -190,36 +181,33 @@ public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colora
         if (titleTextView == null || messageTextView == null || yesButton == null || noButton == null) {
             return;
         }
-        // setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-        titleTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        messageTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
-        yesButton.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteValueText));
-        final int yesRipple = Theme.multAlpha(Theme.getColor(Theme.key_windowBackgroundWhiteValueText), Theme.isCurrentThemeDark() ? .3f : .15f);
-        if (yesButton.getBackground() != null) {
-            if (yesRipple != lastYesRipple) { // recoloring a RippleDrawable allocates a ColorStateList
-                Theme.setSelectorDrawableColor(yesButton.getBackground(), yesRipple, true);
-            }
-        } else {
-            yesButton.setBackground(Theme.createSelectorDrawable(yesRipple, Theme.RIPPLE_MASK_ROUNDRECT_6DP, dp(8)));
-        }
-        noButton.setTextColor(Theme.getColor(Theme.key_text_RedBold));
-        final int noRipple = Theme.multAlpha(Theme.getColor(Theme.key_text_RedBold), Theme.isCurrentThemeDark() ? .3f : .15f);
-        if (noButton.getBackground() != null) {
-            if (noRipple != lastNoRipple) {
-                Theme.setSelectorDrawableColor(noButton.getBackground(), noRipple, true);
-            }
-        } else {
-            noButton.setBackground(Theme.createSelectorDrawable(noRipple, Theme.RIPPLE_MASK_ROUNDRECT_6DP, dp(8)));
-        }
-        lastYesRipple = yesRipple;
-        lastNoRipple = noRipple;
-    }
+        int surface = Theme.getColor(Theme.key_dialogBackground);
+        int title = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
+        int message = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
+        int confirmFill = Theme.getColor(Theme.key_featuredStickers_addButton);
+        int confirmInk = ExpressiveStyle.ink(confirmFill);
+        int danger = Theme.getColor(Theme.key_text_RedBold);
+        int denyFill = ExpressiveStyle.actionSurface(surface, danger, danger);
+        int denyInk = androidx.core.graphics.ColorUtils.calculateContrast(danger | 0xff000000, denyFill) >= 4.5
+                ? danger : ExpressiveStyle.ink(denyFill);
 
-    private int lastYesRipple, lastNoRipple;
+        titleTextView.setTextColor(title);
+        messageTextView.setTextColor(message);
+        linearLayout.setBackground(Theme.createRoundRectDrawable(dp(24), surface));
+        yesButton.setTextColor(confirmInk);
+        yesButton.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(confirmFill, 24, 24), confirmInk));
+        noButton.setTextColor(denyInk);
+        noButton.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(denyFill, 16, 16), denyInk));
+    }
 
     private static class TextViewWithLoading extends TextView {
         public TextViewWithLoading(Context context) {
             super(context);
+            setGravity(Gravity.CENTER);
+            setMinHeight(dp(48));
+            setPadding(dp(8), dp(8), dp(8), dp(8));
+            setTypeface(Typeface.DEFAULT_BOLD);
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         }
 
         public void setLoading(boolean loading) {

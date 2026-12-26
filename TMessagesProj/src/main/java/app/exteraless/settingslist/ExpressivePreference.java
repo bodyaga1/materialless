@@ -66,9 +66,14 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
         if (check) {
             arrow = null;
             toggle = new Switch(context, provider);
+            toggle.setColors(Theme.key_switchTrack, Theme.key_switchTrackChecked, Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhite);
+            body.setClipChildren(false);
             toggle.setClickable(false);
             toggle.setFocusable(false);
-            body.addView(toggle, dp(52), dp(36));
+            LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(dp(37), dp(36));
+            toggleParams.setMarginStart(dp(8));
+            toggleParams.setMarginEnd(dp(7));
+            body.addView(toggle, toggleParams);
         } else {
             toggle = null;
             arrow = new ImageView(context);
@@ -91,12 +96,19 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
         bottom = last ? 26 : 6;
         this.style = style;
         setContentDescription(TextUtils.isEmpty(description) ? label : label + ", " + description);
-        if (toggle != null) toggle.setChecked(checked, false);
+        if (toggle != null) toggle.setChecked(checked, isAttachedToWindow() && MaterialMotion.enabled());
         updateColors();
     }
 
     public void setChecked(boolean checked) {
         if (toggle != null) toggle.setChecked(checked, isAttachedToWindow() && MaterialMotion.enabled());
+    }
+
+    public void drawLinkHighlight(android.graphics.Canvas canvas, int color) {
+        android.graphics.drawable.GradientDrawable outline = ExpressiveStyle.shape((color & 0xffffff) | 0x22000000, top, bottom);
+        outline.setStroke(dp(2), color);
+        outline.setBounds(body.getLeft(), body.getTop(), body.getRight(), body.getBottom());
+        outline.draw(canvas);
     }
 
     @Override public void updateColors() {
