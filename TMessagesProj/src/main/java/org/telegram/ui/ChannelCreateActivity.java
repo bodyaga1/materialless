@@ -597,8 +597,9 @@ public class ChannelCreateActivity extends BaseFragment implements NotificationC
                     inputEmojiMarkup = null;
                     videoTimestamp = 0;
                     showAvatarProgress(false, true);
-                    avatarImage.setImage(null, null, avatarDrawable, null);
-                    avatarEditor.setAnimation(cameraDrawable);
+                    avatarImage.setImage(null, null, expressiveAvatarFrame != null ? null : avatarDrawable, null);
+                    if (expressiveAvatarFrame != null) avatarEditor.setImageResource(R.drawable.msg_addphoto);
+                    else avatarEditor.setAnimation(cameraDrawable);
                     cameraDrawable.setCurrentFrame(0);
                 }, dialog -> {
                     if (!imageUpdater.isUploadingImage()) {
@@ -932,23 +933,40 @@ public class ChannelCreateActivity extends BaseFragment implements NotificationC
     }
 
     private void styleCreationForm(FrameLayout photoFrame) {
+        applyStandaloneSettingsHeader();
         expressiveAvatarFrame = photoFrame;
         photoFrame.removeView(nameTextView);
-        photoFrame.setLayoutParams(LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 128, 16, 16, 16, 12));
+        photoFrame.setLayoutParams(LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 156, 16, 16, 16, 20));
         for (View view : new View[]{avatarImage, avatarOverlay, avatarEditor, avatarProgressView}) {
-            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(AndroidUtilities.dp(96), AndroidUtilities.dp(96), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            params.topMargin = AndroidUtilities.dp(16);
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(AndroidUtilities.dp(112), AndroidUtilities.dp(112), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            params.topMargin = AndroidUtilities.dp(22);
             view.setLayoutParams(params);
         }
-        avatarImage.setRoundRadius(AndroidUtilities.dp(48));
+        avatarImage.setRoundRadius(AndroidUtilities.dp(32));
+        avatarImage.setImageDrawable(null);
+        avatarEditor.setImageResource(R.drawable.msg_addphoto);
+        avatarEditor.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        avatarEditor.setPadding(AndroidUtilities.dp(36), AndroidUtilities.dp(36), AndroidUtilities.dp(36), AndroidUtilities.dp(36));
         nameTextView.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(8), 0);
         nameTextView.getEditText().setPadding(0, 0, 0, 0);
         nameTextView.getEditText().setBackground(null);
-        linearLayout.addView(nameTextView, 1, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 64, 16, 0, 16, 2));
+        org.telegram.ui.Components.OutlineTextContainerView nameOutline = new org.telegram.ui.Components.OutlineTextContainerView(photoFrame.getContext(), getResourceProvider());
+        nameOutline.setOutlinedStyle();
+        nameOutline.attachEditText(nameTextView.getEditText());
+        nameTextView.getEditText().setOnFocusChangeListener((v, focused) -> nameOutline.animateSelection(focused ? 1f : 0f));
+        nameOutline.addView(nameTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        linearLayout.addView(nameOutline, 1, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 64, 16, 0, 16, 12));
         descriptionTextView.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(16), AndroidUtilities.dp(16), AndroidUtilities.dp(16));
         descriptionTextView.setMinHeight(AndroidUtilities.dp(112));
         descriptionTextView.setGravity(Gravity.TOP | Gravity.START);
-        descriptionTextView.setLayoutParams(LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 0, 16, 0));
+        linearLayout.removeView(descriptionTextView);
+        descriptionTextView.setBackground(null);
+        org.telegram.ui.Components.OutlineTextContainerView descriptionOutline = new org.telegram.ui.Components.OutlineTextContainerView(photoFrame.getContext(), getResourceProvider());
+        descriptionOutline.setOutlinedStyle();
+        descriptionOutline.attachEditText(descriptionTextView);
+        descriptionTextView.setOnFocusChangeListener((v, focused) -> descriptionOutline.animateSelection(focused ? 1f : 0f));
+        descriptionOutline.addView(descriptionTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        linearLayout.addView(descriptionOutline, 2, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 0, 16, 0));
         helpTextView.setLayoutParams(LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 32, 12, 32, 24));
         refreshCreationFormColors();
     }
@@ -956,10 +974,12 @@ public class ChannelCreateActivity extends BaseFragment implements NotificationC
     private void refreshCreationFormColors() {
         if (expressiveAvatarFrame == null) return;
         app.exteraless.settingslist.ExpressiveStyle colors = new app.exteraless.settingslist.ExpressiveStyle(getResourceProvider());
-        expressiveAvatarFrame.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(colors.hero, 32, 32));
-        int field = app.exteraless.settingslist.ExpressiveStyle.mix(colors.surface, colors.primary, .06f) | 0xff000000;
-        nameTextView.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(field, 28, 6));
-        descriptionTextView.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(field, 6, 28));
+        expressiveAvatarFrame.setBackground(null);
+        avatarImage.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(colors.primary, 32, 32));
+        avatarEditor.setColorFilter(new PorterDuffColorFilter((androidx.core.graphics.ColorUtils.calculateLuminance(colors.primary) > .5 ? 0xff17203e : 0xffffffff), PorterDuff.Mode.SRC_IN));
+        nameTextView.setBackground(null);
+        nameTextView.getEditText().setBackground(null);
+        descriptionTextView.setBackground(null);
     }
 
     private void generateLink() {

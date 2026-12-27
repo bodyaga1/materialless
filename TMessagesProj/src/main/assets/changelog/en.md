@@ -885,3 +885,10 @@
 - Fixed gallery menu positioning. The status inset is no longer counted twice, and alignment is preserved during keyboard movement.
 - Added 15 missing shapes from the supplied SVG, including the arch, tilted pill, slant, sun, clovers, burst, flower, heart, gem, fan, bun and ghost. Original contours, rotation and rounded strokes are preserved. Removed the previous asymmetric shape.
 - Restored the full smooth reveal of the reaction menu instead of opening it almost fully expanded. Interrupted animations and disabled motion are respected.
+
+
+## 1.9.3-beta.9
+- Reworked new-contact and channel-creation forms to match the references: separate outlined fields, a rounded contact sheet and a compact photo button. The channel header now follows the client’s shared header style.
+- Restored the standard Telegram animation on email and account-recovery screens instead of the envelope badge.
+- The update status card keeps the same height while checking, switching channels, showing errors or displaying an available release. Toggling beta updates no longer shifts the settings below it.
+- Fixed missing gradient backgrounds behind long messages underneath the transparent header and input panel when opening the message action menu.

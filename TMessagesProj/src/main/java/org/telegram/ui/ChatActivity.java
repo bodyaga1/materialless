@@ -6577,7 +6577,9 @@ public class ChatActivity extends BaseFragment implements
                                 }
                             }
                         }
-                        if ((scrimView != cell || scrimViewTask != null) && group == null && cell.drawBackgroundInParent()) {
+                        // drawChild retains the selected cell for the transparent header/input surfaces.
+                        // Retain its parent-drawn gradient too, including outside the scrim's viewport.
+                        if (group == null && cell.drawBackgroundInParent()) {
                             canvas.save();
                             canvas.translate(cell.getX(), cell.getY() + cell.getPaddingTop());
                             if (cell.getScaleX() != 1f || cell.getScaleY() != 1f) {

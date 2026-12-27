@@ -169,6 +169,13 @@ public class NewContactBottomSheet extends BottomSheet implements AdapterView.On
         this.parentFragment = parentFragment;
         setCustomView(createView(getContext()));
         setTitle(LocaleController.getString(R.string.NewContactTitle), true);
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            shadowDrawable = new android.graphics.drawable.InsetDrawable(
+                    app.exteraless.settingslist.ExpressiveStyle.shape(
+                            getThemedColor(Theme.key_windowBackgroundWhite), 32, 32),
+                    backgroundPaddingLeft, backgroundPaddingTop, backgroundPaddingLeft, 0);
+            setBackgroundColorKey(Theme.key_windowBackgroundWhite);
+        }
     }
 
     public View createView(Context context) {
@@ -824,18 +831,23 @@ public class NewContactBottomSheet extends BottomSheet implements AdapterView.On
         ThemeBind.textColor(plusTextView, Theme.key_windowBackgroundWhiteBlackText);
         ThemeBind.backgroundColor(codeDividerView, Theme.key_windowBackgroundWhiteInputField);
         if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
-            firstNameField.setTonalStyle(true, 24, 6);
-            lastNameField.setTonalStyle(true, 6, 24);
-            ((FrameLayout.LayoutParams) lastNameField.getLayoutParams()).topMargin = dp(60);
-            phoneOutlineView.setTonalStyle(true, 24, 24);
-            notesField.setTonalStyle(true, 24, 24);
+            firstNameField.setOutlinedStyle();
+            lastNameField.setOutlinedStyle();
+            ((FrameLayout.LayoutParams) lastNameField.getLayoutParams()).topMargin = dp(68);
+            phoneOutlineView.setOutlinedStyle();
+            phoneOutlineView.setLabelHidden(true);
+            codeDividerView.setVisibility(View.GONE);
+            notesField.setOutlinedStyle();
             checkLayout.removeAllViews();
             checkLayout.setGravity(Gravity.CENTER_VERTICAL);
             checkLayout.setMinimumHeight(dp(56));
             checkLayout.setPadding(dp(16), dp(12), dp(16), dp(12));
-            checkTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            checkTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            checkTextView.setTypeface(AndroidUtilities.regular());
             checkLayout.addView(checkTextView, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1));
             materialSyncSwitch = new org.telegram.ui.Components.Switch(context, resourcesProvider);
+            materialSyncSwitch.setColors(Theme.key_switchTrack, Theme.key_switchTrackChecked,
+                    Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhite);
             materialSyncSwitch.setChecked(checkBox.isChecked(), false);
             materialSyncSwitch.setClickable(false);
             materialSyncSwitch.setFocusable(false);
@@ -856,6 +868,8 @@ public class NewContactBottomSheet extends BottomSheet implements AdapterView.On
             ThemeBind.fillBackground(checkLayout, app.exteraless.settingslist.ExpressiveStyle.shape(
                     Theme.getColor(Theme.key_dialogBackgroundGray, resourcesProvider), 24, 24),
                     ThemeBind.of(Theme.key_dialogBackgroundGray), resourcesProvider);
+            qrButtonContainer.removeView(qrButtonSeparator);
+            qrButton.setText(getString(R.string.AddContactQr), false);
             ThemeBind.fillBackground(qrButton, app.exteraless.settingslist.ExpressiveStyle.shape(
                     Theme.getColor(Theme.key_dialogBackgroundGray, resourcesProvider), 24, 24),
                     ThemeBind.of(Theme.key_dialogBackgroundGray), resourcesProvider);

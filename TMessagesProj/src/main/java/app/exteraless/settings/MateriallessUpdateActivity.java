@@ -218,8 +218,10 @@ public class MateriallessUpdateActivity extends BaseFragment {
         statusColumn.addView(statusText, ll(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 0, 0));
         statusTitle = addStatusTitle(context, statusText);
         statusSub = text(context, 15, false, 3);
+        statusSub.setLines(3);
         statusText.addView(statusSub, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(4), 0, 0));
         statusChecked = text(context, 13, false, 2);
+        statusChecked.setLines(2);
         statusText.addView(statusChecked, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(4), 0, 0));
 
         // ------------------------------------------------------------ что нового (только при новом релизе)
@@ -948,18 +950,10 @@ public class MateriallessUpdateActivity extends BaseFragment {
     }
 
     private static TextView addStatusTitle(Context context, LinearLayout column) {
-        // Let Android wrap the actual translations at the current width, font and scale.
-        FrameLayout slot = new FrameLayout(context);
-        column.addView(slot, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        for (String sample : new String[]{currentTitle(), checkingTitle()}) {
-            TextView reserve = text(context, 24, true, 3);
-            reserve.setText(sample);
-            reserve.setVisibility(View.INVISIBLE);
-            slot.addView(reserve, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        // Every updater state shares the same line budget, including errors and version names.
         TextView title = text(context, 24, true, 3);
-        slot.addView(title, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
+        title.setLines(3);
+        column.addView(title, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         return title;
     }
 

@@ -6578,14 +6578,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
             FrameLayout inboxFrameLayout = new FrameLayout(context);
             inboxImageView = new RLottieImageView(context);
-            if (LoginTheme.isActive()) {
-                inboxImageView.setImageResource(R.drawable.msg_email_solar);
-                inboxImageView.setBackground(ExpressiveStyle.settingsBadge(8, LoginTheme.primary()));
-                inboxImageView.setColorFilter(LoginTheme.onPrimary());
-                inboxImageView.setPadding(dp(36), dp(36), dp(36), dp(36));
-            } else {
-                inboxImageView.setAnimation(R.raw.tsv_setup_mail, 120, 120);
-            }
+            inboxImageView.setAnimation(R.raw.tsv_setup_mail, 120, 120);
             inboxImageView.setAutoRepeat(false);
             inboxFrameLayout.addView(inboxImageView, LayoutHelper.createFrame(120, 120, Gravity.CENTER_HORIZONTAL));
             inboxFrameLayout.setVisibility(AndroidUtilities.isSmallScreen() || (AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y && !AndroidUtilities.isTablet()) ? GONE : VISIBLE);
@@ -7753,14 +7746,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
             FrameLayout inboxFrameLayout = new FrameLayout(context);
             inboxImageView = new RLottieImageView(context);
-            if (LoginTheme.isActive()) {
-                inboxImageView.setImageResource(R.drawable.msg_email_solar);
-                inboxImageView.setBackground(ExpressiveStyle.settingsBadge(8, LoginTheme.primary()));
-                inboxImageView.setColorFilter(LoginTheme.onPrimary());
-                inboxImageView.setPadding(dp(36), dp(36), dp(36), dp(36));
-            } else {
-                inboxImageView.setAnimation(R.raw.tsv_setup_mail, 120, 120);
-            }
+            inboxImageView.setAnimation(R.raw.tsv_setup_mail, 120, 120);
             inboxImageView.setAutoRepeat(false);
             inboxFrameLayout.addView(inboxImageView, LayoutHelper.createFrame(120, 120, Gravity.CENTER_HORIZONTAL));
             inboxFrameLayout.setVisibility(AndroidUtilities.isSmallScreen() || (AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y && !AndroidUtilities.isTablet()) ? GONE : VISIBLE);
