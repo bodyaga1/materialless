@@ -6613,73 +6613,48 @@ public class AlertsCreator {
     }
 
     public static BottomSheet createMuteAlert(BaseFragment fragment, final long dialog_id, long topicId, Theme.ResourcesProvider resourcesProvider) {
-        if (fragment == null || fragment.getParentActivity() == null) {
-            return null;
-        }
-
-        BottomSheet.Builder builder = new BottomSheet.Builder(fragment.getParentActivity(), false, resourcesProvider);
-        builder.setTitle(LocaleController.getString(R.string.Notifications), true);
-        CharSequence[] items = new CharSequence[]{
-                LocaleController.formatString(R.string.MuteFor, LocaleController.formatPluralString("Hours", 1)),
-                LocaleController.formatString(R.string.MuteFor, LocaleController.formatPluralString("Hours", 8)),
-                LocaleController.formatString(R.string.MuteFor, LocaleController.formatPluralString("Days", 2)),
-                LocaleController.getString(R.string.MuteDisable)
-        };
-        builder.setItems(items, (dialogInterface, i) -> {
-                    int setting;
-                    if (i == 0) {
-                        setting = NotificationsController.SETTING_MUTE_HOUR;
-                    } else if (i == 1) {
-                        setting = NotificationsController.SETTING_MUTE_8_HOURS;
-                    } else if (i == 2) {
-                        setting = NotificationsController.SETTING_MUTE_2_DAYS;
-                    } else {
-                        setting = NotificationsController.SETTING_MUTE_FOREVER;
-                    }
-                    NotificationsController.getInstance(UserConfig.selectedAccount).setDialogNotificationsSettings(dialog_id, topicId, setting);
-                    if (BulletinFactory.canShowBulletin(fragment)) {
-                        BulletinFactory.createMuteBulletin(fragment, setting, 0, resourcesProvider).show();
-                    }
-                }
-        );
-        return builder.create();
+        return createMuteAlertInternal(fragment, java.util.Collections.singletonList(dialog_id), topicId, resourcesProvider);
     }
 
     public static BottomSheet createMuteAlert(BaseFragment fragment, ArrayList<Long> dialog_ids, int topicId, Theme.ResourcesProvider resourcesProvider) {
+        return createMuteAlertInternal(fragment, dialog_ids == null ? java.util.Collections.emptyList() : new ArrayList<>(dialog_ids), topicId, resourcesProvider);
+    }
+
+    private static BottomSheet createMuteAlertInternal(BaseFragment fragment, java.util.List<Long> dialogIds, long topicId, Theme.ResourcesProvider resourcesProvider) {
         if (fragment == null || fragment.getParentActivity() == null) {
             return null;
         }
-
-        BottomSheet.Builder builder = new BottomSheet.Builder(fragment.getParentActivity(), false, resourcesProvider);
-        builder.setTitle(LocaleController.getString(R.string.Notifications), true);
+        final int account = fragment.getCurrentAccount();
         CharSequence[] items = new CharSequence[]{
                 LocaleController.formatString(R.string.MuteFor, LocaleController.formatPluralString("Hours", 1)),
                 LocaleController.formatString(R.string.MuteFor, LocaleController.formatPluralString("Hours", 8)),
                 LocaleController.formatString(R.string.MuteFor, LocaleController.formatPluralString("Days", 2)),
                 LocaleController.getString(R.string.MuteDisable)
         };
-        builder.setItems(items, (dialogInterface, i) -> {
-                    int setting;
-                    if (i == 0) {
-                        setting = NotificationsController.SETTING_MUTE_HOUR;
-                    } else if (i == 1) {
-                        setting = NotificationsController.SETTING_MUTE_8_HOURS;
-                    } else if (i == 2) {
-                        setting = NotificationsController.SETTING_MUTE_2_DAYS;
-                    } else {
-                        setting = NotificationsController.SETTING_MUTE_FOREVER;
-                    }
-                    if (dialog_ids != null) {
-                        for (int j = 0; j < dialog_ids.size(); ++j) {
-                            long dialog_id = dialog_ids.get(j);
-                            NotificationsController.getInstance(UserConfig.selectedAccount).setDialogNotificationsSettings(dialog_id, topicId, setting);
-                        }
-                    }
-                    if (BulletinFactory.canShowBulletin(fragment)) {
-                        BulletinFactory.createMuteBulletin(fragment, setting, 0, resourcesProvider).show();
-                    }
-                }
-        );
+        int[] settings = {NotificationsController.SETTING_MUTE_HOUR, NotificationsController.SETTING_MUTE_8_HOURS,
+                NotificationsController.SETTING_MUTE_2_DAYS, NotificationsController.SETTING_MUTE_FOREVER};
+        java.util.function.IntConsumer apply = i -> {
+            int setting = settings[i];
+            for (long dialogId : dialogIds) {
+                NotificationsController.getInstance(account).setDialogNotificationsSettings(dialogId, topicId, setting);
+            }
+            if (BulletinFactory.canShowBulletin(fragment)) {
+                BulletinFactory.createMuteBulletin(fragment, setting, 0, resourcesProvider).show();
+            }
+        };
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    fragment.getParentActivity(), resourcesProvider, LocaleController.getString(R.string.Notifications));
+            for (int i = 0; i < items.length - 1; i++) {
+                final int choice = i;
+                sheet.addAction(items[i], R.drawable.baseline_schedule_24, false, () -> apply.accept(choice));
+            }
+            sheet.addPrimaryAction(items[3], R.drawable.msg_mute, () -> apply.accept(3));
+            return sheet;
+        }
+        BottomSheet.Builder builder = new BottomSheet.Builder(fragment.getParentActivity(), false, resourcesProvider);
+        builder.setTitle(LocaleController.getString(R.string.Notifications), true);
+        builder.setItems(items, (dialogInterface, i) -> apply.accept(i));
         return builder.create();
     }
 

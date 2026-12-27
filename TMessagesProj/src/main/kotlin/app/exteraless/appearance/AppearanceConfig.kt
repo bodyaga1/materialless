@@ -273,6 +273,20 @@ object AppearanceConfig {
         return app.exteraless.features.BuiltInFeatures.redesignsEnabled() && md3Player.Bool()
     }
 
+    private val exteraMusicPlayer =
+        addConfig("OEAppearanceExteraMusicPlayer", ConfigItem.configTypeBool, false)
+
+    @JvmStatic
+    fun useExteraMusicPlayer(): Boolean {
+        ensureLoaded()
+        return exteraMusicPlayer.Bool()
+    }
+
+    @JvmStatic
+    fun setUseExteraMusicPlayer(enabled: Boolean) {
+        if (useExteraMusicPlayer() != enabled) exteraMusicPlayer.setConfigBool(enabled)
+    }
+
     @JvmField
     val md3MiniPlayer =
         addConfig("OEAppearanceMd3MiniPlayer", ConfigItem.configTypeBool, true)

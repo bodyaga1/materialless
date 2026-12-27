@@ -570,6 +570,9 @@ public class SaveHeaderTest {
             search_end = source.index("    /** Resolve before presentation", search_start)
             rows += source[search_start:search_end]
         rows += java_block(source, "public static MateriallessSettingsActivity forRow(")
+        for name in ("private static String musicPlayerStyleTitle(", "private static String[] musicPlayerStyleNames(",
+                     "private void chooseMusicPlayerStyle("):
+            rows += java_block(source, name)
         rows = rows.replace("getParentLayout()", "layout()")
         harness = (ROOT / "tests/updater/SettingsNavigationTest.java").read_text(encoding="utf-8")
         harness = harness.replace("// PRODUCTION_RESOLVE_KEY", java_block(base, "protected String resolveRowKey("))
@@ -584,6 +587,16 @@ public class SaveHeaderTest {
                 "org/telegram/messenger/NotificationCenter.java": "package org.telegram.messenger;public class NotificationCenter {public static int localFolderIconsChanged=1;public static NotificationCenter getInstance(int a){return new NotificationCenter();}public void postNotificationName(int id){}}",
                 "org/telegram/messenger/MediaDataController.java": "package org.telegram.messenger;public class MediaDataController {public static MediaDataController getInstance(int a){return new MediaDataController();}public void buildShortcuts(){}}",
                 "android/os/Build.java": 'package android.os;public class Build {public static final class VERSION {public static int SDK_INT=37;}public static String MANUFACTURER="Nothing";}',
+                "org/telegram/ui/Components/AlertsCreator.java": """
+package org.telegram.ui.Components;
+public class AlertsCreator {
+    public interface Click { void select(Object dialog, int index); }
+    public record Choice(String[] options, String title, int selected, Click click) {}
+    public static Choice createSingleChoiceDialog(Object activity, String[] options, String title, int selected, Click click) {
+        return new Choice(options, title, selected, click);
+    }
+}
+""",
             }
             # The real manager is outside this account-free JDK harness.
             rows = rows.replace("new app.exteraless.plugins.ui.PluginsActivity()", "new PluginManager()")

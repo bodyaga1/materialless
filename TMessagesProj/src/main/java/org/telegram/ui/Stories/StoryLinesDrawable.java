@@ -77,20 +77,23 @@ public class StoryLinesDrawable {
         Paint selectedBarPaint = sharedResources.selectedBarPaint;
 
         //final int minStoryWidth = AndroidUtilities.dp(4);
+        final boolean material = view instanceof PeerStoriesView && ((PeerStoriesView) view).useMaterialStoryLayout();
+        final int side = dp(material ? 12 : 5);
+        final float barHeight = dpf2(material ? 4 : 2);
         int gapWidth;
         if (count > 100) {
             gapWidth = 1;
         } else if (count >= 50) {
             gapWidth = dp(1);
         } else {
-            gapWidth = dp(2);
+            gapWidth = dp(material && count < 20 ? 4 : 2);
         }
-        final float sectionWidth = (fullWidth - dp(5 * 2) - gapWidth * (count - 1)) / (float) count;
+        final float sectionWidth = Math.max(0, fullWidth - side * 2 - gapWidth * (count - 1)) / (float) count;
        // final int scrollWidth = sectionWidth * count + dp(2) * (count - 1);
-        final float indexX = dp(5) + gapWidth * index + sectionWidth * (index + .5f);
+        final float indexX = side + gapWidth * index + sectionWidth * (index + .5f);
         final float scrollX = 0;//scrollT.set(Utilities.clamp(indexX - fullWidth / 2f, scrollWidth - (fullWidth - dp(10)), 0));
 
-        float roundRadius = Math.min(sectionWidth / 2f, dp(1));
+        float roundRadius = Math.min(sectionWidth / 2f, barHeight / 2f);
 
         // zoom
         float zoomT = this.zoomT.set(zoom);
@@ -107,7 +110,7 @@ public class StoryLinesDrawable {
 
         for (int a = 0; a < count; a++) {
             float aalpha = alpha;
-            float x = -scrollX + dp(5) + gapWidth * a + sectionWidth * a;
+            float x = -scrollX + side + gapWidth * a + sectionWidth * a;
             if (zoomT > 0 && index != a) {
 //                aalpha *= (1f - zoomT);
             }
@@ -120,7 +123,7 @@ public class StoryLinesDrawable {
             if (a <= index) {
                 if (a == index) {
                     currentProgress = progress;
-                    rectTmp.set(x, 0, x + sectionWidth, AndroidUtilities.lerp(dpf2(2), dpf2(5), zoomT * (index == a ? 1 : 0)));
+                    rectTmp.set(x, 0, x + sectionWidth, AndroidUtilities.lerp(barHeight, dpf2(5), zoomT * (index == a ? 1 : 0)));
                     int bufferingAlpha = 0;
                     if (buffering) {
                         if (incrementBuffering) {
@@ -138,8 +141,8 @@ public class StoryLinesDrawable {
                     }
                     barPaint.setAlpha((int) ((0x55) * aalpha * hideInterfaceAlpha) + bufferingAlpha);
                     if (zoomT > 0) {
-                        rectTmp.left =  Utilities.clamp(AndroidUtilities.lerp(rectTmp.left, (a - index) * fullWidth + dp(5), zoomT), fullWidth - dp(5), dp(5));
-                        rectTmp.right = Utilities.clamp(AndroidUtilities.lerp(rectTmp.right, (a - index + 1) * fullWidth - dp(5), zoomT), fullWidth - dp(5), dp(5));
+                        rectTmp.left =  Utilities.clamp(AndroidUtilities.lerp(rectTmp.left, (a - index) * fullWidth + side, zoomT), fullWidth - side, side);
+                        rectTmp.right = Utilities.clamp(AndroidUtilities.lerp(rectTmp.right, (a - index + 1) * fullWidth - side, zoomT), fullWidth - side, side);
                     }
                     canvas.drawRoundRect(rectTmp, rr, rr, barPaint);
                     // baseAlpha = 0x50;
@@ -149,10 +152,10 @@ public class StoryLinesDrawable {
             } else {
                 currentProgress = 1.0f;
             }
-            rectTmp.set(x, 0, x + sectionWidth, AndroidUtilities.lerp(dpf2(2), dpf2(5), zoomT * (index == a ? 1 : 0)));
+            rectTmp.set(x, 0, x + sectionWidth, AndroidUtilities.lerp(barHeight, dpf2(5), zoomT * (index == a ? 1 : 0)));
             if (zoomT > 0) {
-                rectTmp.left =  Utilities.clamp(AndroidUtilities.lerp(rectTmp.left, (a - index) * fullWidth + dp(5), zoomT), fullWidth - dp(5), dp(5));
-                rectTmp.right = Utilities.clamp(AndroidUtilities.lerp(rectTmp.right, (a - index + 1) * fullWidth - dp(5), zoomT), fullWidth - dp(5), dp(5));
+                rectTmp.left =  Utilities.clamp(AndroidUtilities.lerp(rectTmp.left, (a - index) * fullWidth + side, zoomT), fullWidth - side, side);
+                rectTmp.right = Utilities.clamp(AndroidUtilities.lerp(rectTmp.right, (a - index + 1) * fullWidth - side, zoomT), fullWidth - side, side);
             }
             rectTmp.right = AndroidUtilities.lerp(rectTmp.left, rectTmp.right, currentProgress);
 

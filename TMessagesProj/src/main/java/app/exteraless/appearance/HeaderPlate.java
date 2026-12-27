@@ -71,6 +71,16 @@ public final class HeaderPlate extends View {
 
     private boolean drawBackdrop = true;
     private boolean edgeOnly;
+    private boolean chatHeaderStack;
+
+    public void setChatHeaderStack(boolean value) {
+        chatHeaderStack = value;
+        invalidate();
+    }
+
+    public static int chatStackFadeTail() {
+        return org.telegram.messenger.AndroidUtilities.dp(18);
+    }
 
     public void setEdgeOnly(boolean value) {
         edgeOnly = value;
@@ -90,8 +100,10 @@ public final class HeaderPlate extends View {
             return;
         }
         if (edgeOnly || (roundedTop ? !BuiltInFeatures.bottomSurface() : !BuiltInFeatures.headerSurface())) {
-            plate.drawEdgeBlur(canvas, 0, 0, w, (int) Math.ceil(plateBottom), roundedTop,
-                    roundedTop ? BuiltInFeatures.inputPlateBlur() : BuiltInFeatures.headerPlateBlur());
+            final boolean blur = roundedTop ? BuiltInFeatures.inputPlateBlur()
+                    : chatHeaderStack ? BuiltInFeatures.chatHeaderStackBlur() : BuiltInFeatures.headerPlateBlur();
+            plate.drawEdgeBlur(canvas, 0, 0, w, (int) Math.ceil(plateBottom), roundedTop, blur,
+                    chatHeaderStack && blur ? chatStackFadeTail() : 0);
             return;
         }
         final float r = roundedTop ? org.telegram.messenger.AndroidUtilities.dp(28) + ChatHeaderUiHelper.getEdgeMargin()

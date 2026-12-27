@@ -227,6 +227,9 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
 
     private VideoPlayerDelegate delegate;
     private AudioVisualizerDelegate audioVisualizerDelegate;
+    private boolean exteraMusicRhythm;
+
+    public void setExteraMusicRhythm(boolean enabled) { exteraMusicRhythm = enabled; }
     private int lastReportedPlaybackState;
     private boolean lastReportedPlayWhenReady;
 
@@ -2045,6 +2048,14 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                 @NonNull Context context,
                 boolean enableFloatOutput,
                 boolean enableAudioTrackPlaybackParams) {
+            if (exteraMusicRhythm) {
+                final com.exteragram.messenger.player.rhythm.RhythmTap tap = new com.exteragram.messenger.player.rhythm.RhythmTap();
+                return tap.wrap(new DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessors(new AudioProcessor[]{new TeeAudioProcessor(new VisualizerBufferSink()), tap.createProcessor()})
+                        .build());
+            }
             return new DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)

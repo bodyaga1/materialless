@@ -74,6 +74,7 @@ public class MateriallessAboutActivity extends BaseFragment {
             else if (item.id == 4) presentFragment(new MateriallessUpdateActivity());
             else if (item.id == 5) Browser.openUrl(getParentActivity(), ExpressiveAbout.URL_FAQ);
             else if (item.id == 6) Browser.openUrl(getParentActivity(), ExpressiveAbout.URL_PRIVACY);
+            else if (item.id == 7) Browser.openUrl(getParentActivity(), "https://github.com/exteraSquad/exteraGram");
         }, (item, view, position, x, y) -> false);
         if (about == null) listView.setSettingsSections();
         else listView.setSections();
@@ -117,6 +118,8 @@ public class MateriallessAboutActivity extends BaseFragment {
             items.add(UItem.asShadow(FloatingDockConfig.tr(
                     "Основан на exteraless, NagramX и Telegram. Дизайн exteraGram: @the8055u и @BlueprintDsgn.",
                     "Based on exteraless, NagramX and Telegram. exteraGram design: @the8055u and @BlueprintDsgn.")));
+            items.add(UItem.asButton(7, R.drawable.msg_link, FloatingDockConfig.tr(
+                    "На основе exteraGram", "Based on exteraGram")));
         }
         items.add(UItem.asShadow(null));
     }

@@ -52,6 +52,9 @@ public class BackupPolicyHarness {
         no(SettingsBackupPolicy.allowsKey("nkmrcfg", "plugin_enabled_payload", true));
         no(SettingsBackupPolicy.allowsKey("nkmrcfg", "pluginsUnsafeMode", true));
         yes(SettingsBackupPolicy.allowsKey("nkmrcfg", "OEAppearanceFloatingDock", true));
+        yes(SettingsBackupPolicy.allowsKey("nkmrcfg", "OEAppearanceExteraMusicPlayer", false));
+        yes(SettingsBackupPolicy.cloudKind("nkmrcfg", "OEAppearanceExteraMusicPlayer", false) == SettingsBackupPolicy.Kind.BOOL);
+        no(SettingsBackupPolicy.allowsKey("nkmrcfg", "OEAppearanceExteraMusicPlayer_long", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "materialless_redesigns", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "expressive_settings", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "material_motion", true));

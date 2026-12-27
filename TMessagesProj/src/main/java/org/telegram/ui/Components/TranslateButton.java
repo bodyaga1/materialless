@@ -101,11 +101,10 @@ public class TranslateButton extends FrameLayout implements Theme.Colorable {
         }
         glassMenu = on;
         if (on) {
-            int inset = Math.max(0, app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() - dp(7));
-            setPadding(inset, getPaddingTop(), inset, 0);
+            setPadding(0, 0, 0, 0);
             textView.setPadding(dp(46), 0, dp(46), 0);
-            textView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 46, Gravity.LEFT | Gravity.BOTTOM));
-            menuView.setLayoutParams(LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.BOTTOM));
+            textView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 46, Gravity.LEFT | Gravity.CENTER_VERTICAL));
+            menuView.setLayoutParams(LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.CENTER_VERTICAL));
         } else {
             setPadding(0, 0, 0, 0);
             textView.setPadding(dp(4), 0, dp(4), 0);
@@ -117,13 +116,7 @@ public class TranslateButton extends FrameLayout implements Theme.Colorable {
         invalidate();
     }
 
-    public void setPinnedGap(int gap) {
-        if (!glassMenu || getPaddingTop() == gap) return;
-        setPadding(getPaddingLeft(), gap, getPaddingRight(), 0);
-        android.view.ViewGroup.LayoutParams params = getLayoutParams();
-        params.height = dp(46) + gap;
-        setLayoutParams(params);
-    }
+    public boolean drawsGlassPlate() { return glassMenu; }
 
     private boolean[] accusative = new boolean[1];
 
@@ -216,8 +209,8 @@ public class TranslateButton extends FrameLayout implements Theme.Colorable {
     protected void onDraw(Canvas canvas) {
         if (!glassMenu) return;
         pillPaint.setColor(appliedGlassFill);
-        canvas.drawRoundRect(getPaddingLeft(), getPaddingTop(), getWidth() - getPaddingRight(),
-                getHeight(), dp(23), dp(23), pillPaint);
+        final int inset = app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillInset();
+        canvas.drawRoundRect(0, inset, getWidth(), getHeight() - inset, dp(23), dp(23), pillPaint);
     }
 
     @Override

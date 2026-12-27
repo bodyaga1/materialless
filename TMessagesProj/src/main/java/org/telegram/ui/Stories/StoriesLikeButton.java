@@ -2,6 +2,9 @@ package org.telegram.ui.Stories;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.PorterDuff;
+import android.graphics.drawable.Drawable;
+import org.telegram.messenger.R;
 import android.view.View;
 
 import org.telegram.messenger.DocumentObject;
@@ -30,6 +33,17 @@ public class StoriesLikeButton extends View {
     private boolean isLike;
     private boolean drawAnimateImageReciever;
     private boolean attachedToWindow;
+    private Drawable materialOutline;
+
+    void setMaterialOutlineColor(int color) {
+        if (color == 0) {
+            materialOutline = null;
+        } else {
+            if (materialOutline == null) materialOutline = getContext().getDrawable(R.drawable.media_like).mutate();
+            materialOutline.setColorFilter(color, PorterDuff.Mode.SRC_IN);
+        }
+        invalidate();
+    }
 
     ReactionsLayoutInBubble.VisibleReaction currentReaction;
 
@@ -46,9 +60,10 @@ public class StoriesLikeButton extends View {
         if (isLike) {
             float progress = progressToLiked.set(liked ? 1f : 0f);
             if (progress < 1f) {
-                sharedResources.likeDrawable.setBounds(getPaddingLeft(), getPaddingTop(), getMeasuredWidth() - getPaddingRight(), getMeasuredHeight() - getPaddingBottom());
-                sharedResources.likeDrawable.setAlpha((int) (255));
-                sharedResources.likeDrawable.draw(canvas);
+                Drawable outline = materialOutline != null ? materialOutline : sharedResources.likeDrawable;
+                outline.setBounds(getPaddingLeft(), getPaddingTop(), getMeasuredWidth() - getPaddingRight(), getMeasuredHeight() - getPaddingBottom());
+                outline.setAlpha(255);
+                outline.draw(canvas);
             }
             if (progress > 0) {
                 sharedResources.likeDrawableFilled.setBounds(getPaddingLeft(), getPaddingTop(), getMeasuredWidth() - getPaddingRight(), getMeasuredHeight() - getPaddingBottom());

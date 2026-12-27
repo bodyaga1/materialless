@@ -1553,13 +1553,17 @@ public class ActionBarMenuItem extends FrameLayout {
     }
 
     public void closeSubMenu() {
+        closeSubMenu(true);
+    }
+
+    public void closeSubMenu(boolean animated) {
         final SimpleActionBarMenuOverlay overlay = getShownSubMenuOverlay();
         if (overlay != null) {
-            overlay.close(true);
+            overlay.close(animated);
             return;
         }
         if (popupWindow != null && popupWindow.isShowing()) {
-            popupWindow.dismiss();
+            popupWindow.dismiss(animated);
         }
     }
 

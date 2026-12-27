@@ -19,6 +19,7 @@ public class StoryPositionView {
     private final SpannableStringBuilder rightSpace;
     AnimatedTextView.AnimatedTextDrawable textDrawable = new AnimatedTextView.AnimatedTextDrawable(true, true, true);
     int lastHash;
+    private boolean material;
     Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     public StoryPositionView() {
@@ -36,6 +37,12 @@ public class StoryPositionView {
     }
 
     public void draw(Canvas canvas, float alpha, int linesPosition, int linesCount, FrameLayout container, PeerStoriesView.PeerHeaderView headerView) {
+        boolean materialNow = container.getParent() instanceof PeerStoriesView page && page.useMaterialStoryLayout();
+        if (materialNow != material) {
+            material = materialNow;
+            lastHash = -1;
+            textDrawable.setTextSize(AndroidUtilities.dp(material ? 16 : 13));
+        }
         int hash = (linesCount << 12) + linesPosition;
         if (lastHash != hash) {
             lastHash = hash;

@@ -121,8 +121,10 @@ def test_music_speed_reaches_the_pitch_overload_plugins_hook():
     assert re.search(r"public void setPlaybackSpeed\(float \w+, boolean \w+\)", player)
     music_calls = re.findall(
         r"audioPlayer\.setPlaybackSpeed\(Math\.round\((?:speed|currentMusicPlaybackSpeed) "
-        r"\* 10f\) / 10f, ([^)]+)\)", controller)
-    assert music_calls and set(music_calls) == {"false"}
+        r"\* 10f\) / 10f, (com\.exteragram\.messenger\.player\.ExteraPlayerConfig\.pitchForCurrentStyle\(\))\)", controller)
+    # Both music playback paths still call the plugin-hooked (float, boolean)
+    # overload; the actual optional pitch predicate is exercised in the player test.
+    assert len(music_calls) == 2
 
 
 def test_proguard_keeps_the_media3_aux_effect_api():

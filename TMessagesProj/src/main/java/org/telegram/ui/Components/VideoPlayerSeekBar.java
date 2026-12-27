@@ -73,6 +73,16 @@ public class VideoPlayerSeekBar {
     private long lastUpdateTime;
     private View parentView;
 
+    // Video wave rendering adapted from exteraGram's WavySeekBar (b4d852f).
+    // Copyright @exteraGram, 2022-2026; GPL v3 or later with additional terms:
+    // https://github.com/exteraSquad/exteraGram/blob/b4d852f48f2734a0bee1a74a0939be621612262a/ADDITIONAL_TERMS.md
+    private boolean wavy;
+    private boolean wavyPlaying;
+    private long waveFrameTime;
+    private float wavePhase;
+    private final Paint wavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path wavePath = new Path();
+
     private int lineHeight = AndroidUtilities.dp(4);
     private int smallLineHeight = AndroidUtilities.dp(2);
 
@@ -105,7 +115,7 @@ public class VideoPlayerSeekBar {
 
     public boolean onTouch(int action, float x, float y) {
         if (action == MotionEvent.ACTION_DOWN) {
-            if (transitionProgress > 0f) {
+            if (transitionProgress > 0f || width <= thumbWidth) {
                 return false;
             }
             int additionWidth = (height - thumbWidth) / 2;
@@ -115,7 +125,7 @@ public class VideoPlayerSeekBar {
                     if (thumbX < 0) {
                         thumbX = 0;
                     } else if (thumbX > width - thumbWidth) {
-                        thumbX = thumbWidth - width;
+                        thumbX = width - thumbWidth;
                     }
                     animatedThumbX = thumbX;
                 }
@@ -161,6 +171,7 @@ public class VideoPlayerSeekBar {
     }
 
     public void setProgress(float progress, boolean animated) {
+        progress = Float.isFinite(progress) ? Math.max(0f, Math.min(1f, progress)) : 0f;
         if (Math.abs(this.progress - 1f) < 0.04f && Math.abs(progress) < 0.04f) {
             animateThumbLoopBackProgress.set(1, true);
             loopBackWasThumbX = thumbX;
@@ -204,7 +215,7 @@ public class VideoPlayerSeekBar {
     }
 
     public float getProgress() {
-        return (float) thumbX / (float) (width - thumbWidth);
+        return width > thumbWidth ? Math.max(0f, Math.min(1f, (float) thumbX / (width - thumbWidth))) : 0f;
     }
 
     public int getThumbX() {
@@ -246,6 +257,26 @@ public class VideoPlayerSeekBar {
 
     public int getHorizontalPadding() {
         return horizontalPadding;
+    }
+
+    public void setWavy(boolean enabled) {
+        if (wavy != enabled) {
+            wavy = enabled;
+            waveFrameTime = 0;
+            parentView.invalidate();
+        }
+    }
+
+    public boolean isWavy() {
+        return wavy;
+    }
+
+    public void setWavyPlaying(boolean playing) {
+        if (wavyPlaying != playing) {
+            wavyPlaying = playing;
+            waveFrameTime = 0;
+            parentView.invalidate();
+        }
     }
 
     public void setHorizontalPadding(int horizontalPadding) {
@@ -369,6 +400,12 @@ public class VideoPlayerSeekBar {
             loopBack = 0;
         }
 
+        // Keep the original chapter/timestamp rendering for chaptered videos.
+        if (wavy && (timestamps == null || timestamps.isEmpty())) {
+            drawWavy(canvas, pressed ? draggingThumbX : currentThumbX);
+            return;
+        }
+
         // background
         rect.right = horizontalPadding + AndroidUtilities.lerp(width - thumbWidth / 2f, parentView.getWidth() - horizontalPadding * 2f, transitionProgress);
         setPaintColor(selected ? backgroundSelectedColor : backgroundColor, 1f - transitionProgress);
@@ -463,6 +500,81 @@ public class VideoPlayerSeekBar {
         canvas.drawCircle(rect.right, rect.centerY(), circleRadius * (1f - loopBack), paint);
 
         drawTimestampLabel(canvas);
+    }
+
+    private void drawWavy(Canvas canvas, float thumbPosition) {
+        if (width <= thumbWidth || height <= 0) {
+            return;
+        }
+        final float t = transitionProgress;
+        final float line = AndroidUtilities.lerp(lineHeight, smallLineHeight, t);
+        final float x0 = horizontalPadding + AndroidUtilities.lerp(thumbWidth / 2f, line / 2f, t);
+        final float x1 = horizontalPadding + AndroidUtilities.lerp(width - thumbWidth / 2f,
+                parentView.getWidth() - horizontalPadding * 2f - line / 2f, t);
+        if (x1 <= x0) {
+            return;
+        }
+        final float p = Math.max(0f, Math.min(1f, thumbPosition / (width - thumbWidth)));
+        final float hx = AndroidUtilities.lerp(x0, x1, p);
+        final float cy = rect.centerY();
+        final float handle = AndroidUtilities.lerp(AndroidUtilities.dpf2(pressed ? 2 : 4), line, t);
+        final float half = AndroidUtilities.lerp(handle / 2f + AndroidUtilities.dpf2(4), 0f, t);
+
+        // The existing player progress runnable supplies frames. No extra animation timer.
+        final boolean moving = wavyPlaying && !pressed && t < 1f
+                && app.exteraless.appearance.MaterialMotion.enabled();
+        final long now = SystemClock.elapsedRealtime();
+        final float wavelength = AndroidUtilities.dpf2(40);
+        final float k = (float) (2 * Math.PI) / wavelength;
+        if (moving && waveFrameTime != 0) {
+            wavePhase = (wavePhase + Math.min(50L, now - waveFrameTime) / 1000f
+                    * AndroidUtilities.dpf2(24) * k) % (float) (2 * Math.PI);
+        }
+        waveFrameTime = moving ? now : 0L;
+
+        wavePaint.setStyle(Paint.Style.STROKE);
+        wavePaint.setStrokeWidth(line);
+        wavePaint.setStrokeCap(Paint.Cap.ROUND);
+        wavePaint.setStrokeJoin(Paint.Join.ROUND);
+        final float startIn = Math.min(x1, hx + half);
+        if (startIn < x1 && t < 1f) {
+            final int track = selected ? backgroundSelectedColor : backgroundColor;
+            final int buffer = selected ? backgroundSelectedColor : cacheColor;
+            wavePaint.setColor(ColorUtils.setAlphaComponent(track, (int) (Color.alpha(track) * (1f - t))));
+            canvas.drawLine(startIn, cy, x1, cy, wavePaint);
+            final float bx = Math.min(x1, AndroidUtilities.lerp(x0, x1,
+                    Math.max(p, Math.max(0f, Math.min(1f, bufferedProgress)))));
+            if (bx > startIn) {
+                wavePaint.setColor(ColorUtils.setAlphaComponent(buffer, (int) (Color.alpha(buffer) * (1f - t))));
+                canvas.drawLine(startIn, cy, bx, cy, wavePaint);
+            }
+        }
+
+        final int active = ColorUtils.blendARGB(progressColor, smallLineColor, t);
+        wavePaint.setColor(active);
+        final float end = hx - half;
+        if (end > x0) {
+            final float ramp = Math.min(1f, Math.min(p, 1f - p) / 0.1f);
+            final float amplitude = moving ? AndroidUtilities.dpf2(3) * ramp * (1f - t) : 0f;
+            if (amplitude < 0.25f) {
+                canvas.drawLine(x0, cy, end, cy, wavePaint);
+            } else {
+                wavePath.rewind();
+                wavePath.moveTo(x0, cy + amplitude * (float) Math.sin(x0 * k + wavePhase));
+                final float step = Math.max(1f, AndroidUtilities.dpf2(1.5f));
+                for (float x = x0 + step; x < end; x += step) {
+                    wavePath.lineTo(x, cy + amplitude * (float) Math.sin(x * k + wavePhase));
+                }
+                wavePath.lineTo(end, cy + amplitude * (float) Math.sin(end * k + wavePhase));
+                canvas.drawPath(wavePath, wavePaint);
+            }
+        }
+        if (t < 1f) {
+            final float h = AndroidUtilities.lerp(AndroidUtilities.dpf2(18), line, t);
+            wavePaint.setStyle(Paint.Style.FILL);
+            rect.set(hx - handle / 2f, cy - h / 2f, hx + handle / 2f, cy + h / 2f);
+            canvas.drawRoundRect(rect, handle / 2f, handle / 2f, wavePaint);
+        }
     }
 
     private float timestampsAppearing = 0;

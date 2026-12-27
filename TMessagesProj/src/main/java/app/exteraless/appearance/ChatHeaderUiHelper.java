@@ -92,14 +92,33 @@ public final class ChatHeaderUiHelper {
     }
 
     public static float getTopPanelActionBarGapOffset(ChatActivityTopPanelLayout topPanel) {
-        if (!isMaterial3ChatHeaderStyle() || topPanel == null) {
+        if (!isSeparateButtonsStyle() || topPanel == null) {
             return 0.0f;
         }
         return getTopPanelPillGap() * topPanel.getMetadata().getTotalVisibility();
     }
 
+    /** The outer 1dp inset on each 48dp row makes this 4dp layout gap a 6dp visual gap. */
     public static int getTopPanelPillGap() {
         return AndroidUtilities.dp(4);
+    }
+    public static int getTopPanelRowHeightDp() {
+        return 48;
+    }
+
+    public static int getTopPanelPillInset() {
+        return AndroidUtilities.dp(1);
+    }
+
+    /** Align the first capsule with the same air gap as the rest, measured from the actual header button. */
+    public static float getAlignedTopPanelTranslation(ActionBar actionBar, ChatActivityTopPanelLayout panel, float ordinaryTranslation) {
+        if (!isSeparateButtonsStyle() || actionBar.getVisibility() != ActionBar.VISIBLE
+                || actionBar.getMeasuredHeight() == 0 || panel.getTop() == 0) return ordinaryTranslation;
+        final float headerButtonBottom = actionBar.getY() + actionBar.getMeasuredHeight() - actionBar.getExtraHeight()
+                - (ActionBar.getCurrentActionBarHeight() - AndroidUtilities.dp(46)) / 2f;
+        final float normalTop = panel.getTop() + panel.getPaddingTop() + getTopPanelPillInset()
+                + getTopPanelTranslationY(0, 0, 0);
+        return ordinaryTranslation + headerButtonBottom + AndroidUtilities.dp(6) - normalTop;
     }
 
     public static float getFinalTopPanelHeight(float height, ChatActivityTopPanelLayout topPanel) {

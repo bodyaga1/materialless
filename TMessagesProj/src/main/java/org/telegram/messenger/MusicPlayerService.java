@@ -208,6 +208,9 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
                             AudioPlayerAlert.instance.updateRepeatButton();
                         }
                         app.exteraless.player.PlayerSheet.onModesChanged();
+                        if (com.exteragram.messenger.player.MusicPlayerSheet.instance != null) {
+                            com.exteragram.messenger.player.MusicPlayerSheet.instance.updateOrderButtons(true);
+                        }
                     } else if (NOTIFY_SHUFFLE.equals(action)) {
                         if (SharedConfig.shuffleMusic) {
                             MediaController.getInstance().setPlaybackOrderType(0);
@@ -219,6 +222,9 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
                             AudioPlayerAlert.instance.updateRepeatButton();
                         }
                         app.exteraless.player.PlayerSheet.onModesChanged();
+                        if (com.exteragram.messenger.player.MusicPlayerSheet.instance != null) {
+                            com.exteragram.messenger.player.MusicPlayerSheet.instance.updateOrderButtons(true);
+                        }
                     }
                     MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
                     if (messageObject != null) {

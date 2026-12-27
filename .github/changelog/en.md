@@ -481,3 +481,37 @@
 - Long-press and drag your portrait in your own profile or the settings header to choose left, center, or right. The drop zones use theme colors, with haptic feedback and spring motion when enabled.
 - Titles, status and controls adapt to the selected position. The preference is shared by profiles and the settings header, persists across launches, and can be restored with cloud settings.
 - Appearance settings now offer a position picker with a live preview. Existing centered or side layouts are preserved on update.
+
+## 1.9.3 v10
+
+**Music and media**
+- Added the optional exteraGram music player with swipeable covers, a beat-reactive background, wavy seeking, queue search, lyrics, playback speed and pitch controls. Choose between it and the existing materialless player in Settings → materialless → Appearance and navigation → Music. The existing player remains the default.
+- Redesigned video controls: animated progress and a thin progress indicator when controls are hidden.
+- Sent-media viewers now have circular Back and More buttons and a title pill; video speed is the first item in the More menu.
+- Redesigned full-screen profile photos with rounded media, a thumbnail strip and Material-style header. Fixed the uncovered navigation inset and accidental switching to Settings when pulling open an avatar.
+
+**Chats and stories**
+- Stories now use a rounded media card, circular sound/menu controls and a redesigned reply, share and reaction bar.
+- Unified the spacing and rounded surfaces of pinned messages, audio playback and translation in chat headers; added an optional whole-header blur in Appearance and navigation → Backgrounds and chats.
+- Redesigned the mute sheet with edge-to-edge surfaces and grouped duration buttons, preserving the original notification actions.
+- Dock menu items animate their pressed state as you hold and drag across them.
+
+**Build**
+- Beta 12 includes all Beta 11 changes; Android build code 1357.
+
+## 1.9.3-beta.12
+
+**Music and media**
+- Added the optional exteraGram music player with swipeable covers, a beat-reactive background, wavy seeking, queue search, lyrics, playback speed and pitch controls. Choose between it and the existing materialless player in Settings → materialless → Appearance and navigation → Music. The existing player remains the default.
+- Redesigned video controls: animated progress and a thin progress indicator when controls are hidden.
+- Sent-media viewers now have circular Back and More buttons and a title pill; video speed is the first item in the More menu.
+- Redesigned full-screen profile photos with rounded media, a thumbnail strip and Material-style header. Fixed the uncovered navigation inset and accidental switching to Settings when pulling open an avatar.
+
+**Chats and stories**
+- Stories now use a rounded media card, circular sound/menu controls and a redesigned reply, share and reaction bar.
+- Unified the spacing and rounded surfaces of pinned messages, audio playback and translation in chat headers; added an optional whole-header blur in Appearance and navigation → Backgrounds and chats.
+- Redesigned the mute sheet with edge-to-edge surfaces and grouped duration buttons, preserving the original notification actions.
+- Dock menu items animate their pressed state as you hold and drag across them.
+
+**Build**
+- Beta 12 includes all Beta 11 changes; Android build code 1357.

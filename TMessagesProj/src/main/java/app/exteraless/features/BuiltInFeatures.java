@@ -41,6 +41,7 @@ public final class BuiltInFeatures {
     /** Блюр под прозрачной подложкой панели ввода (по умолчанию включён). */
     public static final String INPUT_PLATE_BLUR = "input_plate_blur";
     public static final String HEADER_PLATE_BLUR = "header_plate_blur";
+    public static final String CHAT_HEADER_STACK_BLUR = "chat_header_stack_blur";
     public static final String SEPARATE_MEDIA_ACTIONS = "separate_media_actions";
     public static final String GROUP_HEADER_BUTTONS = "group_header_buttons";
 
@@ -64,6 +65,11 @@ public final class BuiltInFeatures {
 
     public static boolean headerPlateBlur() {
         return redesignsEnabled() && bool(HEADER_PLATE_BLUR, true);
+    }
+
+    /** Independent chat-only blur; existing users inherit their current header blur preference until changed. */
+    public static boolean chatHeaderStackBlur() {
+        return redesignsEnabled() && bool(CHAT_HEADER_STACK_BLUR, bool(HEADER_PLATE_BLUR, true));
     }
 
     public static boolean separateMediaActions() {

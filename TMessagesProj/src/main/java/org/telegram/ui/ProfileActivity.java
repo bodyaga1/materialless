@@ -10993,6 +10993,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public boolean canParentTabsSlide(MotionEvent ev, boolean forward) {
+        // The profile list has already claimed this vertical gesture. Even when
+        // an avatar pull consumes no more scroll, don't let the tabs take over.
+        if (listView != null && listView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING) {
+            return false;
+        }
         return isSwipeBackEnabled(ev);
     }
 

@@ -1,0 +1,89 @@
+"""The three independently drawn chat capsules share one measured animated row stack."""
+from pathlib import Path
+import shutil
+import subprocess
+import pytest
+from java_source import java_block
+
+ROOT = Path(__file__).resolve().parents[1] / "TMessagesProj/src/main/java"
+def test_chat_header_capsule_geometry_and_blur(tmp_path):
+    helper = (ROOT / "app/exteraless/appearance/ChatHeaderUiHelper.java").read_text()
+    chat = (ROOT / "org/telegram/ui/ChatActivity.java").read_text()
+    animated = (ROOT / "org/telegram/ui/Components/AnimatedLinearLayout.java").read_text()
+    stack = (ROOT / "org/telegram/ui/Components/ChatActivityTopPanelLayout.java").read_text()
+    voice = (ROOT / "org/telegram/ui/Components/FragmentContextView.java").read_text()
+    translate = (ROOT / "org/telegram/ui/Components/TranslateButton.java").read_text()
+    features = (ROOT / "app/exteraless/features/BuiltInFeatures.java").read_text()
+    settings = (ROOT / "app/exteraless/settings/MateriallessSettingsActivity.java").read_text()
+    plate = (ROOT / "app/exteraless/appearance/PlateStyle.java").read_text()
+    header = (ROOT / "app/exteraless/appearance/HeaderPlate.java").read_text()
+    backup = (ROOT / "tw/nekomimi/nekogram/helpers/SettingsBackupPolicy.java").read_text()
+    assert "topPanelLayout.setPadding(edge + (int) sideMenu, dp(7), edge, dp(7))" in chat
+    assert "pinnedPlateRect.set(left, inset, right, panel.getHeight() - inset)" in chat
+    assert "getItemSpacing()" in stack and "Math.max(0, visible - 1) * spacing" in animated
+    assert "updateTranslatePanelGap" not in chat and "setPinnedGap" not in translate
+    assert "drawRoundRect(0, inset, getWidth(), getHeight() - inset" in translate
+    assert "voicePlateClip.addRoundRect" in voice and "canvas.clipPath(voicePlateClip)" in voice
+    assert "frameLayout.setBackground(null)" in java_block(voice,"private void updateAudioSurfaceBackground()")
+    assert "if (voiceSave != -1) canvas.restoreToCount(voiceSave)" in voice
+    assert "hasChatVoicePill() ? 14 : 15" in voice
+    assert "hasIndependentPlate(entry.item.view)" in stack
+    assert "Размытие всей шапки чата" in settings
+    assert "CHAT_HEADER_STACK_BLUR" in settings and '"chat_header_stack_blur"' in backup
+    assert "chatHeaderStack ? BuiltInFeatures.chatHeaderStackBlur()" in header
+    assert "bottom - fadeTail" in plate
+    assert "topPanelLayout.getY() + topPanelLayout.getPaddingTop()" in java_block(chat, "private void checkUi_headerPlate()")
+    assert "HeaderPlate.chatStackFadeTail()" in chat
+    javac, java = shutil.which("javac"), shutil.which("java")
+    if not javac or not java:
+        pytest.skip("JDK required")
+    gap = java_block(helper,"public static int getTopPanelPillGap()")
+    row = java_block(helper,"public static int getTopPanelRowHeightDp()")
+    inset = java_block(helper,"public static int getTopPanelPillInset()")
+    align = java_block(helper,"public static float getAlignedTopPanelTranslation(")
+    originalY = java_block(helper,"public static float getTopPanelTranslationY(")
+    pref = java_block(features,"public static boolean chatHeaderStackBlur()")
+    const = "CHAT_HEADER_STACK_BLUR"
+    spacing = java_block(animated,"public int getSpacingEnd(boolean isLast)")
+    test = tmp_path / "HeaderProbe.java"
+    test.write_text('''import java.util.HashMap;
+    import java.util.function.IntSupplier;
+    class HeaderProbe{
+      static class AndroidUtilities{static int dp(int d){return d;}}
+      static boolean separate=true,redesign=true,m3=true;
+      static boolean isSeparateButtonsStyle(){return separate;}
+      static boolean isMaterial3ChatHeaderStyle(){return m3;}
+      static class ActionBar{static int VISIBLE=0;int visibility=0, height=90, extra=5;float y=0;
+        int getVisibility(){return visibility;}int getMeasuredHeight(){return height;}
+        float getY(){return y;}int getExtraHeight(){return extra;}static int getCurrentActionBarHeight(){return 56;}}
+      static class ChatActivityTopPanelLayout{int top=90,padding=7;
+        int getTop(){return top;}int getPaddingTop(){return padding;}}
+      static final String CHAT_HEADER_STACK_BLUR="chat_header_stack_blur",HEADER_PLATE_BLUR="header_plate_blur";
+      static HashMap<String,Boolean> values=new HashMap<>();
+      static boolean redesignsEnabled(){return redesign;}
+      static boolean bool(String key,boolean fallback){return values.getOrDefault(key,fallback);}
+      static IntSupplier itemSpacing=HeaderProbe::getTopPanelPillGap;
+    '''+gap+row+inset+align+originalY+pref+spacing+'''
+      static void check(boolean b){if(!b)throw new AssertionError();}
+      public static void main(String[] args){
+        HeaderProbe p=new HeaderProbe();
+        check(getTopPanelRowHeightDp()==48&&getTopPanelPillInset()==1);
+        check(p.getSpacingEnd(false)+2*getTopPanelPillInset()==6);
+        check(p.getSpacingEnd(true)==0);
+        // Any visible subset uses the same shell size regardless of its predecessor.
+        int top=0;
+        for(int i=0;i<3;i++){int pillBottom=top+48-1;top+=48+p.getSpacingEnd(i==2);
+          if(i<2)check(top+1-pillBottom==6);}
+        check(top==152);
+        ActionBar a=new ActionBar();ChatActivityTopPanelLayout panel=new ChatActivityTopPanelLayout();
+        float translation=getAlignedTopPanelTranslation(a,panel,getTopPanelTranslationY(0,0,0));
+        check(panel.getTop()+panel.getPaddingTop()+1+translation==a.height-a.extra-(56-46)/2+6);
+        separate=false;check(getAlignedTopPanelTranslation(a,panel,4)==4);
+        check(chatHeaderStackBlur());values.put(HEADER_PLATE_BLUR,false);check(!chatHeaderStackBlur());
+        values.put(CHAT_HEADER_STACK_BLUR,true);check(chatHeaderStackBlur());
+        values.put(CHAT_HEADER_STACK_BLUR,false);values.put(HEADER_PLATE_BLUR,true);check(!chatHeaderStackBlur());
+        redesign=false;values.put(CHAT_HEADER_STACK_BLUR,true);check(!chatHeaderStackBlur());
+      }
+    }''')
+    subprocess.run([javac,"-d",str(tmp_path),str(test)],check=True,timeout=30)
+    subprocess.run([java,"-cp",str(tmp_path),"HeaderProbe"],check=True,timeout=30)

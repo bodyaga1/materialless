@@ -129,7 +129,13 @@ public final class PlateStyle {
 
     /** Faded chat-edge blur. The source stays visible and there is no plate fill or border. */
     public void drawEdgeBlur(Canvas canvas, int left, int top, int right, int bottom, boolean bottomEdge, boolean blurEnabled) {
+        drawEdgeBlur(canvas, left, top, right, bottom, bottomEdge, blurEnabled, 0);
+    }
+
+    /** Keep the chat's background blurred through the last pill and fade after it; other plates keep their original mask. */
+    public void drawEdgeBlur(Canvas canvas, int left, int top, int right, int bottom, boolean bottomEdge, boolean blurEnabled, int fadeTail) {
         if (right <= left || bottom <= top) return;
+        fadeTail = bottomEdge ? 0 : Math.max(0, Math.min(bottom - top, fadeTail));
         int layer = canvas.saveLayer(left, top, right, bottom, null);
         try {
             if (blurEnabled && canDrawBlur(canvas)) {
@@ -150,14 +156,20 @@ public final class PlateStyle {
                 }
             }
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Theme.isCurrentThemeDark() ? 0x29000000 : 0x10ffffff);
+            paint.setColor(Theme.isCurrentThemeDark() ? (fadeTail > 0 ? 0x39000000 : 0x29000000)
+                    : (fadeTail > 0 ? 0x20ffffff : 0x10ffffff));
             canvas.drawRect(left, top, right, bottom, paint);
             if (edgeMaskTop != top || edgeMaskBottom != bottom
-                    || edgeMaskFacesBottom != bottomEdge) {
+                    || edgeMaskFacesBottom != bottomEdge || edgeMaskFadeTail != fadeTail) {
                 edgeMaskTop = top;
                 edgeMaskBottom = bottom;
                 edgeMaskFacesBottom = bottomEdge;
-                edgeMask.setShader(new LinearGradient(0, top, 0, bottom,
+                edgeMaskFadeTail = fadeTail;
+                if (fadeTail > 0) {
+                    edgeMask.setShader(new LinearGradient(0, bottom - fadeTail, 0, bottom,
+                            new int[]{0xff000000, 0x99000000, 0x00000000},
+                            new float[]{0f, .55f, 1f}, Shader.TileMode.CLAMP));
+                } else edgeMask.setShader(new LinearGradient(0, top, 0, bottom,
                         bottomEdge ? new int[]{0x00000000, 0x20000000, 0x99000000, 0xf0000000, 0xff000000}
                                 : new int[]{0xff000000, 0xf0000000, 0x99000000, 0x20000000, 0x00000000},
                         bottomEdge ? new float[]{0f, .18f, .40f, .65f, 1f} : new float[]{0f, .35f, .60f, .82f, 1f},
@@ -193,7 +205,7 @@ public final class PlateStyle {
         }
     }
 
-    private int edgeMaskTop, edgeMaskBottom;
+    private int edgeMaskTop, edgeMaskBottom, edgeMaskFadeTail;
     private boolean edgeMaskFacesBottom, edgeBlurConfigured;
     private final Paint edgeMask = new Paint(Paint.ANTI_ALIAS_FLAG);
     {

@@ -27,6 +27,7 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.RectF;
@@ -446,17 +447,17 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 textView.setLines(1);
                 textView.setSingleLine(true);
                 textView.setEllipsize(TextUtils.TruncateAt.END);
-                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, hasChatVoicePill() ? 14 : 15);
                 textView.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
                 if (currentStyle == STYLE_AUDIO_PLAYER || currentStyle == STYLE_LIVE_LOCATION) {
                     textView.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
                     textView.setTypeface(Typeface.DEFAULT);
-                    textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+                    textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, hasChatVoicePill() ? 14 : 15);
                 } else if (currentStyle == STYLE_INACTIVE_GROUP_CALL) {
                     textView.setGravity(Gravity.TOP | Gravity.LEFT);
                     ThemeBind.textColor(textView, Theme.key_inappPlayerPerformer, FragmentContextView.this.resourcesProvider);
                     textView.setTypeface(AndroidUtilities.bold());
-                    textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+                    textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, hasChatVoicePill() ? 14 : 15);
                 } else if (currentStyle == STYLE_CONNECTING_GROUP_CALL || currentStyle == STYLE_ACTIVE_GROUP_CALL) {
                     textView.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
                     ThemeBind.textColor(textView, Theme.key_returnToCallText, FragmentContextView.this.resourcesProvider);
@@ -1299,8 +1300,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             titleTextView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 36, Gravity.LEFT | Gravity.TOP, 35, 0, (isSideMenued ? 64 : 0) + 36, 0));
         } else if (style == STYLE_AUDIO_PLAYER || style == STYLE_LIVE_LOCATION) {
             selector.setBackground(Theme.getSelectorDrawable(false));
-            frameLayout.setBackgroundColor(getThemedColor(Theme.key_inappPlayerBackground));
-            frameLayout.setTag(Theme.key_inappPlayerBackground);
+            updateAudioSurfaceBackground();
 
             subtitleTextView.setVisibility(GONE);
             joinButton.setVisibility(GONE);
@@ -1318,7 +1318,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 textView.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
                 ThemeBind.textColor(textView, Theme.key_inappPlayerTitle, resourcesProvider);
                 textView.setTypeface(Typeface.DEFAULT);
-                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, hasChatVoicePill() ? 14 : 15);
             }
             titleTextView.setTag(Theme.key_inappPlayerTitle);
             if (style == STYLE_LIVE_STORY) {
@@ -1327,11 +1327,14 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 closeButton.setVisibility(GONE);
             } else if (style == STYLE_AUDIO_PLAYER) {
                 playButton.setLayoutParams(LayoutHelper.createFrame(36, 36, Gravity.TOP | Gravity.LEFT, 3, 0, 0, 0));
-                titleTextView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 36, Gravity.LEFT | Gravity.TOP, 37, 0, (isSideMenued ? 64 : 0) + 36, 0));
+                titleTextView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 36, Gravity.LEFT | Gravity.TOP,
+                        hasChatVoicePill() ? 36 : 37, 0, (isSideMenued ? 64 : 0) + (hasChatVoicePill() ? 40 : 36), 0));
                 createPlaybackSpeedButton();
                 if (playbackSpeedButton != null) {
                     playbackSpeedButton.setVisibility(VISIBLE);
                     playbackSpeedButton.setTag(1);
+                    playbackSpeedButton.setLayoutParams(LayoutHelper.createFrame(36, 36, Gravity.TOP | Gravity.RIGHT,
+                            0, 0, hasChatVoicePill() ? 40 : 36, 0));
                 }
                 closeButton.setContentDescription(getString(R.string.AccDescrClosePlayer));
             } else {
@@ -1574,7 +1577,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
-        final float offset = hasChatVoicePill() ? dp(5) : 0f;
+        final float offset = hasChatVoicePill()
+                ? (getMeasuredHeight() - dp(36)) / 2f : 0f;
         if (playButton != null) playButton.setTranslationY(offset);
         if (titleTextView != null) titleTextView.setTranslationY(offset);
         if (playbackSpeedButton != null) playbackSpeedButton.setTranslationY(offset);
@@ -1677,7 +1681,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     float micAmplitude;
 
     public int getStyleHeight() {
-        if (hasChatVoicePill()) return 46;
+        if (hasChatVoicePill()) return app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelRowHeightDp();
         return currentStyle == STYLE_INACTIVE_GROUP_CALL ? 48 : md3Music ? app.exteraless.player.PlayerBarView.HEIGHT_DP : 36;
     }
 
@@ -1685,6 +1689,20 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         final boolean chatVoicePill = hasChatVoicePill();
         frameLayout.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, chatVoicePill ? 36 : getStyleHeight(),
                 Gravity.LEFT | (chatVoicePill ? Gravity.CENTER_VERTICAL : Gravity.TOP)));
+        if (currentStyle == STYLE_AUDIO_PLAYER) {
+            updateAudioSurfaceBackground();
+            if (titleTextView != null && titleTextView.getLayoutParams() instanceof LayoutParams lp) {
+                lp.leftMargin = dp(chatVoicePill ? 36 : 37);
+                lp.rightMargin = dp((isSideMenued ? 64 : 0) + (chatVoicePill ? 40 : 36));
+                for (int i = 0; i < 2; i++) {
+                    TextView text = i == 0 ? titleTextView.getTextView() : titleTextView.getNextTextView();
+                    if (text != null) text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, chatVoicePill ? 14 : 15);
+                }
+            }
+            if (playbackSpeedButton != null && playbackSpeedButton.getLayoutParams() instanceof LayoutParams lp) {
+                lp.rightMargin = dp(chatVoicePill ? 40 : 36);
+            }
+        }
     }
 
     private app.exteraless.player.PlayerBarView md3Bar;
@@ -2086,7 +2104,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                         playbackSpeedButton.setAlpha(1.0f);
                         playbackSpeedButton.setEnabled(true);
                     }
-                    titleTextView.setPadding(0, 0, dp(44) + joinButtonWidth, 0);
+                    titleTextView.setPadding(0, 0, dp(hasChatVoicePill() ? 38 : 44) + joinButtonWidth, 0);
                     stringBuilder = new SpannableStringBuilder(String.format("%s %s", messageObject.getMusicAuthor(), messageObject.getMusicTitle()));
 
                     for (int i = 0; i < 2; i++) {
@@ -2104,7 +2122,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                         if (messageObject.getDuration() >= 10 * 60) {
                             playbackSpeedButton.setAlpha(1.0f);
                             playbackSpeedButton.setEnabled(true);
-                            titleTextView.setPadding(0, 0, dp(44) + joinButtonWidth, 0);
+                            titleTextView.setPadding(0, 0, dp(hasChatVoicePill() ? 38 : 44) + joinButtonWidth, 0);
                             updatePlaybackButton(false);
                         } else {
                             playbackSpeedButton.setAlpha(0.0f);
@@ -2748,6 +2766,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     }
 
     private final Paint voicePlatePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path voicePlateClip = new Path();
     private final RectF voicePlateRect = new RectF();
 
     public boolean hasMaterialVoiceBar() {
@@ -2758,6 +2777,17 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     private boolean hasChatVoicePill() {
         return hasMaterialVoiceBar() && fragment instanceof ChatActivity
                 && app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+    }
+
+    private void updateAudioSurfaceBackground() {
+        if (hasMaterialVoiceBar()) {
+            // The native player background is rectangular; only this pill paints its surface.
+            frameLayout.setBackground(null);
+            frameLayout.setTag(null);
+        } else {
+            frameLayout.setBackgroundColor(getThemedColor(Theme.key_inappPlayerBackground));
+            frameLayout.setTag(Theme.key_inappPlayerBackground);
+        }
     }
 
     private void drawVoiceControlPlate(Canvas canvas, View control, int color) {
@@ -2799,12 +2829,19 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             invalidate();
         }
         final boolean materialVoice = hasMaterialVoiceBar();
+        final int voiceSave = materialVoice ? canvas.save() : -1;
         if (materialVoice) {
             int fill = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider) | 0xff000000;
             voicePlatePaint.setColor(fill);
-            final int inset = hasChatVoicePill() ? 0 : dp(1);
-            voicePlateRect.set(inset, 0, getWidth() - inset, getHeight());
-            canvas.drawRoundRect(voicePlateRect, getHeight() / 2f, getHeight() / 2f, voicePlatePaint);
+            final int verticalInset = hasChatVoicePill()
+                    ? app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillInset() : 0;
+            final int horizontalInset = hasChatVoicePill() ? 0 : dp(1);
+            voicePlateRect.set(horizontalInset, verticalInset, getWidth() - horizontalInset, getHeight() - verticalInset);
+            final float radius = Math.max(0, Math.min(voicePlateRect.width(), voicePlateRect.height()) / 2f);
+            voicePlateClip.rewind();
+            voicePlateClip.addRoundRect(voicePlateRect, radius, radius, Path.Direction.CW);
+            canvas.clipPath(voicePlateClip);
+            canvas.drawRoundRect(voicePlateRect, radius, radius, voicePlatePaint);
             int button = app.exteraless.settingslist.ExpressiveStyle.mix(fill, getThemedColor(Theme.key_inappPlayerTitle), .13f);
             drawVoiceControlPlate(canvas, playButton, button);
             drawVoiceControlPlate(canvas, playbackSpeedButton, button);
@@ -2817,14 +2854,15 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             if (playingMessageObject != null) {
                 final float left = materialVoice ? dp(12) : -dpf2(1);
                 final float right = materialVoice ? getMeasuredWidth() - dp(12) : getMeasuredWidth() + dpf2(1);
-                final float p = lerp(left, right, playingMessageObject.audioProgress);
-                final float bottom = getMeasuredHeight() - (materialVoice ? dp(2) : 0);
+                final float p = lerp(left, right, Math.max(0f, Math.min(1f, playingMessageObject.audioProgress)));
+                final float bottom = getMeasuredHeight() - (materialVoice ? dp(hasChatVoicePill() ? 3 : 2) : 0);
                 final float top = bottom - dpf2(2);
 
                 progressPaint.setColor(getThemedColor(Theme.key_telegram_color));
-                canvas.drawRoundRect(left, top, p, bottom, dpf2(1), dpf2(1), progressPaint);
+                if (right > left && p > left) canvas.drawRoundRect(left, top, p, bottom, dpf2(1), dpf2(1), progressPaint);
             }
         }
+        if (voiceSave != -1) canvas.restoreToCount(voiceSave);
         wasDraw = true;
     }
 

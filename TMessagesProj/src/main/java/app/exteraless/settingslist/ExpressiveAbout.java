@@ -193,6 +193,8 @@ public final class ExpressiveAbout {
         row(R.drawable.msg_openprofile, 0, "bodyaga1", "materialless", "https://github.com/bodyaga1", H_ROW, -1);
         row(R.drawable.msg_info, 1, "exteraless", tr("Основа форка и плагины", "Fork base and plugins"),
                 "https://github.com/exteraless/exteraless", H_ROW, -1);
+        row(R.drawable.msg_link, 1, "exteraGram", tr("На основе exteraGram", "Based on exteraGram"),
+                "https://github.com/exteraSquad/exteraGram", H_ROW, -1);
         row(R.drawable.msg_edit, 1, "@the8055u · @BlueprintDsgn", tr("Дизайн exteraGram", "exteraGram design"),
                 URL_SOURCE + "#credits", H_ROW, -1);
         row(R.drawable.msg_info, 0, "Telegram", "Telegram for Android",

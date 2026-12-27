@@ -10165,6 +10165,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private static void dismissPlayerSheets() {
+        if (com.exteragram.messenger.player.MusicPlayerSheet.instance != null) {
+            com.exteragram.messenger.player.MusicPlayerSheet.instance.dismiss();
+        }
         if (app.exteraless.player.PlayerSheet.instance != null) {
             app.exteraless.player.PlayerSheet.instance.dismissImmediately();
         }

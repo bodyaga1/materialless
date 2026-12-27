@@ -2172,9 +2172,14 @@ public class FloatingDockView extends LinearLayout {
                 scroll.setScaleY(1f);
                 scroll.setTranslationY(0f);
                 if (contains(scroll, x, y)) {
+                    // Hit-test layout bounds, not the animated (pressed) row bounds.
+                    // The finger must retain its selection even as the row shrinks.
+                    rows.getLocationOnScreen(location);
+                    float rowX = x - location[0], rowY = y - location[1];
                     for (int i = 1; i < rows.getChildCount(); i++) {
                         View candidate = rows.getChildAt(i);
-                        if (candidate.isClickable() && contains(candidate, x, y)) {
+                        if (candidate.isClickable() && rowX >= candidate.getLeft() && rowX < candidate.getRight()
+                                && rowY >= candidate.getTop() && rowY < candidate.getBottom()) {
                             row = candidate;
                             break;
                         }
@@ -2296,8 +2301,10 @@ public class FloatingDockView extends LinearLayout {
             }
             if (isAccount || entry.addAccount) {
                 row.setMinimumHeight(dp(54));
-                if (MaterialMotion.enabled()) ScaleStateListAnimator.apply(row, .035f, 1.15f);
             }
+            // Every actionable row uses the same press/release motion as account rows,
+            // including the pressed state supplied by the long-press drag gesture.
+            if (MaterialMotion.enabled()) ScaleStateListAnimator.apply(row, .035f, 1.15f);
             FloatingDockStyle.touchFeedback(row, rgb, dp(18), true);
             int menuIcons = FloatingDockConfig.num("menu_icon_style");
             View icon;

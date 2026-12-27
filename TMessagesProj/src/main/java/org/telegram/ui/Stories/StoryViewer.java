@@ -428,7 +428,11 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         }
         setSpeed(1f);
         ATTACH_TO_FRAGMENT = !AndroidUtilities.isTablet() && !fromBottomSheet;
-        USE_SURFACE_VIEW = SharedConfig.useSurfaceInStories && ATTACH_TO_FRAGMENT;
+        // The Material card clips and center-crops every frame into its rounded bounds.
+        // TextureView participates in that canvas composition; keep the saved SurfaceView
+        // preference for the classic viewer instead of mutating the user's setting.
+        USE_SURFACE_VIEW = SharedConfig.useSurfaceInStories && ATTACH_TO_FRAGMENT
+                && !app.exteraless.features.BuiltInFeatures.redesignsEnabled();
         messageId = storyItem == null ? 0 : storyItem.messageId;
         isSingleStory = storyItem != null && storiesList == null && userStories == null;
         singleStoryDeleted = false;
@@ -620,7 +624,9 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                 @Override
                 protected void dispatchDraw(Canvas canvas) {
                     float blackoutAlpha = getBlackoutAlpha();
-                    canvas.drawColor(ColorUtils.setAlphaComponent(Color.BLACK, (int) (255 * blackoutAlpha)));
+                    PeerStoriesView currentView = storiesViewPager.getCurrentPeerView();
+                    int backdrop = currentView == null ? Color.BLACK : currentView.getStoryBackdropColor();
+                    canvas.drawColor(ColorUtils.setAlphaComponent(backdrop, (int) (255 * blackoutAlpha)));
 
                     if (ATTACH_TO_FRAGMENT) {
                         boolean localFullyVisible = progressToOpen * (1f - progressToDismiss) == 1f;
@@ -632,7 +638,6 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                         }
                     }
 
-                    PeerStoriesView currentView = storiesViewPager.getCurrentPeerView();
                     PeerStoriesView.PeerHeaderView headerView = null;
                     if (currentView != null) {
                         headerView = currentView.headerView;
@@ -1282,7 +1287,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                             peerStoriesView.setViewsThumbImageReceiver(progressHalf, s, pivotY, selfStoryViewsView.getCrossfadeToImage());
                         }
                         peerStoriesView.invalidate();
-                        peerStoriesView.outlineProvider.radiusInDp = (int) lerp(10f, 6f / toScale, selfStoryViewsView.progressToOpen);
+                        peerStoriesView.outlineProvider.radiusInDp = (int) lerp(peerStoriesView.getStoryCornerRadius(), 6f / toScale, selfStoryViewsView.progressToOpen);
                         peerStoriesView.storyContainer.invalidateOutline();
                         storiesViewPager.setTranslationY((selfStoryViewsView.toY - pivotY) * progressHalf);
 
@@ -1737,24 +1742,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             });
             containerView.addView(storiesViewPager, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER_HORIZONTAL));
             aspectRatioFrameLayout = new AspectRatioFrameLayout(context);
-            if (USE_SURFACE_VIEW) {
-                surfaceView = new SurfaceView(context);
-                surfaceView.setZOrderMediaOverlay(false);
-                surfaceView.setZOrderOnTop(false);
-                //surfaceView.setZOrderMediaOverlay(true);
-                aspectRatioFrameLayout.addView(surfaceView);
-            } else {
-                textureView = new HwTextureView(context) {
-                    @Override
-                    public void invalidate() {
-                        super.invalidate();
-                        if (currentPlayerScope != null) {
-                            currentPlayerScope.invalidate();
-                        }
-                    }
-                };
-                aspectRatioFrameLayout.addView(textureView);
-            }
+            ensureStoryVideoRenderer(context);
 
             liveView = new LivePlayerView(context, currentAccount, false);
             liveView.setVisibility(View.GONE);
@@ -1766,6 +1754,8 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         if (liveView != null) {
             liveView.setAccount(currentAccount);
         }
+        // Viewers can be reopened after the Material redesign setting changes.
+        ensureStoryVideoRenderer(context);
         AndroidUtilities.removeFromParent(aspectRatioFrameLayout);
         windowView.addView(aspectRatioFrameLayout);
         if (surfaceView != null) {
@@ -2943,6 +2933,36 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             cancelSwipeToViews(true);
         }, 30);
 
+    }
+
+    private void ensureStoryVideoRenderer(Context context) {
+        if (USE_SURFACE_VIEW) {
+            if (textureView != null) {
+                AndroidUtilities.removeFromParent(textureView);
+                textureView = null;
+            }
+            if (surfaceView == null) {
+                surfaceView = new SurfaceView(context);
+                surfaceView.setZOrderMediaOverlay(false);
+                surfaceView.setZOrderOnTop(false);
+                surfaceView.setSecure(!allowScreenshots);
+                aspectRatioFrameLayout.addView(surfaceView, 0);
+            }
+        } else {
+            if (surfaceView != null) {
+                AndroidUtilities.removeFromParent(surfaceView);
+                surfaceView = null;
+            }
+            if (textureView == null) {
+                textureView = new HwTextureView(context) {
+                    @Override public void invalidate() {
+                        super.invalidate();
+                        if (currentPlayerScope != null) currentPlayerScope.invalidate();
+                    }
+                };
+                aspectRatioFrameLayout.addView(textureView, 0);
+            }
+        }
     }
 
     public boolean soundEnabled() {

@@ -37,13 +37,13 @@ final class SettingsBackupPolicy {
             "OEAppearanceSenderMiniAvatars", "OEAppearanceHideActionBarStatus", "OEAppearanceSquareFab",
             "OEAppearanceGooeyAvatarAnimation", "OEAppearanceSeparateHeaders", "OEAppearanceGlassMessageMenu",
             "OEAppearanceNewLoadingStyle", "OEAppearanceNewChatHeaderStyle", "OEAppearanceNewNavigationBarStyle",
-            "OEAppearanceM3ListItems", "OEAppearanceMd3Player", "OEAppearanceMd3MiniPlayer",
+            "OEAppearanceM3ListItems", "OEAppearanceMd3Player", "OEAppearanceMd3MiniPlayer", "OEAppearanceExteraMusicPlayer",
             "OEAppearanceIosNavigationBarStyle", "OEAppearanceFloatingDock", "OEAppearanceProfileMusicCard",
             "OEAppearanceIosChatHeader", "OEAppearanceNavigationDrawer", "OEAppearanceImmersiveDrawer");
     private static final Set<String> CLOUD_FEATURE_BOOL = keys(
             "materialless_redesigns", "expressive_settings", "material_motion", "large_settings_cards",
             "spring_navigation", "profile_dropdown_motion", "centered_profile", "scroll_appear", "scroll_blur",
-            "header_surface", "bottom_surface", "input_plate", "input_plate_blur", "header_plate_blur",
+            "header_surface", "bottom_surface", "input_plate", "input_plate_blur", "header_plate_blur", "chat_header_stack_blur",
             "separate_media_actions", "group_header_buttons", "header_plate", "dialogs_search_left",
             "selection_garland", "next_chat_preview");
     private static final Set<String> CLOUD_FEATURE_INT = keys(

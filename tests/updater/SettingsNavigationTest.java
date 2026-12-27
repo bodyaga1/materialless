@@ -2,6 +2,7 @@ import java.util.*;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongConsumer;
 import org.telegram.messenger.R;
+import org.telegram.ui.Components.AlertsCreator;
 
 public class SettingsNavigationTest {
     static class Fragment { int page; boolean isFinished; }
@@ -27,7 +28,9 @@ public class SettingsNavigationTest {
         void presentFragment(Fragment target) { opened=target; }
         Object getParentLayout() { return null; }
         Controller getMessagesController() { return new Controller(); }
-        Object getParentActivity() { return null; }
+        Object activity, dialog;
+        Object getParentActivity() { return activity; }
+        void showDialog(Object shown) { dialog = shown; }
         BaseNekoSettingsActivity layout() { return this; }
         void rebuildAllFragmentViews(boolean a, boolean b) {}
     }
@@ -51,7 +54,13 @@ public class SettingsNavigationTest {
         static int getBackdropPreset() { return 0; }
         static void setEnabled(boolean value) { enabled = value; }
     }
-    static class AppearanceConfig { static Flag floatingDock=new Flag(),localPremiumFolderIcons=new Flag(); }
+    static class AppearanceConfig {
+        static Flag floatingDock=new Flag(),localPremiumFolderIcons=new Flag();
+        static boolean materialPlayer = true, exteraPlayer;
+        static boolean md3Player() { return BuiltInFeatures.redesignsEnabled() && materialPlayer; }
+        static boolean useExteraMusicPlayer() { return exteraPlayer; }
+        static void setUseExteraMusicPlayer(boolean enabled) { exteraPlayer = enabled; }
+    }
     static class ChatsConfig { static Flag textAnimation=new Flag(); }
     static class NekoConfig { static Flag unlimitedFavedStickers=new Flag(),disableVibration=new Flag(),localPremium=new Flag(); }
     static class NewYearHat { static boolean value,tilt; static boolean enabled(){return value;} static void setEnabled(boolean v){value=v;} static boolean tilted(){return tilt;} static void setTilted(boolean v){tilt=v;} }
@@ -83,11 +92,12 @@ public class SettingsNavigationTest {
         static final Map<String,Boolean> values=new HashMap<>();
         static boolean bool(String k){return values.getOrDefault(k,false);}
         static void setBool(String k,boolean v){values.put(k,v);}
-        static final String HEADER_PLATE_BLUR="header_blur", SEPARATE_MEDIA_ACTIONS="media_actions";
+        static final String HEADER_PLATE_BLUR="header_blur", CHAT_HEADER_STACK_BLUR="chat_header_stack_blur", SEPARATE_MEDIA_ACTIONS="media_actions";
         static final String HEADER_SURFACE="header_surface", BOTTOM_SURFACE="bottom_surface";
         static boolean headerSurface(){return bool(HEADER_SURFACE);}
         static boolean bottomSurface(){return bool(BOTTOM_SURFACE);}
         static boolean headerPlateBlur(){return bool(HEADER_PLATE_BLUR);}
+        static boolean chatHeaderStackBlur(){return values.getOrDefault(CHAT_HEADER_STACK_BLUR, headerPlateBlur());}
         static boolean separateMediaActions(){return bool(SEPARATE_MEDIA_ACTIONS);}
         static boolean expressiveSettings(){return bool(EXPRESSIVE_SETTINGS);} static boolean inputPlate(){return bool(INPUT_PLATE);} static boolean inputPlateBlur(){return bool(INPUT_PLATE_BLUR);} static boolean headerPlate(){return bool(HEADER_PLATE);} static boolean hideUnusedSettings(){return bool(HIDE_UNUSED_SETTINGS);} static boolean hideViaBot(){return bool(HIDE_VIA_BOT);} static boolean hideShortcuts(){return bool(HIDE_SHORTCUTS);} static boolean unlinkedStickers(){return bool(UNLINKED_STICKERS);} static boolean inAppEnabled(){return bool(IN_APP);} static int splashSpeed(){return 1;}
     }
@@ -167,6 +177,39 @@ public class SettingsNavigationTest {
         void verifyRows(){Set<String> seen=new HashSet<>();for(Row row:rows){if(row.key==null)continue;if(!seen.add(row.key))throw new AssertionError("Duplicate key "+row.key);if(row.title==null||row.title.isEmpty()||row.action==null)throw new AssertionError("Unusable setting "+row.key);}}
     }
     static void expect(boolean result,String message){if(!result)throw new AssertionError(message);}
+    static void verifyMusicPlayerSelection(MateriallessSettingsActivity screen) {
+        String key = "musicPlayerStyle";
+        expect(screen.find(key).subtitle.equals("materialless"), "the installed player's default changed");
+        expect(screen.find(key).title.equals("Music player"), "the choice should have a searchable localized title");
+        MateriallessSettingsActivity route = MateriallessSettingsActivity.forRow("MUSICPLAYERSTYLE");
+        expect(route.page == MateriallessSettingsActivity.PAGE_INTERFACE && key.equals(route.resolveRowKey("MUSICPLAYERSTYLE")),
+                "search should land on the music player choice");
+        screen.open(key);
+        expect(screen.dialog == null && !AppearanceConfig.useExteraMusicPlayer(), "no context must not write a preference");
+        screen.activity = new Object();
+        screen.open(key);
+        var dialog = (AlertsCreator.Choice) screen.dialog;
+        expect(dialog.selected() == 0 && Arrays.equals(dialog.options(), new String[]{"materialless", "exteraGram style"}),
+                "both choices should be available with the current one selected");
+        int refreshes = screen.listAdapter.notifications;
+        dialog.click().select(null, 1);
+        expect(AppearanceConfig.useExteraMusicPlayer() && screen.find(key).subtitle.equals("exteraGram style")
+                && screen.listAdapter.notifications == refreshes + 1, "choosing exteraGram did not update preference and display");
+        AppearanceConfig.materialPlayer = false;
+        screen.updateRows();
+        expect(!screen.rowMap.containsKey(key) && AppearanceConfig.useExteraMusicPlayer(),
+                "classic override should hide (not erase) the modern player style");
+        AppearanceConfig.materialPlayer = true;
+        screen.updateRows();
+        screen.open(key);
+        dialog = (AlertsCreator.Choice) screen.dialog;
+        expect(dialog.selected() == 1, "the previous choice should survive switching away from Material");
+        dialog.click().select(null, 0);
+        expect(!AppearanceConfig.useExteraMusicPlayer() && screen.find(key).subtitle.equals("materialless"),
+                "switching back did not restore the original player");
+        screen.listAdapter.notifications = refreshes; // Keep existing assertions about unrelated refreshes independent.
+        screen.activity = null;
+    }
     static void verifyLegacyAppearanceSearch(MateriallessSettingsActivity screen,
                                               boolean redesign, boolean expressive, boolean cards, int sdk) {
         try {
@@ -201,6 +244,9 @@ public class SettingsNavigationTest {
                 expected.put(offset++, key);
             }
         }
+        // The new chat-only blur row is appended to the stable search IDs, rather than shifting any old result.
+        if (redesign) expected.put(offset++, "chatHeaderStackBlur");
+        if (redesign && AppearanceConfig.md3Player()) expected.put(offset++, "musicPlayerStyle");
         expect(screen.getSearchRows().equals(expected), "visual grouping changed legacy search GUID offsets");
         for (String key : expected.values()) {
             expect(key.equals(screen.rows.get(screen.rowMap.get(key)).key), "deep link no longer points to visible row: " + key);
@@ -238,7 +284,7 @@ public class SettingsNavigationTest {
                                         "sectionAnimationEditor", "profileDropdownMotion", "scrollAppear", "scrollAnimationEditor"));
                                 if (sdk >= 31) expected.addAll(List.of("scrollBlur", "scrollBlurStrength"));
                                 expected.addAll(List.of("@Surfaces and chats", "plateStyle", "headerSurface", "headerPlate",
-                                        "headerPlateBlur", "groupHeaderButtons", "bottomSurface", "inputPlate", "inputPlateBlur",
+                                        "headerPlateBlur", "chatHeaderStackBlur", "groupHeaderButtons", "bottomSurface", "inputPlate", "inputPlateBlur",
                                         "separateMediaActions", "chatCards"));
                                 if (cards) expected.add("chatBackdrop");
                                 expected.addAll(List.of("@Navigation and settings", "dialogsSearchLeft", "dialogsGhostButton",
@@ -246,12 +292,13 @@ public class SettingsNavigationTest {
                                 if (expressive) expected.add("hideUnusedSettings");
                                 expected.addAll(List.of("hideShortcuts", "@Launch and decoration", "newLoginDesign", "splashSpeed",
                                         "newYearHat", "hatTilt", "selectionGarland"));
+                                if (AppearanceConfig.md3Player()) expected.addAll(List.of("@Music", "musicPlayerStyle"));
                             }
                             expect(actual.equals(expected), "appearance rows/groups lost at SDK " + sdk + ", redesign=" + redesign
                                     + ", expressive=" + expressive + ", cards=" + cards + ": " + actual);
                             // Direct case-insensitive links must resolve before presentation, but never invent a gated row.
                             for (String key : List.of("inputPlate", "customAccents", "centeredProfile", "chatBackdrop",
-                                    "scrollBlur", "hideUnusedSettings")) {
+                                    "scrollBlur", "hideUnusedSettings", "musicPlayerStyle")) {
                                 boolean available = screen.rowMap.containsKey(key);
                                 MateriallessSettingsActivity destination =
                                         MateriallessSettingsActivity.forRow(key.toUpperCase(Locale.ROOT));
@@ -371,6 +418,7 @@ public class SettingsNavigationTest {
         expect(root.open("general") instanceof OpenExteraGeneralActivity,"exteraless general features remain reachable");
         expect(root.open("plugins") instanceof app.exteraless.plugins.ui.PluginsActivity,"plugin manager remains reachable");
         expect(appearance.open("appearance") instanceof OpenExteraAppearanceActivity,"original appearance settings remain reachable");
+        verifyMusicPlayerSelection(appearance);
         expect(appearance.open("fontFamily") instanceof MaterialFontsActivity,"font preview route");
         expect(appearance.find("cardSize").subtitle.equals("Compact"),"default card size");
         BuiltInFeatures.large=true;

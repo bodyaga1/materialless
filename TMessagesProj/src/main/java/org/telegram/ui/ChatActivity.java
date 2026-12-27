@@ -4714,6 +4714,7 @@ public class ChatActivity extends BaseFragment implements
         });
 
         topPanelLayout = new ChatActivityTopPanelLayout(context);
+        topPanelLayout.setMaterialChatSpacing(app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle());
         topPanelLayout.setOnAnimatedHeightChangedListener(() -> {
             invalidateChatListViewTopPadding();
             invalidateMessagesVisiblePart();
@@ -8342,21 +8343,7 @@ public class ChatActivity extends BaseFragment implements
                     topPanelLayout.setViewVisible(fragmentLocationContextViewWrapper, visibility == VISIBLE);
                 }
             };
-            fragmentContextViewWrapper = new FrameLayout(context) {
-                @Override
-                protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                    final boolean voicePill = fragmentContextView != null && fragmentContextView.hasMaterialVoiceBar()
-                            && app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
-                    final int edge = voicePill ? Math.max(0,
-                            app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() - topPanelLayout.getPaddingRight()) : 0;
-                    final int gap = voicePill && pinnedMessageView != null && topPanelLayout.isViewVisible(pinnedMessageView)
-                            ? app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillGap() : 0;
-                    if (getPaddingLeft() != edge || getPaddingTop() != gap || getPaddingRight() != edge) {
-                        setPadding(edge, gap, edge, 0);
-                    }
-                    super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-                }
-            };
+            fragmentContextViewWrapper = new FrameLayout(context);
             topPanelLayout.addView(fragmentContextViewWrapper);
             topPanelLayout.setPriority(fragmentContextViewWrapper, 5);
             topPanelLayout.setDebugName(fragmentContextViewWrapper, "fragment context");
@@ -8608,16 +8595,18 @@ public class ChatActivity extends BaseFragment implements
             contentView.addView(hashtagSearchTabs, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, 50, Gravity.FILL_HORIZONTAL | Gravity.TOP, 0, -dp(5), 0, 0));
         }
         headerPlate = null;
-        if (app.exteraless.appearance.HeaderPlate.enabled() && parentChatActivity == null && !isInsideContainer && (!inPreviewMode || chatMode == MODE_PINNED) && !inBubbleMode) {
+        if ((app.exteraless.appearance.HeaderPlate.enabled()
+                || app.exteraless.features.BuiltInFeatures.chatHeaderStackBlur()) && parentChatActivity == null && !isInsideContainer && (!inPreviewMode || chatMode == MODE_PINNED) && !inBubbleMode) {
             // materialless: одна подложка с блюром под всей шапкой, под панелью закрепа и кнопками;
             // берём «матовый» источник (как подложка под клавиатурой): у стеклянного блюр почти не виден
             headerPlate = new app.exteraless.appearance.HeaderPlate(context,
                     app.exteraless.appearance.PlateStyle.factory(glassBackgroundDrawableFactoryFrosted, glassBackgroundDrawableFactory));
             headerPlate.setEdgeOnly(true);
+            headerPlate.setChatHeaderStack(true);
             contentView.addView(headerPlate, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-            topPanelLayout.hideBackground = true;
-            // в стиле отдельных кнопок подложки кнопок рисуются поверх общей подложки шапки
-            actionBar.hideGlassPills = false;
+            // An optional blur does not force the user's separate common-backdrop setting on.
+            topPanelLayout.hideBackground = app.exteraless.appearance.HeaderPlate.enabled();
+            if (topPanelLayout.hideBackground) actionBar.hideGlassPills = false;
         }
         contentView.addView(topPanelLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
 
@@ -10730,7 +10719,8 @@ public class ChatActivity extends BaseFragment implements
         topChatPanelView.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         invalidateChatListViewTopPadding();
         topChatPanelView.setClickable(true);
-        topPanelLayout.addView(topChatPanelView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44));
+        topPanelLayout.addView(topChatPanelView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
+                solidPanels ? app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelRowHeightDp() : 44));
         topPanelLayout.setPriority(topChatPanelView, 2);
         topPanelLayout.setDebugName(topChatPanelView, "top chat panel view");
         topPanelLayout.setIndependentBackground(topChatPanelView, () -> solidPanels
@@ -10922,17 +10912,11 @@ public class ChatActivity extends BaseFragment implements
 
         };
         translateButton.applyGlassMenuStyle();
-        topPanelLayout.addView(translateButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() ? 46 : 36, Gravity.LEFT | Gravity.BOTTOM));
+        topPanelLayout.addView(translateButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
+                ? app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelRowHeightDp() : 36, Gravity.LEFT | Gravity.BOTTOM));
         topPanelLayout.setPriority(translateButton, 12);
         topPanelLayout.setDebugName(translateButton, "translate button");
     }
-    private void updateTranslatePanelGap() {
-        if (translateButton != null) {
-            translateButton.setPinnedGap(topPanelLayout.isViewVisible(pinnedMessageView)
-                    ? app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillGap() : 0);
-        }
-    }
-
     private void createAddProfilePictureButton() {
         if (addProfilePictureButton != null || getContext() == null) return;
 
@@ -10952,10 +10936,10 @@ public class ChatActivity extends BaseFragment implements
         addProfilePictureButton.setText(sb);
         final boolean separate = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
         if (separate) {
-            final int inset = Math.max(0, app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() - dp(7));
+            final int inset = app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillInset();
             final Drawable pill = Theme.createSimpleSelectorRoundRectDrawable(dp(23),
                     getThemedColor(Theme.key_chat_messagePanelBackground), getThemedColor(Theme.key_listSelector));
-            ThemeBind.selectorBackground(addProfilePictureButton, new InsetDrawable(pill, inset, 0, inset, 0),
+            ThemeBind.selectorBackground(addProfilePictureButton, new InsetDrawable(pill, 0, inset, 0, inset),
                     null, ThemeBind.of(Theme.key_chat_messagePanelBackground), getResourceProvider());
             ThemeBind.textColor(addProfilePictureButton, Theme.key_chat_searchPanelText, getResourceProvider());
         } else {
@@ -10977,7 +10961,9 @@ public class ChatActivity extends BaseFragment implements
             });
         });
         ScaleStateListAnimator.apply(addProfilePictureButton, 0.04f, 1.5f);
-        topPanelLayout.addView(addProfilePictureButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, separate ? 46 : 36, Gravity.LEFT | Gravity.BOTTOM));
+        topPanelLayout.addView(addProfilePictureButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
+                separate ? app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelRowHeightDp() : 36, Gravity.LEFT | Gravity.BOTTOM));
+        if (separate) topPanelLayout.setSelfDrawnBackground(addProfilePictureButton);
         topPanelLayout.setPriority(addProfilePictureButton, 12);
         topPanelLayout.setDebugName(addProfilePictureButton, "add profile picture button");
     }
@@ -13342,7 +13328,7 @@ public class ChatActivity extends BaseFragment implements
     /** Сдвиг содержимого панели вправо: линия закрепа встаёт внутрь подложки, а не на её скруглённый край. */
     private int pinnedPlateShiftPx() {
         return pinnedPlateStyle()
-                ? app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() + dp(18) - dp(13) : 0;
+                ? dp(18) - dp(13) : 0;
     }
 
     /** Есть ли справа в панели закрепа круглая кнопка (список закрепов, закрыть, загрузка): тогда текст кончается до неё. */
@@ -13356,8 +13342,7 @@ public class ChatActivity extends BaseFragment implements
 
     /** The shared pinned pill reserves the right-hand control inside its own bounds. */
     private int pinnedPlateRightInsetPx() {
-        return app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin()
-                + (pinnedHasRightCircle() ? dp(46) : 0);
+        return pinnedHasRightCircle() ? dp(46) : dp(4);
     }
 
     private int pinnedTextRightMarginPx() {
@@ -13416,24 +13401,16 @@ public class ChatActivity extends BaseFragment implements
         if (!pinnedPlateStyle() || pinnedReveal <= 0f) {
             return;
         }
-        final int[] a = new int[2];
-        final int[] p = new int[2];
-        actionBar.getLocationInWindow(a);
-        panel.getLocationInWindow(p);
-        final float dx = a[0] - p[0];
-        final int edge = app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
-        // подложка начинается от левого края круга «назад»
-        final float left = edge + dx;
-        final float right = actionBar.getWidth() - edge + dx;
-        if (right - left < dp(60)) {
-            return;
-        }
+        final float left = 0;
+        final float right = panel.getWidth();
+        if (right < dp(60)) return;
         int color = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(themeDelegate);
         if (panel.isPressed()) {
             color = ColorUtils.blendARGB(color, getThemedColor(Theme.key_chat_topPanelTitle), .08f);
         }
         pinnedPlatePaint.setColor(color);
-        pinnedPlateRect.set(left, dp(1), right, dp(47));
+        final int inset = app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillInset();
+        pinnedPlateRect.set(left, inset, right, panel.getHeight() - inset);
         canvas.drawRoundRect(pinnedPlateRect, dp(23), dp(23), pinnedPlatePaint);
     }
 
@@ -13476,15 +13453,10 @@ public class ChatActivity extends BaseFragment implements
             return;
         }
         if (actionBar.getWidth() <= 0) return;
-        float menuCenter = actionBar.getWidth() - app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() - dp(23);
-        final int[] a = new int[2];
-        final int[] p = new int[2];
-        actionBar.getLocationInWindow(a);
-        pinnedMessageView.getLocationInWindow(p);
-        final float target = a[0] + menuCenter;
+        final float target = pinnedMessageView.getWidth() - dp(23);
         for (View v : new View[]{pinnedListButton, closePinned, pinnedProgress}) {
             if (v == null) continue;
-            final float current = p[0] + v.getLeft() + v.getWidth() / 2f;
+            final float current = v.getLeft() + v.getWidth() / 2f;
             v.setTranslationX(target - current);
         }
     }
@@ -13804,7 +13776,9 @@ public class ChatActivity extends BaseFragment implements
         for (int a = 0; a < 2; a++) {
             pinnedNameTextView[a] = new TrackingWidthSimpleTextView(getContext());
             pinnedNameTextView[a].setTextSize(14);
-            ThemeBind.textColor(pinnedNameTextView[a], Theme.key_chat_topPanelTitle, getResourceProvider());
+            ThemeBind.textColor(pinnedNameTextView[a], pinnedPlateStyle()
+                    ? ThemeBind.blend(Theme.key_chat_topPanelMessage, Theme.key_chat_messagePanelBackground, .18f)
+                    : ThemeBind.of(Theme.key_chat_topPanelTitle), getResourceProvider());
             pinnedNameTextView[a].setTypeface(AndroidUtilities.bold());
             pinnedMessageView.addView(pinnedNameTextView[a], LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 18, Gravity.TOP | Gravity.LEFT, 23, 7.3f, 44 + possibleLeftMarginDp, 0));
 
@@ -14490,7 +14464,6 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void checkUi_topPanelPositions() {
-        checkUi_headerPlate();
         float ty = contentPanTranslation;
 
         if (actionBarSearchTags != null) {
@@ -14512,8 +14485,12 @@ public class ChatActivity extends BaseFragment implements
         }
 
         if (topPanelLayout != null) {
-            topPanelLayout.setTranslationY(app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelTranslationY(ty, getTopicTabsSideSize(TopicsTabsView.Position.TOP), getHashtagTabsShownT()));
+            final float panelTranslation = app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelTranslationY(
+                    ty, getTopicTabsSideSize(TopicsTabsView.Position.TOP), getHashtagTabsShownT());
+            topPanelLayout.setTranslationY(app.exteraless.appearance.ChatHeaderUiHelper.getAlignedTopPanelTranslation(
+                    actionBar, topPanelLayout, panelTranslation));
         }
+        checkUi_headerPlate();
     }
 
 
@@ -32026,7 +32003,6 @@ public class ChatActivity extends BaseFragment implements
         if (pinnedMessageView != null && pinnedMessageView.getTag() == null) {
             if (topPanelLayout != null && pinnedMessageView != null) {
                 topPanelLayout.setViewVisible(pinnedMessageView, false, animated);
-                updateTranslatePanelGap();
             }
             setPinnedRevealTarget(false, animated);
 
@@ -32219,7 +32195,6 @@ public class ChatActivity extends BaseFragment implements
 
                     if (topPanelLayout != null && pinnedMessageView != null) {
                         topPanelLayout.setViewVisible(pinnedMessageView, true, animated);
-                        updateTranslatePanelGap();
                     }
                     setPinnedRevealTarget(true, animated);
                 }
@@ -33166,7 +33141,6 @@ public class ChatActivity extends BaseFragment implements
         }
         if (topPanelLayout != null) {
             topPanelLayout.setViewVisible(restartTopicButton, showRestartTopic1, animated);
-            updateTranslatePanelGap();
             topPanelLayout.setViewVisible(translateButton, showTranslate, animated);
             topPanelLayout.setViewVisible(bizBotButton, showBizBot, animated);
             topPanelLayout.setViewVisible(botAdView, showBotAd, animated);
@@ -53291,12 +53265,15 @@ public class ChatActivity extends BaseFragment implements
         }
         float bottom = 0;
         if (actionBar.getVisibility() == View.VISIBLE) {
-            bottom = actionBar.getTranslationY() + actionBar.getMeasuredHeight();
-            bottom += finalTopPanelHeight(getTopPanelHeightWithPadding(dp(7)));
-        }
-        if (bottom > 0 && app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
-            // одинаковый отступ подложки от кругов кнопок снизу и с боков
-            bottom += app.exteraless.appearance.ChatHeaderUiHelper.getPlateBottomExtra(actionBar) + dp(14);
+            bottom = actionBar.getY() + actionBar.getMeasuredHeight();
+            if (topPanelLayout != null && topPanelLayout.getVisibility() == View.VISIBLE
+                    && topPanelLayout.getMetadata().getTotalVisibility() > 0f) {
+                // Measure the actual animated stack, not a guessed pinned-message height.
+                bottom = Math.max(bottom, topPanelLayout.getY() + topPanelLayout.getPaddingTop()
+                        + topPanelLayout.getMetadata().getTotalHeight());
+            }
+            bottom += app.exteraless.features.BuiltInFeatures.chatHeaderStackBlur()
+                    ? app.exteraless.appearance.HeaderPlate.chatStackFadeTail() : dp(14);
         }
         headerPlate.setPlateBottom(bottom);
         // верхний фейд под подложкой не нужен
@@ -53356,7 +53333,10 @@ public class ChatActivity extends BaseFragment implements
                 * (1f - animatorSearchResultAsListVisibility.getFloatValue())
                 * (1f - getHashtagTabsShownT());
 
-            topPanelLayout.setPadding(dp(7) + (int) sideMenu, dp(7), dp(7), dp(7));
+            final boolean separate = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+            final int edge = separate ? app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() : dp(7);
+            topPanelLayout.setMaterialChatSpacing(separate);
+            topPanelLayout.setPadding(edge + (int) sideMenu, dp(7), edge, dp(7));
         }
     }
 

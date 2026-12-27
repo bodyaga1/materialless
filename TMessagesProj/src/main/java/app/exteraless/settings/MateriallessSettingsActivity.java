@@ -214,6 +214,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 BuiltInFeatures::headerPlate, () -> changePlate(BuiltInFeatures.HEADER_PLATE, !BuiltInFeatures.headerPlate()));
         toggle("headerPlateBlur", tr("Размытие под шапкой", "Blur behind the header"), R.drawable.msg_customize,
                 BuiltInFeatures::headerPlateBlur, () -> changePlate(BuiltInFeatures.HEADER_PLATE_BLUR, !BuiltInFeatures.headerPlateBlur()));
+        toggle("chatHeaderStackBlur", tr("Размытие всей шапки чата", "Blur the entire chat header"), R.drawable.msg_customize,
+                BuiltInFeatures::chatHeaderStackBlur, () -> changePlate(BuiltInFeatures.CHAT_HEADER_STACK_BLUR, !BuiltInFeatures.chatHeaderStackBlur()));
         toggle("groupHeaderButtons", tr("Объединять кнопки шапки", "Group header buttons"), R.drawable.msg_customize,
                 BuiltInFeatures::groupHeaderButtons, () -> changePlate(BuiltInFeatures.GROUP_HEADER_BUTTONS, !BuiltInFeatures.groupHeaderButtons()));
         toggle("bottomSurface", tr("Общий фон нижних панелей", "Bottom bar backdrop"), R.drawable.msg_customize,
@@ -280,6 +282,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 NewYearHat::tilted, () -> NewYearHat.setTilted(!NewYearHat.tilted()));
         toggle("selectionGarland", tr("Гирлянда на названии и при выборе чатов", "Title and chat selection lights"), R.drawable.deproko_baseline_lamp_filled_24,
                 BuiltInFeatures::garland, () -> BuiltInFeatures.setBool(BuiltInFeatures.GARLAND, !BuiltInFeatures.garland()));
+
+        if (AppearanceConfig.md3Player()) {
+            header("Музыка", "Music");
+            link("musicPlayerStyle", musicPlayerStyleTitle(), musicPlayerStyleNames()[AppearanceConfig.useExteraMusicPlayer() ? 1 : 0],
+                    R.drawable.msg_filled_data_music, this::chooseMusicPlayerStyle);
+        }
     }
 
     private void addChatRows() {
@@ -529,6 +537,24 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(true, true);
         if (listAdapter != null) listAdapter.notifyDataSetChanged();
         if (layoutManager != null && position >= 0) layoutManager.scrollToPositionWithOffset(position, offset);
+    }
+
+    private static String musicPlayerStyleTitle() {
+        return tr("Музыкальный плеер", "Music player");
+    }
+
+    private static String[] musicPlayerStyleNames() {
+        return new String[]{"materialless", tr("В стиле exteraGram", "exteraGram style")};
+    }
+
+    private void chooseMusicPlayerStyle() {
+        if (getParentActivity() == null) return;
+        showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(getParentActivity(), musicPlayerStyleNames(),
+                musicPlayerStyleTitle(), AppearanceConfig.useExteraMusicPlayer() ? 1 : 0, (dialog, which) -> {
+                    AppearanceConfig.setUseExteraMusicPlayer(which == 1);
+                    updateRows();
+                    if (listAdapter != null) listAdapter.notifyDataSetChanged();
+                }));
     }
 
     private void chooseScrollBlurStrength() {

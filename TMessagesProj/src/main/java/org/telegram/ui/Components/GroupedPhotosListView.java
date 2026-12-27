@@ -6,6 +6,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.View;
@@ -30,6 +31,12 @@ public class GroupedPhotosListView extends View implements GestureDetector.OnGes
     private ArrayList<Object> currentObjects = new ArrayList<>();
     private int currentImage;
     private long currentGroupId;
+    private boolean materialProfileStyle;
+    private final int defaultItemY;
+    private final Paint profileThumbnailPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF profileThumbnailRect = new RectF();
+    private int profileThumbnailSurface;
+    private int profileThumbnailAccent;
     private int itemWidth;
     private int itemHeight;
     private int itemY;
@@ -89,8 +96,28 @@ public class GroupedPhotosListView extends View implements GestureDetector.OnGes
         itemWidth = AndroidUtilities.dp(42);
         itemHeight = AndroidUtilities.dp(56);
         itemSpacing = AndroidUtilities.dp(1);
-        itemY = paddingTop;
+        defaultItemY = itemY = paddingTop;
         backgroundPaint.setColor(0x7f000000);
+    }
+
+    public void setMaterialProfileStyle(boolean enabled, int surface, int accent) {
+        profileThumbnailSurface = surface;
+        profileThumbnailAccent = accent;
+        if (materialProfileStyle != enabled) {
+            materialProfileStyle = enabled;
+            itemWidth = AndroidUtilities.dp(enabled ? 48 : 42);
+            itemHeight = AndroidUtilities.dp(enabled ? 48 : 56);
+            itemSpacing = AndroidUtilities.dp(enabled ? 6 : 1);
+            itemY = enabled ? AndroidUtilities.dp(6) : defaultItemY;
+            scroll.abortAnimation();
+            drawDx = 0;
+            fillImages(false, 0);
+        }
+        invalidate();
+    }
+
+    private int scrollStep() {
+        return itemWidth + itemSpacing * (materialProfileStyle ? 1 : 2);
     }
 
     public void clear() {
@@ -560,7 +587,7 @@ public class GroupedPhotosListView extends View implements GestureDetector.OnGes
                 dx += itemWidth / 2 + itemSpacing;
                 indexChange--;
             }
-            indexChange += dx / (itemWidth + itemSpacing * 2);
+            indexChange += dx / scrollStep();
         }
         nextPhotoScrolling = currentImage - indexChange;
 
@@ -655,11 +682,11 @@ public class GroupedPhotosListView extends View implements GestureDetector.OnGes
     }
 
     private int getMinScrollX() {
-        return -(currentPhotos.size() - currentImage - 1) * (itemWidth + itemSpacing * 2);
+        return -(currentPhotos.size() - currentImage - 1) * scrollStep();
     }
 
     private int getMaxScrollX() {
-        return currentImage * (itemWidth + itemSpacing * 2);
+        return currentImage * scrollStep();
     }
 
     @Override
@@ -678,7 +705,7 @@ public class GroupedPhotosListView extends View implements GestureDetector.OnGes
             bgAlpha = hasPhotos ? 1f : 0f;
         }
         backgroundPaint.setAlpha((int) (0x7F * bgAlpha));
-        canvas.drawRect(0, 0, getMeasuredWidth(), getMeasuredHeight(), backgroundPaint);
+        if (!materialProfileStyle) canvas.drawRect(0, 0, getMeasuredWidth(), getMeasuredHeight(), backgroundPaint);
         if (imagesToDraw.isEmpty()) {
             return;
         }
@@ -687,7 +714,7 @@ public class GroupedPhotosListView extends View implements GestureDetector.OnGes
         int moveX = drawDx;
 
         int maxItemWidth = (int) (itemWidth * 2.0f);
-        int padding = AndroidUtilities.dp(8);
+        int padding = AndroidUtilities.dp(materialProfileStyle ? 3 : 8);
 
         ImageLocation object = currentPhotos.get(currentImage);
         int trueWidth;
@@ -697,7 +724,7 @@ public class GroupedPhotosListView extends View implements GestureDetector.OnGes
         } else {
             trueWidth = itemHeight;
         }
-        trueWidth = Math.min(maxItemWidth, trueWidth);
+        trueWidth = materialProfileStyle ? AndroidUtilities.dp(58) : Math.min(maxItemWidth, trueWidth);
         currentPaddings = (int) (padding * 2 * currentItemProgress);
         trueWidth = itemWidth + (int) ((trueWidth - itemWidth) * currentItemProgress) + currentPaddings;
 
@@ -713,7 +740,7 @@ public class GroupedPhotosListView extends View implements GestureDetector.OnGes
         } else {
             nextTrueWidth = itemWidth;
         }
-        nextTrueWidth = Math.min(maxItemWidth, nextTrueWidth);
+        nextTrueWidth = materialProfileStyle ? AndroidUtilities.dp(58) : Math.min(maxItemWidth, nextTrueWidth);
         nextPaddings = (int) (padding * 2 * nextItemProgress);
         moveX += (nextTrueWidth + nextPaddings - itemWidth) / 2 * nextItemProgress * (nextImage > currentImage ? -1 : 1);
         nextTrueWidth = itemWidth + (int) ((nextTrueWidth - itemWidth) * nextItemProgress) + nextPaddings;
@@ -755,8 +782,33 @@ public class GroupedPhotosListView extends View implements GestureDetector.OnGes
                 }
             }
             receiver.setAlpha(drawAlpha);
-            receiver.setRoundRadius(AndroidUtilities.dp(2));
-            receiver.draw(canvas);
+            if (materialProfileStyle) {
+                float size = receiver.getImageWidth();
+                receiver.setImageCoords(receiver.getImageX(), itemY + (AndroidUtilities.dp(64) - size) / 2f, size, size);
+                float radius = AndroidUtilities.dp(12) + (size - itemWidth) * .5f;
+                receiver.setRoundRadius(Math.round(radius));
+                profileThumbnailRect.set(receiver.getImageX(), receiver.getImageY(),
+                        receiver.getImageX() + size, receiver.getImageY() + size);
+                profileThumbnailPaint.setColor(profileThumbnailSurface);
+                profileThumbnailPaint.setAlpha(Math.round(255 * drawAlpha));
+                canvas.drawRoundRect(profileThumbnailRect, radius, radius, profileThumbnailPaint);
+                receiver.draw(canvas);
+                float selected = num == currentImage ? currentItemProgress : num == nextImage ? nextItemProgress : 0f;
+                if (selected > 0) {
+                    float stroke = AndroidUtilities.dp(2.5f);
+                    profileThumbnailRect.inset(-stroke / 2, -stroke / 2);
+                    profileThumbnailPaint.setStyle(Paint.Style.STROKE);
+                    profileThumbnailPaint.setStrokeWidth(stroke);
+                    profileThumbnailPaint.setColor(profileThumbnailAccent);
+                    profileThumbnailPaint.setAlpha(Math.round(255 * drawAlpha * selected));
+                    canvas.drawRoundRect(profileThumbnailRect, radius + stroke / 2, radius + stroke / 2, profileThumbnailPaint);
+                    profileThumbnailPaint.setStyle(Paint.Style.FILL);
+                }
+            } else {
+                receiver.setImageCoords(receiver.getImageX(), itemY, receiver.getImageWidth(), itemHeight);
+                receiver.setRoundRadius(AndroidUtilities.dp(2));
+                receiver.draw(canvas);
+            }
         }
 
         long newTime = System.currentTimeMillis();

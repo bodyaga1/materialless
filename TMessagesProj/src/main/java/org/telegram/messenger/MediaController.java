@@ -2113,23 +2113,24 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 int addedCount = currentSavedMusicList.list.size() - playlist.size();
                 playlist.clear();
                 playlist.addAll(currentSavedMusicList.list);
-                sortPlaylist();
-                if (SharedConfig.shuffleMusic) {
-                    buildShuffledPlayList();
-                } else if (playingMessageObject != null) {
+                // Saved tracks are already in the server's chosen order. Synthetic local IDs
+                // do not represent that order. Reindex before rebuilding shuffle or playing.
+                if (playingMessageObject != null && playingMessageObject.isMusic()
+                        && playingMessageObject.currentAccount == currentSavedMusicList.currentAccount) {
                     int newIndex = playlist.indexOf(playingMessageObject);
-                    if (newIndex >= 0) {
+                    if (playlist.isEmpty()) {
+                        cleanup();
+                    } else if (newIndex >= 0) {
                         currentPlaylistNum = newIndex;
+                        if (SharedConfig.shuffleMusic) buildShuffledPlayList();
                     } else {
-                        if (currentPlaylistNum < 0 || currentPlaylistNum >= playlist.size()) {
-                            currentPlaylistNum = 0;
-                        }
-                        if (playlist.size() == 0) {
-                            cleanup();
-                        } else {
-                            playMessage(playlist.get(0));
-                        }
+                        currentPlaylistNum = 0;
+                        if (SharedConfig.shuffleMusic) buildShuffledPlayList();
+                        playMessage(playlist.get(0));
                     }
+                } else if (SharedConfig.shuffleMusic) {
+                    currentPlaylistNum = 0;
+                    buildShuffledPlayList();
                 }
                 if (addedCount != 0 && playingMessageObject != null) {
                     NotificationCenter.getInstance(playingMessageObject.currentAccount).postNotificationName(NotificationCenter.moreMusicDidLoad, addedCount);
@@ -3541,7 +3542,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
         if (audioPlayer != null) {
             if (music) {
-                audioPlayer.setPlaybackSpeed(Math.round(speed * 10f) / 10f, false);
+                audioPlayer.setPlaybackSpeed(Math.round(speed * 10f) / 10f, com.exteragram.messenger.player.ExteraPlayerConfig.pitchForCurrentStyle());
             } else {
                 audioPlayer.setPlaybackSpeed(Math.round(speed * 10f) / 10f);
             }
@@ -4119,6 +4120,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             }
             try {
                 audioPlayer = new VideoPlayer();
+                audioPlayer.setExteraMusicRhythm(messageObject.isMusic() && com.exteragram.messenger.player.ExteraPlayerConfig.styleSelected());
                 int tag = ++playerNum;
                 audioPlayer.setDelegate(new VideoPlayer.VideoPlayerDelegate() {
                     @Override
@@ -4229,7 +4231,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                         shouldSavePositionForCurrentAudio = name;
                     }
                     if ((messageObject.getDuration() >= 10 * 60 || app.exteraless.player.Md3Player.enabled()) && Math.abs(currentMusicPlaybackSpeed - 1.0f) > 0.001f) {
-                        audioPlayer.setPlaybackSpeed(Math.round(currentMusicPlaybackSpeed * 10f) / 10f, false);
+                        audioPlayer.setPlaybackSpeed(Math.round(currentMusicPlaybackSpeed * 10f) / 10f, com.exteragram.messenger.player.ExteraPlayerConfig.pitchForCurrentStyle());
                     }
                 }
                 if (messageObject.forceSeekTo >= 0) {

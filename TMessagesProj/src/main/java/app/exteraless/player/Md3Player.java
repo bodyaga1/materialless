@@ -11,6 +11,7 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AudioPlayerAlert;
 
 import app.exteraless.appearance.AppearanceConfig;
+import com.exteragram.messenger.player.MusicPlayerSheet;
 
 public final class Md3Player {
 
@@ -30,10 +31,12 @@ public final class Md3Player {
     }
 
     public static BottomSheet create(Context context, Theme.ResourcesProvider resourcesProvider) {
+        if (MusicPlayerSheet.instance != null) MusicPlayerSheet.instance.dismiss();
         if (handles(MediaController.getInstance().getPlayingMessageObject())) {
             if (PlayerSheet.instance != null) {
                 PlayerSheet.instance.dismissImmediately();
             }
+            if (AppearanceConfig.useExteraMusicPlayer()) return new MusicPlayerSheet(context, resourcesProvider);
             return new PlayerSheet(context, resourcesProvider);
         }
         return new AudioPlayerAlert(context, resourcesProvider);

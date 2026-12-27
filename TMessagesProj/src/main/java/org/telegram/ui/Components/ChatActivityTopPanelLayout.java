@@ -35,6 +35,24 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
     BlurredBackgroundDrawable backgroundDrawable;
     private final HashMap<View, IntSupplier> independentBackgrounds = new HashMap<>();
     private final Paint panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private boolean materialChatSpacing;
+    public void setMaterialChatSpacing(boolean value) {
+        if (materialChatSpacing != value) {
+            materialChatSpacing = value;
+            requestLayout();
+        }
+    }
+
+    @Override protected int getItemSpacing() {
+        return materialChatSpacing ? app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillGap() : 0;
+    }
+
+    private boolean hasIndependentPlate(View view) {
+        return independentBackgrounds.containsKey(view) || materialChatSpacing
+                && (view instanceof TranslateButton && ((TranslateButton) view).drawsGlassPlate()
+                || callFragmentContextView != null && callFragmentContextView.getParent() == view
+                    && callFragmentContextView.hasMaterialVoiceBar());
+    }
     /** Общая подложка шапки включена: своя «таблетка» панели не рисуется. */
     public boolean hideBackground;
 
@@ -210,7 +228,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
         for (int i = 0, count = getEntriesCount(); i < count; i++) {
             ListAnimator.Entry<AnimatedLinearLayout.Holder> entry = getEntry(i);
             if (entry.getVisibility() <= 0) continue;
-            if (!independentBackgrounds.containsKey(entry.item.view)) {
+            if (!hasIndependentPlate(entry.item.view)) {
                 hasSharedPanel = true;
                 continue;
             }

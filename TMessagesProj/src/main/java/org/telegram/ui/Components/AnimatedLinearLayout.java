@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.function.IntSupplier;
 
 import me.vkryl.android.animator.ListAnimator;
 import me.vkryl.core.lambda.Destroyable;
@@ -83,10 +84,24 @@ public class AnimatedLinearLayout extends LinearLayout {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        // ListAnimator positions include the same spacing as the measured parent.
+        // Include outgoing children until their removal animation completes.
+        final int spacing = getItemSpacing();
+        if (spacing > 0) {
+            int visible = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                if (getChildAt(i).getVisibility() == VISIBLE) visible++;
+            }
+            setMeasuredDimension(getMeasuredWidth(),
+                    resolveSize(getMeasuredHeight() + Math.max(0, visible - 1) * spacing, heightMeasureSpec));
+        }
         calculateTotalSizesAfterMeasure();
     }
 
+    protected int getItemSpacing() { return 0; }
+
     protected final void calculateTotalSizesAfterMeasure() {
+        int visible = 0;
         totalHeight = 0;
         totalWidth = 0;
         for (int a = 0, N = getChildCount(); a < N; a++) {
@@ -96,8 +111,10 @@ public class AnimatedLinearLayout extends LinearLayout {
             if (view.getVisibility() == VISIBLE && holder != null && holder.isVisible) {
                 totalWidth += view.getMeasuredWidth();
                 totalHeight += view.getMeasuredHeight();
+                visible++;
             }
         }
+        if (getOrientation() == VERTICAL) totalHeight += Math.max(0, visible - 1) * getItemSpacing();
     }
 
     private int totalWidth;
@@ -150,7 +167,7 @@ public class AnimatedLinearLayout extends LinearLayout {
     public void onViewAdded(View child) {
         super.onViewAdded(child);
         child.setVisibility(GONE);
-        viewHolders.put(child, new Holder(child));
+        viewHolders.put(child, new Holder(child, this::getItemSpacing));
     }
 
     @Override
@@ -224,8 +241,15 @@ public class AnimatedLinearLayout extends LinearLayout {
         private int priority;
         private int order;
 
-        public Holder(@NonNull View view) {
+        private final IntSupplier itemSpacing;
+
+        public Holder(@NonNull View view, IntSupplier itemSpacing) {
             this.view = view;
+            this.itemSpacing = itemSpacing;
+        }
+
+        @Override public int getSpacingEnd(boolean isLast) {
+            return isLast ? 0 : itemSpacing.getAsInt();
         }
 
         @Override

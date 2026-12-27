@@ -9,6 +9,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.FrameLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -22,7 +23,7 @@ import java.util.ArrayList;
 public final class ExpressiveActionSheet extends BottomSheet {
     private final LinearLayout card;
     private final ArrayList<View> actions = new ArrayList<>();
-    private final ArrayList<Boolean> destructiveActions = new ArrayList<>();
+    private final ArrayList<Integer> actionStyles = new ArrayList<>();
     private final ExpressiveStyle colors;
 
     public ExpressiveActionSheet(Context context, Theme.ResourcesProvider provider, CharSequence title) {
@@ -30,11 +31,19 @@ public final class ExpressiveActionSheet extends BottomSheet {
         colors = new ExpressiveStyle(provider);
         setApplyTopPadding(false);
         setApplyBottomPadding(false);
-        setBackgroundColor(Color.TRANSPARENT);
+        fullWidth = true;
+        occupyNavigationBar = true;
+        drawNavigationBar = false;
+        backgroundPaddingLeft = backgroundPaddingTop = 0;
+        setDimBehindAlpha(0x99);
+        setBackgroundColor(colors.surface);
+        setOverlayNavBarColor(colors.surface);
+        containerView = new FrameLayout(context);
+        containerView.setBackground(ExpressiveStyle.shape(colors.surface, 40, 0));
         card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(24), dp(16), dp(16));
-        card.setBackground(ExpressiveStyle.shape(colors.surface, 32, 32));
+
         if (title != null && title.length() > 0) {
             TextView heading = ExpressiveStyle.label(context, title, 28, colors.text, true);
             heading.setTypeface(Typeface.DEFAULT_BOLD);
@@ -44,10 +53,23 @@ public final class ExpressiveActionSheet extends BottomSheet {
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(card);
-        LinearLayout outer = new LinearLayout(context);
-        outer.setPadding(dp(8), 0, dp(8), dp(8));
-        outer.addView(scroll, LayoutHelper.createLinear(-1, -2));
-        setCustomView(outer);
+        setCustomView(scroll);
+    }
+
+    @Override public int getLeftInset() { return 0; }
+    @Override public int getRightInset() { return 0; }
+
+    @Override protected void onInsetsChanged() {
+        super.onInsetsChanged();
+        if (card != null) {
+            card.setPadding(dp(16) + super.getLeftInset(), dp(24), dp(16) + super.getRightInset(),
+                    dp(16) + getSystemBottomInset());
+        }
+    }
+
+    @Override public void setCalcMandatoryInsets(boolean value) {
+        super.setCalcMandatoryInsets(value);
+        drawNavigationBar = false;
     }
 
     public void addSubtitle(CharSequence value) {
@@ -57,6 +79,14 @@ public final class ExpressiveActionSheet extends BottomSheet {
     }
 
     public void addAction(CharSequence title, int icon, boolean destructive, Runnable action) {
+        addAction(title, icon, destructive ? 1 : 0, action);
+    }
+
+    public void addPrimaryAction(CharSequence title, int icon, Runnable action) {
+        addAction(title, icon, 2, action);
+    }
+
+    private void addAction(CharSequence title, int icon, int style, Runnable action) {
         TextView row = new TextView(getContext());
         row.setText(title);
         row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
@@ -65,7 +95,7 @@ public final class ExpressiveActionSheet extends BottomSheet {
         row.setMinHeight(dp(56));
         row.setPaddingRelative(dp(20), dp(12), dp(20), dp(12));
         row.setCompoundDrawablePadding(dp(20));
-        int ink = destructive ? getThemedColor(Theme.key_text_RedRegular) : colors.text;
+        int ink = style == 2 ? ExpressiveStyle.ink(colors.primary) : style == 1 ? getThemedColor(Theme.key_text_RedRegular) : colors.text;
         row.setTextColor(ink);
         if (icon != 0) {
             android.graphics.drawable.Drawable drawable = getContext().getResources().getDrawable(icon).mutate();
@@ -78,17 +108,20 @@ public final class ExpressiveActionSheet extends BottomSheet {
             action.run();
         });
         actions.add(row);
-        destructiveActions.add(destructive);
+        actionStyles.add(style);
         card.addView(row, LayoutHelper.createLinear(-1, -2));
         for (int i = 0; i < actions.size(); i++) {
-            boolean red = destructiveActions.get(i);
-            boolean first = i == 0 || red != destructiveActions.get(i - 1);
-            boolean last = i == actions.size() - 1 || red != destructiveActions.get(i + 1);
-            int fill = red ? ExpressiveStyle.mix(colors.surface, getThemedColor(Theme.key_text_RedRegular), .30f) :
+            int rowStyle = actionStyles.get(i);
+            boolean red = rowStyle == 1;
+            boolean primary = rowStyle == 2;
+            boolean first = i == 0 || rowStyle != actionStyles.get(i - 1);
+            boolean last = i == actions.size() - 1 || rowStyle != actionStyles.get(i + 1);
+            int fill = primary ? colors.primary : red ? ExpressiveStyle.mix(colors.surface, getThemedColor(Theme.key_text_RedRegular), .30f) :
                     ExpressiveStyle.mix(colors.surface, colors.primary, .09f);
             View item = actions.get(i);
             item.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill | 0xff000000,
-                    first ? 24 : 4, last ? 24 : 4), red ? getThemedColor(Theme.key_text_RedRegular) : colors.text));
+                    primary ? 40 : first ? 24 : 4, primary ? 40 : last ? 24 : 4),
+                    primary ? ExpressiveStyle.ink(colors.primary) : red ? getThemedColor(Theme.key_text_RedRegular) : colors.text));
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) item.getLayoutParams();
             lp.topMargin = i == 0 ? 0 : dp(first ? 12 : 2);
             item.setLayoutParams(lp);
