@@ -129,6 +129,7 @@ public class ChannelCreateActivity extends BaseFragment implements NotificationC
     private RadioButtonCell radioButtonCell2;
     private TextInfoPrivacyCell typeInfoCell;
     private TextView helpTextView;
+    private FrameLayout expressiveAvatarFrame;
     private TextView checkTextView;
     private HeaderCell headerCell;
     private int checkReqId;
@@ -716,6 +717,9 @@ public class ChannelCreateActivity extends BaseFragment implements NotificationC
             helpTextView.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
             helpTextView.setText(LocaleController.getString(R.string.DescriptionInfo));
             linearLayout.addView(helpTextView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT, 24, 10, 24, 20));
+            if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+                styleCreationForm(frameLayout);
+            }
         } else if (currentStep == 1) {
             fragmentView = new ScrollView(context);
             ScrollView scrollView = (ScrollView) fragmentView;
@@ -925,6 +929,37 @@ public class ChannelCreateActivity extends BaseFragment implements NotificationC
         }
 
         return fragmentView;
+    }
+
+    private void styleCreationForm(FrameLayout photoFrame) {
+        expressiveAvatarFrame = photoFrame;
+        photoFrame.removeView(nameTextView);
+        photoFrame.setLayoutParams(LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 128, 16, 16, 16, 12));
+        for (View view : new View[]{avatarImage, avatarOverlay, avatarEditor, avatarProgressView}) {
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(AndroidUtilities.dp(96), AndroidUtilities.dp(96), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            params.topMargin = AndroidUtilities.dp(16);
+            view.setLayoutParams(params);
+        }
+        avatarImage.setRoundRadius(AndroidUtilities.dp(48));
+        nameTextView.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(8), 0);
+        nameTextView.getEditText().setPadding(0, 0, 0, 0);
+        nameTextView.getEditText().setBackground(null);
+        linearLayout.addView(nameTextView, 1, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 64, 16, 0, 16, 2));
+        descriptionTextView.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(16), AndroidUtilities.dp(16), AndroidUtilities.dp(16));
+        descriptionTextView.setMinHeight(AndroidUtilities.dp(112));
+        descriptionTextView.setGravity(Gravity.TOP | Gravity.START);
+        descriptionTextView.setLayoutParams(LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 0, 16, 0));
+        helpTextView.setLayoutParams(LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 32, 12, 32, 24));
+        refreshCreationFormColors();
+    }
+
+    private void refreshCreationFormColors() {
+        if (expressiveAvatarFrame == null) return;
+        app.exteraless.settingslist.ExpressiveStyle colors = new app.exteraless.settingslist.ExpressiveStyle(getResourceProvider());
+        expressiveAvatarFrame.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(colors.hero, 32, 32));
+        int field = app.exteraless.settingslist.ExpressiveStyle.mix(colors.surface, colors.primary, .06f) | 0xff000000;
+        nameTextView.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(field, 28, 6));
+        descriptionTextView.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(field, 6, 28));
     }
 
     private void generateLink() {
@@ -1438,6 +1473,7 @@ public class ChannelCreateActivity extends BaseFragment implements NotificationC
             FileLog.e(e);
         }
         updateThemeColorsExtra();
+        refreshCreationFormColors();
     }
 
     private int lastAvatarColorsHash;

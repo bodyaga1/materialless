@@ -145,6 +145,7 @@ public class NewContactBottomSheet extends BottomSheet implements AdapterView.On
     private AnimatedPhoneNumberEditText phoneField;
     private ImageView phoneStatusView;
     private CheckBox2 checkBox;
+    private org.telegram.ui.Components.Switch materialSyncSwitch;
     private TextView checkTextView;
     private LinearLayout checkLayout;
     private String countryCodeForHint;
@@ -822,10 +823,47 @@ public class NewContactBottomSheet extends BottomSheet implements AdapterView.On
 
         ThemeBind.textColor(plusTextView, Theme.key_windowBackgroundWhiteBlackText);
         ThemeBind.backgroundColor(codeDividerView, Theme.key_windowBackgroundWhiteInputField);
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            firstNameField.setTonalStyle(true, 24, 6);
+            lastNameField.setTonalStyle(true, 6, 24);
+            ((FrameLayout.LayoutParams) lastNameField.getLayoutParams()).topMargin = dp(60);
+            phoneOutlineView.setTonalStyle(true, 24, 24);
+            notesField.setTonalStyle(true, 24, 24);
+            checkLayout.removeAllViews();
+            checkLayout.setMinimumHeight(dp(56));
+            checkLayout.setPadding(dp(16), dp(12), dp(16), dp(12));
+            checkTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            checkLayout.addView(checkTextView, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1));
+            materialSyncSwitch = new org.telegram.ui.Components.Switch(context, resourcesProvider);
+            materialSyncSwitch.setChecked(checkBox.isChecked(), false);
+            materialSyncSwitch.setClickable(false);
+            materialSyncSwitch.setFocusable(false);
+            checkLayout.addView(materialSyncSwitch, LayoutHelper.createLinear(52, 36, Gravity.CENTER_VERTICAL, 12, 0, 0, 0));
+            ((LinearLayout.LayoutParams) checkLayout.getLayoutParams()).width = LayoutHelper.MATCH_PARENT;
+            checkLayout.animate().cancel();
+            checkLayout.setTranslationY(0);
+            qrButtonContainer.animate().cancel();
+            qrButtonContainer.setTranslationY(0);
+            checkLayout.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(host, info);
+                    info.setClassName("android.widget.Switch");
+                    info.setCheckable(true);
+                    info.setChecked(checkBox.isChecked());
+                }
+            });
+            ThemeBind.fillBackground(checkLayout, app.exteraless.settingslist.ExpressiveStyle.shape(
+                    Theme.getColor(Theme.key_dialogBackgroundGray, resourcesProvider), 24, 24),
+                    ThemeBind.of(Theme.key_dialogBackgroundGray), resourcesProvider);
+            ThemeBind.fillBackground(qrButton, app.exteraless.settingslist.ExpressiveStyle.shape(
+                    Theme.getColor(Theme.key_dialogBackgroundGray, resourcesProvider), 24, 24),
+                    ThemeBind.of(Theme.key_dialogBackgroundGray), resourcesProvider);
+        }
         return fragmentView;
     }
 
     private void updateBottomTranslation(boolean empty) {
+        if (materialSyncSwitch != null) return;
         checkLayout.animate()
             .translationY(empty ? -dp(21.33f) : 0)
             .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
@@ -838,6 +876,7 @@ public class NewContactBottomSheet extends BottomSheet implements AdapterView.On
             .start();
     }
     private void updateQrButtonVisible(boolean animated) {
+        if (materialSyncSwitch != null) materialSyncSwitch.setChecked(checkBox.isChecked(), animated);
         final boolean visible = !checkBox.isChecked();
 
         if (animated) {

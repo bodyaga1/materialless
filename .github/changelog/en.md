@@ -431,3 +431,15 @@
 ## 1.5.3 v3
 **Build changes**
 - Checked backdrop blur.
+
+## 1.9.3 v6
+- Redesigned channel creation and new contact forms with tonal fields, grouped first and last names, a separate photo card and the client’s standard sync switch.
+- Fixed gallery menu positioning. The status inset is no longer counted twice, and alignment is preserved during keyboard movement.
+- Added 15 missing shapes from the supplied SVG, including the arch, tilted pill, slant, sun, clovers, burst, flower, heart, gem, fan, bun and ghost. Original contours, rotation and rounded strokes are preserved. Removed the previous asymmetric shape.
+- Restored the full smooth reveal of the reaction menu instead of opening it almost fully expanded. Interrupted animations and disabled motion are respected.
+
+## 1.9.3-beta.8
+- Redesigned channel creation and new contact forms with tonal fields, grouped first and last names, a separate photo card and the client’s standard sync switch.
+- Fixed gallery menu positioning. The status inset is no longer counted twice, and alignment is preserved during keyboard movement.
+- Added 15 missing shapes from the supplied SVG, including the arch, tilted pill, slant, sun, clovers, burst, flower, heart, gem, fan, bun and ghost. Original contours, rotation and rounded strokes are preserved. Removed the previous asymmetric shape.
+- Restored the full smooth reveal of the reaction menu instead of opening it almost fully expanded. Interrupted animations and disabled motion are respected.

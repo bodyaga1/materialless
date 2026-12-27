@@ -4,9 +4,6 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import app.exteraless.premium.LocalPremiumReactions;
 
-import androidx.dynamicanimation.animation.FloatPropertyCompat;
-import androidx.dynamicanimation.animation.SpringAnimation;
-import androidx.dynamicanimation.animation.SpringForce;
 
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.player.PlayerColors;
@@ -16,6 +13,7 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.LayoutTransition;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
+import android.view.animation.OvershootInterpolator;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -1680,52 +1678,27 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         }
     }
 
-    private static final FloatPropertyCompat<ReactionsContainerLayout> REVEAL_PROGRESS =
-            new FloatPropertyCompat<>("reactionReveal") {
-                @Override
-                public float getValue(ReactionsContainerLayout view) {
-                    return view.transitionProgress;
-                }
-
-                @Override
-                public void setValue(ReactionsContainerLayout view, float value) {
-                    view.setTransitionProgress(value);
-                }
-            };
-    private SpringAnimation revealSpring;
+    private ObjectAnimator enterAnimator;
 
     public void startEnterAnimation(boolean animatePopup) {
         this.animatePopup = animatePopup;
-        if (revealSpring != null) revealSpring.cancel();
-        if (reactionColors != null) {
-            setAlpha(1f);
-            if (!MaterialMotion.enabled()) {
-                setTransitionProgress(1f);
-                return;
-            }
-            setTransitionProgress(.87f);
-            notificationsLocker.lock();
-            revealSpring = new SpringAnimation(this, REVEAL_PROGRESS, 1f);
-            revealSpring.setMinimumVisibleChange(.004f);
-            revealSpring.getSpring().setStiffness(SpringForce.STIFFNESS_HIGH)
-                    .setDampingRatio(SpringForce.DAMPING_RATIO_LOW_BOUNCY);
-            revealSpring.addEndListener((animation, canceled, value, velocity) -> {
-                revealSpring = null;
-                notificationsLocker.unlock();
-            });
-            revealSpring.start();
+        if (enterAnimator != null) enterAnimator.cancel();
+        setAlpha(1f);
+        if (!SharedConfig.animationsEnabled() || reactionColors != null && !MaterialMotion.enabled()) {
+            setTransitionProgress(1f);
             return;
         }
-        setTransitionProgress(0);
-        setAlpha(1f);
+        // Reveal the reaction strip and its parent menu from the same zero state.
+        // Starting Material at .87 made the menu appear almost fully open in one frame.
+        setTransitionProgress(0f);
         notificationsLocker.lock();
-        ObjectAnimator animator = ObjectAnimator.ofFloat(this, TRANSITION_PROGRESS_VALUE, 0f, 1f);
-        animator.setDuration(250);
-        animator.setInterpolator(new OvershootInterpolator(.5f));
+        final ObjectAnimator animator = ObjectAnimator.ofFloat(this, TRANSITION_PROGRESS_VALUE, 0f, 1f);
+        enterAnimator = animator;
+        animator.setDuration(reactionColors != null ? 280 : 250);
+        animator.setInterpolator(reactionColors != null ? CubicBezierInterpolator.EASE_OUT_QUINT : new OvershootInterpolator(.5f));
         animator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                super.onAnimationEnd(animation);
+            @Override public void onAnimationEnd(Animator animation) {
+                if (enterAnimator == animator) enterAnimator = null;
                 notificationsLocker.unlock();
             }
         });
@@ -1733,17 +1706,21 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     }
 
     public void startCloseAnimation() {
-        if (revealSpring != null) revealSpring.cancel();
-        setTransitionProgress(0);
+        if (enterAnimator != null) enterAnimator.cancel();
+        if (!SharedConfig.animationsEnabled() || reactionColors != null && !MaterialMotion.enabled()) {
+            setTransitionProgress(0f);
+            return;
+        }
+        float closingFrom = transitionProgress;
         setAlpha(1f);
         notificationsLocker.lock();
         ObjectAnimator animator;
         if (allowSmoothEnterTransition()) {
-            animator = ObjectAnimator.ofFloat(this, ReactionsContainerLayout.TRANSITION_PROGRESS_VALUE, 1f, 0f).setDuration(250);
-            animator.setInterpolator(new OvershootInterpolator(0.5f));
+            animator = ObjectAnimator.ofFloat(this, ReactionsContainerLayout.TRANSITION_PROGRESS_VALUE, closingFrom, 0f).setDuration(reactionColors != null ? 220 : 250);
+            animator.setInterpolator(reactionColors != null ? CubicBezierInterpolator.EASE_OUT_QUINT : new OvershootInterpolator(.5f));
         } else {
-            animator = ObjectAnimator.ofFloat(this, ReactionsContainerLayout.TRANSITION_PROGRESS_VALUE, 1f, 0f).setDuration(250);
-            animator.setInterpolator(new OvershootInterpolator(0.5f));
+            animator = ObjectAnimator.ofFloat(this, ReactionsContainerLayout.TRANSITION_PROGRESS_VALUE, closingFrom, 0f).setDuration(reactionColors != null ? 220 : 250);
+            animator.setInterpolator(reactionColors != null ? CubicBezierInterpolator.EASE_OUT_QUINT : new OvershootInterpolator(.5f));
         }
         animator.addListener(new AnimatorListenerAdapter() {
             @Override
@@ -2676,7 +2653,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-        if (revealSpring != null) revealSpring.cancel();
+        if (enterAnimator != null) enterAnimator.cancel();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatInfoDidLoad);
         if (type == TYPE_MESSAGE_EFFECTS) {

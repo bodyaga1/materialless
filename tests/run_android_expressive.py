@@ -47,7 +47,7 @@ def generate(out):
 
     icons = set()
     player_config = set()
-    for path in ('settingslist/ExpressiveStyle', 'settingslist/ExpressiveProfile', 'settingslist/ExpressiveAbout',
+    for path in ('settingslist/ExpressiveStyle', 'settingslist/MaterialSvgShapes', 'settingslist/MorphingBadgeView', 'settingslist/ExpressiveProfile', 'settingslist/ExpressiveAbout',
                  'settingslist/ExpressivePreference', 'components/ProfileAudioBadge', 'components/ProfileMusicCard', 'pillstack/AppTime', 'ActionBar/BackDrawable', 'ActionBar/MenuDrawable', 'features/MessageMotion',
                  'settingslist/ExpressiveSettings', 'appearance/InterfaceFonts', 'appearance/SelectionGarland',
                  'appearance/MaterialMotion', 'appearance/ScrollMotion', 'appearance/M3CircularProgress', 'appearance/PlateStyle',

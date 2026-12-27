@@ -90,6 +90,20 @@ public class OutlineTextContainerView extends FrameLayout implements Theme.Color
 
     private final Theme.ResourcesProvider resourcesProvider;
     private final boolean loginStyle = LoginTheme.isActive();
+    private boolean tonalStyle;
+    private final android.graphics.Path tonalPath = new android.graphics.Path();
+    private final float[] tonalRadii = new float[8];
+    private int tonalTop = 24, tonalBottom = 24;
+
+    /** Scoped filled fields for expressive forms; validation and focus state remain native. */
+    public void setTonalStyle(boolean enabled, int top, int bottom) {
+        tonalStyle = enabled;
+        tonalTop = top;
+        tonalBottom = bottom;
+        setPadding(0, enabled || loginStyle ? 0 : AndroidUtilities.dp(6), 0, 0);
+        invalidate();
+    }
+
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     public OutlineTextContainerView(Context context) {
@@ -215,10 +229,17 @@ public class OutlineTextContainerView extends FrameLayout implements Theme.Color
     }
 
     private void drawLoginStyle(Canvas canvas) {
-        final float radius = AndroidUtilities.dp(18);
+        final float radius = AndroidUtilities.dp(tonalStyle ? 24 : 18);
         rect.set(0, 0, getWidth(), getHeight());
-        fillPaint.setColor(LoginTheme.containerHigh());
-        canvas.drawRoundRect(rect, radius, radius, fillPaint);
+        fillPaint.setColor(tonalStyle ? (ColorUtils.blendARGB(
+                Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider),
+                Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), .10f) | 0xff000000)
+                : LoginTheme.containerHigh());
+        if (tonalStyle) {
+            drawTonalShape(canvas, fillPaint, 0);
+        } else {
+            canvas.drawRoundRect(rect, radius, radius, fillPaint);
+        }
 
         float selected = forceUseCenter && !forceForceUseCenter ? 0f : selectionProgress;
         float strokeAlpha = Math.max(selected, errorProgress);
@@ -228,11 +249,13 @@ public class OutlineTextContainerView extends FrameLayout implements Theme.Color
             outlinePaint.setColor(ColorUtils.setAlphaComponent(c, (int) (255 * strokeAlpha)));
             outlinePaint.setStrokeWidth(stroke);
             rect.set(stroke / 2f, stroke / 2f, getWidth() - stroke / 2f, getHeight() - stroke / 2f);
-            canvas.drawRoundRect(rect, radius - stroke / 2f, radius - stroke / 2f, outlinePaint);
+            if (tonalStyle) drawTonalShape(canvas, outlinePaint, stroke / 2f);
+            else canvas.drawRoundRect(rect, radius - stroke / 2f, radius - stroke / 2f, outlinePaint);
         }
 
         boolean useCenter = attachedEditText != null && attachedEditText.length() == 0 && TextUtils.isEmpty(attachedEditText.getHint()) || forceUseCenter || forceUseCenter2;
         float labelAlpha = labelHidden ? 0f : (forceUseCenter && !forceForceUseCenter ? 1f : (useCenter ? 1f - titleProgress : 0f));
+        if (tonalStyle) labelAlpha = !labelHidden && attachedEditText != null && attachedEditText.length() == 0 ? 1f : 0f;
         if (labelAlpha > 0.01f && !TextUtils.isEmpty(mText)) {
             int color = textPaint.getColor();
             textPaint.setColor(ColorUtils.setAlphaComponent(color, (int) (Color.alpha(color) * labelAlpha)));
@@ -241,6 +264,15 @@ public class OutlineTextContainerView extends FrameLayout implements Theme.Color
             canvas.drawText(mText, AndroidUtilities.dp(16) + leftPadding, y, textPaint);
             textPaint.setColor(color);
         }
+    }
+
+    private void drawTonalShape(Canvas canvas, Paint paint, float inset) {
+        float top = Math.max(0, AndroidUtilities.dp(tonalTop) - inset);
+        float bottom = Math.max(0, AndroidUtilities.dp(tonalBottom) - inset);
+        for (int i = 0; i < 8; i++) tonalRadii[i] = i < 4 ? top : bottom;
+        tonalPath.rewind();
+        tonalPath.addRoundRect(rect, tonalRadii, android.graphics.Path.Direction.CW);
+        canvas.drawPath(tonalPath, paint);
     }
 
     private boolean labelHidden;
@@ -263,7 +295,7 @@ public class OutlineTextContainerView extends FrameLayout implements Theme.Color
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         applyThemeColorsOnDraw();
-        if (loginStyle) {
+        if (loginStyle || tonalStyle) {
             drawLoginStyle(canvas);
             return;
         }

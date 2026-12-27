@@ -1466,7 +1466,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                         currentPanTranslationY += (fromScrollY - toScrollY) * remaining;
                     }
                     actionBar.setTranslationY(currentPanTranslationY);
-                    selectedMenuItem.setTranslationY(currentPanTranslationY);
+                    if (!alignGalleryMenuToHeader()) selectedMenuItem.setTranslationY(currentPanTranslationY);
                     if (searchItem != null) {
                         searchItem.setTranslationY(currentPanTranslationY);
                     }
@@ -5792,6 +5792,18 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         }
     }
 
+    private boolean alignGalleryMenuToHeader() {
+        if (!app.exteraless.features.BuiltInFeatures.expressiveSettings() || actionBar.getBackButton() == null) return false;
+        View back = actionBar.getBackButton();
+        if (back.getMeasuredHeight() == 0 || selectedMenuItem.getMeasuredHeight() == 0) return false;
+        // Both views have the same outer container. The menu's layout top already
+        // includes the status inset, while the action bar's layout top is zero.
+        float targetTop = actionBar.getY() + back.getTop()
+                + (back.getMeasuredHeight() - selectedMenuItem.getMeasuredHeight()) / 2f;
+        selectedMenuItem.setTranslationY(targetTop - selectedMenuItem.getTop());
+        return true;
+    }
+
     private void styleGalleryMenu() {
         int fill = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider);
         int ink = app.exteraless.appearance.ChatHeaderUiHelper.getButtonIconColor(resourcesProvider);
@@ -5984,11 +5996,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         } else {
             selectedMenuItem.setTranslationY(ActionBar.getCurrentActionBarHeight() - dp(3) - dp(37 + finalMove) + currentPanTranslationY);
         }
-        if (app.exteraless.features.BuiltInFeatures.expressiveSettings() && actionBar.getBackButton() != null) {
-            View back = actionBar.getBackButton();
-            selectedMenuItem.setTranslationY(actionBar.getY() + back.getTop()
-                    + (back.getMeasuredHeight() - selectedMenuItem.getMeasuredHeight()) / 2f);
-        }
+        alignGalleryMenuToHeader();
         if (motionItem != null) {
             motionItem.setTranslationY(selectedMenuItem.getTranslationY());
         }
