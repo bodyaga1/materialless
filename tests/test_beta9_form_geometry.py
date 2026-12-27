@@ -45,7 +45,7 @@ def test_update_card_height_is_stable_across_status_text_and_font_sizes(tmp_path
     init=[]
     for name in ('statusSub','statusChecked'):
         start=source.index('        '+name+' = text(')
-        init.append(source[start:source.index(';',source.index(';',start)+1)+1])
+        init.append(source[start:source.index(';',source.index(';',source.index(';',start)+1)+1)+1])
     code='''
 class UpdateHeight {
  static TextView statusSub,statusChecked;
@@ -53,7 +53,8 @@ class UpdateHeight {
  static class Context{}
  static class ViewGroup{static class LayoutParams{static int MATCH_PARENT=-1,WRAP_CONTENT=-2;}}
  static class LinearLayout{void addView(TextView v,int w,int h){}}
- static class TextView{int sp,max,lines;String value="";void setLines(int n){lines=n;}void setText(String s){value=s;}float height(int width,float scale){return (lines>0?lines:Math.min(max,1+(int)(value.length()*sp*scale/width)))*sp*scale;}}
+ static class Gravity{static int TOP=1,START=2;}
+ static class TextView{void setGravity(int n){if(n!=3)throw new AssertionError("Status must align to top");}int sp,max,lines;String value="";void setLines(int n){lines=n;}void setText(String s){value=s;}float height(int width,float scale){return (lines>0?lines:Math.min(max,1+(int)(value.length()*sp*scale/width)))*sp*scale;}}
  static TextView text(Context c,float sp,boolean bold,int max){TextView t=new TextView();t.sp=(int)sp;t.max=max;return t;}
  public static void main(String[] args){Context context=new Context();INIT
   TextView title=addStatusTitle(context,new LinearLayout());

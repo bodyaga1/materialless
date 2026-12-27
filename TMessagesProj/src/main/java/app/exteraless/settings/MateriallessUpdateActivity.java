@@ -219,9 +219,11 @@ public class MateriallessUpdateActivity extends BaseFragment {
         statusTitle = addStatusTitle(context, statusText);
         statusSub = text(context, 15, false, 3);
         statusSub.setLines(3);
+        statusSub.setGravity(Gravity.TOP | Gravity.START);
         statusText.addView(statusSub, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(4), 0, 0));
         statusChecked = text(context, 13, false, 2);
         statusChecked.setLines(2);
+        statusChecked.setGravity(Gravity.TOP | Gravity.START);
         statusText.addView(statusChecked, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(4), 0, 0));
 
         // ------------------------------------------------------------ что нового (только при новом релизе)
@@ -953,6 +955,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         // Every updater state shares the same line budget, including errors and version names.
         TextView title = text(context, 24, true, 3);
         title.setLines(3);
+        title.setGravity(Gravity.TOP | Gravity.START);
         column.addView(title, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         return title;
     }
