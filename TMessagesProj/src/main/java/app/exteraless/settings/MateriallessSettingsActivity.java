@@ -128,6 +128,10 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         return new String[]{tr("Компактные", "Compact"), tr("Большие", "Large")};
     }
 
+    private static String[] avatarPositionNames() {
+        return new String[]{tr("Слева", "Left"), tr("По центру", "Center"), tr("Справа", "Right")};
+    }
+
     private static String[] scrollBlurStrengthNames() {
         return new String[]{tr("Мягкое", "Soft"), tr("Обычное", "Normal"), tr("Сильное", "Strong")};
     }
@@ -174,8 +178,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     () -> presentFragment(new MaterialAccentActivity()));
         }
         if (BuiltInFeatures.expressiveSettings()) {
-            toggle("centeredProfile", tr("Аватар по центру в профиле", "Centered profile avatar"), R.drawable.msg_openprofile,
-                    BuiltInFeatures::centeredProfile, () -> BuiltInFeatures.setBool(BuiltInFeatures.CENTERED_PROFILE, !BuiltInFeatures.centeredProfile()));
+            link("centeredProfile", tr("Расположение аватара", "Avatar position"),
+                    avatarPositionNames()[BuiltInFeatures.profileAvatarPosition()], R.drawable.msg_openprofile,
+                    this::chooseAvatarPosition);
         }
 
         header("Анимации и переходы", "Motion and transitions");
@@ -533,6 +538,84 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     updateRows();
                     if (listAdapter != null) listAdapter.notifyDataSetChanged();
                 }));
+    }
+
+    private void chooseAvatarPosition() {
+        if (getParentActivity() == null) return;
+        Context context = getParentActivity();
+        ExpressiveStyle colors = new ExpressiveStyle(getResourceProvider());
+        final int[] selected = {BuiltInFeatures.profileAvatarPosition()};
+        android.widget.LinearLayout column = new android.widget.LinearLayout(context);
+        column.setOrientation(android.widget.LinearLayout.VERTICAL);
+        column.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(8), AndroidUtilities.dp(20), AndroidUtilities.dp(8));
+        View preview = new View(context) {
+            private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+            @Override
+            protected void onDraw(android.graphics.Canvas canvas) {
+                super.onDraw(canvas);
+                float w = getWidth(), h = getHeight(), pad = AndroidUtilities.dp(14);
+                paint.setColor(colors.surface);
+                canvas.drawRoundRect(0, 0, w, h, AndroidUtilities.dp(22), AndroidUtilities.dp(22), paint);
+                boolean center = selected[0] == BuiltInFeatures.AVATAR_CENTER;
+                float r = Math.min(AndroidUtilities.dp(center ? 24 : 22), w / 8f);
+                float cx = center ? w / 2f : selected[0] == BuiltInFeatures.AVATAR_LEFT ? pad + r : w - pad - r;
+                float cy = center ? pad + r : h / 2f;
+                paint.setColor(colors.primary);
+                canvas.drawCircle(cx, cy, r, paint);
+                paint.setColor(ExpressiveStyle.ink(colors.primary));
+                canvas.drawCircle(cx, cy - r * .26f, r * .22f, paint);
+                canvas.drawOval(cx - r * .43f, cy + r * .03f, cx + r * .43f, cy + r * .48f, paint);
+                float left = center ? 0 : selected[0] == BuiltInFeatures.AVATAR_LEFT ? cx + r + pad : pad;
+                float right = center ? w : selected[0] == BuiltInFeatures.AVATAR_LEFT ? w - pad : cx - r - pad;
+                float nameWidth = Math.max(0, Math.min(AndroidUtilities.dp(100), right - left));
+                float lineX = center ? (w - nameWidth) / 2f : left;
+                float y = center ? cy + r + AndroidUtilities.dp(12) : cy - AndroidUtilities.dp(10);
+                float lineH = AndroidUtilities.dp(8);
+                paint.setColor(colors.text);
+                canvas.drawRoundRect(lineX, y, lineX + nameWidth, y + lineH, lineH / 2f, lineH / 2f, paint);
+                float statusWidth = nameWidth * .66f;
+                float statusX = center ? (w - statusWidth) / 2f : lineX;
+                y += AndroidUtilities.dp(16);
+                paint.setColor(colors.secondary);
+                canvas.drawRoundRect(statusX, y, statusX + statusWidth, y + lineH * .75f, lineH / 2f, lineH / 2f, paint);
+            }
+        };
+        preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        column.addView(preview, new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(120)));
+        android.widget.RadioGroup choices = new android.widget.RadioGroup(context);
+        choices.setOrientation(android.widget.RadioGroup.VERTICAL);
+        String[] names = avatarPositionNames();
+        for (int i = 0; i < names.length; i++) {
+            android.widget.RadioButton button = new android.widget.RadioButton(context);
+            button.setId(View.generateViewId());
+            button.setText(names[i]);
+            button.setTextColor(colors.text);
+            button.setButtonTintList(android.content.res.ColorStateList.valueOf(colors.primary));
+            button.setMinHeight(AndroidUtilities.dp(48));
+            choices.addView(button);
+            if (i == selected[0]) choices.check(button.getId());
+        }
+        choices.setOnCheckedChangeListener((group, id) -> {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (group.getChildAt(i).getId() == id) {
+                    selected[0] = i;
+                    preview.invalidate();
+                    break;
+                }
+            }
+        });
+        column.addView(choices);
+        showDialog(new org.telegram.ui.ActionBar.AlertDialog.Builder(context, getResourceProvider())
+                .setTitle(tr("Расположение аватара", "Avatar position"))
+                .setView(column)
+                .setNegativeButton(org.telegram.messenger.LocaleController.getString(R.string.Cancel), null)
+                .setPositiveButton(org.telegram.messenger.LocaleController.getString(R.string.ApplyTheme), (d, which) -> {
+                    if (BuiltInFeatures.profileAvatarPosition() == selected[0]) return;
+                    BuiltInFeatures.setProfileAvatarPosition(selected[0]);
+                    updateRows();
+                    if (listAdapter != null) listAdapter.notifyDataSetChanged();
+                }).create());
     }
 
     private void chooseCardSize() {

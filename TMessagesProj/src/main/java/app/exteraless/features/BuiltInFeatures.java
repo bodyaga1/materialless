@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.LocaleController;
 
 /** Настройки встроенных функций materialless: скрытие ярлыков и уведомления в приложении. */
 public final class BuiltInFeatures {
@@ -87,6 +88,8 @@ public final class BuiltInFeatures {
     public static final String SPRING_NAVIGATION = "spring_navigation";
     public static final String PROFILE_DROPDOWN_MOTION = "profile_dropdown_motion";
     public static final String CENTERED_PROFILE = "centered_profile";
+    public static final String PROFILE_AVATAR_POSITION = "profile_avatar_position";
+    public static final int AVATAR_LEFT = 0, AVATAR_CENTER = 1, AVATAR_RIGHT = 2;
     public static final String SCROLL_APPEAR = "scroll_appear";
     public static final String SCROLL_BLUR = "scroll_blur";
     public static final String SCROLL_BLUR_STRENGTH = "scroll_blur_strength";
@@ -118,7 +121,21 @@ public final class BuiltInFeatures {
     public static boolean materialMotion() { return redesignsEnabled() && bool(MATERIAL_MOTION, true); }
     public static boolean springNavigation() { return bool(SPRING_NAVIGATION, true); }
     public static boolean profileDropdownMotion() { return redesignsEnabled() && bool(PROFILE_DROPDOWN_MOTION, true); }
-    public static boolean centeredProfile() { return expressiveSettings() && bool(CENTERED_PROFILE, true); }
+    /** Physical positions: left and right remain literal in RTL. Old side layouts retain START. */
+    public static int profileAvatarPosition() {
+        int fallback = bool(CENTERED_PROFILE, true) ? AVATAR_CENTER : LocaleController.isRTL ? AVATAR_RIGHT : AVATAR_LEFT;
+        int position = integer(PROFILE_AVATAR_POSITION, fallback);
+        return position >= AVATAR_LEFT && position <= AVATAR_RIGHT ? position : fallback;
+    }
+
+    public static void setProfileAvatarPosition(int position) {
+        if (position < AVATAR_LEFT || position > AVATAR_RIGHT) return;
+        // Keep the old boolean in step for downgrades and older backups.
+        prefs().edit().putInt(PROFILE_AVATAR_POSITION, position)
+                .putBoolean(CENTERED_PROFILE, position == AVATAR_CENTER).apply();
+    }
+
+    public static boolean centeredProfile() { return expressiveSettings() && profileAvatarPosition() == AVATAR_CENTER; }
     public static boolean scrollAppear() { return redesignsEnabled() && bool(SCROLL_APPEAR, true); }
     public static boolean scrollBlur() { return redesignsEnabled() && bool(SCROLL_BLUR, true); }
     public static int scrollBlurStrength() { return Math.max(0, Math.min(2, integer(SCROLL_BLUR_STRENGTH, 1))); }

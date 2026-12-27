@@ -20,7 +20,9 @@ def photo_probe():
     avatar = java_block(profile, 'public static class AvatarImageView')
     probe = (ROOT / 'tests/android/ProfilePhoto.java').read_text(encoding='utf-8')
     methods = ('private float calculateHeaderExtraDiff()', 'private int getHeaderOnlyExtraHeight()',
-               'private int getActionsExtraHeight()', 'private int getActionsExtraHeight(boolean',
+               'private double profileAvatarTargetCenter(', 'private int profileTextPosition()',
+               'private float profileCenteredAmount()', 'private float profileAvatarSize(',
+               'private int getActionRowSpace()', 'private int getActionsExtraHeight()', 'private int getActionsExtraHeight(boolean',
                'private int getHeaderExtraHeight()', 'private void refreshNameAndOnlineYBasedOnExpand(',
                'private float expressiveAvatarX()', 'private void positionPhotoTitles(', 'private void needLayoutText(float diff,',
                'private void layoutPhotoFrame(')
@@ -47,10 +49,10 @@ def generate(out):
 
     icons = set()
     player_config = set()
-    for path in ('settingslist/ExpressiveStyle', 'settingslist/MaterialSvgShapes', 'settingslist/MorphingBadgeView', 'settingslist/ExpressiveProfile', 'settingslist/ExpressiveAbout',
+    for path in ('settingslist/ExpressiveStyle', 'settingslist/MaterialSvgShapes', 'settingslist/MorphingBadgeView', 'settingslist/ExpressiveProfile', 'settingslist/ExpressiveAbout', 'settingslist/AvatarPositionDrag',
                  'settingslist/ExpressivePreference', 'components/ProfileAudioBadge', 'components/ProfileMusicCard', 'pillstack/AppTime', 'ActionBar/BackDrawable', 'ActionBar/MenuDrawable', 'features/MessageMotion',
                  'settingslist/ExpressiveSettings', 'appearance/InterfaceFonts', 'appearance/SelectionGarland',
-                 'appearance/MaterialMotion', 'appearance/ScrollMotion', 'appearance/M3CircularProgress', 'appearance/PlateStyle',
+                 'appearance/MaterialMotion', 'appearance/ScrollMotion', 'appearance/M3CircularProgress', 'appearance/PlateStyle', 'appearance/HeaderButtonPills',
                  'appearance/Material3SwitchHelper', 'player/WavySeekBar', 'player/PlayerStyleEditor', 'player/PlayerStyle',
                  'player/PlayerIcon', 'player/MorphButton', 'player/Spring', 'settings/MaterialFontsActivity',
                  'Components/SlideChooseView', 'Components/Switch', 'Components/AnimatedFloat', 'Components/ScrollSlidingTextTabStrip', 'Components/CubicBezierInterpolator',
@@ -83,8 +85,10 @@ def generate(out):
         icons.update(re.findall(r'R.drawable.(\w+)', code))
         code = code.replace('org.telegram.messenger.LocaleController.', 'LocaleController.')
         code = code.replace('app.exteraless.appearance.MaterialMotion.', 'MaterialMotion.')
+        code = code.replace('app.exteraless.features.BuiltInFeatures.', 'BuiltInFeatures.')
         code = code.replace('app.exteraless.settingslist.ExpressiveStyle', 'ExpressiveStyle')
         code = code.replace('org.telegram.messenger.AndroidUtilities.', 'AndroidUtilities.')
+        code = code.replace('org.telegram.messenger.BuildVars.', 'BuildVars.')
         code = code.replace('org.telegram.messenger.R.', 'R.')
         code = code.replace('@NonNull ', '').replace('@Nullable', '').replace('@Keep', '')
         code = code.replace('R.string.BusinessProfileLocation','-2').replace('R.string.AddToContacts','-1')
@@ -152,7 +156,9 @@ def generate(out):
     controls = controls.replace('// MEASURE_SELECTION', java_block(menu, 'protected void onMeasure('))
     controls = controls.replace('// SELECTION_PLATE', selection)
     write('ProfileControls', controls.replace('// GIFT_METHODS', gift_methods).replace('// BUTTON_METHODS', buttons)
-          .replace('// GEOMETRY', geometry).replace('// BUTTON_TOP', between(profile_bar, 'final int buttonTop = rowTop', '        final float menuWidth =')))
+          .replace('// GEOMETRY', geometry).replace('// BUTTON_TOP', between(profile_bar, 'final int buttonTop = rowTop', '        final float menuWidth ='))
+          .replace('app.exteraless.appearance.ChatHeaderUiHelper.', 'ChatHeaderUiHelper.')
+          .replace('app.exteraless.features.BuiltInFeatures.', 'BuiltInFeatures.'))
     keys = '\n'.join(re.findall(r'public static final int KEY_\w+ = \d+;', actions))
     write('Adapters', '''import android.graphics.*;
 import android.text.*;
@@ -303,13 +309,20 @@ class BuiltInFeatures {
     static boolean motion=true,cascade=true;
     static boolean bool(String key,boolean def){return MessageMotion.CASCADE.equals(key)?cascade:motion;}
     static int integer(String key,int def){return def;}
+    static boolean redesignsEnabled(){return true;}
     static boolean headerSurface(){return true;}
+    static boolean headerPlateBlur(){return true;}
+    static boolean groupHeaderButtons(){return false;}
     static boolean bottomSurface(){return true;}
     static boolean inputPlateBlur(){return true;}
     static int plateStyle(){return 0;}
     static boolean large,centered,enabled=true,animated=true,lights=true;
+    static final int AVATAR_LEFT=0, AVATAR_CENTER=1, AVATAR_RIGHT=2;
+    static Integer avatarPosition;
     static boolean largeCards(){return large;}
-    static boolean centeredProfile(){return enabled&&centered;}
+    static int profileAvatarPosition(){return avatarPosition != null ? avatarPosition : centered ? AVATAR_CENTER : LocaleController.isRTL ? AVATAR_RIGHT : AVATAR_LEFT;}
+    static void setProfileAvatarPosition(int position){avatarPosition=position;}
+    static boolean centeredProfile(){return enabled&&profileAvatarPosition()==AVATAR_CENTER;}
     static boolean expressiveSettings(){return enabled;}
     static boolean materialMotion(){return animated;}
     static boolean springNavigation(){return true;}
@@ -321,6 +334,8 @@ class BuiltInFeatures {
     static int scrollAppearBounce(){return 50;}
     static boolean garland(){return lights;}
 }
+class BuildVars {static String displayVersion(String version){return version;}}
+class PlayerBarView {static void styleChanged(){}}
 class ApplicationLoader {static android.content.Context applicationContext;}
 class ForegroundDetector {
     interface Listener {void onBecameForeground();void onBecameBackground();}
@@ -416,6 +431,8 @@ class BaseFragment {
     Rect mSystemInsets=new Rect();
     public void onInsets(int l,int t,int r,int b){}
     public boolean isSwipeBackEnabled(android.view.MotionEvent e){return true;}
+    public boolean canBeginSlide(){return true;}
+    public boolean onBackPressed(boolean invoked){return true;}
     int getThemedColor(int key){return Theme.getColor(key,null);}
     Object factoryColor;
     BaseFragment getBaseSimpleGlass(){return this;}

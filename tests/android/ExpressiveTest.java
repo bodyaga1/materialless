@@ -471,7 +471,16 @@ public class ExpressiveTest extends Instrumentation {
             check(gifts.getGiftUnder(x,y)==gift,"gift hit mismatch");touch(gifts,x,y,x);
         }
         check(gifts.clicks==3,"gifts not clickable");
-        var first=gifts.gifts.get(0);gifts.setMaterialRow(0,dp(134),true);
+        var first = gifts.gifts.get(0);
+        float before = first.bounds.centerX();
+        gifts.materialPortraitOnRight = true;
+        Bitmap mirrored = Bitmap.createBitmap(width, dp(134), Bitmap.Config.ARGB_8888);
+        gifts.draw(new Canvas(mirrored));
+        check(Math.abs(first.bounds.centerX() + before - width) < 1f, "gift shelf must mirror with the portrait");
+        touch(gifts, first.bounds.centerX(), first.bounds.centerY(), first.bounds.centerX());
+        check(gifts.clicks == 4, "mirrored gifts not clickable");
+        mirrored.recycle();
+        gifts.setMaterialRow(0,dp(134),true);
         check(gifts.getGiftUnder(first.bounds.centerX(),first.bounds.centerY())==null,"invisible gift");
         int mapWidth=cell.getChildAt(0).getWidth();place.geo_point=null;cell.set(place,false);layout(page,width,0);
         check(cell.getChildAt(0).getWidth()>mapWidth,"stale map space");
@@ -625,15 +634,19 @@ public class ExpressiveTest extends Instrumentation {
         }
     }
 
-    private int settings(int width, String id, boolean large) throws Exception {
-        BuiltInFeatures.large = large;
-        List<String> actions = new ArrayList<>();
-        ExpressiveSettings s = new ExpressiveSettings(context, new ExpressiveSettings.Actions(){
+    private ExpressiveSettings settingsWithActionLog(Context context, List<String> actions) {
+        return new ExpressiveSettings(context, new ExpressiveSettings.Actions(){
             public void openAvatarMenu(){actions.add("photo");} public void showAccounts(View v){actions.add("accounts");}
             public void editProfile(){actions.add("edit");} public void openMaterialless(){actions.add("client");}
             public void openPlugins(){actions.add("plugins");} public void openUpdate(){actions.add("update");}
             public void openAbout(){actions.add("about");} public boolean aboutLongPress(){return true;}
         }, key -> Theme.getColor(key,null));
+    }
+
+    private int settings(int width, String id, boolean large) throws Exception {
+        BuiltInFeatures.large = large;
+        List<String> actions = new ArrayList<>();
+        ExpressiveSettings s = settingsWithActionLog(context, actions);
         s.setTexts("Мария Соколова", "@maria", "1.7.4 (1324)");
         ArrayList<UItem> items = new ArrayList<>();
         s.addTo(items);
@@ -642,17 +655,7 @@ public class ExpressiveTest extends Instrumentation {
         for (UItem item : items) if (item.view != s.titleBlock) page.addView(item.view, -1, -2);
         layout(page, width, 0);
         checkText(page);
-        if (s.centeredAvatar) {
-            ViewGroup column = (ViewGroup) s.avatarView.getParent();
-            check(Math.abs(s.avatarView.getLeft() + s.avatarView.getWidth() / 2f - column.getWidth() / 2f) <= 1,
-                    "settings avatar is off center");
-            ViewGroup buttons = (ViewGroup) column.getChildAt(column.getChildCount() - 1);
-            check(buttons.getTop() > s.avatarView.getBottom() && buttons.getChildCount() == 3,
-                    "settings action row should be below the avatar and text");
-            for (int i = 0; i < buttons.getChildCount(); i++) buttons.getChildAt(i).performClick();
-            check(actions.equals(List.of("photo", "accounts", "edit")), "centered settings actions");
-            actions.clear();
-        }
+        settingsAvatarPositions(s, page, actions, width);
         ViewGroup pair = (ViewGroup)s.tilesBlock.getChildAt(0);
         ViewGroup tileSurface = (ViewGroup)((ViewGroup)pair.getChildAt(0)).getChildAt(0);
         View reference = tileSurface.getChildAt(0);
@@ -671,6 +674,53 @@ public class ExpressiveTest extends Instrumentation {
         check(actions.equals(List.of("client", "plugins", "update", "about")), "settings actions");
         save(page, "cards-" + (large ? "large-" : "compact-") + id, dp(1200));
         return page.getHeight();
+    }
+
+    private void settingsAvatarPositions(ExpressiveSettings s, View page, List<String> actions, int width) {
+        ViewGroup card = (ViewGroup) s.profileBlock.getChildAt(0);
+        ViewGroup column = null;
+        for (int i = 0; i < card.getChildCount(); i++) {
+            if (card.getChildAt(i) instanceof LinearLayout) column = (ViewGroup) card.getChildAt(i);
+        }
+        check(column != null, "profile card content column missing");
+        ViewGroup buttons = (ViewGroup) column.getChildAt(column.getChildCount() - 1);
+        Integer original = BuiltInFeatures.avatarPosition;
+        View camera = null;
+        try {
+            for (int position : new int[]{BuiltInFeatures.AVATAR_LEFT, BuiltInFeatures.AVATAR_CENTER, BuiltInFeatures.AVATAR_RIGHT}) {
+                BuiltInFeatures.setProfileAvatarPosition(position);
+                s.syncAvatarPosition();
+                layout(page, width, 0);
+                checkText(s.profileBlock);
+                check(s.avatarView.getParent() == card, "avatar was detached during reflow");
+                boolean centered = position == BuiltInFeatures.AVATAR_CENTER;
+                if (centered) {
+                    check(Math.abs(s.avatarView.getLeft() + s.avatarView.getWidth() / 2f - card.getWidth() / 2f) <= 1,
+                            "settings avatar is off center");
+                    check(column.getTop() - s.avatarView.getBottom() == dp(12) && buttons.getChildCount() == 3,
+                            "centered settings text and actions should be below the avatar");
+                } else if (position == BuiltInFeatures.AVATAR_LEFT) {
+                    check(s.avatarView.getLeft() == dp(16) && s.avatarView.getRight() < column.getLeft(),
+                            "left avatar is not separated from settings text");
+                } else {
+                    check(s.avatarView.getRight() == card.getWidth() - dp(16) && s.avatarView.getLeft() > column.getRight(),
+                            "right avatar is not separated from settings text");
+                }
+                View currentCamera = centered ? buttons.getChildAt(0) : card.getChildAt(card.getChildCount() - 1);
+                if (camera != null) check(currentCamera == camera, "settings camera was replaced or duplicated");
+                camera = currentCamera;
+                s.avatarView.performClick();
+                camera.performClick();
+                buttons.getChildAt(centered ? 1 : 0).performClick();
+                buttons.getChildAt(centered ? 2 : 1).performClick();
+                check(actions.equals(List.of("photo", "photo", "accounts", "edit")), "settings actions at " + position);
+                actions.clear();
+            }
+        } finally {
+            BuiltInFeatures.avatarPosition = original;
+            s.syncAvatarPosition();
+            layout(page, width, 0);
+        }
     }
 
     private void fonts() throws Exception {
@@ -981,17 +1031,18 @@ public class ExpressiveTest extends Instrumentation {
 
     private void collapse(int width) {
         View portrait=new View(context);layout(portrait,dp(100),dp(100));
+        int avatarPosition = LocaleController.isRTL ? BuiltInFeatures.AVATAR_RIGHT : BuiltInFeatures.AVATAR_LEFT;
         StarRatingView level=new StarRatingView(context);level.setMaterialColors(new ExpressiveStyle(null));
         level.set(new TL_stars.Tl_starsRating());level.setVisibility(true);layout(level,dp(44),dp(44));
         for(int bar:new int[]{dp(48),dp(80)}) for(int step=0;step<=40;step++){
             float position=step/40f, progress=position*position*(3f-2f*position), space=dp(134)*position;
             float size=AndroidUtilities.lerp(dp(24),ExpressiveProfile.avatarSize(width),progress);
             portrait.setScaleX(size/portrait.getWidth());portrait.setScaleY(portrait.getScaleX());
-            portrait.setX(ExpressiveProfile.portraitLeft(width,size));
+            portrait.setX(ExpressiveProfile.portraitLeft(width,size,avatarPosition));
             portrait.setY((float)Math.ceil(ExpressiveProfile.portraitTop(width,bar,space,progress)));
             ExpressiveProfile.positionLevel(level,portrait,true,progress,1);
-            float text=ExpressiveProfile.columnWidth(width,dp(64),progress);
-            float x=ExpressiveProfile.textLeft(width,text,progress);
+            float text=ExpressiveProfile.columnWidth(width,dp(64),progress,avatarPosition);
+            float x=ExpressiveProfile.textLeft(width,text,progress,avatarPosition);
             check(x>=dp(30)&&x+text<=width-dp(30),"long title outside card "+step);
             if(portrait.getY()+size>bar+dp(6))check(LocaleController.isRTL?x+text<portrait.getX():x>portrait.getX()+size,"portrait covers title "+step);
             if(level.getVisibility()==View.VISIBLE){
@@ -1320,6 +1371,68 @@ public class ExpressiveTest extends Instrumentation {
         check(defects.isEmpty(), defects.toString());
     }
 
+    private void attachedSettingsAvatar(WindowControls host) throws Exception {
+        List<String> actions = new ArrayList<>();
+        ExpressiveSettings[] fixture = new ExpressiveSettings[1];
+        Integer original = BuiltInFeatures.avatarPosition;
+        boolean animated = BuiltInFeatures.animated;
+        var firstLayout = new java.util.concurrent.CountDownLatch(1);
+        var secondLayout = new java.util.concurrent.CountDownLatch(1);
+        try {
+            runOnMainSync(() -> {
+                BuiltInFeatures.animated = false;
+                BuiltInFeatures.setProfileAvatarPosition(BuiltInFeatures.AVATAR_CENTER);
+                fixture[0] = settingsWithActionLog(host, actions);
+                fixture[0].avatarView.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+                    if (BuiltInFeatures.profileAvatarPosition() == BuiltInFeatures.AVATAR_CENTER) firstLayout.countDown();
+                    else secondLayout.countDown();
+                });
+                host.root.addView(fixture[0].profileBlock, -1, -2);
+            });
+            check(firstLayout.await(3, java.util.concurrent.TimeUnit.SECONDS), "settings avatar did not lay out in window");
+            ExpressiveSettings s = fixture[0];
+            ViewGroup card = (ViewGroup) s.avatarView.getParent();
+            float x = s.avatarView.getX() + s.avatarView.getWidth() / 2f;
+            float y = s.avatarView.getY() + s.avatarView.getHeight() / 2f;
+            float right = card.getWidth() - dp(28);
+            long down = android.os.SystemClock.uptimeMillis();
+            runOnMainSync(() -> settingsTouch(card, down, MotionEvent.ACTION_DOWN, x, y));
+            android.os.SystemClock.sleep(ViewConfiguration.getLongPressTimeout() + 80L);
+            runOnMainSync(() -> {
+                settingsTouch(card, down, MotionEvent.ACTION_MOVE, right, y);
+                settingsTouch(card, down, MotionEvent.ACTION_UP, right, y);
+            });
+            check(secondLayout.await(3, java.util.concurrent.TimeUnit.SECONDS), "settings avatar did not reflow");
+            check(BuiltInFeatures.profileAvatarPosition() == BuiltInFeatures.AVATAR_RIGHT, "settings drag did not update shared position");
+            check(s.avatarView.getRight() == card.getWidth() - dp(16), "settings card did not reflow after drag");
+            check(actions.isEmpty(), "settings drag opened the avatar menu");
+            runOnMainSync(() -> {
+                float tapX = s.avatarView.getX() + s.avatarView.getWidth() / 2f;
+                float tapY = s.avatarView.getY() + s.avatarView.getHeight() / 2f;
+                long tap = android.os.SystemClock.uptimeMillis();
+                settingsTouch(card, tap, MotionEvent.ACTION_DOWN, tapX, tapY);
+                settingsTouch(card, tap, MotionEvent.ACTION_UP, tapX, tapY);
+            });
+            waitForIdleSync();
+            check(actions.equals(List.of("photo")), "ordinary settings avatar tap stopped working");
+        } finally {
+            runOnMainSync(() -> {
+                if (fixture[0] != null) host.root.removeView(fixture[0].profileBlock);
+                BuiltInFeatures.avatarPosition = original;
+                BuiltInFeatures.animated = animated;
+            });
+        }
+    }
+
+    private static void settingsTouch(View card, long down, int action, float x, float y) {
+        MotionEvent event = MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, x, y, 0);
+        try {
+            card.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
     private void attachedControls() throws Exception {
         var intent = new android.content.Intent(getTargetContext(), WindowControls.class)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -1328,6 +1441,7 @@ public class ExpressiveTest extends Instrumentation {
             photoTransition(host);
             headerCapture(host);
             attachedCover(host);
+            attachedSettingsAvatar(host);
             runOnMainSync(host::addLevel);
             waitForIdleSync();
             runOnMainSync(()->{

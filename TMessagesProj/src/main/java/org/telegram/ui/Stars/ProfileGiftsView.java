@@ -64,9 +64,21 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     private float touchX, touchY, giftOffsetX, giftOffsetY;
     private VelocityTracker orbitVelocity;
 
-    public void setMaterialProfile(app.exteraless.settingslist.ExpressiveProfile profile, boolean centeredAvatar) {
+    private boolean materialPortraitOnRight;
+
+    public void setMaterialProfile(app.exteraless.settingslist.ExpressiveProfile profile, int position) {
+        boolean orbit = position == app.exteraless.features.BuiltInFeatures.AVATAR_CENTER;
+        boolean right = position == app.exteraless.features.BuiltInFeatures.AVATAR_RIGHT;
+        if (material == profile && orbitEnabled == orbit && materialPortraitOnRight == right) return;
+        if (orbitEnabled && !orbit) {
+            finishOrbitTouch(false, false);
+            orbitFrame = 0;
+        }
         material = profile;
-        orbitEnabled = centeredAvatar;
+        orbitEnabled = orbit;
+        materialPortraitOnRight = right;
+        // Orbiting gifts stay tappable over the portrait; the side shelf remains below the header controls.
+        setTranslationZ(orbit ? dp(1) : 0f);
         invalidate();
     }
 
@@ -420,7 +432,6 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
         final float step = Math.min(dp(40), available / count);
         final float start = app.exteraless.settingslist.ExpressiveProfile.titleStart(width);
         final float cy = rowBottom - dp(22);
-        final boolean rtl = org.telegram.messenger.LocaleController.isRTL;
         final float visibility = Utilities.clamp01((rowBottom - headerBottom - dp(112)) / dp(22))
                 * (1f - expandProgress) * (1f - actionBarProgress);
         final boolean animate = app.exteraless.appearance.MaterialMotion.enabled();
@@ -429,7 +440,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
         for (int i = 0; i < count; i++) {
             Gift gift = gifts.get(i);
             float cx = start + (i + .5f) * step;
-            if (rtl) cx = width - cx;
+            if (materialPortraitOnRight) cx = width - cx;
             float alpha = visibility * gift.animatedFloat.set(1f, !animate);
             shelfPaint.setColor(Theme.multAlpha(material.colors.surface, .52f * alpha));
             canvas.drawCircle(cx, cy, radius * giftPressScale(gift), shelfPaint);
@@ -609,6 +620,10 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     }
 
     private Gift pressedGift;
+
+    public boolean hasActiveGiftTouch() {
+        return pressedGift != null;
+    }
 
     private float giftPressScale(Gift gift) {
         return 1f + .30f * gift.bounce.isPressedProgress();

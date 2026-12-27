@@ -71,7 +71,9 @@ public class SettingsNavigationTest {
         static boolean springNavigation(){return values.getOrDefault(SPRING_NAVIGATION,true);}
         static boolean profileDropdownMotion(){return values.getOrDefault(PROFILE_DROPDOWN_MOTION,true);}
         static final String CENTERED_PROFILE="centered_profile";
-        static boolean centeredProfile(){return expressiveSettings() && values.getOrDefault(CENTERED_PROFILE,true);}
+        static int avatarPosition=1;
+        static int profileAvatarPosition(){return avatarPosition;}
+        static boolean centeredProfile(){return expressiveSettings() && avatarPosition==1;}
         static boolean scrollAppear(){return values.getOrDefault(SCROLL_APPEAR,true);}
         static boolean scrollBlur(){return values.getOrDefault(SCROLL_BLUR,true);}
         static int scrollBlurStrength(){return 1;}
@@ -157,6 +159,8 @@ public class SettingsNavigationTest {
         void chooseChatBackdrop(){}
         void showRestartHint(){} void chooseSplashSpeed(){}
         void toggleRedesigns(){BuiltInFeatures.setBool(BuiltInFeatures.MATERIALLESS_REDESIGNS,!BuiltInFeatures.redesignsEnabled());refreshDesign();}
+        int avatarChoiceOpen;
+        void chooseAvatarPosition(){avatarChoiceOpen++;}
         void refreshDesign(){updateRows();} void chooseCardSize(){} void choosePlateStyle(){} void chooseScrollBlurStrength(){}
         Row find(String key){for(Row row:rows)if(key.equals(row.key))return row;throw new AssertionError("Missing setting "+key+" on page "+page);}
         Fragment open(String key){opened=null;find(key).action.run();return opened;}
@@ -399,11 +403,15 @@ public class SettingsNavigationTest {
         boolean expressiveBeforeProfileCheck = BuiltInFeatures.expressiveSettings();
         BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, true);
         appearance.updateRows();
-        expect(appearance.find("centeredProfile").checked.getAsBoolean(), "centered profile is enabled by default");
+        expect("Center".equals(appearance.find("centeredProfile").subtitle), "centered profile is enabled by default");
         appearance.open("centeredProfile");
-        expect(!BuiltInFeatures.centeredProfile(), "side layout can be restored");
-        appearance.open("centeredProfile");
-        expect(BuiltInFeatures.centeredProfile(), "centered profile can be enabled again");
+        expect(appearance.avatarChoiceOpen == 1, "avatar position opens picker");
+        for (int i=0; i<3; i++){
+            BuiltInFeatures.avatarPosition=i;
+            appearance.updateRows();
+            expect(new String[]{"Left","Center","Right"}[i].equals(appearance.find("centeredProfile").subtitle), "shows chosen avatar position");
+        }
+        BuiltInFeatures.avatarPosition=1;
         BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, expressiveBeforeProfileCheck);
         appearance.updateRows();
         expect(appearance.find("scrollAppear").checked.getAsBoolean(), "scroll appearance is enabled by default");

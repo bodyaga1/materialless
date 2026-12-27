@@ -287,6 +287,7 @@ import org.telegram.ui.Components.ProfileGooeyView;
 import org.telegram.ui.Components.ProfileMusicView;
 import app.exteraless.components.ProfileMusicCard;
 import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.settingslist.AvatarPositionDrag;
 import app.exteraless.settingslist.ExpressiveProfile;
 import app.exteraless.appearance.ChatHeaderUiHelper;
 import app.exteraless.appearance.MaterialMotion;
@@ -801,6 +802,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private final static int send_money = 48;
     private final static int materialless_gifts = 9502;
     private final static int edit_local_emoji_status = 9503;
+    private final static int view_profile_photo = 9504;
     private final static int give_badge = 9501; // materialless: выдать бейдж (только владелец)
 
     private final static int event_log = 102;
@@ -2640,6 +2642,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onFragmentDestroy() {
         stopSharedAppearanceRefresh();
+        stopProfileAvatarPlacementMotion();
+        profileAvatarDrag = null;
         super.onFragmentDestroy();
         if (miniPlayer != null) {
             miniPlayer.setOffsetListener(null);
@@ -2843,7 +2847,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         boolean group = chatId != 0 && currentChat != null && !ChatObject.isChannelAndNotMegaGroup(currentChat);
         boolean hasProfileActions = userId == 0 || imageUpdater == null || myProfile;
         photoTitleAlpha = 1f;
-        centeredMaterialProfile = BuiltInFeatures.centeredProfile() && hasProfileActions;
+        stopProfileAvatarPlacementMotion();
+        profileAvatarDrag = null;
+        profileAvatarPosition = previousProfileAvatarPosition = BuiltInFeatures.profileAvatarPosition();
+        laidOutHeaderExtraHeight = 0;
         expressiveProfile = BuiltInFeatures.expressiveSettings() && hasProfileActions
                 ? new ExpressiveProfile(context, resourcesProvider, group, chatId != 0 && !group && !isTopic,
                         isTopic, this::onExpressiveAction) : null;
@@ -2865,6 +2872,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         return;
                     }
                     finishFragment();
+                } else if (id == view_profile_photo) {
+                    openAvatar();
                 } else if (id == block_contact) {
                     onBlockContactClicked(false);
                 } else if (id == shadow_ban) {
@@ -3341,15 +3350,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             @Override
             public boolean dispatchTouchEvent(MotionEvent ev) {
                 if (pinchToZoomHelper.isInOverlayMode()) {
+                    if (profileAvatarDrag != null) profileAvatarDrag.cancel();
                     return pinchToZoomHelper.onTouchEvent(ev);
                 }
                 if (sharedMediaLayout != null && sharedMediaLayout.isInFastScroll() && sharedMediaLayout.isPinnedToTop()) {
+                    if (profileAvatarDrag != null) profileAvatarDrag.cancel();
                     return sharedMediaLayout.dispatchFastScrollEvent(ev);
                 }
                 if (sharedMediaLayout != null && sharedMediaLayout.checkPinchToZoom(ev)) {
+                    if (profileAvatarDrag != null) profileAvatarDrag.cancel();
                     return true;
                 }
-                return super.dispatchTouchEvent(ev);
+                return profileAvatarDrag == null ? super.dispatchTouchEvent(ev)
+                        : profileAvatarDrag.dispatchTouchEvent(ev, super::dispatchTouchEvent);
             }
 
             private boolean ignoreLayout;
@@ -3361,7 +3374,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
 
             private boolean wasPortrait;
-            private int laidOutHeaderExtraHeight;
 
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
@@ -3511,7 +3523,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     measureChildWithMargins(listView, widthMeasureSpec, 0, heightMeasureSpec, 0);
                     listView.layout(0, actionBarHeight, listView.getMeasuredWidth(), actionBarHeight + listView.getMeasuredHeight());
                     ignoreLayout = false;
-                } else if (fragmentOpened && !openAnimationInProgress && !firstLayout) {
+                } else if (fragmentOpened && !openAnimationInProgress && (!firstLayout
+                        || expressiveProfile != null && laidOutHeaderExtraHeight != 0
+                        && laidOutHeaderExtraHeight != getHeaderExtraHeight())) {
                     ignoreLayout = true;
 
                     int paddingTop;
@@ -5651,6 +5665,18 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         avatarContainer = new FrameLayout(context) {
             @Override
+            public void setTranslationX(float translationX) {
+                boolean moved = getTranslationX() != translationX;
+                super.setTranslationX(translationX);
+                if (moved && profileAvatarDrag != null) {
+                    if (storyView != null) storyView.invalidate();
+                    if (giftsView != null) giftsView.invalidate();
+                    if (topView != null && topView.hasEmoji) topView.invalidate();
+                    updateMaterialRatingPosition();
+                }
+            }
+
+            @Override
             public void setScaleX(float scaleX) {
                 super.setScaleX(scaleX);
                 updateGooey();
@@ -5752,7 +5778,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 // the selection of the media hides the profile's titles, the buttons under them stay
                 // Keep each view's own alpha for the media selection, photo caption and status animations.
                 final boolean label = child == nameTextView || child == onlineTextView || child == animatedStatusView || child == collectibleHint;
-                final float alpha = label ? headerTitlesAlpha * photoTitleAlpha : headerTitlesAlpha;
+                final float placementAlpha = (label || child == giftsView) && profileAvatarLayoutAnimator != null
+                        ? Math.abs(2f * profileAvatarLayoutProgress - 1f) : 1f;
+                final float alpha = (label ? headerTitlesAlpha * photoTitleAlpha : headerTitlesAlpha) * placementAlpha;
                 if (alpha < 1f && child != actionsView && child != musicView && child != balanceView
                         && (expressiveProfile == null || child != expressiveProfile.primary)) {
                     if (alpha <= 0f) {
@@ -6198,9 +6226,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             ratingView.bringToFront();
         }
         giftsView = new ProfileGiftsView(context, currentAccount, getDialogId(), avatarContainer, avatarImage, resourcesProvider);
-        if (expressiveProfile != null) giftsView.setMaterialProfile(expressiveProfile, centeredMaterialProfile);
-        avatarContainer2.addView(giftsView, centeredMaterialProfile ? avatarContainer2.getChildCount() : 0,
-                LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        if (expressiveProfile != null) giftsView.setMaterialProfile(expressiveProfile, profileAvatarPosition);
+        avatarContainer2.addView(giftsView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        if (expressiveProfile != null && myProfile) {
+            // Observe the parent stream: the story ring handles the same portrait before avatarImage does.
+            profileAvatarDrag = new AvatarPositionDrag(avatarContainer, avatarContainer2, this::canDragProfileAvatar,
+                    () -> profileAvatarPosition, this::profileAvatarTargetCenter, position -> {
+                        BuiltInFeatures.setProfileAvatarPosition(position);
+                        applyProfileAvatarPosition(position, true);
+                    });
+        }
         updateProfileData(true);
 
         writeButton = new RLottieImageView(context);
@@ -6792,10 +6827,109 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
-    private boolean centeredMaterialProfile;
+    private int laidOutHeaderExtraHeight;
+    private AvatarPositionDrag profileAvatarDrag;
+    private int profileAvatarPosition = BuiltInFeatures.AVATAR_CENTER;
+    private int previousProfileAvatarPosition = BuiltInFeatures.AVATAR_CENTER;
+    private float profileAvatarLayoutProgress = 1f;
+    private ValueAnimator profileAvatarLayoutAnimator;
+
+    private boolean canDragProfileAvatar() {
+        return myProfile && expressiveProfile != null && avatarContainer != null && avatarContainer.isShown()
+                && listView != null && listView.getMeasuredWidth() >= dp(240)
+                && !AndroidUtilities.isAccessibilityScreenReaderEnabled()
+                && (giftsView == null || !giftsView.hasActiveGiftTouch())
+                && (ratingView == null || !ratingView.isPressed())
+                && listView.getScrollState() == RecyclerView.SCROLL_STATE_IDLE
+                && extraHeight <= getHeaderExtraHeight() && extraHeight >= getHeaderExtraHeight() - dp(1)
+                && currentExpandAnimatorValue == 0f && !isPulledDown && !openAnimationInProgress
+                && (expandAnimator == null || !expandAnimator.isRunning())
+                && !transitionAnimationInProress && !profileTransitionInProgress && !searchMode && !isPaused()
+                && profileAvatarLayoutAnimator == null
+                && simpleActionBar != null && simpleActionBar.getActionModeFactor() == 0f;
+    }
+
+    private double profileAvatarTargetCenter(int position) {
+        int width = listView.getMeasuredWidth();
+        float size = position == BuiltInFeatures.AVATAR_CENTER
+                ? ExpressiveProfile.centeredAvatarSize() : ExpressiveProfile.avatarSize(width);
+        return ExpressiveProfile.portraitLeft(width, size, position) + size / 2f;
+    }
+
+    private int profileTextPosition() {
+        // Fade through when the title has to switch columns. Never animate it through the avatar.
+        return profileAvatarLayoutProgress < .5f ? previousProfileAvatarPosition : profileAvatarPosition;
+    }
+
+    private float profileCenteredAmount() {
+        return lerp(previousProfileAvatarPosition == BuiltInFeatures.AVATAR_CENTER ? 1f : 0f,
+                profileAvatarPosition == BuiltInFeatures.AVATAR_CENTER ? 1f : 0f, profileAvatarLayoutProgress);
+    }
+
+    private float profileAvatarSize(int width) {
+        return lerp(ExpressiveProfile.avatarSize(width), ExpressiveProfile.centeredAvatarSize(), profileCenteredAmount());
+    }
+
+    private void updateProfileAvatarPlacement() {
+        if (giftsView != null) giftsView.setMaterialProfile(expressiveProfile, profileTextPosition());
+        if (fragmentView == null || !fragmentView.isAttachedToWindow() || avatarContainer == null) return;
+        int height = getHeaderExtraHeight();
+        if (laidOutHeaderExtraHeight != height) {
+            // Keep the open card open, including while its first row is being laid out at the new height.
+            if (!isPulledDown && laidOutHeaderExtraHeight > 0 && Math.abs(extraHeight - laidOutHeaderExtraHeight) <= 1f) {
+                extraHeight = height;
+            }
+            fragmentView.requestLayout();
+        }
+        needLayout(false);
+        avatarContainer2.invalidate();
+    }
+
+    private void applyProfileAvatarPosition(int position, boolean animate) {
+        if (expressiveProfile == null || position == profileAvatarPosition) return;
+        finishProfileAvatarPlacementMotion();
+        previousProfileAvatarPosition = profileAvatarPosition;
+        profileAvatarPosition = position;
+        if (!animate || !MaterialMotion.enabled() || isPaused() || fragmentView == null || !fragmentView.isShown()) {
+            profileAvatarLayoutProgress = 1f;
+            updateProfileAvatarPlacement();
+            return;
+        }
+        profileAvatarLayoutProgress = 0f;
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        profileAvatarLayoutAnimator = animator;
+        animator.setDuration(MaterialMotion.ENTER);
+        animator.setInterpolator(MaterialMotion.ROUTE_EASING);
+        animator.addUpdateListener(value -> {
+            profileAvatarLayoutProgress = (float) value.getAnimatedValue();
+            updateProfileAvatarPlacement();
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (profileAvatarLayoutAnimator == animation) {
+                    profileAvatarLayoutAnimator = null;
+                    profileAvatarLayoutProgress = 1f;
+                    updateProfileAvatarPlacement();
+                }
+            }
+        });
+        animator.start();
+        // Keep the accepted X endpoint of the drag; animate only the card's reflow and portrait size.
+        updateProfileAvatarPlacement();
+    }
+
+    private void finishProfileAvatarPlacementMotion() {
+        if (profileAvatarLayoutAnimator != null) profileAvatarLayoutAnimator.end();
+    }
+
+    private void stopProfileAvatarPlacementMotion() {
+        if (profileAvatarDrag != null) profileAvatarDrag.cancel();
+        finishProfileAvatarPlacementMotion();
+    }
 
     private int getHeaderOnlyExtraHeight() {
-        if (expressiveProfile != null) return centeredMaterialProfile ? ExpressiveProfile.centeredHeaderHeight() : dp(134);
+        if (expressiveProfile != null) return lerp(dp(134), ExpressiveProfile.centeredHeaderHeight(), profileCenteredAmount());
         if (getActionsExtraHeight() == 0) {
             return dp(168f);
         }
@@ -7098,8 +7232,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     private void layoutPhotoFrame(float progress, int newTop) {
         final float value = expressiveProfile != null ? ExpressiveProfile.photoFrameProgress(progress) : progress;
-        if (centeredMaterialProfile) {
-            avatarContainer.setAlpha(Math.max(value, Utilities.clamp01(calculateHeaderExtraDiff() / .4f)));
+        if (expressiveProfile != null) {
+            avatarContainer.setAlpha(lerp(1f, Math.max(value, Utilities.clamp01(calculateHeaderExtraDiff() / .4f)), profileCenteredAmount()));
         }
         avatarContainer.setScaleX(avatarScale);
         avatarContainer.setScaleY(avatarScale);
@@ -7130,6 +7264,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         final int newTop = ActionBar.getCurrentActionBarHeight() + (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0);
         final float value = currentExpandAnimatorValue = AndroidUtilities.lerp(expandAnimatorValues, currentExpanAnimatorFracture = animatedFracture);
+        if (value > 0f && profileAvatarDrag != null) profileAvatarDrag.cancel();
         if (expressiveProfile != null && contentView != null) {
             contentView.invalidate();
         }
@@ -9456,6 +9591,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void needLayout(boolean animated) {
+        if (profileAvatarDrag != null && profileAvatarDrag.isDragging() && !canDragProfileAvatar()) {
+            profileAvatarDrag.cancel();
+        }
         // the capture records the header's images where they are
         glassEngine.invalidate();
         final int newTop = (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0) + ActionBar.getCurrentActionBarHeight();
@@ -9516,21 +9654,18 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             float h = openAnimationInProgress ? initialAnimationExtraHeight : extraHeight;
             if (expressiveProfile != null && !(openAnimationInProgress && playProfileAnimation == 2)) {
-                avatarY = centeredMaterialProfile
-                        ? lerp(-dp(29), ExpressiveProfile.centeredPortraitTop(newTop), diff)
-                        : ExpressiveProfile.portraitTop(listView.getMeasuredWidth(), newTop, h - getActionsExtraHeight(), diff);
+                avatarY = lerp(ExpressiveProfile.portraitTop(listView.getMeasuredWidth(), newTop, h - getActionsExtraHeight(), diff),
+                        lerp(-dp(29), ExpressiveProfile.centeredPortraitTop(newTop), diff), profileCenteredAmount());
             }
-            if (centeredMaterialProfile) {
-                avatarContainer.setAlpha(Math.max(currentExpandAnimatorValue, Utilities.clamp01(diff / .4f)));
+            if (expressiveProfile != null) {
+                avatarContainer.setAlpha(lerp(1f, Math.max(currentExpandAnimatorValue, Utilities.clamp01(diff / .4f)), profileCenteredAmount()));
             }
             if (h > headerExtraHeight || isPulledDown) {
                 float expansionHeight = Math.max(1f, listView.getMeasuredWidth() - newTop - getHeaderOnlyExtraHeight());
                 expandProgress = Utilities.clamp01((h - headerExtraHeight) / expansionHeight);
                 avatarScale = lerp(96 / 42f, 138 / 42f, Math.min(1f, expandProgress * 3f)) / 100f * 42f;
                 if (expressiveProfile != null && !(openAnimationInProgress && playProfileAnimation == 2)) {
-                    int width = listView.getMeasuredWidth();
-                    int size = centeredMaterialProfile ? ExpressiveProfile.centeredAvatarSize() : ExpressiveProfile.avatarSize(width);
-                    avatarScale = size / (float) dp(100);
+                    avatarScale = profileAvatarSize(listView.getMeasuredWidth()) / dp(100);
                 }
                 pullUpProgress = 0.0f;
 
@@ -9819,13 +9954,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
                 if (expressiveProfile != null) {
                     final int width = listView.getMeasuredWidth();
-                    final int size = centeredMaterialProfile ? ExpressiveProfile.centeredAvatarSize() : ExpressiveProfile.avatarSize(width);
+                    final float size = profileAvatarSize(width);
                     final float hidden = avatarGooey.getHiddenAvatarSizeDp() / 100f;
                     avatarScale = lerp(hidden, size / (float) dp(100), diff);
                     if (!openAnimationInProgress) {
                         float centerY = avatarGooey.getHiddenAvatarCenterY(-dp(16));
                         avatarY = lerp(centerY, newTop + dp(144) * .5f, diff) - dp(100) * avatarScale * .5f;
-                        if (centeredMaterialProfile) avatarY = lerp(centerY - dp(12), ExpressiveProfile.centeredPortraitTop(newTop), diff);
+                        avatarY = lerp(avatarY, lerp(centerY - dp(12), ExpressiveProfile.centeredPortraitTop(newTop), diff), profileCenteredAmount());
                         avatarImage.invalidate();
                     }
                 }
@@ -9840,7 +9975,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         float hiddenLeft = centerX - dp(100) * avatarScale * .5f;
                         avatarX = openAnimationInProgress ? lerp(prevAvatarTranslation, edge, avatarAnimationProgress)
                                 : lerp(edge, hiddenLeft, pullUpProgress * pullUpProgress * pullUpProgress);
-                        avatarContainer.setTranslationX(avatarX);
+                        if (profileAvatarDrag == null || !profileAvatarDrag.isDragging()) {
+                            avatarContainer.setTranslationX(avatarX);
+                        }
                     } else {
                         fixAvatarImageInCenter();
                     }
@@ -9888,9 +10025,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 float onlineX = viewportWidth / 2f - (params2.leftMargin + onlinePadding + Math.min(onlineTextView.getExactWidth(), onlineMaxWidth) * 0.5f);
 
                 if (expressiveProfile != null) {
-                    if (!centeredMaterialProfile) {
-                        nameX = ExpressiveProfile.textLeft(viewportWidth, Math.min(nameTextView.getExactWidth(), params1.width) * nameScale, diff) - params1.leftMargin;
-                        onlineX = ExpressiveProfile.textLeft(viewportWidth, Math.min(onlineTextView.getExactWidth(), onlineMaxWidth), diff) - params2.leftMargin - lerp(onlinePadding, dp(4), diff);
+                    int position = profileTextPosition();
+                    if (position != BuiltInFeatures.AVATAR_CENTER) {
+                        nameX = ExpressiveProfile.textLeft(viewportWidth, Math.min(nameTextView.getExactWidth(), params1.width) * nameScale, diff, position) - params1.leftMargin;
+                        onlineX = ExpressiveProfile.textLeft(viewportWidth, Math.min(onlineTextView.getExactWidth(), onlineMaxWidth), diff, position) - params2.leftMargin - lerp(onlinePadding, dp(4), diff);
                     }
                     if (userId != 0) {
                         // The button for a hidden status fades out on collapse. Center the text itself at that endpoint.
@@ -10027,7 +10165,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private float expressiveAvatarX() {
         int width = listView.getMeasuredWidth();
         float size = dp(100) * avatarScale;
-        return centeredMaterialProfile ? (width - size) / 2f : ExpressiveProfile.portraitLeft(width, size);
+        if (profileAvatarLayoutAnimator != null) return (float) profileAvatarTargetCenter(profileAvatarPosition) - size / 2f;
+        return ExpressiveProfile.portraitLeft(width, size, profileAvatarPosition);
     }
 
     private void refreshNameAndOnlineYBasedOnExpand(float diff, float newTop) {
@@ -10035,8 +10174,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             float toolbar = newTop - ActionBar.getCurrentActionBarHeight() / 2f * (1f - diff)
                     - dp(21) + actionBar.getTranslationY();
             float center = newTop + dp(giftsView != null && !giftsView.gifts.isEmpty() ? 54 : 72);
-            nameY = lerp(toolbar + dp(1.3f), centeredMaterialProfile ? ExpressiveProfile.centeredTitleTop(newTop) : center - dp(26), diff);
-            onlineY = lerp(toolbar + dp(24), centeredMaterialProfile ? ExpressiveProfile.centeredStatusTop(newTop) : center + dp(7), diff);
+            float centered = profileCenteredAmount();
+            float title = lerp(center - dp(26), ExpressiveProfile.centeredTitleTop(newTop), centered);
+            float status = lerp(center + dp(7), ExpressiveProfile.centeredStatusTop(newTop), centered);
+            nameY = lerp(toolbar + dp(1.3f), title, diff);
+            onlineY = lerp(toolbar + dp(24), status, diff);
             return;
         }
         float scale;
@@ -10104,9 +10246,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             int actual = listView.getMeasuredWidth();
             viewWidth = actual;
             float title = ExpressiveProfile.photoTitleProgress(currentExpandAnimatorValue);
-            int columnWidth = centeredMaterialProfile
-                    ? lerp(Math.max(dp(48), actual - titleSide * 2), actual - dp(18) * 2, diff)
-                    : ExpressiveProfile.columnWidth(actual, titleSide, diff);
+            int columnWidth = ExpressiveProfile.columnWidth(actual, titleSide, diff, profileTextPosition());
             minOnlineWidth = maxOnlineWidth = lerp(columnWidth, actual - dp(18) * 2, title);
             maxScale = Math.max(.1f, nameTextView.getScaleX());
             minWidth = (int) (minOnlineWidth / maxScale);
@@ -10755,6 +10895,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onResume() {
         super.onResume();
+        applyProfileAvatarPosition(BuiltInFeatures.profileAvatarPosition(), false);
         sharedAppearanceVisible = true;
         if (fragmentView != null && userId > 0 && userId != getUserConfig().getClientUserId()
                 && SharedLocalPremium.appearanceRefreshDelay(userId) > 0) {
@@ -10833,6 +10974,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     public void onPause() {
         stopSharedAppearanceRefresh();
         super.onPause();
+        stopProfileAvatarPlacementMotion();
         updateCoverMotion();
         if (undoView != null) {
             undoView.hide(true, 0);
@@ -10856,6 +10998,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public boolean isSwipeBackEnabled(MotionEvent event) {
+        if (profileAvatarDrag != null && profileAvatarDrag.isDragging()) return false;
         if (avatarsViewPager != null && avatarsViewPager.getVisibility() == View.VISIBLE && avatarsViewPager.getRealCount() > 1) {
             avatarsViewPager.getHitRect(rect);
             if (event != null && rect.contains((int) event.getX(), (int) event.getY() - actionBar.getMeasuredHeight())) {
@@ -10877,6 +11020,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public boolean canBeginSlide() {
+        if (profileAvatarDrag != null && profileAvatarDrag.isDragging()) return false;
         if (!sharedMediaLayout.isSwipeBackEnabled()) {
             return false;
         }
@@ -10919,6 +11063,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         super.onBecomeFullyHidden();
         fullyVisible = false;
+        stopProfileAvatarPlacementMotion();
         updateCoverMotion();
     }
 
@@ -12894,12 +13039,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
-    private void updateMusicPosition() {
+    private void updateMaterialRatingPosition() {
         if (expressiveProfile != null && ratingView != null) {
             ExpressiveProfile.positionLevel(ratingView, avatarContainer,
                     hasMaterialLevel() && !searchMode && !mediaHeaderVisible && !isPulledDown && currentExpandAnimatorValue == 0,
                     calculateHeaderExtraDiff(), openAnimationInProgress ? avatarAnimationProgress : 1f);
         }
+    }
+
+    private void updateMusicPosition() {
+        updateMaterialRatingPosition();
         if (musicView == null || onlineTextView == null) {
             return;
         }
@@ -13681,6 +13830,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     if (imageUpdater != null) {
                         otherItem.addSubItem(add_photo, R.drawable.msg_addphoto, LocaleController.getString(R.string.AddPhoto));
                     }
+                }
+                if (myProfile && expressiveProfile != null && user.photo != null && user.photo.photo_big != null) {
+                    otherItem.addSubItem(view_profile_photo, R.drawable.msg_gallery, getString(R.string.ViewPhotoAction));
                 }
                 editColorItem = otherItem.addSubItem(edit_color, R.drawable.menu_profile_colors, LocaleController.getString(R.string.ProfileColorEdit));
                 updateEditColorIcon();
@@ -17480,6 +17632,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         super.onBecomeFullyVisible();
         writeButtonSetBackground();
         fullyVisible = true;
+        applyProfileAvatarPosition(BuiltInFeatures.profileAvatarPosition(), false);
         updateCoverMotion();
         createBirthdayEffect();
         // a main tab that appears without a transition (animations off, or a tab switch done in one frame)

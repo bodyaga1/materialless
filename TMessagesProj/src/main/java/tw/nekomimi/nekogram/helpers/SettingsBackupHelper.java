@@ -220,6 +220,16 @@ public final class SettingsBackupHelper {
                     if (!validCloudValue(name, key, value, includeApiKeys)) throw new IllegalArgumentException();
                     values.put(key, value);
                 }
+                if ("materialless_features".equals(name)) {
+                    // Older backups only carried centered_profile. Restore that layout even
+                    // if a newer position had previously been saved on this device.
+                    if (values.get("profile_avatar_position") instanceof Integer) {
+                        values.put("centered_profile", ((Integer) values.get("profile_avatar_position")) == 1);
+                    } else if (values.get("centered_profile") instanceof Boolean) {
+                        // Absence retains legacy START semantics if the device's language later changes.
+                        values.put("profile_avatar_position", null);
+                    }
+                }
                 if ("materialless_fonts".equals(name)) {
                     Object family = values.get("family");
                     // Local/custom font payloads in older backups are not portable.

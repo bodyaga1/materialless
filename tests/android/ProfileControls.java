@@ -147,11 +147,14 @@ class ProfileHeader extends FrameLayout {
     static class Done extends View {Done(Context c){super(c);}boolean drawsGlass(){return false;}}
     final Paint solidPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
     final RectF solidRect=new RectF();
+    final HeaderButtonPills headerButtonPills=new HeaderButtonPills();
     final View backButton;
+    View openMenuItem, searchItem;
     final LinearLayout menu;
     Done doneButton;
     Theme.ResourcesProvider resourcesProvider;
     boolean solidButtons=true;
+    boolean mergeTitleAndSearch, settingsTitlePlate;
     ProfileHeader(Context context){
         super(context);
         backButton=new View(context); addView(backButton,new LayoutParams(dp(46),dp(46),Gravity.LEFT|Gravity.TOP));
@@ -176,7 +179,8 @@ class GiftRow extends View {
     final ArrayList<Gift> gifts=new ArrayList<>();
     float rowBottom,expandProgress,collapseProgress=1,actionBarProgress;
     int headerBottom,clicks;
-    boolean photo,active=true;
+    boolean photo,active=true,materialPortraitOnRight,orbitEnabled;
+    boolean onOrbitTouch(MotionEvent event) { throw new AssertionError("Shelf fixture does not draw the orbit"); }
     Gift pressedGift;
     class Gift {
         final RectF bounds=new RectF();final ButtonBounce bounce=new ButtonBounce(GiftRow.this);

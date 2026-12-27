@@ -13,6 +13,8 @@ import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
+import android.transition.ChangeBounds;
+import android.transition.TransitionManager;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -87,7 +89,9 @@ public final class ExpressiveSettings {
     private final ColorSource colors;
     private final int titleHeightDp;
     public final boolean largeCards;
-    public final boolean centeredAvatar;
+    private final int centerAvatarSize;
+    private final int sideAvatarSize;
+    private int avatarPosition = -1;
     private final boolean stacked;
 
     public final FrameLayout titleBlock;
@@ -103,6 +107,9 @@ public final class ExpressiveSettings {
     private final TextView titleText;
 
     private final FrameLayout cardSurface;
+    private final LinearLayout column;
+    private final LinearLayout buttons;
+    private final View actionsGap;
     private final SimpleTextView nameView;
     private final View profilePattern;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable patternEmoji;
@@ -147,12 +154,11 @@ public final class ExpressiveSettings {
         this.context = context;
         this.colors = colors;
         largeCards = BuiltInFeatures.largeCards();
-        centeredAvatar = BuiltInFeatures.centeredProfile();
         final android.content.res.Configuration config = context.getResources().getConfiguration();
         stacked = config.screenWidthDp / Math.max(1f, config.fontScale) < (largeCards ? 310 : 286);
-        final boolean narrow = context.getResources().getConfiguration().screenWidthDp < 360
-                || context.getResources().getConfiguration().fontScale > 1.25f;
-        final int avatarDp = centeredAvatar ? (narrow ? 94 : 120) : largeCards && !narrow ? 88 : narrow ? 62 : 72;
+        final boolean narrow = config.screenWidthDp < 360 || config.fontScale > 1.25f;
+        centerAvatarSize = dp(narrow ? 94 : 120);
+        sideAvatarSize = dp(narrow ? 62 : largeCards ? 88 : 72);
 
         final int actionBarDp = Math.round(ActionBar.getCurrentActionBarHeight() / AndroidUtilities.density);
         titleHeightDp = actionBarDp + 10;
@@ -178,10 +184,6 @@ public final class ExpressiveSettings {
                 if (patternEmoji.isEmpty() || avatarView == null || avatarView.getWidth() == 0) return;
                 float x = avatarView.getX();
                 float y = avatarView.getY();
-                if (avatarView.getParent() != cardSurface && avatarView.getParent() instanceof View column) {
-                    x += column.getX();
-                    y += column.getY();
-                }
                 portrait.set(x, y, x + avatarView.getWidth(), y + avatarView.getHeight());
                 StarGiftPatterns.drawProfileAnimatedPattern(canvas, patternEmoji, getWidth(),
                         getHeight() * .66f, 1f, portrait, 1f);
@@ -205,27 +207,22 @@ public final class ExpressiveSettings {
                 Gravity.TOP, 0, 0, 0, 0));
 
         avatarView = new CookieAvatarView(context);
-        if (!centeredAvatar) cardSurface.addView(avatarView, fl(dp(avatarDp), dp(avatarDp), Gravity.START | Gravity.CENTER_VERTICAL, dp(16), 0, 0, 0));
         avatarView.setContentDescription(LocaleController.getString(R.string.SetProfilePhoto));
         avatarView.setOnClickListener(v -> actions.openAvatarMenu());
+        avatarView.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> profilePattern.invalidate());
         press(avatarView);
 
         cameraButton = new FrameLayout(context);
         cameraIcon = icon(R.drawable.filled_premium_camera);
         cameraButton.addView(cameraIcon, fl(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER, 0, 0, 0, 0));
-        if (!centeredAvatar) cardSurface.addView(cameraButton, fl(dp(44), dp(44), Gravity.START | Gravity.BOTTOM, dp(avatarDp - 18), 0, 0, dp(6)));
         cameraButton.setContentDescription(LocaleController.getString(R.string.SetProfilePhoto));
         cameraButton.setOnClickListener(v -> actions.openAvatarMenu());
         press(cameraButton);
 
-        final LinearLayout column = new LinearLayout(context);
+        column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
-        cardSurface.addView(column, fl(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER_VERTICAL | Gravity.START, dp(centeredAvatar ? 16 : avatarDp + 32), dp(centeredAvatar ? 18 : 12), dp(centeredAvatar ? 16 : 12), dp(centeredAvatar ? 16 : 12)));
-        if (centeredAvatar) {
-            column.setGravity(Gravity.CENTER_HORIZONTAL);
-            column.addView(avatarView, ll(dp(avatarDp), dp(avatarDp), 0, 0, 0, 0, dp(12)));
-        }
+        cardSurface.addView(column);
+        cardSurface.addView(avatarView);
 
         nameView = new SimpleTextView(context) {
             @Override
@@ -243,20 +240,18 @@ public final class ExpressiveSettings {
         nameView.setTextSize(largeCards ? 22 : 20);
         nameView.setTypeface(AndroidUtilities.bold());
         nameView.setMaxLines(largeCards ? 2 : 1);
-        nameView.setGravity(centeredAvatar ? Gravity.CENTER : Gravity.START);
         nameView.setDrawablePadding(dp(5));
         statusEmoji = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(nameView, dp(24), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD);
         column.addView(nameView, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
         subView = text(13, false, 1);
-        if (centeredAvatar) subView.setGravity(Gravity.CENTER);
         column.addView(subView, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(2), 0, 0));
 
-        column.addView(new View(context), ll(ViewGroup.LayoutParams.MATCH_PARENT, dp(centeredAvatar ? 14 : 8), 0, 0, 0, 0, 0));
+        actionsGap = new View(context);
+        column.addView(actionsGap);
 
-        final LinearLayout buttons = new LinearLayout(context);
+        buttons = new LinearLayout(context);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         column.addView(buttons, ll(ViewGroup.LayoutParams.MATCH_PARENT, dp(largeCards ? 52 : 48), 0, 0, 0, 0, 0));
-        if (centeredAvatar) buttons.addView(cameraButton, ll(dp(largeCards ? 52 : 48), ViewGroup.LayoutParams.MATCH_PARENT, 0, 0, 0, dp(8), 0));
 
         accountsButton = new LinearLayout(context);
         accountsButton.setOrientation(LinearLayout.HORIZONTAL);
@@ -276,7 +271,7 @@ public final class ExpressiveSettings {
         editButton = new FrameLayout(context);
         editIcon = icon(R.drawable.msg_edit);
         editButton.addView(editIcon, fl(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER, 0, 0, 0, 0));
-        buttons.addView(editButton, ll(dp(centeredAvatar && largeCards ? 52 : 48), ViewGroup.LayoutParams.MATCH_PARENT, 0, dp(centeredAvatar ? 8 : 4), 0, 0, 0));
+        buttons.addView(editButton);
         editButton.setOnClickListener(v -> actions.editProfile());
         editButton.setContentDescription(LocaleController.getString(R.string.Edit));
         press(editButton);
@@ -346,7 +341,73 @@ public final class ExpressiveSettings {
         aboutSurface.setOnLongClickListener(v -> actions.aboutLongPress());
         press(aboutSurface);
 
+        layoutAvatar(BuiltInFeatures.profileAvatarPosition(), false);
+        AvatarPositionDrag.attach(avatarView, cardSurface, avatarView::isShown,
+                () -> avatarPosition, this::avatarTargetCenterX, position -> {
+                    BuiltInFeatures.setProfileAvatarPosition(position);
+                    layoutAvatar(position, true);
+                }).setOnDragFrame(profilePattern::postInvalidateOnAnimation);
         applyColors();
+    }
+
+    public void syncAvatarPosition() {
+        layoutAvatar(BuiltInFeatures.profileAvatarPosition(), false);
+    }
+
+    private float avatarTargetCenterX(int position) {
+        final float half = cardSurface.getWidth() / 2f;
+        final float edge = Math.min(half, Math.max(dp(16) + sideAvatarSize / 2f, avatarView.getWidth() / 2f));
+        return position == BuiltInFeatures.AVATAR_CENTER ? half
+                : position == BuiltInFeatures.AVATAR_LEFT ? edge : cardSurface.getWidth() - edge;
+    }
+
+    private void layoutAvatar(int position, boolean fromDrag) {
+        if (avatarPosition == position) return;
+        final boolean firstLayout = avatarPosition == -1;
+        if (fromDrag && profileBlock.isAttachedToWindow() && profileBlock.isLaidOut() && MaterialMotion.enabled()) {
+            TransitionManager.endTransitions(profileBlock);
+            // Start the bounds morph where the horizontal snap ended, not at the previous slot.
+            int x = Math.round(avatarTargetCenterX(position) - avatarView.getWidth() / 2f);
+            avatarView.layout(x, avatarView.getTop(), x + avatarView.getWidth(), avatarView.getBottom());
+            TransitionManager.beginDelayedTransition(profileBlock, new ChangeBounds()
+                    .setDuration(MaterialMotion.ENTER).setInterpolator(MaterialMotion.ROUTE_EASING));
+        }
+        avatarPosition = position;
+        final boolean centered = position == BuiltInFeatures.AVATAR_CENTER;
+        final boolean left = position == BuiltInFeatures.AVATAR_LEFT;
+        final int size = centered ? centerAvatarSize : sideAvatarSize;
+        final int side = left ? Gravity.LEFT : Gravity.RIGHT;
+        final int inset = dp(16);
+
+        avatarView.setLayoutParams(physicalFrame(size, size,
+                centered ? Gravity.TOP | Gravity.CENTER_HORIZONTAL : Gravity.CENTER_VERTICAL | side,
+                left ? inset : 0, centered ? dp(18) : 0, !centered && !left ? inset : 0, 0));
+        column.setLayoutParams(physicalFrame(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                (centered ? Gravity.TOP : Gravity.CENTER_VERTICAL) | Gravity.LEFT,
+                centered ? inset : left ? size + dp(32) : dp(12),
+                centered ? dp(18) + size + dp(12) : dp(12),
+                centered ? inset : left ? dp(12) : size + dp(32),
+                centered ? inset : dp(12)));
+        nameView.setGravity(centered ? Gravity.CENTER : Gravity.START);
+        nameView.requestLayout();
+        subView.setGravity(centered ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
+        actionsGap.setLayoutParams(ll(ViewGroup.LayoutParams.MATCH_PARENT, dp(centered ? 14 : 8), 0, 0, 0, 0, 0));
+        editButton.setLayoutParams(ll(dp(centered && largeCards ? 52 : 48), ViewGroup.LayoutParams.MATCH_PARENT,
+                0, dp(centered ? 8 : 4), 0, 0, 0));
+        ViewGroup cameraParent = centered ? buttons : cardSurface;
+        final int cameraInset = size - dp(18);
+        ViewGroup.LayoutParams cameraParams = centered
+                ? ll(dp(largeCards ? 52 : 48), ViewGroup.LayoutParams.MATCH_PARENT, 0, 0, 0, dp(8), 0)
+                : physicalFrame(dp(44), dp(44), side | Gravity.BOTTOM,
+                        left ? cameraInset : 0, 0, left ? 0 : cameraInset, dp(6));
+        if (cameraButton.getParent() == cameraParent) {
+            cameraButton.setLayoutParams(cameraParams);
+        } else {
+            if (cameraButton.getParent() instanceof ViewGroup parent) parent.removeView(cameraButton);
+            cameraParent.addView(cameraButton, centered ? 0 : -1, cameraParams);
+        }
+        if (!firstLayout) applyProfileActionColors();
+        profilePattern.invalidate();
     }
 
     private static void press(View v) {
@@ -479,8 +540,6 @@ public final class ExpressiveSettings {
                 ? new ExpressiveStyle(bg, colors.get(Theme.key_featuredStickers_addButton)).hero
                 : profileColor.getBgColor1(dark);
         final int onCard = on(cardBg);
-        final int onButton = text | 0xff000000;
-        final int buttonBg = ExpressiveStyle.actionSurface(surface, primary, onButton);
         final GradientDrawable backdrop = round(cardBg, 32);
         if (profileColor != null) {
             backdrop.setColors(new int[]{profileColor.getBgColor2(dark), cardBg});
@@ -494,16 +553,7 @@ public final class ExpressiveSettings {
         patternEmoji.setColor(profilePatternColor);
         nameView.setTextColor(onCard);
         subView.setTextColor(onCard);
-        // «разрезная» кнопка как на референсе: внешние углы круглые, внутренние маленькие
-        final int accountsFill = centeredAvatar ? primary | 0xff000000 : buttonBg;
-        final int accountsInk = centeredAvatar ? ExpressiveStyle.ink(accountsFill) : onButton;
-        accountsButton.setBackground(ExpressiveStyle.ripple(centeredAvatar ? round(accountsFill, 26) : round(buttonBg, 26, 26, 7, 7), accountsInk));
-        accountsText.setTextColor(accountsInk);
-        tint(accountsIcon, accountsInk);
-        editButton.setBackground(ExpressiveStyle.ripple(centeredAvatar ? round(buttonBg, 26) : round(buttonBg, 7, 7, 26, 26), onButton));
-        tint(editIcon, onButton);
-        cameraButton.setBackground(ExpressiveStyle.button(buttonBg, centeredAvatar ? 26 : 22, 0));
-        tint(cameraIcon, onButton);
+        applyProfileActionColors();
 
         // строка обновлений
         applyBannerColors();
@@ -530,6 +580,24 @@ public final class ExpressiveSettings {
         aboutSub.setTextColor(textVar);
         chevronButton.setBackground(round(blend(surface, text, 0.08f), 24));
         tint(chevronIcon, text);
+    }
+
+    private void applyProfileActionColors() {
+        final boolean centered = avatarPosition == BuiltInFeatures.AVATAR_CENTER;
+        final int onButton = colors.get(Theme.key_windowBackgroundWhiteBlackText) | 0xff000000;
+        final int primary = colors.get(Theme.getActiveTheme().isMonetNight()
+                ? Theme.key_featuredStickers_unread : Theme.key_featuredStickers_addButton);
+        final int buttonBg = ExpressiveStyle.actionSurface(colors.get(Theme.key_windowBackgroundWhite), primary, onButton);
+        // For a split button, the outside corners are rounded and the seam stays small.
+        final int accountsFill = centered ? primary | 0xff000000 : buttonBg;
+        final int accountsInk = centered ? ExpressiveStyle.ink(accountsFill) : onButton;
+        accountsButton.setBackground(ExpressiveStyle.ripple(centered ? round(accountsFill, 26) : round(buttonBg, 26, 26, 7, 7), accountsInk));
+        accountsText.setTextColor(accountsInk);
+        tint(accountsIcon, accountsInk);
+        editButton.setBackground(ExpressiveStyle.ripple(centered ? round(buttonBg, 26) : round(buttonBg, 7, 7, 26, 26), onButton));
+        tint(editIcon, onButton);
+        cameraButton.setBackground(ExpressiveStyle.button(buttonBg, centered ? 26 : 22, 0));
+        tint(cameraIcon, onButton);
     }
 
     /** Строка «Обновления»: обычная плашка, а при новом релизе яркая, с версией. */
@@ -640,6 +708,12 @@ public final class ExpressiveSettings {
         lp.setMargins(0, t, 0, b);
         lp.setMarginStart(l);
         lp.setMarginEnd(r);
+        return lp;
+    }
+
+    private static FrameLayout.LayoutParams physicalFrame(int w, int h, int gravity, int l, int t, int r, int b) {
+        final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h, gravity);
+        lp.setMargins(l, t, r, b);
         return lp;
     }
 

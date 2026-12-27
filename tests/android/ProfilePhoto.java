@@ -15,7 +15,10 @@ class ProfilePhoto extends FrameLayout {
     final Gallery avatarsViewPager;
     final TextView nameTextView, onlineTextView, gram;
     final ExpressiveProfile expressiveProfile;
-    boolean centeredMaterialProfile;
+    int profileAvatarPosition = LocaleController.isRTL ? BuiltInFeatures.AVATAR_RIGHT : BuiltInFeatures.AVATAR_LEFT;
+    int previousProfileAvatarPosition = profileAvatarPosition;
+    float profileAvatarLayoutProgress = 1f;
+    android.animation.ValueAnimator profileAvatarLayoutAnimator;
     final int userId = 1, newTop = ActionBar.getCurrentActionBarHeight();
     final Object imageUpdater = null;
     final ProfilePhoto giftsView = this;
@@ -90,13 +93,14 @@ class ProfilePhoto extends FrameLayout {
         currentExpandAnimatorValue = value; isPulledDown = opening; extraHeight = height;
         int width = getMeasuredWidth();
         float diff = calculateHeaderExtraDiff();
-        avatarScale = lerp(.24f, ExpressiveProfile.avatarSize(width) / (float) dp(100), diff);
-        avatarY = ExpressiveProfile.portraitTop(width, newTop, height - getActionsExtraHeight(), diff);
+        avatarScale = lerp(.24f, profileAvatarSize(width) / dp(100), diff);
+        avatarY = lerp(ExpressiveProfile.portraitTop(width, newTop, height - getActionsExtraHeight(), diff),
+                lerp(-dp(29), ExpressiveProfile.centeredPortraitTop(newTop), diff), profileCenteredAmount());
         layoutPhotoFrame(value, newTop);
         refreshNameAndOnlineYBasedOnExpand(diff, newTop);
-        int column = ExpressiveProfile.columnWidth(width, dp(64), diff);
-        nameX = ExpressiveProfile.textLeft(width, column, diff) - dp(109);
-        onlineX = ExpressiveProfile.textLeft(width, column, diff) - dp(105) - dp(4);
+        int column = ExpressiveProfile.columnWidth(width, dp(64), diff, profileTextPosition());
+        nameX = ExpressiveProfile.textLeft(width, column, diff, profileTextPosition()) - dp(109);
+        onlineX = ExpressiveProfile.textLeft(width, column, diff, profileTextPosition()) - dp(105) - dp(4);
         positionPhotoTitles(value, diff, newTop);
         AndroidUtilities.displaySize.x = width;
         needLayoutText(diff, 0, true);

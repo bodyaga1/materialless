@@ -246,6 +246,19 @@ public final class CloudSettingsRestoreHarness {
         restore("{\"nkmrcfg\":{\"" + GEMINI + "\":\"replacement-Key\"}}", true);
         check("replacement-Key".equals(neko.memory.get(GEMINI)), "consented credential restore failed");
 
+        restore("{\"materialless_features\":{\"profile_avatar_position\":2}}", false);
+        check(Integer.valueOf(2).equals(features.memory.get("profile_avatar_position")) &&
+                Boolean.FALSE.equals(features.memory.get("centered_profile")), "new avatar position restores with old preference");
+        check(new JSONObject(SettingsBackupHelper.backupSettingsJson(true, 0))
+                .getJSONObject("materialless_features").getInt("profile_avatar_position") == 2, "avatar position is portable");
+        restore("{\"materialless_features\":{\"centered_profile\":true}}", false);
+        check(!features.memory.containsKey("profile_avatar_position") &&
+                Boolean.TRUE.equals(features.memory.get("centered_profile")),
+                "legacy centered backup was shadowed by newer position");
+        expectFailure("{\"materialless_features\":{\"profile_avatar_position\":3}}");
+        check(!features.memory.containsKey("profile_avatar_position") &&
+                Boolean.TRUE.equals(features.memory.get("centered_profile")), "invalid avatar position changed data");
+
         var local = new JSONObject(SettingsBackupHelper.backupSettingsJson(false, 0));
         check(local.has("fave") && local.has("themeconfig") && local.has("aiConfig"), "local backup sections changed");
         check(local.getJSONObject("mainconfig").getLong("autoNightLocationLatitude3_long") == 42L, "local backup lost location");

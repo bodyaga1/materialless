@@ -900,3 +900,8 @@
 - Chat-list titles center without reserving space for a hidden Premium star or an inactive ghost status.
 - Removed the tilted oval and fan silhouettes and filled the clover’s central gap. Update badges switch faster between cookie and sun shapes, rotate while idle and use distinct outlines for version details. About uses a single rotating cookie outline.
 - Added All to the changelog to show every update for the selected version. Horizontal swipes in both directions switch revisions without closing the screen; the header arrow and bottom button close it.
+
+## 1.9.3-beta.11
+- Long-press and drag your portrait in your own profile or the settings header to choose left, center, or right. The drop zones use theme colors, with haptic feedback and spring motion when enabled.
+- Titles, status and controls adapt to the selected position. The preference is shared by profiles and the settings header, persists across launches, and can be restored with cloud settings.
+- Appearance settings now offer a position picker with a live preview. Existing centered or side layouts are preserved on update.

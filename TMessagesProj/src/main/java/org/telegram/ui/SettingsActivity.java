@@ -632,8 +632,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (listView == null || listView.adapter == null) return false;
         boolean sectionsChanged = listView.hasMaterialSettings() != RecyclerListView.materialSettingsEnabled();
         if (!sectionsChanged && (app.exteraless.features.BuiltInFeatures.expressiveSettings() == (expressive != null)
-                && (expressive == null || expressive.largeCards == app.exteraless.features.BuiltInFeatures.largeCards()
-                && expressive.centeredAvatar == app.exteraless.features.BuiltInFeatures.centeredProfile()))) {
+                && (expressive == null || expressive.largeCards == app.exteraless.features.BuiltInFeatures.largeCards()))) {
+            if (expressive != null) expressive.syncAvatarPosition();
             return false;
         }
         if (sectionsChanged) listView.setSettingsSections();

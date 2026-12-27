@@ -48,7 +48,7 @@ final class SettingsBackupPolicy {
             "selection_garland", "next_chat_preview");
     private static final Set<String> CLOUD_FEATURE_INT = keys(
             "plate_style", "scroll_blur_strength", "splash_speed", "scroll_appear_speed",
-            "scroll_appear_distance", "scroll_appear_scale", "scroll_appear_bounce");
+            "scroll_appear_distance", "scroll_appear_scale", "scroll_appear_bounce", "profile_avatar_position");
     // This exact credential can only be used by the fixed Google transcription endpoint.
     // Do not sync custom-endpoint credentials, serialized AI services or account identifiers.
     private static final String GEMINI_TRANSCRIPTION_KEY = "TranscribeProviderGeminiApiKey";
@@ -83,7 +83,7 @@ final class SettingsBackupPolicy {
             case CHAT_BACKDROP: return value >= 0 && value <= 3;
             case "OEAppearanceAvatarCorners": return value >= 0 && value <= 28;
             case "OEAppearanceMonetStyle": return value >= 0 && value <= 1;
-            case "plate_style": case "scroll_blur_strength": case "splash_speed": return value >= 0 && value <= 2;
+            case "plate_style": case "scroll_blur_strength": case "splash_speed": case "profile_avatar_position": return value >= 0 && value <= 2;
             case "scroll_appear_speed": return value >= 50 && value <= 150;
             case "scroll_appear_distance": case "scroll_appear_scale": return value >= 0 && value <= 150;
             case "scroll_appear_bounce": return value >= 0 && value <= 100;

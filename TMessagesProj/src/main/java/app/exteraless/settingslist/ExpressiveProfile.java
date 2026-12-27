@@ -107,7 +107,11 @@ public final class ExpressiveProfile {
                 : UserObject.getProfileColorId(user));
     }
 
-    public static int avatarSize(int width) { return Math.max(dp(72), Math.min(dp(92), width - dp(248))); }
+    public static int avatarSize(int width) {
+        int preferred = Math.max(dp(72), Math.min(dp(92), width - dp(248)));
+        return Math.min(preferred, Math.max(dp(24), width - dp(110)));
+    }
+
     public static int centeredAvatarSize() { return dp(CENTERED_AVATAR_SIZE); }
 
     public static float centeredPortraitTop(float bar) {
@@ -121,11 +125,15 @@ public final class ExpressiveProfile {
     public static float centeredStatusTop(float bar) { return bar + dp(CENTERED_STATUS_TOP); }
     public static int centeredHeaderHeight() { return dp(CENTERED_STATUS_TOP + 18); }
 
-    public static int titleStart(int width) { return dp(50) + avatarSize(width); }
-    public static int titleWidth(int width) { return Math.max(dp(48), width - titleStart(width) - dp(32)); }
+    private static int portraitInset(int width) { return Math.min(dp(32), width / 10); }
+    public static int titleStart(int width) { return portraitInset(width) + dp(18) + avatarSize(width); }
+    public static int titleWidth(int width) { return Math.max(dp(1), width - titleStart(width) - portraitInset(width)); }
 
-    public static float portraitLeft(int width, float size) {
-        return LocaleController.isRTL ? width - dp(32) - size : dp(32);
+    /** Physical left and right: a drop goes where the finger was, in both LTR and RTL. */
+    public static float portraitLeft(int width, float size, int position) {
+        if (position == BuiltInFeatures.AVATAR_CENTER) return (width - size) / 2f;
+        int inset = portraitInset(width);
+        return position == BuiltInFeatures.AVATAR_RIGHT ? width - inset - size : inset;
     }
 
     public static float portraitTop(int width, float bar, float available, float progress) {
@@ -135,17 +143,19 @@ public final class ExpressiveProfile {
         return Math.min(-dp(29) + (end + dp(29)) * progress, bar + available - size - dp(11));
     }
 
-    /** Keep the text column clear of the moving portrait, including during an RTL collapse. */
-    public static float textLeft(int width, float textWidth, float progress) {
-        float start = LocaleController.isRTL ? dp(32) : titleStart(width);
-        float left = (width - textWidth) * .5f * (1f - progress) + start * progress;
-        float inset = dp(64) + (titleStart(width) - dp(64)) * progress;
-        return LocaleController.isRTL ? Math.min(left, width - inset - textWidth) : Math.max(left, inset);
+    /** Keep the text column opposite the portrait, anchored to the compact title on collapse. */
+    public static float textLeft(int width, float textWidth, float progress, int position) {
+        float centered = (width - textWidth) * .5f;
+        if (position == BuiltInFeatures.AVATAR_CENTER || progress == 0f) return centered;
+        float edge = position == BuiltInFeatures.AVATAR_RIGHT
+                ? Math.min(portraitInset(width), width - titleStart(width) - textWidth) : titleStart(width);
+        return centered + (edge - centered) * progress;
     }
 
-    public static int columnWidth(int width, int side, float progress) {
-        int compact = Math.max(dp(48), width - 2 * side);
-        return (int) (compact + (titleWidth(width) - compact) * progress);
+    public static int columnWidth(int width, int side, float progress, int position) {
+        int compact = Math.max(dp(24), width - 2 * side);
+        int expanded = position == BuiltInFeatures.AVATAR_CENTER ? width - dp(36) : titleWidth(width);
+        return (int) (compact + (Math.max(dp(1), expanded) - compact) * progress);
     }
 
     public static void positionLevel(View level, View portrait, boolean visible, float progress, float opening) {
