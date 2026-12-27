@@ -1109,7 +1109,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     public void setRightDrawableOnClick(OnClickListener onClickListener) {
         rightDrawableOnClickListener = onClickListener;
         // A SwapAnimatedEmojiDrawable keeps a fixed intrinsic width even when cleared.
-        Drawable visible = getVisibleTitleRightDrawable(lastRightDrawable);
+        Drawable visible = titleOverlayShown ? null : getVisibleTitleRightDrawable(lastRightDrawable);
         if (attached && lastRightDrawable instanceof AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable swap) {
             swap.setParentView(visible != null ? titleTextView[0] : null);
         }
