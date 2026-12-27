@@ -134,6 +134,13 @@ public class EditTextBoldCursor extends EditTextEffects {
     private boolean cursorDrawn;
 
     private boolean lineVisible = false;
+    private boolean drawLine = true;
+
+    /** Outlined containers provide their own focus and error border. */
+    public void setDrawLine(boolean value) {
+        drawLine = value;
+        invalidate();
+    }
     private int lineColor;
     private int activeLineColor;
     private int errorLineColor;
@@ -1149,7 +1156,7 @@ public class EditTextBoldCursor extends EditTextEffects {
         if (inlineMath != null) {
             inlineMath.draw(canvas, mathLeft, mathTop, getScrollY(), getScrollY() + getMeasuredHeight());
         }
-        if (lineVisible && lineColor != 0) {
+        if (drawLine && lineVisible && lineColor != 0) {
             int lineWidth = dp(1);
             boolean wasLineActive = lineActive;
             if (!TextUtils.isEmpty(errorText)) {

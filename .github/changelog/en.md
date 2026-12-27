@@ -456,3 +456,18 @@
 - Restored the standard Telegram animation on email and account-recovery screens instead of the envelope badge.
 - The update status card keeps the same height while checking, switching channels, showing errors or displaying an available release. Toggling beta updates no longer shifts the settings below it.
 - Fixed missing gradient backgrounds behind long messages underneath the transparent header and input panel when opening the message action menu.
+
+
+## 1.9.3 v8
+- Equalized the new-contact card gaps to 10 dp, matching the first-name/last-name gap. An empty phone hint no longer reserves space; useful phone-status messages remain visible.
+- Channel creation now has a separate confirmation-button surface and a header background matching the page. Removed input underlines and made the description the same height as the channel name.
+- Chat-list titles center without reserving space for a hidden Premium star or an inactive ghost status.
+- Removed the tilted oval and fan silhouettes and filled the clover’s central gap. Update badges switch faster between cookie and sun shapes, rotate while idle and use distinct outlines for version details. About uses a single rotating cookie outline.
+- Added All to the changelog to show every update for the selected version. Horizontal swipes in both directions switch revisions without closing the screen; the header arrow and bottom button close it.
+
+## 1.9.3-beta.10
+- Equalized the new-contact card gaps to 10 dp, matching the first-name/last-name gap. An empty phone hint no longer reserves space; useful phone-status messages remain visible.
+- Channel creation now has a separate confirmation-button surface and a header background matching the page. Removed input underlines and made the description the same height as the channel name.
+- Chat-list titles center without reserving space for a hidden Premium star or an inactive ghost status.
+- Removed the tilted oval and fan silhouettes and filled the clover’s central gap. Update badges switch faster between cookie and sun shapes, rotate while idle and use distinct outlines for version details. About uses a single rotating cookie outline.
+- Added All to the changelog to show every update for the selected version. Horizontal swipes in both directions switch revisions without closing the screen; the header arrow and bottom button close it.

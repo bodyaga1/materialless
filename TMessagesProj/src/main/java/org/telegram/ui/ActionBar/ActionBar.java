@@ -1086,33 +1086,41 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         if (titleTextView[0] != null) {
             titleTextView[0].setVisibility(value != null && !isSearchFieldVisible ? VISIBLE : INVISIBLE);
             titleTextView[0].setText(lastTitle = value);
-            if (UserConfig.getInstance(UserConfig.selectedAccount).isPremiumOrLocal() || (NekoConfig.isGhostModeActive() && NekoConfig.showGhostModeStatus.Bool())) {
-                if (attached && lastRightDrawable instanceof AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable) {
-                    ((AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable) lastRightDrawable).setParentView(null);
-                }
-                lastRightDrawable = rightDrawable;
-                final Drawable visibleRightDrawable = getVisibleTitleRightDrawable(rightDrawable);
-                titleTextView[0].setRightDrawable(visibleRightDrawable);
-                if (attached && visibleRightDrawable instanceof AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable) {
-                    ((AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable) visibleRightDrawable).setParentView(titleTextView[0]);
-                }
-                titleTextView[0].setRightDrawableOnClick(visibleRightDrawable != null ? rightDrawableOnClickListener : null);
+            if (attached && lastRightDrawable instanceof AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable) {
+                ((AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable) lastRightDrawable).setParentView(null);
             }
+            lastRightDrawable = rightDrawable;
+            final Drawable visibleRightDrawable = getVisibleTitleRightDrawable(rightDrawable);
+            titleTextView[0].setRightDrawable(visibleRightDrawable);
+            if (attached && visibleRightDrawable instanceof AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable) {
+                ((AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable) visibleRightDrawable).setParentView(titleTextView[0]);
+            }
+            titleTextView[0].setRightDrawableOnClick(visibleRightDrawable != null ? rightDrawableOnClickListener : null);
         }
         fromBottom = false;
     }
 
     private Drawable getVisibleTitleRightDrawable(Drawable drawable) {
-        return AppearanceConfig.hideActionBarStatus() ? null : drawable;
+        return AppearanceConfig.hideActionBarStatus()
+                || drawable instanceof AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable swap && swap.isEmpty()
+                ? null : drawable;
     }
 
     public void setRightDrawableOnClick(OnClickListener onClickListener) {
         rightDrawableOnClickListener = onClickListener;
+        // A SwapAnimatedEmojiDrawable keeps a fixed intrinsic width even when cleared.
+        Drawable visible = getVisibleTitleRightDrawable(lastRightDrawable);
+        if (attached && lastRightDrawable instanceof AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable swap) {
+            swap.setParentView(visible != null ? titleTextView[0] : null);
+        }
+        for (SimpleTextView title : titleTextView) {
+            if (title != null) title.setRightDrawable(visible);
+        }
         if (titleTextView[0] != null) {
-            titleTextView[0].setRightDrawableOnClick(rightDrawableOnClickListener);
+            titleTextView[0].setRightDrawableOnClick(visible != null ? rightDrawableOnClickListener : null);
         }
         if (titleTextView[1] != null) {
-            titleTextView[1].setRightDrawableOnClick(rightDrawableOnClickListener);
+            titleTextView[1].setRightDrawableOnClick(visible != null ? rightDrawableOnClickListener : null);
         }
     }
 

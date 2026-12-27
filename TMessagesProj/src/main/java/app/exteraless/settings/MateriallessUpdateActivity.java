@@ -239,6 +239,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         infoRows[1] = new Row(context, tr("Версия API", "API version"), tr("Слой Telegram API", "Telegram API layer"));
         infoRows[2] = new Row(context, tr("Номер сборки", "Build number"), null);
         for (int i = 0; i < infoRows.length; i++) {
+            infoRows[i].badge.shapeSeed = new int[]{15, 18, 5}[i];
             content.addView(infoRows[i].view, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, i == 0 ? 0 : dp(2), 0, 0));
         }
         infoRows[0].value.setText(BuildVars.displayVersion());
@@ -771,11 +772,13 @@ public class MateriallessUpdateActivity extends BaseFragment {
         final ImageView icon;
         private final CheckDrawable symbol = new CheckDrawable();
         private int currentIcon = -1;
+        private int shapeSeed;
 
         Badge(Context context) { this(context, false); }
 
         Badge(Context context, boolean hero) {
             view = hero ? new app.exteraless.settingslist.MorphingBadgeView(context) : new FrameLayout(context);
+            if (hero) ((app.exteraless.settingslist.MorphingBadgeView) view).setAmbient(true);
             icon = new ImageView(context);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             view.addView(icon, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
@@ -813,7 +816,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
                 morph.setColor(background);
                 morph.setStatus(GitHubUpdater.isChecking() ? 1 : GitHubUpdater.available() != null ? 2 : 0, view.isShown());
             } else {
-                view.setBackground(ExpressiveStyle.settingsBadge(currentIcon, background));
+                view.setBackground(ExpressiveStyle.settingsBadge(shapeSeed, background));
             }
             icon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
         }

@@ -31,7 +31,7 @@ public final class MorphingBadgeView extends FrameLayout {
         invalidate();
     }
 
-    public void setAmbient(boolean value) { ambient = value; }
+    public void setAmbient(boolean value) { ambient = value; invalidate(); }
 
     public void setStatus(int next, boolean animate) {
         if (status == next) return;
@@ -48,16 +48,15 @@ public final class MorphingBadgeView extends FrameLayout {
             return;
         }
         animator = ValueAnimator.ofFloat(0, 1);
-        animator.setDuration(520);
+        animator.setDuration(200);
         animator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
         animator.addUpdateListener(a -> interpolate((float) a.getAnimatedValue()));
         animator.start();
     }
 
     static float radius(int state, double angle) {
-        return (float) (.84 + (state == CHECKING ? .055 : .10)
-                * Math.cos((state == AVAILABLE ? 8 : state == CHECKING ? 3 : 4) * angle
-                + (state == CHECKING ? Math.PI / 2 : 0)));
+        return (float) (.84 + (state == CHECKING ? .11 : .075)
+                * Math.cos((state == AVAILABLE ? 12 : state == CHECKING ? 10 : 8) * angle));
     }
 
     private void interpolate(float progress) {
@@ -65,42 +64,34 @@ public final class MorphingBadgeView extends FrameLayout {
         invalidate();
     }
 
-    @Override protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        startAmbient();
-    }
-
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
-        if (visibility == VISIBLE && isAttachedToWindow()) startAmbient();
-        else if (animator != null) animator.cancel();
+        if (visibility != VISIBLE && animator != null) {
+            animator.cancel();
+            System.arraycopy(target, 0, radii, 0, radii.length);
+        }
+        if (visibility == VISIBLE) invalidate();
     }
 
-    private void startAmbient() {
-        if (!ambient || getWindowVisibility() != VISIBLE || !MaterialMotion.enabled()) return;
-        if (animator != null) animator.cancel();
-        for (int i = 0; i < radii.length; i++) {
-            double angle = 2 * Math.PI * i / radii.length;
-            from[i] = radius(IDLE, angle);
-            target[i] = radius(CHECKING, angle);
-        }
-        animator = ValueAnimator.ofFloat(0, 1);
-        animator.setDuration(3600);
-        animator.setRepeatCount(ValueAnimator.INFINITE);
-        animator.setRepeatMode(ValueAnimator.REVERSE);
-        animator.addUpdateListener(a -> interpolate((float) a.getAnimatedValue()));
-        animator.start();
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) invalidate();
     }
 
     @Override protected void onDetachedFromWindow() {
         if (animator != null) animator.cancel();
         animator = null;
+        System.arraycopy(target, 0, radii, 0, radii.length);
         super.onDetachedFromWindow();
     }
 
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         float cx = getWidth() / 2f, cy = getHeight() / 2f, size = Math.min(cx, cy);
+        boolean spin = ambient && MaterialMotion.enabled() && isShown()
+                && getWindowVisibility() == VISIBLE && hasWindowFocus();
+        int saved = canvas.save();
+        if (spin) canvas.rotate((android.os.SystemClock.uptimeMillis() % 16000L) * .0225f, cx, cy);
         path.rewind();
         for (int i = 0; i < radii.length; i++) {
             double angle = 2 * Math.PI * i / radii.length - Math.PI / 2;
@@ -110,5 +101,7 @@ public final class MorphingBadgeView extends FrameLayout {
         }
         path.close();
         canvas.drawPath(path, paint);
+        canvas.restoreToCount(saved);
+        if (spin) postInvalidateDelayed(32);
     }
 }

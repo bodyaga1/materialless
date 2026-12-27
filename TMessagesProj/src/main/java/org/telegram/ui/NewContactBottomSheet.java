@@ -838,6 +838,29 @@ public class NewContactBottomSheet extends BottomSheet implements AdapterView.On
             phoneOutlineView.setLabelHidden(true);
             codeDividerView.setVisibility(View.GONE);
             notesField.setOutlinedStyle();
+            // Every visible card is separated by the 10dp gap between the name fields.
+            LinearLayout.LayoutParams phoneParams = (LinearLayout.LayoutParams) phoneOutlineView.getLayoutParams();
+            phoneParams.topMargin = dp(10);
+            phoneParams.bottomMargin = 0;
+            underPhoneTextView.setVisibility(TextUtils.isEmpty(underPhoneTextView.getText()) ? View.GONE : View.VISIBLE);
+            underPhoneTextView.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
+                    underPhoneTextView.setVisibility(TextUtils.isEmpty(text) ? View.GONE : View.VISIBLE);
+                }
+                @Override public void afterTextChanged(Editable text) {}
+            });
+            FrameLayout.LayoutParams qrCardParams = (FrameLayout.LayoutParams) qrButton.getLayoutParams();
+            qrCardParams.topMargin = 0;
+            qrCardParams.height = dp(58);
+            LinearLayout.LayoutParams syncParams = (LinearLayout.LayoutParams) checkLayout.getLayoutParams();
+            syncParams.topMargin = dp(10);
+            syncParams.bottomMargin = 0;
+            LinearLayout.LayoutParams qrParams = (LinearLayout.LayoutParams) qrButtonContainer.getLayoutParams();
+            qrParams.topMargin = dp(10);
+            qrParams.bottomMargin = 0;
+            LinearLayout.LayoutParams doneParams = (LinearLayout.LayoutParams) doneButtonContainer.getLayoutParams();
+            doneParams.topMargin = dp(10);
             checkLayout.removeAllViews();
             checkLayout.setGravity(Gravity.CENTER_VERTICAL);
             checkLayout.setMinimumHeight(dp(56));

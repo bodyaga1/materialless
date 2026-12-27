@@ -54,7 +54,7 @@ final class ExpressiveChangelog extends FrameLayout {
     private final TextView subtitle, number, betaBadge;
     private final Stamp stamp;
     private int page;
-    private boolean restorePage, animateTab;
+    private boolean restorePage, animateTab, showAll;
 
     ExpressiveChangelog(Context context, Theme.ResourcesProvider provider, List<String> versions,
                         List<String> bodies, int start, Runnable close) {
@@ -74,12 +74,12 @@ final class ExpressiveChangelog extends FrameLayout {
                     downX = event.getX(); downY = event.getY();
                 } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                     float dx = event.getX() - downX, dy = event.getY() - downY;
-                    if (downY + getScrollY() >= sections.getTop() && dx < -dp(64) && -dx > 2 * Math.abs(dy)) {
+                    if (downY + getScrollY() >= sections.getTop() && Math.abs(dx) > dp(64) && Math.abs(dx) > 2 * Math.abs(dy)) {
                         MotionEvent cancel = MotionEvent.obtain(event);
                         cancel.setAction(MotionEvent.ACTION_CANCEL);
                         super.dispatchTouchEvent(cancel);
                         cancel.recycle();
-                        select(page + 1);
+                        selectRevision(dx < 0 ? 1 : -1);
                         return true;
                     }
                 }
@@ -217,13 +217,40 @@ final class ExpressiveChangelog extends FrameLayout {
 
     private void select(int target) {
         if (target < 0 || target >= versions.size()) return;
-        if (page == target) {
+        if (page == target && !showAll) {
             if (motion()) scroll.smoothScrollTo(0, 0); else scroll.scrollTo(0, 0);
             return;
         }
-        offsets[page] = scroll.getScrollY();
+        if (!showAll) offsets[page] = scroll.getScrollY();
+        showAll = false;
         page = target;
         bind(motion());
+    }
+
+    private void selectAll() {
+        if (showAll) return;
+        offsets[page] = scroll.getScrollY();
+        showAll = true;
+        bind(motion());
+    }
+
+    private void selectRevision(int direction) {
+        String base = ReleaseChangelog.base(versions.get(page));
+        if (showAll) { select(page); return; }
+        int target = page + direction;
+        if (target >= 0 && target < versions.size()
+                && ReleaseChangelog.base(versions.get(target)).equals(base)) select(target);
+    }
+
+    static String allNotes(List<String> versions, List<String> bodies, String base) {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < versions.size(); i++) {
+            String version = versions.get(i);
+            if (!ReleaseChangelog.base(version).equals(base)) continue;
+            if (text.length() > 0) text.append("\n\n");
+            text.append("## ").append(version).append('\n').append(bodies.get(i));
+        }
+        return text.toString();
     }
 
     private TextView chip(Context context, String text, Runnable click) {
@@ -268,7 +295,7 @@ final class ExpressiveChangelog extends FrameLayout {
         String version = versions.get(page);
         String base = ReleaseChangelog.base(version);
         boolean russian = tr("ru", "en").equals("ru");
-        subtitle.setText(tr("Версия ", "Version ") + org.telegram.messenger.BuildVars.displayVersion(version) + ChangelogEntries.date(base, russian));
+        subtitle.setText(tr("Версия ", "Version ") + (showAll ? base : org.telegram.messenger.BuildVars.displayVersion(version)) + ChangelogEntries.date(base, russian));
         final boolean beta = ReleaseChangelog.isBeta(version);
         betaBadge.setVisibility(beta ? VISIBLE : GONE);
         betaBadge.setTextColor(ExpressiveStyle.ink(colors.primary));
@@ -277,12 +304,15 @@ final class ExpressiveChangelog extends FrameLayout {
         stamp.change(bases.indexOf(base), animate);
         styleChips(tabs, bases.indexOf(base));
         revisions.removeAllViews();
-        revisionSelection = -1;
+        revisionSelection = showAll ? 0 : -1;
+        TextView allChip = chip(getContext(), tr("Всё", "All"), this::selectAll);
+        allChip.setContentDescription(tr("Все обновления версии ", "All updates for version ") + base);
+        revisions.addView(allChip, chipLayout());
         for (int i = versions.size() - 1; i >= 0; i--) {
             String choice = versions.get(i);
             if (!ReleaseChangelog.base(choice).equals(base) || choice.equals(base)) continue;
             int target = i;
-            if (page == i) revisionSelection = revisions.getChildCount();
+            if (!showAll && page == i) revisionSelection = revisions.getChildCount();
             String chipTitle = ReleaseChangelog.isBeta(choice)
                     ? (ReleaseChangelog.betaNumber(choice) > 0
                         ? "Beta " + ReleaseChangelog.betaNumber(choice) : "Beta")
@@ -291,7 +321,8 @@ final class ExpressiveChangelog extends FrameLayout {
         }
         revisionStrip.setVisibility(revisions.getChildCount() > 1 ? VISIBLE : GONE);
         styleChips(revisions, revisionSelection);
-        sections.bind(bodies.get(page), versions.get(page), colors, animate);
+        sections.bind(showAll ? allNotes(versions, bodies, base) : bodies.get(page),
+                showAll ? base + " all" : version, colors, animate);
         restorePage = true;
         animateTab = animate;
         requestLayout();
@@ -301,7 +332,7 @@ final class ExpressiveChangelog extends FrameLayout {
         super.onLayout(changed, l, t, r, b);
         if (!restorePage) return;
         restorePage = false;
-        scroll.scrollTo(0, offsets[page]);
+        scroll.scrollTo(0, showAll ? 0 : offsets[page]);
         centerChip(strip, tabs.getChildAt(bases.indexOf(ReleaseChangelog.base(versions.get(page)))));
         if (revisionSelection >= 0) centerChip(revisionStrip, revisions.getChildAt(revisionSelection));
     }

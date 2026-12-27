@@ -53,6 +53,7 @@ public final class MaterialSvgShapes {
                 break;
             }
             case 5: { // Клевер 4
+                path.addCircle(0f, 0f, 8f, Path.Direction.CW); // fill the gap where the four lobes meet
                 path.addCircle(-15.0f, -15.0f, 20.0f, Path.Direction.CW);
                 path.addCircle(-15.0f, 15.0f, 20.0f, Path.Direction.CW);
                 path.addCircle(15.0f, -15.0f, 20.0f, Path.Direction.CW);

@@ -715,6 +715,9 @@ public final class ExpressiveSettings {
 
     public static void sectionIconShape(Path path, float cx, float cy, float radius, int shape) {
         path.rewind();
+        // Retired silhouettes retain their saved IDs but resolve to cookies.
+        if (shape == 24) shape = 15;
+        if (shape == 26) shape = 6;
         if (MaterialSvgShapes.contains(shape)) {
             MaterialSvgShapes.append(path, cx, cy, radius, shape);
             return;

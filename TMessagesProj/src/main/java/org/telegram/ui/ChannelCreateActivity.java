@@ -934,6 +934,7 @@ public class ChannelCreateActivity extends BaseFragment implements NotificationC
 
     private void styleCreationForm(FrameLayout photoFrame) {
         applyStandaloneSettingsHeader();
+        actionBar.setForcedMenuWidth(AndroidUtilities.dp(56));
         expressiveAvatarFrame = photoFrame;
         photoFrame.removeView(nameTextView);
         photoFrame.setLayoutParams(LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 156, 16, 16, 16, 20));
@@ -950,6 +951,7 @@ public class ChannelCreateActivity extends BaseFragment implements NotificationC
         nameTextView.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(8), 0);
         nameTextView.getEditText().setPadding(0, 0, 0, 0);
         nameTextView.getEditText().setBackground(null);
+        nameTextView.getEditText().setDrawLine(false);
         org.telegram.ui.Components.OutlineTextContainerView nameOutline = new org.telegram.ui.Components.OutlineTextContainerView(photoFrame.getContext(), getResourceProvider());
         nameOutline.setOutlinedStyle();
         nameOutline.attachEditText(nameTextView.getEditText());
@@ -957,10 +959,12 @@ public class ChannelCreateActivity extends BaseFragment implements NotificationC
         nameOutline.addView(nameTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         linearLayout.addView(nameOutline, 1, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 64, 16, 0, 16, 12));
         descriptionTextView.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(16), AndroidUtilities.dp(16), AndroidUtilities.dp(16));
-        descriptionTextView.setMinHeight(AndroidUtilities.dp(112));
+        descriptionTextView.setMinHeight(AndroidUtilities.dp(64));
+        descriptionTextView.setMaxHeight(AndroidUtilities.dp(64));
         descriptionTextView.setGravity(Gravity.TOP | Gravity.START);
         linearLayout.removeView(descriptionTextView);
         descriptionTextView.setBackground(null);
+        descriptionTextView.setDrawLine(false);
         org.telegram.ui.Components.OutlineTextContainerView descriptionOutline = new org.telegram.ui.Components.OutlineTextContainerView(photoFrame.getContext(), getResourceProvider());
         descriptionOutline.setOutlinedStyle();
         descriptionOutline.attachEditText(descriptionTextView);
@@ -975,11 +979,15 @@ public class ChannelCreateActivity extends BaseFragment implements NotificationC
         if (expressiveAvatarFrame == null) return;
         app.exteraless.settingslist.ExpressiveStyle colors = new app.exteraless.settingslist.ExpressiveStyle(getResourceProvider());
         expressiveAvatarFrame.setBackground(null);
+        actionBar.setTransparentHeaderSurface(false);
+        ThemeBind.backgroundColor(actionBar, Theme.key_windowBackgroundWhite);
         avatarImage.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(colors.primary, 32, 32));
         avatarEditor.setColorFilter(new PorterDuffColorFilter((androidx.core.graphics.ColorUtils.calculateLuminance(colors.primary) > .5 ? 0xff17203e : 0xffffffff), PorterDuff.Mode.SRC_IN));
         nameTextView.setBackground(null);
         nameTextView.getEditText().setBackground(null);
+        nameTextView.getEditText().setDrawLine(false);
         descriptionTextView.setBackground(null);
+        descriptionTextView.setDrawLine(false);
     }
 
     private void generateLink() {

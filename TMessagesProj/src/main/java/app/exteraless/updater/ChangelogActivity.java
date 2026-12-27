@@ -60,6 +60,10 @@ final class ChangelogActivity extends BaseFragment {
         return frame;
     }
 
+    @Override public boolean isSwipeBackEnabled(android.view.MotionEvent event) { return false; }
+    @Override public boolean canBeginSlide() { return false; }
+    @Override public boolean onBackPressed(boolean invoked) { return false; }
+
     @Override public boolean isSupportEdgeToEdge() { return true; }
 
     @Override public void onInsets(int left, int top, int right, int bottom) {
