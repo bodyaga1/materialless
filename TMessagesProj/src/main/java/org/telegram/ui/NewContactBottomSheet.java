@@ -830,6 +830,7 @@ public class NewContactBottomSheet extends BottomSheet implements AdapterView.On
             phoneOutlineView.setTonalStyle(true, 24, 24);
             notesField.setTonalStyle(true, 24, 24);
             checkLayout.removeAllViews();
+            checkLayout.setGravity(Gravity.CENTER_VERTICAL);
             checkLayout.setMinimumHeight(dp(56));
             checkLayout.setPadding(dp(16), dp(12), dp(16), dp(12));
             checkTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
