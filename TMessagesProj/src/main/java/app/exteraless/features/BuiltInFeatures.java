@@ -95,6 +95,13 @@ public final class BuiltInFeatures {
     public static final String PROFILE_DROPDOWN_MOTION = "profile_dropdown_motion";
     public static final String CENTERED_PROFILE = "centered_profile";
     public static final String PROFILE_AVATAR_POSITION = "profile_avatar_position";
+    public static final String PROFILE_AVATAR_SHAPE = "profile_avatar_shape";
+    public static final String PROFILE_AVATAR_PALETTE = "profile_avatar_palette";
+
+    public static boolean profileAvatarPalette() {
+        return expressiveSettings() && bool(PROFILE_AVATAR_PALETTE, false);
+    }
+    public static final int AVATAR_SHAPE_COUNT = AvatarShapeIds.SELECTABLE_COUNT, AVATAR_SHAPE_DEFAULT = AvatarShapeIds.DEFAULT;
     public static final int AVATAR_LEFT = 0, AVATAR_CENTER = 1, AVATAR_RIGHT = 2;
     public static final String SCROLL_APPEAR = "scroll_appear";
     public static final String SCROLL_BLUR = "scroll_blur";
@@ -139,6 +146,20 @@ public final class BuiltInFeatures {
         // Keep the old boolean in step for downgrades and older backups.
         prefs().edit().putInt(PROFILE_AVATAR_POSITION, position)
                 .putBoolean(CENTERED_PROFILE, position == AVATAR_CENTER).apply();
+    }
+
+    public static int profileAvatarShape() {
+        int shape;
+        try {
+            shape = integer(PROFILE_AVATAR_SHAPE, AVATAR_SHAPE_DEFAULT);
+        } catch (ClassCastException malformed) {
+            return AVATAR_SHAPE_DEFAULT;
+        }
+        return AvatarShapeIds.resolve(shape);
+    }
+
+    public static void setProfileAvatarShape(int shape) {
+        if (AvatarShapeIds.available(shape)) setInt(PROFILE_AVATAR_SHAPE, shape);
     }
 
     public static boolean centeredProfile() { return expressiveSettings() && profileAvatarPosition() == AVATAR_CENTER; }

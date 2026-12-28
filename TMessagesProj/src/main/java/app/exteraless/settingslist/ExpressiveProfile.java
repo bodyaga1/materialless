@@ -58,6 +58,10 @@ public final class ExpressiveProfile {
     private final Path flower = new Path();
     private final Path sparkle = new Path();
     private final Paint art = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private Theme.ResourcesProvider resourcesProvider;
+    private int avatarPaletteSeed;
+    private int studioStyle;
+    private int heroColor, profileTitleColor;
     private LinearGradient wash;
     private int washWidth;
     private boolean washRtl;
@@ -75,11 +79,11 @@ public final class ExpressiveProfile {
         this.group = group;
         this.channel = channel;
         this.topic = topic;
-        this.colors = new ExpressiveStyle(provider);
         primary = new LinearLayout(context);
         primary.setGravity(Gravity.CENTER_VERTICAL);
         primary.setPadding(dp(30), dp(8), dp(30), dp(14));
         cover = new CoverArt(context);
+        theme(provider);
         sparkle.moveTo(0, -1);
         sparkle.cubicTo(.1f, -.28f, .28f, -.1f, 1, 0);
         sparkle.cubicTo(.28f, .1f, .1f, .28f, 0, 1);
@@ -89,10 +93,42 @@ public final class ExpressiveProfile {
     }
 
     public void theme(Theme.ResourcesProvider provider) {
-        colors = new ExpressiveStyle(provider);
+        resourcesProvider = provider;
+        colors = AvatarPalette.style(provider, effectivePaletteSeed());
+        profileTitleColor = Theme.getColor(Theme.key_profile_title, provider);
+        heroColor = readableAvatarSurface(colors.hero);
         wash = null;
         cover.invalidate();
         actions = -1;
+    }
+
+    private int effectivePaletteSeed() {
+        int seed = ProfileStudioStyle.accentSeed(studioStyle);
+        return seed == 0 ? avatarPaletteSeed : seed;
+    }
+
+    public boolean setStudioStyle(int value) {
+        value = ProfileStudioStyle.resolve(value);
+        if (studioStyle == value) return false;
+        studioStyle = value;
+        theme(resourcesProvider);
+        return true;
+    }
+
+    public boolean setAvatarPaletteSeed(int seed) {
+        if (avatarPaletteSeed == seed) return false;
+        avatarPaletteSeed = seed;
+        theme(resourcesProvider);
+        return true;
+    }
+
+    public int heroColor() {
+        return heroColor;
+    }
+
+    private int readableAvatarSurface(int background) {
+        return effectivePaletteSeed() == 0 && ProfileStudioStyle.cover(studioStyle) == ProfileStudioStyle.COVER_DEFAULT
+                ? background : AvatarPalette.contrastSurface(background, profileTitleColor);
     }
 
     public static MessagesController.PeerColor userColor(
@@ -209,42 +245,9 @@ public final class ExpressiveProfile {
         return t * t * (3f - 2f * t);
     }
 
-    /** Interpolate the same eight-lobed outline all the way to the edges of the gallery. */
+    /** Default contour used by previews without a bound avatar. */
     public static void avatarMask(Path path, int width, int height, float progress) {
-        avatarMask(path, width, height, progress, 0f);
-    }
-
-    public static void avatarMask(Path path, int width, int height, float progress, float collapse) {
-        avatarMask(path, 0f, 0f, width, height, progress, collapse);
-    }
-
-    public static void avatarMask(Path path, float left, float top, float width, float height, float progress, float collapse) {
-        path.rewind();
-        float t = Math.max(0, Math.min(1, progress));
-        float x = width * .5f, y = height * .5f;
-        for (int i = 0; i < 128; i++) {
-            double angle = i * Math.PI / 64;
-            float dx = (float) Math.cos(angle), dy = (float) Math.sin(angle);
-            float petal = .914f + .086f * (float) Math.cos(8 * angle);
-            float edge = 1f / Math.max(Math.abs(dx), Math.abs(dy));
-            petal += (1f - petal) * collapse;
-            float scale = petal + (edge - petal) * t;
-            if (i == 0) path.moveTo(left + width, top + y);
-            else path.lineTo(left + x * (1 + dx * scale), top + y * (1 + dy * scale));
-        }
-        path.close();
-    }
-
-    private static final Paint AVATAR_OUTLINE = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-    public static void drawAvatarOutline(Canvas canvas, Path mask, int width, int height, float visibility) {
-        if (visibility <= 0f || width <= 0 || height <= 0) return;
-        AVATAR_OUTLINE.setColor(0xffffffff);
-        AVATAR_OUTLINE.setAlpha(Math.round(255 * visibility));
-        AVATAR_OUTLINE.setStyle(Paint.Style.STROKE);
-        // The caller clips to the mask, leaving its inner half visible.
-        AVATAR_OUTLINE.setStrokeWidth(dp(5));
-        canvas.drawPath(mask, AVATAR_OUTLINE);
+        ProfileAvatarShape.write(path, BuiltInFeatures.AVATAR_SHAPE_DEFAULT, 0f, 0f, width, height, progress, 0f);
     }
 
     public int headerColor() {
@@ -282,7 +285,7 @@ public final class ExpressiveProfile {
         drawBar(canvas, width, barHeight, dp(28));
         canvas.save();
         clipCard(canvas, width, barHeight, bottom);
-        canvas.drawColor(colors.hero);
+        canvas.drawColor(heroColor);
         drawWash(canvas, width, barHeight, bottom, false);
         canvas.translate(0, barHeight);
         drawOrnament(canvas, width, bottom - barHeight, false, 0);
@@ -292,14 +295,17 @@ public final class ExpressiveProfile {
     /** Called inside clipCard, above the optional peer gradient and below the avatar and gifts. */
     public void drawWash(Canvas canvas, int width, int barHeight, int bottom, boolean peer) {
         if (width <= 0 || bottom <= barHeight + dp(6)) return;
+        int coverStyle = ProfileStudioStyle.cover(studioStyle);
+        if (coverStyle == ProfileStudioStyle.COVER_SOLID || peer && coverStyle != ProfileStudioStyle.COVER_DEFAULT) return;
         boolean rtl = LocaleController.isRTL;
         if (wash == null || washWidth != width || washRtl != rtl) {
             washWidth = width;
             washRtl = rtl;
-            int left = ExpressiveStyle.mix(colors.hero, colors.pastel(-32), colors.dark ? .18f : .34f);
-            int right = ExpressiveStyle.mix(colors.hero, colors.pastel(32), colors.dark ? .11f : .25f);
+            boolean aurora = coverStyle == ProfileStudioStyle.COVER_AURORA;
+            int left = readableAvatarSurface(ExpressiveStyle.mix(colors.hero, colors.pastel(aurora ? -70 : -32), aurora ? .55f : colors.dark ? .18f : .34f));
+            int right = readableAvatarSurface(ExpressiveStyle.mix(colors.hero, colors.pastel(aurora ? 80 : 32), aurora ? .48f : colors.dark ? .11f : .25f));
             wash = new LinearGradient(rtl ? width : 0, 0, rtl ? 0 : width, dp(142),
-                    new int[]{left, colors.hero, right}, null, Shader.TileMode.CLAMP);
+                    new int[]{left, heroColor, right}, null, Shader.TileMode.CLAMP);
         }
         art.setStyle(Paint.Style.FILL);
         art.setShader(wash);
@@ -345,6 +351,12 @@ public final class ExpressiveProfile {
 
     void drawOrnament(Canvas canvas, int width, int height, boolean peer, long elapsed) {
         if (width <= 0 || height <= dp(6)) return;
+        int coverStyle = ProfileStudioStyle.cover(studioStyle);
+        if (coverStyle == ProfileStudioStyle.COVER_SOLID || coverStyle == ProfileStudioStyle.COVER_AURORA) return;
+        if (coverStyle == ProfileStudioStyle.COVER_ORBIT) {
+            drawStudioOrbits(canvas, width, height, peer);
+            return;
+        }
         boolean motion = MaterialMotion.expressive();
         long time = motion ? elapsed % TURN_MS : 0;
         morph(time);
@@ -374,6 +386,30 @@ public final class ExpressiveProfile {
         float shimmer = (float) Math.sin(2 * Math.PI * time / 4800);
         drawSpark(canvas, width - dp(55), dp(33), dp(7) * (1f + .08f * shimmer));
         drawSpark(canvas, width - dp(39), dp(47), dp(3) * (1f - .13f * shimmer));
+        canvas.restoreToCount(save);
+    }
+
+    private void drawStudioOrbits(Canvas canvas, int width, int height, boolean peer) {
+        int save = canvas.save();
+        if (LocaleController.isRTL) { canvas.translate(width, 0); canvas.scale(-1, 1); }
+        canvas.translate(width - dp(22), dp(28));
+        canvas.rotate(-28f);
+        art.setColor(peer ? 0xffffffff : colors.primary);
+        art.setShader(null);
+        float reveal = Math.min(1f, height / (float) dp(120));
+        art.setStyle(Paint.Style.FILL);
+        art.setAlpha(Math.round(15 * reveal));
+        canvas.drawOval(-dp(92), -dp(35), dp(92), dp(35), art);
+        art.setStyle(Paint.Style.STROKE);
+        art.setStrokeWidth(dp(1));
+        for (int i = 0; i < 4; i++) {
+            art.setAlpha(Math.round((48 - i * 8) * reveal));
+            int x = dp(50 + i * 20), y = dp(22 + i * 12);
+            canvas.drawOval(-x, -y, x, y, art);
+        }
+        art.setStyle(Paint.Style.FILL);
+        art.setAlpha(Math.round(160 * reveal));
+        drawSpark(canvas, -dp(66), dp(20), dp(6));
         canvas.restoreToCount(save);
     }
 
@@ -429,7 +465,7 @@ public final class ExpressiveProfile {
 
         @Override protected void onDraw(Canvas canvas) {
             if (available <= dp(6) || cardWidth <= 0) return;
-            if (active && hasWindowFocus() && getWindowVisibility() == VISIBLE && isShown() && MaterialMotion.expressive()) {
+            if (ProfileStudioStyle.cover(studioStyle) == ProfileStudioStyle.COVER_DEFAULT && active && hasWindowFocus() && getWindowVisibility() == VISIBLE && isShown() && MaterialMotion.expressive()) {
                 long now = SystemClock.uptimeMillis();
                 if (lastFrame != 0) elapsed = (elapsed + now - lastFrame) % TURN_MS;
                 lastFrame = now;
@@ -614,7 +650,7 @@ public final class ExpressiveProfile {
         grid.removeAllViews();
         grid.setOrientation(LinearLayout.VERTICAL);
         grid.setPadding(dp(14), dp(10), dp(14), dp(12));
-        boolean single = grid.getResources().getConfiguration().fontScale > 1.35f;
+        boolean single = ProfileStudioStyle.list(studioStyle) || grid.getResources().getConfiguration().fontScale > 1.35f;
         if (tiles.isEmpty()) grid.setPadding(0, 0, 0, 0);
         LinearLayout pair = null;
         for (int i = 0; i < tiles.size(); i++) {

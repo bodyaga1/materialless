@@ -94,7 +94,7 @@ def restore_jvm(tmp_path_factory):
         methods += "\nstatic JsonObject parseCloudSettings(String json, boolean includeApiKeys) throws JSONException { throw new UnsupportedOperationException(); }"
     methods += "\n" + re.search(r"(?m)^    private record CloudChange\([^\n]+\) \{\}$", source).group(0)
     policy = re.sub(r"(?m)^package .*;\n", "", (BASE / "SettingsBackupPolicy.java").read_text(encoding="utf-8"), count=1)
-    policy = re.sub(r"(?m)^import .*;\n", "", policy)
+    policy = re.sub(r"(?m)^import .*;\n", "", policy).replace("app.exteraless.features.AvatarShapeIds", "AvatarShapeIds").replace("app.exteraless.settingslist.AvatarFrameValues", "AvatarFrameValues").replace("app.exteraless.settingslist.AvatarPhotoCropValues", "AvatarPhotoCropValues")
     # Exercise the actual sticker restore and framing decoder as well as policy.
     # The JVM stub provides tiny synthetic documents, active account slots and
     # an import queue recorder; real Telegram TL documents/SQLite are not run.
@@ -108,7 +108,7 @@ def restore_jvm(tmp_path_factory):
     fixture = FIXTURE.read_text(encoding="utf-8").replace("// PRODUCTION_STICKER_RESTORE", fave_methods)
     if not gson:
         fixture = re.sub(r"(?m)^import com\.google\.gson\..*;\n", "", fixture) + TYPED_JSON_STUBS
-    combined = "import java.io.*;\n" + fixture + "\nclass SettingsBackupHelper {\n" + methods + "\n}\n" + policy + "\n" + serialized
+    combined = "import app.exteraless.features.AvatarShapeIds;\nimport app.exteraless.settingslist.AvatarFrameValues;\nimport app.exteraless.settingslist.AvatarPhotoCropValues;\nimport java.io.*;\n" + fixture + "\nclass SettingsBackupHelper {\n" + methods + "\n}\n" + policy + "\n" + serialized
     names = sorted(set(re.findall(r"R\.string\.(\w+)", combined)))
     combined += "\nclass R { static class string {\n" + "\n".join(f"static final int {name} = {i};" for i, name in enumerate(names, 1)) + "\n} }\n"
     # LocaleController.getString is the existing static import in production.
@@ -116,13 +116,13 @@ def restore_jvm(tmp_path_factory):
     harness = target / "SettingsBackupRestoreFixture.java"
     harness.write_text(combined, encoding="utf-8")
     compiler_cp = ["-cp", str(gson)] if gson else []
-    subprocess.run([javac, "-encoding", "UTF-8", *compiler_cp, "-d", str(target), str(harness)], check=True, timeout=30)
+    subprocess.run([javac, "-encoding", "UTF-8", *compiler_cp, "-d", str(target), str(harness), str(JAVA / "app/exteraless/features/AvatarShapeIds.java"), str(JAVA / "app/exteraless/settingslist/AvatarFrameValues.java"), str(JAVA / "app/exteraless/settingslist/AvatarPhotoCropValues.java")], check=True, timeout=30)
     return java, os.pathsep.join((str(target), str(gson))) if gson else str(target), bool(gson)
 
 
 @pytest.mark.parametrize("scenario", ["all-filtered", "unchanged", "mixed-ranges", "range-bounds", "invalid-range-only", "legacy-portable", "strict-wire", "cloud-credential-consent",
                                       "cloud-rollback", "cloud-rollback-concurrent", "local-compatibility",
-                                      "local-all-filtered", "local-unchanged", "local-mixed",
+                                      "local-all-filtered", "local-unchanged", "local-mixed", "local-avatar-shape",
                                       "local-stickers-only", "local-invalid-stickers", "local-stickers-and-filtered",
                                       "local-stickers-failure", "local-partial-failure", "local-sticker-enable-failure", "local-legacy-entry",
                                       "local-stickers-relog-same-uid",

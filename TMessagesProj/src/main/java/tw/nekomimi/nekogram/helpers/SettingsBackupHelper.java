@@ -366,9 +366,12 @@ public final class SettingsBackupHelper {
         Map<String, Map<String, Object>> sections = new LinkedHashMap<>();
         Map<String, Object> features = new LinkedHashMap<>();
         for (Map.Entry<String, ?> entry : context.getSharedPreferences("materialless_features", Context.MODE_PRIVATE).getAll().entrySet()) {
-            if (SettingsBackupPolicy.allowsKey("materialless_features", entry.getKey(), false) && entry.getValue() instanceof Boolean) {
-                features.put(entry.getKey(), entry.getValue());
-            }
+            String key = entry.getKey();
+            Object value = entry.getValue();
+            if (!SettingsBackupPolicy.allowsKey("materialless_features", key, false)) continue;
+            boolean allowed = SettingsBackupPolicy.avatarStyleInt(key)
+                    ? validCloudValue("materialless_features", key, value, false) : value instanceof Boolean;
+            if (allowed) features.put(key, value);
         }
         sections.put("materialless_features", Collections.unmodifiableMap(features));
         Map<String, ?> fonts = context.getSharedPreferences("materialless_fonts", Context.MODE_PRIVATE).getAll();
@@ -433,7 +436,8 @@ public final class SettingsBackupHelper {
                 else if (encodedFloat) return Float.isFinite(value.getAsFloat());
                 else {
                     int number = value.getAsBigDecimal().intValueExact();
-                    if ("mainconfig".equals(section) && SettingsBackupPolicy.CHAT_BACKDROP.equals(key)) {
+                    if (("mainconfig".equals(section) && SettingsBackupPolicy.CHAT_BACKDROP.equals(key))
+                            || ("materialless_features".equals(section) && SettingsBackupPolicy.avatarStyleInt(key))) {
                         return SettingsBackupPolicy.validCloudInt(key, number);
                     }
                 }

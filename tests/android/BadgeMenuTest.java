@@ -1,5 +1,6 @@
 import app.exteraless.badges.BadgesRepository;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.BiConsumer;
 import java.util.function.IntConsumer;
@@ -7,51 +8,65 @@ import java.util.function.IntConsumer;
 class BadgeMenuTest {
     boolean closed, isFinished;
     int published;
-    interface Click {void click(Object dialog, int index);}
-    static class AlertDialog {
-        static class Builder {
-            Click actions;
-            Builder(Object context) {assert context != null;}
-            void setTitle(CharSequence title) {}
-            void setItems(CharSequence[] labels, Click click) {actions = click;}
-            Click create() {return actions;}
+    static class R {
+        static class drawable {
+            static final int baseline_code_24 = 1, msg_add = 2, msg_delete = 3, msg_edit = 4;
         }
     }
-    Click action;
+    record Action(CharSequence label, int icon, boolean destructive, Runnable select) {}
+    static class ExpressiveActionSheet {
+        final CharSequence title;
+        final List<Action> actions = new ArrayList<>();
+        ExpressiveActionSheet(Object context, Object resourcesProvider, CharSequence title) {
+            assert context != null;
+            this.title = title;
+        }
+        void addAction(CharSequence label, int icon, boolean destructive, Runnable select) {
+            actions.add(new Action(label, icon, destructive, select));
+        }
+    }
+    ExpressiveActionSheet sheet;
     Consumer<String> input;
-    Consumer<Long> emoji;
+    BiConsumer<Long, String> editor;
+    long editorDocument;
+    String editorCaption;
     boolean ready() {return !closed;}
     static String tr(String ru, String en) {return en;}
     Object getParentActivity() {return closed ? null : this;}
+    Object getResourceProvider() {return null;}
+    boolean isRemovingFromStack() {return false;}
     String userTitle(long id) {return Long.toString(id);}
-    void showDialog(Click callback) {action = callback;}
-    void addBadgeTo(long id) {throw new AssertionError();}
-    void pickEmoji(Consumer<Long> callback) {emoji = callback;}
+    void showDialog(ExpressiveActionSheet value) {sheet = value;}
+    void tap(int index) {
+        var current = sheet;
+        sheet = null;
+        current.actions.get(index).select().run();
+    }
     void prompt(String title, String value, boolean secret, Consumer<String> callback) {input = callback;}
     void publish(String message) {published++;}
     void update() {}
     void toast(boolean ok, String message) {assert !ok;}
     static class BaseFragment extends BadgeMenuTest {}
     static class BadgePicker {
-        static void showActions(BadgeMenuTest host, CharSequence title, CharSequence[] labels, IntConsumer select) {
-            host.action = (dialog, index) -> select.accept(index);
-        }
+        // PICKER_ACTIONS
         static void show(BadgeMenuTest host, CharSequence recipient, long id, String text, BiConsumer<Long, String> apply) {
-            host.emoji = document -> apply.accept(document, text);
+            assert recipient.equals("12");
+            host.editorDocument = id;
+            host.editorCaption = text;
+            host.editor = apply;
         }
     }
     static boolean ready(BaseFragment f) {return f.ready();}
     static String title(BaseFragment f, long id) {return f.userTitle(id);}
-    static void addBadge(BaseFragment f, long id) {f.addBadgeTo(id);}
     static void publish(BaseFragment f, String text) {f.publish(text);}
     static void toast(BaseFragment f, boolean ok, String text) {f.toast(ok, text);}
-    static void pickEmoji(BaseFragment f, Consumer<Long> callback) {f.pickEmoji(callback);}
     static void prompt(BaseFragment f, String title, String value, Consumer<String> callback) {f.input = callback;}
     // ADMIN_MENU
 
     void run(String scenario) {
         var repo = BadgesRepository.INSTANCE;
         repo.addBadge(12, 77, "second");
+        if (scenario.endsWith("-full")) repo.addBadge(12, 78, "third");
         if (scenario.startsWith("grant-")) {
             BaseFragment fragment = new BaseFragment();
             showEntryMenu(fragment, repo.get(12));
@@ -64,23 +79,49 @@ class BadgeMenuTest {
 
     void choose(String scenario) {
         var repo = BadgesRepository.INSTANCE;
+        boolean full = scenario.equals("menu-full");
+        assert sheet.title.equals("12");
+        int badge = R.drawable.baseline_code_24, add = R.drawable.msg_add, delete = R.drawable.msg_delete;
+        checkActions(full
+                ? List.of("Badge 1: кофе", "Badge 2: second", "Badge 3: third", "Revoke all badges")
+                : List.of("Add a badge", "Badge 1: кофе", "Badge 2: second", "Revoke all badges"),
+                full ? new int[]{badge, badge, badge, delete} : new int[]{add, badge, badge, delete});
+        if (scenario.equals("menu-add")) {
+            tap(0);
+            assert editor != null && editorDocument == 0 && editorCaption.isEmpty();
+            editor.accept(78L, "third");
+            assert published == 1 && repo.get(12).badges.size() == 3;
+            assert repo.get(12).badges.get(2).documentId == 78 && repo.get(12).badges.get(2).text.equals("third");
+            return;
+        }
+        if (scenario.equals("menu-all-current")) {
+            tap(3);
+            assert repo.get(12) == null && published == 1;
+            return;
+        }
         if (scenario.equals("menu-all")) {
             repo.addBadge(12, 78, "third");
-            action.click(null, 3);
+            tap(3);
             assert repo.get(12) != null && repo.get(12).badges.size() == 3 && published == 0;
             return;
         }
         if (scenario.equals("menu-old-entry")) repo.removeBadge(12, 0);
-        action.click(null, 1);
+        tap(full ? 0 : 1);
+        assert sheet.title.equals("Badge 1");
+        checkActions(List.of("Change emoji", "Edit text", "Revoke this badge"),
+                new int[]{R.drawable.msg_edit, R.drawable.msg_edit, delete});
         if (scenario.equals("menu-revoke")) {
             repo.removeBadge(12, 0);
-            action.click(null, 2);
+            tap(2);
+        } else if (scenario.equals("menu-revoke-current") || full) {
+            tap(2);
         } else if (scenario.equals("menu-emoji")) {
-            action.click(null, 0);
+            tap(0);
+            assert editor != null && editorDocument == 51 && editorCaption.equals("кофе");
             repo.removeBadge(12, 0);
-            emoji.accept(98L);
+            editor.accept(98L, editorCaption);
         } else {
-            action.click(null, 1);
+            tap(1);
             if (scenario.equals("menu-edit")) repo.removeBadge(12, 0);
             if (scenario.equals("menu-closed")) closed = isFinished = true;
             input.accept("edited");
@@ -89,10 +130,23 @@ class BadgeMenuTest {
         assert after != null;
         if (scenario.equals("menu-update")) {
             assert published == 1 && after.documentId == 51 && after.text.equals("edited");
+        } else if (scenario.equals("menu-revoke-current") || full) {
+            assert published == 1 && after.badges.size() == (full ? 2 : 1) && after.documentId == 77 && after.text.equals("second");
+            if (full) assert after.badges.get(1).documentId == 78 && after.badges.get(1).text.equals("third");
         } else if (closed) {
             assert published == 0 && after.text.equals("кофе");
         } else {
             assert published == 0 && after.documentId == 77 && after.text.equals("second");
+        }
+    }
+
+    void checkActions(List<String> labels, int[] icons) {
+        assert sheet.actions.size() == labels.size();
+        for (int i = 0; i < labels.size(); i++) {
+            Action action = sheet.actions.get(i);
+            assert action.label().equals(labels.get(i)) : action.label();
+            assert action.icon() == icons[i] : action.icon();
+            assert action.destructive() == (i == labels.size() - 1);
         }
     }
 }

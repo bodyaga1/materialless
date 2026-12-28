@@ -2825,6 +2825,13 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         return false;
     }
 
+    int getRemainingStoryTopInset() {
+        // The container normally already starts below the system bars/cutout.
+        final int containerInset = containerView != null && containerView.getLayoutParams() instanceof ViewGroup.MarginLayoutParams lp
+                ? lp.topMargin : 0;
+        return Math.max(0, AndroidUtilities.statusBarHeight - containerInset);
+    }
+
     public void setKeyboardHeightFromParent(int keyboardHeight) {
         if (realKeyboardHeight != keyboardHeight) {
             realKeyboardHeight = keyboardHeight;

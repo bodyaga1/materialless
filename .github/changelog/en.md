@@ -515,3 +515,41 @@
 
 **Build**
 - Beta 12 includes all Beta 11 changes; Android build code 1357.
+
+## 1.9.3 v11
+
+**Profile Studio**
+- Open Profile Studio from a profile’s More menu, or from Settings → materialless → Appearance and navigation to edit your own profile. Preview changes before applying them.
+- Choose from five presets, four cover styles and seven palette options. Set avatar placement and display action cards as a grid or a list. Customizations are saved per profile on this device.
+- Copy and import a short style code to transfer the look without including photos or account data.
+
+**Avatars and profile photos**
+- The avatar picker offers 40 shapes; the arch was removed. Customize the frame style, thickness and color, or turn the frame off.
+- Zoom and move your profile photo inside its avatar shape without editing or re-uploading the original. “Colors from avatar” can match the profile card and buttons to the photo.
+- Avatar previews and the Settings header use the correct account for photos and colors when multiple accounts are active.
+- The full-screen profile photo viewer uses a square image area and follows the current light or dark theme instead of always using the dark media palette.
+
+**Stories**
+- The story header and action buttons have more room. The compact reply bar smoothly expands into the composer as the keyboard opens, with the story and reaction controls repositioned so they remain visible.
+
+**Build**
+- Beta 13 includes the changes from Beta 12; Android build code 1358.
+
+## 1.9.3-beta.13
+
+**Profile Studio**
+- Open Profile Studio from a profile’s More menu, or from Settings → materialless → Appearance and navigation to edit your own profile. Preview changes before applying them.
+- Choose from five presets, four cover styles and seven palette options. Set avatar placement and display action cards as a grid or a list. Customizations are saved per profile on this device.
+- Copy and import a short style code to transfer the look without including photos or account data.
+
+**Avatars and profile photos**
+- The avatar picker offers 40 shapes; the arch was removed. Customize the frame style, thickness and color, or turn the frame off.
+- Zoom and move your profile photo inside its avatar shape without editing or re-uploading the original. “Colors from avatar” can match the profile card and buttons to the photo.
+- Avatar previews and the Settings header use the correct account for photos and colors when multiple accounts are active.
+- The full-screen profile photo viewer uses a square image area and follows the current light or dark theme instead of always using the dark media palette.
+
+**Stories**
+- The story header and action buttons have more room. The compact reply bar smoothly expands into the composer as the keyboard opens, with the story and reaction controls repositioned so they remain visible.
+
+**Build**
+- Beta 13 includes the changes from Beta 12; Android build code 1358.

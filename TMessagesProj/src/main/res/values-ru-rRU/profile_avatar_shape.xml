@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ProfileAvatarShape">Форма аватара</string>
+    <string name="ProfileAvatarShapeCircle">Круг</string>
+    <string name="ProfileAvatarShapeSquare">Скруглённый квадрат</string>
+    <string name="ProfileAvatarShapeSquircle">Сквиркл</string>
+    <string name="ProfileAvatarShapeDiamond">Ромб</string>
+    <string name="ProfileAvatarShapePentagon">Пятиугольник</string>
+    <string name="ProfileAvatarShapeHexagon">Шестиугольник</string>
+    <string name="ProfileAvatarShapeOctagon">Восьмиугольник</string>
+    <string name="ProfileAvatarShapeHeart">Сердце</string>
+    <string name="ProfileAvatarShapeClover">Клевер</string>
+    <string name="ProfileAvatarShapeSixPetals">Цветок с 6 лепестками</string>
+    <string name="ProfileAvatarShapeCookie">Печенька</string>
+    <string name="ProfileAvatarShapeSoftStar">Мягкая звезда</string>
+    <string name="ProfileAvatarShapeThreePetals">Цветок с 3 лепестками</string>
+    <string name="ProfileAvatarShapeFivePetals">Цветок с 5 лепестками</string>
+    <string name="ProfileAvatarShapeEightPetals">Цветок с 8 лепестками</string>
+    <string name="ProfileAvatarShapeSixPointStar">Шестиконечная звезда</string>
+    <string name="ProfileAvatarShapeSlanted">Скос</string>
+    <string name="ProfileAvatarShapeTiltedOval">Наклонный овал</string>
+    <string name="ProfileAvatarShapeTiltedPill">Наклонная пилюля</string>
+    <string name="ProfileAvatarShapeMaterialTriangle">Треугольник Material</string>
+    <string name="ProfileAvatarShapeArrow">Стрела</string>
+    <string name="ProfileAvatarShapeFan">Веер</string>
+    <string name="ProfileAvatarShapeSemicircle">Полукруг</string>
+    <string name="ProfileAvatarShapeClamshell">Ракушка</string>
+    <string name="ProfileAvatarShapeGem">Самоцвет</string>
+    <string name="ProfileAvatarShapeSunny">Солнце</string>
+    <string name="ProfileAvatarShapeVerySunny">Лучистое солнце</string>
+    <string name="ProfileAvatarShapeCookie6">Печенье 6</string>
+    <string name="ProfileAvatarShapeCookie7">Печенье 7</string>
+    <string name="ProfileAvatarShapeCookie9">Печенье 9</string>
+    <string name="ProfileAvatarShapeCookie12">Печенье 12</string>
+    <string name="ProfileAvatarShapeClover4">Клевер 4</string>
+    <string name="ProfileAvatarShapeClover8">Клевер 8</string>
+    <string name="ProfileAvatarShapeBurst">Вспышка</string>
+    <string name="ProfileAvatarShapeSoftBurst">Мягкая вспышка</string>
+    <string name="ProfileAvatarShapeBoom">Взрыв</string>
+    <string name="ProfileAvatarShapeSoftBoom">Мягкий взрыв</string>
+    <string name="ProfileAvatarShapeMaterialFlower">Цветок Material</string>
+    <string name="ProfileAvatarShapeGhostish">Призрак</string>
+    <string name="ProfileAvatarShapeBun">Булочка</string>
+</resources>

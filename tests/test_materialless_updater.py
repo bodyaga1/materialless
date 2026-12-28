@@ -36,7 +36,7 @@ class MateriallessUpdaterTests(unittest.TestCase):
         self.run_java("ReleaseChangelogTest", source,
                       JAVA / "app/exteraless/updater/ReleaseChangelog.java")
 
-    def test_history_revision_chips_use_v_numbers_for_beta_builds(self):
+    def test_history_revision_chips_distinguish_stable_and_beta_builds(self):
         source = (JAVA / "app/exteraless/updater/ExpressiveChangelog.java").read_text(encoding="utf-8")
         start = source.index("String chipTitle =")
         end = source.index(";", start) + 1
@@ -58,11 +58,18 @@ public class RevisionChipTitleTest {
     public static void main(String[] args) {
         expect("1.9.3 v1", "v1");
         expect("1.9.3 v2", "v2");
-        expect("1.9.3-beta.3", "v3");
-        expect("1.9.3-beta.12", "v12");
-        if (!ReleaseChangelog.isBeta("1.9.3-beta.3")
-                || ReleaseChangelog.betaNumber("1.9.3-beta.3") != 3) {
-            throw new AssertionError("Beta identity must remain unchanged");
+        expect("1.9.3-beta.3", "Beta 3");
+        expect("1.9.3-beta.12", "Beta 12");
+        expect("1.9.3-beta.13", "Beta 13");
+        expect("1.9.3-beta.0", "Beta");
+        expect("1.9.3-beta.2147483648", "Beta");
+        if (!ReleaseChangelog.isBeta("1.9.3-beta.13")
+                || ReleaseChangelog.betaNumber("1.9.3-beta.13") != 13
+                || !ReleaseChangelog.base("1.9.3-beta.13").equals("1.9.3")
+                || ReleaseChangelog.isBeta("1.9.3-beta.invalid")
+                || ReleaseChangelog.betaNumber("1.9.3-beta.invalid") != 0
+                || ReleaseChangelog.isBeta("1.9.3 v2")) {
+            throw new AssertionError("Beta identity must remain distinct from stable revisions and malformed labels");
         }
     }
 }
@@ -581,9 +588,9 @@ public class SaveHeaderTest {
             stubs = {
                 "org/telegram/messenger/R.java": "package org.telegram.messenger;public class R {public static class drawable {"
                     + "".join(f"public static final int {name}=1;" for name in sorted(set(re.findall(r"R\.drawable\.(\w+)", rows))))
-                    + "}public static class string {public static int OpenExteraBadges=1;}}",
+                    + "}public static class string {" + "".join(f"public static final int {name}=1;" for name in sorted(set(re.findall(r"R\.string\.(\w+)", rows)))) + "}}",
                 "org/telegram/messenger/LocaleController.java": 'package org.telegram.messenger;public class LocaleController {public static String getString(int i){return "Badges";}}',
-                "org/telegram/messenger/UserConfig.java": "package org.telegram.messenger;public class UserConfig {public static int MAX_ACCOUNT_COUNT=1;public static UserConfig getInstance(int a){return new UserConfig();}public boolean isClientActivated(){return false;}public long getClientUserId(){return 1;}public static boolean isValidAccount(int account){return false;}}",
+                "org/telegram/messenger/UserConfig.java": "package org.telegram.messenger;public class UserConfig {public static int MAX_ACCOUNT_COUNT=1;public static UserConfig getInstance(int a){return new UserConfig();}public boolean isClientActivated(){return false;}public Object getCurrentUser(){return new Object();}public long getClientUserId(){return 1;}public static boolean isValidAccount(int account){return false;}}",
                 "org/telegram/messenger/NotificationCenter.java": "package org.telegram.messenger;public class NotificationCenter {public static int localFolderIconsChanged=1;public static NotificationCenter getInstance(int a){return new NotificationCenter();}public void postNotificationName(int id){}}",
                 "org/telegram/messenger/MediaDataController.java": "package org.telegram.messenger;public class MediaDataController {public static MediaDataController getInstance(int a){return new MediaDataController();}public void buildShortcuts(){}}",
                 "android/os/Build.java": 'package android.os;public class Build {public static final class VERSION {public static int SDK_INT=37;}public static String MANUFACTURER="Nothing";}',

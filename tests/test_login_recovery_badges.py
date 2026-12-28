@@ -1,4 +1,4 @@
-"""Exercise the real delayed login onShow callbacks with classic and static Material badges."""
+"""Exercise delayed login callbacks with the restored animations and static fallback."""
 import shutil
 import subprocess
 from pathlib import Path
@@ -55,8 +55,13 @@ public class LoginRecoveryBadgesTest {
         void startAnimation() { throw new AssertionError("Unexpected image receiver"); }
     }
     static class RLottieDrawable {
+        final int resource, width, height;
         int resets, starts;
-        RLottieDrawable(int id, int w, int h, boolean flag, int[] colors) {}
+        RLottieDrawable(int id, int w, int h, boolean flag, int[] colors) {
+            resource = id;
+            width = w;
+            height = h;
+        }
         void setMasterParent(RLottieImageView view) {}
         void setAutoRepeat(int repeats) {}
         void beginApplyLayerColors() {}
@@ -108,24 +113,41 @@ public class LoginRecoveryBadgesTest {
     public static void main(String[] args) {
         for (boolean active : new boolean[] {false, true}) {
             LoginTheme.active = active;
-            Screen view = new Screen(new Context());
-            RLottieImageView badge = view.BADGE;
-            RLottieDrawable animation = badge.getAnimatedDrawable();
-            check(STATIC_MATERIAL && active ? badge.resource != 0 && animation == null : animation != null,
-                "Constructor must select the real static/animated branch");
-            Field focus = FOCUS;
-            for (int visit = 1; visit <= 2; visit++) {
-                view.onShow();
-                check(focus.focused == visit - 1, "Focus must wait for delayed callback");
-                AndroidUtilities.runPending();
-                check(view.shows == visit && focus.focused == visit, "Focus lost after delayed callback");
-                EXTRA_CHECKS
-                if (STATIC_MATERIAL && active) {
-                    check(badge.getAnimatedDrawable() == null && !badge.playing,
-                        "Static Material badge must stay static");
-                } else {
-                    check(animation.resets == visit && animation.starts == visit,
-                        "Classic animation must restart on each visit");
+            for (boolean staticFallback : new boolean[] {false, true}) {
+                Screen view = new Screen(new Context());
+                RLottieImageView badge = view.BADGE;
+                RLottieDrawable animation = badge.getAnimatedDrawable();
+                // Both modes use Telegram's original animation since the deliberate
+                // password (Beta 6) and email / recovery (Beta 9) design restorations.
+                check(badge.resource == 0 && animation != null &&
+                        animation.resource == ANIMATION_RESOURCE && animation.width == 120 && animation.height == 120,
+                    "Constructor must preserve the restored 120dp Telegram animation in both themes");
+                check(!badge.autoRepeat, "The badge must not repeat continuously");
+                // Also exercise the actual null-drawable guard, independently of the
+                // current constructor's animation-only design.
+                if (staticFallback) {
+                    badge.setImageResource(R.drawable.msg_email_solar);
+                    check(badge.getAnimatedDrawable() == null && !badge.playing, "Static fallback must be inert");
+                }
+                Field focus = FOCUS;
+                for (int visit = 1; visit <= 2; visit++) {
+                    view.onShow();
+                    check(focus.focused == visit - 1, "Focus must wait for delayed callback");
+                    check(animation.resets == (staticFallback ? 0 : visit - 1) &&
+                            animation.starts == (staticFallback ? 0 : visit - 1),
+                        "Lottie restart must wait for delayed callback");
+                    AndroidUtilities.runPending();
+                    check(view.shows == visit && focus.focused == visit, "Focus lost after delayed callback");
+                    EXTRA_CHECKS
+                    if (staticFallback) {
+                        check(badge.getAnimatedDrawable() == null && badge.resource == R.drawable.msg_email_solar &&
+                                !badge.playing && animation.starts == 0 && animation.resets == 0,
+                            "Static fallback must stay static and never restart a stale animation");
+                    } else {
+                        check(badge.getAnimatedDrawable() == animation && animation.resets == visit &&
+                                animation.starts == visit && badge.playing,
+                            "The standard animation must restart on each visit");
+                    }
                 }
             }
         }
@@ -139,9 +161,10 @@ public class LoginRecoveryBadgesTest {
      'check(focus.selection == 4 && focus.keyboard == visit, "Password cursor/keyboard lost");'),
     ("LoginActivitySetupEmail", "inboxImageView", "view.emailField",
      'check(focus.keyboard == visit, "Email keyboard lost");'),
-    ("LoginActivityRecoverView", "inboxImageView", "view.codeFieldContainer.codeField[0]", ""),
+    ("LoginActivityRecoverView", "inboxImageView", "view.codeFieldContainer.codeField[0]",
+     'check(focus.keyboard == 0, "Recovery must preserve focus without an explicit keyboard request");'),
 ])
-def test_static_login_badge_callbacks_preserve_focus_and_classic_animation(tmp_path, screen, badge, focus, extra):
+def test_login_badge_callbacks_preserve_focus_and_animation(tmp_path, screen, badge, focus, extra):
     if not shutil.which("javac"):
         pytest.skip("JDK required")
     source = (UI / "LoginActivity.java").read_text(encoding="utf-8")
@@ -165,6 +188,7 @@ def test_static_login_badge_callbacks_preserve_focus_and_classic_animation(tmp_p
                        .replace("// PRODUCTION_SHOW", java_block(source, "public void onShow()", after))
                        .replace("view.BADGE", "view." + badge).replace("FOCUS", focus)
                        .replace("EXTRA_CHECKS", extra)
-                       .replace("STATIC_MATERIAL", "false" if badge == "lockImageView" else "true"), encoding="utf-8")
+                       .replace("ANIMATION_RESOURCE", "R.raw.tsv_setup_intro" if badge == "lockImageView" else "R.raw.tsv_setup_mail"),
+                       encoding="utf-8")
     subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(tmp_path), str(harness)], check=True)
     subprocess.run(["java", "-ea", "-cp", str(tmp_path), "LoginRecoveryBadgesTest"], check=True)

@@ -82,6 +82,9 @@ public class SettingsNavigationTest {
         static final String CENTERED_PROFILE="centered_profile";
         static int avatarPosition=1;
         static int profileAvatarPosition(){return avatarPosition;}
+        static int profileAvatarShape(){return 2;}
+        static final String PROFILE_AVATAR_PALETTE="profile_avatar_palette";
+        static boolean profileAvatarPalette(){return expressiveSettings() && bool(PROFILE_AVATAR_PALETTE);}
         static boolean centeredProfile(){return expressiveSettings() && avatarPosition==1;}
         static boolean scrollAppear(){return values.getOrDefault(SCROLL_APPEAR,true);}
         static boolean scrollBlur(){return values.getOrDefault(SCROLL_BLUR,true);}
@@ -100,6 +103,19 @@ public class SettingsNavigationTest {
         static boolean chatHeaderStackBlur(){return values.getOrDefault(CHAT_HEADER_STACK_BLUR, headerPlateBlur());}
         static boolean separateMediaActions(){return bool(SEPARATE_MEDIA_ACTIONS);}
         static boolean expressiveSettings(){return bool(EXPRESSIVE_SETTINGS);} static boolean inputPlate(){return bool(INPUT_PLATE);} static boolean inputPlateBlur(){return bool(INPUT_PLATE_BLUR);} static boolean headerPlate(){return bool(HEADER_PLATE);} static boolean hideUnusedSettings(){return bool(HIDE_UNUSED_SETTINGS);} static boolean hideViaBot(){return bool(HIDE_VIA_BOT);} static boolean hideShortcuts(){return bool(HIDE_SHORTCUTS);} static boolean unlinkedStickers(){return bool(UNLINKED_STICKERS);} static boolean inAppEnabled(){return bool(IN_APP);} static int splashSpeed(){return 1;}
+    }
+    static class ProfileStudioEditor { static String title(){return "Profile studio";} }
+    static class AvatarShapePicker {
+        static String title(){return "Avatar shape";}
+        static String name(int id){return id == 2 ? "Squircle" : "Shape " + id;}
+    }
+    static class AvatarFramePicker {
+        static String title(){return "Avatar frame";}
+        static String summary(){return "Single";}
+    }
+    static class AvatarPhotoCropPicker {
+        static String title(){return "Avatar photo crop";}
+        static String summary(){return "Default";}
     }
     static class MessageMotion { static final String ENABLED="motion"; static boolean enabled(){return BuiltInFeatures.bool(ENABLED);} }
     static class QuickStickers { static final String ENABLED="stickers"; static boolean enabled(){return BuiltInFeatures.bool(ENABLED);} }
@@ -171,6 +187,10 @@ public class SettingsNavigationTest {
         void toggleRedesigns(){BuiltInFeatures.setBool(BuiltInFeatures.MATERIALLESS_REDESIGNS,!BuiltInFeatures.redesignsEnabled());refreshDesign();}
         int avatarChoiceOpen;
         void chooseAvatarPosition(){avatarChoiceOpen++;}
+        void chooseProfileStudio(){avatarChoiceOpen++;}
+        void chooseAvatarShape(){avatarChoiceOpen++;}
+        void chooseAvatarFrame(){avatarChoiceOpen++;}
+        void chooseAvatarCrop(){avatarChoiceOpen++;}
         void refreshDesign(){updateRows();} void chooseCardSize(){} void choosePlateStyle(){} void chooseScrollBlurStrength(){}
         Row find(String key){for(Row row:rows)if(key.equals(row.key))return row;throw new AssertionError("Missing setting "+key+" on page "+page);}
         Fragment open(String key){opened=null;find(key).action.run();return opened;}
@@ -247,6 +267,9 @@ public class SettingsNavigationTest {
         // The new chat-only blur row is appended to the stable search IDs, rather than shifting any old result.
         if (redesign) expected.put(offset++, "chatHeaderStackBlur");
         if (redesign && AppearanceConfig.md3Player()) expected.put(offset++, "musicPlayerStyle");
+        if (redesign && expressive) {
+            for(String key:List.of("profileAvatarShape","profileAvatarFrame","profileAvatarCrop","profileAvatarPalette","profileStudio")) expected.put(offset++,key);
+        }
         expect(screen.getSearchRows().equals(expected), "visual grouping changed legacy search GUID offsets");
         for (String key : expected.values()) {
             expect(key.equals(screen.rows.get(screen.rowMap.get(key)).key), "deep link no longer points to visible row: " + key);
@@ -279,7 +302,7 @@ public class SettingsNavigationTest {
                             if (redesign) {
                                 expected.addAll(List.of("expressiveSettings", "appearance", "cardSize", "fontFamily"));
                                 if (sdk >= 31) expected.add("customAccents");
-                                if (expressive) expected.add("centeredProfile");
+                                if (expressive) expected.addAll(List.of("profileStudio", "centeredProfile", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette"));
                                 expected.addAll(List.of("@Motion and transitions", "materialMotion", "springNavigation",
                                         "sectionAnimationEditor", "profileDropdownMotion", "scrollAppear", "scrollAnimationEditor"));
                                 if (sdk >= 31) expected.addAll(List.of("scrollBlur", "scrollBlurStrength"));
@@ -298,7 +321,7 @@ public class SettingsNavigationTest {
                                     + ", expressive=" + expressive + ", cards=" + cards + ": " + actual);
                             // Direct case-insensitive links must resolve before presentation, but never invent a gated row.
                             for (String key : List.of("inputPlate", "customAccents", "centeredProfile", "chatBackdrop",
-                                    "scrollBlur", "hideUnusedSettings", "musicPlayerStyle")) {
+                                    "scrollBlur", "hideUnusedSettings", "musicPlayerStyle", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette", "profileStudio")) {
                                 boolean available = screen.rowMap.containsKey(key);
                                 MateriallessSettingsActivity destination =
                                         MateriallessSettingsActivity.forRow(key.toUpperCase(Locale.ROOT));

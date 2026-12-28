@@ -52,7 +52,7 @@ import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.RadialProgress;
 import org.telegram.ui.ProfileActivity;
 
-import app.exteraless.settingslist.ExpressiveProfile;
+import app.exteraless.settingslist.ProfileAvatarShape;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -883,22 +883,26 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
         final Path path = new Path();
         final PathMeasure measure = new PathMeasure();
         final RectF rect = new RectF();
+        int shapeRevision = -1;
 
-        void update(RectF bounds) {
-            if (rect.equals(bounds)) return;
+        void update(RectF bounds, ProfileAvatarShape.Morph shape) {
+            int revision = shape.update();
+            if (rect.equals(bounds) && shapeRevision == revision) return;
+            shapeRevision = revision;
             rect.set(bounds);
-            ExpressiveProfile.avatarMask(path, bounds.left, bounds.top, bounds.width(), bounds.height(), 0f, 0f);
+            shape.write(path, bounds.left, bounds.top, bounds.width(), bounds.height(), 0f, 0f);
             measure.setPath(path, false);
         }
     }
 
     private void drawAvatarArc(Canvas canvas, RectF bounds, float angle, float sweep, Paint paint) {
-        if (!materialStoryRing) {
+        ProfileAvatarShape.Morph shape = avatarImage.getMaterialAvatarShape();
+        if (!materialStoryRing || shape == null) {
             drawArc(canvas, bounds, angle, sweep, false, paint);
             return;
         }
         MaterialRingPath ring = bounds == rect3 ? materialReadRing : materialUnreadRing;
-        ring.update(bounds);
+        ring.update(bounds, shape);
         final float coverage = Math.abs(sweep) / 360f;
         if (coverage >= 1f) {
             canvas.drawPath(ring.path, paint);
@@ -1101,10 +1105,12 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
                 holder.clipParent = (View) getParent();
                 holder.radialProgressUpload = radialProgress;
                 holder.checkParentScale = true;
-                if (materialStoryRing) {
+                ProfileAvatarShape.Morph shape = avatarImage.getMaterialAvatarShape();
+                if (materialStoryRing && shape != null) {
                     final Path avatarMorph = new Path();
                     holder.drawClip = (canvas, bounds, progress, opening) -> {
-                        ExpressiveProfile.avatarMask(avatarMorph, bounds.left, bounds.top,
+                        shape.update();
+                        shape.write(avatarMorph, bounds.left, bounds.top,
                                 bounds.width(), bounds.height(), 0f, 1f - progress);
                         canvas.clipPath(avatarMorph);
                     };

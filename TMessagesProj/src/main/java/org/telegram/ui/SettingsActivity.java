@@ -775,7 +775,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (avatarView == null) return;
         if (avatarUploadingRequest != -1) return;
 
-        avatarDrawable.setInfo(user);
+        avatarDrawable.setInfo(currentAccount, user);
+        avatarView.getImageReceiver().setCurrentAccount(currentAccount);
         avatarView.setImage(null, null, ImageLocation.getForUserOrChat(currentAccount, user, ImageLocation.TYPE_BIG), "90_90", ImageLocation.getForUserOrChat(currentAccount, user, ImageLocation.TYPE_SMALL), "50_50", avatarDrawable, user);
         titleView.setText(UserObject.getUserName(user));
         final StringBuilder sb = new StringBuilder();
@@ -791,7 +792,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         versionView.setText(getVersionName());
 
         if (expressive != null) {
-            expressive.avatarDrawable.setInfo(user);
+            expressive.avatarDrawable.setInfo(currentAccount, user);
+            expressive.avatarView.getImageReceiver().setCurrentAccount(currentAccount);
             expressive.avatarView.setImage(null, null, ImageLocation.getForUserOrChat(currentAccount, user, ImageLocation.TYPE_BIG), "90_90", ImageLocation.getForUserOrChat(currentAccount, user, ImageLocation.TYPE_SMALL), "50_50", expressive.avatarDrawable, user);
             expressive.setProfile(currentAccount, user, sb, getVersionName());
         }

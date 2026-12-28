@@ -42,13 +42,14 @@ def snapshot_jvm(tmp_path_factory):
     ))
     policy = re.sub(r"(?m)^package .*;\n|^import .*;\n", "",
                     (HELPERS / "SettingsBackupPolicy.java").read_text(encoding="utf-8"))
-    fixture = FIXTURE.read_text(encoding="utf-8").replace(
+    policy = policy.replace("app.exteraless.features.AvatarShapeIds", "AvatarShapeIds").replace("app.exteraless.settingslist.AvatarFrameValues", "AvatarFrameValues").replace("app.exteraless.settingslist.AvatarPhotoCropValues", "AvatarPhotoCropValues")
+    fixture = "import app.exteraless.features.AvatarShapeIds;\nimport app.exteraless.settingslist.AvatarFrameValues;\nimport app.exteraless.settingslist.AvatarPhotoCropValues;\n" + FIXTURE.read_text(encoding="utf-8").replace(
         "// PRODUCTION_HELPER_AND_POLICY", "class SettingsBackupHelper {\n"+methods+"\n}\n"+policy
     )
     out = tmp_path_factory.mktemp("cloud-snapshot")
     harness = out / "CloudBackupSnapshotFixture.java"
     harness.write_text(fixture, encoding="utf-8")
-    subprocess.run([javac, "-encoding", "UTF-8", "-d", str(out), str(harness)], check=True)
+    subprocess.run([javac, "-encoding", "UTF-8", "-d", str(out), str(harness), str(ROOT / "TMessagesProj/src/main/java/app/exteraless/features/AvatarShapeIds.java"), str(ROOT / "TMessagesProj/src/main/java/app/exteraless/settingslist/AvatarFrameValues.java"), str(ROOT / "TMessagesProj/src/main/java/app/exteraless/settingslist/AvatarPhotoCropValues.java")], check=True)
     return java, out
 
 

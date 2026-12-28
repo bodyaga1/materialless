@@ -46,12 +46,31 @@ public class LocaleController { public static boolean isRTL; }
 """,
         "AvatarPreferenceHarness.java": """
 import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.features.AvatarShapeIds;
 import org.telegram.messenger.LocaleController;
 
 public class AvatarPreferenceHarness {
     static void expect(boolean b, String reason) { if (!b) throw new AssertionError(reason); }
     public static void main(String[] args) {
         expect(BuiltInFeatures.profileAvatarPosition()==1, "new install defaults to center");
+        expect(BuiltInFeatures.profileAvatarShape()==2, "fresh expressive shape is squircle");
+        expect(BuiltInFeatures.AVATAR_SHAPE_COUNT==40, "all requested shapes");
+        for (int shape:AvatarShapeIds.selectable()) {
+            BuiltInFeatures.setProfileAvatarShape(shape);
+            expect(BuiltInFeatures.profileAvatarShape()==shape, "shape choice round-trip");
+        }
+        BuiltInFeatures.setProfileAvatarShape(-1);
+        BuiltInFeatures.setProfileAvatarShape(54);
+        BuiltInFeatures.setProfileAvatarShape(4);
+        expect(BuiltInFeatures.profileAvatarShape()==53, "invalid choices preserve preference");
+        BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, false);
+        expect(BuiltInFeatures.profileAvatarShape()==53, "classic mode does not delete chosen shape");
+        BuiltInFeatures.setInt(BuiltInFeatures.PROFILE_AVATAR_SHAPE, 20);
+        expect(BuiltInFeatures.profileAvatarShape()==2, "retired saved shape falls back");
+        BuiltInFeatures.setInt(BuiltInFeatures.PROFILE_AVATAR_SHAPE, -5);
+        expect(BuiltInFeatures.profileAvatarShape()==2, "out-of-range saved shape falls back");
+        BuiltInFeatures.setBool(BuiltInFeatures.PROFILE_AVATAR_SHAPE, true);
+        expect(BuiltInFeatures.profileAvatarShape()==2, "bad saved type falls back");
         BuiltInFeatures.setBool(BuiltInFeatures.CENTERED_PROFILE, false);
         expect(BuiltInFeatures.profileAvatarPosition()==0, "legacy left");
         LocaleController.isRTL=true;
@@ -82,5 +101,5 @@ public class AvatarPreferenceHarness {
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
         paths.append(str(path))
-    subprocess.run([javac, "-d", str(tmp_path), str(JAVA / "app/exteraless/features/BuiltInFeatures.java"), *paths], check=True)
+    subprocess.run([javac, "-d", str(tmp_path), str(JAVA / "app/exteraless/features/BuiltInFeatures.java"), str(JAVA / "app/exteraless/features/AvatarShapeIds.java"), *paths], check=True)
     subprocess.run([java, "-cp", str(tmp_path), "AvatarPreferenceHarness"], check=True)

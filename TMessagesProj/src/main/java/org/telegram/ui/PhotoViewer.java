@@ -14299,6 +14299,10 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     flags |= View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
                 }
             }
+            if (useMaterialProfileViewer() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && ColorUtils.calculateLuminance(Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider) | 0xff000000) > .45) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
             containerView.setSystemUiVisibility(flags);
         }
     }
@@ -16427,17 +16431,31 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         final boolean profilePlate = useMaterialProfileViewer();
         final boolean mediaPlate = useMaterialMediaHeader() || profilePlate;
         var mediaTones = app.exteraless.settingslist.ExpressiveStyle.media(resourcesProvider);
-        int profileControlSurface = app.exteraless.settingslist.ExpressiveStyle.mix(mediaTones.surface, mediaTones.text, .055f) | 0xff000000;
-        int viewerBackground = profilePlate ? mediaTones.canvas : Color.BLACK;
+        // Profile photos are an extension of the profile, not a dark cinema viewer.
+        // Match the actual active theme's surfaces and Monet accent (including night Monet).
+        final int surface = profilePlate ? Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider) | 0xff000000 : mediaTones.surface;
+        final int text = profilePlate ? Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider) | 0xff000000 : mediaTones.text;
+        final int accent = profilePlate ? Theme.getColor(Theme.getActiveTheme().isMonetNight()
+                ? Theme.key_featuredStickers_unread : Theme.key_featuredStickers_addButton, resourcesProvider) | 0xff000000 : mediaTones.primary;
+        final int controlSurface = profilePlate
+                ? app.exteraless.settingslist.ExpressiveStyle.actionSurface(surface, accent, text)
+                : surface;
+        final int secondary = profilePlate ? Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider) : mediaTones.secondary;
+        final int viewerBackground = profilePlate ? Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider) | 0xff000000 : Color.BLACK;
         if (profilePlate || materialProfileViewerStyled) {
             backgroundDrawable.setViewerColor(viewerBackground);
-            blackPaint.setColor(viewerBackground);
+            animateNavBarColorTo(viewerBackground, false);
+            final boolean light = profilePlate && ColorUtils.calculateLuminance(viewerBackground) > .45;
+            AndroidUtilities.setLightStatusBar(windowView, light);
+            AndroidUtilities.setLightStatusBar(containerView, light);
+            AndroidUtilities.setLightNavigationBar(containerView, light);
+            AndroidUtilities.setLightNavigationBar(windowView, light);
             materialProfileViewerStyled = profilePlate;
         }
-        profileMediaPlatePaint.setColor(mediaTones.surface);
-        if (countView != null) countView.setMaterialProfileColors(profilePlate, profileControlSurface, mediaTones.text);
+        profileMediaPlatePaint.setColor(surface);
+        if (countView != null) countView.setMaterialProfileColors(profilePlate, controlSurface, text);
         if (groupedPhotosListView != null) {
-            groupedPhotosListView.setMaterialProfileStyle(profilePlate, profileControlSurface, mediaTones.primary);
+            groupedPhotosListView.setMaterialProfileStyle(profilePlate, controlSurface, accent);
             ViewGroup.LayoutParams lp = groupedPhotosListView.getLayoutParams();
             int height = dp(profilePlate ? 90 : 68);
             if (lp.height != height) {
@@ -16445,14 +16463,14 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 groupedPhotosListView.setLayoutParams(lp);
             }
         }
-        actionBarContainer.setMaterialHeader(mediaPlate, profilePlate, mediaTones.surface, mediaTones.text, mediaTones.secondary);
+        actionBarContainer.setMaterialHeader(mediaPlate, profilePlate, surface, text, secondary);
         if (menu != null && profilePlate) menu.setTranslationX(-dp(10));
         actionBarBackButton.setTranslationX(profilePlate ? dp(10) : 0);
         if (menuItem != null) {
             if (!mediaPlate || !app.exteraless.appearance.MaterialMotion.enabled()) menuItem.setStateListAnimator(null);
-            menuItem.setBackground(profilePlate ? createProfileHeaderCircle(profileControlSurface, mediaTones.text)
-                    : mediaPlate ? createMediaHeaderCircle(mediaTones.surface, mediaTones.text) : mediaMoreDefaultBackground);
-            menuItem.getIconView().setColorFilter(mediaPlate ? mediaTones.text : Color.WHITE, PorterDuff.Mode.SRC_IN);
+            menuItem.setBackground(profilePlate ? createProfileHeaderCircle(controlSurface, text)
+                    : mediaPlate ? createMediaHeaderCircle(surface, text) : mediaMoreDefaultBackground);
+            menuItem.getIconView().setColorFilter(mediaPlate ? text : Color.WHITE, PorterDuff.Mode.SRC_IN);
             ViewGroup.LayoutParams lp = menuItem.getLayoutParams();
             int targetWidth = dp(mediaPlate ? 54 : 48);
             if (lp.width != targetWidth) {
@@ -16479,9 +16497,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             } else {
                 actionBarBackButton.setStateListAnimator(null);
             }
-            actionBarBackButton.setBackground(profilePlate ? createProfileHeaderCircle(profileControlSurface, mediaTones.text)
-                    : createMediaHeaderCircle(mediaTones.surface, mediaTones.text));
-            actionBarBackButton.setColorFilter(mediaTones.text, PorterDuff.Mode.SRC_IN);
+            actionBarBackButton.setBackground(profilePlate ? createProfileHeaderCircle(controlSurface, text)
+                    : createMediaHeaderCircle(surface, text));
+            actionBarBackButton.setColorFilter(text, PorterDuff.Mode.SRC_IN);
         } else if (pickerPlate) {
             var tones = app.exteraless.settingslist.ExpressiveStyle.media(resourcesProvider);
             ScaleStateListAnimator.apply(actionBarBackButton);
@@ -20160,30 +20178,25 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         return isVisible && placeProvider != null;
     }
 
-    private int profileMediaWidth(int width) {
-        return Math.max(1, width - dp(16));
-    }
-
-    private int profileMediaHeight(int width, int height) {
-        // Leave the header/counter and thumbnail rail clear even in short windows.
-        int available = height > width ? Math.max(height / 2, height - dp(208)) : Math.max(1, height - dp(72));
-        return Math.max(1, Math.min(available, Math.round(profileMediaWidth(width) * 1.12f)));
+    private int profileMediaSize(int width, int height) {
+        // Use the same square viewport for the card, image fit and transition.
+        // Reserve room above and below for the header, counter and thumbnail rail.
+        int available = Math.max(height / 3, height - dp(208));
+        return Math.max(1, Math.min(width - dp(16), available));
     }
 
     private float mediaFitScale(int viewportWidth, int viewportHeight, int width, int height) {
         if (useMaterialProfileViewer()) {
-            viewportHeight = profileMediaHeight(viewportWidth, viewportHeight);
-            viewportWidth = profileMediaWidth(viewportWidth);
+            viewportWidth = viewportHeight = profileMediaSize(viewportWidth, viewportHeight);
         }
         return Math.min(viewportWidth / (float) Math.max(1, width), viewportHeight / (float) Math.max(1, height));
     }
 
     private void drawProfileMediaCard(Canvas canvas, int viewportWidth, int viewportHeight, float alpha) {
         if (!useMaterialProfileViewer()) return;
-        float halfWidth = profileMediaWidth(viewportWidth) / 2f;
-        float halfHeight = profileMediaHeight(viewportWidth, viewportHeight) / 2f;
-        profileMediaPlateRect.set(-halfWidth, -halfHeight, halfWidth, halfHeight);
-        float radius = Math.min(dp(32), Math.min(halfWidth, halfHeight));
+        float half = profileMediaSize(viewportWidth, viewportHeight) / 2f;
+        profileMediaPlateRect.set(-half, -half, half, half);
+        float radius = Math.min(dp(32), half);
         profileMediaPlatePaint.setAlpha(Math.round(255 * Utilities.clamp01(alpha)));
         canvas.drawRoundRect(profileMediaPlateRect, radius, radius, profileMediaPlatePaint);
         profileMediaPlatePath.rewind();

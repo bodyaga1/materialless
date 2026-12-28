@@ -1,0 +1,176 @@
+"""Avatar outline packing, reset, drawing branches and isolated draft changes."""
+from pathlib import Path
+import shutil
+import subprocess
+import xml.etree.ElementTree as ET
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+MAIN = ROOT / "TMessagesProj/src/main"
+JAVA = MAIN / "java/app/exteraless/settingslist"
+
+
+def test_frame_preference_and_drawing(tmp_path):
+    javac, java = shutil.which("javac"), shutil.which("java")
+    if not javac or not java:
+        pytest.skip("JDK required")
+    stubs = {
+        "android/graphics/Path.java": """
+package android.graphics;
+public class Path { public void rewind() {} }
+""",
+        "android/graphics/Paint.java": """
+package android.graphics;
+public class Paint {
+    public static final int ANTI_ALIAS_FLAG = 1;
+    public enum Style { STROKE }
+    public enum Join { MITER, ROUND }
+    public int color, alpha;
+    public float width;
+    public Join join;
+    public Paint(int flags) {}
+    public void setColor(int value) { color = value; }
+    public void setAlpha(int value) { alpha = value; }
+    public void setStyle(Style value) {}
+    public void setStrokeJoin(Join value) { join = value; }
+    public void setStrokeWidth(float value) { width = value; }
+    public boolean getFillPath(Path path, Path out) { return path != out; }
+}
+""",
+        "android/graphics/Region.java": """
+package android.graphics;
+public class Region { public enum Op { DIFFERENCE } }
+""",
+        "android/graphics/Canvas.java": """
+package android.graphics;
+public class Canvas {
+    public int draws, clips, saves, color, alpha;
+    public float firstWidth, lastWidth;
+    public Paint.Join lastJoin;
+    public int save() { return ++saves; }
+    public void restoreToCount(int count) { if (count != saves--) throw new AssertionError("restore"); }
+    public boolean clipOutPath(Path path) { clips++; return true; }
+    public boolean clipPath(Path path, Region.Op op) {
+        if (op != Region.Op.DIFFERENCE) throw new AssertionError("clip");
+        clips++; return true;
+    }
+    public void drawPath(Path path, Paint paint) {
+        if (++draws == 1) firstWidth = paint.width;
+        lastWidth = paint.width;
+        color = paint.color;
+        alpha = paint.alpha;
+        lastJoin = paint.join;
+    }
+}
+""",
+        "android/os/Build.java": """
+package android.os;
+public class Build {
+    public static class VERSION { public static int SDK_INT = 37; }
+    public static class VERSION_CODES { public static final int O = 26; }
+}
+""",
+        "app/exteraless/features/BuiltInFeatures.java": """
+package app.exteraless.features;
+public class BuiltInFeatures {
+    public static Object value;
+    public static int writes;
+    public static String key;
+    public static int integer(String name, int sample) { return value == null ? sample : (Integer) value; }
+    public static void setInt(String name, int state) { key = name; value = state; writes++; }
+}
+""",
+        "org/telegram/messenger/AndroidUtilities.java": """
+package org.telegram.messenger;
+public class AndroidUtilities { public static int dp(float d) { return Math.round(d * 2); } }
+""",
+        "AvatarFrameStyleHarness.java": """
+package app.exteraless.settingslist;
+import android.graphics.*;
+import android.os.Build;
+import app.exteraless.features.BuiltInFeatures;
+import static app.exteraless.settingslist.AvatarFrameValues.*;
+
+public class AvatarFrameStyleHarness {
+    static void expect(boolean v, String message) { if (!v) throw new AssertionError(message); }
+
+    public static void main(String[] args) {
+        expect(DEFAULT == 167772160 && mode(DEFAULT) == SINGLE && halfDp(DEFAULT) == 5
+                && color(DEFAULT, 0xff968297) == 0xffffffff, "exact legacy default");
+        for (int m : new int[]{SINGLE, DOUBLE, NONE}) {
+            for (int h = MIN_HALF_DP; h <= MAX_HALF_DP; h++) {
+                for (int s : new int[]{STANDARD, THEME, customColor(0), customColor(0xbbff00ee), customColor(-1)}) {
+                    int value = of(m, h, s);
+                    expect(validPreference(value) && mode(value) == m && halfDp(value) == h && colorSpec(value) == s,
+                            "round-trip all width/mode combinations and color flag boundaries");
+                }
+            }
+        }
+        int draft = of(SINGLE, MAX_HALF_DP, customColor(0x00123456));
+        expect(color(draft, 0) == 0xff123456, "custom alpha not persisted");
+        expect(color(withColorSpec(draft, THEME), 0x00876543) == 0xff876543, "live theme color");
+        for (int malformed : new int[]{-1, 0, DEFAULT | 2, DEFAULT | 0xffffff,
+                                      1 << 25, 11 << 25, DEFAULT | 3 << 29}) {
+            expect(!validPreference(malformed) && resolve(malformed) == DEFAULT, "reject malformed");
+        }
+        expect(of(4, 5, THEME) == DEFAULT && of(SINGLE, 5, 1 << 29) == DEFAULT, "reject aliased fields");
+        expect(AvatarFrameStyle.current() == DEFAULT, "no migration write on read");
+        BuiltInFeatures.value = "bad prefs type";
+        expect(AvatarFrameStyle.current() == DEFAULT, "wrong pref type is safe");
+        expect(!AvatarFrameStyle.apply(-1) && BuiltInFeatures.writes == 0, "invalid state cannot be saved");
+        expect(AvatarFrameStyle.apply(draft) && BuiltInFeatures.writes == 1
+                   && KEY.equals(BuiltInFeatures.key) && AvatarFrameStyle.current() == draft, "one atomic apply");
+        expect(!AvatarFrameStyle.apply(draft) && BuiltInFeatures.writes == 1, "same-value apply is a no-op");
+        expect(AvatarFrameStyle.apply(DEFAULT) && AvatarFrameStyle.current() == DEFAULT, "reset round-trip");
+
+        Path contour = new Path();
+        Canvas legacy = new Canvas();
+        AvatarFrameStyle.draw(legacy, contour, 100, 100, .75f, 0xffff0099);
+        expect(legacy.draws == 1 && legacy.clips == 0 && legacy.firstWidth == 10f
+                && legacy.alpha == 191 && legacy.color == -1 && legacy.lastJoin == Paint.Join.MITER,
+                "same stroke width, alpha, color and join as before");
+        for (int sdk : new int[]{25, 26, 37}) {
+            Build.VERSION.SDK_INT = sdk;
+            Canvas canvas = new Canvas();
+            AvatarFrameStyle.draw(canvas, contour, 70, 72, 1, 0, withMode(draft, DOUBLE));
+            expect(canvas.draws == 2 && canvas.clips == 1 && canvas.saves == 0
+                    && canvas.firstWidth == 20 && canvas.lastWidth < 10 && canvas.color == 0xff123456,
+                    "double uses two strips of same contour with a balanced inward gap clip");
+        }
+        Canvas blank = new Canvas();
+        AvatarFrameStyle.draw(blank, contour, 100, 100, 1f, 0, withMode(draft, NONE));
+        AvatarFrameStyle.draw(blank, contour, 100, 100, Float.NaN, 0, draft);
+        AvatarFrameStyle.draw(blank, contour, 0, 100, 1f, 0, draft);
+        expect(blank.draws == 0 && blank.clips == 0, "omit none, hidden, and empty contours");
+    }
+}
+""",
+    }
+    inputs = []
+    for name, content in stubs.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        inputs.append(str(path))
+    subprocess.run([javac, "-d", str(tmp_path), str(JAVA / "AvatarFrameValues.java"),
+                    str(JAVA / "AvatarFrameStyle.java"), *inputs], check=True, timeout=30)
+    subprocess.run([java, "-cp", str(tmp_path),
+                    "app.exteraless.settingslist.AvatarFrameStyleHarness"], check=True, timeout=30)
+
+
+def test_picker_keeps_draft_until_apply_and_has_localized_labels():
+    source = (JAVA / "AvatarFramePicker.java").read_text()
+    assert ".setNegativeButton(getString(R.string.Cancel), null)" in source
+    assert source.count("AvatarFrameStyle.apply(") == 1
+    assert source.index(".setPositiveButton(") < source.index("AvatarFrameStyle.apply(") < source.index(".create();")
+    assert "draft = AvatarFrameValues.DEFAULT;" in source
+    assert "ImageLocation.getForUserOrChat(account, user" in source
+    assert source.index("setCurrentAccount(account)") < source.index("preview.setImage(")
+    assert "AvatarPhotoCrop.read()" in source and "AvatarPhotoCrop.apply(canvas, photoCrop" in source
+    available = []
+    for locale in ("values", "values-ru-rRU"):
+        resources = ET.parse(MAIN / "res" / locale / "profile_avatar_frame.xml")
+        available.append({element.attrib["name"] for element in resources.getroot()})
+    assert available[0] == available[1]
+    assert all(f"R.string.{name}" in source for name in available[0])

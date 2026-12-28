@@ -38,7 +38,15 @@ import app.exteraless.features.MessageMotion;
 import app.exteraless.features.QuickStickers;
 import app.exteraless.premium.LocalPremiumReactions;
 import app.exteraless.premium.SharedLocalPremium;
+import app.exteraless.settingslist.AvatarShapePicker;
+import app.exteraless.settingslist.AvatarFramePicker;
+import app.exteraless.settingslist.AvatarPhotoCropPicker;
 import app.exteraless.settingslist.MslConfig;
+import app.exteraless.settingslist.ProfileAvatarShape;
+import app.exteraless.settingslist.ExpressiveProfile;
+import app.exteraless.settingslist.ProfileStudioEditor;
+import app.exteraless.settingslist.ProfileStudioSettings;
+import app.exteraless.settingslist.ProfileStudioStyle;
 import app.exteraless.settingslist.ExpressivePreference;
 import app.exteraless.settingslist.ExpressiveStyle;
 import tw.nekomimi.nekogram.NekoConfig;
@@ -178,9 +186,26 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     () -> presentFragment(new MaterialAccentActivity()));
         }
         if (BuiltInFeatures.expressiveSettings()) {
+            if (getUserConfig().getCurrentUser() != null) {
+                link("profileStudio", ProfileStudioEditor.title(),
+                        tr("Обложка, палитра и оформление профиля", "Cover, palette and profile layout"),
+                        R.drawable.msg_customize, this::chooseProfileStudio);
+            }
             link("centeredProfile", tr("Расположение аватара", "Avatar position"),
                     avatarPositionNames()[BuiltInFeatures.profileAvatarPosition()], R.drawable.msg_openprofile,
                     this::chooseAvatarPosition);
+            link("profileAvatarShape", AvatarShapePicker.title(),
+                    AvatarShapePicker.name(BuiltInFeatures.profileAvatarShape()), R.drawable.msg_openprofile,
+                    this::chooseAvatarShape);
+            link("profileAvatarFrame", AvatarFramePicker.title(), AvatarFramePicker.summary(), R.drawable.msg_customize,
+                    this::chooseAvatarFrame);
+            link("profileAvatarCrop", AvatarPhotoCropPicker.title(), AvatarPhotoCropPicker.summary(), R.drawable.msg_openprofile,
+                    this::chooseAvatarCrop);
+            row(TYPE_CHECK, "profileAvatarPalette",
+                    org.telegram.messenger.LocaleController.getString(R.string.ProfileAvatarColorsTitle),
+                    org.telegram.messenger.LocaleController.getString(R.string.ProfileAvatarColorsSummary), R.drawable.msg_theme,
+                    () -> BuiltInFeatures.setBool(BuiltInFeatures.PROFILE_AVATAR_PALETTE, !BuiltInFeatures.profileAvatarPalette()))
+                    .checked = BuiltInFeatures::profileAvatarPalette;
         }
 
         header("Анимации и переходы", "Motion and transitions");
@@ -566,6 +591,49 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 }));
     }
 
+    private void chooseProfileStudio() {
+        if (getParentActivity() == null || getUserConfig().getCurrentUser() == null) return;
+        final int account = currentAccount;
+        final long owner = getUserConfig().getClientUserId();
+        final org.telegram.tgnet.TLRPC.User user = getUserConfig().getCurrentUser();
+        showDialog(ProfileStudioEditor.create(getParentActivity(), getResourceProvider(), account, user, true,
+                ExpressiveProfile.userColor(account, user, null), 0,
+                ProfileStudioSettings.read(account, owner), draft -> {
+            if (isFinished || currentAccount != account || getUserConfig().getClientUserId() != owner) return;
+            if (!ProfileStudioSettings.write(account, owner, owner, ProfileStudioStyle.withPosition(draft, 0))) return;
+            if (ProfileStudioStyle.position(draft) != 0) {
+                BuiltInFeatures.setProfileAvatarPosition(ProfileStudioStyle.position(draft) - 1);
+            }
+            refreshProfileAppearanceRows();
+        }));
+    }
+
+    private void chooseAvatarShape() {
+        if (getParentActivity() == null) return;
+        showDialog(AvatarShapePicker.create(getParentActivity(), getResourceProvider(), currentAccount,
+                getUserConfig().getCurrentUser(), () -> {
+                    updateRows();
+                    if (listAdapter != null) listAdapter.notifyDataSetChanged();
+                }));
+    }
+
+    private void chooseAvatarFrame() {
+        if (getParentActivity() == null) return;
+        showDialog(AvatarFramePicker.create(getParentActivity(), getResourceProvider(), currentAccount,
+                getUserConfig().getCurrentUser(), this::refreshProfileAppearanceRows));
+    }
+
+    private void chooseAvatarCrop() {
+        if (getParentActivity() == null) return;
+        showDialog(AvatarPhotoCropPicker.create(getParentActivity(), getResourceProvider(), currentAccount,
+                getUserConfig().getCurrentUser(), this::refreshProfileAppearanceRows));
+    }
+
+    private void refreshProfileAppearanceRows() {
+        updateRows();
+        if (listAdapter != null) listAdapter.notifyDataSetChanged();
+    }
+
     private void chooseAvatarPosition() {
         if (getParentActivity() == null) return;
         Context context = getParentActivity();
@@ -576,6 +644,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         column.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(8), AndroidUtilities.dp(20), AndroidUtilities.dp(8));
         View preview = new View(context) {
             private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Path portrait = new android.graphics.Path();
 
             @Override
             protected void onDraw(android.graphics.Canvas canvas) {
@@ -588,7 +657,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 float cx = center ? w / 2f : selected[0] == BuiltInFeatures.AVATAR_LEFT ? pad + r : w - pad - r;
                 float cy = center ? pad + r : h / 2f;
                 paint.setColor(colors.primary);
-                canvas.drawCircle(cx, cy, r, paint);
+                ProfileAvatarShape.write(portrait, BuiltInFeatures.profileAvatarShape(), cx - r, cy - r, 2 * r, 2 * r, 0f, 0f);
+                canvas.drawPath(portrait, paint);
                 paint.setColor(ExpressiveStyle.ink(colors.primary));
                 canvas.drawCircle(cx, cy - r * .26f, r * .22f, paint);
                 canvas.drawOval(cx - r * .43f, cy + r * .03f, cx + r * .43f, cy + r * .48f, paint);
@@ -818,7 +888,10 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 stable.put(offset++, key);
             }
         }
-        // New rows stay searchable without moving existing legacy IDs.
+        // The shape row appears beside avatar position, but its search ID follows all previous rows.
+        String[] avatarRows = {"profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette", "profileStudio"};
+        ArrayList<String> avatarRowsPresent = new ArrayList<>();
+        for (String key : avatarRows) if (remaining.remove(key)) avatarRowsPresent.add(key);
         if (!remaining.isEmpty()) {
             ArrayList<Integer> positions = new ArrayList<>(actual.keySet());
             Collections.sort(positions);
@@ -827,6 +900,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 if (remaining.remove(key)) stable.put(offset++, key);
             }
         }
+        for (String key : avatarRowsPresent) stable.put(offset++, key);
         return stable;
     }
 

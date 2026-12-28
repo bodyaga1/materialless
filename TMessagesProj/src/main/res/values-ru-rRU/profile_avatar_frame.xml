@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AvatarFrameTitle">Рамка аватарки</string>
+    <string name="AvatarFrameStyleLabel">Стиль рамки</string>
+    <string name="AvatarFrameSingle">Одинарная</string>
+    <string name="AvatarFrameDouble">Двойная</string>
+    <string name="AvatarFrameNone">Без рамки</string>
+    <string name="AvatarFrameThickness">Толщина рамки</string>
+    <string name="AvatarFrameThicknessValue">%1$s dp</string>
+    <string name="AvatarFrameThicknessLabel">Толщина: %1$s</string>
+    <string name="AvatarFrameColorLabel">Цвет рамки</string>
+    <string name="AvatarFrameWhite">Белый</string>
+    <string name="AvatarFrameTheme">Цвет темы</string>
+    <string name="AvatarFrameCustom">Свой цвет</string>
+    <string name="AvatarFrameReset">Сбросить рамку</string>
+    <string name="AvatarFrameSummary">%1$s · %2$s</string>
+</resources>

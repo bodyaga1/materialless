@@ -15,6 +15,7 @@ class ProfilePhoto extends FrameLayout {
     final Gallery avatarsViewPager;
     final TextView nameTextView, onlineTextView, gram;
     final ExpressiveProfile expressiveProfile;
+    final Theme.ResourcesProvider resourcesProvider = null;
     int profileAvatarPosition = LocaleController.isRTL ? BuiltInFeatures.AVATAR_RIGHT : BuiltInFeatures.AVATAR_LEFT;
     int previousProfileAvatarPosition = profileAvatarPosition;
     float profileAvatarLayoutProgress = 1f;
@@ -174,12 +175,26 @@ class ProfilePhoto extends FrameLayout {
 
     class AvatarImageView extends View {
         boolean blurEnabled, isPulledDown, hasStories, drawAvatar = true, drawForeground = true;
-        int roundRadiusExpand, maskWidth, maskHeight;
+        int roundRadiusExpand, maskWidth, maskHeight, shapeRevision = -1;
+        final ProfileAvatarShape.Morph shape;
         float avatarScale, blurSizeFraction, foregroundAlpha, crossfadeProgress, progressToExpand, progressToInsets, bounceScale=1, maskProgress=-1, maskCollapse=-1;
         final Path mask=new Path(), clipPath=new Path(); final RectF rect=new RectF();
         final Paint placeholderPaint=new Paint();
         ImageReceiver animateFromImageReceiver, animatedEmojiDrawable, imageReceiver=new ImageReceiver(), foregroundImageReceiver=new ImageReceiver();
-        AvatarImageView(Context c) { super(c); setLayerType(LAYER_TYPE_HARDWARE, null); }
+        AvatarImageView(Context c) {
+            super(c);
+            setLayerType(LAYER_TYPE_HARDWARE, null);
+            shape = expressiveProfile == null ? null : new ProfileAvatarShape.Morph(
+                    BuiltInFeatures.profileAvatarShape(), this::postInvalidateOnAnimation);
+        }
+        ProfileAvatarShape.Morph getMaterialAvatarShape() { return shape; }
+        AvatarPhotoCropValues getMaterialPhotoCrop() { return AvatarPhotoCropValues.DEFAULT; }
+        float getMaterialPhotoCropStrength() { return 1f - ExpressiveProfile.photoFrameProgress(currentExpandAnimatorValue); }
+        void drawCroppedImage(Canvas canvas, ImageReceiver receiver, AvatarPhotoCropValues value, float strength) {
+            int save = AvatarPhotoCrop.apply(canvas, value, receiver.getImageX(), receiver.getImageY(),
+                    receiver.getImageWidth(), receiver.getImageHeight(), strength);
+            try { receiver.draw(canvas); } finally { if (save != 0) canvas.restoreToCount(save); }
+        }
         void setRoundRadiusForExpand(int radius) { roundRadiusExpand=radius; }
         void setForegroundAlpha(float value) { foregroundAlpha=value; invalidate(); }
         // AVATAR

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ProfileAvatarShape">Avatar shape</string>
+    <string name="ProfileAvatarShapeCircle">Circle</string>
+    <string name="ProfileAvatarShapeSquare">Rounded square</string>
+    <string name="ProfileAvatarShapeSquircle">Squircle</string>
+    <string name="ProfileAvatarShapeDiamond">Diamond</string>
+    <string name="ProfileAvatarShapePentagon">Pentagon</string>
+    <string name="ProfileAvatarShapeHexagon">Hexagon</string>
+    <string name="ProfileAvatarShapeOctagon">Octagon</string>
+    <string name="ProfileAvatarShapeHeart">Heart</string>
+    <string name="ProfileAvatarShapeClover">Clover</string>
+    <string name="ProfileAvatarShapeSixPetals">Six-petal flower</string>
+    <string name="ProfileAvatarShapeCookie">Cookie</string>
+    <string name="ProfileAvatarShapeSoftStar">Soft star</string>
+    <string name="ProfileAvatarShapeThreePetals">Three-petal flower</string>
+    <string name="ProfileAvatarShapeFivePetals">Five-petal flower</string>
+    <string name="ProfileAvatarShapeEightPetals">Eight-petal flower</string>
+    <string name="ProfileAvatarShapeSixPointStar">Six-point star</string>
+    <string name="ProfileAvatarShapeSlanted">Slanted square</string>
+    <string name="ProfileAvatarShapeTiltedOval">Tilted oval</string>
+    <string name="ProfileAvatarShapeTiltedPill">Tilted pill</string>
+    <string name="ProfileAvatarShapeMaterialTriangle">Material triangle</string>
+    <string name="ProfileAvatarShapeArrow">Arrow</string>
+    <string name="ProfileAvatarShapeFan">Fan</string>
+    <string name="ProfileAvatarShapeSemicircle">Semicircle</string>
+    <string name="ProfileAvatarShapeClamshell">Clamshell</string>
+    <string name="ProfileAvatarShapeGem">Gem</string>
+    <string name="ProfileAvatarShapeSunny">Sunny</string>
+    <string name="ProfileAvatarShapeVerySunny">Very sunny</string>
+    <string name="ProfileAvatarShapeCookie6">6-sided cookie</string>
+    <string name="ProfileAvatarShapeCookie7">7-sided cookie</string>
+    <string name="ProfileAvatarShapeCookie9">9-sided cookie</string>
+    <string name="ProfileAvatarShapeCookie12">12-sided cookie</string>
+    <string name="ProfileAvatarShapeClover4">4-leaf clover</string>
+    <string name="ProfileAvatarShapeClover8">8-leaf clover</string>
+    <string name="ProfileAvatarShapeBurst">Burst</string>
+    <string name="ProfileAvatarShapeSoftBurst">Soft burst</string>
+    <string name="ProfileAvatarShapeBoom">Boom</string>
+    <string name="ProfileAvatarShapeSoftBoom">Soft boom</string>
+    <string name="ProfileAvatarShapeMaterialFlower">Material flower</string>
+    <string name="ProfileAvatarShapeGhostish">Ghost-ish</string>
+    <string name="ProfileAvatarShapeBun">Bun</string>
+</resources>

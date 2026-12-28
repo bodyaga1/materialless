@@ -27,7 +27,8 @@ def test_material_story_layout_and_reply(tmp_path):
     assert "if (showMaterialCollapsedReply()) return false" in source
     assert "view instanceof PeerStoriesView" in lines and "dp(material ? 12 : 5)" in lines and "dpf2(material ? 4 : 2)" in lines
     assert "setMaterialOutlineColor" in like and "sharedResources.likeDrawableFilled" in like
-    assert "Math.max(getMeasuredWidth() / (float) renderer.getWidth()" in source
+    assert "Math.min(widthScale, heightScale), shrinkMedia ? materialKeyboardProgress : 0f" in source
+    assert "fitStoryMediaInCard(canvas, cardHeight)" in source
     assert "canvas.translate(storyAreasView.getLeft(), storyAreasView.getTop())" in source
     assert "storyAreasView.hasClickableViews(x - child.getX(), y - child.getY())" in source
     assert "ensureStoryVideoRenderer(context)" in viewer
@@ -37,9 +38,18 @@ def test_material_story_layout_and_reply(tmp_path):
     javac, java = shutil.which("javac"), shutil.which("java")
     if not javac or not java:
         pytest.skip("JDK required")
-    geometry = java_block(source, "if (materialStory) {\n            top = dp(8)")
+    geometry = java_block(source, "if (materialStory) {\n            top = dp(4)")
     action_width = java_block(source, "private int materialActionsWidth()")
     reply = java_block(source, "private boolean showMaterialCollapsedReply()")
+    top_inset = java_block(viewer, "int getRemainingStoryTopInset()")
+    fade = java_block(source, "private static float replyFade(float progress, float start, float end)")
+    card_height = java_block(source, "private static int materialStoryHeightForReply")
+    assert "reactionsContainerLayout.setHint(useMaterialReplyMorph() ? null" in source
+    assert "reactionsBottom - reactionsContainerLayout.getMeasuredHeight()" in source
+    assert "AndroidUtilities.lerp(materialReplyClosedBounds, materialReplyOpenBounds, progress, materialReplyBounds)" in source
+    assert "materialReplyView.setTranslationY(offsetY)" in source
+    assert "if (cancelled && materialStory) return" in source
+    assert "heightWithKeyboard = materialViewportHeight" in source
     f = tmp_path / "StoryProbe.java"
     f.write_text('''public class StoryProbe {
         static int dp(int d){return d;}
@@ -48,7 +58,18 @@ def test_material_story_layout_and_reply(tmp_path):
         static class Gravity {static int CENTER=17;}
         static class LayoutParams {int leftMargin,rightMargin,height,width,topMargin,gravity;}
         static class Areas {LayoutParams lp=new LayoutParams();LayoutParams getLayoutParams(){return lp;}}
-        static class Viewer {boolean ATTACH_TO_FRAGMENT=false;}
+        static class ViewGroup {
+            static class MarginLayoutParams {int topMargin;}
+        }
+        static class MathUtils {static float clamp(float x,float min,float max){return Math.max(min,Math.min(x,max));}}
+        static class Container {
+            ViewGroup.MarginLayoutParams lp=new ViewGroup.MarginLayoutParams();
+            Object getLayoutParams(){return lp;}
+        }
+        static class Viewer {
+            Container containerView=new Container();
+    ''' + top_inset + '''
+        }
         Viewer storyViewer=new Viewer();Areas storyAreasView=new Areas();
         View shareButton=new View(),likeButtonContainer=new View();
         static class Enter {boolean popup,waiting,seekbar;boolean isPopupShowing(){return popup;}
@@ -63,13 +84,33 @@ def test_material_story_layout_and_reply(tmp_path):
             return new int[]{top,viewPagerHeight,layoutParams.leftMargin,layoutParams.rightMargin,
               storyAreasView.lp.width,storyAreasView.lp.height};
         }
-    ''' + action_width + reply + '''
+    ''' + action_width + reply + fade + card_height + '''
         static void check(boolean yes){if(!yes)throw new AssertionError();}
         public static void main(String[] args){
           StoryProbe p=new StoryProbe();
           int[] r=p.measure(390,972);
-          check(r[0]==40&&r[1]==840&&r[2]==8&&r[3]==8);
-          check(r[4]==473&&r[5]==840);
+          check(r[0]==36&&r[1]==844&&r[2]==8&&r[3]==8);
+          check(r[4]==475&&r[5]==844);
+          p.storyViewer.containerView.lp.topMargin=32;
+          r=p.measure(390,972);
+          check(r[0]==4&&r[1]==876);
+          p.storyViewer.containerView.lp.topMargin=50; // cutout already reserved
+          check(p.measure(390,972)[0]==4);
+          p.storyViewer.containerView.lp.topMargin=18; // reserve only the difference
+          check(p.measure(390,972)[0]==18);
+          int[] replyTop={884,808,712,623,551};
+          int lastHeight=876;
+          for(int i=0;i<replyTop.length;i++){
+            float progress=i/(float)(replyTop.length-1);
+            float strip=52f*replyFade(progress,0,.68f);
+            int h=materialStoryHeightForReply(replyTop[i],strip,4,876);
+            check(h <= lastHeight);
+            check(h+4+strip+12 <= replyTop[i]+.5f);
+            if (replyFade(progress,.68f,.96f)>0f) check(strip==52f);
+            lastHeight=h;
+          }
+          check(materialStoryHeightForReply(10,52,4,876)==1);
+          check(replyFade(0,.18f,.52f)==0f && replyFade(1,.36f,.84f)==1f);
           check(p.materialActionsWidth()==128);
           check(p.showMaterialCollapsedReply());
           p.keyboardVisible=true;check(!p.showMaterialCollapsedReply());p.keyboardVisible=false;

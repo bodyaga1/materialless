@@ -255,6 +255,6 @@ import xyz.nextalone.nagram.helper.*;
          imports + "public final class SettingsBackupHelper {\n" + methods + "\n}\n")
     harness = Path(__file__).with_name("CloudSettingsRestoreHarness.java")
     subprocess.run([javac, "-cp", deps, "-d", str(tmp_path), *map(str, stubs.values()),
-                    str(HELPERS / "SettingsBackupPolicy.java"), str(harness)], check=True)
+                    str(HELPERS / "SettingsBackupPolicy.java"), str(ROOT / "TMessagesProj/src/main/java/app/exteraless/features/AvatarShapeIds.java"), str(ROOT / "TMessagesProj/src/main/java/app/exteraless/settingslist/AvatarFrameValues.java"), str(ROOT / "TMessagesProj/src/main/java/app/exteraless/settingslist/AvatarPhotoCropValues.java"), str(harness)], check=True)
     subprocess.run([java, "-cp", os.pathsep.join((str(tmp_path), deps)),
                     "tw.nekomimi.nekogram.helpers.CloudSettingsRestoreHarness"], check=True)

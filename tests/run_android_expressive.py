@@ -28,7 +28,7 @@ def photo_probe():
                'private void layoutPhotoFrame(')
     probe = probe.replace('// PROFILE', '\n'.join(java_block(profile, m) for m in methods))
     probe = probe.replace('// AVATAR', '\n'.join(java_block(avatar, m) for m in (
-        'public void createBlurEffect(', 'public void setBlurRadiusProgressForExpand(', 'protected void onDraw('))
+        'public void createBlurEffect(', 'public void setBlurRadiusProgressForExpand(', 'protected void onDraw(')).replace('AvatarPhotoCrop.drawImage', 'drawCroppedImage')
         + '\n' + java_block(profile, 'protected float getMaterialStoryMaskProgress()', 'avatarImage = new AvatarImageView(context)'))
     probe = probe.replace('// MASK', java_block(profile, 'public void draw(Canvas canvas)', 'avatarImage = new AvatarImageView(context)'))
     probe = probe.replace('// BLUR', '\n'.join(java_block(blur, m) for m in (
@@ -49,9 +49,10 @@ def generate(out):
 
     icons = set()
     player_config = set()
-    for path in ('settingslist/ExpressiveStyle', 'settingslist/MaterialSvgShapes', 'settingslist/MorphingBadgeView', 'settingslist/ExpressiveProfile', 'settingslist/ExpressiveAbout', 'settingslist/AvatarPositionDrag',
+    for path in ('settingslist/ExpressiveStyle', 'settingslist/MaterialSvgShapes', 'settingslist/MorphingBadgeView', 'settingslist/ExpressiveProfile', 'settingslist/ProfileStudioStyle', 'settingslist/ExpressiveAbout', 'settingslist/AvatarPositionDrag',
                  'settingslist/ExpressivePreference', 'components/ProfileAudioBadge', 'components/ProfileMusicCard', 'pillstack/AppTime', 'ActionBar/BackDrawable', 'ActionBar/MenuDrawable', 'features/MessageMotion',
-                 'settingslist/ExpressiveSettings', 'appearance/InterfaceFonts', 'appearance/SelectionGarland',
+                 'settingslist/ExpressiveSettings', 'settingslist/ProfileAvatarShape', 'settingslist/MaterialAvatarContours', 'features/AvatarShapeIds', 'settingslist/ProfileShapeAvatarView',
+                 'settingslist/AvatarFrameStyle', 'settingslist/AvatarFrameValues', 'settingslist/AvatarPhotoCrop', 'settingslist/AvatarPhotoCropValues', 'settingslist/AvatarPalette', 'appearance/InterfaceFonts', 'appearance/SelectionGarland',
                  'appearance/MaterialMotion', 'appearance/ScrollMotion', 'appearance/M3CircularProgress', 'appearance/PlateStyle', 'appearance/HeaderButtonPills',
                  'appearance/Material3SwitchHelper', 'player/WavySeekBar', 'player/PlayerStyleEditor', 'player/PlayerStyle',
                  'player/PlayerIcon', 'player/MorphButton', 'player/Spring', 'settings/MaterialFontsActivity',
@@ -210,7 +211,7 @@ class Theme {
     static int blendOver(int base,int overlay){return androidx.core.graphics.ColorUtils.compositeColors(overlay,base);}
     static boolean isCurrentThemeDay(){return !dark;}
     static final Paint DEBUG_GREEN_STROKE=new Paint(),DEBUG_RED_STROKE=new Paint();
-    static final int key_actionBarDefaultTitle=5,key_windowBackgroundWhiteBlueIcon=2;
+    static final int key_actionBarDefaultTitle=5,key_profile_title=5,key_windowBackgroundWhiteBlueIcon=2;
     static int adaptHSV(int color,float saturation,float value){return color;}
     static final int key_actionBarDefaultIcon=5,key_actionBarDefault=4,key_actionBarActionModeDefaultIcon=2,key_actionBarActionModeDefault=1;
     static android.graphics.drawable.Drawable createRadSelectorDrawable(int color,int top,int bottom){return new android.graphics.drawable.ColorDrawable(0);}
@@ -319,6 +320,10 @@ class BuiltInFeatures {
     static boolean large,centered,enabled=true,animated=true,lights=true;
     static final int AVATAR_LEFT=0, AVATAR_CENTER=1, AVATAR_RIGHT=2;
     static Integer avatarPosition;
+    static final int AVATAR_SHAPE_COUNT=40, AVATAR_SHAPE_DEFAULT=2;
+    static int profileAvatarShape(){return AVATAR_SHAPE_DEFAULT;}
+    static boolean profileAvatarPalette(){return false;}
+    static void setInt(String key,int value){}
     static boolean largeCards(){return large;}
     static int profileAvatarPosition(){return avatarPosition != null ? avatarPosition : centered ? AVATAR_CENTER : LocaleController.isRTL ? AVATAR_RIGHT : AVATAR_LEFT;}
     static void setProfileAvatarPosition(int position){avatarPosition=position;}
@@ -391,6 +396,8 @@ class AppearanceConfig extends PlayerOptions {static boolean newLoadingStyle(){r
 class Utilities {
     static int clamp(int value,int max,int min){return Math.max(min,Math.min(max,value));}
     static Utilities globalQueue=new Utilities();void postRunnable(Runnable work){}
+    static final ThemeQueue themeQueue=new ThemeQueue();
+    static class ThemeQueue {boolean postRunnable(Runnable work){return false;}}
     static float clamp01(float v){return Math.max(0f,Math.min(1f,v));}
 }
 class ActionBar {
@@ -457,9 +464,12 @@ class BulletinFactory {
     static BulletinFactory of(BaseFragment fragment){return new BulletinFactory();}
     BulletinFactory createErrorBulletin(String message){throw new AssertionError(message);}void show(){}
 }
-class AvatarDrawable {}
+class AvatarDrawable extends android.graphics.drawable.ColorDrawable {void setBackgroundClippedByParent(boolean value){}}
 class BackupImageView extends android.widget.ImageView {
     final ImageReceiver receiver=new ImageReceiver(this);
+    Object animatedEmojiDrawable;
+    protected void onImageReceiverContentChanged(ImageReceiver receiver){}
+    public void onNewImageSet(){}
     BackupImageView(android.content.Context c){super(c);}
     ImageReceiver getImageReceiver(){return receiver;}
     void setRoundRadius(int r){} void setImageResource(int id,int tint){setImageResource(id);setColorFilter(tint);}

@@ -110,6 +110,21 @@ public class SettingsBackupRestoreFixture {
         expectCloudFailure(obj("mainconfig", obj("materialless_chat_backdrop", 4)));
         eq(prefs("mainconfig").data.get("bubbleRadius"), 17, "out-of-slider cloud radius rejected");
         eq(prefs("mainconfig").data.get("materialless_chat_backdrop"), 3, "invalid backdrop rejected");
+        for (int shape : new int[]{0, 14, 30, 53}) {
+            SettingsBackupHelper.importCloudSettings(obj("materialless_features", obj("profile_avatar_shape", shape)));
+            eq(prefs("materialless_features").data.get("profile_avatar_shape"), shape, "cloud shape endpoint");
+        }
+        expectCloudFailure(obj("materialless_features", obj("profile_avatar_shape", 54)));
+        expectCloudFailure(obj("materialless_features", obj("profile_avatar_shape", true)));
+        eq(prefs("materialless_features").data.get("profile_avatar_shape"), 53, "bad cloud shape preserves chosen shape");
+        SettingsBackupHelper.importCloudSettings(obj("materialless_features", obj(
+                "profile_avatar_frame", 167772160, "profile_avatar_photo_crop", 8120600, "profile_avatar_palette", true)));
+        eq(prefs("materialless_features").data.get("profile_avatar_frame"), 167772160, "cloud frame");
+        eq(prefs("materialless_features").data.get("profile_avatar_photo_crop"), 8120600, "cloud crop");
+        eq(prefs("materialless_features").data.get("profile_avatar_palette"), true, "cloud palette opt-in");
+        expectCloudFailure(obj("materialless_features", obj("profile_avatar_frame", 0)));
+        expectCloudFailure(obj("materialless_features", obj("profile_avatar_photo_crop", 8120601)));
+        expectCloudFailure(obj("materialless_features", obj("profile_avatar_palette", 1)));
     }
     static void invalidRangeOnly() throws Exception {
         seedRanges();
@@ -269,6 +284,25 @@ public class SettingsBackupRestoreFixture {
         eq(prefs("themeconfig").commits, 0, "empty local section is not a write");
         eq(PushListenerController.calls, 1, "same-value restore reconciles");
     }
+    static void localAvatarShape() throws Exception {
+        eq(beginLocal(obj("materialless_features", obj("profile_avatar_shape", 53))), List.of("SUCCESS"), "restore valid local shape");
+        eq(prefs("materialless_features").data.get("profile_avatar_shape"), 53, "local shape stored as an integer");
+        int commits = prefs("materialless_features").commits;
+        for (Object invalid : new Object[]{-1, 54, 4, 20, "14", true, new BigDecimal("2.5")}) {
+            eq(beginLocal(obj("materialless_features", obj("profile_avatar_shape", invalid))),
+                    List.of("NO_COMPATIBLE"), "reject invalid local shape " + invalid);
+        }
+        eq(prefs("materialless_features").commits, commits, "invalid shape does not commit");
+        eq(prefs("materialless_features").data.get("profile_avatar_shape"), 53, "invalid local shape preserves chosen shape");
+        eq(beginLocal(obj("materialless_features", obj("profile_avatar_frame", 167772160,
+                "profile_avatar_photo_crop", 20200, "profile_avatar_palette", true))), List.of("SUCCESS"), "restore valid local appearance");
+        eq(prefs("materialless_features").data.get("profile_avatar_frame"), 167772160, "local frame");
+        eq(prefs("materialless_features").data.get("profile_avatar_photo_crop"), 20200, "local crop");
+        eq(prefs("materialless_features").data.get("profile_avatar_palette"), true, "local palette");
+        eq(beginLocal(obj("materialless_features", obj("profile_avatar_frame", 0,
+                "profile_avatar_photo_crop", 8120601, "profile_avatar_palette", 1))), List.of("NO_COMPATIBLE"), "reject malformed local appearance");
+
+    }
     static void localMixed() throws Exception {
         prefs("mainconfig").data.put("bubbleRadius", 7);
         prefs("mainconfig").data.put("lang_code", "ru");
@@ -422,6 +456,7 @@ public class SettingsBackupRestoreFixture {
             case "local-all-filtered": localAllFiltered(); break;
             case "local-unchanged": localUnchanged(); break;
             case "local-mixed": localMixed(); break;
+            case "local-avatar-shape": localAvatarShape(); break;
             case "local-stickers-only": localStickersOnly(); break;
             case "local-invalid-stickers": localInvalidStickers(); break;
             case "local-stickers-and-filtered": localStickersAndFiltered(); break;

@@ -62,6 +62,7 @@ public class AvatarDrawable extends Drawable {
     private float scaleSize = 1f;
     private StringBuilder stringBuilder = new StringBuilder(5);
     private int roundRadius = -1;
+    private boolean backgroundClippedByParent;
 
     private int gradientTop, gradientBottom;
     private int gradientColor1, gradientColor2;
@@ -847,6 +848,11 @@ public class AvatarDrawable extends Drawable {
      */
     private void drawBackgroundShape(Canvas canvas, int size, float scale, Paint paint) {
         final float half = size / 2.0f;
+        if (backgroundClippedByParent) {
+            float inset = half * (1f - scale);
+            canvas.drawRect(inset, inset, size - inset, size - inset, paint);
+            return;
+        }
         int radius = roundRadius;
         if (radius <= 0 && !app.exteraless.appearance.AppearanceConfig.avatarCornersDefault()) {
             radius = app.exteraless.appearance.AppearanceConfig.getAvatarCorners(size);
@@ -858,6 +864,11 @@ public class AvatarDrawable extends Drawable {
         final float inset = half * (1f - scale);
         AndroidUtilities.rectTmp.set(inset, inset, size - inset, size - inset);
         canvas.drawRoundRect(AndroidUtilities.rectTmp, radius * scale, radius * scale, paint);
+    }
+
+    /** Use the full gradient when a profile contour already clips the canvas. */
+    public void setBackgroundClippedByParent(boolean clipped) {
+        backgroundClippedByParent = clipped;
     }
 
     public void setRoundRadius(int roundRadius) {

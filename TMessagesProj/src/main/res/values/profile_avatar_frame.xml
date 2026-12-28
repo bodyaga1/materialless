@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AvatarFrameTitle">Avatar outline</string>
+    <string name="AvatarFrameStyleLabel">Outline style</string>
+    <string name="AvatarFrameSingle">Single</string>
+    <string name="AvatarFrameDouble">Double</string>
+    <string name="AvatarFrameNone">No outline</string>
+    <string name="AvatarFrameThickness">Outline thickness</string>
+    <string name="AvatarFrameThicknessValue">%1$s dp</string>
+    <string name="AvatarFrameThicknessLabel">Thickness: %1$s</string>
+    <string name="AvatarFrameColorLabel">Outline color</string>
+    <string name="AvatarFrameWhite">White</string>
+    <string name="AvatarFrameTheme">Theme color</string>
+    <string name="AvatarFrameCustom">Custom color</string>
+    <string name="AvatarFrameReset">Reset outline</string>
+    <string name="AvatarFrameSummary">%1$s · %2$s</string>
+</resources>

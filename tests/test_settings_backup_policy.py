@@ -59,6 +59,35 @@ public class BackupPolicyHarness {
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "expressive_settings", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "material_motion", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "large_settings_cards", true));
+        yes(SettingsBackupPolicy.allowsKey("materialless_features", "profile_avatar_shape", true));
+        yes(SettingsBackupPolicy.allowsKey("materialless_features", "profile_avatar_shape", false));
+        yes(SettingsBackupPolicy.expectedKind("materialless_features", "profile_avatar_shape") == SettingsBackupPolicy.Kind.INT);
+        yes(SettingsBackupPolicy.cloudKind("materialless_features", "profile_avatar_shape", false) == SettingsBackupPolicy.Kind.INT);
+        no(SettingsBackupPolicy.allowsKey("materialless_features", "profile_avatar_shape_long", false));
+        no(SettingsBackupPolicy.validCloudInt("profile_avatar_shape", -1));
+        yes(SettingsBackupPolicy.validCloudInt("profile_avatar_shape", 0));
+        yes(SettingsBackupPolicy.validCloudInt("profile_avatar_shape", 14));
+        no(SettingsBackupPolicy.validCloudInt("profile_avatar_shape", 15));
+        no(SettingsBackupPolicy.validCloudInt("profile_avatar_shape", 29));
+        yes(SettingsBackupPolicy.validCloudInt("profile_avatar_shape", 30));
+        yes(SettingsBackupPolicy.validCloudInt("profile_avatar_shape", 53));
+        no(SettingsBackupPolicy.validCloudInt("profile_avatar_shape", 54));
+        for(String key : new String[]{"profile_avatar_frame","profile_avatar_photo_crop"}) {
+            yes(SettingsBackupPolicy.allowsKey("materialless_features", key, false));
+            yes(SettingsBackupPolicy.cloudKind("materialless_features", key, false)==SettingsBackupPolicy.Kind.INT);
+            yes(SettingsBackupPolicy.expectedKind("materialless_features", key)==SettingsBackupPolicy.Kind.INT);
+            no(SettingsBackupPolicy.validCloudInt(key,-1));
+            no(SettingsBackupPolicy.allowsKey("materialless_features", key+"_long", false));
+        }
+        yes(SettingsBackupPolicy.validCloudInt("profile_avatar_frame", 167772160));
+        no(SettingsBackupPolicy.validCloudInt("profile_avatar_frame", 0));
+        yes(SettingsBackupPolicy.validCloudInt("profile_avatar_photo_crop", 20200));
+        yes(SettingsBackupPolicy.validCloudInt("profile_avatar_photo_crop", 8120600));
+        no(SettingsBackupPolicy.validCloudInt("profile_avatar_photo_crop", 8120601));
+        yes(SettingsBackupPolicy.allowsKey("materialless_features", "profile_avatar_palette", true));
+        yes(SettingsBackupPolicy.allowsKey("materialless_features", "profile_avatar_palette", false));
+        yes(SettingsBackupPolicy.cloudKind("materialless_features", "profile_avatar_palette", false)==SettingsBackupPolicy.Kind.BOOL);
+
         no(SettingsBackupPolicy.allowsKey("materialless_features", "other", true));
         no(SettingsBackupPolicy.allowsKey("materialless_fonts", "local_face", true));
         no(SettingsBackupPolicy.portableFont(-1, 5, 7, 18));
@@ -101,7 +130,7 @@ public class BackupPolicyHarness {
     }
 }
 ''', encoding="utf-8")
-    subprocess.run([javac, "-d", str(tmp_path), str(BASE / "SettingsBackupPolicy.java"), str(harness)], check=True)
+    subprocess.run([javac, "-d", str(tmp_path), str(BASE / "SettingsBackupPolicy.java"), str(ROOT / "TMessagesProj/src/main/java/app/exteraless/features/AvatarShapeIds.java"), str(ROOT / "TMessagesProj/src/main/java/app/exteraless/settingslist/AvatarFrameValues.java"), str(ROOT / "TMessagesProj/src/main/java/app/exteraless/settingslist/AvatarPhotoCropValues.java"), str(harness)], check=True)
     subprocess.run([java, "-cp", str(tmp_path), "tw.nekomimi.nekogram.helpers.BackupPolicyHarness"], check=True)
 
 

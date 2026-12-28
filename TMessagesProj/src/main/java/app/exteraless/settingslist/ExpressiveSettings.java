@@ -40,7 +40,6 @@ import org.telegram.ui.PeerColorActivity;
 import org.telegram.ui.Stars.StarGiftPatterns;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.Components.AvatarDrawable;
-import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.Components.UItem;
 
@@ -54,7 +53,7 @@ import app.exteraless.updater.GitHubUpdater;
 
 /**
  * Главный экран настроек в стиле Material 3 Expressive: заголовок, карточка профиля
- * (аватар в волнистой рамке, «Аккаунты» и карандаш), строка «Обновления», компактные
+ * (аватар с выбранной формой, «Аккаунты» и карандаш), строка «Обновления», компактные
  * плитки materialless и плагинов и карточка «О приложении». Включается переключателем в настройках materialless
  * ({@link app.exteraless.features.BuiltInFeatures#expressiveSettings()}).
  * Высота блоков зависит от содержимого.
@@ -102,7 +101,7 @@ public final class ExpressiveSettings {
     public final FrameLayout aboutBlock;
 
     public final AvatarDrawable avatarDrawable = new AvatarDrawable();
-    public final BackupImageView avatarView;
+    public final ProfileShapeAvatarView avatarView;
 
     private final TextView titleText;
 
@@ -115,6 +114,8 @@ public final class ExpressiveSettings {
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable patternEmoji;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable statusEmoji;
     private MessagesController.PeerColor profileColor;
+    private int avatarPaletteSeed, avatarPaletteGeneration;
+    private final AvatarPalette avatarPalette;
     private int profilePatternColor;
     private String pendingGiftArtwork;
     private final TextView subView;
@@ -206,7 +207,17 @@ public final class ExpressiveSettings {
         cardSurface.addView(profilePattern, fl(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.TOP, 0, 0, 0, 0));
 
-        avatarView = new CookieAvatarView(context);
+        avatarDrawable.setBackgroundClippedByParent(true);
+        avatarView = new ProfileShapeAvatarView(context, BuiltInFeatures.profileAvatarShape(),
+                colors.get(Theme.key_featuredStickers_addButton));
+        avatarPalette = new AvatarPalette(seed -> {
+            avatarPaletteSeed = seed;
+            final int generation = ++avatarPaletteGeneration;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (generation == avatarPaletteGeneration && avatarView.isAttachedToWindow()) applyColors();
+            });
+        });
+        avatarView.observeImage(receiver -> syncAvatarPalette(), avatarPalette::clear);
         avatarView.setContentDescription(LocaleController.getString(R.string.SetProfilePhoto));
         avatarView.setOnClickListener(v -> actions.openAvatarMenu());
         avatarView.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> profilePattern.invalidate());
@@ -352,6 +363,18 @@ public final class ExpressiveSettings {
 
     public void syncAvatarPosition() {
         layoutAvatar(BuiltInFeatures.profileAvatarPosition(), false);
+        avatarView.selectShape(BuiltInFeatures.profileAvatarShape());
+        syncAvatarPalette();
+        applyColors();
+    }
+
+    private void syncAvatarPalette() {
+        avatarPalette.update(avatarView.getImageReceiver(), BuiltInFeatures.profileAvatarPalette()
+                && profileColor == null && avatarView.isAttachedToWindow());
+    }
+
+    private boolean useAvatarPalette() {
+        return BuiltInFeatures.profileAvatarPalette() && profileColor == null && avatarPaletteSeed != 0;
     }
 
     private float avatarTargetCenterX(int position) {
@@ -482,6 +505,7 @@ public final class ExpressiveSettings {
         setTexts(UserObject.getUserName(user), subtitle, version);
 
         profileColor = ExpressiveProfile.userColor(account, user, null);
+        syncAvatarPalette();
         applyColors();
         patternEmoji.setCurrentAccount(account);
         final long pattern = UserObject.getProfileEmojiId(user);
@@ -537,7 +561,7 @@ public final class ExpressiveSettings {
 
         // карточка профиля
         final int cardBg = profileColor == null
-                ? new ExpressiveStyle(bg, colors.get(Theme.key_featuredStickers_addButton)).hero
+                ? new ExpressiveStyle(bg, useAvatarPalette() ? avatarPaletteSeed : colors.get(Theme.key_featuredStickers_addButton)).hero
                 : profileColor.getBgColor1(dark);
         final int onCard = on(cardBg);
         final GradientDrawable backdrop = round(cardBg, 32);
@@ -553,6 +577,7 @@ public final class ExpressiveSettings {
         patternEmoji.setColor(profilePatternColor);
         nameView.setTextColor(onCard);
         subView.setTextColor(onCard);
+        avatarView.setFrameThemeAccent(colors.get(Theme.key_featuredStickers_addButton));
         applyProfileActionColors();
 
         // строка обновлений
@@ -585,8 +610,10 @@ public final class ExpressiveSettings {
     private void applyProfileActionColors() {
         final boolean centered = avatarPosition == BuiltInFeatures.AVATAR_CENTER;
         final int onButton = colors.get(Theme.key_windowBackgroundWhiteBlackText) | 0xff000000;
-        final int primary = colors.get(Theme.getActiveTheme().isMonetNight()
-                ? Theme.key_featuredStickers_unread : Theme.key_featuredStickers_addButton);
+        final int primary = useAvatarPalette()
+                ? new ExpressiveStyle(colors.get(Theme.key_windowBackgroundGray), avatarPaletteSeed).primary
+                : colors.get(Theme.getActiveTheme().isMonetNight()
+                        ? Theme.key_featuredStickers_unread : Theme.key_featuredStickers_addButton);
         final int buttonBg = ExpressiveStyle.actionSurface(colors.get(Theme.key_windowBackgroundWhite), primary, onButton);
         // For a split button, the outside corners are rounded and the seam stays small.
         final int accountsFill = centered ? primary | 0xff000000 : buttonBg;
@@ -879,32 +906,4 @@ public final class ExpressiveSettings {
         }
     }
 
-    /** Аватар в волнистой рамке: белый контур и изображение, обрезанное по такой же фигуре. */
-    private static final class CookieAvatarView extends BackupImageView {
-        private final Path outer = new Path();
-        private final Path inner = new Path();
-        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        CookieAvatarView(Context context) {
-            super(context);
-            ring.setColor(0xFFFFFFFF);
-        }
-
-        @Override
-        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-            super.onSizeChanged(w, h, oldw, oldh);
-            final float r = Math.min(w, h) / 2f;
-            cookie(outer, w / 2f, h / 2f, r, 9, 0.05f);
-            cookie(inner, w / 2f, h / 2f, r - dp(3), 9, 0.05f);
-        }
-
-        @Override
-        public void draw(Canvas canvas) {
-            canvas.drawPath(outer, ring);
-            canvas.save();
-            canvas.clipPath(inner);
-            super.draw(canvas);
-            canvas.restore();
-        }
-    }
 }

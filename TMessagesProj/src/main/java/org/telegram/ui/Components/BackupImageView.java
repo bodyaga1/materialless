@@ -56,12 +56,22 @@ public class BackupImageView extends View {
         imageReceiver = createImageReciever();
         imageReceiver.setCrossfadeByScale(0);
         imageReceiver.setAllowLoadingOnAttachedOnly(true);
-        imageReceiver.setDelegate((imageReceiver1, set, thumb, memCache) -> {
-            if (set && !thumb) {
-                checkCreateBlurredImage();
+        imageReceiver.setDelegate(new ImageReceiver.ImageReceiverDelegate() {
+            @Override
+            public void didSetImage(ImageReceiver receiver, boolean set, boolean thumb, boolean memCache) {
+                if (set && !thumb) checkCreateBlurredImage();
+                onImageReceiverContentChanged(receiver);
+            }
+
+            @Override
+            public void onAnimationReady(ImageReceiver receiver) {
+                onImageReceiverContentChanged(receiver);
             }
         });
     }
+
+    /** Optional observer for subclasses, without replacing the receiver's blur delegate. */
+    protected void onImageReceiverContentChanged(ImageReceiver receiver) {}
 
     protected ImageReceiver createImageReciever() {
         return new ImageReceiver(this);

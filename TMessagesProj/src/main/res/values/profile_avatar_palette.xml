@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ProfileAvatarColorsTitle">Colors from avatar</string>
+    <string name="ProfileAvatarColorsSummary">Use the avatar photo to color the profile card and buttons on this device.</string>
+</resources>

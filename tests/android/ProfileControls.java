@@ -130,6 +130,16 @@ class ImageReceiver {
     interface ImageReceiverDelegate {void didSetImage(ImageReceiver r,boolean set,boolean thumb,boolean cached);}
     void setDelegate(ImageReceiverDelegate delegate){} Bitmap getBitmap(){return null;}
     final RectF bounds=new RectF();int radius;boolean bound;
+    android.graphics.drawable.Drawable getDrawable(){return null;}
+    float getImageX(){return bounds.left;} float getImageY(){return bounds.top;}
+    float getImageWidth(){return bounds.width();} float getImageHeight(){return bounds.height();}
+    String getImageKey(){return null;} String getMediaKey(){return null;}
+    boolean hasImageLoaded(){return false;}
+    static class BitmapHolder {
+        android.graphics.drawable.Drawable drawable;
+        String getKey(){return null;} void release(){}
+    }
+    BitmapHolder getDrawableSafe(){return null;}
     ImageReceiver(View v){}void setRoundRadius(int r){radius=r;}
     void setImage(Object... args){bound=true;}void setImageBitmap(Object value){bound=false;}
     void setImageCoords(float x,float y,int w,int h){bounds.set(x,y,x+w,y+h);}

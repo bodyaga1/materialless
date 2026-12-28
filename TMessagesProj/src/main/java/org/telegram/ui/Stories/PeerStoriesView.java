@@ -23,6 +23,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
@@ -355,6 +356,13 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
     private FrameLayout materialReplyView;
     private TextView materialReplyLabel;
     private ImageView materialReplyAttach;
+    private final RectF materialReplyBounds = new RectF();
+    private final RectF materialReplyClosedBounds = new RectF();
+    private final RectF materialReplyOpenBounds = new RectF();
+    private int materialStoryHeight;
+    private boolean materialReplyMorphApplied;
+    private int materialViewportWidth, materialViewportHeight;
+    private float materialKeyboardProgress;
     private boolean materialLayoutApplied;
     private boolean materialActionsApplied;
     private int materialReplyAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO;
@@ -538,7 +546,9 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
 
             @Override
             public boolean dispatchTouchEvent(MotionEvent event) {
-                return super.dispatchTouchEvent(event);
+                // While composing, the media is drawn as a scaled preview.
+                // Don't route touches to its unscaled story-area hit boxes.
+                return materialStoryHeight <= 0 && super.dispatchTouchEvent(event);
             }
 
             @Override
@@ -602,11 +612,20 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                     headerView.backupImageView.getImageReceiver().setVisible(true, true);
                 }
 
+                final int cardHeight = materialStoryHeight > 0 ? materialStoryHeight : getMeasuredHeight();
+                final boolean shrinkMedia = cardHeight < getMeasuredHeight();
+                if (shrinkMedia) {
+                    canvas.drawColor(storyTones.surface);
+                }
+
                 if (!unsupported) {
                     if (playerSharedScope.renderView != null || storyAreasView != null && (storyAreasView.hasSelectedForScale() || storyAreasView.parentHighlightScaleAlpha.isInProgress())) {
                         invalidate();
                     }
                     canvas.save();
+                    if (shrinkMedia) {
+                        fitStoryMediaInCard(canvas, cardHeight);
+                    }
                     pinchToZoomHelper.applyTransform(canvas);
                     if (playerSharedScope.renderView != null && (playerSharedScope.firstFrameRendered || playerSharedScope.livePlayer != null)) {
                         //playerSharedScope.surfaceView.draw(c);
@@ -614,8 +633,10 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                             sharedResources.imageBackgroundDrawable.setBounds(0, 0, getMeasuredWidth(), getMeasuredHeight() + 1);
                             sharedResources.imageBackgroundDrawable.draw(canvas);
                         }
-                        imageReceiver.setImageCoords(0, 0, getMeasuredWidth(), getMeasuredHeight() + 1);
-                        imageReceiver.draw(canvas);
+                        if (!shrinkMedia || !isActive || storyViewer.USE_SURFACE_VIEW) {
+                            imageReceiver.setImageCoords(0, 0, getMeasuredWidth(), getMeasuredHeight() + 1);
+                            imageReceiver.draw(canvas);
+                        }
                         if (isActive) {
                             if (storyViewer.USE_SURFACE_VIEW && playerSharedScope.player != null && playerSharedScope.player.paused && playerSharedScope.player.playerStubBitmap != null && playerSharedScope.player.stubAvailable) {
                                 float sx = getMeasuredWidth() / (float) playerSharedScope.player.playerStubBitmap.getWidth();
@@ -634,8 +655,10 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                                     if (useMaterialStoryLayout() && !storyViewer.USE_SURFACE_VIEW
                                             && renderer.getWidth() > 0 && renderer.getHeight() > 0) {
                                         canvas.save();
-                                        float cover = Math.max(getMeasuredWidth() / (float) renderer.getWidth(),
-                                                getMeasuredHeight() / (float) renderer.getHeight());
+                                        float widthScale = getMeasuredWidth() / (float) renderer.getWidth();
+                                        float heightScale = getMeasuredHeight() / (float) renderer.getHeight();
+                                        float cover = lerp(Math.max(widthScale, heightScale),
+                                                Math.min(widthScale, heightScale), shrinkMedia ? materialKeyboardProgress : 0f);
                                         canvas.translate((getMeasuredWidth() - renderer.getWidth() * cover) / 2f,
                                                 (getMeasuredHeight() - renderer.getHeight() * cover) / 2f);
                                         canvas.scale(cover, cover);
@@ -695,6 +718,9 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                         canvas.save();
                     } else {
                         canvas.saveLayerAlpha(0, 0, storyCaptionView.getMeasuredWidth(), storyCaptionView.getMeasuredHeight(), (int) (255 * storyCaptionView.getAlpha()), Canvas.ALL_SAVE_FLAG);
+                    }
+                    if (shrinkMedia) {
+                        fitStoryMediaInCard(canvas, cardHeight);
                     }
                     canvas.translate(storyAreasView.getLeft(), storyAreasView.getTop());
                     storyAreasView.draw(canvas);
@@ -802,6 +828,13 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                 }
             }
 
+            private void fitStoryMediaInCard(Canvas canvas, int cardHeight) {
+                final float scale = cardHeight / (float) getMeasuredHeight();
+                canvas.translate(getMeasuredWidth() * (1f - scale) / 2f, 0);
+                canvas.scale(scale, scale);
+                canvas.clipRect(0, 0, getMeasuredWidth(), getMeasuredHeight());
+            }
+
             @Override
             protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
                 if (child == storyAreasView) {
@@ -884,7 +917,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                 }
 
                 canvas.save();
-                canvas.translate(0, dp(useMaterialStoryLayout() ? 12 : 8) * (1f - outT));
+                canvas.translate(0, dp(8) * (1f - outT));
                 boolean buffering = currentStory.isVideo() && playerSharedScope.isBuffering();
                 boolean zoom = isLongPressed && (currentStory != null && currentStory.isVideo) && (storyViewer != null && storyViewer.inSeekingMode);
                 float linesInterfaceAlpha = linesAlpha.set(!isLongPressed || zoom);
@@ -942,7 +975,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                 LayoutParams layoutParams = (LayoutParams) muteIconContainer.getLayoutParams();
                 if (useMaterialStoryLayout()) {
                     layoutParams.rightMargin = dp(62);
-                    layoutParams.topMargin = dp(28);
+                    layoutParams.topMargin = dp(20);
                 } else if (drawLinesAsCounter()) {
                     layoutParams.rightMargin = dp(2);
                     layoutParams.topMargin = dp(15 + 40);
@@ -1323,7 +1356,16 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
         imageReceiver.setAllowLoadingOnAttachedOnly(true);
         imageReceiver.setParentView(storyContainer);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            outlineProvider = new RoundRectOutlineProvider(10);
+            outlineProvider = new RoundRectOutlineProvider(10) {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    if (materialStoryHeight > 0 && materialStoryHeight < view.getMeasuredHeight()) {
+                        outline.setRoundRect(0, 0, view.getMeasuredWidth(), materialStoryHeight, dp(radiusInDp));
+                    } else {
+                        super.getOutline(view, outline);
+                    }
+                }
+            };
             storyContainer.setOutlineProvider(outlineProvider);
             storyContainer.setClipToOutline(true);
         }
@@ -1352,7 +1394,12 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
         layoutTransition.setDuration(150);
         layoutTransition.disableTransitionType(LayoutTransition.APPEARING);
         layoutTransition.enableTransitionType(LayoutTransition.CHANGING);
-        bottomActionsLinearLayout = new LinearLayout(context);
+        bottomActionsLinearLayout = new LinearLayout(context) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent event) {
+                return getAlpha() > 0f && super.dispatchTouchEvent(event);
+            }
+        };
         bottomActionsLinearLayout.setOrientation(LinearLayout.HORIZONTAL);
         bottomActionsLinearLayout.setLayoutTransition(layoutTransition);
         bottomActionsLinearLayout.addView(shareButton, LayoutHelper.createLinear(40, 40, Gravity.RIGHT));
@@ -4780,7 +4827,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
     @Override
     protected void dispatchDraw(Canvas canvas) {
         updateViewOffsets();
-        updateMaterialCollapsedReply();
+        updateMaterialReplyMorph();
         if (isChannel && reactionsCounter != null) {
             reactionsCounter.setBounds(0, 0, getMeasuredWidth(), AndroidUtilities.dp(40));
         }
@@ -6353,7 +6400,9 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
 
         for (int i = 0; i < container.getChildCount(); i++) {
             View child = container.getChildAt(i);
-            if (child.getVisibility() != View.VISIBLE || child == chatActivityEnterView && showMaterialCollapsedReply()) {
+            if (child.getVisibility() != View.VISIBLE || child == chatActivityEnterView && showMaterialCollapsedReply()
+                    || child == bottomActionsLinearLayout && child.getAlpha() == 0f
+                    || child == storyAreasView && materialStoryHeight > 0) {
                 continue;
             }
             if (child == storyCaptionView) {
@@ -7354,9 +7403,9 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        if (storyViewer.ATTACH_TO_FRAGMENT) {
-            FrameLayout.LayoutParams layoutParams = (LayoutParams) getLayoutParams();
-            layoutParams.topMargin = AndroidUtilities.statusBarHeight;
+        final boolean materialStory = useMaterialStoryLayout();
+        if (getLayoutParams() instanceof LayoutParams peerParams) {
+            peerParams.topMargin = !materialStory && storyViewer.ATTACH_TO_FRAGMENT ? AndroidUtilities.statusBarHeight : 0;
         }
         FrameLayout.LayoutParams layoutParams;
         if (isActive && shareAlert == null) {
@@ -7371,6 +7420,15 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             heightWithKeyboard = MeasureSpec.getSize(heightMeasureSpec) + realKeyboardHeight;
         }
         int width = MeasureSpec.getSize(widthMeasureSpec);
+        if (materialStory) {
+            // Fragment/window resize and the IME offset must not both move the composer.
+            if (realKeyboardHeight < dp(20) || materialViewportWidth != width || materialViewportHeight <= 0) {
+                materialViewportWidth = width;
+                materialViewportHeight = heightWithKeyboard;
+            } else {
+                heightWithKeyboard = materialViewportHeight;
+            }
+        }
         int viewPagerHeight;
         if (heightWithKeyboard > (int) (16f * width / 9f)) {
             viewPagerHeight = (int) (16f * width / 9f);
@@ -7439,18 +7497,33 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             if (keyboardAnimator != null) {
                 keyboardAnimator.cancel();
             }
+            final float fromHeight = animatingKeyboardHeight;
+            final float fromProgress = materialKeyboardProgress;
+            final int toHeight = keyboardHeight;
+            final float toProgress = keyboardVisible ? 1f : 0f;
             notificationsLocker.lock();
-            keyboardAnimator = ValueAnimator.ofFloat(animatingKeyboardHeight, keyboardHeight);
+            keyboardAnimator = ValueAnimator.ofFloat(0f, 1f);
             keyboardAnimator.addUpdateListener(animation -> {
-                animatingKeyboardHeight = (float) animation.getAnimatedValue();
+                float fraction = (float) animation.getAnimatedValue();
+                animatingKeyboardHeight = lerp(fromHeight, toHeight, fraction);
+                materialKeyboardProgress = lerp(fromProgress, toProgress, fraction);
                 invalidate();
             });
             keyboardAnimator.addListener(new AnimatorListenerAdapter() {
+                private boolean cancelled;
+
+                @Override
+                public void onAnimationCancel(Animator animation) {
+                    cancelled = true;
+                }
+
                 @Override
                 public void onAnimationEnd(Animator animation) {
                     super.onAnimationEnd(animation);
                     notificationsLocker.unlock();
+                    if (cancelled && materialStory) return;
                     animatingKeyboardHeight = lastKeyboardHeight;
+                    materialKeyboardProgress = keyboardVisible ? 1f : 0f;
                     if (chatActivityEnterView != null) {
                         chatActivityEnterView.onOverrideAnimationEnd();
                     }
@@ -7464,13 +7537,16 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                     invalidate();
                 }
             });
-            if (keyboardVisible) {
+            if (keyboardVisible || materialStory) {
                 keyboardAnimator.setDuration(AdjustPanLayoutHelper.keyboardDuration);
                 keyboardAnimator.setInterpolator(AdjustPanLayoutHelper.keyboardInterpolator);
-                storyViewer.cancelSwipeToReply();
+                if (keyboardVisible) storyViewer.cancelSwipeToReply();
             } else {
                 keyboardAnimator.setDuration(500);
                 keyboardAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+            }
+            if (materialStory && !BuiltInFeatures.materialMotion()) {
+                keyboardAnimator.setDuration(0);
             }
 
             keyboardAnimator.start();
@@ -7498,13 +7574,12 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             layoutParams = (LayoutParams) chatActivityEnterView.getEmojiView().getLayoutParams();
             layoutParams.gravity = Gravity.BOTTOM;
         }
-        final boolean materialStory = useMaterialStoryLayout();
         final boolean materialActions = useMaterialStoryActions();
         applyMaterialStoryGeometry(materialStory, materialActions);
         layoutParams = (LayoutParams) storyContainer.getLayoutParams();
         final int top;
         if (materialStory) {
-            top = dp(8) + (storyViewer.ATTACH_TO_FRAGMENT ? 0 : AndroidUtilities.statusBarHeight);
+            top = dp(4) + storyViewer.getRemainingStoryTopInset();
             final int reserve = dp(materialActions ? 92 : 64);
             viewPagerHeight = Math.max(dp(1), heightWithKeyboard - top - reserve);
             layoutParams.leftMargin = layoutParams.rightMargin = dp(8);
@@ -7578,6 +7653,14 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             storyCaptionView.blackoutBottomOffset = AndroidUtilities.dp(8);
         }
 
+        if (reactionsContainerLayout != null) {
+            final int stripHeight = dp(useMaterialReplyMorph() ? 52 : 72);
+            if (reactionsContainerLayout.getLayoutParams().height != stripHeight) {
+                reactionsContainerLayout.getLayoutParams().height = stripHeight;
+                reactionsContainerLayout.forceLayout();
+                bindStoryReactionHint();
+            }
+        }
         if (materialReplyView != null) {
             LayoutParams replyParams = (LayoutParams) materialReplyView.getLayoutParams();
             replyParams.topMargin = top + viewPagerHeight + dp(12);
@@ -7629,7 +7712,9 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
         float progressToKeyboardLocal;
         progressToHideInterface.set(isLongPressed ? 1f : 0);
 
-        if (lastOpenedKeyboardHeight != 0 && animateKeyboardOpening) {
+        if (useMaterialReplyMorph()) {
+            progressToKeyboardLocal = materialKeyboardProgress;
+        } else if (lastOpenedKeyboardHeight != 0 && animateKeyboardOpening) {
             progressToKeyboardLocal = MathUtils.clamp(animatingKeyboardHeight / lastOpenedKeyboardHeight, 0, 1f);
         } else {
             progressToKeyboardLocal = keyboardVisible ? 1f : 0;
@@ -7721,7 +7806,8 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             storyViewer.liveView.setKeyboardOffset(keyboardOffset);
         }
 
-        if (reactionsContainerLayout != null) {
+        final boolean materialReplyMorph = useMaterialReplyMorph();
+        if (reactionsContainerLayout != null && !materialReplyMorph) {
             reactionsContainerLayout.setVisibility(progressToKeyboard > 0 && !(currentStory != null && currentStory.isLive) ? View.VISIBLE : View.GONE);
         }
         for (int i = 0; i < getChildCount(); i++) {
@@ -7771,6 +7857,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                     alpha *= progressToKeyboard;
                 }
                 if (child == reactionsContainerLayout) {
+                    if (materialReplyMorph) continue;
                     float finalProgress = progressToKeyboard * (1f - progressToRecording.get()) * (1f - progressToStickerExpandedLocal) * (1f - progressToTextA.get());
                     float finalAlpha = finalProgress * alpha * 1f;
                     if (child.getAlpha() != 0 && finalAlpha == 0) {
@@ -7782,7 +7869,8 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                     child.setScaleY(s);
                 } else {
                     child.setTranslationY(translationY);
-                    if (chatActivityEnterView == null || child != chatActivityEnterView.controlsView) {
+                    if (child != materialReplyView && !(materialReplyMorph && child == chatActivityEnterView)
+                            && (chatActivityEnterView == null || child != chatActivityEnterView.controlsView)) {
                         child.setAlpha(alpha);
                     }
                 }
@@ -7873,6 +7961,11 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                 && chatActivityEnterView.getVisibility() == View.VISIBLE && chatActivityEnterView.isEnabled();
     }
 
+    private boolean useMaterialReplyMorph() {
+        return useMaterialStoryReply() && materialReplyView != null && !isRecording
+                && !chatActivityEnterView.seekbarVisible() && !stealthModeIsActive && starsPriceBlocked <= 0;
+    }
+
     private boolean showMaterialCollapsedReply() {
         return useMaterialStoryReply() && !keyboardVisible && progressToKeyboard <= 0f && !isRecording
                 && !chatActivityEnterView.isPopupShowing() && !chatActivityEnterView.isWaitingForKeyboard()
@@ -7893,7 +7986,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
         Context context = getContext();
         materialReplyView = new FrameLayout(context);
         materialReplyView.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(28),
-                storyTones.surface, Theme.multAlpha(storyTones.text, .12f)));
+                Color.TRANSPARENT, Theme.multAlpha(storyTones.text, .12f)));
         materialReplyAttach = new ImageView(context);
         materialReplyAttach.setImageResource(R.drawable.msg_input_attach2);
         materialReplyAttach.setColorFilter(storyTones.secondary, PorterDuff.Mode.SRC_IN);
@@ -7918,26 +8011,97 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                 chatActivityEnterView.openKeyboard();
             }
         });
-        materialReplyView.setVisibility(View.GONE);
+        materialReplyView.setVisibility(View.INVISIBLE);
         addView(materialReplyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 56, Gravity.TOP | Gravity.LEFT));
         materialReplyAccessibility = chatActivityEnterView.getImportantForAccessibility();
     }
 
-    private void updateMaterialCollapsedReply() {
+    private void updateMaterialReplyMorph() {
         if (materialReplyView == null || chatActivityEnterView == null) return;
-        boolean visible = showMaterialCollapsedReply();
-        if (materialReplyView.getVisibility() != (visible ? View.VISIBLE : View.GONE)) {
-            materialReplyView.setVisibility(visible ? View.VISIBLE : View.GONE);
-            chatActivityEnterView.setImportantForAccessibility(visible
-                    ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : materialReplyAccessibility);
+        final boolean morph = useMaterialReplyMorph();
+        final boolean collapsed = showMaterialCollapsedReply();
+        final float progress = morph ? materialKeyboardProgress : 0f;
+        final float interfaceAlpha = getHideInterfaceAlpha() * (1f - progressToDismiss) * (1f - outT);
+        final float collapsedAlpha = morph ? 1f - replyFade(progress, .18f, .52f) : 0f;
+        final float editorAlpha = morph ? replyFade(progress, .36f, .84f) : 1f;
+        materialReplyView.setVisibility(collapsedAlpha > 0f ? View.VISIBLE : View.INVISIBLE);
+        materialReplyView.setClickable(collapsed);
+        materialReplyAttach.setClickable(collapsed);
+        materialReplyView.setImportantForAccessibility(collapsed ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        chatActivityEnterView.setImportantForAccessibility(morph && progress <= .18f
+                ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : materialReplyAccessibility);
+
+        final float swipeOffset = dp(20) * storyViewer.swipeToReplyProgress;
+        if (morph) {
+            materialReplyMorphApplied = true;
+            // The same capsule bounds drive the shape, the keyboard and the reaction strip.
+            final float offsetY = -animatingKeyboardHeight - swipeOffset;
+            materialReplyView.setTranslationY(offsetY);
+            materialReplyView.setAlpha(collapsedAlpha * interfaceAlpha);
+            if (collapsedAlpha > 0f) {
+                CharSequence draft = chatActivityEnterView.getFieldText();
+                CharSequence label = TextUtils.isEmpty(draft) ? getString(R.string.Reply) + "…" : draft;
+                if (!TextUtils.equals(materialReplyLabel.getText(), label)) materialReplyLabel.setText(label);
+            }
+            chatActivityEnterView.setAlpha(editorAlpha * interfaceAlpha);
+            bottomActionsLinearLayout.setAlpha(collapsedAlpha);
+            bottomActionsLinearLayout.setTranslationY(offsetY);
+            bottomActionsLinearLayout.setImportantForAccessibility(collapsed
+                    ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            materialReplyClosedBounds.set(materialReplyView.getLeft(), materialReplyView.getY(),
+                    materialReplyView.getRight(), materialReplyView.getY() + materialReplyView.getHeight());
+            materialReplyOpenBounds.set(chatActivityEnterView.getLeft(), chatActivityEnterView.getY() + chatActivityEnterView.getAnimatedTop(),
+                    chatActivityEnterView.getRight(), chatActivityEnterView.getY() + chatActivityEnterView.getMeasuredHeight());
+            AndroidUtilities.lerp(materialReplyClosedBounds, materialReplyOpenBounds, progress, materialReplyBounds);
+        } else if (materialReplyMorphApplied) {
+            materialReplyMorphApplied = false;
+            bottomActionsLinearLayout.setAlpha(1f);
+            bottomActionsLinearLayout.setTranslationY(0f);
+            bottomActionsLinearLayout.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+            forceUpdateOffsets = true;
+            invalidate();
         }
-        if (visible) {
-            CharSequence draft = chatActivityEnterView.getFieldText();
-            CharSequence label = TextUtils.isEmpty(draft) ? getString(R.string.Reply) + "…" : draft;
-            if (!TextUtils.equals(materialReplyLabel.getText(), label)) materialReplyLabel.setText(label);
-            materialReplyView.setAlpha(getHideInterfaceAlpha() * (1f - progressToDismiss) * (1f - outT));
-            materialReplyView.setTranslationY(-dp(20) * storyViewer.swipeToReplyProgress);
+
+        int cardHeight = 0;
+        if (morph && progress > 0f) {
+            final float reactionsBottom = materialReplyBounds.top - dp(6);
+            final boolean reactionRoom = reactionsContainerLayout != null
+                    && reactionsBottom - dp(52) - storyContainer.getTop() >= dp(64);
+            final float stripHeight = reactionRoom ? dp(52) * replyFade(progress, 0f, .68f) : 0f;
+            final float stripAlpha = reactionRoom ? replyFade(progress, .68f, .96f)
+                    * (1f - progressToRecording.get()) * (1f - progressToStickerExpanded.get()) * (1f - progressToTextA.get()) : 0f;
+            if (reactionsContainerLayout != null) {
+                final float lastAlpha = reactionsContainerLayout.getAlpha();
+                reactionsContainerLayout.setVisibility(stripAlpha > 0f ? View.VISIBLE : View.INVISIBLE);
+                reactionsContainerLayout.setAlpha(stripAlpha * interfaceAlpha);
+                reactionsContainerLayout.setScaleX(1f);
+                reactionsContainerLayout.setScaleY(1f);
+                reactionsContainerLayout.setTranslationY(reactionsBottom - reactionsContainerLayout.getMeasuredHeight()
+                        - reactionsContainerLayout.getTop());
+                if (stripAlpha == 0f && lastAlpha > 0f) reactionsContainerLayout.reset();
+            }
+            cardHeight = materialStoryHeightForReply(materialReplyBounds.top, stripHeight,
+                    storyContainer.getTop(), storyContainer.getHeight());
+        } else if (morph && reactionsContainerLayout != null) {
+            reactionsContainerLayout.setAlpha(0f);
+            reactionsContainerLayout.setVisibility(View.INVISIBLE);
         }
+        if (cardHeight != materialStoryHeight) {
+            materialStoryHeight = cardHeight;
+            storyAreasView.setImportantForAccessibility(cardHeight > 0
+                    ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+            if (outlineProvider != null) storyContainer.invalidateOutline();
+            storyContainer.invalidate();
+        }
+    }
+
+    private static int materialStoryHeightForReply(float replyTop, float reactionHeight, int storyTop, int fullHeight) {
+        return Math.min(fullHeight, Math.max(dp(1), Math.round(replyTop - reactionHeight - dp(12) - storyTop)));
+    }
+
+    private static float replyFade(float progress, float start, float end) {
+        return MathUtils.clamp((progress - start) / (end - start), 0f, 1f);
     }
 
     private void applyMaterialStoryGeometry(boolean material, boolean actions) {
@@ -7948,15 +8112,15 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                 storyContainer.invalidateOutline();
             }
             headerView.setMaterialGeometry(material);
-            ((LayoutParams) headerView.getLayoutParams()).topMargin = dp(material ? 28 : 17);
+            ((LayoutParams) headerView.getLayoutParams()).topMargin = dp(material ? 20 : 17);
             LayoutParams more = (LayoutParams) optionsIconView.getLayoutParams();
             more.rightMargin = dp(material ? 12 : 2);
-            more.topMargin = dp(material ? 28 : 15);
+            more.topMargin = dp(material ? 20 : 15);
             LayoutParams privacy = (LayoutParams) privacyButton.getLayoutParams();
             privacy.rightMargin = dp(material ? 62 : 42);
-            privacy.topMargin = dp(material ? 28 : 15);
-            ((LayoutParams) storyCaptionView.getLayoutParams()).topMargin = dp(material ? 76 : 64);
-            ((LayoutParams) topBulletinContainer.getLayoutParams()).topMargin = dp(material ? 72 : 17 + 38);
+            privacy.topMargin = dp(material ? 20 : 15);
+            ((LayoutParams) storyCaptionView.getLayoutParams()).topMargin = dp(material ? 68 : 64);
+            ((LayoutParams) topBulletinContainer.getLayoutParams()).topMargin = dp(material ? 64 : 17 + 38);
             optionsIconView.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(20),
                     material ? 0x66000000 : Color.TRANSPARENT, 0x44ffffff));
             muteIconContainer.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(20),
@@ -8034,7 +8198,16 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                 }
             }
         } else if (child == chatActivityEnterView) {
-            if (showMaterialCollapsedReply()) return true;
+            if (useMaterialReplyMorph()) {
+                final float radius = Math.min(dp(28), materialReplyBounds.height() / 2f);
+                storyReplySurface.setColor(storyTones.surface);
+                storyReplySurface.setAlpha((int) (255 * (1f - progressToDismiss) * getHideInterfaceAlpha() * (1f - outT)));
+                canvas.drawRoundRect(materialReplyBounds, radius, radius, storyReplySurface);
+                if (showMaterialCollapsedReply()) return true;
+                chatActivityEnterView.setTranslationX(0);
+                chatActivityEnterView.getEditField().setTranslationY(0);
+                return super.drawChild(canvas, child, drawingTime);
+            }
             if (progressToKeyboard > 0 && !currentStory.isLive) {
                 sharedResources.dimPaint.setAlpha((int) (0xFF * 0.25f * progressToKeyboard));
                 canvas.drawRect(0, 0, getMeasuredWidth(), getMeasuredHeight(), sharedResources.dimPaint);
@@ -8132,7 +8305,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             boolean r = super.drawChild(canvas, child, drawingTime);
             canvas.restore();
             return r;
-        } else if (child == reactionsContainerLayout && chatActivityEnterView != null) {
+        } else if (child == reactionsContainerLayout && chatActivityEnterView != null && !useMaterialReplyMorph()) {
             child.setTranslationY(-reactionsContainerLayout.getMeasuredHeight() + (chatActivityEnterView.getY() + chatActivityEnterView.getAnimatedTop()) - AndroidUtilities.dp(18));
         } else if (child == likesReactionLayout) {
             child.setTranslationY(-(likesReactionLayout.getMeasuredHeight() - likesReactionLayout.getPaddingBottom()) + likeButtonContainer.getY() + bottomActionsLinearLayout.getY() - AndroidUtilities.dp(18));
@@ -8274,9 +8447,9 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                     sparseIntArray.put(Theme.key_chat_emojiPanelBackground, ColorUtils.setAlphaComponent(Color.WHITE, 30));
                 }
             });
-            reactionsContainerLayout.setHint(getString(isGroup ? R.string.StoryGroupReactionsHint : R.string.StoryReactionsHint));
             reactionsContainerLayout.skipEnterAnimation = true;
-            addView(reactionsContainerLayout, reactionsContainerIndex, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 52 + 20, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 0, 0, 64));
+            addView(reactionsContainerLayout, reactionsContainerIndex, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT,
+                    useMaterialReplyMorph() ? 52 : 72, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 0, 0, 64));
             reactionsContainerLayout.setDelegate(new ReactionsContainerLayout.ReactionsContainerDelegate() {
                 @Override
                 public void onReactionClicked(View view, ReactionsLayoutInBubble.VisibleReaction visibleReaction, boolean longpress, boolean addToRecent) {
@@ -8364,6 +8537,12 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
 
                 @Override
                 public void drawRoundRect(Canvas canvas, RectF rect, float radius, float offsetX, float offsetY, int alpha, boolean isWindow) {
+                    if (!isWindow && useMaterialReplyMorph()) {
+                        storyReplySurface.setColor(storyTones.surface);
+                        storyReplySurface.setAlpha(alpha);
+                        canvas.drawRoundRect(rect, radius, radius, storyReplySurface);
+                        return;
+                    }
                     bitmapShaderTools.setBounds(-offsetX, -offsetY,
                             -offsetX + getMeasuredWidth(),
                             -offsetY + getMeasuredHeight());
@@ -8389,7 +8568,12 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             reactionsContainerLayout.setMessage(null, null, true);
         }
         reactionsContainerLayout.setFragment(LaunchActivity.getLastFragment());
-        reactionsContainerLayout.setHint(getString(isGroup ? R.string.StoryGroupReactionsHint : R.string.StoryReactionsHint));
+        bindStoryReactionHint();
+    }
+
+    private void bindStoryReactionHint() {
+        reactionsContainerLayout.setHint(useMaterialReplyMorph() ? null
+                : getString(isGroup ? R.string.StoryGroupReactionsHint : R.string.StoryReactionsHint));
     }
 
     void checkReactionsLayoutForLike() {

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AvatarPhotoCropTitle">Кадрирование фото</string>
+    <string name="AvatarPhotoCropDefault">Исходный кадр</string>
+    <string name="AvatarPhotoCropSummary">%1$s · %2$s · %3$s</string>
+    <string name="AvatarPhotoCropHint">Увеличьте фото двумя пальцами и передвиньте его внутри формы. Это изменит только вид аватарки в этом приложении.</string>
+    <string name="AvatarPhotoCropEmpty">Добавьте фото профиля, чтобы настроить его положение внутри формы.</string>
+    <string name="AvatarPhotoCropZoom">Масштаб</string>
+    <string name="AvatarPhotoCropHorizontal">Положение по горизонтали</string>
+    <string name="AvatarPhotoCropVertical">Положение по вертикали</string>
+    <string name="AvatarPhotoCropCentered">По центру</string>
+    <string name="AvatarPhotoCropLeft">%1$s влево</string>
+    <string name="AvatarPhotoCropRight">%1$s вправо</string>
+    <string name="AvatarPhotoCropUp">%1$s вверх</string>
+    <string name="AvatarPhotoCropDown">%1$s вниз</string>
+    <string name="AvatarPhotoCropControl">%1$s: %2$s</string>
+    <string name="AvatarPhotoCropReset">Сбросить кадрирование</string>
+</resources>

@@ -101,13 +101,26 @@ public class BadgesController {
         path.write_text(text, encoding='utf-8')
     admin = (JAVA / 'app/exteraless/settings/BadgesAdminActivity.java').read_text(encoding='utf-8')
     methods = [java_block(admin, 'private void showEntryMenu('), java_block(admin, 'private void showBadgeMenu('),
+               java_block(admin, 'private void addBadgeTo('),
                java_block(admin, 'private boolean changed(')]
     grant = (JAVA / 'app/exteraless/badges/BadgeGrant.java').read_text(encoding='utf-8')
     methods.append(java_block(grant, 'private static void showEntryMenu('))
     methods.append(java_block(grant, 'private static void showBadgeMenu('))
+    methods.append(java_block(grant, 'private static void addBadge('))
     methods.append(java_block(grant, 'private static boolean changed('))
+    picker = (JAVA / 'app/exteraless/badges/BadgePicker.java').read_text(encoding='utf-8')
+    picker_methods = '\n'.join(java_block(picker, signature) for signature in (
+        'public static void showBadgeListActions(', 'public static void showActions(', 'private static void showActions(',
+    ))
+    # Keep production menu construction and row dispatch; replace only the Android host/sheet types.
+    picker_methods = picker_methods.replace('BaseFragment fragment', 'BadgeMenuTest fragment').replace(
+        'Context context', 'Object context',
+    ).replace('app.exteraless.settingslist.ExpressiveActionSheet', 'ExpressiveActionSheet')
     menu = (ROOT / 'tests/android/BadgeMenuTest.java').read_text(encoding='utf-8')
-    (out / 'BadgeMenuTest.java').write_text(menu.replace('// ADMIN_MENU', '\n'.join(methods)), encoding='utf-8')
+    (out / 'BadgeMenuTest.java').write_text(
+        menu.replace('// PICKER_ACTIONS', picker_methods).replace('// ADMIN_MENU', '\n'.join(methods)),
+        encoding='utf-8',
+    )
     sources = [JAVA / 'app/exteraless/badges' / f'{name}.java'
                for name in ('BadgesConfig', 'BadgesCrypto', 'BadgesRepository')]
     sources.extend(JAVA / 'com/exteragram/messenger' / f'{name}.java' for name in (
@@ -124,11 +137,13 @@ public class BadgesController {
     'close-refresh', 'close-error', 'close-publish', 'close-read-error', 'publish', 'publish-failure',
     'queued-edits', 'during-publish', 'after-publish', 'changed-branch', 'remote-changed', 'limit',
     'menu-edit', 'menu-revoke', 'menu-all', 'menu-update', 'menu-emoji', 'menu-closed',
+    'menu-add', 'menu-revoke-current', 'menu-all-current', 'menu-full',
     'late-publish', 'unchanged-time', 'dirty-refresh', 'publish-create', 'publish-no-content',
     'publish-error', 'publish-retry', 'snapshot-dto',
     'start-shared', 'etag-damaged', 'etag-304', 'etag-empty', 'start-only', 'listener', 'auto-refresh',
     'confirmed', 'changed-since-confirm', 'failed-reload', 'edit-while-reloading', 'menu-old-entry',
     'grant-edit', 'grant-revoke', 'grant-all', 'grant-update', 'grant-emoji', 'grant-closed', 'grant-old-entry',
+    'grant-add', 'grant-revoke-current', 'grant-all-current', 'grant-full',
 ])
 def test_badge_repository(badge_classes, scenario):
     subprocess.run(['java', '-ea', '-cp', badge_classes, 'BadgesRepositoryTest', scenario], check=True, timeout=12)

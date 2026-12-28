@@ -65,6 +65,7 @@ public class FaultPrefs implements SharedPreferences{
  }
 }''',
 'android/util/Base64.java': '''package android.util; public class Base64{public static final int DEFAULT=0;public static String encodeToString(byte[] v,int flags){return java.util.Base64.getEncoder().encodeToString(v);}}''',
+'org/telegram/messenger/LocaleController.java': '''package org.telegram.messenger; public class LocaleController { public static boolean isRTL; }''',
 'org/telegram/messenger/ApplicationLoader.java': '''package org.telegram.messenger; public class ApplicationLoader{public static android.content.Context applicationContext;}''',
 'org/telegram/messenger/FileLog.java': '''package org.telegram.messenger; public class FileLog{public static int errors;public static void e(Throwable error){errors++;}public static void e(String msg){errors++;}}''',
 'tw/nekomimi/nekogram/NekoConfig.java': '''package tw.nekomimi.nekogram; public class NekoConfig{public static final Object sync=new Object();public static android.content.SharedPreferences preferences;public static android.content.SharedPreferences getPreferences(){return preferences;}}''',
@@ -95,7 +96,7 @@ def appearance_classes(tmp_path_factory):
     stubs=[]
     for name,value in STUBS.items():
         dest=out/name;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(value,encoding='utf-8');stubs.append(str(dest))
-    subprocess.run([javac,'-encoding','UTF-8','-d',str(out),str(path),str(CONFIG),str(FEATURES),str(DRAFT),*stubs],check=True,timeout=30)
+    subprocess.run([javac,'-encoding','UTF-8','-d',str(out),str(path),str(CONFIG),str(FEATURES),str(JAVA/"app/exteraless/features/AvatarShapeIds.java"),str(DRAFT),*stubs],check=True,timeout=30)
     return java,out
 
 @pytest.mark.parametrize('scenario',[

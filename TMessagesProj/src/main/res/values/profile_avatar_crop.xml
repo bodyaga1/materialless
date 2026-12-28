@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AvatarPhotoCropTitle">Frame photo</string>
+    <string name="AvatarPhotoCropDefault">Original framing</string>
+    <string name="AvatarPhotoCropSummary">%1$s · %2$s · %3$s</string>
+    <string name="AvatarPhotoCropHint">Pinch to zoom, then drag to position. This only changes how your avatar looks in this app.</string>
+    <string name="AvatarPhotoCropEmpty">Add a profile photo to adjust how it fits the shape.</string>
+    <string name="AvatarPhotoCropZoom">Zoom</string>
+    <string name="AvatarPhotoCropHorizontal">Horizontal position</string>
+    <string name="AvatarPhotoCropVertical">Vertical position</string>
+    <string name="AvatarPhotoCropCentered">Centered</string>
+    <string name="AvatarPhotoCropLeft">%1$s left</string>
+    <string name="AvatarPhotoCropRight">%1$s right</string>
+    <string name="AvatarPhotoCropUp">%1$s up</string>
+    <string name="AvatarPhotoCropDown">%1$s down</string>
+    <string name="AvatarPhotoCropControl">%1$s: %2$s</string>
+    <string name="AvatarPhotoCropReset">Reset framing</string>
+</resources>

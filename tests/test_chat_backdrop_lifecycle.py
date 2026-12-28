@@ -51,9 +51,21 @@ class BackdropHarness extends Parent {
         int lastInvalidatedColor;
         void invalidate() { lastInvalidatedColor = iBlur3SourceColor.getColor(); }
     }
+    static class UnconfirmedAuthController {
+        int refreshes;
+        void refreshPendingAuthorizations() { refreshes++; }
+    }
+    static class MessagesController {
+        final UnconfirmedAuthController auth = new UnconfirmedAuthController();
+        UnconfirmedAuthController getUnconfirmedAuthController() { return auth; }
+    }
 
+    static final int DIALOGS_TYPE_DEFAULT = 0, DIALOGS_TYPE_FORWARD = 3;
     boolean onlySelect, inPreviewMode;
+    int initialDialogsType = DIALOGS_TYPE_DEFAULT, folderId;
     long communityId;
+    final MessagesController messagesController = new MessagesController();
+    int authorizationHintChecks, refreshesAtHintCheck;
     int lastChatBackdropColor;
     int baseColor = 0xff101010;
     ColorTarget actionBarDefaultPaint = new ColorTarget();
@@ -63,6 +75,11 @@ class BackdropHarness extends Parent {
     View searchViewPager = new View(), fragmentView = new View();
     Object getResourceProvider() { return null; }
     int getThemedColor(int key) { return baseColor; }
+    MessagesController getMessagesController() { return messagesController; }
+    void checkUnconfirmedAuthHintCellVisibility() {
+        authorizationHintChecks++;
+        refreshesAtHintCheck = messagesController.auth.refreshes;
+    }
     // A real DialogsActivity creates the glass source before processing route arguments.
     BackdropHarness() { iBlur3SourceColor.setColor(getChatBackdropColor()); }
 
@@ -78,13 +95,23 @@ class BackdropHarness extends Parent {
         }
     }
 
+    void checkAuthRefresh(int expected, String stage) {
+        if (messagesController.auth.refreshes != expected
+                || authorizationHintChecks != expected
+                || refreshesAtHintCheck != expected) {
+            throw new AssertionError(stage + ": pending authorization refresh/hint mismatch");
+        }
+    }
+
     public static void main(String[] args) {
         BackdropHarness screen = new BackdropHarness();
         screen.onResume();
         screen.check(ChatCardStyle.selected, "first resume");
+        screen.checkAuthRefresh(1, "default chat list resumes");
         ChatCardStyle.selected = 0xff494949;
         screen.onResume(); // changed preference while settings covered the persistent list
         screen.check(ChatCardStyle.selected, "changed preset without changing theme");
+        screen.checkAuthRefresh(2, "default chat list resumes again");
 
         screen.inPreviewMode = true;
         Canvas canvas = new Canvas();
@@ -100,20 +127,37 @@ class BackdropHarness extends Parent {
                 || screen.glassEngine.lastInvalidatedColor != ChatCardStyle.selected) {
             throw new AssertionError("custom preset not painted/sampled consistently");
         }
+        screen.checkAuthRefresh(2, "drawing backdrop does not refresh authorization");
 
         // Picker flags may be set after the constructor has consulted the backdrop supplier.
         BackdropHarness picker = new BackdropHarness();
         picker.onlySelect = true;
         picker.onResume();
         picker.check(picker.baseColor, "selector");
+        picker.checkAuthRefresh(0, "selector must not refresh authorization");
         picker.onlySelect = false;
         picker.communityId = 42;
         picker.dispatchDraw(new Canvas());
         picker.check(picker.baseColor, "community");
+        picker.onResume();
+        picker.checkAuthRefresh(0, "community must not refresh authorization");
+        picker.communityId = 0;
+        picker.folderId = 1;
+        picker.onResume();
+        picker.checkAuthRefresh(0, "folder must not refresh authorization");
+        picker.folderId = 0;
+        picker.initialDialogsType = DIALOGS_TYPE_FORWARD;
+        picker.onResume();
+        picker.checkAuthRefresh(0, "non-default dialog type must not refresh authorization");
+        picker.initialDialogsType = DIALOGS_TYPE_DEFAULT;
+        picker.onResume();
+        picker.check(ChatCardStyle.selected, "return to root chat list");
+        picker.checkAuthRefresh(1, "return to default root refreshes authorization");
 
         ChatCardStyle.custom = false;
         screen.onResume();
         screen.check(screen.baseColor, "return to theme default or disable cards");
+        screen.checkAuthRefresh(3, "disabled backdrop must still refresh authorization at root");
     }
 }
 class Parent { public void onResume() {} }

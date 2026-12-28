@@ -1931,7 +1931,14 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     }
 
     public void setHint(CharSequence storyReactionsHint) {
-        hasHint = true;
+        hasHint = storyReactionsHint != null;
+        if (!hasHint) {
+            if (hintView != null) hintView.setVisibility(GONE);
+            ((LayoutParams) nextRecentReaction.getLayoutParams()).topMargin = 0;
+            ((LayoutParams) recyclerListView.getLayoutParams()).topMargin = 0;
+            hintViewWidth = hintViewHeight = 0;
+            return;
+        }
         if (hintView == null) {
             hintView = new LinkSpanDrawable.LinksTextView(getContext(), resourcesProvider);
             hintView.setPadding(dp(8), 0, dp(8), 0);
@@ -1946,6 +1953,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
             hintView.setGravity(Gravity.CENTER_HORIZONTAL);
             addView(hintView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 6, 0, 0));
         }
+        hintView.setVisibility(VISIBLE);
         hintView.setText(storyReactionsHint);
         hintMeasured = false;
 
