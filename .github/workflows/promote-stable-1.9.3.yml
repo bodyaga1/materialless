@@ -26,7 +26,11 @@ jobs:
           [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_SHA" ]
           [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/1.9.3-beta.16" --jq .object.sha)" = "$EXPECTED_SHA" ]
           gh api "repos/$GITHUB_REPOSITORY/compare/$EXPECTED_SHA...beta" | jq -e '.status == "ahead" or .status == "identical"' >/dev/null
-          [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v1.9.2 ]
+          PREVIOUS=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          echo "Previous published Stable: $PREVIOUS"
+          [ "$PREVIOUS" = 1.9.2-v2 ]
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/1.9.2-v2" --jq .object.sha)" = a3cbc4b847a75d594168765d5c00b5159e07c33c ]
+          gh api "repos/$GITHUB_REPOSITORY/compare/a3cbc4b847a75d594168765d5c00b5159e07c33c...$EXPECTED_SHA" | jq -e '.status == "ahead"' >/dev/null
       - name: Prepare reviewed bilingual Stable release draft
         run: |
           set -euo pipefail
