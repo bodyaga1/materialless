@@ -553,3 +553,31 @@
 
 **Build**
 - Beta 13 includes the changes from Beta 12; Android build code 1358.
+
+## 1.9.3 v12
+
+**Profile Studio**
+- Profile Studio is now a full-screen Material 3 Expressive editor with a live profile preview and four tabs: Avatar, Cover, Colors, and Layout.
+- The Avatar tab combines all 40 shapes, single and double frames, custom outline color and thickness, and cropping for your own photo. Drag the avatar in the preview to change its placement.
+- Other profiles can have individual avatar shapes and frames or inherit the shared appearance. Your own avatar appearance remains in sync with the Settings header.
+- Browse presets and copy or import a short style code, including previously saved codes. Changes remain draft-only until Done; cancelling keeps the previous appearance.
+
+**Settings**
+- Removed the thin legacy dividers drawn over Material cards, retaining their spacing and corner shapes and the compact-list divider preferences.
+
+**Build**
+- Beta 14 includes the changes from Beta 13; Android build code 1359.
+
+## 1.9.3-beta.14
+
+**Profile Studio**
+- Profile Studio is now a full-screen Material 3 Expressive editor with a live profile preview and four tabs: Avatar, Cover, Colors, and Layout.
+- The Avatar tab combines all 40 shapes, single and double frames, custom outline color and thickness, and cropping for your own photo. Drag the avatar in the preview to change its placement.
+- Other profiles can have individual avatar shapes and frames or inherit the shared appearance. Your own avatar appearance remains in sync with the Settings header.
+- Browse presets and copy or import a short style code, including previously saved codes. Changes remain draft-only until Done; cancelling keeps the previous appearance.
+
+**Settings**
+- Removed the thin legacy dividers drawn over Material cards, retaining their spacing and corner shapes and the compact-list divider preferences.
+
+**Build**
+- Beta 14 includes the changes from Beta 13; Android build code 1359.

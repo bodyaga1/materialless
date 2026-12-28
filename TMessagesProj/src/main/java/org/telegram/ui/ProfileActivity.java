@@ -298,6 +298,7 @@ import app.exteraless.settingslist.AvatarPhotoCrop;
 import app.exteraless.settingslist.AvatarPhotoCropValues;
 import app.exteraless.settingslist.AvatarPalette;
 import app.exteraless.settingslist.ProfileStudioEditor;
+import app.exteraless.settingslist.ProfileStudioDraft;
 import app.exteraless.settingslist.ProfileStudioSettings;
 import app.exteraless.settingslist.ProfileStudioStyle;
 import com.exteragram.messenger.api.dto.BadgeDTO;
@@ -2878,6 +2879,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         stopProfileAvatarPlacementMotion();
         profileAvatarDrag = null;
         profileStudioStyle = readProfileStudioStyle();
+        readProfileStudioAvatarOverrides();
         profileAvatarPosition = previousProfileAvatarPosition = studioAvatarPosition();
         laidOutHeaderExtraHeight = 0;
         clearProfileAvatarPalette();
@@ -5884,7 +5886,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             private int maskWidth, maskHeight, shapeRevision = -1;
             private float maskProgress = -1, maskCollapse = -1;
             private final ProfileAvatarShape.Morph shape = expressiveProfile == null ? null
-                    : new ProfileAvatarShape.Morph(BuiltInFeatures.profileAvatarShape(), () -> {
+                    : new ProfileAvatarShape.Morph(effectiveStudioShape(), () -> {
                         postInvalidateOnAnimation();
                         if (storyView != null) storyView.postInvalidateOnAnimation();
                     });
@@ -5953,7 +5955,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 canvas.clipPath(mask);
                 super.draw(canvas);
                 if (drawAvatar) AvatarFrameStyle.draw(canvas, mask, maskWidth, maskHeight, outlineAlpha,
-                        Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
+                        Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), effectiveStudioFrame());
                 canvas.restore();
             }
 
@@ -6917,6 +6919,22 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int laidOutHeaderExtraHeight;
     private AvatarPositionDrag profileAvatarDrag;
     private int profileStudioStyle = ProfileStudioStyle.DEFAULT;
+    private int profileStudioShape = ProfileStudioDraft.INHERIT;
+    private int profileStudioFrame = ProfileStudioDraft.INHERIT;
+
+    private void readProfileStudioAvatarOverrides() {
+        boolean individual = canOpenProfileStudio() && userId != getUserConfig().getClientUserId();
+        profileStudioShape = individual ? ProfileStudioSettings.readShape(currentAccount, getDialogId()) : ProfileStudioDraft.INHERIT;
+        profileStudioFrame = individual ? ProfileStudioSettings.readFrame(currentAccount, getDialogId()) : ProfileStudioDraft.INHERIT;
+    }
+
+    private int effectiveStudioShape() {
+        return profileStudioShape == ProfileStudioDraft.INHERIT ? BuiltInFeatures.profileAvatarShape() : profileStudioShape;
+    }
+
+    private int effectiveStudioFrame() {
+        return profileStudioFrame == ProfileStudioDraft.INHERIT ? AvatarFrameStyle.current() : profileStudioFrame;
+    }
 
     private boolean canOpenProfileStudio() {
         return !isTopic && !isSettings() && currentEncryptedChat == null
@@ -6960,16 +6978,28 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         final int account = currentAccount;
         final long owner = getUserConfig().getClientUserId(), dialog = getDialogId();
         final boolean self = userId == owner;
-        showDialog(ProfileStudioEditor.create(getParentActivity(), getResourceProvider(), account, peer, self,
-                peerColor, avatarPalette == null ? 0 : avatarPalette.seed(), readProfileStudioStyle(), draft -> {
+        ProfileStudioDraft initial = ProfileStudioSettings.readDraft(account, dialog, self,
+                BuiltInFeatures.profileAvatarShape(), AvatarFrameStyle.current(), AvatarPhotoCrop.read());
+        CharSequence subtitle = onlineTextView == null ? null : onlineTextView.getText();
+        int mask = actionsView == null ? 0 : actionsView.visibleActionsMask();
+        if (hasChatEditTile() || hasBotEditTile()) mask |= 1 << ProfileActionsView.KEY_EDIT_INFO;
+        if (hasAliasTile()) mask |= 1 << ExpressiveProfile.KEY_LOCAL_NAME;
+        presentFragment(ProfileStudioEditor.create(getResourceProvider(), account, peer, self,
+                peerColor, avatarPalette == null ? 0 : avatarPalette.seed(), subtitle == null ? "" : subtitle.toString(),
+                mask, initial, draft -> {
             if (isFinished || currentAccount != account || getDialogId() != dialog
                     || !canOpenProfileStudio() || getUserConfig().getClientUserId() != owner) return;
-            int value = self ? ProfileStudioStyle.withPosition(draft, 0) : draft;
-            if (!ProfileStudioSettings.write(account, owner, dialog, value)) return;
-            if (self && ProfileStudioStyle.position(draft) != 0) {
-                BuiltInFeatures.setProfileAvatarPosition(ProfileStudioStyle.position(draft) - 1);
+            if (!ProfileStudioSettings.writeDraft(account, owner, dialog, self, draft)) return;
+            if (self) {
+                BuiltInFeatures.setProfileAvatarShape(draft.shape());
+                AvatarFrameStyle.apply(draft.frame());
+                AvatarPhotoCrop.save(draft.crop());
+                if (ProfileStudioStyle.position(draft.style()) != 0) {
+                    BuiltInFeatures.setProfileAvatarPosition(ProfileStudioStyle.position(draft.style()) - 1);
+                }
             }
             refreshStudioAppearance();
+            syncProfileAvatarShape();
         }));
     }
 
@@ -11039,7 +11069,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private void syncProfileAvatarShape() {
         if (avatarImage == null || avatarImage.getMaterialAvatarShape() == null) return;
         avatarPhotoCrop = AvatarPhotoCrop.read();
-        avatarImage.getMaterialAvatarShape().select(BuiltInFeatures.profileAvatarShape());
+        readProfileStudioAvatarOverrides();
+        avatarImage.getMaterialAvatarShape().select(effectiveStudioShape());
         avatarImage.invalidate();
         syncProfileAvatarPalette();
     }

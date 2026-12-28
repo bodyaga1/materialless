@@ -79,7 +79,8 @@ public class MaterialSettingsListActivity extends BaseFragment {
             add(T_SWITCH, MslConfig.KEY_REGROUP, tr("Перегруппировать настройки", "Reorder options"),
                     tr("Пункты собираются в группы по смыслу", "Items are collected into logical groups"));
         }
-        add(T_SWITCH, MslConfig.KEY_DIVIDERS, tr("Разделители между пунктами", "Dividers between items"), null);
+        add(T_SWITCH, MslConfig.KEY_DIVIDERS, tr("Разделители между пунктами", "Dividers between items"),
+                tr("Только в компактном списке без Material-карточек", "Only in the compact list without Material cards"));
         add(T_SWITCH, MslConfig.KEY_DIVIDERS_FROM_TEXT, tr("Разделители от начала текста", "Dividers start at the text"),
                 tr("Линия начинается там же, где текст пункта, а не от иконки", "The line starts where the item text starts instead of at the icon"));
         add(T_SWITCH, MslConfig.KEY_CHANGELOG_BUTTON, tr("Кнопка «Лог изменений»", "\"Changelog\" button"),

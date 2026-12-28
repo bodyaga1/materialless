@@ -5,330 +5,578 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.LinearGradient;
-import android.graphics.Shader;
-import android.text.TextUtils;
 import android.text.InputFilter;
+import android.text.InputType;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.core.view.ViewCompat;
+
 import java.util.ArrayList;
-import java.util.function.IntConsumer;
+import java.util.function.Consumer;
+import java.util.function.IntFunction;
 import java.util.function.IntUnaryOperator;
 
 import app.exteraless.features.BuiltInFeatures;
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
-import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Components.AvatarDrawable;
 
-/** One draft, previews shared profile drawing, changes nothing before Apply. */
-public final class ProfileStudioEditor {
-    private final Context context;
-    private final Theme.ResourcesProvider provider;
-    private final ExpressiveStyle colors;
+/** The studio owns just one draft. Preview, presets and code import never write preferences. */
+public final class ProfileStudioEditor extends BaseFragment {
+    private static final int AVATAR = 0, COVER = 1, COLORS = 2, LAYOUT = 3;
+    private static final int GUTTER = 16;
+    private final TLObject peer;
     private final boolean self;
-    private final int inheritedPosition;
-    private final Hero hero;
-    private final LinearLayout content;
+    private final MessagesController.PeerColor nativeColor;
+    private final int inheritedAccent, inheritedPosition, inheritedShape, inheritedFrame, actionMask;
+    private final CharSequence subtitle;
+    private final Consumer<ProfileStudioDraft> apply;
+
+    private ProfileStudioDraft draft;
+    private boolean committed;
+    private int tab = AVATAR;
+    private Context context;
+    private ExpressiveStyle colors;
+    private LinearLayout screen, panel;
+    private ScrollView controls;
+    private ProfileStudioPreview preview;
+    private int previewLimit;
+    private final TextView[] tabs = new TextView[4];
     private final ArrayList<Choice> choices = new ArrayList<>();
-    private int draft;
-    private final boolean compact;
 
-    public static String title() { return tr("Студия профиля", "Profile studio"); }
-
-    public static AlertDialog create(Context context, Theme.ResourcesProvider provider, int account, TLObject peer,
-                                     boolean self, MessagesController.PeerColor nativeColor, int inheritedAccent, int current, IntConsumer apply) {
-        return new ProfileStudioEditor(context, provider, account, peer, self, nativeColor, inheritedAccent, current).dialog(apply);
+    public static String title() {
+        return tr("Студия профиля", "Profile studio");
     }
 
-    private ProfileStudioEditor(Context context, Theme.ResourcesProvider provider, int account, TLObject peer,
-                                boolean self, MessagesController.PeerColor nativeColor, int inheritedAccent, int current) {
-        this.context = context;
-        this.provider = provider;
-        this.self = self;
-        colors = new ExpressiveStyle(provider);
-        inheritedPosition = BuiltInFeatures.profileAvatarPosition();
-        draft = ProfileStudioStyle.resolve(current);
-        compact = context.getResources().getConfiguration().screenHeightDp < 480;
-        hero = new Hero(context, account, peer, nativeColor, nativeColor != null ? 0 : inheritedAccent);
-        content = new LinearLayout(context);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(6), dp(16), dp(12));
-        content.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-        description(tr("Только на этом устройстве. Серверный профиль не меняется.",
-                "On this device only. Your Telegram profile is not changed."));
-        if (nativeColor != null) description(tr("Цвет и эмодзи профиля Telegram сохраняют приоритет; палитра студии применяется к карточкам.",
-                "Telegram profile color and emoji keep priority; studio colors style the cards."));
+    public static ProfileStudioEditor create(Theme.ResourcesProvider provider, int account, TLObject peer,
+                                             boolean self, MessagesController.PeerColor nativeColor,
+                                             int inheritedAccent, CharSequence subtitle, int actionMask,
+                                             ProfileStudioDraft initial, Consumer<ProfileStudioDraft> apply) {
+        return new ProfileStudioEditor(provider, account, peer, self, nativeColor, inheritedAccent,
+                subtitle, actionMask, initial, apply);
+    }
 
+    private ProfileStudioEditor(Theme.ResourcesProvider provider, int account, TLObject peer,
+                                boolean self, MessagesController.PeerColor nativeColor, int inheritedAccent,
+                                CharSequence subtitle, int actionMask, ProfileStudioDraft initial,
+                                Consumer<ProfileStudioDraft> apply) {
+        setCurrentAccount(account);
+        setResourceProvider(provider);
+        this.peer = peer;
+        this.self = self;
+        this.nativeColor = nativeColor;
+        this.inheritedAccent = inheritedAccent;
+        this.subtitle = subtitle;
+        this.actionMask = actionMask;
+        this.draft = initial;
+        this.apply = apply;
+        inheritedPosition = BuiltInFeatures.profileAvatarPosition();
+        inheritedShape = BuiltInFeatures.profileAvatarShape();
+        inheritedFrame = AvatarFrameStyle.current();
+    }
+
+    @Override public boolean isSupportEdgeToEdge() { return true; }
+    @Override public boolean isLightStatusBar() { return !new ExpressiveStyle(getResourceProvider()).dark; }
+    @Override public int getNavigationBarColor() { return new ExpressiveStyle(getResourceProvider()).canvas; }
+
+    @Override
+    public boolean isSwipeBackEnabled(MotionEvent event) {
+        // The layout's in-app horizontal back swipe competes with the avatar handle and carousels.
+        // Android system back, the top Cancel button, and accessibility back still dismiss us.
+        return false;
+    }
+
+    @Override
+    public View createView(Context context) {
+        this.context = context;
+        this.colors = new ExpressiveStyle(getResourceProvider());
+        // The content header uses relative gravity and wraps instead of truncating at large font scales.
+        actionBar.setAddToContainer(false);
+        FrameLayout root = new FrameLayout(context);
+        root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        root.setBackgroundColor(colors.canvas);
+        screen = new LinearLayout(context) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = Math.min(MeasureSpec.getSize(widthSpec), dp(620));
+                super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightSpec);
+            }
+        };
+        screen.setOrientation(LinearLayout.VERTICAL);
+        root.addView(screen, new FrameLayout.LayoutParams(-1, -1, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        createHeader();
+
+        preview = new ProfileStudioPreview(context, getResourceProvider(), getCurrentAccount(), peer, self,
+                nativeColor, inheritedAccent, subtitle, actionMask,
+                position -> update(draft.withStyle(ProfileStudioStyle.withPosition(draft.style(), position + 1))));
+        FrameLayout previewSlot = new FrameLayout(context) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int allowed = MeasureSpec.getMode(heightSpec) == MeasureSpec.UNSPECIFIED
+                        ? previewLimit : Math.min(previewLimit, MeasureSpec.getSize(heightSpec));
+                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(allowed, MeasureSpec.AT_MOST));
+            }
+        };
+        previewSlot.addView(preview, new FrameLayout.LayoutParams(-1, -2));
+        LinearLayout editor = new LinearLayout(context);
+        editor.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout stage = new LinearLayout(context) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int height = MeasureSpec.getSize(heightSpec);
+                boolean split = height < dp(396) && MeasureSpec.getSize(widthSpec) >= dp(510);
+                setOrientation(split ? HORIZONTAL : VERTICAL);
+                previewLimit = Math.min(dp(310), Math.max(1,
+                        split ? height - dp(8) : (int) (height * (height < dp(360) ? .34f : .52f))));
+                // In a short landscape window, give the list the entire height alongside the preview.
+                LinearLayout.LayoutParams portrait = (LinearLayout.LayoutParams) previewSlot.getLayoutParams();
+                portrait.width = split ? 0 : -1;
+                portrait.weight = split ? .86f : 0f;
+                portrait.setMarginEnd(dp(split ? 0 : GUTTER));
+                LinearLayout.LayoutParams body = (LinearLayout.LayoutParams) editor.getLayoutParams();
+                body.width = split ? 0 : -1;
+                body.height = split ? -1 : 0;
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        stage.setBaselineAligned(false);
+        LinearLayout.LayoutParams previewParams = ExpressiveStyle.row(-1, -2, 0, 4);
+        previewParams.setMarginStart(dp(GUTTER));
+        stage.addView(previewSlot, previewParams);
+        stage.addView(editor, new LinearLayout.LayoutParams(-1, 0, 1));
+        screen.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
+        createTabs(editor);
+
+        controls = new ScrollView(context);
+        controls.setClipToPadding(false);
+        controls.setVerticalScrollBarEnabled(false);
+        controls.setPadding(dp(GUTTER), 0, dp(GUTTER), dp(24));
+        panel = new LinearLayout(context);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        controls.addView(panel, new FrameLayout.LayoutParams(-1, -2));
+        editor.addView(controls, ExpressiveStyle.row(-1, 0, 1, 6));
+
+        showTab(tab);
+        refreshPreview();
+        onInsets(mSystemInsets.left,
+                mSystemInsets.top == 0 && !AndroidUtilities.isTablet() ? AndroidUtilities.statusBarHeight : mSystemInsets.top,
+                mSystemInsets.right, mSystemInsets.bottom);
+        fragmentView = root;
+        return root;
+    }
+
+    @Override
+    public void onInsets(int left, int top, int right, int bottom) {
+        // ActionBarLayout's vertical edge-to-edge mode consumes the display's side insets first.
+        if (screen != null) screen.setPadding(left, top, right, bottom);
+    }
+
+    private void createHeader() {
+        LinearLayout header = new LinearLayout(context);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPaddingRelative(dp(GUTTER), dp(5), dp(GUTTER), dp(7));
+        screen.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+        ImageView cancel = icon(R.drawable.msg_close, colors.text, 12);
+        cancel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        cancel.setContentDescription(LocaleController.getString(R.string.Cancel));
+        cancel.setBackground(ExpressiveStyle.button(colors.surface, 24, 0));
+        cancel.setFocusable(true);
+        cancel.setOnClickListener(v -> finishFragment());
+        header.addView(cancel, new LinearLayout.LayoutParams(dp(48), dp(48)));
+
+        TextView heading = ExpressiveStyle.label(context, title(), 18, colors.text, true);
+        heading.setGravity(Gravity.CENTER);
+        heading.setPadding(dp(6), dp(8), dp(6), dp(8));
+        heading.setMinHeight(dp(48));
+        heading.setBackground(ExpressiveStyle.shape(colors.surface, 24, 24));
+        ViewCompat.setAccessibilityHeading(heading, true);
+        LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(0, -2, 1f);
+        headingParams.setMarginStart(dp(6));
+        headingParams.setMarginEnd(dp(6));
+        header.addView(heading, headingParams);
+
+        TextView done = button(LocaleController.getString(R.string.Done), colors.primary);
+        // Keep enough room for the title; long translations wrap naturally.
+        done.setMaxWidth(dp(124));
+        done.setOnClickListener(v -> {
+            if (!committed) {
+                preview.finishPlacementForApply();
+                committed = true;
+                apply.accept(draft);
+                finishFragment();
+            }
+        });
+        header.addView(done, new LinearLayout.LayoutParams(-2, -2));
+    }
+
+    private void createTabs(LinearLayout editor) {
+        String[] labels = {tr("Аватар", "Avatar"), tr("Обложка", "Cover"), tr("Цвета", "Colors"), tr("Компоновка", "Layout")};
+        HorizontalScrollView bar = carousel();
+        bar.setFillViewport(true);
+        LinearLayout row = new LinearLayout(context);
+        row.setBaselineAligned(false);
+        row.setPadding(dp(4), dp(4), dp(4), dp(4));
+        bar.setBackground(ExpressiveStyle.shape(colors.surface, 27, 27));
+        bar.addView(row, new FrameLayout.LayoutParams(-2, -2));
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            TextView label = button(labels[i], colors.surface);
+            label.setPadding(dp(10), dp(8), dp(10), dp(8));
+            label.setSingleLine(true); // Horizontal scrolling is the fallback for large fonts.
+            label.setOnClickListener(v -> {
+                if (tab != index) showTab(index);
+            });
+            tabs[i] = label;
+            LinearLayout.LayoutParams item = new LinearLayout.LayoutParams(-2, -2, 1f);
+            if (i > 0) item.setMarginStart(dp(3));
+            row.addView(label, item);
+        }
+        LinearLayout.LayoutParams params = ExpressiveStyle.row(-1, -2, 0, 9);
+        params.setMarginStart(dp(GUTTER));
+        params.setMarginEnd(dp(GUTTER));
+        editor.addView(bar, params);
+    }
+
+    private void showTab(int target) {
+        tab = target;
+        panel.removeAllViews();
+        choices.clear();
+        for (int i = 0; i < tabs.length; i++) {
+            boolean selected = i == tab;
+            tabs[i].setSelected(selected);
+            int background = selected ? colors.primary : colors.surface;
+            tabs[i].setTextColor(selected ? ExpressiveStyle.ink(background) : colors.text);
+            tabs[i].setBackground(ExpressiveStyle.button(background, 22, 0));
+        }
+        switch (tab) {
+            case AVATAR -> {
+                description(self
+                        ? tr("Зажмите и перетащите аватар в предпросмотре. Форма и рамка также изменятся в настройках.",
+                             "Hold and drag the avatar in the preview. Shape and frame also update in Settings.")
+                        : tr("Зажмите и перетащите аватар в предпросмотре. Изменения видны только вам.",
+                             "Hold and drag the avatar in the preview. Changes are visible only to you."));
+                panel.addView(ProfileStudioAvatarPanel.create(context, getResourceProvider(), self, inheritedShape,
+                        inheritedFrame, draft.shape(), draft.frame(), draft.crop(),
+                        value -> update(draft.withShape(value)),
+                        value -> update(draft.withFrame(value)),
+                        value -> update(draft.withCrop(value))), ExpressiveStyle.row(-1, -2, 0, 8));
+            }
+            case COVER -> showCover();
+            case COLORS -> showColors();
+            case LAYOUT -> showLayout();
+        }
+        for (Choice choice : choices) choice.refresh();
+        controls.scrollTo(0, 0);
+    }
+
+    private void showCover() {
         section(tr("Готовые стили", "Presets"));
-        options(new String[]{tr("Оригинал", "Original"), tr("Минимализм", "Minimal"), tr("Bloom", "Bloom"),
-                        tr("Орбиты", "Orbit"), tr("Тёплый свет", "Warm light")},
-                value -> value, (value, index) -> ProfileStudioStyle.PRESETS[index], true, false);
+        String[] presetLabels = {tr("Оригинал", "Original"), tr("Минимализм", "Minimal"), "Bloom",
+                tr("Орбиты", "Orbit"), tr("Тёплый свет", "Warm light")};
+        HorizontalScrollView strip = carousel();
+        strip.setFillViewport(true);
+        LinearLayout row = new LinearLayout(context);
+        row.setBaselineAligned(false);
+        strip.addView(row, new FrameLayout.LayoutParams(-2, -2));
+        for (int i = 0; i < presetLabels.length; i++) {
+            int value = ProfileStudioStyle.PRESETS[i];
+            Choice choice = new Choice(presetLabels[i], value, style -> style, style -> value,
+                    new CoverSwatch(style -> value, true));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(126), -1);
+            if (i > 0) params.setMarginStart(dp(8));
+            row.addView(choice, params);
+        }
+        panel.addView(strip, ExpressiveStyle.row(-1, -2, 0, 8));
 
         section(tr("Обложка", "Cover"));
-        options(new String[]{tr("Material", "Material"), tr("Однотонная", "Solid"), tr("Аврора", "Aurora"), tr("Орбиты", "Orbit")},
-                ProfileStudioStyle::cover, ProfileStudioStyle::withCover, false, false);
+        if (nativeColor != null) {
+            description(tr("Сейчас обложку задаёт цвет профиля Telegram. Стиль ниже вступит в силу, когда этот цвет будет снят.",
+                    "The Telegram profile color controls the cover now. The style below takes effect if that color is removed."));
+        }
+        grid(new String[]{"Material", tr("Однотонная", "Solid"), tr("Аврора", "Aurora"), tr("Орбиты", "Orbit")},
+                ProfileStudioStyle::cover, ProfileStudioStyle::withCover,
+                i -> new CoverSwatch(style -> ProfileStudioStyle.withCover(style, i), false));
+    }
 
+    private void showColors() {
         section(tr("Палитра", "Palette"));
-        options(new String[]{tr("Авто / тема", "Auto / theme"), tr("Лаванда", "Lavender"), tr("Лёд", "Ice"), tr("Мята", "Mint"),
-                        tr("Роза", "Rose"), tr("Персик", "Peach"), tr("Лайм", "Lime")},
-                ProfileStudioStyle::accent, ProfileStudioStyle::withAccent, false, true);
+        description(nativeColor == null
+                ? tr("Цвета обложки и карточек. Авто использует палитру аватара или темы.",
+                      "Cover and card colors. Auto follows the avatar palette or the theme.")
+                : tr("Палитра меняет карточки, не затрагивая цвет и эмодзи профиля Telegram.",
+                      "The palette styles cards without changing Telegram profile color or emoji."));
+        grid(new String[]{tr("Авто", "Auto"), tr("Лаванда", "Lavender"), tr("Лёд", "Ice"), tr("Мята", "Mint"),
+                tr("Роза", "Rose"), tr("Персик", "Peach"), tr("Лайм", "Lime")},
+                ProfileStudioStyle::accent, ProfileStudioStyle::withAccent,
+                i -> new PaletteSwatch(AvatarPalette.style(getResourceProvider(),
+                        i == 0 && nativeColor == null ? inheritedAccent
+                                : ProfileStudioStyle.accentSeed(ProfileStudioStyle.withAccent(0, i))), context));
+    }
 
+    private void showLayout() {
         section(tr("Расположение аватара", "Avatar placement"));
-        if (self) description(tr("Положение своего аватара синхронизируется с общими настройками, как и перетаскивание.",
-                "Your own avatar position stays synced with Settings and dragging."));
-        options(new String[]{tr("Общее", "Default"), tr("Слева", "Left"), tr("В центре", "Center"), tr("Справа", "Right")},
-                ProfileStudioStyle::position, ProfileStudioStyle::withPosition, false, false);
+        if (self) {
+            description(tr("Положение своего аватара синхронизируется с общими настройками.",
+                    "Your avatar position stays synced with Settings."));
+        }
+        grid(new String[]{tr("Общее", "Default"), tr("Слева", "Left"), tr("По центру", "Center"), tr("Справа", "Right")},
+                ProfileStudioStyle::position, ProfileStudioStyle::withPosition, null);
+
         section(tr("Карточки действий", "Action cards"));
-        options(new String[]{tr("Адаптивная сетка", "Adaptive grid"), tr("Список", "List")},
+        grid(new String[]{tr("Адаптивная сетка", "Adaptive grid"), tr("Список", "List")},
                 value -> ProfileStudioStyle.list(value) ? 1 : 0,
-                (value, index) -> ProfileStudioStyle.withList(value, index == 1), false, false);
+                (value, i) -> ProfileStudioStyle.withList(value, i == 1), null);
 
         section(tr("Перенос оформления", "Transfer style"));
-        description(tr("Код содержит только оформление, без аватарок и данных аккаунта.",
-                "The code contains appearance settings only, no photos or account data."));
-        TextView copy = button(tr("Копировать код", "Copy style code"));
+        description(tr("Код переносит только оформление. В нём нет фото или данных аккаунта.",
+                "The code transfers appearance only. It contains no photo or account data."));
+        TextView copy = button(tr("Копировать код", "Copy style code"), colors.surface);
         copy.setOnClickListener(v -> {
-            if (AndroidUtilities.addToClipboard(ProfileStudioStyle.exportCode(draft))) {
+            if (AndroidUtilities.addToClipboard(draft.exportCode())) {
                 Toast.makeText(context, tr("Код скопирован", "Style code copied"), Toast.LENGTH_SHORT).show();
             }
         });
-        content.addView(copy, ExpressiveStyle.row(-1, -2, 0, 4));
+        panel.addView(copy, ExpressiveStyle.row(-1, -2, 0, 9));
+        TextView paste = button(tr("Ввести код", "Enter style code"), colors.surface);
+        paste.setOnClickListener(v -> importStyle());
+        panel.addView(paste, ExpressiveStyle.row(-1, -2, 0, 6));
+    }
+
+    private void importStyle() {
+        LinearLayout container = new LinearLayout(context);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(24), dp(8), dp(24), dp(10));
         EditText code = new EditText(context);
         code.setSingleLine(true);
+        code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(32)});
         code.setTextColor(colors.text);
         code.setHintTextColor(colors.secondary);
-        code.setTextSize(15);
-        code.setHint("MLP1-…");
+        code.setTextSize(16);
+        code.setTextDirection(View.TEXT_DIRECTION_LTR);
+        code.setHint("MLP2-…");
         code.setContentDescription(tr("Код оформления", "Style code"));
-        content.addView(code, ExpressiveStyle.row(-1, -2, 0, 6));
-        TextView importButton = button(tr("Применить код к предпросмотру", "Preview imported code"));
-        importButton.setOnClickListener(v -> {
-            int value = ProfileStudioStyle.importCode(code.getText().toString());
-            if (value < 0) code.setError(tr("Неверный код оформления", "Invalid style code"));
-            else { code.setError(null); setDraft(value); AndroidUtilities.hideKeyboard(code); }
-        });
-        content.addView(importButton, ExpressiveStyle.row(-1, -2, 0, 4));
-        setDraft(draft);
+        container.addView(code, new LinearLayout.LayoutParams(-1, -2));
+        AlertDialog dialog = new AlertDialog.Builder(context, getResourceProvider())
+                .setTitle(tr("Код оформления", "Style code"))
+                .setView(container)
+                .setNegativeButton(LocaleController.getString(R.string.Cancel), (d, which) -> d.dismiss())
+                .setPositiveButton(tr("Предпросмотр", "Preview"), (d, which) -> {
+                    ProfileStudioDraft value = ProfileStudioDraft.importCode(code.getText().toString(), draft, self);
+                    if (value == null) {
+                        code.setError(tr("Неверный код оформления", "Invalid style code"));
+                        return;
+                    }
+                    update(value);
+                    AndroidUtilities.hideKeyboard(code);
+                    d.dismiss();
+                }).create();
+        dialog.setDismissDialogByButtons(false);
+        showDialog(dialog);
     }
 
-    private interface Change { int apply(int value, int index); }
+    private interface StyleChange { int apply(int style, int index); }
 
-    private class Choice {
-        final TextView view;
-        final IntUnaryOperator selection;
-        final int index;
-        final boolean preset;
-        final ExpressiveStyle sample;
-        Choice(TextView view, IntUnaryOperator selection, int index, boolean preset, boolean palette) {
-            this.view = view; this.selection = selection; this.index = index; this.preset = preset;
-            int seed = preset ? ProfileStudioStyle.accentSeed(ProfileStudioStyle.PRESETS[index])
-                    : palette ? ProfileStudioStyle.accentSeed(ProfileStudioStyle.withAccent(0, index)) : 0;
-            sample = seed == 0 ? colors : AvatarPalette.style(provider, seed);
-        }
-        void update() {
-            boolean checked = selection.applyAsInt(draft) == (preset ? ProfileStudioStyle.PRESETS[index] : index);
-            view.setSelected(checked);
-            int bg = checked ? sample.hero : sample.surface;
-            view.setBackground(ExpressiveStyle.button(bg, 19, checked ? sample.primary : sample.outline));
-            view.setTextColor(checked ? ExpressiveStyle.ink(bg) : sample.text);
-        }
-    }
-
-    private void options(String[] labels, IntUnaryOperator selection, Change change, boolean presets, boolean palette) {
-        int columns = context.getResources().getConfiguration().fontScale > 1.3f ? 1 : 2;
+    private void grid(String[] labels, IntUnaryOperator selection, StyleChange change, IntFunction<View> swatch) {
+        int columns = context.getResources().getConfiguration().fontScale > 1.35f ? 1 : 2;
         for (int i = 0; i < labels.length; ) {
             LinearLayout row = new LinearLayout(context);
             row.setBaselineAligned(false);
-            content.addView(row, ExpressiveStyle.row(-1, -2, 0, 6));
-            for (int c = 0; c < columns; c++) {
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
-                if (c != 0) lp.setMarginStart(dp(6));
-                if (i >= labels.length) { row.addView(new View(context), lp); continue; }
-                final int choiceIndex = i++;
-                TextView text = button(labels[choiceIndex]);
-                Choice choice = new Choice(text, selection, choiceIndex, presets, palette);
-                choices.add(choice);
-                text.setOnClickListener(v -> setDraft(change.apply(draft, choiceIndex)));
-                row.addView(text, lp);
+            panel.addView(row, ExpressiveStyle.row(-1, -2, 0, 7));
+            for (int column = 0; column < columns; column++) {
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
+                if (column > 0) params.setMarginStart(dp(8));
+                if (i == labels.length) {
+                    row.addView(new View(context), params);
+                    continue;
+                }
+                final int index = i++;
+                row.addView(new Choice(labels[index], index, selection, style -> change.apply(style, index),
+                        swatch == null ? null : swatch.apply(index)), params);
             }
         }
     }
 
-    private TextView button(CharSequence label) {
-        TextView text = ExpressiveStyle.label(context, label, 14, colors.text, true);
-        text.setGravity(Gravity.CENTER);
-        text.setMinHeight(dp(48));
-        text.setPadding(dp(12), dp(10), dp(12), dp(10));
-        text.setFocusable(true);
-        text.setBackground(ExpressiveStyle.button(colors.surface, 19, colors.outline));
-        return text;
+    private final class Choice extends LinearLayout {
+        private final TextView text;
+        private final int key;
+        private final IntUnaryOperator selection;
+        private final View sample;
+
+        Choice(String label, int key, IntUnaryOperator selection, IntUnaryOperator change, View sample) {
+            super(ProfileStudioEditor.this.context);
+            this.key = key;
+            this.selection = selection;
+            this.sample = sample;
+            setOrientation(VERTICAL);
+            setGravity(Gravity.CENTER);
+            setPadding(dp(8), dp(8), dp(8), dp(8));
+            setMinimumHeight(dp(48));
+            setFocusable(true);
+            setContentDescription(label);
+            if (sample != null) {
+                sample.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+                addView(sample, new LinearLayout.LayoutParams(-1, dp(sample instanceof PaletteSwatch ? 31 : 64)));
+            }
+            text = ExpressiveStyle.label(context, label, 14, colors.text, true);
+            text.setGravity(Gravity.CENTER);
+            text.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(text, ExpressiveStyle.row(-1, -2, 0, sample == null ? 0 : 7));
+            setOnClickListener(v -> update(draft.withStyle(change.applyAsInt(draft.style()))));
+            choices.add(this);
+        }
+
+        void refresh() {
+            boolean selected = selection.applyAsInt(draft.style()) == key;
+            setSelected(selected);
+            int surface = selected ? colors.hero : colors.surface;
+            setBackground(ExpressiveStyle.button(surface, 19, selected ? colors.primary : 0));
+            text.setTextColor(selected ? ExpressiveStyle.ink(surface) : colors.text);
+            if (sample != null) sample.invalidate();
+        }
+
+        @Override public CharSequence getAccessibilityClassName() { return android.widget.Button.class.getName(); }
+    }
+
+    /** Preset thumbnails use the existing cover renderer, not separately approximated gradients. */
+    private final class CoverSwatch extends View {
+        private final ExpressiveProfile renderer;
+        private final IntUnaryOperator style;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final boolean portrait;
+
+        CoverSwatch(IntUnaryOperator style, boolean portrait) {
+            super(ProfileStudioEditor.this.context);
+            this.style = style;
+            this.portrait = portrait;
+            renderer = new ExpressiveProfile(context, getResourceProvider(), false, (key, anchor) -> {});
+            renderer.setAvatarPaletteSeed(nativeColor == null ? inheritedAccent : 0);
+            setBackground(ExpressiveStyle.shape(colors.hero, 13, 13));
+            setClipToOutline(true);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            int value = style.applyAsInt(draft.style());
+            renderer.setStudioStyle(value);
+            int width = dp(282), height = dp(168);
+            int save = canvas.save();
+            canvas.scale(getWidth() / (float) dp(254), getHeight() / (float) dp(144));
+            canvas.translate(-dp(14), -dp(12));
+            canvas.drawColor(renderer.heroColor());
+            renderer.drawHeader(canvas, width, 0, height);
+            canvas.restoreToCount(save);
+            if (!portrait) return;
+
+            float w = getWidth(), h = getHeight(), size = Math.min(dp(22), h * .38f);
+            int position = ProfileStudioStyle.effectivePosition(value, inheritedPosition);
+            float x = position == BuiltInFeatures.AVATAR_CENTER ? w / 2f
+                    : position == BuiltInFeatures.AVATAR_RIGHT ? w - size * .85f : size * .85f;
+            boolean center = position == BuiltInFeatures.AVATAR_CENTER;
+            paint.setColor(renderer.colors.primary);
+            canvas.drawCircle(x, center ? h * .29f : h * .4f, size / 2f, paint);
+            boolean right = position == BuiltInFeatures.AVATAR_RIGHT;
+            float lineW = w * (center ? .34f : .40f);
+            float lineX = center ? (w - lineW) / 2f : right ? x - size * .7f - lineW : x + size * .7f;
+            float lineY = h * (center ? .55f : .34f);
+            paint.setColor(ExpressiveStyle.ink(renderer.heroColor()));
+            paint.setAlpha(133);
+            canvas.drawRoundRect(lineX, lineY, lineX + lineW, lineY + dp(3), dp(2), dp(2), paint);
+            paint.setAlpha(80);
+            if (right) lineX += lineW * .34f;
+            canvas.drawRoundRect(lineX, lineY + dp(6), lineX + lineW * .66f, lineY + dp(8), dp(2), dp(2), paint);
+            paint.setColor(renderer.colors.surface);
+            float edge = dp(9);
+            float split = ProfileStudioStyle.list(value) ? w - edge : w * .5f - dp(2);
+            canvas.drawRoundRect(edge, h * .79f, split, h - dp(5), dp(4), dp(4), paint);
+            if (!ProfileStudioStyle.list(value)) {
+                canvas.drawRoundRect(w * .5f + dp(2), h * .79f, w - edge, h - dp(5), dp(4), dp(4), paint);
+            }
+        }
+    }
+
+    private static final class PaletteSwatch extends View {
+        private final ExpressiveStyle palette;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        PaletteSwatch(ExpressiveStyle palette, Context context) {
+            super(context);
+            this.palette = palette;
+            setBackground(ExpressiveStyle.shape(palette.canvas, 13, 13));
+            setClipToOutline(true);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float r = dp(9), cx = getWidth() / 2f, cy = getHeight() / 2f;
+            paint.setColor(palette.pastel(-24));
+            canvas.drawCircle(cx - r * 1.55f, cy, r, paint);
+            paint.setColor(palette.primary);
+            canvas.drawCircle(cx, cy, r, paint);
+            paint.setColor(palette.pastel(35));
+            canvas.drawCircle(cx + r * 1.55f, cy, r, paint);
+        }
+    }
+
+    private void update(ProfileStudioDraft value) {
+        if (committed || value.equals(draft)) return;
+        draft = value;
+        for (Choice choice : choices) choice.refresh();
+        refreshPreview();
+    }
+
+    private void refreshPreview() {
+        preview.render(draft, inheritedPosition, inheritedShape, inheritedFrame);
+    }
+
+    private TextView button(CharSequence label, int background) {
+        TextView button = ExpressiveStyle.label(context, label, 14, ExpressiveStyle.ink(background), true);
+        button.setGravity(Gravity.CENTER);
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(13), dp(8), dp(13), dp(8));
+        button.setFocusable(true);
+        button.setBackground(ExpressiveStyle.button(background, 24, 0));
+        return button;
+    }
+
+    private ImageView icon(int resource, int color, int inset) {
+        ImageView icon = new ImageView(context);
+        icon.setImageResource(resource);
+        icon.setColorFilter(color);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setPadding(dp(inset), dp(inset), dp(inset), dp(inset));
+        return icon;
+    }
+
+    private HorizontalScrollView carousel() {
+        HorizontalScrollView scroll = new HorizontalScrollView(context);
+        scroll.setHorizontalScrollBarEnabled(false);
+        return scroll;
     }
 
     private void section(String title) {
-        TextView text = ExpressiveStyle.label(context, title, 15, colors.primary, true);
-        content.addView(text, ExpressiveStyle.row(-1, -2, 0, 18));
+        TextView heading = ExpressiveStyle.label(context, title, 16, colors.primary, true);
+        ViewCompat.setAccessibilityHeading(heading, true);
+        panel.addView(heading, ExpressiveStyle.row(-1, -2, 0, panel.getChildCount() == 0 ? 9 : 17));
     }
 
-    private void description(String text) {
-        TextView label = ExpressiveStyle.label(context, text, 13, colors.secondary, false);
-        content.addView(label, ExpressiveStyle.row(-1, -2, 0, 7));
-    }
-
-    private void setDraft(int value) {
-        draft = ProfileStudioStyle.resolve(value);
-        for (Choice choice : choices) choice.update();
-        hero.refresh();
-    }
-
-    private AlertDialog dialog(IntConsumer apply) {
-        AlertDialog dialog = new AlertDialog.Builder(context, provider)
-                .setTitle(title())
-                .setTopView(hero)
-                .setView(content)
-                .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
-                .setPositiveButton(LocaleController.getString(R.string.ApplyTheme), (d, which) -> apply.accept(draft))
-                .create();
-        dialog.setTopHeight(compact ? 100 : 174);
-        return dialog;
-    }
-
-    private final class Hero extends FrameLayout {
-        final ExpressiveProfile renderer;
-        final ProfileShapeAvatarView avatar;
-        final TextView name, subtitle, action1, action2;
-        final MessagesController.PeerColor nativeColor;
-        final Paint nativePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        Hero(Context context, int account, TLObject peer, MessagesController.PeerColor nativeColor, int inheritedAccent) {
-            super(context);
-            this.nativeColor = nativeColor;
-            setWillNotDraw(false);
-            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            renderer = new ExpressiveProfile(context, provider, peer instanceof TLRPC.Chat, (key, anchor) -> {});
-            renderer.setAvatarPaletteSeed(inheritedAccent);
-            avatar = new ProfileShapeAvatarView(context, BuiltInFeatures.profileAvatarShape(),
-                    Theme.getColor(Theme.key_featuredStickers_addButton, provider));
-            avatar.setCropEnabled(self);
-            avatar.getImageReceiver().setCurrentAccount(account);
-            AvatarDrawable placeholder = new AvatarDrawable();
-            placeholder.setBackgroundClippedByParent(true);
-            String display;
-            if (peer instanceof TLRPC.User) {
-                TLRPC.User user = (TLRPC.User) peer;
-                placeholder.setInfo(account, user);
-                display = UserObject.getUserName(user);
-            } else if (peer instanceof TLRPC.Chat) {
-                TLRPC.Chat chat = (TLRPC.Chat) peer;
-                placeholder.setInfo(account, chat);
-                display = chat.title;
-            } else { display = title(); }
-            avatar.setImage(ImageLocation.getForUserOrChat(account, peer, ImageLocation.TYPE_SMALL), "100_100", placeholder, peer);
-            name = ExpressiveStyle.label(context, display, 17, colors.text, true);
-            name.setSingleLine(true);
-            name.setEllipsize(TextUtils.TruncateAt.END);
-            subtitle = ExpressiveStyle.label(context, tr("Предпросмотр", "Live preview"), 12, colors.secondary, false);
-            action1 = ExpressiveStyle.label(context, tr("Действия", "Actions"), 12, colors.text, true);
-            action2 = ExpressiveStyle.label(context, tr("Медиа", "Media"), 12, colors.text, true);
-            for (View child : new View[]{avatar, name, subtitle, action1, action2}) addView(child, new LayoutParams(-1, -1));
-            action1.setGravity(Gravity.CENTER);
-            action2.setGravity(Gravity.CENTER);
-            if (nativeColor == null && BuiltInFeatures.profileAvatarPalette()) {
-                AvatarPalette palette = new AvatarPalette(seed -> {
-                    if (renderer.setAvatarPaletteSeed(seed)) refresh();
-                });
-                avatar.observeImage(receiver -> palette.update(receiver, true), palette::clear);
-            }
-        }
-        void refresh() {
-            renderer.setStudioStyle(draft);
-            int ink = nativeColor == null ? Theme.getColor(Theme.key_profile_title, provider) : Color.WHITE;
-            name.setTextColor(ink);
-            subtitle.setTextColor(ink);
-            int actionBg = renderer.colors.surface;
-            for (TextView action : new TextView[]{action1, action2}) {
-                action.setTextColor(renderer.colors.text);
-                action.setBackground(ExpressiveStyle.shape(actionBg, 16, 16));
-            }
-            requestLayout();
-            invalidate();
-        }
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            if (nativeColor == null) {
-                renderer.drawHeader(canvas, getWidth(), 0, getHeight() - dp(3));
-            } else {
-                int save = canvas.save();
-                renderer.clipCard(canvas, getWidth(), 0, getHeight() - dp(3));
-                boolean dark = Theme.isCurrentThemeDark();
-                nativePaint.setShader(new LinearGradient(0, 0, getWidth(), getHeight(),
-                        nativeColor.getBgColor1(dark), nativeColor.getBgColor2(dark), Shader.TileMode.CLAMP));
-                canvas.drawRect(0, 0, getWidth(), getHeight(), nativePaint);
-                renderer.drawWash(canvas, getWidth(), 0, getHeight(), true);
-                canvas.restoreToCount(save);
-            }
-        }
-        @Override protected void onMeasure(int widthSpec, int heightSpec) {
-            // Telegram's AlertDialog passes the window's height spec to a custom top view.
-            // Measuring MATCH_PARENT children normally would crowd out the entire editor.
-            int desiredHeight = dp(compact ? 100 : 174);
-            int available = MeasureSpec.getSize(heightSpec);
-            if (MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED && available > 0) {
-                desiredHeight = Math.min(desiredHeight, Math.min(available, Math.max(dp(72), available / 3)));
-            }
-            setMeasuredDimension(MeasureSpec.getSize(widthSpec), desiredHeight);
-        }
-        private void place(View view, int x, int y, int width, int height) {
-            width = Math.max(0, width); height = Math.max(0, height);
-            view.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
-            view.layout(x, y, x + width, y + height);
-        }
-        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            int w = r - l, h = b - t;
-            boolean small = h < dp(135);
-            int position = ProfileStudioStyle.effectivePosition(draft, inheritedPosition);
-            boolean center = position == BuiltInFeatures.AVATAR_CENTER;
-            boolean tiny = h < dp(90);
-            int size = dp(center ? small ? 32 : 58 : small ? 38 : 62);
-            int inset = dp(31);
-            int x = center ? (w - size) / 2 : position == BuiltInFeatures.AVATAR_RIGHT ? w - inset - size : inset;
-            int textX = center ? dp(28) : position == BuiltInFeatures.AVATAR_RIGHT ? inset : x + size + dp(12);
-            int textW = center ? w - dp(56) : w - dp(2 * 31 + 12) - size;
-            int top = center ? dp(small ? 16 : 24) : small ? Math.max(dp(12), (h - size) / 2) : dp(36);
-            place(avatar, x, top, size, size);
-            name.setGravity(center ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
-            subtitle.setGravity(center ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
-            int nameY = center ? top + size + dp(3) : top;
-            place(name, textX, nameY, textW, dp(small ? 20 : 24));
-            subtitle.setVisibility(tiny ? View.GONE : View.VISIBLE);
-            if (!tiny) place(subtitle, textX, nameY + dp(small ? 20 : 24), textW, dp(18));
-            boolean list = ProfileStudioStyle.list(draft);
-            int actionsY = h - dp(35);
-            action1.setVisibility(small ? View.GONE : View.VISIBLE);
-            action2.setVisibility(small || list ? View.GONE : View.VISIBLE);
-            if (!small) {
-                int gap = dp(6);
-                int actionW = w - 2 * inset;
-                place(action1, inset, actionsY, list ? actionW : (actionW - gap) / 2, dp(27));
-                if (!list) place(action2, inset + (actionW + gap) / 2, actionsY, (actionW - gap) / 2, dp(27));
-            }
-        }
+    private void description(String description) {
+        TextView text = ExpressiveStyle.label(context, description, 13, colors.secondary, false);
+        panel.addView(text, ExpressiveStyle.row(-1, -2, 0, 7));
     }
 }

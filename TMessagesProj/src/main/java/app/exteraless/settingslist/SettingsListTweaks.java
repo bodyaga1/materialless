@@ -11,6 +11,7 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.SettingsActivity;
@@ -522,6 +523,11 @@ public final class SettingsListTweaks {
 
             @Override
             public void onDrawOver(Canvas canvas, RecyclerView parent, RecyclerView.State state) {
+                // Material rows already own their individual surfaces and gaps.
+                // Keep the user's legacy divider preference for compact lists only.
+                if (parent instanceof RecyclerListView list && list.hasMaterialSettings()) {
+                    return;
+                }
                 if (!MslConfig.enabled() || !MslConfig.dividers()) {
                     return;
                 }

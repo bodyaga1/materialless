@@ -25,7 +25,7 @@ public final class AvatarFrameStyle {
         }
     }
 
-    static boolean apply(int value) {
+    public static boolean apply(int value) {
         if (!AvatarFrameValues.validPreference(value) || current() == value) return false;
         BuiltInFeatures.setInt(AvatarFrameValues.KEY, value);
         return true;
@@ -35,7 +35,7 @@ public final class AvatarFrameStyle {
         draw(canvas, contour, width, height, visibility, themeAccent, current());
     }
 
-    static void draw(Canvas canvas, Path contour, int width, int height, float visibility, int themeAccent, int frame) {
+    public static void draw(Canvas canvas, Path contour, int width, int height, float visibility, int themeAccent, int frame) {
         if (width <= 0 || height <= 0 || !(visibility > 0f)) return;
         int mode = AvatarFrameValues.mode(frame);
         if (mode == AvatarFrameValues.NONE) return;

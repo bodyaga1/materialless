@@ -45,6 +45,10 @@ import app.exteraless.settingslist.MslConfig;
 import app.exteraless.settingslist.ProfileAvatarShape;
 import app.exteraless.settingslist.ExpressiveProfile;
 import app.exteraless.settingslist.ProfileStudioEditor;
+import app.exteraless.settingslist.ProfileStudioDraft;
+import app.exteraless.settingslist.AvatarFrameStyle;
+import app.exteraless.settingslist.AvatarPhotoCrop;
+import org.telegram.ui.Components.ProfileActionsView;
 import app.exteraless.settingslist.ProfileStudioSettings;
 import app.exteraless.settingslist.ProfileStudioStyle;
 import app.exteraless.settingslist.ExpressivePreference;
@@ -596,13 +600,22 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         final int account = currentAccount;
         final long owner = getUserConfig().getClientUserId();
         final org.telegram.tgnet.TLRPC.User user = getUserConfig().getCurrentUser();
-        showDialog(ProfileStudioEditor.create(getParentActivity(), getResourceProvider(), account, user, true,
+        final ProfileStudioDraft initial = ProfileStudioSettings.readDraft(account, owner, true,
+                BuiltInFeatures.profileAvatarShape(), AvatarFrameStyle.current(), AvatarPhotoCrop.read());
+        final int actions = (1 << ProfileActionsView.KEY_EDIT_INFO) | (1 << ProfileActionsView.KEY_SET_PHOTO)
+                | (1 << ProfileActionsView.KEY_SETTINGS);
+        final String username = org.telegram.messenger.UserObject.getPublicUsername(user);
+        presentFragment(ProfileStudioEditor.create(getResourceProvider(), account, user, true,
                 ExpressiveProfile.userColor(account, user, null), 0,
-                ProfileStudioSettings.read(account, owner), draft -> {
+                username == null ? tr("Мой профиль", "My profile") : "@" + username,
+                actions, initial, draft -> {
             if (isFinished || currentAccount != account || getUserConfig().getClientUserId() != owner) return;
-            if (!ProfileStudioSettings.write(account, owner, owner, ProfileStudioStyle.withPosition(draft, 0))) return;
-            if (ProfileStudioStyle.position(draft) != 0) {
-                BuiltInFeatures.setProfileAvatarPosition(ProfileStudioStyle.position(draft) - 1);
+            if (!ProfileStudioSettings.writeDraft(account, owner, owner, true, draft)) return;
+            BuiltInFeatures.setProfileAvatarShape(draft.shape());
+            AvatarFrameStyle.apply(draft.frame());
+            AvatarPhotoCrop.save(draft.crop());
+            if (ProfileStudioStyle.position(draft.style()) != 0) {
+                BuiltInFeatures.setProfileAvatarPosition(ProfileStudioStyle.position(draft.style()) - 1);
             }
             refreshProfileAppearanceRows();
         }));

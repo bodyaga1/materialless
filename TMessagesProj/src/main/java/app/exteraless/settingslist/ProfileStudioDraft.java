@@ -1,0 +1,61 @@
+package app.exteraless.settingslist;
+
+import app.exteraless.features.AvatarShapeIds;
+
+/** A reversible local edit. Foreign profiles can inherit the shared avatar appearance. */
+public record ProfileStudioDraft(int style, int shape, int frame, AvatarPhotoCropValues crop) {
+    public static final int INHERIT = -1;
+
+    public boolean valid(boolean self) {
+        return ProfileStudioStyle.valid(style) && crop != null
+                && (AvatarShapeIds.available(shape) || !self && shape == INHERIT)
+                && (AvatarFrameValues.validPreference(frame) || !self && frame == INHERIT);
+    }
+
+    public int effectiveShape(int inherited) {
+        return AvatarShapeIds.resolve(shape == INHERIT ? inherited : shape);
+    }
+
+    public int effectiveFrame(int inherited) {
+        return AvatarFrameValues.resolve(frame == INHERIT ? inherited : frame);
+    }
+
+    /** A portable preset contains only rendering values, never identities or photo pixels. */
+    public String exportCode() {
+        if (!valid(false)) throw new IllegalStateException("Invalid profile studio draft");
+        return String.format(java.util.Locale.ROOT, "MLP2-%02X-%02X-%08X-%06X",
+                style, shape & 0xff, frame, crop.encode());
+    }
+
+    /** Old MLP1 codes change only the original style fields. */
+    public static ProfileStudioDraft importCode(String code, ProfileStudioDraft previous, boolean self) {
+        if (code == null || previous == null) return null;
+        int legacy = ProfileStudioStyle.importCode(code);
+        if (legacy >= 0) return previous.withStyle(legacy);
+        String trimmed = code.trim();
+        if (!trimmed.matches("(?i)MLP2-[0-9a-f]{2}-[0-9a-f]{2}-[0-9a-f]{8}-[0-9a-f]{6}")) return null;
+        String[] fields = trimmed.split("-");
+        int style = Integer.parseInt(fields[1], 16);
+        int shape = Integer.parseInt(fields[2], 16);
+        if (shape == 255) shape = INHERIT;
+        int frame = (int) Long.parseLong(fields[3], 16);
+        int encoded = Integer.parseInt(fields[4], 16);
+        if (!AvatarPhotoCropValues.validPreference(encoded)) return null;
+        ProfileStudioDraft imported = new ProfileStudioDraft(style, shape, frame, AvatarPhotoCropValues.decode(encoded));
+        if (!imported.valid(false)) return null;
+        // An inherited avatar in a shared preset must not unexpectedly reset the owner's global settings.
+        if (self) {
+            if (shape == INHERIT) imported = imported.withShape(previous.shape());
+            if (frame == INHERIT) imported = imported.withFrame(previous.frame());
+        } else {
+            // Cropping is an own-avatar-only setting; importing a code cannot change a different person's photo.
+            imported = imported.withCrop(AvatarPhotoCropValues.DEFAULT);
+        }
+        return imported.valid(self) ? imported : null;
+    }
+
+    public ProfileStudioDraft withStyle(int value) { return new ProfileStudioDraft(value, shape, frame, crop); }
+    public ProfileStudioDraft withShape(int value) { return new ProfileStudioDraft(style, value, frame, crop); }
+    public ProfileStudioDraft withFrame(int value) { return new ProfileStudioDraft(style, shape, value, crop); }
+    public ProfileStudioDraft withCrop(AvatarPhotoCropValues value) { return new ProfileStudioDraft(style, shape, frame, value); }
+}

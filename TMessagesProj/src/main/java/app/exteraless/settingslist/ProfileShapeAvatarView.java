@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 public final class ProfileShapeAvatarView extends BackupImageView {
     private final Path mask = new Path();
     private int frameThemeAccent;
+    private int draftFrame = -1;
     private boolean cropEnabled = true;
     private AvatarPhotoCropValues photoCrop = AvatarPhotoCrop.read();
     private Consumer<ImageReceiver> imageObserver;
@@ -36,8 +37,15 @@ public final class ProfileShapeAvatarView extends BackupImageView {
         refreshAppearance();
     }
 
+    void setDraftAppearance(int shapeId, int frame, AvatarPhotoCropValues crop) {
+        shape.select(shapeId);
+        draftFrame = AvatarFrameValues.resolve(frame);
+        photoCrop = crop;
+        invalidate();
+    }
+
     public void refreshAppearance() {
-        photoCrop = AvatarPhotoCrop.read();
+        if (draftFrame < 0) photoCrop = AvatarPhotoCrop.read();
         invalidate();
     }
 
@@ -100,7 +108,8 @@ public final class ProfileShapeAvatarView extends BackupImageView {
         int save = canvas.save();
         canvas.clipPath(mask);
         super.draw(canvas);
-        AvatarFrameStyle.draw(canvas, mask, width, height, 1f, frameThemeAccent);
+        AvatarFrameStyle.draw(canvas, mask, width, height, 1f, frameThemeAccent,
+                draftFrame < 0 ? AvatarFrameStyle.current() : draftFrame);
         canvas.restoreToCount(save);
     }
 }

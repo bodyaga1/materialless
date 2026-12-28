@@ -197,7 +197,11 @@ def test_shape_picker_and_both_headers_share_the_localized_contours():
     assert "preview.selectShape(id)" in picker and "setPositiveButton" in picker
     assert "BuiltInFeatures.setProfileAvatarShape(selected[0]);" in picker
     profile = (MAIN / "java/org/telegram/ui/ProfileActivity.java").read_text()
-    assert "new ProfileAvatarShape.Morph(BuiltInFeatures.profileAvatarShape()" in profile
+    assert "new ProfileAvatarShape.Morph(effectiveStudioShape()" in profile
+    assert "profileStudioShape == ProfileStudioDraft.INHERIT ? BuiltInFeatures.profileAvatarShape() : profileStudioShape" in profile
+    assert "avatarImage.getMaterialAvatarShape().select(effectiveStudioShape())" in profile
+    studio = (SHAPES / "ProfileStudioAvatarPanel.java").read_text()
+    assert "AvatarShapeIds.selectable()" in studio and "AvatarShapePicker.name(id)" in studio
     assert "shape.write(mask, 0f, 0f, maskWidth, maskHeight" in profile
     settings = (SHAPES / "ExpressiveSettings.java").read_text()
     assert "new ProfileShapeAvatarView(context, BuiltInFeatures.profileAvatarShape()" in settings
