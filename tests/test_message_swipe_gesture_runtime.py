@@ -25,6 +25,14 @@ def test_swipe_action_route_preserves_stock_and_revalidates_rights():
     assert 'e.getActionMasked() == MotionEvent.ACTION_UP' in touch
     assert 'messageSwipeActions.selected(e.getX() - startedTrackingX)' in touch
     assert 'performSlidingReply(message)' in touch
+    assert 'Math.min(AndroidUtilities.getPixelsInCM(0.4f, true),' in touch
+    assert 'Math.max(AndroidUtilities.dp(12), ViewConfiguration.get(getContext()).getScaledTouchSlop())' in touch
+    claim = touch[touch.index('startedTrackingSlidingView = true;'):touch.index('} else if (startedTrackingSlidingView)')]
+    assert 'if (messageSwipeTarget == null)' in claim
+    assert 'startedTrackingX = (int) e.getX();' in claim
+    assert 'slidingViewSetOffset(dx);' in claim and 'messageSwipeActions.update(dx, e.getX(), e.getY());' in claim
+    assert 'messageSwipeActions.setReaction(currentAccount, reaction.emojicon, reaction.documentId)' in touch
+
     # Candidate capture is cheap: rights and reaction resolution happen only after a horizontal claim.
     assert touch.index('maybeStartTrackingSlidingView && !startedTrackingSlidingView && dx <=') < touch.index('canUseMessageSwipeAction(action, cell,')
     assert 'cell.getMessageObject() != message' in dispatch
@@ -35,7 +43,7 @@ def test_swipe_action_route_preserves_stock_and_revalidates_rights():
     assert 'createDeleteMessagesAlert(selectedObject, selectedObjectGroup, true)' in src
     assert 'confirmSwipeRepeat(message)' in dispatch
     assert 'messagesDict[0].get(messageId) != message' in repeat and 'getClientUserId() != owner' in repeat
-    assert repeat.index('setPositiveButton') < repeat.index('forwardMessages(single,')
+    assert repeat.index('showRepeatConfirmation(() ->') < repeat.index('forwardMessages(single,')
     # Preserve the existing double-tap route, including incoming and outgoing config.
     assert 'private static int getDoubleTapAction(MessageObject message)' in src
     assert 'getDoubleTapActionOut().Int()' in src
@@ -55,47 +63,74 @@ def test_vertical_steps_bounds_wrap_reverse_cancel_and_rearm(tmp_path):
         }
         public static void main(String[] args) {
             Selection s=wheel(3,false,false,1);
-            check(!s.update(-49,100,100) && !s.canCommit(-49));
-            check(s.update(-50,100,100)); check(s.index()==0 && s.canCommit(-50));
-            check(!s.update(-75,75,115)); // horizontal continuation is not a step
-            check(!s.update(-75,75,143)); check(s.index()==0);
-            check(s.update(-75,75,144)); check(s.index()==1);
-            check(s.update(-75,75,180)); check(s.index()==2);
-            check(!s.update(-75,75,216)); check(s.index()==2);
-            check(s.update(-75,75,180)); check(s.index()==1);
-            check(!s.canCommit(-40)); // final UP moved back even without a MOVE callback
-            check(!s.update(-40,120,180)); check(s.index()==0 && !s.canCommit(-75));
-            check(s.update(-50,100,200)); check(s.index()==0 && s.canCommit(-50));
-            s.start(0,true,false,1,50,44,36); // cancelled / reused
-            check(!s.update(-80,100,300)); check(!s.canCommit(-80));
+            s.update(-49,100,100); check(!s.canCommit(-49));
+            s.update(-50,100,100); check(s.index()==0 && s.canCommit(-50));
+            s.update(-75,75,115); check(s.index()==0); // diagonal continuation is not a step
+            s.update(-75,75,143); check(s.index()==0); // deliberate vertical scrub starts
+            s.update(-75,75,158); check(s.index()==0); // 43dp from prior anchor
+            s.update(-75,75,159); check(s.index()==1);
+            s.update(-75,75,300); check(s.index()==2); // one step even with a large event
+            s.update(-75,75,336); check(s.index()==2);
+            s.update(-75,75,300); check(s.index()==1);
+            check(!s.canCommit(-40)); // UP can move back without a MOVE callback
+            s.update(-40,120,300); check(s.index()==0 && !s.canCommit(-75));
+            s.update(-50,100,200); check(s.index()==0 && s.canCommit(-50));
+            s.start(0,true,false,1,50,44,36);
+            s.update(-80,100,300); check(!s.canCommit(-80));
 
             s=wheel(3,true,false,1);
-            s.update(-60,100,100); s.update(-60,100,144); s.update(-60,100,180);
-            check(s.update(-60,100,216)); check(s.index()==0);
-            check(s.update(-60,100,180)); check(s.index()==2);
+            s.update(-60,100,100); s.update(-60,100,144); check(s.index()==1);
+            s.update(-60,100,180); check(s.index()==2);
+            s.update(-60,100,216); check(s.index()==0);
+            s.update(-60,100,180); check(s.index()==2);
             for (int i=0;i<1000;i++) s.update(-60,100,180+36*(i+1));
             check(Math.abs(s.slot)<=s.count*64 && s.index()>=0 && s.index()<3);
 
             s=wheel(3,false,true,1);
-            s.update(-50,100,160); check(s.update(-50,100,116)); check(s.index()==1);
-            check(s.update(-50,100,80)); check(s.index()==2);
+            s.update(-50,100,160); s.update(-50,100,116); check(s.index()==1);
+            s.update(-50,100,80); check(s.index()==2);
             s=wheel(3,false,false,-1);
-            s.update(-50,100,160); check(s.update(-50,100,116)); check(s.index()==1);
+            s.update(-50,100,160); s.update(-50,100,116); check(s.index()==1);
 
             s=wheel(1,true,true,1);
-            check(s.update(-60,100,100));
-            check(!s.update(-60,100,600)); check(s.index()==0 && s.canCommit(-60));
+            s.update(-60,100,100); s.update(-60,100,600); check(s.index()==0 && s.canCommit(-60));
             s=wheel(9,false,true,1);
-            s.bounds(0,200); // cramped viewport, finger at its extreme edge
+            s.bounds(0,200);
             s.update(-60,100,190);
-            float destination=190+s.visualDirection()*(s.first+7*s.step);
+            float destination=190;
+            for (int i=0;i<8;i++) {
+                destination += s.gestureDirection() * ((i==0?s.first:s.step)+.05f);
+                s.update(-60,100,destination);
+            }
             check(destination>=0 && destination<=200);
-            s.update(-60,100,destination+s.visualDirection()*.05f);
             check(s.index()==8); // all actions remain reachable in one gesture
         }
     }
     ''')
     subprocess.run([shutil.which('java'), str(probe)], check=True, timeout=30)
+
+
+def test_swipe_motion_uses_upstream_spring_carriage_and_live_reveal():
+    helper = (SRC / 'app/exteraless/chats/MessageSwipeActionsHelper.java').read_text()
+    assert 'Copyright @exteraGram, 2022-2026' in helper
+    assert 'b4d852f48f2734a0bee1a74a0939be621612262a' in helper
+    assert 'spring(position, 430f, .55f)' in helper
+    assert 'spring(fill, 400f, SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY)' in helper
+    assert 'spring(ring, 200f, SpringForce.DAMPING_RATIO_NO_BOUNCY)' in helper
+    assert 'visibilitySpring = spring(visibility' in helper
+    draw = java_block(helper, 'public void draw(Canvas canvas,')
+    assert 'centerY + (slot - carriage) * step' in draw
+    assert 'centerY + (selection.slot - carriage) * step' in draw
+    assert 'liveAlpha.set(selection.scrubbing,' in draw
+    assert 'width + translationX * (out ? .5f : 1f)' in draw
+    clear = java_block(helper, 'public void clear()')
+    for animation in ('position', 'visibility', 'fill', 'ring'):
+        assert f'reset({animation}Spring, {animation}, 0f)' in clear
+    assert 'clearReaction();' in clear
+    assert 'reactionImage.setCurrentAccount(account)' in helper
+    assert 'animatedReaction.addView(reactionInvalidator)' in helper
+    assert 'animatedReaction.removeView(reactionInvalidator)' in helper
+    assert 'final float emphasis = current ?' in helper
 
 
 @pytest.mark.skipif(not shutil.which('java'), reason='JDK required')

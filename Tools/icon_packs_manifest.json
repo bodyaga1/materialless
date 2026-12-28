@@ -408,6 +408,11 @@
       "svg": "Arrows/arrow-left-line.svg",
       "w": 24
     },
+    "ic_ab_menu_remix": {
+      "h": 24,
+      "svg": "System/menu-line.svg",
+      "w": 24
+    },
     "ic_ab_search_remix": {
       "h": 24,
       "svg": "System/search-line.svg",
@@ -2558,6 +2563,11 @@
     "ic_ab_back_solar": {
       "h": 24,
       "svg": "Outline/Arrows/Arrow Left.svg",
+      "w": 24
+    },
+    "ic_ab_menu_solar": {
+      "h": 24,
+      "svg": "Outline/Essentional, UI/Hamburger Menu.svg",
       "w": 24
     },
     "ic_ab_search_solar": {

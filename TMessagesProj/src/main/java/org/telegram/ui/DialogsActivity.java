@@ -584,6 +584,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private ActionBarMenuItem optionsItem;
     /** Бургер вместо стрелки «назад», когда включена своя шторка. */
     private MenuDrawable menuDrawable;
+    private boolean drawerButtonCentered;
     private ActionBarMenuItem speedItem;
     public static boolean switchingTheme;
     private ActionBarMenuItem doneItem;
@@ -15007,8 +15008,23 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 menuDrawable.setRotateToBack(false);
             }
             actionBar.setBackButtonDrawable(menuDrawable);
+            menuDrawable.usePackedDrawerIcon(actionBar.getContext());
+            if (usesSeparateDialogHeaderButtons()) {
+                actionBar.getBackButton().setPadding(0, 0, 0, 0);
+                actionBar.getBackButton().setTranslationX(ChatHeaderUiHelper.getEdgeMargin() + (dp(46) - dp(54)) / 2f);
+                drawerButtonCentered = true;
+            } else if (drawerButtonCentered) {
+                actionBar.getBackButton().setPadding(dp(1), 0, 0, 0);
+                actionBar.getBackButton().setTranslationX(0);
+                drawerButtonCentered = false;
+            }
             actionBar.setBackButtonContentDescription(getString(R.string.AccDescrOpenMenu));
         } else {
+            if (drawerButtonCentered && actionBar.getBackButton() != null) {
+                actionBar.getBackButton().setPadding(dp(1), 0, 0, 0);
+                actionBar.getBackButton().setTranslationX(0);
+                drawerButtonCentered = false;
+            }
             if (actionBar.getBackButton() != null && actionBar.getBackButton().getDrawable() instanceof MenuDrawable) {
                 actionBar.setBackButtonDrawable(null);
             }

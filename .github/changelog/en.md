@@ -615,3 +615,39 @@
 
 **Build**
 - Beta 15 includes the changes from Beta 14; Android build code 1360.
+
+## 1.9.3 v14
+
+**Stories**
+- The header with avatar, name, progress and actions is separate from the rounded story card. Photos and videos retain their aspect ratio.
+- The reply field and reaction buttons move smoothly when the keyboard opens and closes, with consistent spacing.
+
+**Chats and gestures**
+- Swipe actions use exteraGram's spring motion and selection behavior: quicker gesture response, smoothly moving icons, and the existing order, looping and reverse-scroll preferences.
+- Message deletion, pinning and repeat confirmations, and story viewing mode selection, use Material bottom sheets with no side or bottom gaps. Special warnings and existing confirmation rules are preserved.
+
+**Navigation and settings**
+- The drawer icon is centered in its circular surface and follows the selected icon pack.
+- Search in the chat-list header has its own circular button.
+- Cards in each main Settings section share a color and icon shape, like materialless settings. Colors follow the theme; ordering and actions are preserved.
+
+**Build**
+- Beta 16 includes the changes from Beta 15; Android build code 1361.
+
+## 1.9.3-beta.16
+
+**Stories**
+- The header with avatar, name, progress and actions is separate from the rounded story card. Photos and videos retain their aspect ratio.
+- The reply field and reaction buttons move smoothly when the keyboard opens and closes, with consistent spacing.
+
+**Chats and gestures**
+- Swipe actions use exteraGram's spring motion and selection behavior: quicker gesture response, smoothly moving icons, and the existing order, looping and reverse-scroll preferences.
+- Message deletion, pinning and repeat confirmations, and story viewing mode selection, use Material bottom sheets with no side or bottom gaps. Special warnings and existing confirmation rules are preserved.
+
+**Navigation and settings**
+- The drawer icon is centered in its circular surface and follows the selected icon pack.
+- Search in the chat-list header has its own circular button.
+- Cards in each main Settings section share a color and icon shape, like materialless settings. Colors follow the theme; ordering and actions are preserved.
+
+**Build**
+- Beta 16 includes the changes from Beta 15; Android build code 1361.

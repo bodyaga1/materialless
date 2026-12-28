@@ -8294,54 +8294,55 @@ public class AlertsCreator {
             }
         };
 
+        CharSequence title, message;
         if (isSavedMessages) {
             if (count == 1) {
-                builder.setTitle(LocaleController.getString(R.string.UnsaveSingleMessagesTitle));
+                title = LocaleController.getString(R.string.UnsaveSingleMessagesTitle);
             } else {
-                builder.setTitle(LocaleController.formatString(R.string.UnsaveMessagesTitle, LocaleController.formatPluralString("messages", count)));
+                title = LocaleController.formatString(R.string.UnsaveMessagesTitle, LocaleController.formatPluralString("messages", count));
             }
         } else {
             if (count == 1) {
-                builder.setTitle(LocaleController.getString(R.string.DeleteSingleMessagesTitle));
+                title = LocaleController.getString(R.string.DeleteSingleMessagesTitle);
             } else {
-                builder.setTitle(LocaleController.formatString(R.string.DeleteMessagesTitle, LocaleController.formatPluralString("messages", count)));
+                title = LocaleController.formatString(R.string.DeleteMessagesTitle, LocaleController.formatPluralString("messages", count));
             }
         }
 
         if (isSavedMessages) {
             if (count == 1) {
-                builder.setMessage(LocaleController.getString(R.string.AreYouSureUnsaveSingleMessage));
+                message = LocaleController.getString(R.string.AreYouSureUnsaveSingleMessage);
             } else {
-                builder.setMessage(LocaleController.getString(R.string.AreYouSureUnsaveFewMessages));
+                message = LocaleController.getString(R.string.AreYouSureUnsaveFewMessages);
             }
         } else if (chat != null && hasNotOut) {
             if (hasDeleteForAllCheck && myMessagesCount != count) {
-                builder.setMessage(LocaleController.formatString(R.string.DeleteMessagesTextGroupPart, LocaleController.formatPluralString("messages", myMessagesCount)));
+                message = LocaleController.formatString(R.string.DeleteMessagesTextGroupPart, LocaleController.formatPluralString("messages", myMessagesCount));
             } else if (count == 1) {
-                builder.setMessage(LocaleController.getString(R.string.AreYouSureDeleteSingleMessage));
+                message = LocaleController.getString(R.string.AreYouSureDeleteSingleMessage);
             } else {
-                builder.setMessage(LocaleController.getString(R.string.AreYouSureDeleteFewMessages));
+                message = LocaleController.getString(R.string.AreYouSureDeleteFewMessages);
             }
         } else if (hasDeleteForAllCheck && !canDeleteInbox && myMessagesCount != count) {
             if (chat != null) {
-                builder.setMessage(LocaleController.formatString("DeleteMessagesTextGroup", R.string.DeleteMessagesTextGroup, LocaleController.formatPluralString("messages", myMessagesCount)));
+                message = LocaleController.formatString("DeleteMessagesTextGroup", R.string.DeleteMessagesTextGroup, LocaleController.formatPluralString("messages", myMessagesCount));
             } else {
-                builder.setMessage(replaceTags(LocaleController.formatString("DeleteMessagesText", R.string.DeleteMessagesText, LocaleController.formatPluralString("messages", myMessagesCount), UserObject.getFirstName(user))));
+                message = replaceTags(LocaleController.formatString("DeleteMessagesText", R.string.DeleteMessagesText, LocaleController.formatPluralString("messages", myMessagesCount), UserObject.getFirstName(user)));
             }
         } else {
             if (chat != null && chat.megagroup && !scheduled && !hasAyuDeletedMessages) {
                 if (count == 1) {
-                    builder.setMessage(LocaleController.getString(selectedMessage != null && selectedMessage.isEphemeral() ?
+                    message = LocaleController.getString(selectedMessage != null && selectedMessage.isEphemeral() ?
                         R.string.AreYouSureDeleteSingleMessage :
-                        R.string.AreYouSureDeleteSingleMessageMega));
+                        R.string.AreYouSureDeleteSingleMessageMega);
                 } else {
-                    builder.setMessage(LocaleController.getString(R.string.AreYouSureDeleteFewMessagesMega));
+                    message = LocaleController.getString(R.string.AreYouSureDeleteFewMessagesMega);
                 }
             } else {
                 if (count == 1) {
-                    builder.setMessage(LocaleController.getString(R.string.AreYouSureDeleteSingleMessage));
+                    message = LocaleController.getString(R.string.AreYouSureDeleteSingleMessage);
                 } else {
-                    builder.setMessage(LocaleController.getString(R.string.AreYouSureDeleteFewMessages));
+                    message = LocaleController.getString(R.string.AreYouSureDeleteFewMessages);
                 }
             }
         }
@@ -8371,6 +8372,25 @@ public class AlertsCreator {
             }
         }
 
+        // Admin moderation, recurring scheduled messages and special monetary /
+        // giveaway warnings retain their complete native dialogs above/below.
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && !hasUnsafePaidSuggestedPostStars && !hasUnsafePaidSuggestedPostTon
+                && !(isActiveGiveawayAndOwner && !isSavedMessages)) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    activity, resourcesProvider, title);
+            sheet.setDimBehindAlpha(hideDim != null ? 0x80 : 0x99);
+            sheet.addSubtitle(message instanceof String ? AndroidUtilities.replaceTags((String) message) : message);
+            sheet.addConfirmationOptions(ayuFrameLayout);
+            sheet.addConfirmationButtons(LocaleController.getString(R.string.Cancel),
+                    LocaleController.getString(isSavedMessages ? R.string.Remove : R.string.Delete), true,
+                    () -> deleteAction.onClick(null, DialogInterface.BUTTON_POSITIVE));
+            if (hideDim != null) sheet.setOnHideListener(di -> hideDim.run());
+            if (fragment.showDialog(sheet) == null && hideDim != null) hideDim.run();
+            return;
+        }
+        builder.setTitle(title);
+        builder.setMessage(message);
         if (hasUnsafePaidSuggestedPostStars) {
             final int hours = (int) MessagesController.getInstance(currentAccount).config.starsSuggestedPostAgeMin.get(TimeUnit.HOURS);
 

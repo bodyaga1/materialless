@@ -6,13 +6,15 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.tl.TL_stories;
 import org.telegram.ui.ActionBar.AlertDialog;
+import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.settingslist.ExpressiveActionSheet;
 import tw.nekomimi.nekogram.NekoConfig;
 
 public class StoryGhostSessionTest {
     static class Context {boolean safe = true;}
     static class StoriesController {static class StoriesList {}}
     static class PlaceProvider {}
-    static class Fragment {boolean isFinished;}
+    static class Fragment {boolean isFinished; Object getResourceProvider(){return null;}}
     final Fragment fragment = new Fragment();
     final ArrayList<Runnable> doOnAnimationReadyRunnables = new ArrayList<>();
     boolean isShowing, canOpen = true, throwOnOpen;
@@ -38,10 +40,26 @@ public class StoryGhostSessionTest {
         item.dialogId = 42;
         viewer.open(account, context, item, new ArrayList<>(Arrays.asList(42L)), 0, null, null, null, false);
     }
+    static void choose(int index) {
+        if (BuiltInFeatures.material) ExpressiveActionSheet.last.choose(index);
+        else AlertDialog.last.choose(index);
+    }
+    static void cancel() {
+        if (BuiltInFeatures.material) ExpressiveActionSheet.last.cancel();
+        else AlertDialog.last.cancel();
+    }
+    static Runnable priorPrompt() {
+        if (BuiltInFeatures.material) {
+            ExpressiveActionSheet first = ExpressiveActionSheet.last;
+            return () -> first.choose(0);
+        }
+        AlertDialog.Builder first = AlertDialog.last;
+        return () -> first.choose(0);
+    }
     static StoryGhostSessionTest ghost(int account) {
         StoryGhostSessionTest viewer = new StoryGhostSessionTest();
         ask(viewer, account, new Context());
-        AlertDialog.last.choose(0);
+        choose(0);
         return viewer;
     }
     static boolean blocked(int account) {
@@ -58,6 +76,7 @@ public class StoryGhostSessionTest {
 
     public static void main(String[] args) {
         String scenario = args[0];
+        BuiltInFeatures.material = args.length>1 && Boolean.parseBoolean(args[1]);
         NekoConfig.sendReadStoriesPackets.value = true;
         if (scenario.equals("legacy")) {
             AyuGhostUtils.storyGhostSession = true;
@@ -69,7 +88,7 @@ public class StoryGhostSessionTest {
             check(!blocked(0) && !blocked(1), "Legacy plugin override could not be disabled");
             return;
         }
-        if (Arrays.asList("normal", "cancel", "failed-open", "exception", "prompt-owner", "prompt-context", "logged-out", "prompt-fragment", "normal-owner").contains(scenario)) {
+        if (Arrays.asList("normal", "cancel", "failed-open", "exception", "prompt-owner", "prompt-context", "logged-out", "prompt-fragment", "normal-owner", "cancel-then-choice").contains(scenario)) {
             StoryGhostSessionTest viewer = new StoryGhostSessionTest();
             Context context = new Context();
             if (scenario.equals("failed-open")) viewer.canOpen = false;
@@ -80,8 +99,9 @@ public class StoryGhostSessionTest {
             if (scenario.equals("prompt-context")) context.safe = false;
             if (scenario.equals("prompt-fragment")) viewer.fragment.isFinished = true;
             try {
-                if (scenario.equals("cancel")) AlertDialog.last.cancel();
-                else AlertDialog.last.choose(scenario.equals("normal") || scenario.equals("normal-owner") ? 1 : 0);
+                if (scenario.equals("cancel")) cancel();
+                else if (scenario.equals("cancel-then-choice")) {cancel(); choose(0);}
+                else choose(scenario.equals("normal") || scenario.equals("normal-owner") ? 1 : 0);
             } catch (IllegalStateException expected) {
                 check(scenario.equals("exception"), "Unexpected window failure");
             }
@@ -92,10 +112,10 @@ public class StoryGhostSessionTest {
         if (scenario.equals("parallel-prompts")) {
             StoryGhostSessionTest viewer = new StoryGhostSessionTest();
             ask(viewer, 0, new Context());
-            AlertDialog.Builder firstPrompt = AlertDialog.last;
+            Runnable firstPrompt = priorPrompt();
             ask(viewer, 0, new Context());
-            AlertDialog.last.choose(0);
-            firstPrompt.choose(0);
+            choose(0);
+            firstPrompt.run();
             viewer.releaseStoryGhostSession();
             check(!blocked(0) && !blocked(1), "A stale parallel prompt leaked a ghost session");
             return;

@@ -381,41 +381,56 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         if (!storyAskPassed && !isShowing && shouldAskBeforeOpening(account, storyItem, peerIds, position)) {
             final boolean[] chosen = new boolean[1];
             final long storyOwnerId = UserConfig.getInstance(account).getClientUserId();
-            new org.telegram.ui.ActionBar.AlertDialog.Builder(context)
-                    .setTitle(org.telegram.messenger.LocaleController.getString(R.string.AskBeforeOpeningStoryTitle))
-                    .setItems(new CharSequence[]{
-                            org.telegram.messenger.LocaleController.getString(R.string.AskBeforeOpeningStoryGhost),
-                            org.telegram.messenger.LocaleController.getString(R.string.AskBeforeOpeningStoryNormal)
-                    }, (dialog, which) -> {
-                        chosen[0] = true;
-                        if (storyOwnerId == 0 || UserConfig.getInstance(account).getClientUserId() != storyOwnerId
-                                || !isContextSafe(context) || fragment != null && fragment.isFinished || isShowing) {
-                            doOnAnimationReadyRunnables.clear();
-                            return;
-                        }
-                        if (which == 0) {
-                            releaseStoryGhostSession();
-                            storyGhostSession = com.radolyn.ayugram.utils.AyuGhostUtils.beginStoryGhostSession(account);
-                        }
-                        storyAskPassed = true;
-                        boolean opened = false;
-                        try {
-                            open(account, context, storyItem, peerIds, position, storiesList, userStories, placeProvider, reversed);
-                            opened = isShowing;
-                        } finally {
-                            storyAskPassed = false;
-                            if (!opened) {
-                                releaseStoryGhostSession();
-                            }
-                        }
-                    })
-                    .setNegativeButton(org.telegram.messenger.LocaleController.getString(R.string.Cancel), null)
-                    .setOnDismissListener(dialog -> {
-                        if (!chosen[0]) {
-                            doOnAnimationReadyRunnables.clear();
-                        }
-                    })
-                    .show();
+            java.util.function.IntConsumer choose = which -> {
+                if (chosen[0]) return;
+                chosen[0] = true;
+                if (storyOwnerId == 0 || UserConfig.getInstance(account).getClientUserId() != storyOwnerId
+                        || !isContextSafe(context) || fragment != null && fragment.isFinished || isShowing) {
+                    doOnAnimationReadyRunnables.clear();
+                    return;
+                }
+                if (which == 0) {
+                    releaseStoryGhostSession();
+                    storyGhostSession = com.radolyn.ayugram.utils.AyuGhostUtils.beginStoryGhostSession(account);
+                }
+                storyAskPassed = true;
+                boolean opened = false;
+                try {
+                    open(account, context, storyItem, peerIds, position, storiesList, userStories, placeProvider, reversed);
+                    opened = isShowing;
+                } finally {
+                    storyAskPassed = false;
+                    if (!opened) {
+                        releaseStoryGhostSession();
+                    }
+                }
+            };
+            Runnable cancel = () -> {
+                if (!chosen[0]) {
+                    chosen[0] = true;
+                    doOnAnimationReadyRunnables.clear();
+                }
+            };
+            String title = org.telegram.messenger.LocaleController.getString(R.string.AskBeforeOpeningStoryTitle);
+            String ghost = org.telegram.messenger.LocaleController.getString(R.string.AskBeforeOpeningStoryGhost);
+            String normal = org.telegram.messenger.LocaleController.getString(R.string.AskBeforeOpeningStoryNormal);
+            String cancelTitle = org.telegram.messenger.LocaleController.getString(R.string.Cancel);
+            if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+                app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                        context, fragment == null ? null : fragment.getResourceProvider(), title);
+                sheet.addCenteredChoice(ghost, false, false, () -> choose.accept(0));
+                sheet.addCenteredChoice(normal, true, false, () -> choose.accept(1));
+                sheet.addCenteredChoice(cancelTitle, false, true, null);
+                sheet.setOnHideListener(di -> cancel.run());
+                sheet.show();
+            } else {
+                new org.telegram.ui.ActionBar.AlertDialog.Builder(context)
+                        .setTitle(title)
+                        .setItems(new CharSequence[]{ghost, normal}, (dialog, which) -> choose.accept(which))
+                        .setNegativeButton(cancelTitle, null)
+                        .setOnDismissListener(dialog -> cancel.run())
+                        .show();
+            }
             return;
         }
         if (openCloseAnimator != null) {
@@ -428,7 +443,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         }
         setSpeed(1f);
         ATTACH_TO_FRAGMENT = !AndroidUtilities.isTablet() && !fromBottomSheet;
-        // The Material card clips and center-crops every frame into its rounded bounds.
+        // The Material card clips fitted media into its rounded bounds.
         // TextureView participates in that canvas composition; keep the saved SurfaceView
         // preference for the classic viewer instead of mutating the user's setting.
         USE_SURFACE_VIEW = SharedConfig.useSurfaceInStories && ATTACH_TO_FRAGMENT
@@ -777,9 +792,9 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                                 boolean wasVisible = transitionViewHolder.storyImage.getVisible();
                                 rect2.set(
                                         swipeToDismissHorizontalOffset + containerView.getLeft() + page.getX() + page.storyContainer.getX(),
-                                        swipeToDismissOffset + containerView.getTop() + page.getY() + page.storyContainer.getY(),
+                                        swipeToDismissOffset + containerView.getTop() + page.getY() + page.storyContainer.getY() + page.getStoryMediaTop(),
                                         swipeToDismissHorizontalOffset + containerView.getRight() - (containerView.getWidth() - page.getRight()) - (page.getWidth() - page.storyContainer.getRight()),
-                                        swipeToDismissOffset + containerView.getBottom() - (containerView.getHeight() - page.getBottom()) - (page.getHeight() - page.storyContainer.getBottom())
+                                        swipeToDismissOffset + containerView.getTop() + page.getY() + page.storyContainer.getY() + page.getStoryMediaBottom()
                                 );
                                 lerp(rect1, rect2, progress2, rect3);
                                 float x = transitionViewHolder.storyImage.getImageX();
@@ -1266,12 +1281,13 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                         }
                         storiesViewPager.checkPageVisibility();
 
-                        pivotY = peerStoriesView.getTop() + peerStoriesView.storyContainer.getTop();
+                        pivotY = peerStoriesView.getTop() + peerStoriesView.storyContainer.getTop() + peerStoriesView.getStoryMediaTop();
 
                         float progressHalf = selfStoryViewsView.progressToOpen;//Utilities.clamp((selfStoryViewsView.progressToOpen - 0.8f) / 0.2f, 1f, 0);
                         float fromScale = (getMeasuredHeight() - selfStoriesViewsOffset) / getMeasuredHeight();
-                        if (peerStoriesView.storyContainer.getMeasuredHeight() > 0) {
-                            lastStoryContainerHeight = peerStoriesView.storyContainer.getMeasuredHeight();
+                        int mediaHeight = peerStoriesView.getStoryMediaBottom() - peerStoriesView.getStoryMediaTop();
+                        if (mediaHeight > 0) {
+                            lastStoryContainerHeight = mediaHeight;
                         }
                         float toScale = selfStoryViewsView.toHeight / lastStoryContainerHeight;
                         float s = lerp(1f, toScale, progressHalf);
@@ -2018,9 +2034,9 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         float y = windowView == null ? 0 : windowView.getY();
         rectF.set(
             x + swipeToDismissHorizontalOffset + containerView.getLeft() + page.getX() + page.storyContainer.getX(),
-            y + swipeToDismissOffset + containerView.getTop() + page.getY() + page.storyContainer.getY(),
+            y + swipeToDismissOffset + containerView.getTop() + page.getY() + page.storyContainer.getY() + page.getStoryMediaTop(),
             x + swipeToDismissHorizontalOffset + containerView.getRight() - (containerView.getWidth() - page.getRight()) - (page.getWidth() - page.storyContainer.getRight()),
-            y + swipeToDismissOffset + containerView.getBottom() - (containerView.getHeight() - page.getBottom()) - (page.getHeight() - page.storyContainer.getBottom())
+            y + swipeToDismissOffset + containerView.getTop() + page.getY() + page.storyContainer.getY() + page.getStoryMediaBottom()
         );
         return true;
     }

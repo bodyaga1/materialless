@@ -238,6 +238,7 @@ public final class BaseIconPacks {
         map.put(R.drawable.group_edit_profile,        R.drawable.group_edit_profile_remix);
         map.put(R.drawable.header_qr_24,              R.drawable.msg_qrcode_remix);
         map.put(R.drawable.ic_ab_back,                R.drawable.ic_ab_back_remix);
+        map.put(R.drawable.ic_ab_menu,                R.drawable.ic_ab_menu_remix);
         map.put(R.drawable.ic_arrow_drop_down,        R.drawable.ic_arrow_drop_down_remix);
         map.put(R.drawable.ic_chatlist_add_2,         R.drawable.ic_chatlist_add_2_remix);
         map.put(R.drawable.ic_goinline,               R.drawable.ic_goinline_remix);
@@ -790,6 +791,7 @@ public final class BaseIconPacks {
         map.put(R.drawable.group_edit_profile,        R.drawable.group_edit_profile_solar);
         map.put(R.drawable.header_qr_24,              R.drawable.msg_qrcode_solar);
         map.put(R.drawable.ic_ab_back,                R.drawable.ic_ab_back_solar);
+        map.put(R.drawable.ic_ab_menu,                R.drawable.ic_ab_menu_solar);
         map.put(R.drawable.ic_arrow_drop_down,        R.drawable.ic_arrow_drop_down_solar);
         map.put(R.drawable.ic_chatlist_add_2,         R.drawable.ic_chatlist_add_2_solar);
         map.put(R.drawable.ic_goinline,               R.drawable.ic_goinline_solar);

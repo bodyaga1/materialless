@@ -78,6 +78,72 @@ public final class ExpressiveActionSheet extends BottomSheet {
         card.addView(subtitle, LayoutHelper.createLinear(-1, -2, 0, -8, 0, 16));
     }
 
+    /** Reuse the native checkbox rows and listeners created by the original dialog. */
+    public void addConfirmationOptions(FrameLayout options) {
+        if (options == null) return;
+        while (options.getChildCount() != 0) {
+            View child = options.getChildAt(0);
+            options.removeViewAt(0);
+            if (child.getVisibility() == View.GONE) continue;
+            if (child instanceof org.telegram.ui.Cells.CheckBoxCell cell) {
+                cell.setTextColor(colors.text);
+                cell.getTextView().setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+                cell.getTextView().setTypeface(Typeface.DEFAULT_BOLD);
+                cell.setMultiline(true);
+                cell.setPadding(0, dp(12), 0, dp(12));
+                cell.setMinimumHeight(dp(56));
+            }
+            child.setBackground(ExpressiveStyle.ripple(
+                    ExpressiveStyle.shape(ExpressiveStyle.mix(colors.surface, colors.primary, .09f), 20, 20), colors.text));
+            card.addView(child, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 8));
+        }
+    }
+
+    private boolean confirmationHandled;
+
+    private TextView confirmationButton(CharSequence title, int style, Runnable action) {
+        // style: 0 = tonal, 1 = accent, 2 = error, 3 = text
+        int fill = style == 1 ? colors.primary
+                : style == 2 ? getThemedColor(Theme.key_text_RedRegular) | 0xff000000
+                : style == 3 ? Color.TRANSPARENT : ExpressiveStyle.mix(colors.surface, colors.primary, .09f);
+        int ink = style == 1 || style == 2 ? ExpressiveStyle.ink(fill) : colors.primary;
+        TextView button = ExpressiveStyle.label(getContext(), title, 16, ink, true);
+        button.setGravity(Gravity.CENTER);
+        button.setMinHeight(dp(56));
+        button.setPadding(dp(12), dp(12), dp(12), dp(12));
+        button.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, style == 1 || style == 2 ? 40 : 20,
+                style == 1 || style == 2 ? 40 : 20), ink));
+        button.setOnClickListener(v -> {
+            if (isDismissed() || confirmationHandled) return;
+            confirmationHandled = true;
+            // Keep native confirmation ordering: the explicit choice sets its state
+            // before the hide/dismiss listeners execute; cancellation never invokes it.
+            try {
+                if (action != null) action.run();
+            } finally {
+                dismiss();
+            }
+        });
+        return button;
+    }
+
+    public void addConfirmationButtons(CharSequence cancel, CharSequence confirm, boolean destructive, Runnable action) {
+        LinearLayout row = new LinearLayout(getContext());
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView cancelButton = confirmationButton(cancel, 0, null);
+        TextView confirmButton = confirmationButton(confirm, destructive ? 2 : 1, action);
+        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, -1, 1f);
+        left.setMarginEnd(dp(8));
+        row.addView(cancelButton, left);
+        row.addView(confirmButton, new LinearLayout.LayoutParams(0, -1, 1f));
+        card.addView(row, LayoutHelper.createLinear(-1, -2, 0, 8, 0, 0));
+    }
+
+    public void addCenteredChoice(CharSequence title, boolean primary, boolean textOnly, Runnable action) {
+        TextView button = confirmationButton(title, textOnly ? 3 : primary ? 1 : 0, action);
+        card.addView(button, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 8));
+    }
+
     public void addAction(CharSequence title, int icon, boolean destructive, Runnable action) {
         addAction(title, icon, destructive ? 1 : 0, action);
     }

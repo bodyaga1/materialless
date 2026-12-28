@@ -433,6 +433,21 @@ public final class SettingsListTweaks {
         return -1;
     }
 
+    // Stable theme-relative seeds shared by all rows within each displayed section.
+    // Zero in UItem.intValue means no group styling; encode the seed as seed + 1.
+    private static int expressiveSectionStyle(int group) {
+        return 1 + switch (group) {
+            case 0 -> 0;  // circle / theme accent (as in materialless root)
+            case 1 -> 5;  // flower
+            case 2 -> 10; // clover
+            case 3 -> 3;  // hexagon
+            case 4 -> 2;  // diamond
+            case 5 -> 7;  // cookie
+            case 6 -> 9;  // asymmetric square
+            default -> 1;
+        };
+    }
+
     /**
      * Стиль Material 3 Expressive: каждый пункт отдельной карточкой, группы подписаны акцентными заголовками.
      * Порядок пунктов остаётся прежним (стоковый, «перегруппировка» или свой порядок).
@@ -471,6 +486,9 @@ public final class SettingsListTweaks {
                 out.add(UItem.asHeader(groupTitle(group)));
                 lastGroup = group;
             }
+            // Apply after hiding, moving and ordering rows, so the visual style
+            // follows the actual section, including custom group assignment.
+            if (isOption(it)) it.intValue = expressiveSectionStyle(lastGroup);
             out.add(it);
             first = false;
         }

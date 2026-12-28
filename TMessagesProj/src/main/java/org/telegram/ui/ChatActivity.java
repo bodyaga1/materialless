@@ -1441,10 +1441,7 @@ public class ChatActivity extends BaseFragment implements
     private void confirmSwipeRepeat(MessageObject message) {
         final int account = currentAccount, messageId = message.getId();
         final long owner = getUserConfig().getClientUserId(), dialog = dialog_id;
-        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), themeDelegate);
-        builder.setTitle(getString(R.string.Repeat));
-        builder.setMessage(getString(R.string.repeatConfirmText));
-        builder.setPositiveButton(getString(R.string.OK), (d, which) -> {
+        showRepeatConfirmation(() -> {
             if (isFinished || isPaused() || currentAccount != account || dialog_id != dialog
                     || getUserConfig().getClientUserId() != owner || messagesDict[0].get(messageId) != message
                     || !MessageSwipeAction.enabled().contains(MessageSwipeAction.REPEAT)
@@ -1454,8 +1451,6 @@ public class ChatActivity extends BaseFragment implements
             single.add(message);
             forwardMessages(single, false, false, true, 0, 0);
         });
-        builder.setNegativeButton(getString(R.string.Cancel), null);
-        showDialog(builder.create());
     }
 
     private boolean canUseMessageSwipeAction(MessageSwipeAction action, ChatMessageCell cell,
@@ -5776,6 +5771,20 @@ public class ChatActivity extends BaseFragment implements
                 isSkeletonVisible();
             }
 
+            private float getSlidingBubbleRight() {
+                if (!(slidingView instanceof ChatMessageCell view)) return 0f;
+                float right = view.getX() + view.getBackgroundDrawableRight();
+                MessageObject.GroupedMessages group = view.getCurrentMessagesGroup();
+                if (group != null) {
+                    for (int i = 0; i < getChildCount(); i++) {
+                        if (getChildAt(i) instanceof ChatMessageCell cell && cell.getCurrentMessagesGroup() == group) {
+                            right = Math.max(right, cell.getX() + cell.getBackgroundDrawableRight());
+                        }
+                    }
+                }
+                return right;
+            }
+
             private void setGroupTranslationX(ChatMessageCell view, float dx) {
                 MessageObject.GroupedMessages group = view.getCurrentMessagesGroup();
                 if (group == null) {
@@ -5806,6 +5815,11 @@ public class ChatActivity extends BaseFragment implements
 
             @Override
             public boolean onInterceptTouchEvent(MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN && messageSwipeTarget != null
+                        && !maybeStartTrackingSlidingView && !startedTrackingSlidingView) {
+                    cancelMessageSwipeActions();
+                    endTrackingX = 0f;
+                }
                 textSelectionHelper.checkSelectionCancel(e);
                 if (isFastScrollAnimationRunning()) {
                     cancelMessageSwipeActions();
@@ -6151,7 +6165,11 @@ public class ChatActivity extends BaseFragment implements
                 } else if (slidingView != null && e != null && e.getAction() == MotionEvent.ACTION_MOVE && e.getPointerId(0) == startedTrackingPointerId) {
                     int dx = Math.max(AndroidUtilities.dp(-80), Math.min(0, (int) (e.getX() - startedTrackingX)));
                     int dy = Math.abs((int) e.getY() - startedTrackingY);
-                    if (getScrollState() == SCROLL_STATE_IDLE && maybeStartTrackingSlidingView && !startedTrackingSlidingView && dx <= -AndroidUtilities.getPixelsInCM(0.4f, true) && Math.abs(dx) / 3 > dy && !slidingView.canScrollHorizontally(1)) {
+                    final float claimDistance = messageSwipeTarget != null
+                            ? Math.min(AndroidUtilities.getPixelsInCM(0.4f, true),
+                                Math.max(AndroidUtilities.dp(12), ViewConfiguration.get(getContext()).getScaledTouchSlop()))
+                            : AndroidUtilities.getPixelsInCM(0.4f, true);
+                    if (getScrollState() == SCROLL_STATE_IDLE && maybeStartTrackingSlidingView && !startedTrackingSlidingView && dx <= -claimDistance && Math.abs(dx) / 3 > dy && !slidingView.canScrollHorizontally(1)) {
                         if (messageSwipeTarget != null) {
                             // No permission queries, reaction lookup or icon allocation on ordinary taps.
                             ArrayList<MessageSwipeAction> available = new ArrayList<>();
@@ -6169,6 +6187,13 @@ public class ChatActivity extends BaseFragment implements
                             }
                             messageSwipeActions.start(available, MessageSwipeAction.loop(), MessageSwipeAction.reversed(),
                                     slidingView.getTop() + slidingView.getMeasuredHeight() / 2f);
+                            if (available.contains(MessageSwipeAction.REACTION) && slidingView instanceof ChatMessageCell cell) {
+                                MessageObject primary = cell.getPrimaryMessageObject();
+                                ReactionsLayoutInBubble.VisibleReaction reaction = primary == null ? null : resolveDoubleTapReaction(primary);
+                                if (reaction != null) {
+                                    messageSwipeActions.setReaction(currentAccount, reaction.emojicon, reaction.documentId);
+                                }
+                            }
                         }
                         View candidate = slidingView;
                         MotionEvent event = MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, 0, 0, 0);
@@ -6181,7 +6206,20 @@ public class ChatActivity extends BaseFragment implements
                         chatLayoutManager.setCanScrollVertically(false);
                         maybeStartTrackingSlidingView = false;
                         startedTrackingSlidingView = true;
-                        startedTrackingX = (int) e.getX();
+                        // The opted-in wheel uses the original displacement immediately.
+                        // Resetting the origin here added a second dead zone before the icons
+                        // could appear. Leave the stock reply gesture untouched.
+                        if (messageSwipeTarget == null) {
+                            startedTrackingX = (int) e.getX();
+                        } else {
+                            slidingViewSetOffset(dx);
+                            messageSwipeActions.update(dx, e.getX(), e.getY());
+                            if (slidingView instanceof ChatMessageCell cell) setGroupTranslationX(cell, dx);
+                            if (messageSwipeTarget.isRoundVideo() || messageSwipeTarget.isVideo()) {
+                                updateTextureViewPosition(false, false);
+                            }
+                            invalidate();
+                        }
                         if (getParent() != null) {
                             getParent().requestDisallowInterceptTouchEvent(true);
                         }
@@ -6244,6 +6282,11 @@ public class ChatActivity extends BaseFragment implements
             @Override
             public boolean onTouchEvent(MotionEvent e) {
                 final int action = e.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN && messageSwipeTarget != null
+                        && !maybeStartTrackingSlidingView && !startedTrackingSlidingView) {
+                    cancelMessageSwipeActions();
+                    endTrackingX = 0f;
+                }
                 final boolean claimedMessageSwipe = messageSwipeTarget != null && startedTrackingSlidingView;
                 if (pullingDownOffset > 0 && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
                     finishNextChatGesture(action == MotionEvent.ACTION_UP);
@@ -6333,7 +6376,7 @@ public class ChatActivity extends BaseFragment implements
                             updateTextureViewPosition(false, false);
                         }
 
-                        if (trackAnimationProgress == 1f || trackAnimationProgress == 0f) {
+                        if (trackAnimationProgress == 1f || trackAnimationProgress == 0f && messageSwipeTarget == null) {
                             slidingViewSetOffset(0);
                             slidingView = null;
                             clearMessageSwipeActions();
@@ -6656,9 +6699,9 @@ public class ChatActivity extends BaseFragment implements
                 canvas.restore();
                 if (messageSwipeTarget != null && slidingView != null && messageSwipeActions != null
                         && !SizeNotifierFrameLayout.drawingBlur && getSlidingMessageObject() == messageSwipeTarget) {
-                    messageSwipeActions.draw(canvas, slidingViewGetOffsetX(),
+                    messageSwipeActions.draw(canvas, slidingViewGetOffsetX(), messageSwipeTarget.isOut(),
                             slidingView.getTop() + slidingView.getMeasuredHeight() / 2f,
-                            getPaddingTop(), getHeight() - getPaddingBottom());
+                            getSlidingBubbleRight(), getPaddingTop(), getHeight() - getPaddingBottom());
                 }
             }
 
@@ -38623,12 +38666,14 @@ public class ChatActivity extends BaseFragment implements
                 builder.setDimAlpha(.5f);
                 builder.setOnPreDismissListener(di -> dimBehindView(false));
 
+                CharSequence message;
+                FrameLayout options = null;
                 final boolean[] checks;
                 if (currentUser != null) {
                     if (currentPinnedMessageId != 0 && mid < currentPinnedMessageId) {
-                        builder.setMessage(LocaleController.getString(R.string.PinOldMessageAlert));
+                        message = LocaleController.getString(R.string.PinOldMessageAlert);
                     } else {
-                        builder.setMessage(LocaleController.getString(R.string.PinMessageAlertChat));
+                        message = LocaleController.getString(R.string.PinMessageAlertChat);
                     }
                     checks = new boolean[]{false, false};
                     if (!UserObject.isUserSelf(currentUser)) {
@@ -38644,17 +38689,18 @@ public class ChatActivity extends BaseFragment implements
                             cell1.setChecked(checks[1], true);
                         });
                         builder.setCustomViewOffset(6);
+                        options = frameLayout;
                         builder.setView(frameLayout);
                     }
                 } else if (ChatObject.isChannel(currentChat) && currentChat.megagroup || currentChat != null && !ChatObject.isChannel(currentChat)) {
                     if (!pinnedMessageIds.isEmpty() && mid < pinnedMessageIds.get(0)) {
-                        builder.setMessage(LocaleController.getString(R.string.PinOldMessageAlert));
+                        message = LocaleController.getString(R.string.PinOldMessageAlert);
                         checks = new boolean[]{false, true};
                     } else {
                         if (isTopic) {
-                            builder.setMessage(LocaleController.getString(R.string.PinMessageInTopicAlert));
+                            message = LocaleController.getString(R.string.PinMessageInTopicAlert);
                         } else {
-                            builder.setMessage(LocaleController.getString(R.string.PinMessageAlert));
+                            message = LocaleController.getString(R.string.PinMessageAlert);
                         }
                         checks = new boolean[]{true, true};
                         FrameLayout frameLayout = new FrameLayout(getParentActivity());
@@ -38669,17 +38715,18 @@ public class ChatActivity extends BaseFragment implements
                             cell1.setChecked(checks[0], true);
                         });
                         builder.setCustomViewOffset(9);
+                        options = frameLayout;
                         builder.setView(frameLayout);
                     }
                 } else {
                     if (currentPinnedMessageId != 0 && mid < currentPinnedMessageId) {
-                        builder.setMessage(LocaleController.getString(R.string.PinOldMessageAlert));
+                        message = LocaleController.getString(R.string.PinOldMessageAlert);
                     } else {
-                        builder.setMessage(LocaleController.getString(R.string.PinMessageAlertChannel));
+                        message = LocaleController.getString(R.string.PinMessageAlertChannel);
                     }
                     checks = new boolean[]{false, true};
                 }
-                builder.setPositiveButton(LocaleController.getString(R.string.PinMessage), (dialogInterface, i) -> {
+                Runnable pin = () -> {
                     getMessagesController().pinMessage(currentChat, currentUser, mid, false, !checks[1], checks[0]);
                     Bulletin bulletin = BulletinFactory.createPinMessageBulletin(this, themeDelegate);
                     bulletin.show();
@@ -38689,7 +38736,21 @@ public class ChatActivity extends BaseFragment implements
                             if (!NekoConfig.disableVibration.Bool()) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                         } catch (Exception ignored) {}
                     }, 550);
-                });
+                };
+                if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+                    app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                            getParentActivity(), themeDelegate, LocaleController.getString(R.string.PinMessageAlertTitle));
+                    sheet.setDimBehindAlpha(0x80);
+                    sheet.addSubtitle(message);
+                    sheet.addConfirmationOptions(options);
+                    sheet.addConfirmationButtons(LocaleController.getString(R.string.Cancel),
+                            LocaleController.getString(R.string.PinMessage), false, pin);
+                    sheet.setOnHideListener(di -> dimBehindView(false));
+                    if (showDialog(sheet) == null) dimBehindView(false);
+                    break;
+                }
+                builder.setMessage(message);
+                builder.setPositiveButton(LocaleController.getString(R.string.PinMessage), (dialogInterface, i) -> pin.run());
                 builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
                 showDialog(builder.create());
                 break;
@@ -50596,14 +50657,42 @@ public class ChatActivity extends BaseFragment implements
             return;
         }
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
+        showRepeatConfirmation(() -> doRepeatMessage(isLongClick, messages, isRepeatasCopy));
+    }
+
+    private void showRepeatConfirmation(Runnable action) {
+        final int account = currentAccount;
+        final long owner = getUserConfig().getClientUserId(), dialog = dialog_id;
+        // Both explicit confirmation routes share presentation, not action eligibility.
+        final boolean[] handled = {false};
+        Runnable confirm = () -> {
+            if (handled[0]) return;
+            handled[0] = true;
+            if (isFinished || isPaused() || currentAccount != account || dialog_id != dialog
+                    || getUserConfig().getClientUserId() != owner) return;
+            action.run();
+        };
+        Runnable clear = () -> {
+            handled[0] = true;
+            dimBehindView(false);
+        };
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    getParentActivity(), themeDelegate, getString(R.string.Repeat));
+            sheet.setDimBehindAlpha(0x80);
+            sheet.addSubtitle(getString(R.string.repeatConfirmText));
+            sheet.addConfirmationButtons(getString(R.string.Cancel), getString(R.string.OK), false, confirm);
+            sheet.setOnHideListener(di -> clear.run());
+            if (showDialog(sheet) == null) clear.run();
+            return;
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), themeDelegate);
         builder.setTitle(getString(R.string.Repeat));
         builder.setMessage(getString(R.string.repeatConfirmText));
-        builder.setPositiveButton(getString(R.string.OK), (dialogInterface, i) -> {
-            doRepeatMessage(isLongClick, messages, isRepeatasCopy);
-        });
+        builder.setPositiveButton(getString(R.string.OK), (di, which) -> confirm.run());
         builder.setNegativeButton(getString(R.string.Cancel), null);
-        showDialog(builder.create());
+        builder.setOnPreDismissListener(di -> clear.run());
+        if (showDialog(builder.create()) == null) clear.run();
     }
 
     private void doRepeatMessage(boolean isLongClick, ArrayList<MessageObject> messages, boolean isRepeatAsCopy) {

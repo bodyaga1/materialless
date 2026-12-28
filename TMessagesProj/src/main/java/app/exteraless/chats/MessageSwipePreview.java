@@ -126,7 +126,7 @@ public final class MessageSwipePreview extends LinearLayout {
 
         @Override protected void dispatchDraw(Canvas canvas) {
             super.dispatchDraw(canvas);
-            helper.draw(canvas, slide, center(), 0, getHeight());
+            helper.draw(canvas, slide, false, center(), bubble.getX() + bubble.getWidth(), 0, getHeight());
         }
 
         @Override public boolean onTouchEvent(MotionEvent event) {
@@ -156,9 +156,11 @@ public final class MessageSwipePreview extends LinearLayout {
                 case MotionEvent.ACTION_UP:
                     if (!touching) return false;
                     if (tracking) select(helper.selected(slide));
-                    cancel();
+                    finishSwipe();
                     return true;
                 case MotionEvent.ACTION_CANCEL:
+                    finishSwipe();
+                    return true;
                 case MotionEvent.ACTION_POINTER_DOWN:
                     cancel();
                     return true;
@@ -222,6 +224,32 @@ public final class MessageSwipePreview extends LinearLayout {
             touching = tracking = false;
             helper.clear();
             offset(0);
+        }
+
+        private void finishSwipe() {
+            if (tracking && getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+            touching = tracking = false;
+            if (slide == 0f || !MaterialMotion.enabled()) {
+                cancel();
+                return;
+            }
+            ValueAnimator running = ValueAnimator.ofFloat(slide, 0f);
+            animator = running;
+            running.setDuration(180);
+            running.setInterpolator(org.telegram.messenger.AndroidUtilities.decelerateInterpolator);
+            running.addUpdateListener(value -> {
+                if (animator == running) offset((float) value.getAnimatedValue());
+            });
+            running.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    if (animator == running) {
+                        animator = null;
+                        helper.clear();
+                        offset(0);
+                    }
+                }
+            });
+            running.start();
         }
 
         @Override protected void onDetachedFromWindow() {

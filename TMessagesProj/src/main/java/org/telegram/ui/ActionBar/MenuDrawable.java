@@ -17,11 +17,19 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.content.Context;
+import android.content.res.Resources;
 import android.os.SystemClock;
 import android.view.animation.DecelerateInterpolator;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.R;
 import org.telegram.ui.Components.MediaActionDrawable;
+
+import app.exteraless.icons.BaseIconPacks;
+import app.exteraless.icons.IconPackManager;
+import app.exteraless.icons.picker.IconObserver;
+import tw.nekomimi.nekogram.ui.icons.IconsResources;
 
 public class MenuDrawable extends Drawable {
 
@@ -58,6 +66,48 @@ public class MenuDrawable extends Drawable {
 
     private int alpha = 255;
     private Drawable headerArrow;
+    private IconsResources drawerResources;
+    private Drawable drawerIcon;
+    private long drawerIconGeneration = -1;
+    private int drawerBasePack = -1;
+
+    /** Opt in only for the navigation drawer; other animated menu drawables stay unchanged. */
+    public void usePackedDrawerIcon(Context context) {
+        if (drawerResources == null) {
+            Resources resources = context.getResources();
+            drawerResources = resources instanceof IconsResources
+                    ? (IconsResources) resources : new IconsResources(resources);
+        }
+        invalidateSelf();
+    }
+
+    private Drawable getPackedDrawerIcon() {
+        if (drawerResources == null) {
+            return null;
+        }
+        IconObserver.log(R.drawable.ic_ab_menu);
+        long generation = IconPackManager.getInstance().getCacheGeneration();
+        int basePack = BaseIconPacks.getSelected();
+        if (generation != drawerIconGeneration || basePack != drawerBasePack) {
+            drawerIconGeneration = generation;
+            drawerBasePack = basePack;
+            drawerIcon = null;
+            try {
+                Drawable icon = drawerResources.getDrawable(R.drawable.ic_ab_menu);
+                if (icon != null) {
+                    drawerIcon = icon.mutate();
+                    drawerIcon.setBounds(0, 0, getIntrinsicWidth(), getIntrinsicHeight());
+                }
+            } catch (Resources.NotFoundException ignored) {
+                // Keep the native animated hamburger if an icon resource cannot be loaded.
+            }
+        }
+        if (drawerIcon != null && (drawerIcon.getBounds().width() != getIntrinsicWidth()
+                || drawerIcon.getBounds().height() != getIntrinsicHeight())) {
+            drawerIcon.setBounds(0, 0, getIntrinsicWidth(), getIntrinsicHeight());
+        }
+        return drawerIcon;
+    }
 
     void useHeaderIcon(android.content.Context context) {
         Drawable icon = context.getDrawable(org.telegram.messenger.R.drawable.ic_ab_back);
@@ -154,7 +204,17 @@ public class MenuDrawable extends Drawable {
         }
         lastFrameTime = newTime;
 
-        if (headerArrow != null && rotateToBack && !miniIcon && currentRotation > .65f) {
+        Drawable packed = !miniIcon && type == TYPE_DEFAULT && typeAnimationProgress >= 1f
+                && currentRotation < .35f ? getPackedDrawerIcon() : null;
+        if (packed != null) {
+            float fraction = 1f - currentRotation / .35f;
+            packed.setTint(iconColor == 0 ? Theme.getColor(Theme.key_actionBarDefaultIcon) : iconColor);
+            packed.setAlpha(Math.round(alpha * fraction));
+            packed.draw(canvas);
+            if (fraction >= 1f) return;
+            // Blend into the existing animated hamburger-to-back/close morph.
+            canvas.saveLayerAlpha(0, 0, getIntrinsicWidth(), getIntrinsicHeight(), Math.round(255 * (1f - fraction)));
+        } else if (headerArrow != null && rotateToBack && !miniIcon && currentRotation > .65f) {
             float fraction = Math.min(1f, (currentRotation - .65f) / .35f);
             headerArrow.setTint(iconColor == 0 ? Theme.getColor(Theme.key_actionBarDefaultIcon) : iconColor);
             headerArrow.setAlpha(Math.round(alpha * fraction));
@@ -333,7 +393,12 @@ public class MenuDrawable extends Drawable {
     }
 
     public void setIconColor(int iconColor) {
-        this.iconColor = iconColor;
+        if (this.iconColor != iconColor) {
+            this.iconColor = iconColor;
+            if (drawerResources != null) {
+                invalidateSelf();
+            }
+        }
     }
 
     public void setBackColor(int backColor) {

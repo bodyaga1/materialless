@@ -126,7 +126,7 @@ def test_swipe_editor_entry_point_translation_and_preview():
     preview = (CHAT / "MessageSwipePreview.java").read_text()
     assert "helper.start(actions, loop, reversed, center())" in preview
     assert "helper.update(slide, event.getX(), event.getY())" in preview
-    assert "helper.draw(canvas, slide, center(), 0, getHeight())" in preview
+    assert "helper.draw(canvas, slide, false, center(), bubble.getX() + bubble.getWidth(), 0, getHeight())" in preview
     assert "travel * (t - .20f) / .60f, false)" in preview  # no haptic during automatic demo
     # The preview can't execute actions against chats, accounts, the clipboard or the network.
     assert not any(token in preview for token in ("ChatActivity", "MessagesController", "SendMessagesHelper", "addToClipboard", "deleteMessages"))

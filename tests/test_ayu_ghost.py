@@ -132,6 +132,26 @@ public class AlertDialog {
         public void cancel(){dismiss.dismiss(this);}
     }
 }""",
+        "app/exteraless/features/BuiltInFeatures.java": """package app.exteraless.features;
+public class BuiltInFeatures {
+    public static boolean material;
+    public static boolean expressiveSettings(){return material;}
+}""",
+        "app/exteraless/settingslist/ExpressiveActionSheet.java": """package app.exteraless.settingslist;
+import java.util.ArrayList;
+public class ExpressiveActionSheet {
+    public static ExpressiveActionSheet last;
+    public interface Hide {void hidden(Object dialog);}
+    ArrayList<Runnable> actions=new ArrayList<>();
+    Hide hide;
+    boolean dismissed;
+    public ExpressiveActionSheet(Object context,Object provider,CharSequence title){}
+    public void addCenteredChoice(CharSequence title,boolean primary,boolean textOnly,Runnable action){actions.add(action);}
+    public void setOnHideListener(Hide listener){hide=listener;}
+    public void show(){last=this;}
+    public void choose(int index){if(dismissed)return; try{Runnable action=actions.get(index);if(action!=null)action.run();}finally{cancel();}}
+    public void cancel(){if(dismissed)return;dismissed=true;hide.hidden(this);}
+}""",
         "org/telegram/messenger/LocaleController.java": """package org.telegram.messenger;
 public class LocaleController {public static String getString(int id){return "text";}}""",
         "org/telegram/messenger/R.java": """package org.telegram.messenger;
@@ -199,7 +219,8 @@ def test_ghost_actions_keep_the_original_account_and_owner(ghost_classes, scenar
 @pytest.mark.parametrize("scenario", [
     "active", "accounts", "two-viewers", "close-twice", "normal", "cancel",
     "failed-open", "exception", "owner-change", "prompt-owner", "prompt-context",
-    "logged-out", "legacy", "read-exclusion", "prompt-fragment", "normal-owner", "parallel-prompts",
+    "logged-out", "legacy", "read-exclusion", "prompt-fragment", "normal-owner", "parallel-prompts", "cancel-then-choice",
 ])
-def test_story_ghost_sessions_belong_to_the_viewer_account_and_owner(ghost_classes, scenario):
-    subprocess.run(["java", "-cp", str(ghost_classes), "StoryGhostSessionTest", scenario], check=True)
+@pytest.mark.parametrize("material", [False, True])
+def test_story_ghost_sessions_belong_to_the_viewer_account_and_owner(ghost_classes, scenario, material):
+    subprocess.run(["java", "-cp", str(ghost_classes), "StoryGhostSessionTest", scenario, str(material).lower()], check=True)

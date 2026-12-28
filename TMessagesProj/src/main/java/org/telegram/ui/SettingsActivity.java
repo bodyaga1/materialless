@@ -1840,6 +1840,21 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider));
             valueView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
             iconBackground.setDrawBorder(hasBackground && (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark()));
+            // Only rows bound by the main settings section pass receive a group style.
+            if (expressiveOn() && expressiveMode && groupStyle > 0) {
+                app.exteraless.settingslist.ExpressiveStyle palette = new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider);
+                int seed = groupStyle - 1;
+                int accent = palette.settingsAccent(seed);
+                groupSurface = app.exteraless.settingslist.ExpressiveStyle.mix(palette.surface, accent, palette.dark ? .21f : .34f);
+                iconLayout.setBackground(app.exteraless.settingslist.ExpressiveStyle.settingsBadge(seed, accent));
+                iconView.setColorFilter(app.exteraless.settingslist.ExpressiveStyle.ink(accent), PorterDuff.Mode.SRC_IN);
+            } else if (iconLayout.getBackground() != iconBackground) {
+                iconLayout.setBackground(iconBackground);
+                applyIconColors(iconView, iconBackground, boundIconTop, boundIconBottom, resourcesProvider);
+                if (!mini && isClientTile(boundIcon)) {
+                    applyLightGlyph(iconView, iconBackground, boundIconTop, boundIconBottom, resourcesProvider);
+                }
+            }
         }
         @Override
         public void addColorKeys(HashSet<Integer> colors) {
@@ -1853,9 +1868,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         /** Карточка в стиле Material 3 Expressive: большая «печенька», жирный заголовок, подпись до 2 строк. */
         private boolean expressiveMode;
         private int surfaceAccent;
+        private int groupStyle, groupSurface;
+        private int boundIconTop, boundIconBottom, boundIcon;
 
         private int tintSurface(int surface) {
-            if (!expressiveOn() || !expressiveMode || surfaceAccent == 0) return surface;
+            if (!expressiveOn() || !expressiveMode) return surface;
+            if (groupStyle > 0) return groupSurface;
+            if (surfaceAccent == 0) return surface;
             boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
             return app.exteraless.settingslist.ExpressiveStyle.mix(surface, surfaceAccent, dark ? .19f : .26f);
         }
@@ -1889,6 +1908,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             CharSequence value
         ) {
             expressiveMode = !mini && tonalItems();
+            boundIconTop = iconColorTop;
+            boundIconBottom = iconColorBottom;
+            boundIcon = icon;
             hasBackground = iconColorTop != 0 || iconColorBottom != 0;
             surfaceAccent = hasBackground ? app.exteraless.appearance.M3ListItems.tonalBackground(iconColorTop, iconColorBottom) : 0;
             iconLayout.setVisibility(icon != 0 ? View.VISIBLE : View.GONE);
@@ -2125,12 +2147,19 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             public void bindView(View view, UItem item, boolean divider, UniversalAdapter adapter, UniversalRecyclerView listView) {
                 int iconColorTop    = (int) item.longValue;
                 int iconColorBottom = (int) (item.longValue >>> 32);
-                ((SettingCell) view).set(
+                SettingCell cell = (SettingCell) view;
+                cell.groupStyle = item.intValue;
+                cell.set(
                     iconColorTop, iconColorBottom, item.iconResId,
                     item.text,
                     item.subtext,
                     item.textValue
                 );
+            }
+
+            @Override
+            public boolean contentsEquals(UItem a, UItem b) {
+                return a.intValue == b.intValue && super.contentsEquals(a, b);
             }
 
             public static UItem of(int id, int iconColorTop, int iconColorBottom, int icon, CharSequence title) {

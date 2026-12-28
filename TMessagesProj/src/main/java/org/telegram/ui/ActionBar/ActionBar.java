@@ -1038,7 +1038,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     : edge + (reserveTitleMenuSlot ? dp(46) + app.exteraless.appearance.ChatHeaderUiHelper.getRightGap() : 0));
         }
         // The menu uses 48dp items, 2dp margins, and the same edge inset as the back button.
-        return measuredMenuPillLeft(width, false) - app.exteraless.appearance.ChatHeaderUiHelper.getRightGap();
+        return measuredMenuPillLeft(width) - app.exteraless.appearance.ChatHeaderUiHelper.getRightGap();
     }
 
     private int centeredGlassTitleX(int width) {
@@ -2012,7 +2012,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         return supportsHolidayImage && "materialless".equalsIgnoreCase(String.valueOf(lastTitle));
     }
 
-    private int measuredMenuPillLeft(int width, boolean skipSearch) {
+    private int measuredMenuPillLeft(int width) {
         final int edge = app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
         final int gap = app.exteraless.appearance.ChatHeaderUiHelper.getRightGap();
         int left = width - edge + gap;
@@ -2027,7 +2027,6 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             int w = child.getMeasuredWidth();
             x += lp.leftMargin;
             if (child instanceof ActionBarMenuItem item && child.getVisibility() == VISIBLE && w > 0
-                    && (!skipSearch || !item.isSearchField())
                     && (child.getAlpha() > 0 || ActionBarPopupWindow.isReplacedAnchor(item))) {
                 left = Math.min(left, x + Math.round(child.getTranslationX()) + w / 2 - menuPillRadius(w));
             }
@@ -2071,7 +2070,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
     private int dialogsTitleRight(int width) {
-        return measuredMenuPillLeft(width, true) - app.exteraless.appearance.ChatHeaderUiHelper.getRightGap();
+        // The collapsed search action occupies a normal circular menu slot.
+        return measuredMenuPillLeft(width) - app.exteraless.appearance.ChatHeaderUiHelper.getRightGap();
     }
 
 
@@ -3156,7 +3156,6 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         final boolean separate = separateStyle && menu != null && searchFactor == 0;
         int separateCount = 0;
         int separateMinLeft = Integer.MAX_VALUE;
-        int titleSearchRight = -1;
         final boolean dialogsTitlePill = usesDialogsTitlePill();
         if (separate) {
             for (int i = 0, n = menu.getChildCount(); i < n && separateCount < separateCx.length; i++) {
@@ -3165,11 +3164,6 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                         || item.getWidth() <= 0 || item.getAlpha() <= 0f && !ActionBarPopupWindow.isReplacedAnchor(item)) continue;
                 final float cx = menu.getX() + item.getX() + item.getWidth() / 2f;
                 final int radius = menuPillRadius(item.getWidth());
-                if (item instanceof ActionBarMenuItem search && search.isSearchField()
-                        && dialogsTitlePill) {
-                    titleSearchRight = Math.round(cx) + radius + p;
-                    continue;
-                }
                 separateCx[separateCount] = cx;
                 separateAlpha[separateCount] = item == openMenuItem ? 0f : item.getAlpha();
                 separateRadius[separateCount] = radius;
@@ -3193,7 +3187,6 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 && titlesContainer != null && (titlesContainer.getVisibility() == VISIBLE || searchFactor > 0f)) {
             int left = dialogsTitleLeft() - p;
             int right = dialogsTitleRight(getWidth()) + p;
-            if (titleSearchRight >= left) right = Math.max(right, titleSearchRight);
             right = Math.max(left, searchPlateRight(right, getWidth() - edgeMargin + p));
             if (right > left) drawSolidShape(canvas, left, t, right, b, p, Math.max(searchFactor, titlesContainer.getAlpha()));
         }
