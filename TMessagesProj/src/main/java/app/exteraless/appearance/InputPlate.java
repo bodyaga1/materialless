@@ -129,6 +129,7 @@ public final class InputPlate {
         GradientDrawable aiCircle, richCircle, trashCircle;
         android.graphics.drawable.Drawable trashOrig;
         boolean trashStyled;
+        boolean trashHandoffStyled;
         View previewTrack;
         final Rect previewMargins = new Rect();
         FrameLayout.LayoutParams previewTrackOriginal, previewTrackApplied;
@@ -1194,7 +1195,12 @@ public final class InputPlate {
 
         // Telegram при наборе текста прячет, сдвигает и гасит контейнер скрепки: возвращаем
         boolean preview = voicePreviewActive(view);
-        final boolean showAction = editAttachment || !busy && !preview && view.canShowPlateAction();
+        final float trashHandoff = view.getPlateTrashHandoff();
+        final boolean handingOff = trashHandoff >= 0f;
+        final boolean previewExit = handingOff && st.trashStyled
+                && view.recordedAudioPanel != null && view.recordedAudioPanel.getVisibility() == View.VISIBLE;
+        final boolean showAction = editAttachment || !busy && !preview
+                && (!handingOff || trashHandoff > 0f) && view.canShowPlateAction();
         if (showAction && !editAttachment) {
             view.keepPlateBotButtonVisible();
             LinearLayout al = st.al;
@@ -1209,8 +1215,8 @@ public final class InputPlate {
             if (!st.actionVisible && att.getVisibility() != View.VISIBLE) att.setVisibility(View.VISIBLE);
             if (att.getAlpha() != 1f) att.setAlpha(1f);
         }
-        if (preview && att.getVisibility() != View.INVISIBLE) {
-            // в предпросмотре голосового слева мусорка: скрепку прячем
+        if ((preview || handingOff) && att.getVisibility() != View.INVISIBLE) {
+            // Only the bin, then the actual material attachment action, may occupy this slot.
             att.setVisibility(View.INVISIBLE);
         }
         if (!editAttachment && att.getWidth() <= 0) {
@@ -1229,14 +1235,23 @@ public final class InputPlate {
         updatePlateTop(view, st, s, cy);
         try {
             float[] c = centerInView(view, att);
-            att.setTranslationX(101.5f * s - c[0]);
+            att.setTranslationX((1080f - RIGHT_CX) * s - c[0]);
             att.setTranslationY(cy - c[1]);
         } catch (Throwable e) {
-            att.setTranslationX(101.5f * s - att.getWidth() / 2f - att.getLeft());
+            att.setTranslationX((1080f - RIGHT_CX) * s - att.getWidth() / 2f - att.getLeft());
             att.setTranslationY(CENTER_DY * s);
         }
         final app.exteraless.components.ComposerActionButton action = view.updatePlateComposerAction(Math.round(D), showAction);
         st.actionVisible = showAction && action != null && action.getVisibility() == View.VISIBLE;
+        if (action != null && (handingOff || st.trashHandoffStyled)) {
+            final float progress = handingOff ? Math.max(0f, trashHandoff) : 1f;
+            action.setPivotX(D / 2f);
+            action.setPivotY(D / 2f);
+            action.setAlpha(progress);
+            action.setScaleX(progress);
+            action.setScaleY(progress);
+            st.trashHandoffStyled = handingOff;
+        }
         st.actionExtra = 0;
         if (st.actionVisible) {
             st.actionExtra = Math.max(0, action.desiredWidth() - Math.round(D));
@@ -1335,7 +1350,7 @@ public final class InputPlate {
         placeEditPanelAi(view, st, s);
 
         // предпросмотр голосового: мусорка на подложке слева, ползунок размером с «таблетку», отправка в баре на том же уровне
-        placePreview(view, st, s, cy, preview);
+        placePreview(view, st, s, cy, preview, previewExit);
         placeRight(view, st, s, cy);
         if (view.editingMessageObject != null) placeDone(view, st, s, cy);
     }
@@ -1353,12 +1368,12 @@ public final class InputPlate {
      * занимает «таблетку» (x 210..870, высота DIAM), кнопка отправки остаётся в баре. Вне предпросмотра возвращает
      * мусорку как была.
      */
-    private static void placePreview(ChatActivityEnterView view, State st, float s, float cy, boolean preview) {
+    private static void placePreview(ChatActivityEnterView view, State st, float s, float cy, boolean preview, boolean previewExit) {
         final View trash = (View) asType(field(view, "recordDeleteImageView"), View.class);
         if (trash == null) {
             return;
         }
-        if (!preview) {
+        if (!preview && !previewExit) {
             restorePreviewTrack(st);
             if (st.trashStyled) {
                 st.trashStyled = false;
@@ -1397,13 +1412,22 @@ public final class InputPlate {
                 }
             }
             try {
-                final float[] c = centerInView(view, trash);
-                trash.setTranslationX(101.5f * s - c[0]);
-                trash.setTranslationY(cy - c[1]);
+                final int[] parentLoc = new int[2];
+                final int[] composerLoc = new int[2];
+                ((View) trash.getParent()).getLocationOnScreen(parentLoc);
+                view.getLocationOnScreen(composerLoc);
+                // No dependence on animated scale/translation or on the panel being a descendant of the composer.
+                trash.setTranslationX(composerLoc[0] + (1080f - RIGHT_CX) * s - parentLoc[0]
+                        - trash.getLeft() - trash.getWidth() / 2f);
+                trash.setTranslationY(composerLoc[1] + cy - parentLoc[1]
+                        - trash.getTop() - trash.getHeight() / 2f);
             } catch (Throwable e) {
                 FileLog.e(e);
             }
         }
+        // The sender clears its media references before the exit animation. Keep the old track
+        // and the bin at their last layout until the panel actually disappears.
+        if (previewExit) return;
         final boolean video = field(view, "videoToSendMessageObject") != null;
         final View track = (View) asType(field(view, video ? "videoTimelineView" : "audioTimelineView"), View.class);
         final View panel = view.recordedAudioPanel;

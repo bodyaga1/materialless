@@ -124,6 +124,7 @@ import org.telegram.ui.recyclerview.ChatListItemAnimator;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
 import app.exteraless.appearance.ComposerButtonShape;
+import app.exteraless.appearance.InputPlate;
 import app.exteraless.chats.LinkedCustomEmoji;
 import app.exteraless.textanimation.TextAnimationCore;
 import app.exteraless.components.ChatActivityEnterViewStaticIconView;
@@ -848,14 +849,32 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (Math.abs(recordDot.getTranslationX() - shift) > 0.01f) {
             recordDot.setTranslationX(shift);
         }
-        if (Math.abs(recordTimerView.getTranslationX() - shift) > 0.01f) {
+        if (!plateActiveTrash && Math.abs(recordTimerView.getTranslationX() - shift) > 0.01f) {
             recordTimerView.setTranslationX(shift);
         }
         if (Math.abs(recordDot.getTranslationY() - shiftY) > 0.01f) {
             recordDot.setTranslationY(shiftY);
         }
-        if (Math.abs(recordTimerView.getTranslationY() - shiftY) > 0.01f) {
+        if (!plateActiveTrash && Math.abs(recordTimerView.getTranslationY() - shiftY) > 0.01f) {
             recordTimerView.setTranslationY(shiftY);
+        }
+        if (plateActiveTrash) {
+            placeActiveTrashInAttachmentSlot();
+            final float r = InputPlate.sendCircleRadius(this);
+            final float x = recordDot.getX() + recordDot.getWidth() / 2f;
+            final float y = recordDot.getY() + recordDot.getHeight() / 2f;
+            float k = recordDot.getScaleX();
+            float a = recordDot.getAlpha();
+            if (recordDot.vtMode) {
+                vtBinOut(recordDot.vtSwap, recordDot.vtOut);
+                k *= recordDot.vtOut[1];
+                a *= recordDot.vtOut[0];
+            }
+            if (r > 0 && k > 0 && a > 0) {
+                paint.setColor(InputPlate.circleColor());
+                paint.setAlpha(Math.round(255f * a));
+                canvas.drawCircle(x, y, r * k, paint);
+            }
         }
     }
 
@@ -1015,6 +1034,59 @@ public class ChatActivityEnterView extends FrameLayout implements
     private AnimatorSet runningAnimation2;
     private AnimatorSet runningAnimationAudio;
     private AnimatorSet recordPannelAnimation;
+    // -1 outside a trash handoff; otherwise the attachment grows only after the bin has left its slot.
+    private float plateTrashHandoff = -1f;
+    private boolean plateActiveTrash;
+
+    public float getPlateTrashHandoff() {
+        return plateTrashHandoff;
+    }
+
+    private boolean beginPlateTrashHandoff(boolean activeRecording) {
+        if (isStories || dictHold() || dictCancelling || attachButton == null
+                || !InputPlate.styled(this)) return false;
+        plateActiveTrash = activeRecording;
+        plateTrashHandoff = 0f;
+        if (activeRecording) {
+            if (recordTimeContainer != null) recordTimeContainer.invalidate();
+            if (slideText != null) slideText.invalidate();
+        }
+        postInvalidateOnAnimation();
+        return true;
+    }
+
+    private void endPlateTrashHandoff() {
+        if (plateTrashHandoff < 0f) return;
+        plateTrashHandoff = -1f;
+        plateActiveTrash = false;
+        postInvalidateOnAnimation();
+    }
+
+    private Animator plateAttachIn(long delay, long duration) {
+        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setStartDelay(delay);
+        anim.setDuration(duration);
+        anim.setInterpolator(CubicBezierInterpolator.EASE_OUT);
+        anim.addUpdateListener(a -> {
+            if (plateTrashHandoff >= 0f) {
+                plateTrashHandoff = (float) a.getAnimatedValue();
+                // Once the native exit ends, this is the only animation still running.
+                // Drive the plate's pre-draw keeper for every frame of the attachment growth.
+                postInvalidateOnAnimation();
+            }
+        });
+        return anim;
+    }
+
+    private void placeActiveTrashInAttachmentSlot() {
+        if (!plateActiveTrash || recordTimeContainer == null || recordDot == null) return;
+        final float[] center = new float[2];
+        if (!InputPlate.leftCircleCenterOnScreen(this, center)) return;
+        final int[] loc = new int[2];
+        recordTimeContainer.getLocationOnScreen(loc);
+        recordDot.setTranslationX(center[0] - loc[0] - recordDot.getLeft() - recordDot.getWidth() / 2f);
+        recordDot.setTranslationY(center[1] - loc[1] - recordDot.getTop() - recordDot.getHeight() / 2f);
+    }
     private int runningAnimationType;
     private int recordInterfaceState;
 
@@ -1362,6 +1434,12 @@ public class ChatActivityEnterView extends FrameLayout implements
             drawable.setMasterParent(null);
         }
 
+        @Override
+        public void setScaleX(float scaleX) {
+            super.setScaleX(scaleX);
+            if (plateActiveTrash && recordTimeContainer != null) recordTimeContainer.invalidate();
+        }
+
         public RecordDot(Context context) {
             super(context);
             int resId = R.raw.chat_audio_record_delete_2;
@@ -1599,7 +1677,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
                 canvas.save();
                 final float ds = lerp(.4f, 1f, dotK);
-                final float cxDot = getMeasuredWidth() / 2f - dp(2) * (1f - binK), cyDot = getMeasuredHeight() / 2f;
+                final float cxDot = getMeasuredWidth() / 2f - dp(5) * (1f - binK), cyDot = getMeasuredHeight() / 2f;
                 canvas.scale(ds, ds, cxDot, cyDot);
                 final float r = dp(5) * lerp(0.85f, 1f, pulse);
                 if (playing) {
@@ -3161,6 +3239,22 @@ public class ChatActivityEnterView extends FrameLayout implements
         BlobDrawable tinyWaveDrawable = new BlobDrawable(11, LiteMode.FLAGS_CHAT);
         BlobDrawable bigWaveDrawable = new BlobDrawable(12, LiteMode.FLAGS_CHAT);
 
+        private final Path recordingShapePath = new Path();
+        private final RectF recordingShapeBounds = new RectF();
+
+        private void drawRecordingButtonSurface(Canvas canvas, float x, float y, float radius) {
+            if (radius <= 0f) return;
+            if ((isSendButtonVisible() || isInVideoMode()) && !dictHold() && transformToSeekbar == 0f) {
+                recordingShapeBounds.set(x - radius, y - radius, x + radius, y + radius);
+                if (ComposerButtonShape.write(recordingShapePath, ComposerButtonShape.active(), recordingShapeBounds,
+                        0f)) {
+                    canvas.drawPath(recordingShapePath, paint);
+                    return;
+                }
+            }
+            canvas.drawCircle(x, y, radius, paint);
+        }
+
         private float platePlainK; // materialless: 0 — большой пульсирующий круг, 1 — обычная кнопка отправки
         private boolean platePlaneTinted;
         private final float[] platePlainTmp = new float[2];
@@ -3639,7 +3733,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                             canvas.drawCircle(cx + slideDelta, cy, radius * (1f - progressToSeekbarStep3), paint);
                         }
                     } else {
-                        canvas.drawCircle(cx + slideDelta, cy, radius, paint);
+                        drawRecordingButtonSurface(canvas, cx + slideDelta, cy, radius);
                     }
                     if (!dropMode) { // [DICTATION] the drop draws its own icon on the moving circle
                         canvas.save();
@@ -3676,7 +3770,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
 
             if (scale != 1f) {
-                canvas.drawCircle(cx + slideDelta, cy, radius, paint);
+                drawRecordingButtonSurface(canvas, cx + slideDelta, cy, radius);
                 float a = (canceledByGesture ? (1f - slideToCancelProgress) : 1);
                 canvas.save();
                 canvas.translate(slideDelta, 0);
@@ -5885,6 +5979,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     public boolean isRecordDeleteTransitionRunning() {
         return runningAnimationAudio != null && runningAnimationAudio.isRunning()
+                || recordPannelAnimation != null && recordPannelAnimation.isRunning()
                 || audioTimelineView != null && audioTimelineView.isVacuuming();
     }
 
@@ -6494,6 +6589,12 @@ public class ChatActivityEnterView extends FrameLayout implements
                 final float st = Math.min(1f, (ms - vtSwapStart) / BIN_SMILE_MS);
                 dot.setSwapProgress(st);
                 applySmileIn(st);
+                if (plateActiveTrash) {
+                    // vtBinOut reaches zero alpha at .55; never display two glyphs in the same slot.
+                    plateTrashHandoff = vtSmooth(0.55f, 1f, st);
+                    if (recordTimeContainer != null) recordTimeContainer.invalidate();
+                    postInvalidateOnAnimation();
+                }
             }
             circle.invalidate();
         });
@@ -6507,7 +6608,10 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             public void onAnimationEnd(Animator animation) {
-                if (!cancelled) applySmileIn(1f);
+                if (!cancelled) {
+                    applySmileIn(1f);
+                    if (plateActiveTrash) plateTrashHandoff = 1f;
+                }
                 emojiButton.setRotation(0f);
                 stopRecordCancelDust();
             }
@@ -6584,8 +6688,8 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (audioTimelineView.isVacuuming()) return true;
         recordDeleteImageView.getLocationInWindow(newVoiceLoc1);
         audioTimelineView.getLocationInWindow(newVoiceLoc2);
-        final float tx = newVoiceLoc1[0] - newVoiceLoc2[0] + recordDeleteImageView.getWidth() / 2f;
-        final float ty = newVoiceLoc1[1] - newVoiceLoc2[1] + recordDeleteImageView.getHeight() / 2f - dp(3);
+        final float tx = newVoiceLoc1[0] - newVoiceLoc2[0] + recordDeleteImageView.getWidth() * recordDeleteImageView.getScaleX() / 2f;
+        final float ty = newVoiceLoc1[1] - newVoiceLoc2[1] + (recordDeleteImageView.getHeight() / 2f - dp(3)) * recordDeleteImageView.getScaleY();
         final TLRPC.TL_document doc = audioToSend;
         pendingAfterVacuum = null;
         // the stock delete (send → mic, controls out, field back) runs alongside the suction
@@ -9263,10 +9367,13 @@ public class ChatActivityEnterView extends FrameLayout implements
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-                if (lineCount != messageEditText.getLineCount()) {
-                    showAiButton(messageEditText.getLineCount() > 2 && messageEditText.getText() != null && !TextUtils.isEmpty(messageEditText.getText().toString().trim()));
-                    showRichButton(messageEditText.getLineCount() > 2 && messageEditText.getText() != null && !TextUtils.isEmpty(messageEditText.getText().toString().trim()));
+                final boolean longText = getLineCount() > 2 && TextUtils.getTrimmedLength(getText()) > 0;
+                if (lineCount != getLineCount()) {
+                    showAiButton(longText);
                 }
+                // The text watcher can see the previous layout, particularly after the
+                // edit target/link header changes. Always recheck the measured text.
+                showRichButton(longText);
             }
         };
         messageEditText.setShowDisableMarkdown(true);
@@ -9306,7 +9413,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             @Override
             public void onSpansChanged() {
                 messageEditText.invalidateEffects();
-                if (delegate != null) {
+                if (delegate != null && !applyingFullscreenEditText) {
                     delegate.onTextSpansChanged(messageEditText.getTextToUse());
                 }
             }
@@ -9766,12 +9873,13 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     private void showRichButton(boolean show_) {
+        if (richButton == null) return;
         final boolean dictating = dictation != null && dictation.isActive(); // [DICTATION] no expand button during voice-to-text
         final boolean show = !dictating && parentFragment != null && !parentFragment.isSecretChat()
                 && MessagesController.getInstance(currentAccount).richEditorAvailable()
                 && (editingMessageObject != null ? show_ && canExpandMessageEdit() : richDraftActive || show_);
 
-        if (shownRichButton == show) return;
+        if (shownRichButton == show && (!show || richButton.getVisibility() == View.VISIBLE)) return;
         shownRichButton = show;
         richButton.animate().cancel();
         richButton.setVisibility(View.VISIBLE);
@@ -9780,9 +9888,9 @@ public class ChatActivityEnterView extends FrameLayout implements
             .scaleX(show ? 1.0f : (dictating ? 0.85f : 0.6f))
             .scaleY(show ? 1.0f : (dictating ? 0.85f : 0.6f))
             .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
-            .setDuration(dictating || dictRichWasHidden ? 150 : 420)
+            .setDuration(dictating || dictRichWasHidden || editingMessageObject != null ? 150 : 420)
             .withEndAction(() -> {
-                if (!show) {
+                if (!shownRichButton) {
                     richButton.setVisibility(View.GONE);
                 }
             })
@@ -12379,6 +12487,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (recordPannelAnimation != null && recordPannelAnimation.isRunning()) {
             return;
         }
+        final boolean slotHandoff = !wasSent && beginPlateTrashHandoff(false);
         if (newVoiceActive) {
             setNewVoiceIslands(false, true);
         }
@@ -12614,6 +12723,10 @@ public class ChatActivityEnterView extends FrameLayout implements
                 );
             }
 
+            if (slotHandoff) {
+                recordPannelAnimation.playTogether(plateAttachIn(
+                        iconsEndAnimator.getStartDelay() + iconsEndAnimator.getDuration(), 180));
+            }
             recordPannelAnimation.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {
@@ -12658,6 +12771,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     private void hideRecordedAudioPanelInternal() {
+        endPlateTrashHandoff();
         resetNewVoice();
         audioToSendPath = null;
         audioToSend = null;
@@ -14484,6 +14598,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (controlsView != null) {
                 controlsView.setVisibility(VISIBLE);
             }
+            endPlateTrashHandoff();
             if (recordDot != null) {
                 recordDot.resetAlpha();
                 recordDot.prepareTrash(); // [VOICE-TRASH] the outline bin's first frame is decoded before any cancel
@@ -15052,7 +15167,9 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
                 recordIsCanceled = true;
                 isRecordingStateChanged();
-                final Animator vtSeq = createRecordCancelDust(); // [VOICE-TRASH] dot → bin, button → dust → bin → smiley
+                final boolean slotHandoff = beginPlateTrashHandoff(true);
+                if (slotHandoff) placeActiveTrashInAttachmentSlot();
+                final Animator vtSeq = createRecordCancelDust(); // [VOICE-TRASH] dust into the bin at the attachment slot
                 AnimatorSet iconsAnimator = new AnimatorSet();
                 if (vtSeq == null)
                 iconsAnimator.playTogether(
@@ -15083,7 +15200,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                 } else
                 recordTimer.playTogether(
                         ObjectAnimator.ofFloat(recordTimerView, View.ALPHA, 0.0f),
-                        ObjectAnimator.ofFloat(recordTimerView, View.TRANSLATION_X, -dp(20)),
+                        ObjectAnimator.ofFloat(recordTimerView, View.TRANSLATION_X,
+                                plateActiveTrash ? recordTimerView.getTranslationX() + dp(6) : -dp(20)),
                         ObjectAnimator.ofFloat(slideText, View.ALPHA, 0.0f),
                         ObjectAnimator.ofFloat(slideText, View.TRANSLATION_X, -dp(20))
                 );
@@ -15199,6 +15317,9 @@ public class ChatActivityEnterView extends FrameLayout implements
 
                 iconsAnimator.setDuration(150);
                 iconsAnimator.setStartDelay(dictCancelling ? 0 : 700); // [DICTATION] no wait for a trash animation
+                if (slotHandoff && vtSeq == null) {
+                    runningAnimationAudio.playTogether(plateAttachIn(850, 180));
+                }
 
                 recordTimer.setDuration(dictCancelling ? 110 : vtSeq != null ? 140 : 200);
                 recordTimer.setStartDelay(dictCancelling || vtSeq != null ? 0 : 200);
@@ -15210,7 +15331,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                     final AnimatorSet timerOut = new AnimatorSet();
                     timerOut.playTogether(
                         ObjectAnimator.ofFloat(recordTimerView, View.ALPHA, 0f),
-                        ObjectAnimator.ofFloat(recordTimerView, View.TRANSLATION_X, recordTimerView.getTranslationX() - dp(6)),
+                        ObjectAnimator.ofFloat(recordTimerView, View.TRANSLATION_X, recordTimerView.getTranslationX()
+                                + (plateActiveTrash ? dp(6) : -dp(6))),
                         ObjectAnimator.ofFloat(recordTimerView, View.SCALE_X, 0.94f),
                         ObjectAnimator.ofFloat(recordTimerView, View.SCALE_Y, 0.94f)
                     );
@@ -15382,6 +15504,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     private void cancelRecordInterfaceInternal() {
+        endPlateTrashHandoff();
         if (recordPanel != null) {
             recordPanel.setVisibility(GONE);
         }
@@ -15438,6 +15561,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         };
         recordTimeContainer.setOrientation(LinearLayout.HORIZONTAL);
         recordTimeContainer.setPadding(dp(13), 0, 0, 0);
+        recordTimeContainer.setClipToPadding(false);
         recordTimeContainer.setFocusable(false);
 
         recordTimeContainer.addView(recordDot = new RecordDot(getContext()), LayoutHelper.createLinear(28, 28, Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
@@ -15445,7 +15569,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         recordDot.setOnClickListener(v -> { // [DICT-VOICE] the bin: discards the locked dictation (held, the finger is busy)
             if (dictHold() && recordingAudioVideo && recordCircle != null && recordCircle.isSendButtonVisible()) dictVoiceDiscard();
         });
-        recordTimeContainer.addView(recordTimerView = new TimerView(getContext()), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER_VERTICAL, 6, 0, 0, 0));
+        recordTimeContainer.addView(recordTimerView = new TimerView(getContext()), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER_VERTICAL, 8, 0, 0, 0));
 
         recordPanel.addView(recordTimeContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER_VERTICAL));
     }
@@ -15628,6 +15752,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     private int fullscreenEditGeneration;
+    private boolean applyingFullscreenEditText;
 
     public void setEditingMessageObject(MessageObject messageObject, MessageObject.GroupedMessages groupedMessages, boolean caption) {
         if (audioToSend != null || videoToSendMessageObject != null || editingMessageObject == messageObject) {
@@ -16507,20 +16632,47 @@ public class ChatActivityEnterView extends FrameLayout implements
             // The chat and the exact edit session must still be the same when the editor closes.
             if (destroyed || parentFragment != origin || currentAccount != account || dialog_id != dialog
                     || origin.getDraftThreadId() != topic || fullscreenEditGeneration != generation
-                    || editingMessageObject != target || origin.getChatActivityEnterView() != this
+                    || editingMessageObject != target || origin.editingMessageObject != target || origin.getChatActivityEnterView() != this
                     || !canExpandMessageEdit() || messageEditText == null) return false;
-            final SpannableStringBuilder text = new SpannableStringBuilder(simple);
-            Emoji.replaceEmoji(text, messageEditText.getPaint().getFontMetricsInt(), false, null);
-            for (AnimatedEmojiSpan span : text.getSpans(0, text.length(), AnimatedEmojiSpan.class)) {
-                span.applyFontMetrics(messageEditText.getPaint().getFontMetricsInt(), AnimatedEmojiDrawable.getCacheTypeForEnterView());
+            if (simple != null) {
+                // Validate before replacing the native edit field. Never apply a truncated
+                // or empty ordinary message, and preserve the original on validation failure.
+                if (Character.codePointCount(simple, 0, simple.length()) > currentLimit
+                        || TextUtils.isEmpty(AndroidUtilities.getTrimmedString(simple)) && target.isMediaEmpty()) return false;
+                final SpannableStringBuilder text = new SpannableStringBuilder(simple);
+                Emoji.replaceEmoji(text, messageEditText.getPaint().getFontMetricsInt(), false, null);
+                for (AnimatedEmojiSpan span : text.getSpans(0, text.length(), AnimatedEmojiSpan.class)) {
+                    span.applyFontMetrics(messageEditText.getPaint().getFontMetricsInt(), AnimatedEmojiDrawable.getCacheTypeForEnterView());
+                }
+                QuoteSpan.normalizeQuotes(text);
+                // This field transfer is immediately committed, not ordinary typing.
+                // Preserve the selected link preview; don't launch an asynchronous
+                // lookup that could replace it between the two native operations.
+                origin.prepareFullscreenEditPreview(messageEditText.getText(), text);
+                final boolean search = messageWebPageSearch;
+                applyingFullscreenEditText = true;
+                messageWebPageSearch = false;
+                try {
+                    setFieldText(text);
+                } finally {
+                    messageWebPageSearch = search;
+                    applyingFullscreenEditText = false;
+                }
             }
-            QuoteSpan.normalizeQuotes(text);
-            setFieldText(text);
-            // Keep the native edit panel, its length/link-preview checks, caption and original message identity.
-            // The regular checkmark commits the edit; this callback never sends or saves a conversation draft.
-            return true;
+            // The fullscreen checkmark commits exactly once through the native edit route.
+            // It must not leave the user on a second checkmark or send a duplicate.
+            doneEditingMessage();
+            return editingMessageObject == null;
+        }, () -> {
+            if (!destroyed && parentFragment == origin && currentAccount == account && dialog_id == dialog
+                    && origin.getDraftThreadId() == topic && fullscreenEditGeneration == generation
+                    && editingMessageObject == target && origin.editingMessageObject == target
+                    && origin.getChatActivityEnterView() == this) {
+                origin.cancelEditingMessage();
+            }
         });
-        editor.animateFrom(origin);
+        // The composer-to-editor morph temporarily changes the normal send container's
+        // visibility; an existing edit uses the normal fragment transition instead.
         origin.presentFragment(editor);
     }
 
@@ -20637,7 +20789,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         /** materialless: тёмная «таблетка» под точкой и таймером: левым краем как круги слева, высотой как кнопка отправки. */
         private void drawPlateTimerPillBehind(Canvas canvas, float p) {
-            if (recordDot == null || recordTimerView == null || recordDot.getWidth() <= 0 || dictHold()) {
+            if (recordDot == null || recordTimerView == null || recordDot.getWidth() <= 0 || dictHold() || plateActiveTrash) {
                 return;
             }
             final float[] bounds = new float[2];

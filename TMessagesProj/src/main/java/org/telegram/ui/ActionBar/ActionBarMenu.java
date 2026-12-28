@@ -705,6 +705,25 @@ public class ActionBarMenu extends LinearLayout {
     }
 
     private boolean separateButtons;
+    private ActionBarMenuItem collapsingTitleItem;
+
+    /** Let this header's search action release its horizontal slot as it fades. */
+    public void setCollapsingTitleItem(ActionBarMenuItem item, float fraction) {
+        collapsingTitleItem = item;
+        MarginLayoutParams lp = (MarginLayoutParams) item.getLayoutParams();
+        fraction = separateButtons ? Math.max(0f, Math.min(1f, fraction)) : 1f;
+        final int width = Math.round(dp(48) * fraction);
+        final int margin = separateButtons ? Math.round(dp(2) * fraction) : -dp(5);
+        if (lp.width != width || lp.leftMargin != margin || lp.rightMargin != margin) {
+            lp.width = width;
+            lp.leftMargin = lp.rightMargin = margin;
+            item.requestLayout();
+        }
+    }
+
+    boolean isCollapsingTitleItem(View item) {
+        return separateButtons && item == collapsingTitleItem;
+    }
 
     /** Каждая кнопка на своей круглой подложке: между кнопками зазор вместо перекрытия. */
     public void setSeparateButtons(boolean value) {
@@ -749,6 +768,8 @@ public class ActionBarMenu extends LinearLayout {
                             continue;
                         }
                         // кнопка 48dp + 2*2dp = шаг 52dp при круге 46dp -> зазор 6dp между подложками
+                        // This item already has its width and margins set by its animation.
+                        if (isCollapsingTitleItem(view)) continue;
                         final int m = separateButtons ? dp(2) : -dp(5);
                         mlp.leftMargin = m;
                         mlp.rightMargin = m;

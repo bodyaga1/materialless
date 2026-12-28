@@ -1015,8 +1015,27 @@
 - Moved the expanded-profile photo counter below the image, away from the top menu.
 - Removed the extra dark background behind the Copy link button.
 
+**Beta 3 updates**
+
+**Round videos and recording**
+- The entire circular progress track now carries the same traveling Material 3 Expressive wave, during recording and playback. The elapsed and remaining segments retain their own colors and the existing time and seek behavior.
+- The selected composer-button shape now applies to the recording send button too.
+- Increased the distance between the red recording dot and the timer.
+- The recording/preview trash occupies the attachment slot instead of overlapping the paperclip. After the bin animation, the attachment action grows smoothly from the same position; recording, pause, deletion and send actions are unchanged.
+
+**Fullscreen editor**
+- The expand button is recalculated from measured text, including when a long sent message is edited again.
+- Closing an ordinary edit with a link preview exits the edit in one step. The preview can still be removed through its own options.
+- The fullscreen checkmark commits the original edit in one step instead of returning to a second confirmation. Existing link-preview selection and message identity are preserved.
+
+**Profiles and navigation**
+- The profile name, status and badges stay visible and travel smoothly to the left as the avatar expands. The photo counter moves to the right of the name on the same row, with space reserved for long names.
+- The drawer icon uses the active icon pack, including packs that replace the three-dot icon.
+- The chat-list title pill expands and contracts smoothly when the search field moves to its separate row.
+- All profile ID-menu copy-link actions now use the icon from the selected pack.
+
 **Build**
-- Beta 2 includes Beta 1's story and confirmation-sheet improvements and all prior 1.9.3 Stable changes. Android build code 1363; Stable is unchanged.
+- Beta 3 includes all previous Beta 2 and Stable 1.9.3 changes. Android build code 1364; Stable is unchanged.
 
 ## 1.9.4-beta.1
 
@@ -1054,3 +1073,25 @@
 
 **Build**
 - Beta 2 includes Beta 1's story and confirmation-sheet improvements and all prior 1.9.3 Stable changes. Android build code 1363; Stable is unchanged.
+
+## 1.9.4-beta.3
+
+**Round videos and recording**
+- The entire circular progress track now carries the same traveling Material 3 Expressive wave, during recording and playback. The elapsed and remaining segments retain their own colors and the existing time and seek behavior.
+- The selected composer-button shape now applies to the recording send button too.
+- Increased the distance between the red recording dot and the timer.
+- The recording/preview trash occupies the attachment slot instead of overlapping the paperclip. After the bin animation, the attachment action grows smoothly from the same position; recording, pause, deletion and send actions are unchanged.
+
+**Fullscreen editor**
+- The expand button is recalculated from measured text, including when a long sent message is edited again.
+- Closing an ordinary edit with a link preview exits the edit in one step. The preview can still be removed through its own options.
+- The fullscreen checkmark commits the original edit in one step instead of returning to a second confirmation. Existing link-preview selection and message identity are preserved.
+
+**Profiles and navigation**
+- The profile name, status and badges stay visible and travel smoothly to the left as the avatar expands. The photo counter moves to the right of the name on the same row, with space reserved for long names.
+- The drawer icon uses the active icon pack, including packs that replace the three-dot icon.
+- The chat-list title pill expands and contracts smoothly when the search field moves to its separate row.
+- All profile ID-menu copy-link actions now use the icon from the selected pack.
+
+**Build**
+- Beta 3 includes all previous Beta 2 and Stable 1.9.3 changes. Android build code 1364; Stable is unchanged.

@@ -3,6 +3,7 @@ package app.exteraless.settingslist;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.util.TypedValue;
@@ -20,12 +21,15 @@ import org.telegram.ui.Components.LayoutHelper;
 
 import java.util.ArrayList;
 
+import tw.nekomimi.nekogram.ui.icons.IconsResources;
+
 /** Grouped, scrollable profile actions. Each callback runs after the sheet is dismissed. */
 public final class ExpressiveActionSheet extends BottomSheet {
     private final LinearLayout card;
     private final ArrayList<View> actions = new ArrayList<>();
     private final ArrayList<Integer> actionStyles = new ArrayList<>();
     private final ExpressiveStyle colors;
+    private final IconsResources iconResources;
 
     public ExpressiveActionSheet(Context context, Theme.ResourcesProvider provider, CharSequence title) {
         this(context, provider, title, false);
@@ -33,6 +37,10 @@ public final class ExpressiveActionSheet extends BottomSheet {
 
     public ExpressiveActionSheet(Context context, Theme.ResourcesProvider provider, CharSequence title, boolean focusable) {
         super(context, focusable, provider);
+        // Dialog theme wrappers may expose regular Resources. Resolve the row icons
+        // through the original activity's pack-aware resources just like ShareAlert.
+        Resources resources = context.getResources();
+        iconResources = resources instanceof IconsResources ? (IconsResources) resources : new IconsResources(resources);
         colors = new ExpressiveStyle(provider);
         setApplyTopPadding(false);
         setApplyBottomPadding(false);
@@ -180,7 +188,7 @@ public final class ExpressiveActionSheet extends BottomSheet {
         int ink = style == 2 ? ExpressiveStyle.ink(colors.primary) : style == 1 ? getThemedColor(Theme.key_text_RedRegular) : colors.text;
         row.setTextColor(ink);
         if (icon != 0) {
-            android.graphics.drawable.Drawable drawable = getContext().getResources().getDrawable(icon).mutate();
+            android.graphics.drawable.Drawable drawable = iconResources.getDrawable(icon).mutate();
             drawable.setTint(ink);
             drawable.setBounds(0, 0, dp(24), dp(24));
             row.setCompoundDrawablesRelative(drawable, null, null, null);

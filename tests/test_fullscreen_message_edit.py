@@ -7,6 +7,7 @@ from java_source import java_block
 ROOT = Path(__file__).resolve().parents[1] / "TMessagesProj/src/main/java"
 ENTER = ROOT / "org/telegram/ui/Components/ChatActivityEnterView.java"
 EDITOR = ROOT / "org/telegram/ui/iv/RichEditor.java"
+CHAT = ROOT / "org/telegram/ui/ChatActivity.java"
 
 
 def test_fullscreen_edit_admission_against_real_java(tmp_path):
@@ -68,15 +69,24 @@ def test_editor_routes_apply_to_exact_existing_session_not_new_message():
     for check in ("editor.setCurrentAccount(account)", "editor.setEditingSimple(target", "parentFragment != origin",
                   "currentAccount != account", "dialog_id != dialog", "getDraftThreadId() != topic",
                   "fullscreenEditGeneration != generation", "editingMessageObject != target",
-                  "getChatActivityEnterView() != this", "!canExpandMessageEdit()", "setFieldText(text)"):
+                  "origin.editingMessageObject != target", "getChatActivityEnterView() != this",
+                  "!canExpandMessageEdit()", "setFieldText(text)", "if (simple != null)",
+                  "Character.codePointCount(simple, 0, simple.length()) > currentLimit",
+                  "return editingMessageObject == null", "origin.cancelEditingMessage()",
+                  "origin.prepareFullscreenEditPreview(messageEditText.getText(), text)",
+                  "messageWebPageSearch = false;", "messageWebPageSearch = search;"):
         assert check in apply
+    assert apply.count("doneEditingMessage();") == 1
+    assert apply.index("!canExpandMessageEdit() || messageEditText == null) return false;") < apply.index("doneEditingMessage();")
+    assert "editor.animateFrom(origin)" not in apply
     for forbidden in ("sendMessage(", "clearRichDraft(", "saveDraft(", "setEditingMessageObject(null"):
         assert forbidden not in apply
     send = java_block(editor, "private void sendMessage(boolean notify")
     assert send.index("if (simpleEditCallback != null)") < send.index("sendConvertedRichAsSimple")
     assert send.index("if (editingMessageObject != null)") < send.index("sendConvertedRichAsSimple")
-    assert "simpleEditCallback.run(listView.toSimpleMessage())" in send
-    assert "initialText == null || listView.canUndo()" in send
+    assert "if (sent || isFinishing()) return;" in send
+    assert "simpleEditCallback.run(simpleEditChanged() ? listView.toSimpleMessage() : null)" in send
+    assert "initialText == null || listView.canUndo()" in java_block(editor, "private boolean simpleEditChanged()")
     assert "if (editingMessageObject != null) return false;" in java_block(editor, "private boolean persistDraft()")
     assert "presentFullscreenMessageEdit(editor)" in java_block(enter, "public void openRichEditorWithHtml(")
     style = (ROOT / "org/telegram/ui/iv/RichTextStyle.java").read_text()
@@ -84,3 +94,34 @@ def test_editor_routes_apply_to_exact_existing_session_not_new_message():
     plate = (ROOT / "app/exteraless/appearance/InputPlate.java").read_text()
     assert "view.isEditingMessage()" in java_block(plate, "private static void placeTopButton(")
     assert "placeTopButton(view, st, st.rich" in java_block(plate, "private static void placeNoAttach(")
+
+
+def test_edit_header_x_cancels_edit_but_preview_options_can_remove_link():
+    chat = CHAT.read_text()
+    click = java_block(chat, "replyCloseImageView.setOnClickListener(v ->")
+    assert click.index("if (editingMessageObject != null)") < click.index("fieldPanelShown == 4")
+    assert "cancelEditingMessage();\n                return;" in click
+    cancel = java_block(chat, "public void cancelEditingMessage()")
+    assert "clearLinkPreviewState()" in cancel
+    assert "showFieldPanel(false, null, null, null, null, true, 0, null, true, 0, true)" in cancel
+    assert "editResetMediaManual()" not in cancel
+    preview = (ROOT / "org/telegram/ui/Components/MessagePreviewView.java").read_text()
+    assert "deleteLink.setOnClickListener(v -> removeLink())" in preview
+    assert "openForwardingPreview(MessagePreviewView.TAB_LINK)" in chat
+    preview_commit = java_block(chat, "public void prepareFullscreenEditPreview(")
+    assert "if (wasPresent && !staysPresent)" in preview_commit
+    assert "messagePreviewParams.updateLink(currentAccount, null, newText" in preview_commit
+    assert "editingMessageObject.messageOwner" not in preview_commit
+
+
+def test_measured_text_rechecks_expand_and_delayed_hide_is_state_guarded():
+    enter = ENTER.read_text()
+    measure = java_block(enter, "protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {\n                super.onMeasure(widthMeasureSpec, heightMeasureSpec);\n                final boolean longText")
+    assert "getLineCount() > 2" in measure
+    assert measure.index("showRichButton(longText);") > measure.index("showAiButton(longText);\n                }")
+    show = java_block(enter, "private void showRichButton(boolean show_)")
+    assert "shownRichButton == show && (!show || richButton.getVisibility() == View.VISIBLE)" in show
+    assert "if (!shownRichButton)" in show
+    cancel = java_block(EDITOR.read_text(), "private void cancelSimpleEdit()")
+    assert "simpleEditCancelCallback.run()" in cancel
+    assert "if (simpleEditChanged())" in cancel and "R.string.DiscardChanges" in cancel

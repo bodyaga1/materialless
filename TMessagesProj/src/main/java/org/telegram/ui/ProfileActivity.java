@@ -2311,8 +2311,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 @Override
                 public void onPageSelected(int position) {
                     int realPosition = avatarsViewPager.getRealPosition(position);
-                    invalidateIndicatorRect(prevPage != realPosition);
+                    final boolean pageChanged = prevPage != realPosition;
+                    invalidateIndicatorRect(pageChanged);
                     prevPage = realPosition;
+                    if (pageChanged) refreshTitleForCounter();
                     updateAvatarItems();
                 }
 
@@ -2329,9 +2331,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                     invalidateIndicatorRect(false);
                     refreshVisibility(1f);
+                    refreshTitleForCounter();
                     updateAvatarItems();
                 }
             });
+        }
+
+        private void refreshTitleForCounter() {
+            if (expressiveProfile != null && currentExpandAnimatorValue > 0f && nameTextView != null
+                    && listView != null && listView.getMeasuredWidth() > 0) {
+                needLayoutText(calculateHeaderExtraDiff());
+            }
         }
 
         private void updateAvatarItemsInternal() {
@@ -2416,23 +2426,24 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 setPivotY(indicatorRect.centerY());
                 return;
             }
-            // Pager, indicator and title are siblings of avatarContainer2, so the coordinates agree.
-            final float center = avatarsViewPager.getX() + avatarsViewPager.getWidth() / 2f;
-            final float photoBottom = avatarsViewPager.getY() + avatarsViewPager.getHeight();
-            final float controlsTop = photoBottom - getActionsExtraHeight();
-            // The profile name/status sit immediately above the actions; the counter sits above both.
-            float bottom = controlsTop - dp(68);
-            if (currentExpandAnimatorValue >= .95f && nameTextView != null && nameTextView.getHeight() > 0) {
-                final float nameTop = nameTextView.getY() + nameTextView.getPivotY() * (1f - nameTextView.getScaleY());
-                if (nameTop >= controlsTop - dp(130)) bottom = Math.min(bottom, nameTop - dp(8));
-            }
-            final float half = (textWidth + dpf2(16f)) / 2f;
-            final float topLimit = getHeaderBarHeight() + dp(6);
-            if (bottom - dp(26) < topLimit) {
+            // The indicator and real title share avatarContainer2 coordinates. Follow
+            // the title's *visual* center (including its animated pivot and scale).
+            if (nameTextView == null || nameTextView.getHeight() <= 0 || avatarsViewPager.getWidth() <= 0) {
                 indicatorRect.setEmpty();
                 return;
             }
-            indicatorRect.set(center - half, bottom - dp(26), center + half, bottom);
+            final float centerY = nameTextView.getY() + nameTextView.getPivotY()
+                    + (nameTextView.getHeight() / 2f - nameTextView.getPivotY()) * nameTextView.getScaleY();
+            final float photoBottom = avatarsViewPager.getY() + avatarsViewPager.getHeight();
+            final float controlsTop = photoBottom - getActionsExtraHeight();
+            final float top = centerY - dp(26) / 2f;
+            final float right = avatarsViewPager.getX() + avatarsViewPager.getWidth() - dp(18);
+            if (top < getHeaderBarHeight() + dp(6) || top + dp(26) > controlsTop
+                    || right - textWidth - dpf2(16f) < dp(18)) {
+                indicatorRect.setEmpty();
+                return;
+            }
+            indicatorRect.set(right - textWidth - dpf2(16f), top, right, top + dp(26));
             setPivotX(indicatorRect.centerX());
             setPivotY(indicatorRect.centerY());
         }
@@ -2442,9 +2453,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             updateIndicatorRect();
             if (indicatorRect.isEmpty()) return;
             final boolean material = expressiveProfile != null;
+            // Do not cover the still-centered name: its width is reserved during the
+            // first half of the same motion, and the counter enters in the second.
+            final float reveal = material ? ExpressiveProfile.photoCounterReveal(currentExpandAnimatorValue) : 1f;
+            if (reveal <= 0f) return;
             final int fill = material ? getThemedColor(Theme.key_windowBackgroundWhite) | 0xff000000 : 0x26000000;
             backgroundPaint.setColor(fill);
             textPaint.setColor(material ? app.exteraless.settingslist.ExpressiveStyle.ink(fill) : Color.WHITE);
+            if (material) {
+                backgroundPaint.setAlpha(Math.round(255f * reveal));
+                textPaint.setAlpha(Math.round(255f * reveal));
+            }
             final float radius = material ? indicatorRect.height() / 2f : AndroidUtilities.dpf2(12);
             canvas.drawRoundRect(indicatorRect, radius, radius, backgroundPaint);
             canvas.drawText(getCurrentTitle(), indicatorRect.centerX(), material ? indicatorRect.centerY()
@@ -2453,6 +2472,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         private String getCurrentTitle() {
             return adapter.getPageTitle(avatarsViewPager.getCurrentItem()).toString();
+        }
+
+        float titleReservedWidth() {
+            if (expressiveProfile == null || avatarsViewPager.getRealCount() <= 20) return 0f;
+            return ExpressiveProfile.photoCounterReserve(
+                    textPaint.measureText(getCurrentTitle()) + dpf2(16f) + dp(8), currentExpandAnimatorValue);
         }
 
         private ActionBarMenuItem getSecondaryMenuItem() {
@@ -5924,7 +5949,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 final boolean label = child == nameTextView || child == onlineTextView || child == animatedStatusView || child == collectibleHint;
                 final float placementAlpha = (label || child == giftsView) && profileAvatarLayoutAnimator != null
                         ? Math.abs(2f * profileAvatarLayoutProgress - 1f) : 1f;
-                final float alpha = (label ? headerTitlesAlpha * photoTitleAlpha : headerTitlesAlpha) * placementAlpha;
+                final boolean movingTitle = expressiveProfile != null
+                        && (child == nameTextView || child == onlineTextView || child == animatedStatusView);
+                // Only auxiliary photo descriptions fade during expansion. The real title,
+                // status and badges stay visible as the same views move to the photo anchor.
+                final float alpha = (label && !movingTitle ? headerTitlesAlpha * photoTitleAlpha : headerTitlesAlpha) * placementAlpha;
                 if (alpha < 1f && child != actionsView && child != musicView && child != balanceView
                         && (expressiveProfile == null || child != expressiveProfile.primary)) {
                     if (alpha <= 0f) {
@@ -6237,7 +6266,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 // the color of the header's state; over the glass of the hidden avatar the simple screens' title
                 nameTextColor = color;
                 if (expressiveProfile != null && peerColor == null && currentExpandAnimatorValue < .5f) {
-                    color = expressiveProfile.colors.text;
+                    color = ColorUtils.blendARGB(expressiveProfile.colors.text, color, currentExpandAnimatorValue * 2f);
                 }
                 super.setTextColor(ColorUtils.blendARGB(color, getThemedColor(Theme.key_windowBackgroundWhiteBlackText), headerBlurFactor));
             }
@@ -6332,7 +6361,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             public void setTextColor(int color) {
                 onlineTextColor = color;
                 if (expressiveProfile != null && peerColor == null && currentExpandAnimatorValue < .5f) {
-                    color = expressiveProfile.colors.secondary;
+                    color = ColorUtils.blendARGB(expressiveProfile.colors.secondary, color, currentExpandAnimatorValue * 2f);
                 }
                 color = ColorUtils.blendARGB(color, getThemedColor(Theme.key_windowBackgroundWhiteGrayText), headerBlurFactor);
                 super.setTextColor(color);
@@ -7566,6 +7595,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             nameTextView.setScaleX(scale);
             nameTextView.setScaleY(scale);
         }
+        if (material && avatarsViewPagerIndicatorView != null) avatarsViewPagerIndicatorView.invalidate();
     }
 
     private void layoutPhotoFrame(float progress, int newTop) {
@@ -10118,6 +10148,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         nameTextView.setTranslationY(newTop + h - getActionsExtraHeight() - dpf2(30f) - nameTextView.getBottom() + additionalTranslationY);
                         onlineTextView.setTranslationX(getOnlineTextViewTranslationXWithOffsets(dpf2(16) - onlineTextView.getLeft(), 0));
                         onlineTextView.setTranslationY(getOnlineTextViewTranslationYWithOffsets(newTop + h - getActionsExtraHeight() - dpf2(10) - onlineTextView.getBottom() + additionalTranslationY));
+                        if (expressiveProfile != null && avatarsViewPagerIndicatorView != null) avatarsViewPagerIndicatorView.invalidate();
                         updateCollectibleHint();
                     }
                 } else {
@@ -10553,13 +10584,18 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         int viewWidth = AndroidUtilities.isTablet() ? AndroidUtilities.dp(490) : AndroidUtilities.displaySize.x;
         float x = params.leftMargin + nameTextView.getTranslationX();
         if (expressiveProfile != null && listView != null && listView.getMeasuredWidth() > 0) {
-            params.width = Math.min(params.width, Math.max(1, (int) ((listView.getMeasuredWidth() - dp(18) - x) / nameTextView.getScaleX())));
+            params.width = Math.min(params.width, Math.max(1, (int) ((listView.getMeasuredWidth() - dp(18)
+                    - photoCounterReservedWidth() - x) / nameTextView.getScaleX())));
         } else {
             params.width = Math.min(params.width, (int) ((viewWidth - dp(18)) / nameTextView.getScaleX() - x));
         }
         if (params.width != old) {
             nameTextView.requestLayout();
         }
+    }
+
+    private float photoCounterReservedWidth() {
+        return avatarsViewPagerIndicatorView == null ? 0f : avatarsViewPagerIndicatorView.titleReservedWidth();
     }
 
     private void needLayoutText(float diff, int startWidth, boolean invalidate) {
@@ -10600,7 +10636,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         if (invalidate) {
             float x = layoutParams.leftMargin + nameTextView.getTranslationX();
-            float available = viewWidth - dp(18);
+            float available = viewWidth - dp(18) - (materialColumn ? photoCounterReservedWidth() : 0f);
             float limit = materialColumn ? (available - x) / nameTextView.getScaleX() : available / nameTextView.getScaleX() - x;
             layoutParams.width = Math.min(layoutParams.width, Math.max(1, (int) limit));
         }
@@ -19763,20 +19799,20 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return Unit.INSTANCE;
         });
         if (userId != 0) {
-            builder.addItem(getString(R.string.CopyLink), R.drawable.profile_link, __ -> {
+            builder.addItem(getString(R.string.CopyLink), R.drawable.msg_link, __ -> {
                 AlertUtil.copyLinkAndAlert("tg://user?id=" + idForLink, this);
                 return Unit.INSTANCE;
             });
-            builder.addItem(getString(R.string.CopyLink) + " (Android)", R.drawable.profile_link, __ -> {
+            builder.addItem(getString(R.string.CopyLink) + " (Android)", R.drawable.msg_link, __ -> {
                 AlertUtil.copyLinkAndAlert("tg://openmessage?user_id=" + idForLink, this);
                 return Unit.INSTANCE;
             });
-            builder.addItem(getString(R.string.CopyLink) + " (iOS)", R.drawable.profile_link, __ -> {
+            builder.addItem(getString(R.string.CopyLink) + " (iOS)", R.drawable.msg_link, __ -> {
                 AlertUtil.copyLinkAndAlert("https://t.me/@id" + idForLink, this);
                 return Unit.INSTANCE;
             });
         } else {
-            builder.addItem(getString(R.string.CopyLink) + " (Android)", R.drawable.profile_link, __ -> {
+            builder.addItem(getString(R.string.CopyLink) + " (Android)", R.drawable.msg_link, __ -> {
                 AlertUtil.copyLinkAndAlert("tg://openmessage?chat_id=" + idForLink, this);
                 return Unit.INSTANCE;
             });

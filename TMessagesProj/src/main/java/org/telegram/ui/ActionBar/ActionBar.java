@@ -2028,7 +2028,11 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             x += lp.leftMargin;
             if (child instanceof ActionBarMenuItem item && child.getVisibility() == VISIBLE && w > 0
                     && (child.getAlpha() > 0 || ActionBarPopupWindow.isReplacedAnchor(item))) {
-                left = Math.min(left, x + Math.round(child.getTranslationX()) + w / 2 - menuPillRadius(w));
+                // The shrinking search circle also releases its final gap. Keep the
+                // edge continuous at zero width instead of jumping by a full gap.
+                final int releasedGap = menu.isCollapsingTitleItem(child)
+                        ? Math.round((gap - dp(3)) * (1f - child.getAlpha())) : 0;
+                left = Math.min(left, x + Math.round(child.getTranslationX()) + w / 2 - menuPillRadius(w) + releasedGap);
             }
             x += w + lp.rightMargin;
         }

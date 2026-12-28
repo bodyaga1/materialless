@@ -9455,6 +9455,12 @@ public class ChatActivity extends BaseFragment implements
             chatActivityEnterTopView.addView(replyCloseImageView, LayoutHelper.createFrame(52, 46, Gravity.RIGHT | Gravity.TOP, 0, 0.5f, 0, 0));
         }
         replyCloseImageView.setOnClickListener(v -> {
+            // A generated link preview can temporarily replace the edit header.
+            // Its X still cancels the edit; link removal stays in the preview options.
+            if (editingMessageObject != null) {
+                cancelEditingMessage();
+                return;
+            }
             messageSuggestionParams = null;
             if (fieldPanelShown == 2) {
                 replyingQuote = null;
@@ -17833,6 +17839,31 @@ public class ChatActivity extends BaseFragment implements
         showFieldPanel(false, null, null, null, null, true, 0, null, false, 0, animated);
     }
 
+    public void cancelEditingMessage() {
+        if (editingMessageObject == null || chatActivityEnterView == null) return;
+        // Invalidate any result from a link lookup in the abandoned edit, not the
+        // message's published link preview. The normal edit exit restores the draft.
+        clearLinkPreviewState();
+        showFieldPanel(false, null, null, null, null, true, 0, null, true, 0, true);
+    }
+
+    /** A fullscreen edit is committed immediately, so only discard an existing
+     * preview if the selected URL was actually present and has been removed. */
+    public void prepareFullscreenEditPreview(CharSequence previousText, CharSequence newText) {
+        if (editingMessageObject == null || chatActivityEnterView == null || messagePreviewParams == null
+                || messagePreviewParams.webpage == null) return;
+        final TLRPC.WebPage webpage = messagePreviewParams.webpage;
+        final boolean wasPresent = messagePreviewParams.hasLink(previousText, webpage.url)
+                || messagePreviewParams.hasLink(previousText, webpage.display_url);
+        final boolean staysPresent = messagePreviewParams.hasLink(newText, webpage.url)
+                || messagePreviewParams.hasLink(newText, webpage.display_url);
+        if (wasPresent && !staysPresent) {
+            clearLinkPreviewState();
+            messagePreviewParams.updateLink(currentAccount, null, newText, replyingMessageObject == threadMessageObject ? null : replyingMessageObject, replyingQuote, editingMessageObject);
+            chatActivityEnterView.setWebPage(null, false);
+        }
+    }
+
     public void hideFieldPanel(boolean notify, int scheduleDate, long payStars, boolean animated) {
         showFieldPanel(false, null, null, null, null, notify, scheduleDate, null, false, payStars, animated);
     }
@@ -18500,6 +18531,8 @@ public class ChatActivity extends BaseFragment implements
                 }
             } else if (webPage != null) {
                 fieldPanelShown = 4;
+                replyCloseImageView.setContentDescription(LocaleController.getString(editingMessageObject != null
+                        ? R.string.AccDescrCancelEdit : R.string.DoNotLinkPreview));
                 if (oldFieldPanelShown != 0 && oldFieldPanelShown != fieldPanelShown) {
                     replyLayout.switchLayouts();
                 }

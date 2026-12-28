@@ -152,11 +152,13 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
     }
 
     private Utilities.CallbackReturn<CharSequence, Boolean> simpleEditCallback;
+    private Runnable simpleEditCancelCallback;
 
     /** Expand an ordinary message's edit without turning it into a rich article or new message. */
-    public RichEditor setEditingSimple(MessageObject messageObject, Utilities.CallbackReturn<CharSequence, Boolean> callback) {
+    public RichEditor setEditingSimple(MessageObject messageObject, Utilities.CallbackReturn<CharSequence, Boolean> callback, Runnable cancelCallback) {
         setEditing(messageObject);
         simpleEditCallback = callback;
+        simpleEditCancelCallback = cancelCallback;
         return this;
     }
 
@@ -581,7 +583,11 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
         ScaleStateListAnimator.apply(backButton);
         backButton.setContentDescription(getString(R.string.AccDescrGoBack));
         backButton.setOnClickListener(v -> {
-            if (!listView.deselectIfAny()) finishFragment();
+            if (simpleEditCallback != null) {
+                cancelSimpleEdit();
+            } else if (!listView.deselectIfAny()) {
+                finishFragment();
+            }
         });
         topPanel.addView(backButton, LayoutHelper.createFrame(44, 44, Gravity.TOP | Gravity.LEFT, 8, 8, 8, 8));
 
@@ -1970,7 +1976,7 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
     }
 
     private boolean isSendLocked() {
-        if (simpleEditCallback != null) return listView.isLossy();
+        if (simpleEditCallback != null) return simpleEditChanged() && listView.isLossy();
         return !MessagesController.getInstance(currentAccount).richEditorAllowed()
             && !UserConfig.getInstance(currentAccount).isPremium()
             && listView.isLossy();
@@ -2054,17 +2060,18 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
     }
 
     private void sendMessage(boolean notify, int scheduleDate, int scheduleRepeatPeriod) {
+        if (sent || isFinishing()) return;
         if (isSendLocked()) {
             showConversionSheet();
             return;
         }
         if (chatActivity == null) return;
-        if (!listView.hasAnyText()) return;
+        if (simpleEditCallback == null && !listView.hasAnyText()) return;
         if (listView.hasPendingUploads()) return;
         if (!listView.isWithinLimits()) { updateSendButtonEnabled(); return; }
         if (simpleEditCallback != null) {
             // No-op expansion preserves the field exactly (including entities not represented by the editor).
-            if ((initialText == null || listView.canUndo()) && !simpleEditCallback.run(listView.toSimpleMessage())) {
+            if (!simpleEditCallback.run(simpleEditChanged() ? listView.toSimpleMessage() : null)) {
                 showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
                         .setMessage(getString(R.string.EditMessageError))
                         .setPositiveButton(getString(R.string.OK), null).create());
@@ -2155,6 +2162,28 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
         } else {
             doSend.run();
             finishFragment();
+        }
+    }
+
+    private boolean simpleEditChanged() {
+        return initialText == null || listView.canUndo();
+    }
+
+    private void cancelSimpleEdit() {
+        if (sent || isFinishing()) return;
+        final Runnable close = () -> {
+            if (sent || isFinishing()) return;
+            if (simpleEditCancelCallback != null) simpleEditCancelCallback.run();
+            finishFragment();
+        };
+        if (simpleEditChanged()) {
+            showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                    .setTitle(getString(R.string.DiscardChanges))
+                    .setMessage(getString(R.string.PhotoEditorDiscardAlert))
+                    .setPositiveButton(getString(R.string.Discard), (d, which) -> close.run())
+                    .setNegativeButton(getString(R.string.Cancel), null).create());
+        } else {
+            close.run();
         }
     }
 
@@ -2615,6 +2644,10 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
         }
         if (emojiViewVisible) {
             hideEmojiPopup(true);
+            return false;
+        }
+        if (simpleEditCallback != null) {
+            if (super.onBackPressed(invoked) && invoked) cancelSimpleEdit();
             return false;
         }
         if (listView.deselectIfAny()) {

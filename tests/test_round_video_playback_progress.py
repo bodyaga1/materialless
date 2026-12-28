@@ -103,7 +103,8 @@ class Canvas {
     record Mark(String type,float from,float to,float stroke,int color,int alpha,float radius,float x,float y){}
     ArrayList<Mark> marks=new ArrayList<>();
     float cx=100,cy=100,r=94;
-    void reset(){marks.clear();}
+    ArrayList<ArrayList<float[]>> waves=new ArrayList<>();
+    void reset(){marks.clear();waves.clear();}
     void drawCircle(float x,float y,float radius,Paint p){marks.add(new Mark("circle",0,360,p.stroke,p.color,p.alpha,radius,x,y));}
     void drawArc(RectF arc,float start,float sweep,boolean center,Paint p){
         if(sweep<0||start<-90||start+sweep>270.001f)throw new AssertionError(start+" "+sweep);
@@ -113,10 +114,11 @@ class Canvas {
         float[] first=path.points.get(0),last=path.points.get(path.points.size()-1);
         for(float[] point:path.points){
             double radius=Math.hypot(point[0]-cx,point[1]-cy);
-            if(Math.abs(radius-r)>RoundProbe.density*.901f)throw new AssertionError("Radial amplitude "+radius);
+            if(Math.abs(radius-r)>RoundProbe.density*1.601f)throw new AssertionError("Radial amplitude "+radius);
         }
         if(Math.abs(Math.hypot(first[0]-cx,first[1]-cy)-r)>.01||
            Math.abs(Math.hypot(last[0]-cx,last[1]-cy)-r)>.01)throw new AssertionError("Caps aren't tapered");
+        waves.add(new ArrayList<>(path.points));
         marks.add(new Mark("wave",0,0,p.stroke,p.color,p.alpha,r,cx,cy));
     }
 }
@@ -128,6 +130,22 @@ public class RoundProbe {
     static float density=1f;
     static float dpf2(float f){return f*density;}
     static void check(boolean b){if(!b)throw new AssertionError();}
+    static double radiusAt(ArrayList<float[]> wave,int i,Canvas c){
+        float[] p=wave.get(i);
+        return Math.hypot(p[0]-c.cx,p[1]-c.cy);
+    }
+    // Compare fixed-angle points, not a rising progress endpoint. Both the unfilled and
+    // filled paths must visibly change from their first interior points to their last.
+    static void checkTravelingWave(ArrayList<float[]> before,ArrayList<float[]> after,Canvas c){
+        check(before.size()==after.size());
+        for(int part=0;part<3;part++){
+            int a=5+(before.size()-10)*part/3;
+            int b=5+(before.size()-10)*(part+1)/3;
+            double change=0;
+            for(int i=a;i<b;i++)change=Math.max(change,Math.abs(radiusAt(before,i,c)-radiusAt(after,i,c)));
+            check(change>.25);
+        }
+    }
     public static void main(String[] args) {
         final int accent=0xff739bdf,active=RoundVideoPlaybackProgress.activeColor(accent);
         for(float d:new float[]{1f,1.25f,2.625f,3.5f}){
@@ -159,6 +177,13 @@ public class RoundProbe {
             ring.draw(c,bounds,.4f+i*.001f,0,0,1,0,.9f,accent,host,true,true);
         }
         check(c.marks.get(c.marks.size()-1).type().equals("wave")&&host.redraws==20);
+        check(c.waves.size()==3); // unfilled, contrast rim, filled
+        check(c.marks.get(0).color()!=active&&c.marks.get(2).color()==active);
+        ArrayList<float[]> playedTrack = c.waves.get(0), playedFill = c.waves.get(2);
+        SystemClock.now+=48;c.reset();
+        ring.draw(c,bounds,.419f,0,0,1,0,.9f,accent,host,true,true);
+        checkTravelingWave(playedTrack,c.waves.get(0),c);
+        checkTravelingWave(playedFill,c.waves.get(2),c);
         for(int i=0;i<50;i++){
             SystemClock.now+=16;c.reset();
             ring.draw(c,bounds,.419f,0,0,1,0,.9f,accent,host,true,true);
@@ -189,6 +214,12 @@ public class RoundProbe {
         }
         check(c.marks.get(c.marks.size()-1).type().equals("wave"));
         for(Canvas.Mark mark:c.marks)check(mark.alpha()<=128);
+        check(c.waves.size()==3);
+        ArrayList<float[]> recordedTrack = c.waves.get(0), recordedFill = c.waves.get(2);
+        SystemClock.now+=48;c.reset();
+        ring.drawRecording(c,bounds,.219f,.5f,accent,host,true);
+        checkTravelingWave(recordedTrack,c.waves.get(0),c);
+        checkTravelingWave(recordedFill,c.waves.get(2),c);
         settled=host.redraws;c.reset();
         ring.drawRecording(c,bounds,.219f,.5f,accent,host,false);
         check(c.marks.get(c.marks.size()-1).type().equals("arc")&&host.redraws==settled);

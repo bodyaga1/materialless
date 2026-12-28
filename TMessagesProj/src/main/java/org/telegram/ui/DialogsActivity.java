@@ -3439,6 +3439,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             menu.setTranslationX(-dp(5));
         }
         searchItem = menu.addItem(0, R.drawable.outline_header_search).setIsSearchField(true, false);
+        if (headerPlateOn) {
+            // Keep the entire glyph visible as its slot becomes narrower than the icon.
+            searchItem.getIconView().setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        }
         searchItem.setOnClickListener(v -> {
             showSearch(true, false, true);
             fragmentSearchFieldWatcher.toggleSearch(true);
@@ -14898,7 +14902,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         fragmentSearchField.setAlpha(alpha);
         fragmentSearchField.setVisibility(alpha > 0 ? View.VISIBLE : View.GONE);
-        animatorSearchButtonVisible.setValue(alpha <= 0.01f, true);
+        animatorSearchButtonVisible.setValue(alpha <= 0.01f,
+                !headerPlateOn || app.exteraless.appearance.MaterialMotion.enabled());
     }
 
     private void checkUi_searchFieldStyle() {
@@ -15102,7 +15107,15 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         boolean free = cornerButton != null && !inPreviewMode && !shouldUseDrawerActionBarLayout()
                 && (actionBar.getBackButton() == null || actionBar.getBackButton().getDrawable() == null);
         boolean left = free && BuiltInFeatures.searchLeft();
-        FragmentFloatingButton.setAnimatedVisibility(searchItem, left ? 0f : factor);
+        final float menuSearchFactor = left ? 0f : factor;
+        FragmentFloatingButton.setAnimatedVisibility(searchItem, menuSearchFactor);
+        if (searchItem != null && actionBar.menu != null && headerPlateOn
+                && !onlySelect && initialDialogsType == DIALOGS_TYPE_DEFAULT && folderId == 0
+                && communityId == 0 && searchString == null) {
+            actionBar.menu.setCollapsingTitleItem(searchItem, menuSearchFactor);
+            searchItem.setEnabled(left || menuSearchFactor > .5f);
+            actionBar.invalidate();
+        }
         if (cornerButton != null) {
             boolean ghost = free && BuiltInFeatures.ghostButton();
             float available = (1f - animatorSearchVisible.getFloatValue()) * factor2 * factor3

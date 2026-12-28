@@ -1319,12 +1319,11 @@ public class ExpressiveTest extends Instrumentation {
                                 "title jumped on reversal at " + p);
                         if (p == 0 || p == 1) check(photo.photoTitleAlpha == 1, "missing title at rest");
                         if (p == 0) check(photo.nameY == photo.newTop + dp(flags == 1 ? 54 : 72) - dp(26), "gift row moved name");
-                        if (photo.photoTitleAlpha == 0) continue;
+                        // The real name is now intentionally visible over the growing photo;
+                        // not crossing the photo edge used to be achieved by hiding it.
                         float right = x + photo.nameTextView.getLayoutParams().width * photo.nameTextView.getScaleX();
-                        float start = photo.avatarContainer.getX();
-                        float end = start + photo.avatarContainer.getLayoutParams().width * photo.avatarContainer.getScaleX();
-                        check(p < .5f ? (LocaleController.isRTL ? right <= start : x >= end) : x >= start && right <= end,
-                                "visible name crosses photo edge at " + p + " width=" + width);
+                        check(x >= -1f && right <= width + 1f && Float.isFinite(y),
+                                "moving name leaves viewport at " + p + " width=" + width);
                     }
                 }
             }
@@ -1349,11 +1348,14 @@ public class ExpressiveTest extends Instrumentation {
         runOnMainSync(() -> {
             photo.frame(0, false, card);
             float name = photo.nameY, status = photo.onlineY;
+            float startX = photo.nameTextView.getX();
             photo.frame(.01f, false, card - 1);
             if (Math.abs(name - photo.nameY) > 1 || Math.abs(status - photo.onlineY) > 1)
                 defects.add("one-pixel scroll moved title " + (photo.nameY-name) + "px, status " + (photo.onlineY-status) + "px");
             photo.frame(.33f, false, card);
-            if (photo.photoTitleAlpha != 0) defects.add("text crosses the avatar");
+            if (Math.abs(photo.nameTextView.getX() - startX) < 1f
+                    || Math.abs(photo.nameTextView.getX() - dp(18)) < 1f)
+                defects.add("title did not travel continuously between its anchors");
             float y = photo.nameTextView.getTranslationY();
             photo.frame(.33f, true, card);
             if (Math.abs(y-photo.nameTextView.getTranslationY()) > 1) defects.add("reversal moved title " + (photo.nameTextView.getTranslationY()-y) + "px");

@@ -44,7 +44,9 @@ def test_drawer_pack_key_is_native_and_specific():
         if pack:
             assert f'R.drawable.ic_ab_menu,                R.drawable.{name}' in base
             assert name in str(manifest)
-    assert 'drawerResources.getDrawable(R.drawable.ic_ab_menu)' in MENU
+    assert 'drawerResources, R.drawable.ic_ab_other, 0, null' in MENU
+    assert 'drawerResources.getDrawable(drawerIconResource)' in MENU
+    assert 'icon == null ? R.drawable.ic_ab_menu : R.drawable.ic_ab_other' in MENU
     assert 'usePackedDrawerIcon(actionBar.getContext())' in DRAWER
 
 
@@ -66,7 +68,8 @@ public class DrawerCacheTest {
     record Bounds(int width, int height) {}
     static class IconObserver {
         static int count;
-        static void log(int id) { if (id != R.drawable.ic_ab_menu) throw new AssertionError(); count++; }
+        static int last;
+        static void log(int id) { if (id != R.drawable.ic_ab_menu && id != R.drawable.ic_ab_other) throw new AssertionError(); last=id; count++; }
     }
     static class IconsResources extends Resources {
         static int count, id;
@@ -78,11 +81,18 @@ public class DrawerCacheTest {
             return new Drawable(id);
         }
     }
-    static class R { static class drawable { static final int ic_ab_menu=1; } }
+    static class R { static class drawable { static final int ic_ab_menu=1, ic_ab_other=2; } }
     static class IconPackManager {
         static IconPackManager singleton=new IconPackManager(); static long generation;
         static IconPackManager getInstance(){return singleton;}
+        static int overflowId = -1;
+        static int overflowQueries;
         long getCacheGeneration(){return generation;}
+        Drawable getDrawable(IconsResources resources, int key, int density, Object theme) {
+            if (key != R.drawable.ic_ab_other) throw new AssertionError();
+            overflowQueries++;
+            return overflowId < 0 ? null : new Drawable(overflowId);
+        }
     }
     static class BaseIconPacks { static int pack; static int getSelected(){return pack;} }
     void invalidateSelf() {}
@@ -108,6 +118,13 @@ public class DrawerCacheTest {
         check(menu.getPackedDrawerIcon()==null && IconsResources.count==4);
         IconPackManager.generation++; IconsResources.id=3;
         check(menu.getPackedDrawerIcon().id==3 && IconsResources.count==5);
+        // Existing packs replacing only the three-dot icon work in the drawer.
+        IconPackManager.generation++; IconPackManager.overflowId=12;
+        Drawable overflow = menu.getPackedDrawerIcon();
+        check(overflow.id==12 && IconsResources.count==5 && IconObserver.last==R.drawable.ic_ab_other);
+        check(menu.getPackedDrawerIcon()==overflow);
+        IconPackManager.generation++; IconPackManager.overflowId=-1;
+        check(menu.getPackedDrawerIcon().id==3 && IconsResources.count==6 && IconObserver.last==R.drawable.ic_ab_menu);
     }
 }
 '''

@@ -18,6 +18,8 @@ import app.exteraless.appearance.MaterialMotion;
 /** Expressive round-video ring. Does not own playback, seeking, or recording. */
 public final class RoundVideoPlaybackProgress {
     private static final float TAU = (float) (Math.PI * 2);
+    private static final float WAVE_AMPLITUDE_DP = 1.6f;
+    private static final float WAVE_LENGTH_DP = 17f;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path wave = new Path();
     private final RectF arc = new RectF();
@@ -102,7 +104,7 @@ public final class RoundVideoPlaybackProgress {
         int active = activeColor(accent);
         int muted = ColorUtils.blendARGB(active, 0xff111318, .66f);
         float stroke = dpf2(3f) + dpf2(1.5f) * clamp(pause);
-        float amplitude = Math.min(dpf2(.9f), Math.max(0f, waveLimit))
+        float amplitude = Math.min(dpf2(WAVE_AMPLITUDE_DP), Math.max(0f, waveLimit))
                 * waveAmount * waveAmount * (3f - 2f * waveAmount);
         if (oldAlpha < 1f) drawRing(canvas, bounds, radius, progress, opacity * (1f - oldAlpha),
                 stroke, amplitude, active, muted);
@@ -114,7 +116,7 @@ public final class RoundVideoPlaybackProgress {
     public void drawRecording(Canvas canvas, RectF bounds, float progress, float opacity,
                               int accent, View host, boolean recording) {
         if (!recording) resetMotion();
-        draw(canvas, bounds, progress, 0f, 0f, opacity, 0f, dpf2(.9f),
+        draw(canvas, bounds, progress, 0f, 0f, opacity, 0f, dpf2(WAVE_AMPLITUDE_DP),
                 accent, host, recording, true);
     }
 
@@ -140,7 +142,7 @@ public final class RoundVideoPlaybackProgress {
         float gap = splitGap(radius, progress);
         float middle = -90f + 360f * progress;
         drawSegment(canvas, cx, cy, radius, middle + gap / 2f, 270f - gap / 2f, stroke,
-                0f, muted, opacity * .88f, false);
+                amplitude, muted, opacity * .88f, false);
         drawSegment(canvas, cx, cy, radius, -90f + gap / 2f, middle - gap / 2f, stroke,
                 amplitude, active, opacity, true);
     }
@@ -175,11 +177,16 @@ public final class RoundVideoPlaybackProgress {
         if (useWave) {
             wave.rewind();
             point(cx, cy, radius, (float) Math.toRadians(start), true);
-            float step = Math.max(1f, dpf2(.8f)), wavelength = dpf2(17f), taper = dpf2(6f);
+            float step = Math.max(1f, dpf2(.8f)), taper = dpf2(3f);
+            // Anchor both segments to the same angular wave, not their moving start.
+            // A whole number of wavelengths closes the phase at the 12 o'clock seam.
+            int cycles = Math.max(1, Math.round(TAU * radius / dpf2(WAVE_LENGTH_DP)));
+            float startAngle = (float) Math.toRadians(start);
             for (float distance = step; distance < innerLength; distance += step) {
+                float angle = startAngle + distance / radius;
                 float envelope = Math.min(1f, Math.min(distance, innerLength - distance) / taper);
-                float r = radius + amplitude * envelope * (float) Math.sin(phase + distance * TAU / wavelength);
-                point(cx, cy, r, (float) Math.toRadians(start) + distance / radius, false);
+                float r = radius + amplitude * envelope * (float) Math.sin(phase + (angle + TAU / 4f) * cycles);
+                point(cx, cy, r, angle, false);
             }
             point(cx, cy, radius, (float) Math.toRadians(end), false);
         }

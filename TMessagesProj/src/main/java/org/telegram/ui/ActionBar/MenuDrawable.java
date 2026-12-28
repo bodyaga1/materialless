@@ -70,6 +70,7 @@ public class MenuDrawable extends Drawable {
     private Drawable drawerIcon;
     private long drawerIconGeneration = -1;
     private int drawerBasePack = -1;
+    private int drawerIconResource = R.drawable.ic_ab_menu;
 
     /** Opt in only for the navigation drawer; other animated menu drawables stay unchanged. */
     public void usePackedDrawerIcon(Context context) {
@@ -85,7 +86,6 @@ public class MenuDrawable extends Drawable {
         if (drawerResources == null) {
             return null;
         }
-        IconObserver.log(R.drawable.ic_ab_menu);
         long generation = IconPackManager.getInstance().getCacheGeneration();
         int basePack = BaseIconPacks.getSelected();
         if (generation != drawerIconGeneration || basePack != drawerBasePack) {
@@ -93,7 +93,14 @@ public class MenuDrawable extends Drawable {
             drawerBasePack = basePack;
             drawerIcon = null;
             try {
-                Drawable icon = drawerResources.getDrawable(R.drawable.ic_ab_menu);
+                // Existing packs customize the same three-dot icon used by the overflow menu.
+                // Ask for its pack replacement before falling back to the dedicated drawer resource.
+                Drawable icon = IconPackManager.getInstance().getDrawable(
+                        drawerResources, R.drawable.ic_ab_other, 0, null);
+                drawerIconResource = icon == null ? R.drawable.ic_ab_menu : R.drawable.ic_ab_other;
+                if (icon == null) {
+                    icon = drawerResources.getDrawable(drawerIconResource);
+                }
                 if (icon != null) {
                     drawerIcon = icon.mutate();
                     drawerIcon.setBounds(0, 0, getIntrinsicWidth(), getIntrinsicHeight());
@@ -102,6 +109,7 @@ public class MenuDrawable extends Drawable {
                 // Keep the native animated hamburger if an icon resource cannot be loaded.
             }
         }
+        IconObserver.log(drawerIconResource);
         if (drawerIcon != null && (drawerIcon.getBounds().width() != getIntrinsicWidth()
                 || drawerIcon.getBounds().height() != getIntrinsicHeight())) {
             drawerIcon.setBounds(0, 0, getIntrinsicWidth(), getIntrinsicHeight());
