@@ -1892,8 +1892,9 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
 
         if (pickerBottomLayout != null) {
             if (materialShareLink) {
-                // Solid square-edged outer footer; only the primary action is a capsule.
-                pickerBottomLayout.setBackgroundColor(getThemedColor(Theme.key_dialogBackground) | 0xff000000);
+                // The share sheet and its existing scroll fade already paint the surface.
+                // Leave the footer transparent so only the accent capsule is visible.
+                pickerBottomLayout.setBackground(null);
                 pickerBottomLayout.setPadding(dp(16), dp(6), dp(16), dp(6));
             } else if (app.exteraless.features.BuiltInFeatures.redesignsEnabled()) {
                 pickerBottomLayout.setBackground(Theme.createRoundRectDrawable(dp(22), getThemedColor(Theme.key_dialogBackground) | 0xff000000));

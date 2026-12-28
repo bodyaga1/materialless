@@ -45,7 +45,10 @@ def test_actual_confirmation_button_guard_and_equal_width(tmp_path):
     buttons = java_block(s, "public void addConfirmationButtons(")
     choices = java_block(s, "public void addCenteredChoice(")
     destructive_choice = java_block(s, "public void addDestructiveChoice(")
-    constructor = java_block(s, "public ExpressiveActionSheet(")
+    default_constructor = java_block(s, "public ExpressiveActionSheet(Context context, Theme.ResourcesProvider provider, CharSequence title)")
+    assert "this(context, provider, title, false);" in default_constructor
+    constructor = java_block(s, "public ExpressiveActionSheet(Context context, Theme.ResourcesProvider provider, CharSequence title, boolean focusable)")
+    assert "super(context, focusable, provider);" in constructor
     for marker in ("fullWidth = true", "occupyNavigationBar = true", "backgroundPaddingLeft = backgroundPaddingTop = 0", "shape(colors.surface, 40, 0)"):
         assert marker in constructor
     assert "return 0;" in java_block(s, "public int getLeftInset()")

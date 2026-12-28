@@ -1,4 +1,4 @@
-"""The solid Material picker must not register an unused live blur drawable."""
+"""The Material copy capsule must not add another surface or unused live blur."""
 import subprocess
 from pathlib import Path
 
@@ -33,7 +33,7 @@ class ShareAlert {
    if(!(a.pickerBottomLayout.bg instanceof BlurredBackgroundDrawable d)||d.pad!=18||d.radius!=44||a.pickerBottomLayout.pad!=18)throw new AssertionError("classic glass surface changed");
    if(a.iBlur3FactoryLiquidGlass.registrations!=1||BlurredBackgroundProviderImpl.calls!=1)throw new AssertionError("classic exactly one blur");
    a.materialShareLink=true;BuiltInFeatures.redesign=true;a.build();
-   if(!(a.pickerBottomLayout.bg instanceof Integer color)||color!=0xffe2a2b3||a.pickerBottomLayout.pad!=32||a.pickerBottomLayout.padV!=12)throw new AssertionError("edge-to-edge solid footer / safe inner margins changed");
+   if(a.pickerBottomLayout.bg!=null||a.pickerBottomLayout.pad!=32||a.pickerBottomLayout.padV!=12)throw new AssertionError("Material footer should be transparent with unchanged inner margins");
    if(a.iBlur3FactoryLiquidGlass.registrations!=1||BlurredBackgroundProviderImpl.calls!=1)throw new AssertionError("Material footer registers hidden blur");
    a.pickerBottomLayout=null;a.build();if(a.iBlur3FactoryLiquidGlass.registrations!=1)throw new AssertionError("absent picker cannot allocate blur");
  }

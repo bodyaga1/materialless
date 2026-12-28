@@ -752,32 +752,12 @@ public class InstantCameraZoomSlider extends CameraZoomSliderView {
         animator.start();
     }
 
-    private boolean polishedPosition, compactCameraRow;
-    private int previewCenterOffset;
-
-    public void setPolishedPosition(boolean polished, boolean compactRow, int centerOffset) {
-        if (polishedPosition == polished && compactCameraRow == compactRow && previewCenterOffset == centerOffset) return;
-        polishedPosition = polished;
-        compactCameraRow = compactRow;
-        previewCenterOffset = centerOffset;
-        applyPosition();
-    }
-
     private void applyPosition() {
-        // The visible pill starts 64dp above the bottom of the view (the top is reserved for its current-value bubble).
-        float offset = AndroidUtilities.dp(polishedPosition ? 76f : 80f);
-        if (polishedPosition && compactCameraRow && getParent() instanceof View parent) {
-            final float usableHeight = parent.getHeight() - parent.getPaddingTop() - parent.getPaddingBottom();
-            // In short landscape, the zoom ruler sits centrally between the camera buttons and pause, on its own hit area.
-            setTranslationY(usableHeight / 2f - getMeasuredHeight() / 2f
-                    + baseTranslationY - previewCenterOffset);
-        } else {
-            setTranslationY(baseTranslationY + textureViewSize / 2f + offset - getMeasuredHeight() / 2f);
-        }
+        setTranslationY(baseTranslationY + textureViewSize / 2f + AndroidUtilities.dp(80f) - getMeasuredHeight() / 2f);
     }
 
     public void setBaseTranslationY(float value) {
-        if (baseTranslationY != value || polishedPosition && compactCameraRow) {
+        if (baseTranslationY != value) {
             baseTranslationY = value;
             applyPosition();
         }

@@ -7788,18 +7788,19 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         }
         AlertDialog.Builder builder = new AlertDialog.Builder(context);
 
-        if (service.isConference()) {
-            builder.setTitle(getString(R.string.VoipChannelLeaveConferenceAlertTitle));
-            builder.setMessage(getString(R.string.VoipChannelLeaveConferenceAlertText));
-        } else if (ChatObject.isChannelOrGiga(currentChat)) {
-            builder.setTitle(getString(R.string.VoipChannelLeaveAlertTitle));
-            builder.setMessage(getString(R.string.VoipChannelLeaveAlertText));
-        } else {
-            builder.setTitle(getString(R.string.VoipGroupLeaveAlertTitle));
-            builder.setMessage(getString(R.string.VoipGroupLeaveAlertText));
-        }
-
-        int currentAccount = service.getAccount();
+        final boolean conference = service.isConference();
+        final boolean channel = ChatObject.isChannelOrGiga(currentChat);
+        final String title = getString(conference ? R.string.VoipChannelLeaveConferenceAlertTitle
+                : channel ? R.string.VoipChannelLeaveAlertTitle : R.string.VoipGroupLeaveAlertTitle);
+        final String message = getString(conference ? R.string.VoipChannelLeaveConferenceAlertText
+                : channel ? R.string.VoipChannelLeaveAlertText : R.string.VoipGroupLeaveAlertText);
+        builder.setTitle(title);
+        builder.setMessage(message);
+        final int currentAccount = service.getAccount();
+        final long owner = UserConfig.getInstance(currentAccount).getClientUserId();
+        final long callId = call == null || call.call == null ? Long.MIN_VALUE : call.call.id;
+        final boolean material = !fromOverlayWindow && MaterialCallStyle.enabled();
+        final Theme.ResourcesProvider sheetResources = material ? new MaterialCallStyle.CallResources() : null;
 
         CheckBoxCell[] cells = new CheckBoxCell[1];
 
@@ -7807,11 +7808,11 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         linearLayout.setOrientation(LinearLayout.VERTICAL);
 
         if (!service.isConference() || call != null && call.call != null && call.call.creator) {
-            cells[0] = new CheckBoxCell(context, 1);
+            cells[0] = new CheckBoxCell(context, 1, sheetResources);
             cells[0].setBackground(Theme.getSelectorDrawable(false));
             if (fromOverlayWindow) {
                 cells[0].setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-            } else {
+            } else if (!material) {
                 cells[0].setTextColor(Theme.getColor(Theme.key_voipgroup_actionBarItems));
                 CheckBoxSquare checkBox = (CheckBoxSquare) cells[0].getCheckBoxView();
                 checkBox.setColors(Theme.key_voipgroup_mutedIcon, Theme.key_voipgroup_listeningText, Theme.key_voipgroup_nameText);
@@ -7833,9 +7834,44 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             });
         }
 
+        final boolean[] handled = {false};
+        java.util.function.Consumer<Boolean> confirmLeave = discard -> {
+            if (handled[0]) return;
+            handled[0] = true;
+            // A dialog can outlive a call or join-as identity; never hang up its replacement.
+            if (VoIPService.getSharedInstance() != service || service.getAccount() != currentAccount
+                    || UserConfig.getInstance(currentAccount).getClientUserId() != owner
+                    || service.groupCall != call || service.getSelfId() != selfId || service.isConference() != conference
+                    || (call == null || call.call == null ? Long.MIN_VALUE : call.call.id) != callId) return;
+            if (discard) {
+                TLRPC.Chat liveChat = service.getChat();
+                if (liveChat != null) {
+                    TLRPC.Chat latest = MessagesController.getInstance(currentAccount).getChat(liveChat.id);
+                    if (latest != null) liveChat = latest;
+                }
+                if (!ChatObject.canManageCalls(liveChat) || conference && (call == null || call.call == null || !call.call.creator)) return;
+            }
+            processOnLeave(call, discard, selfId, onLeave);
+        };
+        if (material) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(context, sheetResources, title);
+            sheet.addSubtitle(message);
+            sheet.addConfirmationOptions(linearLayout);
+            final boolean[] accepted = {false}, discard = {false};
+            // Let the confirmation sheet leave its window before closing the underlying call window.
+            sheet.addConfirmationButtons(getString(R.string.Cancel), getString(R.string.VoipGroupLeave), true, () -> {
+                accepted[0] = true;
+                discard[0] = cells[0] != null && cells[0].isChecked();
+            });
+            sheet.setOnDismissListener(d -> {
+                if (accepted[0]) confirmLeave.accept(discard[0]);
+            });
+            sheet.show();
+            return;
+        }
         builder.setView(linearLayout);
         builder.setDialogButtonColorKey(Theme.key_voipgroup_listeningText);
-        builder.setPositiveButton(getString(R.string.VoipGroupLeave), (dialogInterface, position) -> processOnLeave(call, cells[0] != null && cells[0].isChecked(), selfId, onLeave));
+        builder.setPositiveButton(getString(R.string.VoipGroupLeave), (dialogInterface, position) -> confirmLeave.accept(cells[0] != null && cells[0].isChecked()));
         builder.setNegativeButton(getString(R.string.Cancel), null);
         if (fromOverlayWindow) {
             builder.setDimEnabled(false);

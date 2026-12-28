@@ -38,6 +38,7 @@ public final class BuiltInFeatures {
     public static final String UNLINKED_STICKERS = "unlinked_stickers";
     /** Общая подложка под панелью ввода (бывший плагин input_plate). */
     public static final String INPUT_PLATE = "input_plate";
+    public static final String COMPOSER_BUTTON_SHAPE = "composer_button_shape";
     /** Блюр под прозрачной подложкой панели ввода (по умолчанию включён). */
     public static final String INPUT_PLATE_BLUR = "input_plate_blur";
     public static final String HEADER_PLATE_BLUR = "header_plate_blur";
@@ -253,6 +254,20 @@ public final class BuiltInFeatures {
     /** По умолчанию выключено: стоковая раскладка настроек, как раньше. */
     public static boolean expressiveSettings() {
         return redesignsEnabled() && bool(EXPRESSIVE_SETTINGS, false);
+    }
+
+    public static int composerButtonShape() {
+        if (ApplicationLoader.applicationContext == null) return 0;
+        try {
+            int value = integer(COMPOSER_BUTTON_SHAPE, 0);
+            return AvatarShapeIds.composerAvailable(value) ? value : 0;
+        } catch (ClassCastException malformed) {
+            return 0;
+        }
+    }
+
+    public static void setComposerButtonShape(int shape) {
+        if (AvatarShapeIds.composerAvailable(shape)) setInt(COMPOSER_BUTTON_SHAPE, shape);
     }
 
     public static boolean inputPlate() {

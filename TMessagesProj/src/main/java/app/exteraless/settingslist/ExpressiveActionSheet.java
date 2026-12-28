@@ -28,7 +28,11 @@ public final class ExpressiveActionSheet extends BottomSheet {
     private final ExpressiveStyle colors;
 
     public ExpressiveActionSheet(Context context, Theme.ResourcesProvider provider, CharSequence title) {
-        super(context, false, provider);
+        this(context, provider, title, false);
+    }
+
+    public ExpressiveActionSheet(Context context, Theme.ResourcesProvider provider, CharSequence title, boolean focusable) {
+        super(context, focusable, provider);
         colors = new ExpressiveStyle(provider);
         setApplyTopPadding(false);
         setApplyBottomPadding(false);
@@ -77,6 +81,11 @@ public final class ExpressiveActionSheet extends BottomSheet {
         TextView subtitle = ExpressiveStyle.label(getContext(), value, 14, colors.secondary, false);
         subtitle.setTypeface(Typeface.DEFAULT);
         card.addView(subtitle, LayoutHelper.createLinear(-1, -2, 0, -8, 0, 16));
+    }
+
+    /** Custom editors and non-dismissing controls share the same insets and scroll container. */
+    public void addContentView(View view) {
+        card.addView(view, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 8));
     }
 
     /** Reuse the native checkbox rows and listeners created by the original dialog. */

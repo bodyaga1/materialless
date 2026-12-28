@@ -34,6 +34,7 @@ import java.util.UUID;
 import app.exteraless.appearance.FloatingDockConfig;
 import app.exteraless.premium.SharedLocalPremium;
 import app.exteraless.settingslist.ExpressiveStyle;
+import app.exteraless.settingslist.ExpressiveActionSheet;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static android.view.View.GONE;
@@ -58,15 +59,34 @@ public final class VisualGiftSheet extends BottomSheet implements NotificationCe
 
     public static void choose(Context context, int account, TLRPC.User recipient, Theme.ResourcesProvider colors,
                               Runnable openTelegram, Runnable onSent) {
+        choose(context, account, recipient, colors, openTelegram, onSent, () -> true);
+    }
+
+    public static void choose(Context context, int account, TLRPC.User recipient, Theme.ResourcesProvider colors,
+                              Runnable openTelegram, Runnable onSent, java.util.function.BooleanSupplier stillCurrent) {
+        if (context == null || recipient == null) return;
+        final long sender = UserConfig.getInstance(account).getClientUserId();
+        final boolean[] handled = {false};
+        java.util.function.IntConsumer open = which -> {
+            if (handled[0] || sender == 0 || UserConfig.getInstance(account).getClientUserId() != sender
+                    || !stillCurrent.getAsBoolean() || !AndroidUtilities.isSafeToShow(context)) return;
+            handled[0] = true;
+            if (which == 0) openTelegram.run();
+            else new VisualGiftSheet(context, account, recipient, colors, onSent).show();
+        };
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, colors, tr("Выбрать подарок", "Choose a gift"));
+            sheet.addAction(tr("Подарки Telegram", "Telegram gifts"), org.telegram.messenger.R.drawable.msg_gift_premium, false, () -> open.accept(0));
+            sheet.addAction(tr("Визуальные подарки materialless", "materialless gift decorations"), org.telegram.messenger.R.drawable.msg_palette, false, () -> open.accept(1));
+            sheet.show();
+            return;
+        }
         new AlertDialog.Builder(context, colors)
                 .setTitle(tr("Выбрать подарок", "Choose a gift"))
                 .setItems(new CharSequence[]{
                         tr("Подарки Telegram", "Telegram gifts"),
                         tr("Визуальные подарки materialless", "materialless gift decorations")
-                }, (dialog, which) -> {
-                    if (which == 0) openTelegram.run();
-                    else new VisualGiftSheet(context, account, recipient, colors, onSent).show();
-                }).show();
+                }, (dialog, which) -> open.accept(which)).show();
     }
 
     private VisualGiftSheet(Context context, int account, TLRPC.User recipient, Theme.ResourcesProvider colors, Runnable onSent) {

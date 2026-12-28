@@ -1903,6 +1903,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     boolean isRoundVideo;
     boolean isPlayingRound;
     private float roundProgressAlpha;
+    private app.exteraless.player.RoundVideoPlaybackProgress expressiveRoundPlayback;
     private float roundToPauseProgress;
     private float roundToPauseProgress2;
     private float roundPlayingDrawableProgress;
@@ -6008,6 +6009,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+
+        if (expressiveRoundPlayback != null) expressiveRoundPlayback.resetMotion();
 
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
@@ -13101,7 +13104,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     public void drawRoundProgress(Canvas canvas) {
         float inset = isPlayingRound ? dp(4) : 0;
-        boolean drawPause = MediaController.getInstance().isPlayingMessage(currentMessageObject) && MediaController.getInstance().isMessagePaused();
+        MediaController mediaController = MediaController.getInstance();
+        boolean playing = mediaController.isPlayingMessage(currentMessageObject);
+        boolean drawPause = playing && mediaController.isMessagePaused();
         boolean drawTouchedSeekbar = drawPause && roundSeekbarTouched == 1;
 
         if (drawPause && roundToPauseProgress != 1f) {
@@ -13149,20 +13154,56 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
 
         rect.set(photoImage.getImageX() + AndroidUtilities.dpf2(1.5f) + inset, photoImage.getImageY() + AndroidUtilities.dpf2(1.5f) + inset, photoImage.getImageX2() - AndroidUtilities.dpf2(1.5f) - inset, photoImage.getImageY2() - AndroidUtilities.dpf2(1.5f) - inset);
-        int oldAplha = -1;
-        if (roundProgressAlpha != 1f || !hasLinkPreview && getVideoTranscriptionProgress() > 0) {
-            oldAplha = Theme.chat_radialProgressPaint.getAlpha();
-            Theme.chat_radialProgressPaint.setAlpha((int) (roundProgressAlpha * (!hasLinkPreview ? 1f - getVideoTranscriptionProgress() : 1f) * oldAplha));
-        }
 
         if (videoForwardDrawable != null && videoForwardDrawable.isAnimating()) {
             videoForwardDrawable.setBounds((int) photoImage.getImageX(), (int) photoImage.getImageY(), (int) (photoImage.getImageX() + photoImage.getImageWidth()), (int) (photoImage.getImageY() + photoImage.getImageHeight()));
             videoForwardDrawable.draw(canvas);
         }
 
+        float audioProgress = roundProgressAlpha == 1f ? currentMessageObject.audioProgress : lastDrawingAudioProgress;
+        if (roundSeekbarOutAlpha != 0f) {
+            roundSeekbarOutAlpha -= 16f / 150f;
+            if (roundSeekbarOutAlpha < 0) {
+                roundSeekbarOutAlpha = 0f;
+            } else {
+                invalidate();
+            }
+        }
+
+        // The expressive playback ring is scoped to round-video messages.
+        if (currentMessageObject.type == MessageObject.TYPE_ROUND_VIDEO
+                && app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            if (expressiveRoundPlayback == null) {
+                expressiveRoundPlayback = new app.exteraless.player.RoundVideoPlaybackProgress();
+            }
+            expressiveRoundPlayback.bind(currentMessageObject.currentAccount,
+                    currentMessageObject.getDialogId(), currentMessageObject.getId());
+            float opacity = roundProgressAlpha * (!hasLinkPreview ? 1f - getVideoTranscriptionProgress() : 1f);
+            int accent = getThemedColor(Theme.key_featuredStickers_addButton);
+            expressiveRoundPlayback.draw(canvas, rect, audioProgress, roundSeekbarOutProgress, roundSeekbarOutAlpha,
+                    opacity, roundToPauseProgress, Math.max(0f, inset - AndroidUtilities.dpf2(.6f)),
+                    accent, this, playing && !drawPause && mediaController.isPlayingMessageAndReadyToDraw(currentMessageObject),
+                    photoImage.getVisible());
+            if (pauseProgress > 0) {
+                float radius = rect.width() / 2f;
+                seekbarRoundX = (float) (rect.centerX() + Math.sin(Math.toRadians(-360 * audioProgress + 180)) * radius);
+                seekbarRoundY = (float) (rect.centerY() + Math.cos(Math.toRadians(-360 * audioProgress + 180)) * radius);
+                expressiveRoundPlayback.drawThumb(canvas, seekbarRoundX, seekbarRoundY,
+                        dp(3) + dp(5) * pauseProgress + dp(3) * roundToPauseProgress2,
+                        Math.min(1f, pauseProgress) * (!hasLinkPreview ? 1f - getVideoTranscriptionProgress() : 1), accent);
+            }
+            return;
+        }
+        if (expressiveRoundPlayback != null) expressiveRoundPlayback.resetMotion();
+
+        int oldAplha = -1;
+        if (roundProgressAlpha != 1f || !hasLinkPreview && getVideoTranscriptionProgress() > 0) {
+            oldAplha = Theme.chat_radialProgressPaint.getAlpha();
+            Theme.chat_radialProgressPaint.setAlpha((int) (roundProgressAlpha * (!hasLinkPreview ? 1f - getVideoTranscriptionProgress() : 1f) * oldAplha));
+        }
+
         int paintAlpha = Theme.chat_radialProgressPaint.getAlpha();
         float paintWidth = Theme.chat_radialProgressPaint.getStrokeWidth();
-        float audioProgress = roundProgressAlpha == 1f ? currentMessageObject.audioProgress : lastDrawingAudioProgress;
         if (pauseProgress > 0) {
             float radius = rect.width() / 2f;
             Theme.chat_radialProgressPaint.setStrokeWidth(paintWidth + paintWidth * 0.5f * roundToPauseProgress);
@@ -13175,14 +13216,6 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             Theme.chat_radialProgressPausedSeekbarPaint.setColor(Color.WHITE);
             Theme.chat_radialProgressPausedSeekbarPaint.setAlpha((int) (255 * Math.min(1f, pauseProgress) * (!hasLinkPreview ? 1f - getVideoTranscriptionProgress() : 1)));
             canvas.drawCircle(seekbarRoundX, seekbarRoundY, dp(3) + dp(5) * pauseProgress + dp(3) * roundToPauseProgress2, Theme.chat_radialProgressPausedSeekbarPaint);
-        }
-        if (roundSeekbarOutAlpha != 0f) {
-            roundSeekbarOutAlpha -= 16f / 150f;
-            if (roundSeekbarOutAlpha < 0) {
-                roundSeekbarOutAlpha = 0f;
-            } else {
-                invalidate();
-            }
         }
         if (roundSeekbarOutAlpha != 0f) {
             if (oldAplha == -1) {

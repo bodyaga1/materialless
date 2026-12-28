@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="FullscreenEditPlainFormatting">Часть форматирования или блоков не поддерживается обычными сообщениями. Преобразуйте их в обычный текст, чтобы продолжить редактирование, или вернитесь к редактору.</string>
+</resources>

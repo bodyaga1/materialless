@@ -39,6 +39,7 @@ import app.exteraless.features.QuickStickers;
 import app.exteraless.premium.LocalPremiumReactions;
 import app.exteraless.premium.SharedLocalPremium;
 import app.exteraless.settingslist.AvatarShapePicker;
+import app.exteraless.appearance.ComposerButtonShape;
 import app.exteraless.settingslist.AvatarFramePicker;
 import app.exteraless.settingslist.AvatarPhotoCropPicker;
 import app.exteraless.settingslist.MslConfig;
@@ -251,6 +252,13 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 BuiltInFeatures::bottomSurface, () -> changePlate(BuiltInFeatures.BOTTOM_SURFACE, !BuiltInFeatures.bottomSurface()));
         toggle("inputPlate", tr("Подложка панели ввода", "Input plate"), R.drawable.msg_customize,
                 BuiltInFeatures::inputPlate, () -> changePlate(BuiltInFeatures.INPUT_PLATE, !BuiltInFeatures.inputPlate()));
+        link("composerButtonShape", ComposerButtonShape.title(),
+                ComposerButtonShape.name(BuiltInFeatures.composerButtonShape()), R.drawable.msg_customize,
+                () -> {
+                    if (getParentActivity() != null) {
+                        showDialog(ComposerButtonShape.create(getParentActivity(), getResourceProvider(), this::refreshDesign));
+                    }
+                });
         toggle("inputPlateBlur", tr("Размытие под панелью ввода", "Blur behind the composer"), R.drawable.msg_customize,
                 BuiltInFeatures::inputPlateBlur, () -> changePlate(BuiltInFeatures.INPUT_PLATE_BLUR, !BuiltInFeatures.inputPlateBlur()));
         toggle("separateMediaActions", tr("Раздельные кнопки выбора медиа", "Separate media selection buttons"), R.drawable.msg_customize,
@@ -905,6 +913,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         String[] avatarRows = {"profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette", "profileStudio"};
         ArrayList<String> avatarRowsPresent = new ArrayList<>();
         for (String key : avatarRows) if (remaining.remove(key)) avatarRowsPresent.add(key);
+        boolean composerShapePresent = remaining.remove("composerButtonShape");
         if (!remaining.isEmpty()) {
             ArrayList<Integer> positions = new ArrayList<>(actual.keySet());
             Collections.sort(positions);
@@ -914,6 +923,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             }
         }
         for (String key : avatarRowsPresent) stable.put(offset++, key);
+        if (composerShapePresent) stable.put(offset, "composerButtonShape");
         return stable;
     }
 

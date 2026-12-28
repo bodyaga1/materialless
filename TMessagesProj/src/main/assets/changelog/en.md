@@ -998,17 +998,25 @@
 - Story replies use the microphone only, regardless of the previously selected recording mode in chats. Microphone and send-permission checks are retained.
 - Copy link is now a wide accent button with an icon from the active pack, sentence-case text and safe internal padding in a full-width bottom panel. Sharing and copying behavior is unchanged.
 
-**Round videos, voice and dictation**
-- Locked recording groups delete, a live waveform and timer, pause and send; resume is placed beside the preview player where space allows. Round videos have compact zoom controls, aligned camera actions and a thin themed progress ring.
-- The recording and preview trash icon follows the active icon pack, with centered geometry and theme color. Existing deletion animations, trimming, pausing and previews remain intact.
-- Dictation and live speech input use compact theme-colored surfaces without excess glow. Controls and language selection adapt to the available field width.
-
 **Confirmation dialogs**
 - Contact, profile photo and chat deletion, blocking, logout, clearing local deleted-message history and cancelling forwarding use edge-to-edge Material bottom panels. Side-by-side buttons have equal widths; destructive actions are red.
 - Checkboxes, original warnings, additional confirmations and stale account or target checks are preserved.
 
+**Chats and composer**
+- Added 15 selectable shapes for send, voice and video-message buttons, with a live preview and the standard option.
+- The full-screen text editor can now also be opened when editing a long message that has already been sent. The existing message is edited without sending a duplicate.
+
+**Round videos and recording**
+- The familiar recording and dictation interface has been restored. Only the trash icon positioning, the red recording dot and the fit of the paused progress strip were corrected.
+- Round-video playback and recording now use a matching Material 3 Expressive progress ring: a moving thematic wave, a subdued remaining track and a straight ring on pause or reduced-motion settings. Original recording and playback controls are unchanged.
+
+**Profiles, calls and sharing**
+- Redesigned the group-call exit confirmation and the profile phone, gift and local-name menus as Material bottom sheets.
+- Moved the expanded-profile photo counter below the image, away from the top menu.
+- Removed the extra dark background behind the Copy link button.
+
 **Build**
-- 1.9.4 Beta 1 includes all changes from 1.9.3 Beta 16; Android build code 1362. Stable is unchanged.
+- Beta 2 includes Beta 1's story and confirmation-sheet improvements and all prior 1.9.3 Stable changes. Android build code 1363; Stable is unchanged.
 
 ## 1.9.4-beta.1
 
@@ -1028,3 +1036,21 @@
 
 **Build**
 - 1.9.4 Beta 1 includes all changes from 1.9.3 Beta 16; Android build code 1362. Stable is unchanged.
+
+## 1.9.4-beta.2
+
+**Chats and composer**
+- Added 15 selectable shapes for send, voice and video-message buttons, with a live preview and the standard option.
+- The full-screen text editor can now also be opened when editing a long message that has already been sent. The existing message is edited without sending a duplicate.
+
+**Round videos and recording**
+- The familiar recording and dictation interface has been restored. Only the trash icon positioning, the red recording dot and the fit of the paused progress strip were corrected.
+- Round-video playback and recording now use a matching Material 3 Expressive progress ring: a moving thematic wave, a subdued remaining track and a straight ring on pause or reduced-motion settings. Original recording and playback controls are unchanged.
+
+**Profiles, calls and sharing**
+- Redesigned the group-call exit confirmation and the profile phone, gift and local-name menus as Material bottom sheets.
+- Moved the expanded-profile photo counter below the image, away from the top menu.
+- Removed the extra dark background behind the Copy link button.
+
+**Build**
+- Beta 2 includes Beta 1's story and confirmation-sheet improvements and all prior 1.9.3 Stable changes. Android build code 1363; Stable is unchanged.

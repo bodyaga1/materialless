@@ -8,7 +8,6 @@ import static org.telegram.messenger.AndroidUtilities.dpf2;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.SystemClock;
@@ -136,8 +135,6 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
     private DictationControlsView controls;
     private DictationOverlay overlay;
     private final DictationGlow glow = new DictationGlow();
-    private final Paint plateFocusPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF plateFocusBounds = new RectF();
     private final android.graphics.RectF borderRectTmp = new android.graphics.RectF();
     private final int[] bubbleLoc = new int[2];
     private DictationTextAnimator textAnimator;
@@ -869,27 +866,6 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
         }
         // the intensity never steps: its multiplier eases between states
         final float mul = glowMulT.set(glowOn ? 1f : busy || rebuilding || glowTail ? .85f : .7f);
-        if (app.exteraless.appearance.InputPlate.enabled()) {
-            // The input plate already supplies the solid recording surface. Keep recognition
-            // feedback inside it: no halo or reflective layers painted over adjacent controls.
-            final float half = dpf2(1f);
-            plateFocusBounds.set(bubble);
-            plateFocusBounds.inset(half, half);
-            if (!plateFocusBounds.isEmpty()) {
-                final int bg = Theme.getColor(Theme.key_chat_messagePanelBackground, rp) | 0xFF000000;
-                plateFocusPaint.setColor(readableTone(Theme.getColor(Theme.key_chat_messagePanelSend, rp), bg, DictationGlow.isDark(bg)));
-                plateFocusPaint.setStyle(Paint.Style.STROKE);
-                plateFocusPaint.setStrokeWidth(half * 2f);
-                plateFocusPaint.setAlpha((int) (255f * t * mul * (.58f + .27f * levelSmooth)));
-                final float radius = Math.max(0, Math.min(dp(ChatInputViewsContainer.INPUT_BUBBLE_RADIUS), bubble.height() / 2f) - half);
-                canvas.drawRoundRect(plateFocusBounds, radius, radius, plateFocusPaint);
-            }
-            setReflection(0f, 0f);
-            host.setEmojiTint(0, 0f);
-            updateListeningHint();
-            container.postInvalidateOnAnimation();
-            return;
-        }
         glow.draw(canvas, bubble, Math.min(dp(ChatInputViewsContainer.INPUT_BUBBLE_RADIUS), bubble.height() / 2f),
             t * mul, sweep, levelSmooth);
         setReflection(t * mul, setReflectionPending); // the islands' reflection = the border's CURRENT glow
@@ -919,7 +895,7 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
         final EditText et = host.getEditText();
         if (!(et instanceof org.telegram.ui.Components.EditTextBoldCursor)) return;
         final org.telegram.ui.Components.EditTextBoldCursor e = (org.telegram.ui.Components.EditTextBoldCursor) et;
-        if (state != LISTENING || app.exteraless.appearance.InputPlate.enabled()) {
+        if (state != LISTENING) {
             if (e.hintShaderOverride != null) {
                 e.hintShaderOverride = null;
                 e.invalidate();

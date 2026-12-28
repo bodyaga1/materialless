@@ -59,6 +59,18 @@ public class AvatarPreferenceHarness {
             BuiltInFeatures.setProfileAvatarShape(shape);
             expect(BuiltInFeatures.profileAvatarShape()==shape, "shape choice round-trip");
         }
+        expect(BuiltInFeatures.composerButtonShape()==0,"no existing preference preserves default");
+        for (int shape: app.exteraless.features.AvatarShapeIds.composerSelectable()) {
+            BuiltInFeatures.setComposerButtonShape(shape);
+            expect(BuiltInFeatures.composerButtonShape()==shape,"composer preference round-trip");
+        }
+        expect(BuiltInFeatures.profileAvatarShape()==53,"composer preference independent of avatar");
+        BuiltInFeatures.setComposerButtonShape(54);
+        expect(BuiltInFeatures.composerButtonShape()==39,"invalid value ignored");
+        BuiltInFeatures.setBool(BuiltInFeatures.COMPOSER_BUTTON_SHAPE,true);
+        expect(BuiltInFeatures.composerButtonShape()==0,"malformed saved type falls back");
+        BuiltInFeatures.setInt(BuiltInFeatures.COMPOSER_BUTTON_SHAPE,9);
+        expect(BuiltInFeatures.composerButtonShape()==0,"unsupported saved ID falls back");
         BuiltInFeatures.setProfileAvatarShape(-1);
         BuiltInFeatures.setProfileAvatarShape(54);
         BuiltInFeatures.setProfileAvatarShape(4);

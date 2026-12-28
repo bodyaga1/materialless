@@ -64,10 +64,12 @@ import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
+import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_iv;
 import org.telegram.ui.ActionBar.BottomSheet;
+import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.Premium.PremiumFeatureBottomSheet;
 import org.telegram.ui.GradientClip;
@@ -146,6 +148,15 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
 
     public RichEditor setEditing(MessageObject messageObject) {
         editingMessageObject = messageObject;
+        return this;
+    }
+
+    private Utilities.CallbackReturn<CharSequence, Boolean> simpleEditCallback;
+
+    /** Expand an ordinary message's edit without turning it into a rich article or new message. */
+    public RichEditor setEditingSimple(MessageObject messageObject, Utilities.CallbackReturn<CharSequence, Boolean> callback) {
+        setEditing(messageObject);
+        simpleEditCallback = callback;
         return this;
     }
 
@@ -1008,7 +1019,7 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
         sendButton.setBackground(editorPlate(getThemedColor(Theme.key_chat_messagePanelSend)));
         ScaleStateListAnimator.apply(sendButton);
         bottomPanel.addView(sendButton, LayoutHelper.createLinear(44, 44, 0, Gravity.RIGHT, 8, 0, 0, 0));
-        sendButton.setContentDescription(getString(R.string.Send));
+        sendButton.setContentDescription(getString(editingMessageObject != null ? R.string.Apply : R.string.Send));
         sendButton.setOnClickListener(v -> sendMessage());
         sendButton.setOnLongClickListener(this::onSendLongClick);
         updateSendButtonLock();
@@ -1959,6 +1970,7 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
     }
 
     private boolean isSendLocked() {
+        if (simpleEditCallback != null) return listView.isLossy();
         return !MessagesController.getInstance(currentAccount).richEditorAllowed()
             && !UserConfig.getInstance(currentAccount).isPremium()
             && listView.isLossy();
@@ -1970,6 +1982,15 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
     }
 
     private void showConversionSheet() {
+        if (simpleEditCallback != null) {
+            showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                    .setTitle(getString(R.string.ArticleConversionTitle))
+                    .setMessage(getString(R.string.FullscreenEditPlainFormatting))
+                    .setNegativeButton(getString(R.string.Cancel), null)
+                    .setPositiveButton(getString(R.string.ArticleConversionConvert), (d, which) -> listView.convertToSimple())
+                    .create());
+            return;
+        }
         openConversionSheet(getContext(), listView::convertToSimple, () -> {
             if (!UserConfig.getInstance(currentAccount).isPremium()) {
                 showDialog(new PremiumFeatureBottomSheet(this, PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR, true));
@@ -2041,7 +2062,26 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
         if (!listView.hasAnyText()) return;
         if (listView.hasPendingUploads()) return;
         if (!listView.isWithinLimits()) { updateSendButtonEnabled(); return; }
+        if (simpleEditCallback != null) {
+            // No-op expansion preserves the field exactly (including entities not represented by the editor).
+            if ((initialText == null || listView.canUndo()) && !simpleEditCallback.run(listView.toSimpleMessage())) {
+                showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                        .setMessage(getString(R.string.EditMessageError))
+                        .setPositiveButton(getString(R.string.OK), null).create());
+                return;
+            }
+            sent = true;
+            finishFragment();
+            return;
+        }
         if (!MessagesController.getInstance(currentAccount).richEditorAllowed()) {
+            // A rich edit must not fall through to the new-message conversion path if permission changes.
+            if (editingMessageObject != null) {
+                showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                        .setMessage(getString(R.string.EditMessageError))
+                        .setPositiveButton(getString(R.string.OK), null).create());
+                return;
+            }
             final ChatActivityEnterView enterView = chatActivity.getChatActivityEnterView();
             if (enterView == null) return;
             sent = true;

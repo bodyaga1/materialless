@@ -689,3 +689,39 @@
 
 **Build**
 - 1.9.4 Beta 1 includes all changes from 1.9.3 Beta 16; Android build code 1362. Stable is unchanged.
+
+## 1.9.4 v2
+
+**Chats and composer**
+- Added 15 selectable shapes for send, voice and video-message buttons, with a live preview and the standard option.
+- The full-screen text editor can now also be opened when editing a long message that has already been sent. The existing message is edited without sending a duplicate.
+
+**Round videos and recording**
+- The familiar recording and dictation interface has been restored. Only the trash icon positioning, the red recording dot and the fit of the paused progress strip were corrected.
+- Round-video playback and recording now use a matching Material 3 Expressive progress ring: a moving thematic wave, a subdued remaining track and a straight ring on pause or reduced-motion settings. Original recording and playback controls are unchanged.
+
+**Profiles, calls and sharing**
+- Redesigned the group-call exit confirmation and the profile phone, gift and local-name menus as Material bottom sheets.
+- Moved the expanded-profile photo counter below the image, away from the top menu.
+- Removed the extra dark background behind the Copy link button.
+
+**Build**
+- Beta 2 includes Beta 1's story and confirmation-sheet improvements and all prior 1.9.3 Stable changes. Android build code 1363; Stable is unchanged.
+
+## 1.9.4-beta.2
+
+**Chats and composer**
+- Added 15 selectable shapes for send, voice and video-message buttons, with a live preview and the standard option.
+- The full-screen text editor can now also be opened when editing a long message that has already been sent. The existing message is edited without sending a duplicate.
+
+**Round videos and recording**
+- The familiar recording and dictation interface has been restored. Only the trash icon positioning, the red recording dot and the fit of the paused progress strip were corrected.
+- Round-video playback and recording now use a matching Material 3 Expressive progress ring: a moving thematic wave, a subdued remaining track and a straight ring on pause or reduced-motion settings. Original recording and playback controls are unchanged.
+
+**Profiles, calls and sharing**
+- Redesigned the group-call exit confirmation and the profile phone, gift and local-name menus as Material bottom sheets.
+- Moved the expanded-profile photo counter below the image, away from the top menu.
+- Removed the extra dark background behind the Copy link button.
+
+**Build**
+- Beta 2 includes Beta 1's story and confirmation-sheet improvements and all prior 1.9.3 Stable changes. Android build code 1363; Stable is unchanged.

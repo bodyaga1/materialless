@@ -60,8 +60,6 @@ public class DictationOverlay extends FrameLayout {
     private final Drawable chevron, revertIcon, settingsIcon, globeIcon;
     private final AnimatedTextView.AnimatedTextDrawable label;
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint platePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private boolean styled() { return app.exteraless.appearance.InputPlate.enabled(); }
     private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint dividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -159,10 +157,6 @@ public class DictationOverlay extends FrameLayout {
         final int white = Theme.getColor(Theme.key_windowBackgroundWhite, rp);
         dark = AndroidUtilities.computePerceivedBrightness(white) < .5f;
         textColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, rp);
-        if (styled()) {
-            final int bg = Theme.getColor(Theme.key_chat_messagePanelBackground, rp) | 0xFF000000;
-            textColor = DictationController.readableTone(textColor, bg, DictationGlow.isDark(bg));
-        }
         iconColor = textColor; // resting island content = plain theme text colour (black in Light, white in Dark)
         label.setTextColor(textColor);
         languageLabel.setTextColor(textColor);
@@ -298,15 +292,9 @@ public class DictationOverlay extends FrameLayout {
             widthT.force(targetW);
         }
         final float w = widthT.set(targetW);
-        final float rowLeft = bubble.left + dp(2);
-        float left = rowLeft + (settingsShown ? GEAR_W + ROW_GAP + settingsW + ROW_GAP : 0); // right of ⚙ and the language pill
-        float bottom = bubble.top - dp(8);
-        final float reserved = revertShown || revertT.get() > .01f ? h + dp(6) : 0f;
-        if (styled() && left + Math.min(w, dp(96)) + reserved > bubble.right) {
-            left = rowLeft;
-            bottom -= h + ROW_GAP;
-        }
-        pill.set(left, bottom - h, styled() ? Math.min(left + w, bubble.right - reserved) : left + w, bottom);
+        final float left = bubble.left + dp(2) + (settingsShown ? GEAR_W + ROW_GAP + settingsW + ROW_GAP : 0); // right of ⚙ and the language pill
+        final float bottom = bubble.top - dp(8);
+        pill.set(left, bottom - h, left + w, bottom);
 
         // the menu's anchor follows the pill (layout only when the rect really changed)
         if (Math.abs(anchorView.getLeft() - pill.left) > 1 || Math.abs(anchorView.getTop() - pill.top) > 1
@@ -328,7 +316,7 @@ public class DictationOverlay extends FrameLayout {
             final float ew = 1f - (float) Math.pow(1f - v, 3);                         // width: ease-out cubic
             final float eh = Math.min(1f, v / .55f);
             final float hh = h * (.62f + .38f * (1f - (1f - eh) * (1f - eh)) + .07f * (float) Math.sin(Math.PI * Math.min(1f, v / .8f)) * (1f - v)); // gooey height
-            final float ww = styled() ? Math.min(pill.width(), Math.max(hh, lerp(h * .62f, pill.width(), ew))) : Math.max(hh, lerp(h * .62f, pill.width(), ew));
+            final float ww = Math.max(hh, lerp(h * .62f, pill.width(), ew));
             dropRect.set(pill.left, pill.bottom - hh, pill.left + ww, pill.bottom);
             glassA = Math.min(1f, v * 3f) * anchorAlpha;
             alpha = Math.max(0f, Math.min(1f, (v - .62f) / .38f)) * anchorAlpha;
@@ -343,16 +331,15 @@ public class DictationOverlay extends FrameLayout {
         canvas.scale(s * (1f - .04f * press), s * (1f - .04f * press), pill.left + dp(18), pill.bottom);
         if (entering && vis < 1f && dropRect.width() > 0) {
             drawGlass(canvas, pillGlass, dropRect, glassA);
-            if (!styled()) GlassLight.drawReflection(canvas, dropRect.left, dropRect.top, dropRect.right, dropRect.bottom, dropRect.height() / 2f, dark, glassA * reflectK, reflectBoost);
+            GlassLight.drawReflection(canvas, dropRect.left, dropRect.top, dropRect.right, dropRect.bottom, dropRect.height() / 2f, dark, glassA * reflectK, reflectBoost);
             dropClip.rewind();
             dropClip.addRoundRect(dropRect, dropRect.height() / 2f, dropRect.height() / 2f, android.graphics.Path.Direction.CW);
             canvas.clipPath(dropClip); // contents never outside the forming drop
         } else {
             drawGlass(canvas, pillGlass, pill, glassA);
-            if (!styled()) GlassLight.drawReflection(canvas, pill.left, pill.top, pill.right, pill.bottom, pill.height() / 2f, dark, glassA * reflectK, reflectBoost);
+            GlassLight.drawReflection(canvas, pill.left, pill.top, pill.right, pill.bottom, pill.height() / 2f, dark, glassA * reflectK, reflectBoost);
         }
         if (alpha > 0) {
-            if (styled()) canvas.clipRect(pill);
             float x = pill.left + dp(12);
             final float cy = pill.centerY();
             final int a = (int) (255 * alpha);
@@ -426,7 +413,7 @@ public class DictationOverlay extends FrameLayout {
             canvas.scale(rs, rs, revert.centerX(), revert.centerY());
             final float ra = Math.min(1f, rv * 1.5f) * anchorAlpha;
             drawGlass(canvas, revertGlass, revert, ra);
-            if (!styled()) GlassLight.drawReflection(canvas, revert.left, revert.top, revert.right, revert.bottom, revert.height() / 2f, dark, ra * reflectK, reflectBoost);
+            GlassLight.drawReflection(canvas, revert.left, revert.top, revert.right, revert.bottom, revert.height() / 2f, dark, ra * reflectK, reflectBoost);
             // undo (tabs_undo) at the ✦Ai icon's 24 dp box and colour
             final int cx = (int) revert.centerX(), cy = (int) revert.centerY();
             revertIcon.setBounds(cx - dp(12), cy - dp(12), cx + dp(12), cy + dp(12));
@@ -480,7 +467,7 @@ public class DictationOverlay extends FrameLayout {
         final float h = dp(36);
         final float bottom = bubble.top - dp(8), top = bottom - h;
         gearHit.set(bubble.left + dp(2), top, bubble.left + dp(2) + GEAR_W, bottom);
-        settings.set(gearHit.right + ROW_GAP, top, styled() ? Math.min(bubble.right, gearHit.right + ROW_GAP + settingsW) : gearHit.right + ROW_GAP + settingsW, bottom);
+        settings.set(gearHit.right + ROW_GAP, top, gearHit.right + ROW_GAP + settingsW, bottom);
         if (Math.abs(languageAnchorView.getLeft() - settings.left) > 1 || Math.abs(languageAnchorView.getTop() - settings.top) > 1
                 || Math.abs(languageAnchorView.getRight() - settings.right) > 1 || languageAnchorView.getHeight() != (int) h) {
             languageAnchorView.layout((int) settings.left, (int) settings.top, (int) settings.right, (int) settings.bottom);
@@ -496,7 +483,7 @@ public class DictationOverlay extends FrameLayout {
         float sc = (.9f + .1f * ee) * (1f - .06f * pg);
         canvas.scale(sc, sc, gearHit.centerX(), gearHit.centerY());
         drawGlass(canvas, gearGlass, gearHit, sa);
-        if (!styled()) GlassLight.drawReflection(canvas, gearHit.left, gearHit.top, gearHit.right, gearHit.bottom, h / 2f, dark, sa * reflectK, reflectBoost);
+        GlassLight.drawReflection(canvas, gearHit.left, gearHit.top, gearHit.right, gearHit.bottom, h / 2f, dark, sa * reflectK, reflectBoost);
         final int gx = (int) gearHit.centerX(), gy = (int) gearHit.centerY(), gs = dp(18.5f);
         settingsIcon.setBounds(Math.round(gx - gs / 2f), Math.round(gy - gs / 2f), Math.round(gx - gs / 2f) + gs, Math.round(gy - gs / 2f) + gs);
         settingsIcon.setAlpha((int) (255 * sa));
@@ -509,7 +496,7 @@ public class DictationOverlay extends FrameLayout {
         sc = (.9f + .1f * ee) * (1f - .04f * pl);
         canvas.scale(sc, sc, settings.left + dp(18), settings.bottom);
         drawGlass(canvas, settingsGlass, settings, sa);
-        if (!styled()) GlassLight.drawReflection(canvas, settings.left, settings.top, settings.right, settings.bottom, h / 2f, dark, sa * reflectK, reflectBoost);
+        GlassLight.drawReflection(canvas, settings.left, settings.top, settings.right, settings.bottom, h / 2f, dark, sa * reflectK, reflectBoost);
         final float cy = settings.centerY();
         final int gl = (int) (settings.left + dp(12)), gt = (int) (cy - dp(9));
         globeIcon.setBounds(gl, gt, gl + dp(18), gt + dp(18));
@@ -517,7 +504,7 @@ public class DictationOverlay extends FrameLayout {
         globeIcon.draw(canvas);
         final float chevCx = settings.right - dp(13) - dp(4);
         final float x = settings.left + dp(12) + dp(18) + dp(6);
-        languageLabel.setAlpha((int) (255 * sa * (styled() ? 1f : lerp(.5f, 1f, languageKnownT.set(languageKnown)))));
+        languageLabel.setAlpha((int) (255 * sa * lerp(.5f, 1f, languageKnownT.set(languageKnown))));
         final float ty = cy - dpf2(1); // the line box centres the caps ~1 dp below the icons' centre
         languageLabel.setBounds((int) x, (int) (ty - dp(12)), (int) (x + dp(240)), (int) (ty + dp(12)));
         canvas.save();
@@ -540,11 +527,7 @@ public class DictationOverlay extends FrameLayout {
     private void drawGlass(Canvas canvas, BlurredBackgroundDrawable glass, RectF r, float alpha) {
         if (alpha <= 0) return;
         final float rad = r.height() / 2f;
-        if (styled()) {
-            platePaint.setColor(Theme.getColor(Theme.key_chat_messagePanelBackground, rp) | 0xFF000000);
-            platePaint.setAlpha((int) (255 * Math.max(0f, Math.min(1f, alpha))));
-            canvas.drawRoundRect(r, rad, rad, platePaint);
-        } else if (glass != null) {
+        if (glass != null) {
             if (glass == pillGlass && Math.abs(pillGlassRad - rad) > .5f) { // the drop's height changes while it forms
                 pillGlassRad = rad;
                 glass.setRadius(rad);

@@ -129,6 +129,10 @@ public final class InputPlate {
         GradientDrawable aiCircle, richCircle, trashCircle;
         android.graphics.drawable.Drawable trashOrig;
         boolean trashStyled;
+        View previewTrack;
+        final Rect previewMargins = new Rect();
+        FrameLayout.LayoutParams previewTrackOriginal, previewTrackApplied;
+
         Drawable emoOrig;
 
         // раскладка кнопок применена: справа рисуется наш круг
@@ -556,6 +560,7 @@ public final class InputPlate {
         if (st == null) return;
         unwatch(view, st);
         if (st.pending != null) view.removeCallbacks(st.pending);
+        restorePreviewTrack(st);
         view.setTag(STATE_TAG, null);
     }
 
@@ -873,7 +878,9 @@ public final class InputPlate {
     /** Чат, где скрепки нет (редактирование сообщения с файлом или медиа): эмодзи встаёт на её место. */
     /** В панели предпросмотр записанного голосового (New Voice): слева мусорка, панель поднята над подложкой. */
     private static boolean voicePreviewActive(ChatActivityEnterView view) {
-        return boolField(view, "newVoiceActive") && field(view, "audioToSend") != null;
+        return view.recordedAudioPanel != null && view.recordedAudioPanel.getVisibility() == View.VISIBLE
+                && !boolField(view, "voiceTextMode")
+                && (field(view, "audioToSend") != null || field(view, "videoToSendMessageObject") != null);
     }
 
     private static boolean noAttach(ChatActivityEnterView view, State st) {
@@ -1352,6 +1359,7 @@ public final class InputPlate {
             return;
         }
         if (!preview) {
+            restorePreviewTrack(st);
             if (st.trashStyled) {
                 st.trashStyled = false;
                 trash.setScaleX(1f);
@@ -1374,8 +1382,7 @@ public final class InputPlate {
                 st.trashCircle = new GradientDrawable();
                 st.trashCircle.setShape(GradientDrawable.OVAL);
             }
-            st.trashCircle.setColor(androidx.core.graphics.ColorUtils.blendARGB(st.dark,
-                    view.getThemedColor(Theme.key_text_RedRegular), .15f));
+            st.trashCircle.setColor(st.dark);
             if (trash.getBackground() != st.trashCircle) {
                 trash.setBackground(st.trashCircle);
             }
@@ -1397,31 +1404,68 @@ public final class InputPlate {
                 FileLog.e(e);
             }
         }
-        final View track = (View) asType(field(view, "audioTimelineView"), View.class);
+        final boolean video = field(view, "videoToSendMessageObject") != null;
+        final View track = (View) asType(field(view, video ? "videoTimelineView" : "audioTimelineView"), View.class);
         final View panel = view.recordedAudioPanel;
+        if (st.previewTrack != track) restorePreviewTrack(st);
         if (track == null || panel == null || track.getWidth() <= 0 || panel.getWidth() <= 0
                 || !(track.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
             return;
         }
         try {
             final Rect pr = posInView(view, panel);
-            final int left = Math.round(210f * s - pr.left);
-            final int right = Math.round(pr.right - rightX(view.getWidth(), s, 870f)) + view.getMaterialPreviewResumeSpace();
-            final int h = Math.round(D);
-            final int bottom = Math.round(pr.bottom - (cy + D / 2f));
-            final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) track.getLayoutParams();
-            if (lp.leftMargin != left || lp.rightMargin != right || lp.height != h || lp.bottomMargin != bottom
-                    || lp.gravity != (Gravity.BOTTOM | Gravity.LEFT)) {
-                lp.gravity = Gravity.BOTTOM | Gravity.LEFT;
-                lp.leftMargin = left;
-                lp.rightMargin = right;
-                lp.height = h;
-                lp.bottomMargin = bottom;
-                track.setLayoutParams(lp);
+            // Same pill bounds as the composer with 4dp interior breathing room.
+            final Rect margins = st.previewMargins;
+            if (!previewTrackMargins(view.getWidth(), panel.getWidth(), panel.getHeight(),
+                    pr.left, pr.right, pr.bottom, s, cy, margins)) return;
+            final FrameLayout.LayoutParams current = (FrameLayout.LayoutParams) track.getLayoutParams();
+            if (st.previewTrack != track || !samePreviewTrackLayout(current, st.previewTrackApplied)) {
+                st.previewTrack = track;
+                st.previewTrackOriginal = new FrameLayout.LayoutParams(current);
             }
+            if (current.gravity == (Gravity.BOTTOM | Gravity.LEFT) && current.leftMargin == margins.left
+                    && current.rightMargin == margins.right && current.height == margins.top
+                    && current.bottomMargin == margins.bottom && st.previewTrackApplied != null
+                    && samePreviewTrackLayout(current, st.previewTrackApplied)) return;
+            final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(current);
+            lp.gravity = Gravity.BOTTOM | Gravity.LEFT;
+            lp.leftMargin = margins.left;
+            lp.rightMargin = margins.right;
+            lp.height = margins.top;
+            lp.bottomMargin = margins.bottom;
+            st.previewTrackApplied = new FrameLayout.LayoutParams(lp);
+            if (!samePreviewTrackLayout(current, lp)) track.setLayoutParams(lp);
         } catch (Throwable e) {
             FileLog.e(e);
         }
+    }
+
+    // Rect stores the track's left/right margins, height (top), and bottom margin.
+    private static boolean previewTrackMargins(int width, int panelWidth, int panelHeight,
+            int panelLeft, int panelRight, int panelBottom, float scale, float cy, Rect out) {
+        final int left = Math.max(0, Math.round(210f * scale - panelLeft) + AndroidUtilities.dp(4));
+        final int right = Math.max(0, Math.round(panelRight - rightX(width, scale, 870f)) + AndroidUtilities.dp(4));
+        final int height = Math.min(panelHeight, Math.min(Math.round(DIAM * scale), AndroidUtilities.dp(32)));
+        if (left + right >= panelWidth || height <= 0) return false;
+        final int bottom = Math.max(0, Math.min(panelHeight - height, Math.round(panelBottom - (cy + height / 2f))));
+        out.set(left, height, right, bottom);
+        return true;
+    }
+
+    private static boolean samePreviewTrackLayout(FrameLayout.LayoutParams a, FrameLayout.LayoutParams b) {
+        return a != null && b != null && a.gravity == b.gravity && a.width == b.width && a.height == b.height
+                && a.leftMargin == b.leftMargin && a.rightMargin == b.rightMargin
+                && a.topMargin == b.topMargin && a.bottomMargin == b.bottomMargin;
+    }
+
+    private static void restorePreviewTrack(State st) {
+        if (st.previewTrack != null && st.previewTrack.getLayoutParams() instanceof FrameLayout.LayoutParams current
+                && samePreviewTrackLayout(current, st.previewTrackApplied) && st.previewTrackOriginal != null) {
+            st.previewTrack.setLayoutParams(st.previewTrackOriginal);
+        }
+        st.previewTrack = null;
+        st.previewTrackApplied = null;
+        st.previewTrackOriginal = null;
     }
 
     /** Верх «таблетки» в координатах view; с кнопками «Ai»/«развернуть» она не ниже двух кругов друг над другом. */
@@ -1487,7 +1531,8 @@ public final class InputPlate {
         if (b.getParent() != st.tfc) {
             return;
         }
-        if (b.getVisibility() != View.VISIBLE || b.getWidth() <= 0 || busy) {
+        if (b.getVisibility() != View.VISIBLE || b.getWidth() <= 0
+                || busy && !(right && b == st.rich && view.isEditingMessage())) {
             return;
         }
         float D = DIAM * s;
@@ -1671,6 +1716,7 @@ public final class InputPlate {
 
         placeDone(view, st, s, cy);
         placeRight(view, st, s, cy);
+        placeTopButton(view, st, st.rich, true, s, cy, true);
         placeEditPanelAi(view, st, s);
         st.noattActive = true;
     }

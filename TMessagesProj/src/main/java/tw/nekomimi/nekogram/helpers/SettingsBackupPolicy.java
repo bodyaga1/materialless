@@ -15,9 +15,10 @@ final class SettingsBackupPolicy {
     static final String PROFILE_AVATAR_FRAME = "profile_avatar_frame";
     static final String PROFILE_AVATAR_CROP = "profile_avatar_photo_crop";
     static final String PROFILE_AVATAR_PALETTE = "profile_avatar_palette";
+    static final String COMPOSER_BUTTON_SHAPE = "composer_button_shape";
 
     static boolean avatarStyleInt(String key) {
-        return PROFILE_AVATAR_SHAPE.equals(key) || PROFILE_AVATAR_FRAME.equals(key) || PROFILE_AVATAR_CROP.equals(key);
+        return PROFILE_AVATAR_SHAPE.equals(key) || PROFILE_AVATAR_FRAME.equals(key) || PROFILE_AVATAR_CROP.equals(key) || COMPOSER_BUTTON_SHAPE.equals(key);
     }
     private static final Set<String> MAIN = keys(
             "saveToGallery", "autoplayGifs", "autoplayVideo", "mapPreviewType", "raiseToSpeak",
@@ -56,7 +57,7 @@ final class SettingsBackupPolicy {
             "selection_garland", "next_chat_preview", PROFILE_AVATAR_PALETTE);
     private static final Set<String> CLOUD_FEATURE_INT = keys(
             "plate_style", "scroll_blur_strength", "splash_speed", "scroll_appear_speed",
-            "scroll_appear_distance", "scroll_appear_scale", "scroll_appear_bounce", "profile_avatar_position", PROFILE_AVATAR_SHAPE, PROFILE_AVATAR_FRAME, PROFILE_AVATAR_CROP);
+            "scroll_appear_distance", "scroll_appear_scale", "scroll_appear_bounce", "profile_avatar_position", PROFILE_AVATAR_SHAPE, PROFILE_AVATAR_FRAME, PROFILE_AVATAR_CROP, COMPOSER_BUTTON_SHAPE);
     // This exact credential can only be used by the fixed Google transcription endpoint.
     // Do not sync custom-endpoint credentials, serialized AI services or account identifiers.
     private static final String GEMINI_TRANSCRIPTION_KEY = "TranscribeProviderGeminiApiKey";
@@ -89,6 +90,7 @@ final class SettingsBackupPolicy {
             case "fons_size": case "iv_font_size": return value >= 8 && value <= 40;
             case "bubbleRadius": return value >= 0 && value <= 32;
             case CHAT_BACKDROP: return value >= 0 && value <= 3;
+            case COMPOSER_BUTTON_SHAPE: return app.exteraless.features.AvatarShapeIds.composerAvailable(value);
             case PROFILE_AVATAR_SHAPE: return app.exteraless.features.AvatarShapeIds.available(value);
             case PROFILE_AVATAR_FRAME: return app.exteraless.settingslist.AvatarFrameValues.validPreference(value);
             case PROFILE_AVATAR_CROP: return app.exteraless.settingslist.AvatarPhotoCropValues.validPreference(value);

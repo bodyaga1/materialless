@@ -151,6 +151,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private RLottieDrawable switchCameraDrawable;
     private ImageView muteImageView;
     private float progress;
+    private app.exteraless.player.RoundVideoPlaybackProgress expressiveRecordingRing;
     private CameraInfo selectedCamera;
     private boolean isFrontface = true;
     private boolean initialCameraFront = true;
@@ -595,18 +596,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     private int plateOnLightColor;
-    private final int[] plateLocation = new int[2];
-    private boolean compactCameraRow;
-    private int cameraCenterOffset;
-
-    private boolean polishedCameraLayout() {
-        return plateTopProvider != null && app.exteraless.appearance.InputPlate.enabled();
-    }
-
-    private static int fitPreviewSize(int preferred, int width, int height, boolean wide) {
-        // Reserve the entire expanded zoom ruler and bottom recording controls, not just its pill.
-        return Math.max(1, Math.min(preferred, Math.min(width - dp(28), height - dp(wide ? 120 : 152))));
-    }
 
     private void stylePlateButton(FlashViews.ImageViewInvertable button, boolean on) {
         if (on) {
@@ -638,7 +627,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         stylePlateButton(flashButton, on);
         LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) flashButton.getLayoutParams();
         if (lp != null) {
-            lp.setMarginStart(on ? dp(8) : 0);
+            lp.leftMargin = on ? dp(8) : 0;
             flashButton.setLayoutParams(lp);
         }
     }
@@ -673,9 +662,10 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 flashButton.setColorFilter(plateIconFilter);
             }
             // низ кругов (без translation) должен быть выше верха подложки с зазором
-            getLocationOnScreen(plateLocation);
-            final float circlesBottom = plateLocation[1] + buttonsLayout.getBottom() - buttonsLayout.getPaddingBottom();
-            final float lift = Math.max(compactCameraRow ? dp(12) : 0f, circlesBottom - (plateTop - dp(10)));
+            final int[] loc = new int[2];
+            getLocationOnScreen(loc);
+            final float circlesBottom = loc[1] + buttonsLayout.getBottom() - buttonsLayout.getPaddingBottom();
+            final float lift = Math.max(0f, circlesBottom - (plateTop - dp(10)));
             if (Math.abs(buttonsLayout.getTranslationY() + lift) > 0.5f) {
                 buttonsLayout.setTranslationY(-lift);
             }
@@ -691,13 +681,12 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
      * По нему кнопка паузы встаёт на один уровень с ними.
      */
     public float getPlateButtonsCenterY() {
-        if (!plateButtonsOn || !isAttachedToWindow() || getVisibility() != VISIBLE || switchCameraButton.getHeight() == 0) {
+        if (!plateButtonsOn || !isAttachedToWindow() || getVisibility() != VISIBLE) {
             return -1f;
         }
         final int[] loc = new int[2];
         getLocationOnScreen(loc);
-        return loc[1] + buttonsLayout.getTop() + buttonsLayout.getTranslationY()
-                + switchCameraButton.getTop() + switchCameraButton.getHeight() / 2f;
+        return loc[1] + buttonsLayout.getTop() + buttonsLayout.getTranslationY() + dp(28);
     }
 
     private Boolean wasFlashing;
@@ -777,28 +766,13 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        final boolean polished = polishedCameraLayout();
-        final int width = MeasureSpec.getSize(widthMeasureSpec);
-        final int available = Math.max(0, MeasureSpec.getSize(heightMeasureSpec) - getPaddingBottom());
-        if (updateTextureViewSize || getVisibility() == VISIBLE && (polished || cameraCenterOffset != 0)) {
+        if (updateTextureViewSize) {
             int newSize;
-            if (available > width * 1.3f) {
+            if ((MeasureSpec.getSize(heightMeasureSpec) - getPaddingBottom()) > MeasureSpec.getSize(widthMeasureSpec) * 1.3f) {
                 newSize = AndroidUtilities.roundPlayingMessageSize;
             } else {
                 newSize = AndroidUtilities.roundMessageSize;
             }
-            compactCameraRow = polished && width >= dp(540) && available < dp(400);
-            cameraCenterOffset = 0;
-            if (polished) {
-                newSize = fitPreviewSize(newSize, width, available, compactCameraRow);
-                cameraCenterOffset = -Math.min(dp(20), available / 8);
-                if (!compactCameraRow) {
-                    // A short split-screen keeps as much camera as possible while leaving the bottom controls clear.
-                    cameraCenterOffset = Math.min(cameraCenterOffset, (available - newSize) / 2 - dp(140));
-                }
-                cameraCenterOffset = Math.max(cameraCenterOffset, (newSize - available) / 2);
-            }
-            zoomSlider.setPolishedPosition(polished, compactCameraRow, cameraCenterOffset);
             if (newSize != textureViewSize) {
                 textureViewSize = newSize;
                 textureOverlayView.getLayoutParams().width = textureOverlayView.getLayoutParams().height = textureViewSize;
@@ -819,12 +793,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         final int flashHeightSpec = MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY);
         flashViews.backgroundView.measure(flashWidthSpec, flashHeightSpec);
         flashViews.foregroundView.measure(flashWidthSpec, flashHeightSpec);
-    }
-
-    @Override
-    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-        super.onLayout(changed, left, top, right, bottom);
-        updateTranslationY();
     }
 
     private boolean checkPointerIds(MotionEvent ev) {
@@ -868,6 +836,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        if (expressiveRecordingRing != null) expressiveRecordingRing.resetMotion();
         cancelCameraFlip();
         cancelZoomGestures();
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.fileUploaded);
@@ -928,33 +897,28 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     protected void onDraw(Canvas canvas) {
         float x = cameraContainer.getX();
         float y = cameraContainer.getY();
-        final boolean polished = polishedCameraLayout();
-        final int gap = dp(polished ? 5 : 8);
-        rect.set(x - gap, y - gap, x + cameraContainer.getMeasuredWidth() + gap, y + cameraContainer.getMeasuredHeight() + gap);
+        rect.set(x - dp(8), y - dp(8), x + cameraContainer.getMeasuredWidth() + dp(8), y + cameraContainer.getMeasuredHeight() + dp(8));
         if (recording) {
             recordedTime = System.currentTimeMillis() - recordStartTime + recordPlusTime;
             progress = Math.min(1f, recordedTime / 60000.0f);
             invalidate();
         }
 
-        if (progress != 0 || polished && recording && cameraContainer.getAlpha() > 0) {
-            final int alpha = paint.getAlpha();
-            paint.setStrokeWidth(dp(polished ? 2 : 3));
+        if (progress != 0) {
             canvas.save();
             if (!flipAnimationInProgress) {
                 canvas.scale(cameraContainer.getScaleX(), cameraContainer.getScaleY(), rect.centerX(), rect.centerY());
             }
-            if (polished) {
-                final int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
-                paint.setColor(accent);
-                paint.setAlpha(Math.round(alpha * .20f));
-                canvas.drawOval(rect, paint);
-                paint.setAlpha(alpha);
+            if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+                if (expressiveRecordingRing == null) {
+                    expressiveRecordingRing = new app.exteraless.player.RoundVideoPlaybackProgress();
+                }
+                expressiveRecordingRing.drawRecording(canvas, rect, progress, paint.getAlpha() / 255f,
+                        Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), this, recording);
             } else {
-                paint.setColor(0xffffffff);
-                paint.setAlpha(alpha);
+                if (expressiveRecordingRing != null) expressiveRecordingRing.resetMotion();
+                canvas.drawArc(rect, -90, 360 * progress, false, paint);
             }
-            canvas.drawArc(rect, -90, 360 * progress, false, paint);
             canvas.restore();
         }
     }
@@ -1079,6 +1043,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             updateFlash();
             recordedTime = 0;
             progress = 0;
+            if (expressiveRecordingRing != null) expressiveRecordingRing.resetMotion();
         }
         cancelled = false;
         file = null;
@@ -1301,11 +1266,9 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     private void updateTranslationY() {
-        final float translationY = animationTranslationY + panTranslationY + cameraCenterOffset;
+        final float translationY = animationTranslationY + panTranslationY;
         textureOverlayView.setTranslationY(translationY);
         cameraContainer.setTranslationY(translationY);
-        if (polishedCameraLayout()) muteImageView.setTranslationY(translationY);
-        else if (muteImageView.getTranslationY() != 0) muteImageView.setTranslationY(0);
 
         final float cameraBottom = translationY + textureViewSize / 2f + dp(8);
         final float bottomControlsTop = getMeasuredHeight() / 2f - internalPaddingBottom;

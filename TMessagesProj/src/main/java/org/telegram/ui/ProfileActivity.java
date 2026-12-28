@@ -2259,6 +2259,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             textPaint.setTextSize(AndroidUtilities.dpf2(15f));
             backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             backgroundPaint.setColor(0x26000000);
+            avatarsViewPager.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> invalidateIndicatorRect(false));
             animator = ValueAnimator.ofFloat(0f, 1f);
             animator.setInterpolator(CubicBezierInterpolator.EASE_BOTH);
             animator.addUpdateListener(a -> {
@@ -2400,21 +2401,54 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 overlaysView.saveCurrentPageProgress();
             }
             overlaysView.invalidate();
+            updateIndicatorRect();
+            invalidate();
+        }
+
+        private void updateIndicatorRect() {
             final float textWidth = textPaint.measureText(getCurrentTitle());
-            indicatorRect.right = getMeasuredWidth() - dp(54f);
-            indicatorRect.left = indicatorRect.right - (textWidth + dpf2(16f));
-            indicatorRect.top = (actionBar != null && actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0) + dp(15f);
-            indicatorRect.bottom = indicatorRect.top + dp(26);
+            if (expressiveProfile == null) {
+                indicatorRect.right = getMeasuredWidth() - dp(54f);
+                indicatorRect.left = indicatorRect.right - (textWidth + dpf2(16f));
+                indicatorRect.top = (actionBar != null && actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0) + dp(15f);
+                indicatorRect.bottom = indicatorRect.top + dp(26);
+                setPivotX(indicatorRect.centerX());
+                setPivotY(indicatorRect.centerY());
+                return;
+            }
+            // Pager, indicator and title are siblings of avatarContainer2, so the coordinates agree.
+            final float center = avatarsViewPager.getX() + avatarsViewPager.getWidth() / 2f;
+            final float photoBottom = avatarsViewPager.getY() + avatarsViewPager.getHeight();
+            final float controlsTop = photoBottom - getActionsExtraHeight();
+            // The profile name/status sit immediately above the actions; the counter sits above both.
+            float bottom = controlsTop - dp(68);
+            if (currentExpandAnimatorValue >= .95f && nameTextView != null && nameTextView.getHeight() > 0) {
+                final float nameTop = nameTextView.getY() + nameTextView.getPivotY() * (1f - nameTextView.getScaleY());
+                if (nameTop >= controlsTop - dp(130)) bottom = Math.min(bottom, nameTop - dp(8));
+            }
+            final float half = (textWidth + dpf2(16f)) / 2f;
+            final float topLimit = getHeaderBarHeight() + dp(6);
+            if (bottom - dp(26) < topLimit) {
+                indicatorRect.setEmpty();
+                return;
+            }
+            indicatorRect.set(center - half, bottom - dp(26), center + half, bottom);
             setPivotX(indicatorRect.centerX());
             setPivotY(indicatorRect.centerY());
-            invalidate();
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
-            final float radius = AndroidUtilities.dpf2(12);
+            updateIndicatorRect();
+            if (indicatorRect.isEmpty()) return;
+            final boolean material = expressiveProfile != null;
+            final int fill = material ? getThemedColor(Theme.key_windowBackgroundWhite) | 0xff000000 : 0x26000000;
+            backgroundPaint.setColor(fill);
+            textPaint.setColor(material ? app.exteraless.settingslist.ExpressiveStyle.ink(fill) : Color.WHITE);
+            final float radius = material ? indicatorRect.height() / 2f : AndroidUtilities.dpf2(12);
             canvas.drawRoundRect(indicatorRect, radius, radius, backgroundPaint);
-            canvas.drawText(getCurrentTitle(), indicatorRect.centerX(), indicatorRect.top + AndroidUtilities.dpf2(18.5f), textPaint);
+            canvas.drawText(getCurrentTitle(), indicatorRect.centerX(), material ? indicatorRect.centerY()
+                    - (textPaint.ascent() + textPaint.descent()) / 2f : indicatorRect.top + AndroidUtilities.dpf2(18.5f), textPaint);
         }
 
         private String getCurrentTitle() {
@@ -4967,6 +5001,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (user == null || TextUtils.isEmpty(user.phone)) {
                     return;
                 }
+                if (BuiltInFeatures.expressiveSettings()) {
+                    showExpressivePhoneActions(user, true);
+                    return;
+                }
                 String number = PhoneFormat.getInstance().format("+" + user.phone);
                 BottomBuilder builder = new BottomBuilder(getParentActivity());
                 builder.addTitle(number);
@@ -5002,6 +5040,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             } else if (position == phoneRow) {
                 final TLRPC.User user = getMessagesController().getUser(userId);
                 if (user == null || TextUtils.isEmpty(user.phone)) {
+                    return;
+                }
+                if (BuiltInFeatures.expressiveSettings()) {
+                    showExpressivePhoneActions(user, false);
                     return;
                 }
                 String number = PhoneFormat.getInstance().format("+" + user.phone);
@@ -7243,11 +7285,53 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         avatarImage.setRoundRadiusForExpand((int) AndroidUtilities.lerp(getSmallAvatarRoundRadius(), 0f, currentExpandAnimatorValue));
     }
 
+    private void showExpressivePhoneActions(TLRPC.User user, boolean ownNumber) {
+        if (getParentActivity() == null) return;
+        final int account = currentAccount;
+        final long owner = getUserConfig().getClientUserId(), profilePeer = userId;
+        final long phonePeer = user.id;
+        final String phone = user.phone;
+        final String number = PhoneFormat.getInstance().format("+" + phone);
+        final Context context = getParentActivity();
+        final boolean[] handled = {false};
+        java.util.function.Consumer<Runnable> run = action -> {
+            if (handled[0] || isFinished || owner == 0 || currentAccount != account || userId != profilePeer
+                    || getParentActivity() != context || getUserConfig().getClientUserId() != owner) return;
+            TLRPC.User current = ownNumber ? getUserConfig().getCurrentUser() : getMessagesController().getUser(phonePeer);
+            if (current == null || current.id != phonePeer || !TextUtils.equals(phone, current.phone)) return;
+            handled[0] = true;
+            action.run();
+        };
+        app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(context, resourcesProvider, number);
+        if (ownNumber) sheet.addAction(getString(R.string.Edit), R.drawable.msg_edit, false, () -> run.accept(() ->
+                presentFragment(new ActionIntroActivity(ActionIntroActivity.ACTION_TYPE_CHANGE_PHONE_NUMBER))));
+        sheet.addAction(getString(R.string.Call), R.drawable.msg_calls, false, () -> run.accept(() -> AlertUtil.call(phone)));
+        sheet.addAction(getString(R.string.Copy), R.drawable.msg_copy, false, () -> run.accept(() -> AlertUtil.copyAndAlert(number, this)));
+        sheet.addAction(getString(R.string.ShareContact), R.drawable.msg_share, false, () -> run.accept(() -> {
+            Bundle args = new Bundle();
+            args.putBoolean("onlySelect", true);
+            args.putInt("dialogsType", 3);
+            args.putString("selectAlertString", getString(R.string.SendContactToText));
+            args.putString("selectAlertStringGroup", getString(R.string.SendContactToGroupText));
+            DialogsActivity fragment = new DialogsActivity(args);
+            fragment.setDelegate(ProfileActivity.this);
+            presentFragment(fragment);
+        }));
+        sheet.addAction(getString(R.string.Hide), R.drawable.msg_disable, false, () -> run.accept(() -> {
+            hideNumber = true;
+            updateListAnimated(false);
+        }));
+        showDialog(sheet);
+    }
+
     private void onGiftPermiumClicked() {
         TLRPC.User recipient = userId > 0 ? getMessagesController().getUser(userId) : null;
         if (recipient != null && !recipient.bot && recipient.id != getUserConfig().getClientUserId()) {
-            app.exteraless.gifts.VisualGiftSheet.choose(getContext(), currentAccount, recipient, getResourceProvider(),
-                    this::openTelegramGiftSheet, null);
+            final int account = currentAccount;
+            final long owner = getUserConfig().getClientUserId(), peer = userId;
+            app.exteraless.gifts.VisualGiftSheet.choose(getContext(), account, recipient, getResourceProvider(),
+                    this::openTelegramGiftSheet, null, () -> !isFinished && currentAccount == account
+                            && userId == peer && getUserConfig().getClientUserId() == owner);
         } else {
             openTelegramGiftSheet();
         }
@@ -19707,15 +19791,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void setUserAlias() {
-        TLRPC.User user = getMessagesController().getUser(userId);
-        if (user == null) {
-            return;
-        }
-        final boolean[] restoringServerName = {false};
+        final TLRPC.User user = getMessagesController().getUser(userId);
+        if (user == null || getParentActivity() == null) return;
+        final int account = currentAccount;
+        final long owner = getUserConfig().getClientUserId(), peer = userId;
+        final Context context = getParentActivity();
+        final java.util.function.BooleanSupplier valid = () -> !isFinished && owner != 0 && currentAccount == account
+                && userId == peer && getParentActivity() == context && getUserConfig().getClientUserId() == owner;
+        final boolean[] restoringServerName = {false}, handled = {false};
         final String[] restoredServerName = {null};
-        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
-        builder.setTitle(getString(R.string.SetLocalName));
-        final EditTextBoldCursor editText = new EditTextBoldCursor(getParentActivity()) {
+        final EditTextBoldCursor editText = new EditTextBoldCursor(context) {
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(dp(64), MeasureSpec.EXACTLY));
@@ -19724,7 +19809,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         editText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
         editText.setTextColor(getThemedColor(Theme.key_dialogTextBlack));
         editText.setHintText(getString(R.string.Name));
-        String existingOverride = LocalNameHelper.getUserNameOverride(userId);
+        String existingOverride = LocalNameHelper.getUserNameOverride(peer);
         editText.setText(Objects.requireNonNullElseGet(existingOverride, () -> UserObject.getUserName(user)));
         editText.setHeaderHintColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueHeader));
         editText.setSingleLine(true);
@@ -19735,102 +19820,122 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         editText.setBackground(null);
         editText.requestFocus();
         editText.setPadding(0, 0, 0, 0);
-        builder.setView(editText);
-        builder.setPositiveButton(getString(R.string.OK),
-                (dialogInterface, i) -> {
-                    String newName = editText.getText().toString().trim();
-                    if (restoredServerName[0] != null && newName.equals(restoredServerName[0])) {
-                        LocalNameHelper.clearUserNameOverride(userId);
-                        getMessagesController().loadFullUser(user, 0, true);
-                    } else if (existingOverride != null) {
-                        if (newName.equals(existingOverride)) {
-                            return;
-                        }
-                        if (newName.isEmpty()) {
-                            LocalNameHelper.clearUserNameOverride(userId);
-                            getMessagesController().loadFullUser(user, 0, true);
-                        } else {
-                            LocalNameHelper.setUserNameOverride(userId, newName);
-                            user.first_name = newName;
-                            user.last_name = "";
-                        }
-                    } else {
-                        if (newName.isEmpty() || newName.equals(UserObject.getUserName(user))) {
-                            return;
-                        }
-                        LocalNameHelper.setUserNameOverride(userId, newName);
-                        user.first_name = newName;
-                        user.last_name = "";
+        Runnable save = () -> {
+            if (handled[0] || !valid.getAsBoolean()) return;
+            handled[0] = true;
+            TLRPC.User current = getMessagesController().getUser(peer);
+            if (current == null) return;
+            String newName = editText.getText().toString().trim();
+            if (restoredServerName[0] != null && newName.equals(restoredServerName[0])) {
+                LocalNameHelper.clearUserNameOverride(peer);
+                getMessagesController().loadFullUser(current, 0, true);
+            } else if (existingOverride != null) {
+                if (newName.equals(existingOverride)) return;
+                if (newName.isEmpty()) {
+                    LocalNameHelper.clearUserNameOverride(peer);
+                    getMessagesController().loadFullUser(current, 0, true);
+                } else {
+                    LocalNameHelper.setUserNameOverride(peer, newName);
+                    current.first_name = newName;
+                    current.last_name = "";
+                }
+            } else {
+                if (newName.isEmpty() || newName.equals(UserObject.getUserName(current))) return;
+                LocalNameHelper.setUserNameOverride(peer, newName);
+                current.first_name = newName;
+                current.last_name = "";
+            }
+            updateProfileData(true);
+            getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_NAME);
+            AndroidUtil.performHapticFeedback();
+        };
+        java.util.function.BiConsumer<TextView, java.util.function.BooleanSupplier> bindRestore = (button, alive) -> {
+            final Drawable[] original = button.getCompoundDrawables();
+            final int padding = button.getCompoundDrawablePadding();
+            button.setOnClickListener(v -> {
+                if (restoringServerName[0] || !valid.getAsBoolean() || !alive.getAsBoolean()) return;
+                restoringServerName[0] = true;
+                CircularProgressDrawable spinner = new CircularProgressDrawable(button.getCurrentTextColor());
+                button.setCompoundDrawablePadding(dp(6));
+                if (LocaleController.isRTL) {
+                    button.setCompoundDrawablesWithIntrinsicBounds(original[0], original[1], spinner, original[3]);
+                } else {
+                    button.setCompoundDrawablesWithIntrinsicBounds(spinner, original[1], original[2], original[3]);
+                }
+                ChatsHelper.getInstance(account).loadServerUserName(peer, classGuid, (name, error) -> {
+                    restoringServerName[0] = false;
+                    button.setCompoundDrawablesWithIntrinsicBounds(original[0], original[1], original[2], original[3]);
+                    button.setCompoundDrawablePadding(padding);
+                    if (!valid.getAsBoolean() || !alive.getAsBoolean()) return;
+                    if (error != null) {
+                        AlertUtil.showToast(error);
+                        return;
                     }
-                    updateProfileData(true);
-                    getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_NAME);
-                    AndroidUtil.performHapticFeedback();
+                    if (TextUtils.isEmpty(name)) {
+                        AlertUtil.showToast(getString(R.string.UnknownError));
+                        return;
+                    }
+                    restoredServerName[0] = name;
+                    editText.setText(name);
+                    editText.setSelection(0, editText.getText().length());
+                    editText.requestFocus();
                 });
+            });
+        };
+        if (BuiltInFeatures.expressiveSettings()) {
+            app.exteraless.settingslist.ExpressiveStyle palette = new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider);
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    context, resourcesProvider, getString(R.string.SetLocalName), true);
+            final int inputFill = app.exteraless.settingslist.ExpressiveStyle.mix(palette.surface, palette.primary, .09f);
+            editText.setTextColor(palette.text);
+            editText.setHintColor(palette.secondary);
+            editText.setHintTextColor(palette.secondary);
+            editText.setTransformHintToHeader(false);
+            editText.setLineColors(0, 0, 0);
+            editText.setCursorColor(palette.primary);
+            editText.setHandlesColor(palette.primary);
+            editText.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(inputFill, 24, 24));
+            editText.setPaddingRelative(dp(16), 0, dp(16), 0);
+            sheet.addContentView(editText);
+            TextView restore = app.exteraless.settingslist.ExpressiveStyle.label(context, getString(R.string.Restore), 16, palette.primary, true);
+            restore.setGravity(Gravity.CENTER);
+            restore.setMinHeight(dp(52));
+            restore.setPadding(dp(12), dp(12), dp(12), dp(12));
+            restore.setBackground(app.exteraless.settingslist.ExpressiveStyle.ripple(
+                    app.exteraless.settingslist.ExpressiveStyle.shape(inputFill, 20, 20), palette.primary));
+            sheet.addContentView(restore);
+            bindRestore.accept(restore, () -> sheet.isShowing() && !sheet.isDismissed());
+            sheet.addConfirmationButtons(getString(R.string.Cancel), getString(R.string.Save), false, () -> {
+                AndroidUtilities.hideKeyboard(editText);
+                save.run();
+            });
+            sheet.setOnShowListener(dialog -> {
+                editText.requestFocus();
+                editText.setSelection(0, editText.getText().length());
+                editText.postDelayed(() -> {
+                    if (sheet.isShowing() && !sheet.isDismissed() && valid.getAsBoolean()) AndroidUtilities.showKeyboard(editText);
+                }, 120);
+            });
+            showDialog(sheet);
+            return;
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
+        builder.setTitle(getString(R.string.SetLocalName));
+        builder.setView(editText);
+        builder.setPositiveButton(getString(R.string.OK), (dialogInterface, i) -> save.run());
         builder.setNeutralButton(getString(R.string.Restore), null);
         builder.setNegativeButton(getString(R.string.Cancel), null);
         AlertDialog alertDialog = builder.create();
         alertDialog.setOnShowListener(dialog -> {
             editText.requestFocus();
             AndroidUtilities.showKeyboard(editText);
-
             View restoreButton = alertDialog.getButton(Dialog.BUTTON_NEUTRAL);
-            if (restoreButton instanceof TextView restoreButtonTextView) {
-                Drawable[] originalButtonDrawables = restoreButtonTextView.getCompoundDrawables();
-                Drawable originalDrawableLeft = originalButtonDrawables[0];
-                Drawable originalDrawableTop = originalButtonDrawables[1];
-                Drawable originalDrawableRight = originalButtonDrawables[2];
-                Drawable originalDrawableBottom = originalButtonDrawables[3];
-                int originalCompoundDrawablePadding = restoreButtonTextView.getCompoundDrawablePadding();
-
-                restoreButtonTextView.setOnClickListener(v -> {
-                    if (restoringServerName[0]) {
-                        return;
-                    }
-                    restoringServerName[0] = true;
-
-                    CircularProgressDrawable spinner = new CircularProgressDrawable(restoreButtonTextView.getCurrentTextColor());
-                    restoreButtonTextView.setCompoundDrawablePadding(dp(6));
-                    if (LocaleController.isRTL) {
-                        restoreButtonTextView.setCompoundDrawablesWithIntrinsicBounds(
-                                originalDrawableLeft, originalDrawableTop, spinner, originalDrawableBottom
-                        );
-                    } else {
-                        restoreButtonTextView.setCompoundDrawablesWithIntrinsicBounds(
-                                spinner, originalDrawableTop, originalDrawableRight, originalDrawableBottom
-                        );
-                    }
-
-                    ChatsHelper.getInstance(currentAccount).loadServerUserName(userId, classGuid, (name, error) -> {
-                        restoringServerName[0] = false;
-                        restoreButtonTextView.setCompoundDrawablesWithIntrinsicBounds(
-                                originalDrawableLeft, originalDrawableTop, originalDrawableRight, originalDrawableBottom
-                        );
-                        restoreButtonTextView.setCompoundDrawablePadding(originalCompoundDrawablePadding);
-                        if (!alertDialog.isShowing()) {
-                            return;
-                        }
-                        if (error != null) {
-                            AlertUtil.showToast(error);
-                            return;
-                        }
-                        if (TextUtils.isEmpty(name)) {
-                            AlertUtil.showToast(getString(R.string.UnknownError));
-                            return;
-                        }
-                        restoredServerName[0] = name;
-                        editText.setText(name);
-                        editText.setSelection(0, editText.getText().length());
-                        editText.requestFocus();
-                    });
-                });
-            }
+            if (restoreButton instanceof TextView textView) bindRestore.accept(textView, alertDialog::isShowing);
         });
         alertDialog.show();
         ViewGroup.MarginLayoutParams layoutParams = (ViewGroup.MarginLayoutParams) editText.getLayoutParams();
         if (layoutParams != null) {
-            if (layoutParams instanceof FrameLayout.LayoutParams lp) {
-                lp.gravity = Gravity.CENTER_HORIZONTAL;
-            }
+            if (layoutParams instanceof FrameLayout.LayoutParams lp) lp.gravity = Gravity.CENTER_HORIZONTAL;
             layoutParams.rightMargin = layoutParams.leftMargin = dp(24);
             layoutParams.height = dp(36);
             editText.setLayoutParams(layoutParams);

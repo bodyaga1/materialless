@@ -66,6 +66,14 @@ public class BackupPolicyHarness {
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "expressive_settings", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "material_motion", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "large_settings_cards", true));
+        yes(SettingsBackupPolicy.allowsKey("materialless_features", "composer_button_shape", true));
+        yes(SettingsBackupPolicy.allowsKey("materialless_features", "composer_button_shape", false));
+        yes(SettingsBackupPolicy.expectedKind("materialless_features", "composer_button_shape") == SettingsBackupPolicy.Kind.INT);
+        yes(SettingsBackupPolicy.cloudKind("materialless_features", "composer_button_shape", false) == SettingsBackupPolicy.Kind.INT);
+        yes(SettingsBackupPolicy.validCloudInt("composer_button_shape", 0));
+        yes(SettingsBackupPolicy.validCloudInt("composer_button_shape", 39));
+        no(SettingsBackupPolicy.validCloudInt("composer_button_shape", 9));
+        no(SettingsBackupPolicy.validCloudInt("composer_button_shape", 54));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "profile_avatar_shape", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "profile_avatar_shape", false));
         yes(SettingsBackupPolicy.expectedKind("materialless_features", "profile_avatar_shape") == SettingsBackupPolicy.Kind.INT);
