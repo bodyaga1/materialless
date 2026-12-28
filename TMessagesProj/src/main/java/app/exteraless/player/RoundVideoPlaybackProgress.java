@@ -142,7 +142,7 @@ public final class RoundVideoPlaybackProgress {
         float gap = splitGap(radius, progress);
         float middle = -90f + 360f * progress;
         drawSegment(canvas, cx, cy, radius, middle + gap / 2f, 270f - gap / 2f, stroke,
-                amplitude, muted, opacity * .88f, false);
+                0f, muted, opacity * .88f, false);
         drawSegment(canvas, cx, cy, radius, -90f + gap / 2f, middle - gap / 2f, stroke,
                 amplitude, active, opacity, true);
     }
@@ -173,22 +173,21 @@ public final class RoundVideoPlaybackProgress {
             canvas.drawCircle(cx + radius * (float) Math.cos(angle), cy + radius * (float) Math.sin(angle), stroke / 2f, paint);
             return;
         }
-        boolean useWave = amplitude > 0f && innerLength >= dpf2(8f);
+        boolean useWave = highlight && amplitude > 0f && innerLength >= dpf2(8f);
         if (useWave) {
             wave.rewind();
-            point(cx, cy, radius, (float) Math.toRadians(start), true);
-            float step = Math.max(1f, dpf2(.8f)), taper = dpf2(3f);
-            // Anchor both segments to the same angular wave, not their moving start.
-            // A whole number of wavelengths closes the phase at the 12 o'clock seam.
+            float step = Math.max(1f, dpf2(.8f));
+            // As in the seek bar, the elapsed wave moves over its entire length, including
+            // its caps. Only the radius changes; the angular progress and gap stay fixed.
             int cycles = Math.max(1, Math.round(TAU * radius / dpf2(WAVE_LENGTH_DP)));
             float startAngle = (float) Math.toRadians(start);
-            for (float distance = step; distance < innerLength; distance += step) {
-                float angle = startAngle + distance / radius;
-                float envelope = Math.min(1f, Math.min(distance, innerLength - distance) / taper);
-                float r = radius + amplitude * envelope * (float) Math.sin(phase + (angle + TAU / 4f) * cycles);
-                point(cx, cy, r, angle, false);
+            for (float distance = 0f; ; distance += step) {
+                boolean last = distance >= innerLength;
+                float angle = last ? (float) Math.toRadians(end) : startAngle + distance / radius;
+                float r = radius + amplitude * (float) Math.sin(phase + (angle + TAU / 4f) * cycles);
+                point(cx, cy, r, angle, distance == 0f);
+                if (last) break;
             }
-            point(cx, cy, radius, (float) Math.toRadians(end), false);
         }
         if (highlight) {
             // A slim contrast rim keeps the active color readable over bright and dark frames.

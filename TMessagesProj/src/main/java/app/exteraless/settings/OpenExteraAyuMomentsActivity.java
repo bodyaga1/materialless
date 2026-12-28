@@ -55,7 +55,7 @@ import tw.nekomimi.nekogram.settings.GhostModeActivity;
 import tw.nekomimi.nekogram.ui.cells.HeaderCell;
 import xyz.nextalone.nagram.NaConfig;
 
-public class OpenExteraAyuMomentsActivity extends BaseNekoSettingsActivity {
+public class OpenExteraAyuMomentsActivity extends MateriallessSectionSettingsActivity {
 
     private static final int TYPE_EXPANDABLE_SWITCH = 104;
     private static final int TYPE_ROUND_CHECK = 105;

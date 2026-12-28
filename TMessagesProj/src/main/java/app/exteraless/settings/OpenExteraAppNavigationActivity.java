@@ -203,6 +203,7 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
             }
         };
         listView.setSettingsSections();
+        listView.setUniversalSettingsGroupStyles();
         listView.adapter.setApplyBackground(false);
         listView.allowReorder(true);
         // Именно на списке, а не на адаптере: ItemTouchHelper создаётся и цепляется

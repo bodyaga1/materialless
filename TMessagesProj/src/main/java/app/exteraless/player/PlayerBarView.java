@@ -71,6 +71,7 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
         barBg.setCornerRadius(cardRadius);
         barBg.setColor(colors.primaryContainer | 0xff000000);
         setBackground(barBg);
+        setClipToOutline(true);
         setOnClickListener(v -> onOpen.run());
         setContentDescription(getString(R.string.OEPlayerOpen));
 
@@ -149,6 +150,7 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
         cardRadius = shape == PlayerStyle.MINI_SHAPE_PILL ? height / 2f
                 : dp(shape == PlayerStyle.MINI_SHAPE_SQUARE ? 10 : 20);
         barBg.setCornerRadius(cardRadius);
+        invalidateOutline();
         barBg.setColor((colors.primaryContainer | 0xff000000));
         barBg.invalidateSelf();
 

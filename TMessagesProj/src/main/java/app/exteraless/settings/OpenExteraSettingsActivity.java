@@ -23,7 +23,7 @@ import tw.nekomimi.nekogram.ui.cells.HeaderCell;
  * Структура повторяет настройки exteraGram: About-шапка + категории с иконками.
  * Открывается из главных настроек (SettingsActivity, id 102).
  */
-public class OpenExteraSettingsActivity extends BaseNekoSettingsActivity {
+public class OpenExteraSettingsActivity extends MateriallessSectionSettingsActivity {
 
     private static final int MENU_CLOUD = 1;
     private static final int MENU_SEARCH = 2;

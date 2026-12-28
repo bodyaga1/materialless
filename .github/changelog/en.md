@@ -1,3 +1,47 @@
+## 1.9.4 v4
+
+**Profiles, media and appearance**
+- Improved collapsed group and channel avatar quality by loading a larger image with the thumbnail as a temporary fallback.
+- Removed dark corners from the mini-player. Media viewing and send-preview headers now use separate buttons and a title pill in the shared materialless palette; the selected-item counter no longer overlaps the title.
+- The music-player style chooser is a centered dialog with the selected option and a Cancel action.
+- Cards and shaped icon backgrounds are consistent within each materialless settings subsection.
+- Press feedback for adding contacts or participants is limited to the action pill.
+
+**Round videos and voice messages**
+- The M3E wave travels smoothly along the entire elapsed portion of the ring during round-video recording and playback. The remaining track is a muted flat arc; the wave straightens on pause or when motion is restricted.
+- The recording send button keeps its normal size and selected shape. Pausing a round video no longer enlarges the button.
+
+**Fixes**
+- Group profiles request the correct linked-channel preview; empty or failed responses no longer leave the gray loading placeholders indefinitely.
+- Fixed unexpected expansion of Media and Saved tabs during profile updates.
+- Disabled plugins can be removed after refreshing the list: the action uses the current registration.
+- Improved plugin installation on filesystems that forbid hard links: supported Android 11+ devices use safe atomic publication without overwriting an unrelated file. If unavailable, the report includes the reason. Compatibility and permission checks remain in place.
+
+**Build**
+- Beta 4 includes previous Betas 1–3 and Stable 1.9.3. Android build code 1365; Stable is unchanged.
+
+## 1.9.4-beta.4
+
+**Profiles, media and appearance**
+- Improved collapsed group and channel avatar quality by loading a larger image with the thumbnail as a temporary fallback.
+- Removed dark corners from the mini-player. Media viewing and send-preview headers now use separate buttons and a title pill in the shared materialless palette; the selected-item counter no longer overlaps the title.
+- The music-player style chooser is a centered dialog with the selected option and a Cancel action.
+- Cards and shaped icon backgrounds are consistent within each materialless settings subsection.
+- Press feedback for adding contacts or participants is limited to the action pill.
+
+**Round videos and voice messages**
+- The M3E wave travels smoothly along the entire elapsed portion of the ring during round-video recording and playback. The remaining track is a muted flat arc; the wave straightens on pause or when motion is restricted.
+- The recording send button keeps its normal size and selected shape. Pausing a round video no longer enlarges the button.
+
+**Fixes**
+- Group profiles request the correct linked-channel preview; empty or failed responses no longer leave the gray loading placeholders indefinitely.
+- Fixed unexpected expansion of Media and Saved tabs during profile updates.
+- Disabled plugins can be removed after refreshing the list: the action uses the current registration.
+- Improved plugin installation on filesystems that forbid hard links: supported Android 11+ devices use safe atomic publication without overwriting an unrelated file. If unavailable, the report includes the reason. Compatibility and permission checks remain in place.
+
+**Build**
+- Beta 4 includes previous Betas 1–3 and Stable 1.9.3. Android build code 1365; Stable is unchanged.
+
 ## 1.9.3-beta.3
 
 **First launch and settings**

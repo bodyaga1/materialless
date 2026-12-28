@@ -53,7 +53,7 @@ import tw.nekomimi.nekogram.utils.AndroidUtil;
  * Экран «Other» раздела openExtera — повторяет Other из exteraGram
  * (секция Google + управление настройками).
  */
-public class OpenExteraOtherActivity extends BaseNekoSettingsActivity {
+public class OpenExteraOtherActivity extends MateriallessSectionSettingsActivity {
 
     /** Кнопка удаления остаётся заблокированной 30 секунд. */
     private static final long DELETE_ACCOUNT_DELAY = 30_000L;

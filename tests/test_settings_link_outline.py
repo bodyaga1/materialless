@@ -98,6 +98,7 @@ class RecyclerListView extends RecyclerView {
     static class StateSet { static int[] NOTHING = new int[]{}; }
     static class Theme { static int key_windowBackgroundWhiteBlueText4=77; static int getColor(int key,Object provider){if(key!=77||!"local-theme".equals(provider))throw new AssertionError("local palette");return 0xffaa3366;} }
     boolean drawSelection=true,materialSettings,ignoreClipChild,pending;
+    WeakHashMap<View,Integer> appliedSettingsGroupSeeds;
     Drawable selectorDrawable=new Drawable(); Object resourcesProvider="local-theme",sectionsItemDecoration;
     Object onItemLongClickListener,onItemClickListenerExtended; ScrollMotion materialScroll;
     View selectorView; RecyclerView.ViewHolder holder; int highlightPosition=NO_POSITION; String highlightedSettingKey;

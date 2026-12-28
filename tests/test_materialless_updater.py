@@ -594,6 +594,16 @@ public class SaveHeaderTest {
                 "org/telegram/messenger/NotificationCenter.java": "package org.telegram.messenger;public class NotificationCenter {public static int localFolderIconsChanged=1;public static NotificationCenter getInstance(int a){return new NotificationCenter();}public void postNotificationName(int id){}}",
                 "org/telegram/messenger/MediaDataController.java": "package org.telegram.messenger;public class MediaDataController {public static MediaDataController getInstance(int a){return new MediaDataController();}public void buildShortcuts(){}}",
                 "android/os/Build.java": 'package android.os;public class Build {public static final class VERSION {public static int SDK_INT=37;}public static String MANUFACTURER="Nothing";}',
+                "app/exteraless/settingslist/ExpressiveChoiceDialog.java": """
+package app.exteraless.settingslist;
+import java.util.function.IntConsumer;
+public class ExpressiveChoiceDialog {
+    public record Choice(String[] options, int selected, IntConsumer click) {}
+    public static Choice create(Object context, Object provider, CharSequence title, String[] names, int selected, IntConsumer onChoice) {
+        return new Choice(names, selected, onChoice);
+    }
+}
+""",
                 "org/telegram/ui/Components/AlertsCreator.java": """
 package org.telegram.ui.Components;
 public class AlertsCreator {
@@ -605,6 +615,8 @@ public class AlertsCreator {
 }
 """,
             }
+            stubs["app/exteraless/settingslist/SettingsSectionStyle.java"] = (
+                JAVA / "app/exteraless/settingslist/SettingsSectionStyle.java").read_text(encoding="utf-8")
             # The real manager is outside this account-free JDK harness.
             rows = rows.replace("new app.exteraless.plugins.ui.PluginsActivity()", "new PluginManager()")
             rows = rows.replace("new app.exteraless.onboarding.MateriallessOnboardingActivity(true)", "new SetupWizard(true)")

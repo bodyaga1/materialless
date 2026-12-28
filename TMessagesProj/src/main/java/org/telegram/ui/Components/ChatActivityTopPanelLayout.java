@@ -48,10 +48,10 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
     }
 
     private boolean hasIndependentPlate(View view) {
-        return independentBackgrounds.containsKey(view) || materialChatSpacing
-                && (view instanceof TranslateButton && ((TranslateButton) view).drawsGlassPlate()
-                || callFragmentContextView != null && callFragmentContextView.getParent() == view
-                    && callFragmentContextView.hasMaterialVoiceBar());
+        return independentBackgrounds.containsKey(view)
+                || materialChatSpacing && view instanceof TranslateButton && ((TranslateButton) view).drawsGlassPlate()
+                || callFragmentContextView != null && (callFragmentContextView == view || callFragmentContextView.getParent() == view)
+                    && (callFragmentContextView.hasMaterialMusicBar() || materialChatSpacing && callFragmentContextView.hasMaterialVoiceBar());
     }
     /** Общая подложка шапки включена: своя «таблетка» панели не рисуется. */
     public boolean hideBackground;

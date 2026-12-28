@@ -78,7 +78,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
 
     private final int page;
     private boolean material;
-    private int mainGroupStyle;
+    private int groupStyle, groupIndex;
     private final ArrayList<Row> rows = new ArrayList<>();
     private final LongConsumer premiumStateChanged = this::onPremiumStateChanged;
 
@@ -108,7 +108,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         row.title = title;
         row.subtitle = subtitle;
         row.icon = icon;
-        row.style = page == PAGE_MAIN ? mainGroupStyle : (key == null ? icon : key.hashCode());
+        row.style = page == PAGE_MAIN || groupIndex >= 0 ? groupStyle : (key == null ? icon : key.hashCode());
         row.action = action;
         rows.add(row);
         if (key == null) addRow(); else addRow(key);
@@ -117,11 +117,14 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
 
     private void header(String ru, String en) {
         if (!rows.isEmpty()) row(TYPE_SHADOW, null, null, null, 0, null);
+        if (page != PAGE_MAIN) {
+            groupStyle = app.exteraless.settingslist.SettingsSectionStyle.seed(++groupIndex);
+        }
         row(TYPE_HEADER, null, tr(ru, en), null, 0, null);
     }
 
     private void mainHeader(String ru, String en, int style) {
-        mainGroupStyle = style;
+        groupStyle = style;
         header(ru, en);
     }
 
@@ -153,6 +156,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     protected void updateRows() {
         super.updateRows();
         rows.clear();
+        groupIndex = -1;
+        groupStyle = 0;
         switch (page) {
             case PAGE_INTERFACE -> addAppearanceRows();
             case PAGE_CHATS -> addChatRows();
@@ -586,12 +591,20 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
 
     private void chooseMusicPlayerStyle() {
         if (getParentActivity() == null) return;
-        showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(getParentActivity(), musicPlayerStyleNames(),
-                musicPlayerStyleTitle(), AppearanceConfig.useExteraMusicPlayer() ? 1 : 0, (dialog, which) -> {
-                    AppearanceConfig.setUseExteraMusicPlayer(which == 1);
-                    updateRows();
-                    if (listAdapter != null) listAdapter.notifyDataSetChanged();
-                }));
+        String[] names = musicPlayerStyleNames();
+        int selected = AppearanceConfig.useExteraMusicPlayer() ? 1 : 0;
+        java.util.function.IntConsumer choose = which -> {
+            AppearanceConfig.setUseExteraMusicPlayer(which == 1);
+            updateRows();
+            if (listAdapter != null) listAdapter.notifyDataSetChanged();
+        };
+        if (BuiltInFeatures.expressiveSettings()) {
+            showDialog(app.exteraless.settingslist.ExpressiveChoiceDialog.create(
+                    getParentActivity(), getResourceProvider(), musicPlayerStyleTitle(), names, selected, choose));
+        } else {
+            showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(getParentActivity(), names,
+                    musicPlayerStyleTitle(), selected, (dialog, which) -> choose.accept(which)));
+        }
     }
 
     private void chooseScrollBlurStrength() {

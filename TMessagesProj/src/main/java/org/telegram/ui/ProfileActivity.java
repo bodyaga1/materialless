@@ -3730,7 +3730,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         top = view.getTop();
                     }
                     boolean layout = false;
-                    if ((actionBar.isSearchFieldVisible() || openSimilar) && sharedMediaRow >= 0) {
+                    if ((actionBar.isSearchFieldVisible() || savedScrollToSharedMedia) && sharedMediaRow >= 0) {
                         layoutManager.scrollToPositionWithOffset(sharedMediaRow, -paddingTop);
                         layout = true;
                     } else if (expressiveProfile != null && !isPulledDown && pos == 0
@@ -3785,6 +3785,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 super.onLayout(changed, left, top, right, bottom);
                 if (laidOutHeaderExtraHeight == 0) laidOutHeaderExtraHeight = getHeaderExtraHeight();
                 savedScrollPosition = -1;
+                savedScrollToSharedMedia = false;
                 firstLayout = false;
                 invalidateScroll = false;
                 checkListViewScroll();
@@ -4717,6 +4718,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         listView.setLayoutManager(layoutManager);
         listView.setGlowColor(0);
         listView.setAdapter(listAdapter);
+        listView.setItemSelectorColorProvider(position ->
+                expressiveProfile != null && position >= 0
+                        && (position == addMemberRow || position == addToContactsRow) ? Color.TRANSPARENT : null);
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
         listView.setOnItemClickListener((view, position, x, y) -> {
             if (getParentActivity() == null) {
@@ -6550,7 +6554,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     // Some of the visible rows lie above RecyclerView's invalidation bounds.
                     contentView.invalidate();
                 }
-                if (participantsMap != null && !usersEndReached && layoutManager.findLastVisibleItemPosition() > membersEndRow - 8) {
+                if (participantsMap != null && !usersEndReached &&
+                        (membersEndRow >= 0 ? layoutManager.findLastVisibleItemPosition() > membersEndRow - 8 :
+                                sharedMediaLayoutAttached && sharedMediaLayout.getSelectedTab() == SharedMediaLayout.TAB_GROUPUSERS)) {
                     getChannelParticipants(false);
                 }
                 sharedMediaLayout.setPinnedToTop(sharedMediaLayout.getY() <= 0);
@@ -9061,7 +9067,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
             }
             loadingUsers = false;
-            saveScrollPosition();
             updateListAnimated(true);
             if (usersEndReached) {
                 ensureSelfParticipant();
@@ -9083,7 +9088,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         final TLRPC.ChatParticipant loaded = participantsMap.get(selfId);
         if (loaded != null) {
             chatInfo.participants.participants.add(loaded);
-            saveScrollPosition();
             updateListAnimated(true);
             return;
         }
@@ -10876,10 +10880,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     sharedMediaLayout.setChatInfo(chatInfo);
                 }
                 // na: Group Profile Show Linked Channel Info
-                if (profileChannelMessageFetcher == null && !isSettings()) {
-                    profileChannelMessageFetcher = new ProfileChannelCell.ChannelMessageFetcher(currentAccount);
-                    profileChannelMessageFetcher.subscribe(() -> updateListAnimated(false));
-                    profileChannelMessageFetcher.fetchChannelMsg(chatInfo);
+                if (!isSettings() && chatInfo != null && (profileChannelMessageFetcher == null ||
+                        profileChannelMessageFetcher.channel_id != chatInfo.linked_chat_id)) {
+                    setChatInfoChannelMsg(null);
                 }
             }
         } else if (id == NotificationCenter.closeChats) {
@@ -10950,10 +10953,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
                 updateAutoDeleteItem();
                 updateTtlIcon();
-                if (profileChannelMessageFetcher == null && !isSettings()) {
-                    profileChannelMessageFetcher = new ProfileChannelCell.ChannelMessageFetcher(currentAccount);
-                    profileChannelMessageFetcher.subscribe(() -> updateListAnimated(false));
-                    profileChannelMessageFetcher.fetch(userInfo);
+                if (!isSettings() && userInfo != null) {
+                    long personalChannelId = (userInfo.flags2 & 64) != 0 ? userInfo.personal_channel_id : 0;
+                    int personalMessageId = personalChannelId != 0 ? userInfo.personal_channel_message : 0;
+                    if (profileChannelMessageFetcher == null || profileChannelMessageFetcher.channel_id != personalChannelId ||
+                            profileChannelMessageFetcher.message_id != personalMessageId) {
+                        if (profileChannelMessageFetcher == null) {
+                            profileChannelMessageFetcher = new ProfileChannelCell.ChannelMessageFetcher(currentAccount);
+                        }
+                        profileChannelMessageFetcher.fetch(userInfo);
+                        profileChannelMessageFetcher.subscribe(() -> updateListAnimated(false));
+                    }
                 }
                 if (!isSettings()) {
                     ProfileBirthdayEffect.BirthdayEffectFetcher oldFetcher = birthdayFetcher;
@@ -12321,8 +12331,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (profileChannelMessageFetcher == null) {
             profileChannelMessageFetcher = new ProfileChannelCell.ChannelMessageFetcher(currentAccount);
         }
-        profileChannelMessageFetcher.subscribe(() -> updateListAnimated(false));
         profileChannelMessageFetcher.fetchChannelMsg(chatInfo);
+        profileChannelMessageFetcher.subscribe(() -> updateListAnimated(false));
     }
 
     public void setChatInfo(TLRPC.ChatFull value) {
@@ -12388,8 +12398,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (profileChannelMessageFetcher == null) {
             profileChannelMessageFetcher = new ProfileChannelCell.ChannelMessageFetcher(currentAccount);
         }
-        profileChannelMessageFetcher.subscribe(() -> updateListAnimated(false));
         profileChannelMessageFetcher.fetch(userInfo);
+        profileChannelMessageFetcher.subscribe(() -> updateListAnimated(false));
         if (birthdayFetcher == null) {
             birthdayFetcher = birthdayAssetsFetcher;
         }
@@ -14047,7 +14057,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 filter = null;
             }
             if (avatarBig == null && !isTopic) {
-                avatarImage.setImage(videoLocation, filter, thumbLocation, "50_50", avatarDrawable, chat);
+                if (expressiveProfile != null) {
+                    // The collapsed profile portrait is much larger than a chat-list avatar.
+                    // Keep the 50dp image as a loading placeholder, not the final bitmap.
+                    avatarImage.setImage(videoLocation, filter, imageLocation, "320_320", thumbLocation, "50_50", avatarDrawable, chat);
+                } else {
+                    avatarImage.setImage(videoLocation, filter, thumbLocation, "50_50", avatarDrawable, chat);
+                }
             }
             if (imageLocation != null && (prevLoadedImageLocation == null || imageLocation.photoId != prevLoadedImageLocation.photoId)) {
                 prevLoadedImageLocation = imageLocation;
@@ -15100,7 +15116,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             } else {
                 avatar = smallSize.location;
                 avatarBig = bigSize.location;
-                avatarImage.setImage(ImageLocation.getForLocal(avatar), "50_50", avatarDrawable, null);
+                if (expressiveProfile != null) {
+                    avatarImage.setImage(null, null, ImageLocation.getForLocal(avatarBig), "320_320",
+                            ImageLocation.getForLocal(avatar), "50_50", avatarDrawable, null);
+                } else {
+                    avatarImage.setImage(ImageLocation.getForLocal(avatar), "50_50", avatarDrawable, null);
+                }
                 if (setAvatarRow != -1) {
                     updateRowsIds();
                     if (listAdapter != null) {
@@ -16536,17 +16557,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     hoursCell.set(userInfo != null ? userInfo.business_work_hours : null, hoursExpanded, hoursShownMine, notificationsDividerRow < 0 && !myProfile || bizLocationRow >= 0);
                     break;
                 case VIEW_TYPE_CHANNEL:
-                    if (userInfo != null) {
-                        ((ProfileChannelCell) holder.itemView).set(
-                                getMessagesController().getChat(userInfo.personal_channel_id),
-                                profileChannelMessageFetcher != null ? profileChannelMessageFetcher.messageObjects : null
-                        );
-                    } else if (chatInfo != null) {
-                        ((ProfileChannelCell) holder.itemView).set(
-                                getMessagesController().getChat(chatInfo.linked_chat_id),
-                                profileChannelMessageFetcher != null ? profileChannelMessageFetcher.messageObjects : null
-                        );
-                    }
+                    long channelId = userInfo != null ? userInfo.personal_channel_id : chatInfo != null ? chatInfo.linked_chat_id : 0;
+                    int previewId = userInfo != null ? userInfo.personal_channel_message : 0;
+                    boolean matchingPreview = profileChannelMessageFetcher != null &&
+                            profileChannelMessageFetcher.channel_id == channelId &&
+                            profileChannelMessageFetcher.message_id == previewId;
+                    ((ProfileChannelCell) holder.itemView).set(
+                            getMessagesController().getChat(channelId),
+                            matchingPreview ? profileChannelMessageFetcher.messageObjects : null,
+                            matchingPreview && profileChannelMessageFetcher.loading
+                    );
                     break;
                 case VIEW_TYPE_BOT_APP:
                     break;
@@ -17888,9 +17908,18 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         updateRowsIds();
         diffCallback.fillPositions(diffCallback.newPositionToItem);
         try {
-            DiffUtil.calculateDiff(diffCallback).dispatchUpdatesTo(listAdapter);
+            DiffUtil.DiffResult diffResult = DiffUtil.calculateDiff(diffCallback);
+            if (savedScrollToSharedMedia) {
+                savedScrollPosition = sharedMediaRow;
+            } else if (savedScrollPosition >= 0 && savedScrollPosition < diffCallback.oldRowCount) {
+                savedScrollPosition = diffResult.convertOldPositionToNew(savedScrollPosition);
+            } else {
+                savedScrollPosition = -1;
+            }
+            diffResult.dispatchUpdatesTo(listAdapter);
         } catch (Exception e) {
             FileLog.e(e);
+            savedScrollPosition = savedScrollToSharedMedia ? sharedMediaRow : -1;
             listAdapter.notifyDataSetChanged();
         }
         if (savedScrollPosition >= 0) {
@@ -17908,13 +17937,21 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             View view = null;
             int position = -1;
             int top = Integer.MAX_VALUE;
+            savedScrollPosition = -1;
             for (int i = 0; i < listView.getChildCount(); i++) {
-                int childPosition = listView.getChildAdapterPosition(listView.getChildAt(i));
                 View child = listView.getChildAt(i);
-                if (childPosition != RecyclerListView.NO_POSITION && child.getTop() < top) {
+                int childPosition = listView.getChildAdapterPosition(child);
+                if (childPosition == RecyclerListView.NO_POSITION || child.getBottom() <= 0 ||
+                        child.getTop() >= listView.getHeight()) {
+                    continue;
+                }
+                // Shared media is a viewport-high nested row. Keep its actual top,
+                // rather than letting an unrelated profile row change move it.
+                if (childPosition == sharedMediaRow || child.getTop() < top) {
                     view = child;
                     position = childPosition;
                     top = child.getTop();
+                    if (childPosition == sharedMediaRow) break;
                 }
             }
             if (view != null) {
@@ -17923,8 +17960,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (savedScrollPosition == 0 && !allowPullingDown && savedScrollOffset > getHeaderExtraHeight()) {
                     savedScrollOffset = getHeaderExtraHeight();
                 }
-
-                layoutManager.scrollToPositionWithOffset(position, view.getTop() - listView.getPaddingTop());
             }
         }
     }

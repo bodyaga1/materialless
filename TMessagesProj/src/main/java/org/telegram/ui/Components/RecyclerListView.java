@@ -1857,6 +1857,16 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed, l, t, r, b);
+        // Insertions/removals can move an unchanged row into a differently numbered group
+        // without rebinding it. Refresh only those affected, including recycled rows.
+        if (materialSettings && appliedSettingsGroupSeeds != null) {
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (!Objects.equals(appliedSettingsGroupSeeds.get(child), getSettingsGroupSeed(child))) {
+                    applySettingsStyle(child);
+                }
+            }
+        }
         if (fastScroll != null) {
             selfOnLayout = true;
             int topPadding = fastScroll.usePadding ? getPaddingTop() : fastScroll.topOffset;
@@ -2696,6 +2706,9 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     /** An attached row can be rebound without another attachment, e.g. when expanding a group. */
     public void applySettingsStyle(View child) {
         if (!materialSettings) return;
+        if (appliedSettingsGroupSeeds != null) {
+            appliedSettingsGroupSeeds.put(child, getSettingsGroupSeed(child));
+        }
         if (child instanceof HeaderCell header) {
             header.setTextColor(settingsPalette().primary);
         } else if (child instanceof tw.nekomimi.nekogram.ui.cells.HeaderCell header && header.getTextView() != null) {
@@ -2735,6 +2748,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     }
 
     @Override public void onChildDetachedFromWindow(View child) {
+        if (appliedSettingsGroupSeeds != null) appliedSettingsGroupSeeds.remove(child);
         if (selectorView == child && highlightedSettingKey != null && removeHighlighSelectionRunnable != null) {
             removeHighlightRow();
         }
@@ -3904,6 +3918,35 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         return materialSettings;
     }
 
+    private int settingsGroupHeaderType;
+    private int[] settingsGroupRowTypes;
+    private WeakHashMap<View, Integer> appliedSettingsGroupSeeds;
+
+    /** Opt in only on materialless preference screens with actual subsection headings. */
+    public void setSettingsGroupTypes(int headerType, int... rowTypes) {
+        settingsGroupHeaderType = headerType;
+        settingsGroupRowTypes = rowTypes;
+        appliedSettingsGroupSeeds = new WeakHashMap<>();
+    }
+
+    public void setUniversalSettingsGroupStyles() {
+        setSettingsGroupTypes(UniversalAdapter.VIEW_TYPE_HEADER,
+                UniversalAdapter.VIEW_TYPE_TEXT, UniversalAdapter.VIEW_TYPE_CHECK,
+                UniversalAdapter.VIEW_TYPE_TEXT_CHECK, UniversalAdapter.VIEW_TYPE_ICON_TEXT_CHECK,
+                UniversalAdapter.VIEW_TYPE_CHECKRIPPLE, UniversalAdapter.VIEW_TYPE_RADIO,
+                UniversalAdapter.VIEW_TYPE_SWITCH, UniversalAdapter.VIEW_TYPE_EXPANDABLE_SWITCH,
+                UniversalAdapter.VIEW_TYPE_TEXT_SETTINGS, UniversalAdapter.VIEW_TYPE_RADIO_2);
+    }
+
+    public int getSettingsGroupSeed(View child) {
+        Adapter adapter = getAdapter();
+        if (!materialSettings || settingsGroupRowTypes == null || adapter == null
+                || child.getParent() != this || Objects.equals(child.getTag(), TAG_NOT_SECTION)) return -1;
+        return app.exteraless.settingslist.SettingsSectionStyle.seedForRow(
+                getChildAdapterPosition(child), adapter.getItemCount(), adapter::getItemViewType,
+                settingsGroupHeaderType, settingsGroupRowTypes);
+    }
+
     protected boolean separateSectionHeaders() {
         return materialSettings || app.exteraless.appearance.AppearanceConfig.sectionsSeparatedHeaders();
     }
@@ -4244,7 +4287,11 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     }
 
     protected int getSettingsRowSurface(View child, int surface) {
-        return surface;
+        Integer seed = appliedSettingsGroupSeeds == null ? null : appliedSettingsGroupSeeds.get(child);
+        if (seed == null || seed < 0) return surface;
+        var colors = settingsPalette();
+        return app.exteraless.settingslist.ExpressiveStyle.mix(surface, colors.settingsAccent(seed),
+                colors.dark ? .21f : .34f);
     }
 
     private void drawSegmentedRowSurface(Canvas canvas, RectF bounds, float top, float bottom, float alpha, int materialColor) {

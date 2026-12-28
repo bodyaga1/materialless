@@ -21,9 +21,9 @@ def test_profile_viewer_geometry_and_route(tmp_path):
     assert 'Theme.key_windowBackgroundWhite, resourcesProvider' in style
     assert 'Theme.getActiveTheme().isMonetNight()' in style
     assert 'Theme.key_featuredStickers_unread' in style
-    assert 'ChatHeaderUiHelper.getButtonFillColor(resourcesProvider)' in style
-    assert 'ChatHeaderUiHelper.getButtonIconColor(resourcesProvider)' in style
-    assert 'setMaterialHeader(mediaPlate, profilePlate, headerSurface, headerText, headerSecondary)' in style
+    assert 'ChatHeaderUiHelper.getButtonFillColor(headerProvider)' in style
+    assert 'ChatHeaderUiHelper.getButtonIconColor(headerProvider)' in style
+    assert 'setMaterialHeader(mediaPlate, largePlate, headerSurface, headerText, headerSecondary)' in style
     assert 'profileMediaPlateRect.set(-half, -half, half, half)' in source
     assert 'View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR' in java_block(source, 'private void updateContainerFlags(')
     assert 'canvas.clipPath(profileMediaPlatePath)' in java_block(source, 'private void drawProfileMediaCard(')

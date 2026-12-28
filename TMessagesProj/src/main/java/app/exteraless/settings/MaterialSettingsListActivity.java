@@ -628,6 +628,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
         frame.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
         buildRows();
         listView = new RecyclerListView(context);
+        listView.setSettingsGroupTypes(T_HEADER, T_SWITCH, T_VALUE);
         listView.setLayoutManager(new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
         listView.setVerticalScrollBarEnabled(false);
         adapter = new Adapter(context);

@@ -3242,9 +3242,15 @@ public class ChatActivityEnterView extends FrameLayout implements
         private final Path recordingShapePath = new Path();
         private final RectF recordingShapeBounds = new RectF();
 
+        private boolean usesNormalRecordingButton() {
+            return !dictHold() && (recordingAudioVideo || isSendButtonVisible() || isInVideoMode())
+                    && (InputPlate.styled(ChatActivityEnterView.this) || app.exteraless.features.BuiltInFeatures.redesignsEnabled());
+        }
+
         private void drawRecordingButtonSurface(Canvas canvas, float x, float y, float radius) {
             if (radius <= 0f) return;
-            if ((isSendButtonVisible() || isInVideoMode()) && !dictHold() && transformToSeekbar == 0f) {
+            if ((usesNormalRecordingButton() || (isSendButtonVisible() || isInVideoMode()) && !dictHold())
+                    && (transformToSeekbar == 0f || isInVideoMode() && usesNormalRecordingButton())) {
                 recordingShapeBounds.set(x - radius, y - radius, x + radius, y + radius);
                 if (ComposerButtonShape.write(recordingShapePath, ComposerButtonShape.active(), recordingShapeBounds,
                         0f)) {
@@ -3490,28 +3496,30 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             float radius = (circleRadius + circleRadiusAmplitude * amplitude) * sc * slideToCancelScale;
 
-            // materialless: на подложке заблокированная запись — обычная кнопка отправки: её размер и место, без пульсации
-            // и при удержании кнопки записи кружка: тоже обычная кнопка, а не большой пульсирующий круг
-            final boolean platePlain = (isSendButtonVisible() || isInVideoMode()) && !dictHold()
-                    && app.exteraless.appearance.InputPlate.styled(ChatActivityEnterView.this);
-            final float platePlainTarget = platePlain ? 1f : 0f;
-            if (platePlainK != platePlainTarget) {
-                final float step = Math.max(0, dt) / 180f;
-                platePlainK = platePlainTarget > platePlainK
-                        ? Math.min(platePlainTarget, platePlainK + step)
-                        : Math.max(platePlainTarget, platePlainK - step);
+            // Match the ordinary composer button from the first recording frame, including an unlocked voice hold.
+            final boolean normalRecordingButton = usesNormalRecordingButton();
+            final boolean platePlain = normalRecordingButton && InputPlate.styled(ChatActivityEnterView.this);
+            if (platePlain) {
+                platePlainK = 1f;
+            } else if (platePlainK > 0f) {
+                platePlainK = Math.max(0f, platePlainK - Math.max(0, dt) / 180f);
                 invalidate();
             }
-            if (platePlainK > 0f && app.exteraless.appearance.InputPlate.sendCircleCenterOnScreen(ChatActivityEnterView.this, platePlainTmp)) {
+            if (platePlainK > 0f && InputPlate.sendCircleCenterOnScreen(ChatActivityEnterView.this, platePlainTmp)) {
                 getLocationOnScreen(platePlainLoc);
                 cx = Math.round(lerp(cx, Math.round(platePlainTmp[0] - platePlainLoc[0] - slideDelta), platePlainK));
                 cy = Math.round(lerp(cy, Math.round(platePlainTmp[1] - platePlainLoc[1]), platePlainK));
                 drawingCx = cx + slideDelta;
                 drawingCy = cy;
-                final float plateR = app.exteraless.appearance.InputPlate.sendCircleRadius(ChatActivityEnterView.this);
-                if (plateR > 0f) {
-                    radius = lerp(radius, plateR * (isSendButtonVisible() ? 1f : Math.min(1f, sc)), platePlainK);
+            }
+            if (normalRecordingButton || platePlainK > 0f) {
+                float restRadius = Math.round(InputPlate.sendCircleRadius(ChatActivityEnterView.this) * 2f) / 2f;
+                if (restRadius <= 0f) {
+                    restRadius = sendButton != null && sendButton.getCircleHeight() > 0
+                            ? sendButton.getCircleHeight() / 2f : dp(19);
                 }
+                final float normalRadius = restRadius * (isSendButtonVisible() ? 1f : Math.min(1f, sc) * slideToCancelScale);
+                radius = lerp(radius, normalRadius, normalRecordingButton ? 1f : platePlainK);
             }
 
             final float dropBaseRadius = radius; // [DICTATION] drop effect starts from the live circle
@@ -3532,9 +3540,11 @@ public class ChatActivityEnterView extends FrameLayout implements
                 progressToSeekbarStep2 = CubicBezierInterpolator.EASE_BOTH.getInterpolation(progressToSeekbarStep2);
                 progressToSeekbarStep3 = CubicBezierInterpolator.EASE_BOTH.getInterpolation(progressToSeekbarStep3);
 
-                radius = radius + dp(16) * progressToSeekbarStep1;
-
-                float toRadius = dp(8);
+                // Round-video pause hands off to the native send button, without the voice-timeline bulge.
+                if (!(normalRecordingButton && isInVideoMode())) {
+                    radius += dp(16) * progressToSeekbarStep1;
+                }
+                float toRadius = Math.min(dp(8), radius);
                 radius = toRadius + (radius - toRadius) * (1f - progressToSeekbarStep2);
             } else if (exitTransition != 0 && dictExit) {
                 // [DICTATION] the record circle shrinks straight into the dictation stop button (same centre), then
@@ -3664,7 +3674,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 liveHoldK += ((voiceLiveMenuOpen ? 1f : 0f) - liveHoldK) * 0.18f;
                 if (Math.abs((voiceLiveMenuOpen ? 1f : 0f) - liveHoldK) > 0.01f) invalidate();
                 if (!voiceEnterTransitionInProgress && liveHoldK < 0.99f) {
-                    float enter = CubicBezierInterpolator.EASE_OUT.getInterpolation(wavesEnterAnimation) * (1f - liveHoldK) * (1f - platePlainK);
+                    float enter = CubicBezierInterpolator.EASE_OUT.getInterpolation(wavesEnterAnimation) * (1f - liveHoldK) * (normalRecordingButton ? 0f : 1f - platePlainK);
                     canvas.save();
                     float s = dictWaveK * scale * (1f - progressToSeekbarStep1) * slideToCancelProgress1 * enter * (BlobDrawable.SCALE_BIG_MIN + 1.4f * bigWaveDrawable.amplitude);
                     canvas.scale(s, s, cx + slideDelta, cy);
@@ -3730,7 +3740,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                                 audioTimelineView.drawIn(canvas, rectF, progressToSeekbarStep3);
                             }
                         } else {
-                            canvas.drawCircle(cx + slideDelta, cy, radius * (1f - progressToSeekbarStep3), paint);
+                            drawRecordingButtonSurface(canvas, cx + slideDelta, cy, radius * (1f - progressToSeekbarStep3));
                         }
                     } else {
                         drawRecordingButtonSurface(canvas, cx + slideDelta, cy, radius);
@@ -3739,7 +3749,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                         canvas.save();
                         float a = (1f - exitProgress2);
                         canvas.translate(slideDelta, 0);
-                        sendIconBigK = clamp01((radius - dp(19)) / Math.max(1f, circleRadius - dp(19))); // [DICTATION] +10 % plane while big
+                        sendIconBigK = normalRecordingButton ? 0f : clamp01((radius - dp(19)) / Math.max(1f, circleRadius - dp(19))); // [DICTATION] +10 % plane while big
                         int iconAlpha = (int) ((1f - progressToSeekbarStep2) * a * 255);
                         if (transformToSeekbar != 0 && drawable == sendDrawable && newVoiceActive && getSendRestInWindow(restTmp)) {
                             // [DICTATION] pause → preview: the plane only SCALES (1.1 → 1) about its own centre and lands on the
@@ -3750,7 +3760,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                             final float l0 = sendRect.left, t0 = sendRect.top;
                             final int il = Math.round(lerp(l0, nl, progressToSeekbarStep1)), it = Math.round(lerp(t0, nt, progressToSeekbarStep1));
                             drawable.setBounds(il, it, il + iw, it + ih);
-                            sendIconBigK = 1f - progressToSeekbarStep1;
+                            sendIconBigK = normalRecordingButton ? 0f : 1f - progressToSeekbarStep1;
                             iconAlpha = (int) (a * 255);
                         }
                         if (liveHoldK > 0.01f && transformToSeekbar == 0) {
@@ -3774,7 +3784,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 float a = (canceledByGesture ? (1f - slideToCancelProgress) : 1);
                 canvas.save();
                 canvas.translate(slideDelta, 0);
-                sendIconBigK = clamp01((radius - dp(19)) / Math.max(1f, circleRadius - dp(19)));
+                sendIconBigK = normalRecordingButton ? 0f : clamp01((radius - dp(19)) / Math.max(1f, circleRadius - dp(19)));
                 drawIconInternal(canvas, drawable, replaceDrawable, progressToSendButton, (int) (255 * a));
                 canvas.restore();
             }
@@ -3994,7 +4004,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 sendRect.set(cx - dp(12), cy - dp(12), cx + dp(12), cy + dp(12));
             }
             drawable.setBounds(sendRect);
-            sendIconBigK = clamp01((drawingCircleRadius - dp(19)) / Math.max(1f, circleRadius - dp(19)));
+            sendIconBigK = usesNormalRecordingButton() ? 0f : clamp01((drawingCircleRadius - dp(19)) / Math.max(1f, circleRadius - dp(19)));
             drawIconInternal(canvas, drawable, replaceDrawable, progressToSendButton, (int) (255 * alpha));
         }
 

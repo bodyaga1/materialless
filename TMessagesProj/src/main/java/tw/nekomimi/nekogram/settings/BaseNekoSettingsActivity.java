@@ -103,6 +103,9 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
 
     @Override protected boolean useMaterialSettingsHeaderContinuation() { return materialHeader; }
 
+    /** Only materialless section screens opt into shared palette groups. */
+    protected boolean usesMateriallessSectionColors() { return false; }
+
     @Override protected RecyclerListView getListViewForSimpleGlass() {
         return materialHeader ? listView : null;
     }
@@ -174,6 +177,11 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
         // Тень-elevation форсируется в SectionCardRecyclerView.drawBackgroundRect.
         // При sectionRadius == 0 — стоковый плоский вид (карточки визуально отсутствуют).
         listView.setSettingsSections(true);
+        if (usesMateriallessSectionColors()) {
+            listView.setSettingsGroupTypes(TYPE_HEADER, TYPE_SETTINGS, TYPE_CHECK,
+                    TYPE_NOTIFICATION_CHECK, TYPE_DETAIL_SETTINGS, TYPE_TEXT, TYPE_CHECKBOX,
+                    TYPE_RADIO, TYPE_CHECK2, TYPE_CHECKBOX2);
+        }
         if (listView.hasMaterialSettings()) {
             fragmentView.setBackgroundColor(new app.exteraless.settingslist.ExpressiveStyle(getResourceProvider()).canvas);
         }

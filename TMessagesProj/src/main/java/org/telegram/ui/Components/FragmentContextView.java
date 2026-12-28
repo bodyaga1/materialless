@@ -2779,9 +2779,14 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 && app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
     }
 
+    public boolean hasMaterialMusicBar() {
+        return currentStyle == STYLE_AUDIO_PLAYER && md3Music;
+    }
+
     private void updateAudioSurfaceBackground() {
-        if (hasMaterialVoiceBar()) {
-            // The native player background is rectangular; only this pill paints its surface.
+        if (hasMaterialMusicBar() || hasMaterialVoiceBar()) {
+            // Both the music card and voice pill paint their own rounded surface.
+            // No stock rectangular backing (including during theme changes).
             frameLayout.setBackground(null);
             frameLayout.setTag(null);
         } else {

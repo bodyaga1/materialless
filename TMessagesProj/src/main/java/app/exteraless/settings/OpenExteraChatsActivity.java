@@ -92,7 +92,7 @@ import xyz.nextalone.nagram.helper.DoubleTap;
  * Группы-мультивыбор (Replies, Hide Reactions, Quick Swipe Transition, Message Menu,
  * Extended Settings, Auto-Pause) сделаны разворачивающимися: строка «x/y» + чекбоксы.
  */
-public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
+public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity {
 
     public static final int SCREEN_CHATS = 0;
     public static final int SCREEN_MENUS = 1;

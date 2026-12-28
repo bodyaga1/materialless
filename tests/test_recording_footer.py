@@ -62,6 +62,84 @@ def test_recording_send_shape_and_exclusive_trash_slot():
     assert "endPlateTrashHandoff()" in java_block(src, "private void cancelRecordInterfaceInternal()")
 
 
+
+def test_normal_recording_button_from_first_frame_and_no_round_pause_growth():
+    src = COMPOSER.read_text()
+    compact = java_block(src, "private boolean usesNormalRecordingButton()")
+    assert "!dictHold()" in compact  # the separate dictation mode is unchanged
+    assert "recordingAudioVideo || isSendButtonVisible() || isInVideoMode()" in compact
+    surface = java_block(src, "private void drawRecordingButtonSurface(")
+    assert "isInVideoMode() && usesNormalRecordingButton()" in surface
+    geometry = src[src.index("final boolean normalRecordingButton = usesNormalRecordingButton()"):src.index("            // [DICTATION] cancelled by gesture:")]
+    assert "platePlainK = 1f" in geometry  # no transition from a large pulsing circle
+    assert "InputPlate.sendCircleRadius(ChatActivityEnterView.this)" in geometry
+    assert "sendButton.getCircleHeight() / 2f" in geometry
+    assert "normalRecordingButton ? 1f : platePlainK" in geometry
+    assert "isSendButtonVisible() ? 1f : Math.min(1f, sc) * slideToCancelScale" in geometry
+    assert "if (!(normalRecordingButton && isInVideoMode()))" in geometry
+    assert "radius += dp(16) * progressToSeekbarStep1" in geometry
+    assert "Math.min(dp(8), radius)" in geometry  # pause morph cannot grow
+    assert "normalRecordingButton ? 0f : 1f - platePlainK" in src
+    assert "drawRecordingButtonSurface(canvas, cx + slideDelta, cy, radius * (1f - progressToSeekbarStep3))" in src
+    assert "sendIconBigK = normalRecordingButton ? 0f" in src
+
+
+
+def test_active_pause_resume_round_send_geometry(tmp_path):
+    javac, java = shutil.which("javac"), shutil.which("java")
+    if not javac or not java:
+        pytest.skip("JDK required")
+    source = COMPOSER.read_text()
+    active = source[source.index("                final float normalRadius = restRadius"):source.index("            final float dropBaseRadius")].split("\n            }")[0]
+    pause = source[source.index("                if (!(normalRecordingButton && isInVideoMode()))"):source.index("            } else if (exitTransition != 0 && dictExit)")]
+    probe = tmp_path / "RecordingSendGeometry.java"
+    probe.write_text("""
+class RecordingSendGeometry {
+    static boolean locked, video;
+    static boolean isSendButtonVisible(){return locked;}
+    static boolean isInVideoMode(){return video;}
+    static float lerp(float a,float b,float t){return a+(b-a)*t;}
+    static int dp(float x){return Math.round(x);}
+    static float active(float restRadius,float sc,float slideToCancelScale,float radius){
+        final boolean normalRecordingButton=true; final float platePlainK=1;
+""" + active + """
+        return radius;
+    }
+    static float pause(float radius,float progressToSeekbarStep1,float progressToSeekbarStep2){
+        final boolean normalRecordingButton=true;
+""" + pause + """
+        return radius;
+    }
+    public static void main(String[] args) {
+        for(float nativeRadius:new float[]{18,19,23,30,47,63.5f}) {
+            for(boolean round:new boolean[]{false,true}) {
+                video=round; locked=false;
+                for(int i=0;i<=100;i++) {
+                    float s=i/100f;
+                    if(active(nativeRadius,s,1f,81f)>nativeRadius+0.001f) throw new AssertionError("oversized hold");
+                }
+                locked=true;
+                for(float s:new float[]{0f,0.5f,1f}) {
+                    if(Math.abs(active(nativeRadius,s,.7f,81f)-nativeRadius)>0.001f) throw new AssertionError("locked size");
+                }
+            }
+            video=true; locked=true;
+            float prev=nativeRadius;
+            for(int i=0;i<=100;i++) {
+                float p=i/100f;
+                float r=pause(nativeRadius,Math.min(1,p/.38f),Math.min(1,Math.max(0,(p-.38f)/.25f)));
+                if(r>prev+.001f) throw new AssertionError("pause grows");
+                prev=r;
+            }
+            if(Math.abs(active(nativeRadius,1f,1f,81f)-nativeRadius)>0.001f) throw new AssertionError("resume size");
+        }
+    }
+}
+""")
+    subprocess.run([javac,"-d",str(tmp_path),str(probe)],check=True,timeout=30)
+    subprocess.run([java,"-cp",str(tmp_path),"RecordingSendGeometry"],check=True,timeout=30)
+
+
 def test_paused_track_bounds_fit_real_pill_and_parent(tmp_path):
     javac, java = shutil.which("javac"), shutil.which("java")
     if not javac or not java:

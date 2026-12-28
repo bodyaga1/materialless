@@ -38,7 +38,7 @@ import tw.nekomimi.nekogram.helpers.CloudSettingsHelper.CloudBackupState;
 import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
 import tw.nekomimi.nekogram.ui.cells.HeaderCell;
 
-public class OpenExteraCloudActivity extends BaseNekoSettingsActivity {
+public class OpenExteraCloudActivity extends MateriallessSectionSettingsActivity {
 
     private static final int TYPE_HERO = 100;
 

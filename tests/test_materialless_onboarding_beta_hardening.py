@@ -102,7 +102,7 @@ def test_migration_metadata_never_caches_temporary_paths():
     assert "readPluginMetadata(staged, false)" in install
     assert install.index("copyFile(source, staged)") < install.index("readPluginMetadata(staged, false)")
     assert "matchesReview(staged, stagedDigest)" in install
-    assert "lifecycleMutation.tryLock()" in install and "linkInitial(staged, dest)" in install
+    assert "lifecycleMutation.tryLock()" in install and "publishMigration(staged, dest)" in install
     uncached = java_block(controller, "private Plugin readPluginMetadata(File f, boolean cache)")
     assert "readMigrationMetadataJson(path)" in uncached
     parser = ROOT / "TMessagesProj/src/main/python/extera_utils/metadata_parser.py"

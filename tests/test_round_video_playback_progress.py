@@ -111,13 +111,10 @@ class Canvas {
         marks.add(new Mark("arc",start,start+sweep,p.stroke,p.color,p.alpha,arc.width()/2,arc.centerX(),arc.centerY()));
     }
     void drawPath(Path path,Paint p){
-        float[] first=path.points.get(0),last=path.points.get(path.points.size()-1);
         for(float[] point:path.points){
             double radius=Math.hypot(point[0]-cx,point[1]-cy);
             if(Math.abs(radius-r)>RoundProbe.density*1.601f)throw new AssertionError("Radial amplitude "+radius);
         }
-        if(Math.abs(Math.hypot(first[0]-cx,first[1]-cy)-r)>.01||
-           Math.abs(Math.hypot(last[0]-cx,last[1]-cy)-r)>.01)throw new AssertionError("Caps aren't tapered");
         waves.add(new ArrayList<>(path.points));
         marks.add(new Mark("wave",0,0,p.stroke,p.color,p.alpha,r,cx,cy));
     }
@@ -134,15 +131,23 @@ public class RoundProbe {
         float[] p=wave.get(i);
         return Math.hypot(p[0]-c.cx,p[1]-c.cy);
     }
-    // Compare fixed-angle points, not a rising progress endpoint. Both the unfilled and
-    // filled paths must visibly change from their first interior points to their last.
+    static double angleAt(ArrayList<float[]> wave,int i,Canvas c){
+        float[] p=wave.get(i);
+        double angle=Math.toDegrees(Math.atan2(p[1]-c.cy,p[0]-c.cx));
+        return angle < -90.0001 ? angle + 360 : angle;
+    }
+    // Compare fixed-angle points, not a rising progress endpoint. The bright path travels
+    // from its first point to its last, while the other segment stays a circular arc.
     static void checkTravelingWave(ArrayList<float[]> before,ArrayList<float[]> after,Canvas c){
         check(before.size()==after.size());
         for(int part=0;part<3;part++){
-            int a=5+(before.size()-10)*part/3;
-            int b=5+(before.size()-10)*(part+1)/3;
+            int a=before.size()*part/3;
+            int b=before.size()*(part+1)/3;
             double change=0;
-            for(int i=a;i<b;i++)change=Math.max(change,Math.abs(radiusAt(before,i,c)-radiusAt(after,i,c)));
+            for(int i=a;i<b;i++){
+                check(Math.abs(angleAt(before,i,c)-angleAt(after,i,c))<.001);
+                change=Math.max(change,Math.abs(radiusAt(before,i,c)-radiusAt(after,i,c)));
+            }
             check(change>.25);
         }
     }
@@ -177,13 +182,25 @@ public class RoundProbe {
             ring.draw(c,bounds,.4f+i*.001f,0,0,1,0,.9f,accent,host,true,true);
         }
         check(c.marks.get(c.marks.size()-1).type().equals("wave")&&host.redraws==20);
-        check(c.waves.size()==3); // unfilled, contrast rim, filled
-        check(c.marks.get(0).color()!=active&&c.marks.get(2).color()==active);
-        ArrayList<float[]> playedTrack = c.waves.get(0), playedFill = c.waves.get(2);
+        check(c.waves.size()==2); // contrast rim, filled; never the muted track
+        check(c.marks.get(0).type().equals("arc")&&c.marks.get(0).color()!=active&&c.marks.get(2).color()==active);
+        Canvas.Mark playedTrack=c.marks.get(0);
+        ArrayList<float[]> playedFill=c.waves.get(1);
         SystemClock.now+=48;c.reset();
         ring.draw(c,bounds,.419f,0,0,1,0,.9f,accent,host,true,true);
-        checkTravelingWave(playedTrack,c.waves.get(0),c);
-        checkTravelingWave(playedFill,c.waves.get(2),c);
+        check(c.waves.size()==2&&c.marks.get(0).equals(playedTrack));
+        checkTravelingWave(playedFill,c.waves.get(1),c);
+        // Both caps really move radially, while their angular progress is unchanged.
+        float startChange=0,endChange=0;
+        for(int i=0;i<3;i++){
+            SystemClock.now+=48;c.reset();
+            ring.draw(c,bounds,.419f,0,0,1,0,.9f,accent,host,true,true);
+            check(c.waves.size()==2&&c.marks.get(0).equals(playedTrack));
+            int last=playedFill.size()-1;
+            startChange=Math.max(startChange,(float)Math.abs(radiusAt(playedFill,0,c)-radiusAt(c.waves.get(1),0,c)));
+            endChange=Math.max(endChange,(float)Math.abs(radiusAt(playedFill,last,c)-radiusAt(c.waves.get(1),last,c)));
+        }
+        check(startChange>.1f&&endChange>.1f);
         for(int i=0;i<50;i++){
             SystemClock.now+=16;c.reset();
             ring.draw(c,bounds,.419f,0,0,1,0,.9f,accent,host,true,true);
@@ -214,12 +231,13 @@ public class RoundProbe {
         }
         check(c.marks.get(c.marks.size()-1).type().equals("wave"));
         for(Canvas.Mark mark:c.marks)check(mark.alpha()<=128);
-        check(c.waves.size()==3);
-        ArrayList<float[]> recordedTrack = c.waves.get(0), recordedFill = c.waves.get(2);
+        check(c.waves.size()==2&&c.marks.get(0).type().equals("arc"));
+        Canvas.Mark recordedTrack=c.marks.get(0);
+        ArrayList<float[]> recordedFill=c.waves.get(1);
         SystemClock.now+=48;c.reset();
-        ring.drawRecording(c,bounds,.219f,.5f,accent,host,true);
-        checkTravelingWave(recordedTrack,c.waves.get(0),c);
-        checkTravelingWave(recordedFill,c.waves.get(2),c);
+        ring.drawRecording(c,bounds,.2f+19*.001f,.5f,accent,host,true);
+        check(c.waves.size()==2&&c.marks.get(0).equals(recordedTrack));
+        checkTravelingWave(recordedFill,c.waves.get(1),c);
         settled=host.redraws;c.reset();
         ring.drawRecording(c,bounds,.219f,.5f,accent,host,false);
         check(c.marks.get(c.marks.size()-1).type().equals("arc")&&host.redraws==settled);

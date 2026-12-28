@@ -87,7 +87,7 @@ public class MigrationControllerTest {
     static class PluginReplacementState {
         static final Disk DISK=new Disk();
         static class Disk {
-            boolean linkInitial(File staged,File dest) throws IOException {
+            boolean publishMigration(File staged,File dest) throws IOException {
                 if(failPlacement)throw new IOException("placement failed");
                 try {java.nio.file.Files.createLink(dest.toPath(),staged.toPath());return true;}
                 catch(java.nio.file.FileAlreadyExistsException e){return false;}

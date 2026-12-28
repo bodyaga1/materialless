@@ -30,6 +30,7 @@ public class SettingsNavigationTest {
         Controller getMessagesController() { return new Controller(); }
         Object activity, dialog;
         Object getParentActivity() { return activity; }
+        Object getResourceProvider() { return null; }
         void showDialog(Object shown) { dialog = shown; }
         BaseNekoSettingsActivity layout() { return this; }
         void rebuildAllFragmentViews(boolean a, boolean b) {}
@@ -83,6 +84,7 @@ public class SettingsNavigationTest {
         static int avatarPosition=1;
         static int profileAvatarPosition(){return avatarPosition;}
         static int profileAvatarShape(){return 2;}
+        static int composerButtonShape(){return 0;}
         static final String PROFILE_AVATAR_PALETTE="profile_avatar_palette";
         static boolean profileAvatarPalette(){return expressiveSettings() && bool(PROFILE_AVATAR_PALETTE);}
         static boolean centeredProfile(){return expressiveSettings() && avatarPosition==1;}
@@ -105,6 +107,11 @@ public class SettingsNavigationTest {
         static boolean expressiveSettings(){return bool(EXPRESSIVE_SETTINGS);} static boolean inputPlate(){return bool(INPUT_PLATE);} static boolean inputPlateBlur(){return bool(INPUT_PLATE_BLUR);} static boolean headerPlate(){return bool(HEADER_PLATE);} static boolean hideUnusedSettings(){return bool(HIDE_UNUSED_SETTINGS);} static boolean hideViaBot(){return bool(HIDE_VIA_BOT);} static boolean hideShortcuts(){return bool(HIDE_SHORTCUTS);} static boolean unlinkedStickers(){return bool(UNLINKED_STICKERS);} static boolean inAppEnabled(){return bool(IN_APP);} static int splashSpeed(){return 1;}
     }
     static class ProfileStudioEditor { static String title(){return "Profile studio";} }
+    static class ComposerButtonShape {
+        static String title(){return "Composer button shape";}
+        static String name(int id){return "Default";}
+        static Object create(Object context, Object provider, Runnable change){return new Object();}
+    }
     static class AvatarShapePicker {
         static String title(){return "Avatar shape";}
         static String name(int id){return id == 2 ? "Squircle" : "Shape " + id;}
@@ -227,6 +234,22 @@ public class SettingsNavigationTest {
         dialog.click().select(null, 0);
         expect(!AppearanceConfig.useExteraMusicPlayer() && screen.find(key).subtitle.equals("materialless"),
                 "switching back did not restore the original player");
+        // Expressive design still opens a centered single-choice dialog.
+        BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, true);
+        screen.open(key);
+        var centered = (app.exteraless.settingslist.ExpressiveChoiceDialog.Choice) screen.dialog;
+        expect(Arrays.equals(centered.options(), new String[]{"materialless", "exteraGram style"}) && centered.selected() == 0,
+                "material choices must show the current selection");
+        expect(!AppearanceConfig.useExteraMusicPlayer(), "opening must not change style");
+        centered.click().accept(1);
+        expect(AppearanceConfig.useExteraMusicPlayer() && screen.find(key).subtitle.equals("exteraGram style"),
+                "material choice must use the same persistent preference");
+        screen.open(key);
+        centered = (app.exteraless.settingslist.ExpressiveChoiceDialog.Choice) screen.dialog;
+        expect(centered.selected() == 1, "centered dialog must restore current selection");
+        centered.click().accept(0);
+        expect(!AppearanceConfig.useExteraMusicPlayer(), "centered dialog cannot restore original style");
+        BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, false);
         screen.listAdapter.notifications = refreshes; // Keep existing assertions about unrelated refreshes independent.
         screen.activity = null;
     }
@@ -270,13 +293,34 @@ public class SettingsNavigationTest {
         if (redesign && expressive) {
             for(String key:List.of("profileAvatarShape","profileAvatarFrame","profileAvatarCrop","profileAvatarPalette","profileStudio")) expected.put(offset++,key);
         }
+        if (redesign) expected.put(offset++, "composerButtonShape");
         expect(screen.getSearchRows().equals(expected), "visual grouping changed legacy search GUID offsets");
         for (String key : expected.values()) {
             expect(key.equals(screen.rows.get(screen.rowMap.get(key)).key), "deep link no longer points to visible row: " + key);
         }
     }
 
+    static void verifySectionPalette(MateriallessSettingsActivity screen) {
+        int[] seeds = {0, 5, 10, 3, 2, 1, 4, 6, 7, 8, 9, 11};
+        for (int rebuild = 0; rebuild < 2; rebuild++) {
+            screen.updateRows();
+            int heading = -1;
+            for (MateriallessSettingsActivity.Row row : screen.rows) {
+                if (row.type == BaseNekoSettingsActivity.TYPE_HEADER) heading++;
+                if (row.key == null) continue;
+                if (heading < 0) {
+                    expect(row.style == row.key.hashCode(), "standalone preference style changed " + row.key);
+                } else {
+                    expect(row.style == seeds[heading % seeds.length], "mismatched group style " + row.key);
+                }
+            }
+        }
+    }
+
     static void verifyAppearanceGroups() {
+        for (int page = MateriallessSettingsActivity.PAGE_MAIN; page <= MateriallessSettingsActivity.PAGE_LOCAL_PREMIUM; page++) {
+            verifySectionPalette(new MateriallessSettingsActivity(page));
+        }
         Map<String,Boolean> previous = new HashMap<>(BuiltInFeatures.values);
         boolean previousCards = ChatCardStyle.enabled();
         int previousSdk = android.os.Build.VERSION.SDK_INT;
@@ -292,6 +336,7 @@ public class SettingsNavigationTest {
                             MateriallessSettingsActivity screen = new MateriallessSettingsActivity(MateriallessSettingsActivity.PAGE_INTERFACE);
                             screen.updateRows();
                             screen.verifyRows();
+                            verifySectionPalette(screen);
                             ArrayList<String> actual = new ArrayList<>();
                             for (MateriallessSettingsActivity.Row row : screen.rows) {
                                 if (row.type == BaseNekoSettingsActivity.TYPE_HEADER) actual.add("@" + row.title);
@@ -307,7 +352,7 @@ public class SettingsNavigationTest {
                                         "sectionAnimationEditor", "profileDropdownMotion", "scrollAppear", "scrollAnimationEditor"));
                                 if (sdk >= 31) expected.addAll(List.of("scrollBlur", "scrollBlurStrength"));
                                 expected.addAll(List.of("@Surfaces and chats", "plateStyle", "headerSurface", "headerPlate",
-                                        "headerPlateBlur", "chatHeaderStackBlur", "groupHeaderButtons", "bottomSurface", "inputPlate", "inputPlateBlur",
+                                        "headerPlateBlur", "chatHeaderStackBlur", "groupHeaderButtons", "bottomSurface", "inputPlate", "composerButtonShape", "inputPlateBlur",
                                         "separateMediaActions", "chatCards"));
                                 if (cards) expected.add("chatBackdrop");
                                 expected.addAll(List.of("@Navigation and settings", "dialogsSearchLeft", "dialogsGhostButton",

@@ -43,6 +43,8 @@ public class CheckBox extends View {
 
     private boolean drawBackground;
     private boolean hasBorder;
+    private int uncheckedFill = 0x44000000;
+    private int uncheckedOutline = 0xffffffff;
 
     private float progress;
     private ObjectAnimator checkAnimator;
@@ -115,14 +117,28 @@ public class CheckBox extends View {
         hasBorder = value;
     }
 
+    public void setUncheckedColors(int fill, int outline) {
+        uncheckedFill = fill;
+        uncheckedOutline = outline;
+        invalidate();
+    }
+
     public void setCheckOffset(int value) {
         checkOffset = value;
     }
 
     public void setSize(int size) {
+        boolean resizeBitmap = this.size != size && drawBitmap != null;
         this.size = size;
         if (size == 40) {
             textPaint.setTextSize(AndroidUtilities.dp(24));
+        }
+        if (resizeBitmap) {
+            // PhotoViewer is reused between classic and Material send previews.
+            // Recreate the backing canvases at the new size without resetting selection.
+            drawBitmap = checkBitmap = null;
+            bitmapCanvas = checkCanvas = null;
+            setVisibility(getVisibility());
         }
     }
 
@@ -251,7 +267,8 @@ public class CheckBox extends View {
                 rad -= AndroidUtilities.dp(2) - AndroidUtilities.dp(2) * (roundProgressCheckState - progressBounceDiff) / progressBounceDiff;
             }
             if (drawBackground) {
-                paint.setColor(0x44000000);
+                paint.setColor(uncheckedFill);
+                backgroundPaint.setColor(uncheckedOutline);
                 canvas.drawCircle(getMeasuredWidth() / 2, getMeasuredHeight() / 2, rad - AndroidUtilities.dp(1), paint);
                 canvas.drawCircle(getMeasuredWidth() / 2, getMeasuredHeight() / 2, rad - AndroidUtilities.dp(1), backgroundPaint);
             }
