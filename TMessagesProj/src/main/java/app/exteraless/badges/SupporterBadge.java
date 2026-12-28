@@ -10,15 +10,40 @@ import java.util.regex.Pattern;
 public final class SupporterBadge {
     // UI-only ID; never written to the catalogue or sent to Telegram's emoji API.
     public static final long DISPLAY_ID = Long.MIN_VALUE + 194;
+    public enum Kind {
+        SUPPORTER(DISPLAY_ID, ""),
+        TREE(Long.MIN_VALUE + 195, " · NewYear2027"),
+        ORBIT(Long.MIN_VALUE + 196, " · Orbit");
+
+        public final long displayId;
+        private final String suffix;
+
+        Kind(long displayId, String suffix) {
+            this.displayId = displayId;
+            this.suffix = suffix;
+        }
+
+        public static Kind fromDisplayId(long id) {
+            for (Kind kind : values()) if (kind.displayId == id) return kind;
+            return null;
+        }
+    }
+
     private static final String PREFIX = "materialless Supporter #";
-    private static final Pattern CAPTION = Pattern.compile("^materialless Supporter #([0-9]{4,9}) · ([0-9]{4}-[0-9]{2}-[0-9]{2})$");
+    private static final Pattern CAPTION = Pattern.compile("^materialless Supporter #([0-9]{4,9}) · ([0-9]{4}-[0-9]{2}-[0-9]{2})(?: · (NewYear2027|Orbit))?$");
+    public final Kind kind;
     public final int number;
     public final LocalDate since;
 
     public SupporterBadge(int number, LocalDate since) {
-        if (number <= 0 || number > 999999999 || since == null || since.getYear() < 2000 || since.getYear() > 9999) {
+        this(Kind.SUPPORTER, number, since);
+    }
+
+    public SupporterBadge(Kind kind, int number, LocalDate since) {
+        if (kind == null || number <= 0 || number > 999999999 || since == null || since.getYear() < 2000 || since.getYear() > 9999) {
             throw new IllegalArgumentException("Invalid supporter");
         }
+        this.kind = kind;
         this.number = number;
         this.since = since;
     }
@@ -28,11 +53,17 @@ public final class SupporterBadge {
     }
 
     public String caption() {
-        return PREFIX + label().substring(1) + " · " + since;
+        // Preserve the reserved legacy prefix so clients that do not understand
+        // a collectible suffix hide it rather than show a forged generic badge.
+        return PREFIX + label().substring(1) + " · " + since + kind.suffix;
+    }
+
+    public static boolean isDisplayId(long id) {
+        return Kind.fromDisplayId(id) != null;
     }
 
     public static boolean reserved(long doc, String text) {
-        return doc == DISPLAY_ID || doc == 0 && text != null && text.startsWith(PREFIX);
+        return isDisplayId(doc) || doc == 0 && text != null && text.startsWith(PREFIX);
     }
 
     public static SupporterBadge parse(long doc, String text) {
@@ -40,7 +71,8 @@ public final class SupporterBadge {
         Matcher m = CAPTION.matcher(text);
         if (!m.matches()) return null;
         try {
-            SupporterBadge badge = new SupporterBadge(Integer.parseInt(m.group(1)), LocalDate.parse(m.group(2)));
+            Kind kind = m.group(3) == null ? Kind.SUPPORTER : "NewYear2027".equals(m.group(3)) ? Kind.TREE : Kind.ORBIT;
+            SupporterBadge badge = new SupporterBadge(kind, Integer.parseInt(m.group(1)), LocalDate.parse(m.group(2)));
             return badge.caption().equals(text) ? badge : null;
         } catch (RuntimeException ignored) {
             return null;
@@ -48,10 +80,10 @@ public final class SupporterBadge {
     }
 
     @Override public boolean equals(Object other) {
-        return other instanceof SupporterBadge badge && number == badge.number && since.equals(badge.since);
+        return other instanceof SupporterBadge badge && kind == badge.kind && number == badge.number && since.equals(badge.since);
     }
 
     @Override public int hashCode() {
-        return Objects.hash(number, since);
+        return Objects.hash(kind, number, since);
     }
 }

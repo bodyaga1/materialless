@@ -1737,7 +1737,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                                 List<BadgeDTO> badges = BadgesController.INSTANCE.getBadges(user);
                                 BadgeDTO seal = null;
                                 for (BadgeDTO badge : badges) {
-                                    if (badge.getDocumentId() == app.exteraless.badges.SupporterBadge.DISPLAY_ID) {
+                                    if (app.exteraless.badges.SupporterBadge.isDisplayId(badge.getDocumentId())) {
                                         seal = badge;
                                         break;
                                     }
@@ -1747,7 +1747,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                                     companion.add(null); // slot zero already displays the real status
                                     companion.add(seal);
                                     for (BadgeDTO badge : badges) {
-                                        if (badge != seal && companion.size() < 3) companion.add(badge);
+                                        if (badge != seal && companion.size() < 3
+                                                && app.exteraless.badges.SupporterBadge.isDisplayId(badge.getDocumentId())) companion.add(badge);
+                                    }
+                                    for (BadgeDTO badge : badges) {
+                                        if (!companion.contains(badge) && companion.size() < 3) companion.add(badge);
                                     }
                                     updateExtraBadges(companion);
                                 } else if (emojiStatusId == 0) {

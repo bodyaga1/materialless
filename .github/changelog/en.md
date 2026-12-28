@@ -1,3 +1,35 @@
+## 1.9.4 v7
+
+**Collectible 3D seals**
+- New Year Cookie 2027: an extruded gingerbread tree with green icing, a golden star, ornaments, snowflakes and an engraved year and serial number.
+- Orbit: a faceted violet star with an independently rotating silver ring, sparks and a serial engraved on the reverse.
+- Drag to rotate either seal. Both animate on opening and while idle, interrupt automatic motion on touch and smoothly return to the front after release.
+- Preview them in Settings → materialless → Collectible seals. The owner can manually issue each type from a user's badge menu; serials are unique within each series. Authenticity is verified through the signed catalogue; ordinary badges and the supporter seal are preserved.
+- The seals appear in profiles, messages, chat headers and the chat list; settings and the drawer display the first available numbered seal. Automatic purchases are not connected.
+
+**Fixes**
+- Seal serials now have an inset dark well and shaded/lit inner bevels instead of raised bright text.
+- The Plugins screen search icon uses the active icon pack with the normal fallback.
+
+**Build**
+- Beta 7 includes all changes from Betas 1–6 and Stable 1.9.3. Android build code 1368; Stable is unchanged.
+
+## 1.9.4-beta.7
+
+**Collectible 3D seals**
+- New Year Cookie 2027: an extruded gingerbread tree with green icing, a golden star, ornaments, snowflakes and an engraved year and serial number.
+- Orbit: a faceted violet star with an independently rotating silver ring, sparks and a serial engraved on the reverse.
+- Drag to rotate either seal. Both animate on opening and while idle, interrupt automatic motion on touch and smoothly return to the front after release.
+- Preview them in Settings → materialless → Collectible seals. The owner can manually issue each type from a user's badge menu; serials are unique within each series. Authenticity is verified through the signed catalogue; ordinary badges and the supporter seal are preserved.
+- The seals appear in profiles, messages, chat headers and the chat list; settings and the drawer display the first available numbered seal. Automatic purchases are not connected.
+
+**Fixes**
+- Seal serials now have an inset dark well and shaded/lit inner bevels instead of raised bright text.
+- The Plugins screen search icon uses the active icon pack with the normal fallback.
+
+**Build**
+- Beta 7 includes all changes from Betas 1–6 and Stable 1.9.3. Android build code 1368; Stable is unchanged.
+
 ## 1.9.4 v6
 
 **3D supporter seal**

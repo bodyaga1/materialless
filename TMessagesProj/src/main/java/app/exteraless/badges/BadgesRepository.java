@@ -22,6 +22,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -89,7 +91,7 @@ public final class BadgesRepository {
     private static final String CLIENT_ACCESS_DENIED = "materialless:client-access:denied";
 
     private final HashSet<Long> deniedClientUsers = new HashSet<>();
-    private final HashMap<Long, SupporterBadge> officialSupporters = new HashMap<>();
+    private final HashMap<Long, EnumMap<SupporterBadge.Kind, SupporterBadge>> officialSupporters = new HashMap<>();
     private final TreeMap<Long, Entry> entries = new TreeMap<>();
     private final ArrayDeque<Publication> publications = new ArrayDeque<>();
     private Download download;
@@ -178,8 +180,8 @@ public final class BadgesRepository {
         for (Badge b : e.badges) {
             if (SupporterBadge.reserved(b.documentId, b.text)) {
                 SupporterBadge supporter = SupporterBadge.parse(b.documentId, b.text);
-                if (supporter != null && supporter.equals(officialSupporters.get(id))) {
-                    result.add(new BadgeDTO(SupporterBadge.DISPLAY_ID, supporter.caption()));
+                if (supporter != null && supporter.equals(verifiedSupporter(id, supporter.kind))) {
+                    result.add(new BadgeDTO(supporter.kind.displayId, supporter.caption()));
                 }
             } else {
                 result.add(new BadgeDTO(b.documentId, b.text));
@@ -197,14 +199,34 @@ public final class BadgesRepository {
 
     /** Only the official signed snapshot, not an unsaved edit or local/plugin badge, confers support status. */
     public synchronized SupporterBadge supporterOf(long id) {
+        return collectibleOf(id, SupporterBadge.DISPLAY_ID);
+    }
+
+    public synchronized SupporterBadge collectibleOf(long id, long displayId) {
         initialize();
-        SupporterBadge verified = officialSupporters.get(id);
+        SupporterBadge.Kind kind = SupporterBadge.Kind.fromDisplayId(displayId);
+        if (kind == null) return null;
+        SupporterBadge verified = verifiedSupporter(id, kind);
         Entry current = entries.get(id);
         if (verified == null || current == null) return null;
         for (Badge badge : current.badges) {
             if (verified.equals(SupporterBadge.parse(badge.documentId, badge.text))) return verified;
         }
         return null;
+    }
+
+    /** Single-slot headers keep the original seal first, then show an owned collectible. */
+    public synchronized SupporterBadge firstCollectible(long id) {
+        for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
+            SupporterBadge badge = collectibleOf(id, kind.displayId);
+            if (badge != null) return badge;
+        }
+        return null;
+    }
+
+    private SupporterBadge verifiedSupporter(long id, SupporterBadge.Kind kind) {
+        EnumMap<SupporterBadge.Kind, SupporterBadge> byKind = officialSupporters.get(id);
+        return byKind == null ? null : byKind.get(kind);
     }
 
     /** Manual issuance through the existing owner's signed publication workflow. */
@@ -216,12 +238,15 @@ public final class BadgesRepository {
         for (Entry entry : entries.values()) {
             for (Badge badge : entry.badges) {
                 SupporterBadge existing = SupporterBadge.parse(badge.documentId, badge.text);
-                if (existing != null && (entry.id == id || existing.number == supporter.number)) return false;
+                if (existing != null && existing.kind == supporter.kind
+                        && (entry.id == id || existing.number == supporter.number)) return false;
             }
         }
-        // Pending revocations must not allow the same serial to be sold to another user.
-        for (SupporterBadge existing : officialSupporters.values()) {
-            if (existing.number == supporter.number) return false;
+        // Pending revocations must not allow the same serial to be issued again
+        // until the authoritative catalogue has published that revocation.
+        for (EnumMap<SupporterBadge.Kind, SupporterBadge> byKind : officialSupporters.values()) {
+            SupporterBadge existing = byKind.get(supporter.kind);
+            if (existing != null && existing.number == supporter.number) return false;
         }
         ArrayList<Badge> list = old == null ? new ArrayList<>() : new ArrayList<>(old.badges);
         list.add(new Badge(0, supporter.caption()));
@@ -230,24 +255,31 @@ public final class BadgesRepository {
         return true;
     }
 
+    private static long serialKey(SupporterBadge badge) {
+        return ((long) badge.kind.ordinal() << 32) | badge.number;
+    }
+
     private boolean updateSupporters(Snapshot snapshot) {
-        HashMap<Long, SupporterBadge> next = new HashMap<>();
-        HashMap<Integer, Integer> counts = new HashMap<>();
+        HashMap<Long, EnumMap<SupporterBadge.Kind, SupporterBadge>> next = new HashMap<>();
+        HashMap<Long, Integer> counts = new HashMap<>();
         if (snapshot.authoritative) {
             for (Entry entry : snapshot.entries.values()) {
                 if (!validClientUserId(entry.id)) continue;
-                SupporterBadge only = null;
-                int total = 0;
+                EnumMap<SupporterBadge.Kind, SupporterBadge> byKind = new EnumMap<>(SupporterBadge.Kind.class);
+                EnumSet<SupporterBadge.Kind> duplicates = EnumSet.noneOf(SupporterBadge.Kind.class);
                 for (Badge badge : entry.badges) {
                     SupporterBadge supporter = SupporterBadge.parse(badge.documentId, badge.text);
                     if (supporter == null) continue;
-                    counts.merge(supporter.number, 1, Integer::sum);
-                    only = supporter;
-                    total++;
+                    counts.merge(serialKey(supporter), 1, Integer::sum);
+                    if (byKind.put(supporter.kind, supporter) != null) duplicates.add(supporter.kind);
                 }
-                if (total == 1) next.put(entry.id, only);
+                byKind.keySet().removeAll(duplicates);
+                if (!byKind.isEmpty()) next.put(entry.id, byKind);
             }
-            next.values().removeIf(badge -> counts.get(badge.number) != 1);
+            for (EnumMap<SupporterBadge.Kind, SupporterBadge> byKind : next.values()) {
+                byKind.values().removeIf(badge -> counts.get(serialKey(badge)) != 1);
+            }
+            next.values().removeIf(EnumMap::isEmpty);
         }
         if (next.equals(officialSupporters)) return false;
         officialSupporters.clear();

@@ -198,6 +198,130 @@ class BadgesRepositoryTest {
             assert repo.badgesOf(12).isEmpty();
             return;
         }
+        if (scenario.equals("collectible-catalogue")) {
+            var date = java.time.LocalDate.parse("2026-12-29");
+            SupporterBadge support = new SupporterBadge(42, date);
+            SupporterBadge tree = new SupporterBadge(SupporterBadge.Kind.TREE, 42, date);
+            SupporterBadge orbit = new SupporterBadge(SupporterBadge.Kind.ORBIT, 42, date);
+            assert support.caption().equals("materialless Supporter #0042 · 2026-12-29");
+            assert tree.caption().equals(support.caption() + " · NewYear2027");
+            assert orbit.caption().equals(support.caption() + " · Orbit");
+            assert !tree.equals(orbit) && !tree.equals(support);
+            JSONArray records = new JSONArray();
+            StringBuilder signed = new StringBuilder("materialless-badges-v1\n200\n12");
+            for (SupporterBadge badge : List.of(support, tree, orbit)) {
+                assert badge.equals(SupporterBadge.parse(0, badge.caption()));
+                assert SupporterBadge.Kind.fromDisplayId(badge.kind.displayId) == badge.kind;
+                assert SupporterBadge.isDisplayId(badge.kind.displayId);
+                assert SupporterBadge.reserved(0, badge.caption());
+                assert SupporterBadge.reserved(badge.kind.displayId, "");
+                assert SupporterBadge.parse(badge.kind.displayId, badge.caption()) == null;
+                assert SupporterBadge.parse(0, badge.caption().replace("#0042", "#00042")) == null;
+                assert !repo.grantSupporter(13, badge);
+                assert !repo.addBadge(13, 0, badge.caption());
+                assert !repo.addBadge(13, badge.kind.displayId, "fake");
+                records.put(new JSONObject().put("doc", 0).put("text", badge.caption()));
+                signed.append("|0|").append(badge.caption());
+            }
+            String unknown = support.caption() + " · Unreleased";
+            assert SupporterBadge.reserved(0, unknown) && SupporterBadge.parse(0, unknown) == null;
+            assert SupporterBadge.parse(0, tree.caption() + " ") == null;
+            assert SupporterBadge.Kind.fromDisplayId(12) == null;
+            assert !SupporterBadge.isDisplayId(0);
+            signed.append("\n");
+            JSONObject record = new JSONObject().put("id", 12).put("badges", records);
+            String catalog = new JSONObject().put("v", 1).put("updated", 200).put("users", new JSONArray().put(record))
+                    .put("sig", BadgesCrypto.sign(BadgesConfig.privateKey(), signed.toString())).toString();
+            repo.refresh(BadgesRepositoryTest::done);
+            request("GET").respond(200, catalog);
+            expect(true);
+            assert repo.badgesOf(12).isEmpty();
+            assert repo.supporterOf(12) == null;
+            assert repo.collectibleOf(12, tree.kind.displayId) == null;
+            assert repo.collectibleOf(12, orbit.kind.displayId) == null;
+            assert BadgesController.INSTANCE.getApiBadgeSource().getBadge(12, true) == null;
+
+            // Post-verification fixture with all three varieties and overlapping
+            // numbers. No real owner key, publication, or network is needed.
+            Class<?> clazz = Class.forName("app.exteraless.badges.BadgesRepository$Snapshot");
+            var ctor = clazz.getDeclaredConstructor(String.class, long.class, int.class, boolean.class, TreeMap.class);
+            ctor.setAccessible(true);
+            var install = BadgesRepository.class.getDeclaredMethod("install", clazz);
+            install.setAccessible(true);
+            var all = new ArrayList<BadgesRepository.Badge>();
+            for (SupporterBadge badge : List.of(support, tree, orbit)) {
+                all.add(new BadgesRepository.Badge(0, badge.caption()));
+            }
+            TreeMap<Long, BadgesRepository.Entry> entries = new TreeMap<>();
+            entries.put(12L, new BadgesRepository.Entry(12, all));
+            install.invoke(repo, ctor.newInstance(catalog, 201L, 15, true, entries));
+            assert support.equals(repo.supporterOf(12));
+            assert tree.equals(repo.collectibleOf(12, tree.kind.displayId));
+            assert orbit.equals(repo.collectibleOf(12, orbit.kind.displayId));
+            assert repo.collectibleOf(12, 12) == null;
+            assert repo.badgesOf(12).stream().map(b -> b.getDocumentId()).toList()
+                    .equals(List.of(support.kind.displayId, tree.kind.displayId, orbit.kind.displayId));
+            assert BadgesController.INSTANCE.getApiBadgeSource().getBadge(12, true) == null;
+            assert !repo.setBadge(repo.get(12), 1, 123, "fake edit");
+
+            // Same-kind serial collision across users invalidates that series
+            // entry only. Other kinds with that number are still valid.
+            entries.put(13L, new BadgesRepository.Entry(13, 0, tree.caption()));
+            install.invoke(repo, ctor.newInstance(catalog, 202L, 15, true, entries));
+            assert repo.collectibleOf(12, tree.kind.displayId) == null && repo.collectibleOf(13, tree.kind.displayId) == null;
+            assert support.equals(repo.supporterOf(12));
+            assert orbit.equals(repo.collectibleOf(12, orbit.kind.displayId));
+            assert repo.badgesOf(12).size() == 2 && repo.badgesOf(13).isEmpty();
+
+            // Even distinct serials of a kind on one peer are invalid; do not
+            // hide the unrelated badge or fall through as a generic emoji.
+            var impossible = new ArrayList<BadgesRepository.Badge>();
+            impossible.add(new BadgesRepository.Badge(0, tree.caption()));
+            impossible.add(new BadgesRepository.Badge(0, new SupporterBadge(SupporterBadge.Kind.TREE, 43, date).caption()));
+            impossible.add(new BadgesRepository.Badge(0, orbit.caption()));
+            entries.remove(13L);
+            entries.put(12L, new BadgesRepository.Entry(12, impossible));
+            install.invoke(repo, ctor.newInstance(catalog, 203L, 15, true, entries));
+            assert repo.collectibleOf(12, tree.kind.displayId) == null;
+            assert orbit.equals(repo.collectibleOf(12, orbit.kind.displayId));
+            assert repo.badgesOf(12).size() == 1;
+
+            entries.put(12L, new BadgesRepository.Entry(12, all));
+            entries.put(14L, new BadgesRepository.Entry(14, 0, unknown));
+            install.invoke(repo, ctor.newInstance(catalog, 204L, 15, true, entries));
+            assert repo.badgesOf(14).isEmpty();
+
+            // Simulate owner authorization only for the in-memory grant
+            // admission tests. No signature is created with the real key.
+            var owner = BadgesConfig.class.getDeclaredField("officialSigningKey");
+            owner.setAccessible(true);
+            owner.set(null, true);
+            BadgesConfig.setRepo("bodyaga1/materialless-badges");
+            assert BadgesConfig.canPublishClientAccess();
+            assert !repo.grantSupporter(15, tree);
+            assert !repo.grantSupporter(15, support);
+            assert !repo.grantSupporter(15, orbit);
+            assert !repo.grantSupporter(12, new SupporterBadge(SupporterBadge.Kind.TREE, 44, date));
+            SupporterBadge tree44 = new SupporterBadge(SupporterBadge.Kind.TREE, 44, date);
+            assert repo.grantSupporter(15, tree44);
+            assert repo.collectibleOf(15, tree.kind.displayId) == null;
+            assert repo.badgesOf(15).isEmpty();
+            assert !repo.grantSupporter(15, new SupporterBadge(SupporterBadge.Kind.TREE, 45, date));
+            assert !repo.grantSupporter(16, tree44);
+            assert repo.grantSupporter(15, new SupporterBadge(44, date));
+            assert repo.grantSupporter(15, new SupporterBadge(SupporterBadge.Kind.ORBIT, 44, date));
+            assert !repo.addBadge(15, 123, "fourth");
+            assert repo.removeBadge(repo.get(12), 1);
+            assert repo.collectibleOf(12, tree.kind.displayId) == null;
+            assert !repo.grantSupporter(16, tree); // pending revocation blocks the old serial
+            assert support.equals(repo.supporterOf(12));
+            assert orbit.equals(repo.collectibleOf(12, orbit.kind.displayId));
+
+            install.invoke(repo, ctor.newInstance(catalog, 205L, 15, false, entries));
+            assert repo.badgesOf(12).isEmpty();
+            assert repo.collectibleOf(12, orbit.kind.displayId) == null;
+            return;
+        }
         if (scenario.equals("local-key-client-access")) {
             long key = Long.MIN_VALUE + 12;
             String value = "materialless:client-access:denied";

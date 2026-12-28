@@ -51,7 +51,11 @@ public final class BadgeGrant {
                     new app.exteraless.settingslist.ExpressiveActionSheet(f.getParentActivity(), f.getResourceProvider(), title(f, id));
             sheet.addAction(tr("Обычные бейджи", "Manage badges"), R.drawable.msg_emoji_gem, false, () -> openBadges(f, id));
             sheet.addAction(tr("Выдать печать поддержки", "Issue supporter seal"), R.drawable.msg_gift_premium, false,
-                    () -> promptSupporter(f, id));
+                    () -> promptSupporter(f, id, SupporterBadge.Kind.SUPPORTER));
+            sheet.addAction(tr("Выдать ёлочку 2027", "Issue New Year tree 2027"), R.drawable.msg_gift_premium, false,
+                    () -> promptSupporter(f, id, SupporterBadge.Kind.TREE));
+            sheet.addAction(tr("Выдать «Орбиту»", "Issue Orbit"), R.drawable.msg_emoji_gem, false,
+                    () -> promptSupporter(f, id, SupporterBadge.Kind.ORBIT));
             f.showDialog(sheet);
             return;
         }
@@ -65,14 +69,20 @@ public final class BadgeGrant {
         else showEntryMenu(f, e);
     }
 
-    private static void promptSupporter(BaseFragment f, long id) {
+    private static void promptSupporter(BaseFragment f, long id, SupporterBadge.Kind kind) {
         if (!ready(f) || !BadgesConfig.canPublishClientAccess()) return;
-        prompt(f, tr("Номер печати поддержки", "Supporter seal number"), "", input -> {
+        String heading = switch (kind) {
+            case TREE -> tr("Номер ёлочки 2027", "New Year tree 2027 number");
+            case ORBIT -> tr("Номер «Орбиты»", "Orbit number");
+            default -> tr("Номер печати поддержки", "Supporter seal number");
+        };
+        prompt(f, heading, "", input -> {
+            if (!ready(f) || !BadgesConfig.canPublishClientAccess()) return;
             try {
                 String digits = input.trim();
                 if (digits.startsWith("#")) digits = digits.substring(1);
                 if (!digits.matches("[0-9]{1,9}")) throw new IllegalArgumentException();
-                SupporterBadge supporter = new SupporterBadge(Integer.parseInt(digits),
+                SupporterBadge supporter = new SupporterBadge(kind, Integer.parseInt(digits),
                         java.time.LocalDate.now(java.time.ZoneOffset.UTC));
                 if (!BadgesRepository.INSTANCE.grantSupporter(id, supporter)) {
                     toast(f, false, tr("Номер занят, печать уже выдана или нет свободного места.", "Number in use, seal already issued, or no free badge slot."));

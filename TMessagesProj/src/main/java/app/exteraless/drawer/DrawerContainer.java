@@ -1017,13 +1017,14 @@ public class DrawerContainer extends FrameLayout implements NotificationCenter.N
         headerView.setOnSupporterClick(() -> {
             final int account = UserConfig.selectedAccount;
             final long self = UserConfig.getInstance(account).getClientUserId();
-            if (app.exteraless.badges.BadgesRepository.INSTANCE.supporterOf(self) == null) return;
+            final long displayId = headerView.getDisplayedSealId();
+            if (app.exteraless.badges.BadgesRepository.INSTANCE.collectibleOf(self, displayId) == null) return;
             closeDrawerAndRun(() -> {
                 BaseFragment lastFragment = getLastFragment();
                 if (lastFragment != null && lastFragment.getCurrentAccount() == account
                         && UserConfig.getInstance(account).getClientUserId() == self
-                        && app.exteraless.badges.BadgesRepository.INSTANCE.supporterOf(self) != null) {
-                    app.exteraless.badges.SupporterSheet.showSelf(lastFragment);
+                        && app.exteraless.badges.BadgesRepository.INSTANCE.collectibleOf(self, displayId) != null) {
+                    app.exteraless.badges.SupporterSheet.showOwned(lastFragment, displayId);
                 }
             });
         });

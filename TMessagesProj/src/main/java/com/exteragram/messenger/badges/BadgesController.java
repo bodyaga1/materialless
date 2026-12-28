@@ -82,7 +82,7 @@ public final class BadgesController {
         }
         // Keep the public lookup as the fallback for plugins providing a single badge.
         BadgeDTO single = getBadge(object);
-        return single == null || single.getDocumentId() == app.exteraless.badges.SupporterBadge.DISPLAY_ID
+        return single == null || app.exteraless.badges.SupporterBadge.isDisplayId(single.getDocumentId())
                 ? java.util.Collections.<BadgeDTO>emptyList() : java.util.Collections.singletonList(single);
     }
 
@@ -97,11 +97,11 @@ public final class BadgesController {
         app.exteraless.badges.BadgesRepository.INSTANCE.ensureStarted();
         BadgeDTO fromSource = apiBadgeSource.getBadge(id, id > 0);
         if (fromSource != null) {
-            return fromSource;
+            return app.exteraless.badges.SupporterBadge.isDisplayId(fromSource.getDocumentId()) ? null : fromSource;
         }
         SharedPreferences preferences = prefs();
         long documentId = preferences.getLong(KEY_DOCUMENT + id, 0);
-        if (documentId == 0 || documentId == app.exteraless.badges.SupporterBadge.DISPLAY_ID) {
+        if (documentId == 0 || app.exteraless.badges.SupporterBadge.isDisplayId(documentId)) {
             return null;
         }
         return new BadgeDTO(documentId, preferences.getString(KEY_TEXT + id, null));
@@ -201,8 +201,8 @@ public final class BadgesController {
         if (user == null || badge == null) {
             return;
         }
-        if (badge.getDocumentId() == app.exteraless.badges.SupporterBadge.DISPLAY_ID) {
-            app.exteraless.badges.SupporterBadge verified = app.exteraless.badges.BadgesRepository.INSTANCE.supporterOf(user.id);
+        if (app.exteraless.badges.SupporterBadge.isDisplayId(badge.getDocumentId())) {
+            app.exteraless.badges.SupporterBadge verified = app.exteraless.badges.BadgesRepository.INSTANCE.collectibleOf(user.id, badge.getDocumentId());
             if (verified != null && verified.caption().equals(badge.getText())
                     && !user.scam && !user.fake && !user.verified) {
                 app.exteraless.badges.SupporterSheet.show(fragment, user, verified);
@@ -221,7 +221,7 @@ public final class BadgesController {
     private void showBadgeBulletin(BaseFragment fragment, BadgeDTO badge, CharSequence text,
                                    Theme.ResourcesProvider resourcesProvider, int account,
                                    FrameLayout containerLayout) {
-        if (badge.getDocumentId() == app.exteraless.badges.SupporterBadge.DISPLAY_ID) return;
+        if (app.exteraless.badges.SupporterBadge.isDisplayId(badge.getDocumentId())) return;
         BulletinFactory factory = containerLayout != null
                 ? BulletinFactory.of(containerLayout, resourcesProvider)
                 : BulletinFactory.of(fragment);

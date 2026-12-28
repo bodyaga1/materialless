@@ -704,10 +704,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
 
                 @Override
-                public void openSupporter(int account, long userId) {
+                public void openSupporter(int account, long userId, long displayId) {
                     if (currentAccount == account && getUserConfig().getClientUserId() == userId
-                            && app.exteraless.badges.BadgesRepository.INSTANCE.supporterOf(userId) != null) {
-                        app.exteraless.badges.SupporterSheet.showSelf(SettingsActivity.this);
+                            && app.exteraless.badges.BadgesRepository.INSTANCE.collectibleOf(userId, displayId) != null) {
+                        app.exteraless.badges.SupporterSheet.showOwned(SettingsActivity.this, displayId);
                     }
                 }
 

@@ -9,6 +9,7 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
@@ -31,20 +32,28 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 /** A real extruded, beveled mesh with two textured faces and perspective projection.
  * Canvas renders the mesh without a separate GL context or third-party dependency. */
 final class SupporterSealView extends View {
-    private static final int N = SupporterSealGeometry.COUNT;
+    private final int N;
+    private final float[] outline;
+    private final SupporterBadge.Kind kind;
     private static final int RINGS = 4;
     private static final float[] Z = {SupporterSealGeometry.HALF_DEPTH, .065f, -.065f, -SupporterSealGeometry.HALF_DEPTH};
     private static final float[] RADIUS = {1f, 1.018f, 1.018f, 1f};
     private final SupporterSealGeometry geometry = new SupporterSealGeometry();
-    private final float[][] rings = new float[RINGS][N * 3];
+    private final float[][] rings;
     private final float[] corners = new float[12], destination = new float[8], source = new float[8];
-    private final int[] sideOrder = new int[N * (RINGS - 1)];
-    private final float[] depth = new float[sideOrder.length];
-    private final int[] shade = new int[sideOrder.length];
+    private final int[] sideOrder;
+    private final float[] depth;
+    private final int[] shade;
     private final Bitmap bitmap, backside;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Path path = new Path();
+    private final Path engraving = new Path(), engravingShadow = new Path(), engravingHighlight = new Path();
     private final Matrix matrix = new Matrix();
+    private final Path orbitFar = new Path(), orbitNear = new Path();
+    private final float[] orbitPoints = new float[73 * 3];
+    private final Paint ambientPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float ambientPhase;
+    private long ambientTime;
     private final String number;
     private final StarParticlesView.Drawable particles;
     private static final long RETURN_DELAY_MS = 1400;
@@ -62,9 +71,24 @@ final class SupporterSealView extends View {
     private ValueAnimator motion;
 
     SupporterSealView(Context context, SupporterBadge badge, Theme.ResourcesProvider resourcesProvider) {
+        this(context, badge, badge == null ? SupporterBadge.Kind.SUPPORTER : badge.kind, resourcesProvider);
+    }
+
+    SupporterSealView(Context context, SupporterBadge badge, SupporterBadge.Kind kind, Theme.ResourcesProvider resourcesProvider) {
         super(context);
-        bitmap = SupporterSealDrawable.artwork(context);
-        backside = SupporterSealDrawable.backside(context);
+        this.kind = kind;
+        outline = switch (kind) {
+            case TREE -> CollectibleTreeOutline.OUTLINE;
+            case ORBIT -> CollectibleOrbitOutline.OUTLINE;
+            default -> SupporterSealGeometry.OUTLINE;
+        };
+        N = outline.length / 2;
+        rings = new float[RINGS][N * 3];
+        sideOrder = new int[N * (RINGS - 1)];
+        depth = new float[sideOrder.length];
+        shade = new int[sideOrder.length];
+        bitmap = SupporterSealDrawable.artwork(context, kind);
+        backside = SupporterSealDrawable.backside(context, kind);
         number = badge == null ? null : badge.label();
         // Reuse the same Telegram star renderer configured by exteraGram's
         // SupporterArrowView, without importing its branded arrow or GL model.
@@ -88,6 +112,7 @@ final class SupporterSealView extends View {
         if (bitmap != null) {
             source[2] = source[4] = bitmap.getWidth();
             source[5] = source[7] = bitmap.getHeight();
+            if (number != null || kind == SupporterBadge.Kind.TREE) prepareEngraving(bitmap.getWidth(), bitmap.getHeight());
         }
         setClickable(true);
         setFocusable(true);
@@ -311,15 +336,21 @@ final class SupporterSealView extends View {
         float extent = Math.min(getWidth(), getHeight());
         if (bitmap == null || extent <= 0) return;
         maybeScheduleIdleTurn();
-        drawParticles(canvas);
+        updateAmbient();
+        if (kind == SupporterBadge.Kind.TREE) drawSnowflakes(canvas, extent);
+        else drawParticles(canvas);
         canvas.save();
         canvas.translate(getWidth() / 2f, getHeight() / 2f);
         canvas.scale(extent * .37f, extent * .37f);
         geometry.rotate(yaw, pitch);
+        if (kind == SupporterBadge.Kind.ORBIT) {
+            buildOrbit();
+            drawOrbit(canvas, orbitFar, false);
+        }
         for (int ring = 0; ring < RINGS; ring++) {
             for (int i = 0; i < N; i++) {
-                geometry.project(SupporterSealGeometry.OUTLINE[i * 2] * RADIUS[ring],
-                        SupporterSealGeometry.OUTLINE[i * 2 + 1] * RADIUS[ring], Z[ring], rings[ring], 3 * i);
+                geometry.project(outline[i * 2] * RADIUS[ring],
+                        outline[i * 2 + 1] * RADIUS[ring], Z[ring], rings[ring], 3 * i);
             }
         }
         // Cull back-facing quads, then paint the visible bevels and rim far to near.
@@ -333,9 +364,11 @@ final class SupporterSealView extends View {
                 if (cross <= 0) continue;
                 int id = ring * N + i;
                 depth[id] = (a[p + 2] + a[q + 2] + b[p + 2] + b[q + 2]) * .25f;
-                float normalLight = .5f - .5f * SupporterSealGeometry.OUTLINE[2 * i + 1];
+                float normalLight = .5f - .5f * outline[2 * i + 1];
                 float light = Math.max(.18f, Math.min(1f, normalLight * .7f + depth[id] * .18f + .2f));
-                int base = ring == 1 ? 0xff794724 : 0xffb77d4b;
+                int base = kind == SupporterBadge.Kind.ORBIT
+                        ? (ring == 1 ? 0xff44336c : 0xff8873b8)
+                        : ring == 1 ? 0xff794724 : 0xffb77d4b;
                 shade[id] = mixShade(base, light);
                 int at = visible++;
                 while (at > 0 && depth[sideOrder[at - 1]] > depth[id]) {
@@ -359,6 +392,7 @@ final class SupporterSealView extends View {
         paint.setStyle(Paint.Style.FILL);
         float facing = geometry.frontFacing();
         if (Math.abs(facing) > .003f) drawFace(canvas, facing > 0);
+        if (kind == SupporterBadge.Kind.ORBIT) drawOrbit(canvas, orbitNear, true);
         canvas.restore();
     }
 
@@ -377,24 +411,127 @@ final class SupporterSealView extends View {
         Bitmap face = front ? bitmap : backside;
         if (face == null) return;
         canvas.drawBitmap(face, matrix, paint);
-        if (!front && number != null) {
+        if (!front && (number != null || kind == SupporterBadge.Kind.TREE)) {
             canvas.save();
             canvas.concat(matrix);
-            float w = bitmap.getWidth(), h = bitmap.getHeight();
-            paint.setTypeface(Typeface.DEFAULT_BOLD);
-            paint.setTextAlign(Paint.Align.CENTER);
-            paint.setTextSize(h * .115f);
-            float maxWidth = w * .41f;
-            float measured = paint.measureText(number);
-            if (measured > maxWidth) paint.setTextSize(paint.getTextSize() * maxWidth / measured);
-            float centerY = h * .5f - (paint.ascent() + paint.descent()) / 2f;
-            // A central recessed number replaces the Telegram arrow and the old plaque.
-            paint.setColor(0xff160d09);
-            canvas.drawText(number, w * .5f, centerY + h * .004f, paint);
-            paint.setColor(0xffc49a67);
-            canvas.drawText(number, w * .5f, centerY, paint);
+            // The dark well and both inset bevel walls are projected with the rear face.
+            paint.setColor(kind == SupporterBadge.Kind.ORBIT ? 0xff1a1033 : 0xff22120b);
+            canvas.drawPath(engraving, paint);
+            paint.setColor(kind == SupporterBadge.Kind.ORBIT ? 0xff0b071a : 0xff0f0704);
+            canvas.drawPath(engravingShadow, paint);
+            paint.setColor(kind == SupporterBadge.Kind.ORBIT ? 0xffac99de : 0xff9a663e);
+            canvas.drawPath(engravingHighlight, paint);
             canvas.restore();
         }
+    }
+
+    private void prepareEngraving(float w, float h) {
+        paint.setTypeface(Typeface.DEFAULT_BOLD);
+        paint.setTextAlign(Paint.Align.LEFT);
+        if (kind == SupporterBadge.Kind.TREE) {
+            appendGlyph("2027", w, h * .66f, h * .09f, w * .31f);
+            if (number != null) appendGlyph(number, w, h * .57f, h * .09f, w * .40f);
+        } else {
+            appendGlyph(number, w, h * .5f, h * .115f, w * .41f);
+        }
+        // Both bevels stay inside the cut, unlike a raised label with exterior shadow.
+        float bevel = Math.max(.7f, paint.getTextSize() * .047f);
+        Path shifted = new Path(engraving);
+        shifted.offset(bevel, bevel);
+        engravingShadow.op(engraving, shifted, Path.Op.DIFFERENCE);
+        shifted.set(engraving);
+        shifted.offset(-bevel, -bevel);
+        engravingHighlight.op(engraving, shifted, Path.Op.DIFFERENCE);
+    }
+
+    private void appendGlyph(String text, float w, float cy, float textSize, float maxWidth) {
+        paint.setTextSize(textSize);
+        float measured = paint.measureText(text);
+        if (measured > maxWidth) paint.setTextSize(paint.getTextSize() * maxWidth / measured);
+        Path glyph = new Path();
+        paint.getTextPath(text, 0, text.length(), 0, 0, glyph);
+        RectF bounds = new RectF();
+        glyph.computeBounds(bounds, true);
+        glyph.offset(w * .5f - bounds.centerX(), cy - bounds.centerY());
+        engraving.addPath(glyph);
+    }
+
+    private void updateAmbient() {
+        if (kind == SupporterBadge.Kind.SUPPORTER) return;
+        boolean visible = isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE
+                && getLocalVisibleRect(visibleRect) && MaterialMotion.enabled()
+                && (kind != SupporterBadge.Kind.TREE || LiteMode.isEnabled(LiteMode.FLAG_PARTICLES));
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (visible) {
+            float speed = velocity != null || motion != null && motion.isRunning() ? .30f : 1f;
+            if (ambientTime != 0) ambientPhase = (ambientPhase + Math.min(40, now - ambientTime) * speed / 4500f) % 1f;
+            ambientTime = now;
+            postInvalidateOnAnimation();
+        } else {
+            ambientTime = 0;
+        }
+    }
+
+    private void drawSnowflakes(Canvas canvas, float extent) {
+        if (ambientTime == 0) return;
+        ambientPaint.setStyle(Paint.Style.STROKE);
+        ambientPaint.setStrokeCap(Paint.Cap.ROUND);
+        ambientPaint.setStrokeWidth(dp(.7f));
+        for (int i = 0; i < 16; i++) {
+            float t = (ambientPhase + i * .381966f) % 1f;
+            float x = getWidth() * .5f + extent * ((i * .618034f) % 1f - .5f) * .94f
+                    + (float) Math.sin((t + i) * Math.PI * 2) * extent * .035f;
+            float y = getHeight() * .5f + (t - .5f) * extent * .90f;
+            float r = dp(2.1f + i % 3 * .55f);
+            ambientPaint.setColor(0xffd8edff);
+            ambientPaint.setAlpha(Math.round(190 * (float) Math.sin(t * Math.PI)));
+            for (int arm = 0; arm < 3; arm++) {
+                float dx = r * (float) Math.cos(arm * Math.PI / 3), dy = r * (float) Math.sin(arm * Math.PI / 3);
+                canvas.drawLine(x - dx, y - dy, x + dx, y + dy, ambientPaint);
+            }
+        }
+        ambientPaint.setAlpha(255);
+    }
+
+    private void buildOrbit() {
+        orbitFar.rewind();
+        orbitNear.rewind();
+        float spin = ambientPhase * (float) (Math.PI * 2) - .40f;
+        float cs = (float) Math.cos(spin), sn = (float) Math.sin(spin);
+        for (int i = 0; i <= 72; i++) {
+            double a = i * Math.PI * 2 / 72;
+            float x = 1.08f * (float) Math.cos(a), y = .43f * (float) Math.sin(a);
+            float z = .96f * (float) Math.sin(a);
+            geometry.project(x * cs - y * sn, x * sn + y * cs, z, orbitPoints, i * 3);
+        }
+        for (int i = 0; i < 72; i++) {
+            int p = i * 3, q = p + 3;
+            float z1 = orbitPoints[p + 2], z2 = orbitPoints[q + 2];
+            Path first = z1 < 0 ? orbitFar : orbitNear;
+            Path second = z2 < 0 ? orbitFar : orbitNear;
+            float x1 = orbitPoints[p], y1 = orbitPoints[p + 1], x2 = orbitPoints[q], y2 = orbitPoints[q + 1];
+            first.moveTo(x1, y1);
+            if (first == second) {
+                first.lineTo(x2, y2);
+            } else {
+                float t = z1 / (z1 - z2);
+                float mx = x1 + (x2 - x1) * t, my = y1 + (y2 - y1) * t;
+                first.lineTo(mx, my);
+                second.moveTo(mx, my);
+                second.lineTo(x2, y2);
+            }
+        }
+    }
+
+    private void drawOrbit(Canvas canvas, Path segment, boolean front) {
+        ambientPaint.setStyle(Paint.Style.STROKE);
+        ambientPaint.setStrokeCap(Paint.Cap.ROUND);
+        ambientPaint.setColor(0xff54476f);
+        ambientPaint.setStrokeWidth(.047f);
+        canvas.drawPath(segment, ambientPaint);
+        ambientPaint.setColor(front ? 0xffeae5ff : 0xffa99bcf);
+        ambientPaint.setStrokeWidth(.028f);
+        canvas.drawPath(segment, ambientPaint);
     }
 
     private void drawParticles(Canvas canvas) {

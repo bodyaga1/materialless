@@ -97,7 +97,7 @@ def test_native_seal_touch_and_verified_route():
     assert "ACTION_MOVE" in view and "requestDisallowInterceptTouchEvent(true)" in view
     assert "stopMotion();" in view and "MaterialMotion.enabled()" in view
     controller = (BASE.parent.parent.parent / "com/exteragram/messenger/badges/BadgesController.java").read_text()
-    assert "supporterOf(user.id)" in controller
+    assert "collectibleOf(user.id, badge.getDocumentId())" in controller
     assert "verified.caption().equals(badge.getText())" in controller
     assert "SupporterSheet.show(fragment, user, verified)" in controller
 
@@ -157,3 +157,180 @@ def test_idle_seal_rotations_respect_interaction_and_visibility():
         lifecycle = java_block(view, signature)
         assert "cancelIdleTurn()" in lifecycle and "stopMotion()" in lifecycle
     assert "maybeScheduleIdleTurn()" in java_block(view, "protected void onDraw(Canvas canvas)")
+
+
+def test_engraving_inner_bevel_geometry(tmp_path):
+    """Run the actual path construction on equivalent JDK vector operations."""
+    from java_source import java_block
+    view = (BASE / "SupporterSealView.java").read_text()
+    prepare = java_block(view, "private void prepareEngraving(float w, float h)") + java_block(view, "private void appendGlyph(String text, float w, float cy, float textSize, float maxWidth)")
+    probe = tmp_path / "EngravingProbe.java"
+    probe.write_text(r'''
+import java.awt.Font;
+import java.awt.font.FontRenderContext;
+import java.awt.geom.*;
+
+public class EngravingProbe {
+    static final class Typeface { static final Typeface DEFAULT_BOLD = new Typeface(); }
+    static final class RectF {
+        Rectangle2D bounds;
+        float centerX() { return (float) bounds.getCenterX(); }
+        float centerY() { return (float) bounds.getCenterY(); }
+    }
+    static final class Path {
+        enum Op { DIFFERENCE }
+        Area area = new Area();
+        Path() {}
+        Path(Path other) { set(other); }
+        void set(Path other) { area = new Area(other.area); }
+        void addPath(Path other) { area.add(other.area); }
+        void offset(float x,float y) { area.transform(AffineTransform.getTranslateInstance(x,y)); }
+        void computeBounds(RectF out,boolean exact) { out.bounds = area.getBounds2D(); }
+        void op(Path a,Path b,Op op) { set(a); area.subtract(b.area); }
+    }
+    static final class Paint {
+        enum Align { LEFT }
+        final FontRenderContext context = new FontRenderContext(null, true, true);
+        float size;
+        void setTypeface(Typeface ignored) {}
+        void setTextAlign(Align ignored) {}
+        void setTextSize(float value) { size = value; }
+        float getTextSize() { return size; }
+        Font font() { return new Font("SansSerif",Font.BOLD,1).deriveFont(size); }
+        float measureText(String value) { return (float) font().getStringBounds(value,context).getWidth(); }
+        void getTextPath(String text,int start,int end,float x,float y,Path out) {
+            out.area = new Area(font().createGlyphVector(context,text.substring(start,end)).getOutline(x,y));
+        }
+    }
+    final Paint paint = new Paint();
+    final Path engraving = new Path(), engravingShadow = new Path(), engravingHighlight = new Path();
+    static final class SupporterBadge { enum Kind { SUPPORTER, TREE, ORBIT } }
+    SupporterBadge.Kind kind = SupporterBadge.Kind.SUPPORTER;
+    String number;
+''' + prepare + r'''
+    static void require(boolean value,String why) { if(!value) throw new AssertionError(why); }
+    static void inside(Path opening,Path rim) {
+        require(!rim.area.isEmpty(),"missing bevel");
+        Area escaped = new Area(rim.area);
+        escaped.subtract(opening.area);
+        // java.awt Area can retain microscopic curve-rounding slivers after
+        // repeated boolean operations. Test the actual visible coverage.
+        var pixels = new java.awt.image.BufferedImage(1024,1024,java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var graphics = pixels.createGraphics();
+        graphics.scale(2,2);
+        graphics.fill(escaped);
+        graphics.dispose();
+        Rectangle2D b = rim.area.getBounds2D();
+        for (int y=(int)b.getMinY()*2; y<=Math.ceil(b.getMaxY())*2; y++)
+            for (int x=(int)b.getMinX()*2; x<=Math.ceil(b.getMaxX())*2; x++)
+                require(pixels.getRGB(x,y) == 0,"bevel escapes the engraved outline");
+    }
+    public static void main(String[] args) {
+        for (String label : new String[]{"#0001","#1010","#999999999"}) {
+            EngravingProbe p = new EngravingProbe();
+            p.number = label;
+            p.prepareEngraving(512,512);
+            Rectangle2D box = p.engraving.area.getBounds2D();
+            require(Math.abs(box.getCenterX()-256)<.01 && Math.abs(box.getCenterY()-256)<.01,"not centered");
+            require(box.getWidth()<=512*.41+1,"serial exceeds safe width");
+            inside(p.engraving,p.engravingShadow);
+            inside(p.engraving,p.engravingHighlight);
+            Area floor = new Area(p.engraving.area);
+            floor.subtract(p.engravingShadow.area);
+            floor.subtract(p.engravingHighlight.area);
+            require(!floor.isEmpty(),"bevel obliterates recessed floor");
+        }
+        EngravingProbe tree = new EngravingProbe();
+        tree.number = "#999999999";
+        tree.kind = SupporterBadge.Kind.TREE;
+        tree.prepareEngraving(512,512);
+        Rectangle2D treeBox = tree.engraving.area.getBounds2D();
+        require(treeBox.getMinY() > 265 && treeBox.getMaxY() < 370,"tree engraving outside lower branches");
+        inside(tree.engraving,tree.engravingShadow);
+        inside(tree.engraving,tree.engravingHighlight);
+        tree = new EngravingProbe();
+        tree.kind = SupporterBadge.Kind.TREE;
+        tree.prepareEngraving(512,512);
+        require(!tree.engraving.area.isEmpty(),"year missing from tree preview");
+        // A straight vertical stem proves the light and shadow are on the
+        // inside edges and in the recessed (rather than raised) direction.
+        EngravingProbe p = new EngravingProbe();
+        p.number = "I";
+        p.prepareEngraving(512,512);
+        require(p.engravingShadow.area.getBounds2D().getMinX() <= p.engravingHighlight.area.getBounds2D().getMinX(),
+                "lighting reversed");
+    }
+}
+''')
+    subprocess.run(["javac", "-d", str(tmp_path), str(probe)], check=True)
+    subprocess.run(["java", "-Djava.awt.headless=true", "-cp", str(tmp_path), "EngravingProbe"], check=True)
+    draw = java_block(view, "private void drawFace(Canvas canvas, boolean front)")
+    assert "if (!front && (number != null || kind == SupporterBadge.Kind.TREE))" in draw and "canvas.concat(matrix)" in draw
+    assert "canvas.drawText" not in draw
+    assert draw.index("canvas.drawPath(engraving, paint)") < draw.index("canvas.drawPath(engravingShadow, paint)") < draw.index("canvas.drawPath(engravingHighlight, paint)")
+
+
+def test_collectible_textures_and_meshes(tmp_path):
+    probe = tmp_path / "CollectibleMeshProbe.java"
+    probe.write_text(r'''
+package app.exteraless.badges;
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.File;
+public class CollectibleMeshProbe {
+    static void require(boolean value,String why){ if(!value) throw new AssertionError(why); }
+    static void check(String file, float[] outline) throws Exception {
+        BufferedImage front = ImageIO.read(new File(file)), rear = ImageIO.read(new File(file.replace(".png","_back.png")));
+        require(front.getWidth()==512 && front.getHeight()==512 && rear.getWidth()==512 && rear.getHeight()==512,"texture size");
+        int area=0;
+        for(int y=0;y<512;y++) for(int x=0;x<512;x++) {
+            int alpha = front.getRGB(x,y)>>>24;
+            require(alpha==(rear.getRGB(511-x,y)>>>24),"reverse contour");
+            if(alpha>127)area++;
+        }
+        require(area>40000 && area<190000,"shape absent or opaque rectangle");
+        float winding=0;
+        for(int i=0;i<outline.length;i+=2){
+            int j=(i+2)%outline.length;
+            winding+=outline[i]*outline[j+1]-outline[i+1]*outline[j];
+            int x=Math.round(256+256*outline[i]), y=Math.round(256+256*outline[i+1]);
+            boolean inside=false,outside=false;
+            for(int dy=-5;dy<=5;dy++)for(int dx=-5;dx<=5;dx++){
+                if(x+dx<0||x+dx>=512||y+dy<0||y+dy>=512)continue;
+                if((front.getRGB(x+dx,y+dy)>>>24)>127)inside=true;else outside=true;
+            }
+            require(inside&&outside,"mesh not on artwork boundary");
+        }
+        require(winding>0,"incorrect side mesh winding");
+        SupporterSealGeometry g=new SupporterSealGeometry();
+        float[] p=new float[3];
+        for(int yaw=0;yaw<360;yaw+=15)for(int pitch=0;pitch<360;pitch+=30){
+            g.rotate(yaw,pitch);
+            for(int i=0;i<outline.length;i+=2){
+                g.project(outline[i],outline[i+1],SupporterSealGeometry.HALF_DEPTH,p,0);
+                require(Float.isFinite(p[0])&&Float.isFinite(p[1])&&Float.isFinite(p[2]),"invalid projected point");
+            }
+        }
+    }
+    public static void main(String[] args) throws Exception {
+        check(args[0],CollectibleTreeOutline.OUTLINE);
+        check(args[1],CollectibleOrbitOutline.OUTLINE);
+    }
+}
+''')
+    subprocess.run(["javac", "-d", str(tmp_path), str(BASE / "SupporterSealGeometry.java"),
+                    str(BASE / "CollectibleTreeOutline.java"), str(BASE / "CollectibleOrbitOutline.java"), str(probe)], check=True)
+    assets = ROOT / "TMessagesProj/src/main/res/drawable-nodpi"
+    subprocess.run(["java", "-cp", str(tmp_path), "app.exteraless.badges.CollectibleMeshProbe",
+                    str(assets / "materialless_badge_tree.png"), str(assets / "materialless_badge_orbit.png")], check=True)
+    view = (BASE / "SupporterSealView.java").read_text()
+    assert "case TREE -> CollectibleTreeOutline.OUTLINE" in view
+    assert "case ORBIT -> CollectibleOrbitOutline.OUTLINE" in view
+    assert view.index("drawOrbit(canvas, orbitFar, false)") < view.index("drawFace(canvas, facing > 0)") < view.index("drawOrbit(canvas, orbitNear, true)")
+    assert "drawSnowflakes(canvas, extent)" in view and "MaterialMotion.enabled()" in view
+    assert 'appendGlyph("2027"' in view
+    sheet = (BASE / "SupporterSheet.java").read_text()
+    assert "collectibleOf(user.id, kind.displayId)" in sheet and "Collection preview" in sheet
+    assert "showCollection(BaseFragment fragment)" in sheet
+    drawable = (BASE / "SupporterSealDrawable.java").read_text()
+    assert "seal.kind != kind" in drawable and "Kind.fromDisplayId(id)" in drawable

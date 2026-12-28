@@ -8,6 +8,7 @@ import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 
@@ -23,41 +24,53 @@ import org.telegram.ui.Components.AnimatedEmojiDrawable;
 
 /** The native artwork is intentionally not recolored by emoji-status tinting. */
 public final class SupporterSealDrawable extends Drawable {
-    private static Bitmap artwork, backside;
+    private static final Bitmap[] ARTWORK = new Bitmap[SupporterBadge.Kind.values().length];
+    private static final Bitmap[] BACKSIDE = new Bitmap[ARTWORK.length];
     private final WeakReference<View> parent;
     private StarsReactionsSheet.Particles particles;
     private final Rect particleBounds = new Rect();
     private long lastParticleDraw;
     private final Bitmap bitmap;
+    private final SupporterBadge.Kind kind;
+    private final RectF orbitBounds = new RectF();
+    private final Paint orbitPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
-    static synchronized Bitmap artwork(Context context) {
-        if (artwork == null) {
-            BitmapFactory.Options options = new BitmapFactory.Options();
-            options.inScaled = false;
-            artwork = BitmapFactory.decodeResource(context.getResources(), R.drawable.materialless_supporter_seal, options);
-        }
-        return artwork;
+    static synchronized Bitmap artwork(Context context, SupporterBadge.Kind kind) {
+        return texture(context, kind, false);
     }
 
-    static synchronized Bitmap backside(Context context) {
-        if (backside == null) {
-            BitmapFactory.Options options = new BitmapFactory.Options();
-            options.inScaled = false;
-            backside = BitmapFactory.decodeResource(context.getResources(), R.drawable.materialless_supporter_seal_back, options);
-        }
-        return backside;
+    static synchronized Bitmap backside(Context context, SupporterBadge.Kind kind) {
+        return texture(context, kind, true);
     }
 
-    private SupporterSealDrawable(View parent) {
+    private static Bitmap texture(Context context, SupporterBadge.Kind kind, boolean back) {
+        Bitmap[] cache = back ? BACKSIDE : ARTWORK;
+        int index = kind.ordinal();
+        if (cache[index] == null) {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inScaled = false;
+            int resource = switch (kind) {
+                case TREE -> back ? R.drawable.materialless_badge_tree_back : R.drawable.materialless_badge_tree;
+                case ORBIT -> back ? R.drawable.materialless_badge_orbit_back : R.drawable.materialless_badge_orbit;
+                default -> back ? R.drawable.materialless_supporter_seal_back : R.drawable.materialless_supporter_seal;
+            };
+            cache[index] = BitmapFactory.decodeResource(context.getResources(), resource, options);
+        }
+        return cache[index];
+    }
+
+    private SupporterSealDrawable(View parent, SupporterBadge.Kind kind) {
         this.parent = new WeakReference<>(parent);
-        bitmap = artwork(parent.getContext());
+        this.kind = kind;
+        bitmap = artwork(parent.getContext(), kind);
     }
 
     public static void set(View parent, AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable slot, long id, boolean animated) {
-        if (id == SupporterBadge.DISPLAY_ID) {
-            if (!(slot.getDrawable() instanceof SupporterSealDrawable)) {
-                slot.set(new SupporterSealDrawable(parent), animated);
+        SupporterBadge.Kind kind = SupporterBadge.Kind.fromDisplayId(id);
+        if (kind != null) {
+            if (!(slot.getDrawable() instanceof SupporterSealDrawable seal) || seal.kind != kind) {
+                slot.set(new SupporterSealDrawable(parent, kind), animated);
             }
         } else {
             slot.set(id, animated);
@@ -101,13 +114,31 @@ public final class SupporterSealDrawable extends Drawable {
             lastParticleDraw = now;
             // The seal retains its own caramel palette; the stars follow the
             // surrounding theme in the same way as other status particles.
-            particles.draw(canvas, Theme.getColor(Theme.key_profile_verifiedBackground), paint.getAlpha() / 255f);
+            particles.draw(canvas, kind == SupporterBadge.Kind.TREE ? 0xffd9ecff :
+                    kind == SupporterBadge.Kind.ORBIT ? 0xffc7b9ff : Theme.getColor(Theme.key_profile_verifiedBackground),
+                    paint.getAlpha() / 255f);
             host.postInvalidateDelayed(66);
         } else {
             particles = null;
         }
+        if (kind == SupporterBadge.Kind.ORBIT) drawOrbitArc(canvas, bounds, false);
         if (bitmap != null) canvas.drawBitmap(bitmap, null, bounds, paint);
+        if (kind == SupporterBadge.Kind.ORBIT) drawOrbitArc(canvas, bounds, true);
     }
+    private void drawOrbitArc(Canvas canvas, Rect bounds, boolean front) {
+        float cx = bounds.exactCenterX(), cy = bounds.exactCenterY(), radius = bounds.width() * .52f;
+        orbitBounds.set(cx - radius, cy - radius * .36f, cx + radius, cy + radius * .36f);
+        canvas.save();
+        canvas.rotate(-27f, cx, cy);
+        orbitPaint.setStyle(Paint.Style.STROKE);
+        orbitPaint.setStrokeWidth(Math.max(1f, bounds.width() * .048f));
+        orbitPaint.setStrokeCap(Paint.Cap.ROUND);
+        orbitPaint.setColor(front ? 0xffe6e2fc : 0xff8e82b0);
+        orbitPaint.setAlpha(paint.getAlpha());
+        canvas.drawArc(orbitBounds, front ? 0 : 180, 180f, false, orbitPaint);
+        canvas.restore();
+    }
+
     @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
     @Override public void setColorFilter(ColorFilter filter) { /* preserve branded colors */ }
     @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }

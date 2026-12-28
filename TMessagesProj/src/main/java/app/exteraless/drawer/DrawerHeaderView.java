@@ -91,6 +91,7 @@ public class DrawerHeaderView extends FrameLayout {
     private Runnable onProxyClick;
     private Runnable onStatusClick;
     private Runnable onSupporterClick;
+    private long displayedSealId;
     private Runnable onThemeToggle;
     private Runnable onThemeToggleLongClick;
 
@@ -248,6 +249,8 @@ public class DrawerHeaderView extends FrameLayout {
         this.onStatusClick = onStatusClick;
     }
 
+    public long getDisplayedSealId() { return displayedSealId; }
+
     public void setOnSupporterClick(Runnable onSupporterClick) {
         this.onSupporterClick = onSupporterClick;
     }
@@ -294,6 +297,7 @@ public class DrawerHeaderView extends FrameLayout {
         final int account = UserConfig.selectedAccount;
         final TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
         if (user == null) {
+            displayedSealId = 0;
             supporterSeal.set((Drawable) null, false);
             nameView.setRightDrawable2(null);
             return;
@@ -333,12 +337,14 @@ public class DrawerHeaderView extends FrameLayout {
         nameView.setRightDrawable(emojiStatusId != 0 || premium ? premiumStatusDrawable : null);
         supporterSeal.setCurrentAccount(account);
         app.exteraless.badges.SupporterBadge seal = user.scam || user.fake || user.verified ? null
-                : app.exteraless.badges.BadgesRepository.INSTANCE.supporterOf(user.id);
+                : app.exteraless.badges.BadgesRepository.INSTANCE.firstCollectible(user.id);
         if (seal != null) {
+            displayedSealId = seal.kind.displayId;
             app.exteraless.badges.SupporterSealDrawable.set(nameView, supporterSeal,
-                    app.exteraless.badges.SupporterBadge.DISPLAY_ID, false);
+                    displayedSealId, false);
             nameView.setRightDrawable2(supporterSeal);
         } else {
+            displayedSealId = 0;
             supporterSeal.set((Drawable) null, false);
             nameView.setRightDrawable2(null);
         }

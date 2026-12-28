@@ -161,7 +161,7 @@ public class PluginsActivity extends BaseFragment implements NotificationCenter.
         });
 
         final ActionBarMenuItem search =
-                actionBar.createMenu().addItem(MENU_SEARCH, R.drawable.ic_ab_search_solar)
+                actionBar.createMenu().addItem(MENU_SEARCH, R.drawable.outline_header_search)
                         .setIsSearchField(true);
         final ActionBarMenuItem infoButton = actionBar.createMenu().addItem(MENU_INFO, R.drawable.msg_info);
         final ActionBarMenuItem other = actionBar.createMenu().addItem(MENU_OTHER, R.drawable.ic_ab_other);

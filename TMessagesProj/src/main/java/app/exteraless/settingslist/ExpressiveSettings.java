@@ -81,7 +81,7 @@ public final class ExpressiveSettings {
 
         boolean aboutLongPress();
 
-        default void openSupporter(int account, long userId) {}
+        default void openSupporter(int account, long userId, long displayId) {}
     }
 
     private static final int H_CARD = 112;
@@ -555,13 +555,13 @@ public final class ExpressiveSettings {
 
         supporterSeal.setCurrentAccount(account);
         app.exteraless.badges.SupporterBadge seal = user == null || user.scam || user.fake || user.verified
-                ? null : app.exteraless.badges.BadgesRepository.INSTANCE.supporterOf(user.id);
+                ? null : app.exteraless.badges.BadgesRepository.INSTANCE.firstCollectible(user.id);
         if (seal != null) {
             app.exteraless.badges.SupporterSealDrawable.set(nameView, supporterSeal,
-                    app.exteraless.badges.SupporterBadge.DISPLAY_ID, false);
+                    seal.kind.displayId, false);
             nameView.setRightDrawable2(supporterSeal);
             long supporterUserId = user.id;
-            nameView.setRightDrawable2OnClick(v -> actions.openSupporter(account, supporterUserId));
+            nameView.setRightDrawable2OnClick(v -> actions.openSupporter(account, supporterUserId, seal.kind.displayId));
         } else {
             supporterSeal.set((Drawable) null, false);
             nameView.setRightDrawable2(null);
