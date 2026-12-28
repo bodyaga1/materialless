@@ -1,0 +1,98 @@
+name: Promote materialless 1.9.3 to Stable (one-time)
+on:
+  push:
+    branches:
+      - release/promote-1.9.3
+    paths:
+      - '.github/workflows/promote-stable-1.9.3.yml'
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: promote-stable-1.9.3
+  cancel-in-progress: false
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPECTED_SHA: 4073d0c8cf6b49241555ea092664f76249314f04
+      TAG: v1.9.3
+      TITLE: materialless 1.9.3 v14
+    steps:
+      - name: Confirm exact validated Stable source
+        run: |
+          set -euo pipefail
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_SHA" ]
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/1.9.3-beta.16" --jq .object.sha)" = "$EXPECTED_SHA" ]
+          gh api "repos/$GITHUB_REPOSITORY/compare/$EXPECTED_SHA...beta" | jq -e '.status == "ahead" or .status == "identical"' >/dev/null
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v1.9.2 ]
+      - name: Prepare reviewed bilingual Stable release draft
+        run: |
+          set -euo pipefail
+          found=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" | jq -cs --arg tag "$TAG" 'map(.[]) | map(select(.tag_name == $tag or ((.draft == true) and ((.body // "") | contains("<!-- materialless-release-tag:v1.9.3 -->")))))')
+          [ "$(jq length <<< "$found")" = 0 ] || { echo 'A v1.9.3 release or draft already exists; stop for explicit review.' >&2; exit 1; }
+          cat > "$RUNNER_TEMP/stable-notes.md" <<'NOTES'
+          ## Что нового в 1.9.3
+          
+          **Профили и оформление**
+          - Студия профиля Material 3 Expressive: 40 форм аватарок, рамки с настройкой цвета и толщины, кадрирование, обложки, палитры и пресеты; индивидуальные стили можно переносить коротким кодом.
+          - Перетаскивание аватара в профиле и шапке настроек с пружинной анимацией. Орбиты и Material-орнаменты могут сочетаться с цветами, фоновыми эмодзи и статусами Premium.
+          - Полноэкранный просмотр аватарок с квадратным скруглённым фото, миниатюрами, тематической шапкой и плавным возвратом в профиль.
+          
+          **Чаты, истории, медиа**
+          - Выбор между плеерами materialless и exteraGram: свайпы обложек, визуализация, волнистая перемотка, очередь, тексты песен и управление скоростью/тональностью.
+          - Анимированная видеоперемотка, обновлённая шапка просмотра медиа и меню скорости.
+          - Настраиваемые действия свайпом по сообщениям с пружинной анимацией exteraGram, порядком, зацикливанием и обратной прокруткой.
+          - Истории с отдельной скруглённой карточкой медиа, обновлёнными действиями и плавным движением поля ответа при клавиатуре.
+          - Новые нижние Material-панели отключения уведомлений, удаления и закрепления сообщения, повтора и выбора режима истории. Выравнивание плашек шапки чата, отдельное размытие, улучшенные жесты назад.
+          
+          **Первый запуск и настройки**
+          - Новый мастер Bloom и Material Studio с предпросмотром оформления, сохранением действующих настроек и улучшенным импортом.
+          - Единые цвета и формы карточек по разделам настроек, отдельная кнопка поиска, иконка бокового меню из выбранного пака.
+          
+          **Исправления**
+          - Совместимость плагинов учитывает базовую версию Telegram/exteraGram и подтверждение конкретных файлов.
+          - Улучшены резервное копирование и восстановление, сохранение черновиков ответа в другой чат, повтор загрузки ленты и отображение Local Premium.
+          - Исправлены отдельные визуальные и медиа-ошибки, вылеты предпросмотра, просвет в полноэкранном просмотре аватарок и очистка прочитанных уведомлений.
+          - Стабильная сборка основана на 1.9.3 Beta 16, Android build 1361. Канал Beta 1.9.4 сохраняется отдельно.
+          
+          <details>
+          <summary>English</summary>
+          
+          **Profiles and appearance**
+          - Material 3 Expressive Profile Studio: 40 avatar shapes, configurable frames, crop, covers, palettes and presets, with per-profile style codes.
+          - Drag avatars between positions in the profile and Settings header. Material and Orbit ornaments can coexist with Premium profile colors and emoji.
+          - Rounded square full-screen profile photos, themed header, thumbnails and a smooth return to the profile.
+          
+          **Chats, stories and media**
+          - Choose the materialless or exteraGram music player, with cover swipes, visualization, wavy seeking, queue search, lyrics, speed and pitch controls.
+          - Animated video seeking and a redesigned media-viewer header and speed menu.
+          - Customizable message swipe actions with exteraGram spring motion, ordering, looping and reverse scrolling.
+          - Stories with a separate rounded media card, updated actions and smoothly moving reply controls.
+          - Edge-to-edge Material sheets for muting notifications, deleting and pinning messages, repeating messages and choosing story viewing mode. Improved chat header spacing, blur and back gestures.
+          
+          **Onboarding and settings**
+          - Bloom and Material Studio onboarding with live customization preview and improved import, preserving existing preferences.
+          - Consistent card colors and icon shapes within Settings sections, a separate search button and drawer icons from the chosen pack.
+          
+          **Fixes**
+          - Plugin compatibility uses the upstream Telegram/exteraGram baseline while retaining per-file consent.
+          - Improved backups, recovery, cross-chat reply drafts, feed retry and Local Premium decorations.
+          - Fixed visual and media issues, onboarding preview crashes, profile viewer gaps and read-notification cleanup.
+          - Stable is based on 1.9.3 Beta 16, Android build 1361. The 1.9.4 Beta channel remains separate.
+          
+          </details>
+          
+          <!-- materialless-release-tag:v1.9.3 -->
+          NOTES
+          gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
+            -f tag_name="$TAG" -f target_commitish="$EXPECTED_SHA" -f name="$TITLE" \
+            -F "body=@$RUNNER_TEMP/stable-notes.md" -F draft=true -F prerelease=false -f make_latest=false \
+            | jq -e --arg sha "$EXPECTED_SHA" --arg title "$TITLE" '.draft == true and .prerelease == false and .target_commitish == $sha and .name == $title' >/dev/null
+      - name: Dispatch the existing verified Stable build workflow
+        run: |
+          set -euo pipefail
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_SHA" ]
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f publish=true -f beta=false
+          echo "Stable build requested for $EXPECTED_SHA; existing release.yml verifies signer, assets and draft identity."
