@@ -17,7 +17,7 @@ assets = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(assets)
 WORKFLOW = (ROOT / ".github/workflows/release.yml").read_text()
 PUBLISH = textwrap.dedent(WORKFLOW.split("      - name: Publish GitHub Release\n", 1)[1]
-                         .split("      - name: Send Stable APK to Telegram\n", 1)[0].split("        run: |\n", 1)[1])
+                         .split("      - name: Publish release to Telegram\n", 1)[0].split("        run: |\n", 1)[1])
 SHA = "a" * 40
 
 
@@ -182,7 +182,7 @@ class ReleaseAssetTests(unittest.TestCase):
         out = path / "output"
         env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ["PATH"],
                    MOCK_RELEASE_STATE=str(p), CHANNEL=channel, RELEASE_TAG=tag,
-                   GITHUB_REPOSITORY="owner/repo", RUNNER_TEMP=str(path), GITHUB_OUTPUT=str(out),
+                   GITHUB_REPOSITORY="owner/repo", GITHUB_SERVER_URL="https://github.com", RUNNER_TEMP=str(path), GITHUB_OUTPUT=str(out),
                    VERSION_BASE=version, VERSION_SUFFIX=suffix, VERSION_CODE="1348",
                    CI_COMMITS_FILE=str(commits))
         return expected, p, env, out, apk
@@ -222,6 +222,19 @@ class ReleaseAssetTests(unittest.TestCase):
                 self.assertEqual(len(patch), 1)
                 self.assertEqual(patch[0][3], "repos/owner/repo/releases/42")
                 self.assertIn("make_latest=" + ("true" if channel == "stable" else "false"), patch[0])
+                outputs = dict(line.split("=", 1) for line in out.read_text().splitlines())
+                self.assertEqual(outputs["release_id"], "42")
+                self.assertEqual(outputs["release_url"], "https://github.com/owner/repo/releases/tag/" + env["RELEASE_TAG"])
+                self.assertEqual(outputs["apk_sha256"], next(v["digest"][7:] for k, v in expected.items() if k.endswith(".apk")))
+                self.assertTrue(outputs["apk_path"].endswith(next(k for k in expected if k.endswith(".apk"))))
+                self.assertTrue(outputs["revisions_path"].endswith("/revisions-ru.md"))
+                # A completed release cannot be advertised twice on a rerun.
+                out.unlink()
+                result, current, published = self.run_publish(path, state, env, out)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse(published)
+                self.assertFalse(out.exists())
+                self.assertEqual(len([c for c in current["calls"] if "PATCH" in c]), 1)
 
     def test_unexpected_or_wrong_same_name_blocks_before_any_upload(self):
         for kind in ("stale_abi", "zip", "wrong_bytes", "missing_digest", "starter"):
