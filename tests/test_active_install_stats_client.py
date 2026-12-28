@@ -1,0 +1,98 @@
+"""Host tests for the actual Java state transitions and client privacy boundaries."""
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+PACKAGE = ROOT / "TMessagesProj/src/main/java/app/exteraless/stats"
+
+
+class ActiveInstallStatsClientTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK required")
+    def test_java_state_machine(self):
+        harness = r"""
+package app.exteraless.stats;
+
+public class Harness {
+    static void check(boolean value, String name) {
+        if (!value) throw new AssertionError(name);
+    }
+    public static void main(String[] args) {
+        long t = 1000000000L;
+        InstallStatsState s = InstallStatsState.fresh();
+        check(s.consent == -1 && s.id == null && !s.prompted, "fresh denied");
+        check(!s.eligible(t, true), "no unconsented traffic");
+        s = s.prompt();
+        check(s.prompted && s.consent == -1 && s.id == null, "prompt grants nothing");
+        s = s.grant("old");
+        check(s.consent == 1 && s.eligible(t, true), "grant");
+        check(!s.eligible(t, false), "no background");
+        s = s.attempted(t);
+        check(!s.eligible(t + 100, true), "bounded retry");
+        check(s.eligible(t + InstallStatsState.RETRY, true), "retry after error");
+        s = s.complete(false, "old", t);
+        check(!s.eligible(t + InstallStatsState.DAY - 1, true), "24h successful limit");
+        check(s.eligible(t + InstallStatsState.DAY, true), "next day");
+        s = s.decline();
+        check(s.consent == 0 && s.pending() && s.eligible(t, true), "immediate deletion");
+        check(s.grant("new") == s, "no re-enable pending");
+        check(s.complete(false, "old", t) == s, "late heartbeat cannot resurrect");
+        check(s.complete(true, "wrong", t) == s, "mismatched token");
+        s = s.attempted(t);
+        check(!s.eligible(t + 1, true), "deletion error retry bounded");
+        check(s.eligible(t + InstallStatsState.RETRY, true), "deletion retry");
+        s = s.complete(true, "old", t);
+        check(s.id == null && !s.pending() && !s.eligible(t, true), "verified forget");
+        s = s.grant("new");
+        check(s.id.equals("new"), "new explicit grant");
+        check(s.complete(false, "old", t) == s, "stale earlier token ignored");
+        check(InstallStatsState.fresh().decline().id == null, "declining generates nothing");
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            path = pathlib.Path(temp)
+            source = path / "Harness.java"
+            source.write_text(harness)
+            subprocess.run(["javac", "-d", temp, str(PACKAGE / "InstallStatsState.java"), str(source)], check=True)
+            subprocess.run(["java", "-cp", temp, "app.exteraless.stats.Harness"], check=True)
+
+    def test_network_and_consent_boundaries(self):
+        source = (PACKAGE / "ActiveInstallStats.java").read_text()
+        for required in (
+            "BuildConfig.ACTIVE_INSTALLS_URL",
+            '!"https".equals(uri.getScheme())',
+            'uri.getRawUserInfo() != null',
+            'uri.getRawQuery() != null',
+            'uri.getRawFragment() != null',
+            ".cookieJar(CookieJar.NO_COOKIES)",
+            ".followRedirects(false)",
+            ".followSslRedirects(false)",
+            ".retryOnConnectionFailure(false)",
+            ".callTimeout(15, TimeUnit.SECONDS)",
+            "context.getNoBackupFilesDir()",
+            "new byte[32]",
+            "new SecureRandom().nextBytes(bytes)",
+            "Executors.newSingleThreadExecutor()",
+            'createRequest("/v1/counts", null)',
+            'deletion ? "/v1/forget" : "/v1/heartbeat"',
+            'Boolean.TRUE.equals(response.opt("ok"))',
+            'response.code() != 200',
+            "output.size() + read > MAX_RESPONSE",
+            "if (!isAvailable() || !load()) return false;",
+            "if (!isAvailable() || countsQueued)",
+            "if (dirty || !foreground",
+            "state.complete(deletion, id",
+            "heartbeatCall.cancel()",
+            "revocation.createNewFile()",
+        ):
+            self.assertIn(required, source)
+        for forbidden in ("UserConfig", "SharedPreferences", "Settings.Secure", "FileLog", "android_id", "TelegramId"):
+            self.assertNotIn(forbidden, source)
+        self.assertEqual(source.count('new JSONObject().put("id", id)'), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

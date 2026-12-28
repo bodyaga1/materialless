@@ -120,6 +120,7 @@ jobs:
           REQUIRE_RELEASE_SIGNING: ${{ steps.release.outputs.publish == 'true' }}
           BUILD_VERSION_BASE: ${{ steps.release.outputs.version_base }}
           BUILD_VERSION_SUFFIX: ${{ steps.release.outputs.version_suffix }}
+          MATERIALLESS_ACTIVE_INSTALLS_URL: ${{ (github.repository == 'bodyaga1/materialless' && steps.release.outputs.publish == 'true') && (vars.MATERIALLESS_ACTIVE_INSTALLS_URL || 'https://materialless-active-installs.bonanalama.workers.dev') || '' }}
         run: |
           export LOCAL_PROPERTIES="${{ secrets.LOCAL_PROPERTIES }}"
           export COMMIT_ID=$(git rev-parse HEAD)

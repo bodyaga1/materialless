@@ -452,6 +452,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         link("general", tr("Сеть и общие параметры", "Network and general"),
                 tr("Перевод, загрузки, архив и карты", "Translation, downloads, archive and maps"), R.drawable.msg_media,
                 () -> presentFragment(new OpenExteraGeneralActivity()));
+        link("activeInstallStats", tr("Статистика использования", "Usage statistics"),
+                tr("Добровольный подсчёт активных установок", "Optional active-install counts"), R.drawable.msg_info,
+                () -> presentFragment(new MateriallessStatsActivity()));
         mainHeader("Расширения", "Extensions", 10);
         link("plugins", tr("Плагины", "Plugins"), tr("Установка, разрешения и журнал", "Install, permissions and activity log"),
                 R.drawable.msg_plugins, () -> presentFragment(new app.exteraless.plugins.ui.PluginsActivity()));

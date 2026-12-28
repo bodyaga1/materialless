@@ -59,9 +59,19 @@ try {
 } catch (Exception ignored) {}
 def buildVersionBase = System.getenv('BUILD_VERSION_BASE')?.trim() ?: appVersionName
 def buildVersionSuffix = System.getenv('BUILD_VERSION_SUFFIX')?.trim() ?: ''
+// Opt-in aggregate usage counter. Empty is the safe default for every build.
+def activeInstallsUrl = (System.getenv('MATERIALLESS_ACTIVE_INSTALLS_URL') ?: findProperty('MATERIALLESS_ACTIVE_INSTALLS_URL') ?: '').toString().trim()
+if (activeInstallsUrl) {
+    def uri = new URI(activeInstallsUrl)
+    if (uri.scheme != 'https' || !uri.host || uri.userInfo || uri.rawQuery != null ||
+            uri.rawFragment != null || !(uri.rawPath in ['', '/'])) {
+        throw new GradleException('MATERIALLESS_ACTIVE_INSTALLS_URL must be an HTTPS origin without a path, credentials or parameters')
+    }
+    activeInstallsUrl = activeInstallsUrl.endsWith('/') ? activeInstallsUrl.substring(0, activeInstallsUrl.length() - 1) : activeInstallsUrl
+}
 def buildVersionName = buildVersionBase + buildVersionSuffix
 def verName = "${buildVersionName}${shortCommit ? "-${shortCommit}" : ''}"
-def verCode = 1368
+def verCode = 1369
 
 def releaseVersionLabel = buildVersionSuffix ? buildVersionName : "${buildVersionBase} v${appSubVersion}"
 tasks.register('writeReleaseMetadata') {
@@ -231,6 +241,7 @@ android {
 
         manifestPlaceholders += [MAPS_API_KEY: mapsKey, GLYPH_API_KEY: glyphKey]
 
+        buildConfigField 'String', 'ACTIVE_INSTALLS_URL', groovy.json.JsonOutput.toJson(activeInstallsUrl)
         buildConfigField 'String', 'BUILD_VERSION_STRING', '"' + buildVersionName + '"'
         buildConfigField 'String', 'UPSTREAM_VERSION_NAME', '"' + upstreamVersionName + '"'
         buildConfigField 'int', 'BUILD_SUB_VERSION', appSubVersion.toString()

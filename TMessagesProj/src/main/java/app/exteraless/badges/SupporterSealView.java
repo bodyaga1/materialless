@@ -5,11 +5,14 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LightingColorFilter;
+import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
@@ -52,6 +55,14 @@ final class SupporterSealView extends View {
     private final Path orbitFar = new Path(), orbitNear = new Path();
     private final float[] orbitPoints = new float[73 * 3];
     private final Paint ambientPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final LightingColorFilter[] faceLighting = new LightingColorFilter[33];
+    private final LinearGradient farRingLight = new LinearGradient(-1, -1, 1, 1,
+            new int[]{0xffd9d3f0, 0xffb6a9dc, 0xff766a99}, null, Shader.TileMode.CLAMP);
+    private final LinearGradient nearRingLight = new LinearGradient(-1, -1, 1, 1,
+            new int[]{0xfffaf7ff, 0xffdbd4f5, 0xff9f90ca}, null, Shader.TileMode.CLAMP);
+    private final float[] snowOrigin = new float[3];
+    private final int snowCount;
+    private int lastShowcase = -1;
     private float ambientPhase;
     private long ambientTime;
     private final String number;
@@ -97,6 +108,7 @@ final class SupporterSealView extends View {
             case SharedConfig.PERFORMANCE_CLASS_AVERAGE -> 50;
             default -> 25;
         };
+        snowCount = count >= 90 ? 44 : count >= 50 ? 32 : 22;
         particles = new StarParticlesView.Drawable(count);
         particles.type = 100;
         particles.roundEffect = true;
@@ -123,6 +135,7 @@ final class SupporterSealView extends View {
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         opening = true;
+        lastShowcase = -1;
         yaw = pitch = 0;
         invalidate();
     }
@@ -165,7 +178,7 @@ final class SupporterSealView extends View {
         if (idlePending || returnPending || velocity != null || motion != null && motion.isRunning()
                 || !canAutoRotate()) return;
         idlePending = true;
-        postDelayed(idleTurn, opening ? 240 : ThreadLocalRandom.current().nextLong(2500, 5201));
+        postDelayed(idleTurn, opening ? 160 : ThreadLocalRandom.current().nextLong(2500, 5201));
     }
 
     private void startIdleTurn() {
@@ -175,13 +188,23 @@ final class SupporterSealView extends View {
         boolean intro = opening;
         opening = false;
         float direction = random.nextBoolean() ? 1f : -1f;
-        boolean reverse = !intro && random.nextBoolean();
-        float tilt = random.nextFloat() * 22f - 11f;
-        // A slow front-to-back turn, a moment to see the engraving, and a
-        // return to the front. Alternate full revolutions and reverse turns.
+        // Every collectible (including the tree) starts with a full turn.
+        // On idle, choose a different motion rather than looping one animation.
+        int style;
+        if (intro) {
+            style = SupporterSealGeometry.TURN;
+        } else if (lastShowcase < 0) {
+            style = random.nextInt(SupporterSealGeometry.SHOWCASE_COUNT);
+        } else {
+            int pick = random.nextInt(SupporterSealGeometry.SHOWCASE_COUNT - 1);
+            style = pick >= lastShowcase ? pick + 1 : pick;
+        }
+        lastShowcase = style;
+        float tilt = (8f + random.nextFloat() * 9f) * (random.nextBoolean() ? 1f : -1f);
         stopMotion();
         motion = ValueAnimator.ofFloat(0f, 1f);
-        motion.setDuration(intro ? 2100 : random.nextLong(2400, 3401));
+        motion.setDuration(intro ? 2100 : style == SupporterSealGeometry.DOUBLE_TURN
+                ? random.nextLong(3400, 4201) : random.nextLong(2400, 3401));
         motion.setInterpolator(new LinearInterpolator());
         motion.addUpdateListener(a -> {
             if (!canAutoRotate()) {
@@ -191,10 +214,8 @@ final class SupporterSealView extends View {
                 return;
             }
             float t = (float) a.getAnimatedValue();
-            float progress = SupporterSealGeometry.showcaseProgress(t);
-            yaw = SupporterSealGeometry.wrap(direction * 360f *
-                    (reverse && progress > .5f ? 1f - progress : progress));
-            pitch = t == 1f ? 0f : tilt * (float) Math.sin(Math.PI * progress);
+            yaw = SupporterSealGeometry.wrap(SupporterSealGeometry.showcaseYaw(style, t, direction));
+            pitch = SupporterSealGeometry.showcasePitch(style, t, tilt);
             invalidate();
         });
         motion.start();
@@ -337,12 +358,12 @@ final class SupporterSealView extends View {
         if (bitmap == null || extent <= 0) return;
         maybeScheduleIdleTurn();
         updateAmbient();
+        geometry.rotate(yaw, pitch);
         if (kind == SupporterBadge.Kind.TREE) drawSnowflakes(canvas, extent);
         else drawParticles(canvas);
         canvas.save();
         canvas.translate(getWidth() / 2f, getHeight() / 2f);
         canvas.scale(extent * .37f, extent * .37f);
-        geometry.rotate(yaw, pitch);
         if (kind == SupporterBadge.Kind.ORBIT) {
             buildOrbit();
             drawOrbit(canvas, orbitFar, false);
@@ -364,8 +385,10 @@ final class SupporterSealView extends View {
                 if (cross <= 0) continue;
                 int id = ring * N + i;
                 depth[id] = (a[p + 2] + a[q + 2] + b[p + 2] + b[q + 2]) * .25f;
-                float normalLight = .5f - .5f * outline[2 * i + 1];
-                float light = Math.max(.18f, Math.min(1f, normalLight * .7f + depth[id] * .18f + .2f));
+                int next = (i + 1) % N;
+                float x = outline[2 * i], y = outline[2 * i + 1];
+                float light = geometry.edgeLight(outline[2 * next] - x, outline[2 * next + 1] - y,
+                        RADIUS[ring + 1] - RADIUS[ring], Z[ring + 1] - Z[ring], x, y);
                 int base = kind == SupporterBadge.Kind.ORBIT
                         ? (ring == 1 ? 0xff44336c : 0xff8873b8)
                         : ring == 1 ? 0xff794724 : 0xffb77d4b;
@@ -410,6 +433,18 @@ final class SupporterSealView extends View {
         paint.setColor(Color.WHITE);
         Bitmap face = front ? bitmap : backside;
         if (face == null) return;
+        // Retain the artwork's baked detail but illuminate it from the same
+        // world-space key that lights the exposed metal/cookie bevels.
+        int lighting = Math.round(32f * geometry.normalLight(0f, 0f, front ? 1f : -1f));
+        lighting = Math.max(0, Math.min(faceLighting.length - 1, lighting));
+        if (faceLighting[lighting] == null) {
+            float strength = lighting / 32f;
+            int multiply = Math.round(200f + 48f * strength);
+            int highlight = Math.round(17f * strength * strength);
+            faceLighting[lighting] = new LightingColorFilter(Color.rgb(multiply, multiply, multiply),
+                    Color.rgb(highlight, highlight, highlight));
+        }
+        paint.setColorFilter(faceLighting[lighting]);
         canvas.drawBitmap(face, matrix, paint);
         if (!front && (number != null || kind == SupporterBadge.Kind.TREE)) {
             canvas.save();
@@ -423,6 +458,7 @@ final class SupporterSealView extends View {
             canvas.drawPath(engravingHighlight, paint);
             canvas.restore();
         }
+        paint.setColorFilter(null);
     }
 
     private void prepareEngraving(float w, float h) {
@@ -477,16 +513,35 @@ final class SupporterSealView extends View {
         ambientPaint.setStyle(Paint.Style.STROKE);
         ambientPaint.setStrokeCap(Paint.Cap.ROUND);
         ambientPaint.setStrokeWidth(dp(.7f));
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < snowCount; i++) {
+            // Birth points are distributed over the tree's actual extruded
+            // silhouette, not along the top of the screen. The mesh hides
+            // flakes until they drift out beyond the branches.
+            int point = (i * 53) % N;
             float t = (ambientPhase + i * .381966f) % 1f;
-            float x = getWidth() * .5f + extent * ((i * .618034f) % 1f - .5f) * .94f
-                    + (float) Math.sin((t + i) * Math.PI * 2) * extent * .035f;
-            float y = getHeight() * .5f + (t - .5f) * extent * .90f;
-            float r = dp(2.1f + i % 3 * .55f);
-            ambientPaint.setColor(0xffd8edff);
-            ambientPaint.setAlpha(Math.round(190 * (float) Math.sin(t * Math.PI)));
+            geometry.project(outline[point * 2] * .96f, outline[point * 2 + 1] * .96f,
+                    0f, snowOrigin, 0);
+            float nx = snowOrigin[0], ny = snowOrigin[1];
+            float radius = Math.max(.10f, (float) Math.hypot(nx, ny));
+            float drift = extent * (.13f + .035f * (i % 4)) * t;
+            float flutter = extent * .018f * t * (float) Math.sin((t + i * .618f) * Math.PI * 4);
+            float x = getWidth() * .5f + extent * .37f * nx
+                    + drift * nx / radius - flutter * ny / radius;
+            float y = getHeight() * .5f + extent * .37f * ny
+                    + drift * ny / radius + flutter * nx / radius + extent * .085f * t * t;
+            float r = dp(1.25f + i % 4 * .42f);
+            ambientPaint.setColor(i % 5 == 0 ? 0xfff8fbff : 0xffd8edff);
+            ambientPaint.setAlpha(Math.round((i % 4 == 0 ? 235 : 180) * (float) Math.sin(t * Math.PI)));
+            if (i % 3 == 0) {
+                ambientPaint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(x, y, r * .60f, ambientPaint);
+                ambientPaint.setStyle(Paint.Style.STROKE);
+                continue;
+            }
+            double spin = i + t * Math.PI * (i % 2 == 0 ? .8 : -.8);
             for (int arm = 0; arm < 3; arm++) {
-                float dx = r * (float) Math.cos(arm * Math.PI / 3), dy = r * (float) Math.sin(arm * Math.PI / 3);
+                double angle = spin + arm * Math.PI / 3;
+                float dx = r * (float) Math.cos(angle), dy = r * (float) Math.sin(angle);
                 canvas.drawLine(x - dx, y - dy, x + dx, y + dy, ambientPaint);
             }
         }
@@ -529,9 +584,11 @@ final class SupporterSealView extends View {
         ambientPaint.setColor(0xff54476f);
         ambientPaint.setStrokeWidth(.047f);
         canvas.drawPath(segment, ambientPaint);
-        ambientPaint.setColor(front ? 0xffeae5ff : 0xffa99bcf);
+        ambientPaint.setColor(Color.WHITE);
+        ambientPaint.setShader(front ? nearRingLight : farRingLight);
         ambientPaint.setStrokeWidth(.028f);
         canvas.drawPath(segment, ambientPaint);
+        ambientPaint.setShader(null);
     }
 
     private void drawParticles(Canvas canvas) {
@@ -546,7 +603,7 @@ final class SupporterSealView extends View {
     }
 
     private static int mixShade(int base, float light) {
-        float f = .55f + light * .6f;
+        float f = .55f + light * .77f;
         return Color.rgb(Math.min(255, Math.round(Color.red(base) * f)),
                 Math.min(255, Math.round(Color.green(base) * f)), Math.min(255, Math.round(Color.blue(base) * f)));
     }

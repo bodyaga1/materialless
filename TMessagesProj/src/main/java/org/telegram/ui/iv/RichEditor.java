@@ -48,6 +48,8 @@ import androidx.annotation.Nullable;
 import androidx.core.graphics.Insets;
 import androidx.core.view.WindowInsetsCompat;
 
+import app.exteraless.chats.LinkedCustomEmoji;
+
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.Emoji;
@@ -303,6 +305,9 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
 
     public RichEditor setChatActivity(ChatActivity chatActivity) {
         this.chatActivity = chatActivity;
+        if (chatActivity != null) {
+            setCurrentAccount(chatActivity.getCurrentAccount());
+        }
         return this;
     }
 
@@ -2551,11 +2556,22 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
     }
 
     private void createEmojiView() {
-        if (emojiView != null) return;
-        emojiView = new EmojiView(this, true, false, false, getContext(), true, null, container, true, getResourceProvider(), false);
+        if (emojiView != null) {
+            emojiView.allowLocalPremiumEmojis(LinkedCustomEmoji.canSend(currentAccount));
+            return;
+        }
+        emojiView = new EmojiView(this, true, false, false, getContext(), true,
+            chatActivity == null ? null : chatActivity.getCurrentChatInfo(), container, true,
+            getResourceProvider(), false, false, currentAccount);
+        emojiView.allowLocalPremiumEmojis(LinkedCustomEmoji.canSend(currentAccount));
         emojiView.setVisibility(View.GONE);
         emojiView.fixBottomTabContainerTranslation = false;
         emojiView.setDelegate(new EmojiView.EmojiViewDelegate() {
+            @Override
+            public boolean isUserSelf() {
+                return chatActivity != null && chatActivity.getDialogId() == UserConfig.getInstance(currentAccount).getClientUserId();
+            }
+
             @Override
             public void onSearchOpenClose(int type) {
                 if (type != 0) {
@@ -2616,6 +2632,7 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
                     AnimatedEmojiSpan span = document != null
                         ? new AnimatedEmojiSpan(document, et.getPaint().getFontMetricsInt())
                         : new AnimatedEmojiSpan(documentId, et.getPaint().getFontMetricsInt());
+                    span.fromEmojiKeyboard = !isRecent;
                     span.cacheType = AnimatedEmojiDrawable.getCacheTypeForEnterView();
                     spannable.setSpan(span, 0, spannable.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     et.setText(et.getText().insert(i, spannable));
@@ -2666,6 +2683,9 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.currentUserPremiumStatusChanged) {
+            if (emojiView != null) {
+                emojiView.allowLocalPremiumEmojis(LinkedCustomEmoji.canSend(currentAccount));
+            }
             updateSendButtonLock();
             updatePremiumButtons();
         }

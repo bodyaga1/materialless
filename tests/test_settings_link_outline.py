@@ -16,6 +16,8 @@ def test_linked_outline_uses_current_setting_key_and_actual_row_transform(tmp_pa
         "private void highlightRowInternal(", "public void removeHighlightRow(",
         "public void onChildDetachedFromWindow(", "private void drawSelector(",
         "private void transformScrollAppearance(", "private boolean drawChildWithLinkedHighlight(", "public boolean drawChild(Canvas",
+        "protected void onChildPressed(", "private boolean canAnimateSettingsPress(",
+        "private void transformSettingsPress(", "private void drawSegmentedSectionBackground(",
     ))
     methods = methods.replace("app.exteraless.settingslist.", "").replace("app.exteraless.appearance.", "")
     preference = PREF.read_text()
@@ -40,14 +42,27 @@ class Canvas {
 }
 class View {
     RecyclerListView parent; int position=5, alphaVisibility=0; float alpha=1f;
+    boolean enabled=true,pressed,visualSection=true,forced;
+    Object animator;
     int getLeft(){return 11;} int getTop(){return 31;}
+    float getX(){return getLeft();} float getY(){return getTop();}
     int getRight(){return 311;} int getBottom(){return 91;}
     int getWidth(){return 300;} int getHeight(){return 60;}
     int getMeasuredWidth(){return getWidth();} int getMeasuredHeight(){return getHeight();}
     Object getMatrix(){return "translation+scale+RTL-layout";}
     float getAlpha(){return alpha;} int getVisibility(){return alphaVisibility;}
     RecyclerListView getParent(){return parent;}
+    boolean isEnabled(){return enabled;} Object getStateListAnimator(){return animator;}
+    void setPressed(boolean p){pressed=p;}
 }
+class ButtonBounce {
+    boolean pressed;
+    ButtonBounce(RecyclerListView list,float enter,float release,float overshoot){}
+    float getScale(float by){return pressed?1f-by:1f;}
+    void setPressed(boolean p){pressed=p;}
+    boolean isPressed(){return pressed;}
+}
+class RectF {}
 class Drawable {
     Drawable getCurrent(){return this;}
     void setHotspot(float x,float y){} boolean isStateful(){return false;}
@@ -93,12 +108,16 @@ class RecyclerView {
 class RecyclerListView extends RecyclerView {
     static final int NO_POSITION=-1,VISIBLE=0;
     interface IntReturnCallback { int run(); }
-    static final class AndroidUtilities { static void runOnUIThread(Runnable r,int duration){} static void cancelRunOnUIThread(Runnable r){} }
+    static final class AndroidUtilities { static final RectF rectTmp = new RectF(); static void runOnUIThread(Runnable r,int duration){} static void cancelRunOnUIThread(Runnable r){} }
     static class ViewConfiguration { static int getLongPressTimeout(){return 500;} }
     static class StateSet { static int[] NOTHING = new int[]{}; }
     static class Theme { static int key_windowBackgroundWhiteBlueText4=77; static int getColor(int key,Object provider){if(key!=77||!"local-theme".equals(provider))throw new AssertionError("local palette");return 0xffaa3366;} }
-    boolean drawSelection=true,materialSettings,ignoreClipChild,pending;
+    boolean drawSelection=true,materialSettings,ignoreClipChild,pending,disableHighlightState;
     WeakHashMap<View,Integer> appliedSettingsGroupSeeds;
+    WeakHashMap<View,ButtonBounce> settingsPressBounces = new WeakHashMap<>();
+    Object drawSectionBackground=new Object();
+    static class SettingsPalette {int surface=0x663344;}
+    SettingsPalette settingsPalette(){return new SettingsPalette();}
     Drawable selectorDrawable=new Drawable(); Object resourcesProvider="local-theme",sectionsItemDecoration;
     Object onItemLongClickListener,onItemClickListenerExtended; ScrollMotion materialScroll;
     View selectorView; RecyclerView.ViewHolder holder; int highlightPosition=NO_POSITION; String highlightedSettingKey;
@@ -113,6 +132,14 @@ class RecyclerListView extends RecyclerView {
     boolean hasPendingAdapterUpdates(){return pending;}
     void invalidateTapBindings(View child){} ScrollMotion.Frame scrollAppearance(View child){return nextFrame;}
     void clipChild(Canvas c,View child){c.events.add("parent-clip");}
+    boolean shouldClipChildToSection(View child){return true;}
+    boolean isVisualSectionItem(View child){return child.visualSection;}
+    boolean isInsideForcedSection(int position){return position==42;}
+    boolean setSegmentedSectionRect(View child,RectF rect){return true;}
+    int getSettingsRowSurface(View child,int surface){return surface;}
+    float getSegmentedSectionTopRadius(View child,RectF rect){return 6;}
+    float getSegmentedSectionBottomRadius(View child,RectF rect){return 26;}
+    void drawSegmentedRowSurface(Canvas c,RectF rect,float top,float bottom,float alpha,int materialColor){c.events.add("surface");}
     // LIST_METHODS
     static void expect(boolean v,String m){if(!v)throw new AssertionError(m);}
     static String outline(Canvas c) { return c.events.stream().filter(s->s.startsWith("outline:")).findFirst().orElse(""); }
@@ -141,6 +168,34 @@ class RecyclerListView extends RecyclerView {
         list.onChildDetachedFromWindow(row);row.parent=list;expect(outline(list.frame(row)).isEmpty(),"recycled/re-attached holder cannot inherit old highlight");
         list.select(row);list.removeHighlighSelectionRunnable.run();expect(outline(list.frame(row)).isEmpty(),"timeout clears key and outline");
         View ordinary=new View();ordinary.parent=list;list.selectorView=ordinary;c=new Canvas();list.drawSelector(c);expect(c.events.contains("ordinary-selector"),"ordinary list retains selector");
+        // Settings cards whose backgrounds are drawn separately must press as one surface + text,
+        // never modify hit boxes (no view matrix changes), and not take animation from another row.
+        list.materialSettings=true;
+        list.onChildPressed(ordinary,0,0,true);expect(ordinary.pressed,"preserve normal pressed state");
+        Canvas background=new Canvas();list.drawSegmentedSectionBackground(background,ordinary);
+        c=list.frame(ordinary);
+        String motion="scale:0.94:0.94:161.0:61.0";
+        expect(background.events.contains(motion)&&background.events.indexOf(motion)<background.events.indexOf("surface"),"background scales at same pivot");
+        expect(c.events.contains(motion)&&c.events.indexOf(motion)<c.events.indexOf("parent-clip")&&c.events.indexOf(motion)<c.events.indexOf("row"),"whole row clipped after press transform");
+        View other=new View();other.parent=list;
+        expect(!list.frame(other).events.contains(motion),"only touched row animates");
+        list.onChildPressed(ordinary,0,0,false);expect(!list.frame(ordinary).events.contains(motion)&&!ordinary.pressed,"release clears press");
+        list.onChildPressed(ordinary,0,0,true);list.onChildDetachedFromWindow(ordinary);ordinary.parent=list;
+        expect(!list.frame(ordinary).events.contains(motion),"detached holder cannot inherit old press");
+        other.enabled=false;list.onChildPressed(other,0,0,true);
+        expect(!list.frame(other).events.contains(motion),"disabled card does not animate");
+        other.enabled=true;other.visualSection=false;list.onChildPressed(other,0,0,true);
+        expect(!list.frame(other).events.contains(motion),"custom controls out of scope");
+        other.visualSection=true;other.position=42;list.onChildPressed(other,0,0,true);
+        expect(!list.frame(other).events.contains(motion),"forced shared surface out of scope");
+        other.position=8;other.animator=new Object();list.onChildPressed(other,0,0,true);
+        expect(!list.frame(other).events.contains(motion),"card with own animator does not double scale");
+        other.animator=null;MaterialMotion.active=false;list.onChildPressed(other,0,0,true);
+        expect(!list.frame(other).events.contains(motion),"reduced motion");
+        MaterialMotion.active=true;list.onChildPressed(row,0,0,true);
+        expect(!list.frame(row).events.contains(motion),"Expressive preference retains own animator");
+        list.materialSettings=false;list.onChildPressed(other,0,0,true);
+        expect(!list.frame(other).events.contains(motion),"ordinary lists unchanged");
         // The real row binding receives its semantic key before binding the checked state.
         row.setSettingKey("materialMotion");row.bind(1,"Motion","",true,false,true,0);
         expect(row.toggle.value&&!row.toggle.animated,"new setting must snap, not animate previous holder state");
@@ -180,6 +235,26 @@ def test_outline_replaces_dispatch_overlay_without_touching_tap_or_accessibility
     accessibility = java_block(pref, "public void onInitializeAccessibilityNodeInfo(")
     assert '"android.widget.Switch"' in accessibility and "toggle.isChecked()" in accessibility
     assert "arrow.setScaleX(LocaleController.isRTL ? -1 : 1)" in pref
+
+
+def test_settings_press_tracks_recycler_ripple_and_drops_stale_bindings():
+    source = LIST.read_text()
+    selector = java_block(source, "private void drawSelectors2(")
+    assert selector.index("transformSettingsPress(canvas, selectorView)") < selector.index("drawSelector(canvas)")
+    for signature in ("public void applySettingsStyle(", "public void onChildDetachedFromWindow("):
+        assert "settingsPressBounces.remove(child)" in java_block(source, signature)
+    assert "settingsPressBounces.clear()" in java_block(source, "public void setSettingsSections(boolean topPadding)")
+
+
+def test_expressive_settings_uses_shared_premium_name_visibility_and_independent_supporter_badge():
+    header = (JAVA / "app/exteraless/settingslist/ExpressiveSettings.java").read_text()
+    profile = java_block(header, "public void setProfile(")
+    assert "SharedLocalPremium.nameStatus(user)" in profile
+    assert "SharedLocalPremium.showNameStar(user)" in profile
+    assert "MessagesController.getInstance(account).isPremiumUser(user)" not in profile
+    assert "nameView.setRightDrawable(statusEmoji.isEmpty() ? null : statusEmoji)" in profile
+    assert profile.index("if (badge != null)") < profile.index("SharedLocalPremium.showNameStar(user)")
+    assert profile.index("nameView.setRightDrawable(statusEmoji.isEmpty() ? null : statusEmoji)") < profile.index("nameView.setRightDrawable2(supporterSeal)")
 
 
 def test_clicked_setting_cannot_update_a_different_rebound_switch(tmp_path):

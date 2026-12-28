@@ -64,6 +64,38 @@ public class SealGeometryProbe {
             if (i == 0 || i == 1000) require(g.frontFacing() > .99f);
             previous = progress;
         }
+        // Each random idle style returns exactly to the front, from either
+        // direction; motion and the world-space illumination stay finite.
+        for (int style = 0; style < SupporterSealGeometry.SHOWCASE_COUNT; style++) {
+            for (float direction : new float[]{-1f, 1f}) {
+                float maxYaw = 0f, maxPitch = 0f;
+                for (int i = 0; i <= 1000; i++) {
+                    float t = i / 1000f;
+                    float yaw = SupporterSealGeometry.showcaseYaw(style, t, direction);
+                    float pitch = SupporterSealGeometry.showcasePitch(style, t, 14f);
+                    maxYaw = Math.max(maxYaw, Math.abs(yaw));
+                    maxPitch = Math.max(maxPitch, Math.abs(pitch));
+                    g.rotate(yaw, pitch);
+                    if (i == 0 || i == 1000) require(g.frontFacing() > .9999f);
+                    float light = g.normalLight(0, 0, g.frontFacing() > 0 ? 1 : -1);
+                    require(Float.isFinite(light) && light >= .28f && light <= 1f);
+                }
+                require(maxYaw > 25f && maxPitch > 7f);
+                if (style == SupporterSealGeometry.ROCK) require(maxYaw < 60f);
+                if (style == SupporterSealGeometry.BACKTRACK) require(maxYaw == 180f);
+                if (style == SupporterSealGeometry.DOUBLE_TURN) require(maxYaw == 720f);
+            }
+        }
+        // The highlight follows the viewer's stationary key, rather than
+        // remaining baked into one model-side edge when the badge rotates.
+        g.rotate(0, 0);
+        float nearLight = g.normalLight(0, 0, 1);
+        float litEdge = g.edgeLight(0, -.1f, .018f, -.05f, -1, 0);
+        float unlitEdge = g.edgeLight(0, .1f, .018f, -.05f, 1, 0);
+        require(nearLight > .70f && litEdge > unlitEdge);
+        g.rotate(180, 0);
+        require(Math.abs(g.normalLight(0, 0, -1) - nearLight) < .001f);
+        require(g.edgeLight(0, -.1f, 0, -.1f, -1, 0) < g.edgeLight(0, .1f, 0, -.1f, 1, 0));
         // Pixel-exact mirror of the asymmetric mask: the same world silhouette
         // is used by front and reverse projection. An unmirrored back used to
         // leave visible rim polygons outside the image.
@@ -140,11 +172,13 @@ def test_idle_seal_rotations_respect_interaction_and_visibility():
     schedule = java_block(view, "private void maybeScheduleIdleTurn()")
     assert "idlePending || returnPending || velocity != null" in schedule
     assert "motion.isRunning()" in schedule and "!canAutoRotate()" in schedule
-    assert "opening ? 240 : ThreadLocalRandom.current().nextLong(2500, 5201)" in schedule
+    assert "opening ? 160 : ThreadLocalRandom.current().nextLong(2500, 5201)" in schedule
     spin = java_block(view, "private void startIdleTurn()")
     assert "idlePending = false" in spin and "returnPending || !canAutoRotate()" in spin
     assert "opening = false" in spin and "random.nextBoolean()" in spin
-    assert "showcaseProgress(t)" in spin and "1f - progress" in spin
+    assert "showcaseYaw(style, t, direction)" in spin and "showcasePitch(style, t, tilt)" in spin
+    assert "if (intro)" in spin and "SupporterSealGeometry.TURN" in spin
+    assert "pick >= lastShowcase ? pick + 1 : pick" in spin
     assert "if (!canAutoRotate())" in spin and "stopMotion()" in spin
     visible = java_block(view, "private boolean canAutoRotate()")
     for guard in ("isAttachedToWindow()", "isShown()", "getWindowVisibility() == VISIBLE",
@@ -334,3 +368,19 @@ public class CollectibleMeshProbe {
     assert "showCollection(BaseFragment fragment)" in sheet
     drawable = (BASE / "SupporterSealDrawable.java").read_text()
     assert "seal.kind != kind" in drawable and "Kind.fromDisplayId(id)" in drawable
+
+def test_tree_snow_emerges_from_projected_outline_and_lighting_is_dynamic():
+    from java_source import java_block
+    view = (BASE / "SupporterSealView.java").read_text()
+    assert "snowCount = count >= 90 ? 44 : count >= 50 ? 32 : 22" in view
+    draw = java_block(view, "protected void onDraw(Canvas canvas)")
+    assert draw.index("geometry.rotate(yaw, pitch)") < draw.index("drawSnowflakes(canvas, extent)")
+    snow = java_block(view, "private void drawSnowflakes(Canvas canvas, float extent)")
+    assert "geometry.project(outline[point * 2]" in snow
+    assert "drift * nx / radius" in snow and "drift * ny / radius" in snow
+    assert "ambientTime == 0" in snow
+    assert "geometry.edgeLight" in draw
+    face = java_block(view, "private void drawFace(Canvas canvas, boolean front)")
+    assert "geometry.normalLight" in face and "paint.setColorFilter(null)" in face
+    orbit = java_block(view, "private void drawOrbit(Canvas canvas, Path segment, boolean front)")
+    assert "nearRingLight : farRingLight" in orbit and "setShader(null)" in orbit

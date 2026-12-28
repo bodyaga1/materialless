@@ -7617,6 +7617,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         MediaController.getInstance().pauseInBackgroundIfNeeded();
         super.onPause();
         isResumed = false;
+        app.exteraless.stats.ActiveInstallStats.onBackground();
         app.exteraless.plugins.PluginsController.getInstance().executeOnAppEvent(app.exteraless.plugins.PluginsConstants.EVENT_APP_PAUSE);
         WidgetMedia.onAppPaused(true);
         PipCoordinator.getInstance().onActivityPause(this);
@@ -8058,9 +8059,42 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             MessagesController.getInstance(currentAccount).checkPromoInfo(true);
         }
         retryVisibleOnboardingCloud();
+        app.exteraless.stats.ActiveInstallStats.onForeground();
+        if (app.exteraless.stats.ActiveInstallStats.isAvailable()
+                && app.exteraless.stats.ActiveInstallStats.consentState() == -1) {
+            AndroidUtilities.runOnUIThread(this::maybeShowActiveInstallsConsent, 1400);
+        }
         //if (refreshRateController != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
         //    refreshRateController.start();
         //}
+    }
+
+    private void maybeShowActiveInstallsConsent() {
+        // Only a settled, unlocked chat-list root may offer optional statistics.
+        // Never interrupt sign-in, a passcode, a forced update, a call or another dialog.
+        if (!isResumed || !hasWindowFocus() || isFinishing() || isDestroyed() || switchingAccount
+                || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter
+                || hasVisibleOverlayPasscode() || showingClientAccessScreen()
+                || getVisibleDialog() != null || actionBarLayout == null
+                || !sheetFragmentsStack.isEmpty() || VoIPFragment.getInstance() != null
+                || passcodeDialog != null && passcodeDialog.passcodeView.getVisibility() == View.VISIBLE
+                || termsOfServiceView != null && termsOfServiceView.getVisibility() == View.VISIBLE
+                || blockingUpdateView != null && blockingUpdateView.getVisibility() == View.VISIBLE
+                || SharedConfig.pendingAppUpdate != null && SharedConfig.pendingAppUpdate.can_not_skip
+                || !UserConfig.getInstance(currentAccount).isClientActivated()
+                || UserConfig.getInstance(currentAccount).unacceptedTermsOfService != null
+                || PasscodeHelper.isAccountHidden(currentAccount) || ClientAccess.isDenied(currentAccount)) return;
+        BaseFragment owner = actionBarLayout.getLastFragment();
+        if (!(owner instanceof MainTabsActivity || owner instanceof DialogsActivity)
+                || owner.isFinished || owner.isPaused() || owner.hasShownSheet()
+                || !allowsOnboardingPickerResult(owner)) return;
+        if (owner instanceof MainTabsActivity main) {
+            BaseFragment tab = main.getCurrentVisibleFragment();
+            if (!(tab instanceof DialogsActivity) || tab.getVisibleDialog() != null
+                    || tab.hasShownSheet() || BaseFragment.hasSheets(tab)) return;
+        }
+        if (!app.exteraless.stats.ActiveInstallStats.claimPrompt()) return;
+        app.exteraless.settings.MateriallessStatsActivity.showConsent(owner, null);
     }
 
     public static Runnable whenResumed;

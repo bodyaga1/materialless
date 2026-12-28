@@ -1101,6 +1101,46 @@
 **Build**
 - Beta 7 includes all changes from Betas 1–6 and Stable 1.9.3. Android build code 1368; Stable is unchanged.
 
+**Beta 8 updates**
+
+**Collectible seals**
+- Five randomized idle animations for the supporter seal and Orbit, without immediate repeats; the tree rotates on opening.
+- Dynamic lighting on the bevels and ring as they rotate; denser snow radiates from the tree’s silhouette.
+
+**Interface and fixes**
+- The Local Premium star visibility preference now applies to the Settings header.
+- Consistent press feedback for Settings, Updates and changelog cards while preserving scrolling and nested actions.
+- Avatar selection opens the preview with one tap; the hidden checkbox no longer intercepts it.
+- The full-screen editor shows available Local Premium emoji packs using the same policy as the regular composer.
+
+**Usage statistics**
+- Optional active-install counts over 24 hours, 7 and 30 days. No data is sent without explicit consent; withdrawing consent removes the installation from the counter.
+- Counts installations, not Telegram accounts: random installation identifier, app version and activity time, without phone number, Telegram ID or chat contents.
+- Settings → materialless → Usage statistics, public aggregates and a Cloudflare Worker + D1.
+
+**Build**
+- Beta 8 includes all changes from Betas 1–7 and Stable 1.9.3. Android build code 1369; Stable is unchanged.
+
+## 1.9.4-beta.8
+
+**Collectible seals**
+- Five randomized idle animations for the supporter seal and Orbit, without immediate repeats; the tree rotates on opening.
+- Dynamic lighting on the bevels and ring as they rotate; denser snow radiates from the tree’s silhouette.
+
+**Interface and fixes**
+- The Local Premium star visibility preference now applies to the Settings header.
+- Consistent press feedback for Settings, Updates and changelog cards while preserving scrolling and nested actions.
+- Avatar selection opens the preview with one tap; the hidden checkbox no longer intercepts it.
+- The full-screen editor shows available Local Premium emoji packs using the same policy as the regular composer.
+
+**Usage statistics**
+- Optional active-install counts over 24 hours, 7 and 30 days. No data is sent without explicit consent; withdrawing consent removes the installation from the counter.
+- Counts installations, not Telegram accounts: random installation identifier, app version and activity time, without phone number, Telegram ID or chat contents.
+- Settings → materialless → Usage statistics, public aggregates and a Cloudflare Worker + D1.
+
+**Build**
+- Beta 8 includes all changes from Betas 1–7 and Stable 1.9.3. Android build code 1369; Stable is unchanged.
+
 ## 1.9.4-beta.7
 
 **Collectible 3D seals**

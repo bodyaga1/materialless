@@ -125,3 +125,76 @@ def test_measured_text_rechecks_expand_and_delayed_hide_is_state_guarded():
     cancel = java_block(EDITOR.read_text(), "private void cancelSimpleEdit()")
     assert "simpleEditCancelCallback.run()" in cancel
     assert "if (simpleEditChanged())" in cancel and "R.string.DiscardChanges" in cancel
+
+
+def test_fullscreen_picker_uses_same_local_premium_policy_and_account():
+    editor = EDITOR.read_text()
+    enter = ENTER.read_text()
+    picker = (ROOT / "org/telegram/ui/Components/EmojiView.java").read_text()
+    create = java_block(editor, "private void createEmojiView()")
+    policy = "emojiView.allowLocalPremiumEmojis(LinkedCustomEmoji.canSend(currentAccount));"
+    assert policy in java_block(enter, "protected void createEmojiView()")
+    assert create.count(policy) == 2  # both initial creation and reopening
+    assert create.index(policy, create.index("emojiView = new EmojiView")) < create.index("emojiView.setDelegate(")
+    assert "getResourceProvider(), false, false, currentAccount)" in create
+    assert "setCurrentAccount(chatActivity.getCurrentAccount())" in java_block(editor, "public RichEditor setChatActivity(")
+    assert "return currentAccount;" in java_block(picker, "protected int getEmojiAccount()")
+    assert "currentAccount = account;" in picker
+    custom = java_block(create, "public void onCustomEmojiSelected(")
+    assert "new AnimatedEmojiSpan(document" in custom and "span.fromEmojiKeyboard = !isRecent" in custom
+    assert "spannable.setSpan(span" in custom and "et.getText().insert(i, spannable)" in custom
+    assert policy in java_block(editor, "public void didReceivedNotification(")
+    # The local picker policy must not grant rich articles or actual Telegram Premium.
+    assert "!MessagesController.getInstance(currentAccount).richEditorAllowed()" in java_block(editor, "private boolean isSendLocked()")
+    send = (ROOT / "org/telegram/messenger/SendMessagesHelper.java").read_text()
+    assert "LinkedCustomEmoji.replaceForSend(currentAccount, messageObject.getDialogId(), entities)" in send
+    assert "LinkedCustomEmoji.replaceForSend(currentAccount, peer, richMessage)" in send
+    assert "LinkedCustomEmoji.replaceForSend(currentAccount, sendMessageParams.peer, sendMessageParams.entities)" in send
+
+
+def test_local_premium_picker_reopens_with_current_policy(tmp_path):
+    javac, java = shutil.which("javac"), shutil.which("java")
+    if not javac or not java:
+        pytest.skip("JDK required")
+    policy = (ROOT / "app/exteraless/chats/LinkedCustomEmoji.java").read_text()
+    picker = (ROOT / "org/telegram/ui/Components/EmojiView.java").read_text()
+    path = tmp_path / "EditorEmojiPolicy.java"
+    path.write_text("""
+class EditorEmojiPolicy {
+    static boolean local;
+    static class NekoConfig {
+        static class Flag { boolean Bool(){return local;} }
+        static Flag localPremium = new Flag();
+    }
+    static class UserConfig {
+        int account;
+        static UserConfig getInstance(int a){UserConfig u=new UserConfig();u.account=a;return u;}
+        boolean isPremium(){return account==1;}
+    }
+    """ + java_block(policy, "public static boolean canSend(") + """
+    boolean localPremiumEmojis, allowEmojisForNonPremium;
+    class Adapter { int refreshes; void notifyDataSetChanged(boolean update, boolean animated){if(!update)throw new AssertionError();refreshes++;} }
+    Adapter emojiAdapter = new Adapter();
+    boolean isAttachedToWindow(){return true;}
+    """ + java_block(picker, "public void allowLocalPremiumEmojis(") + "\n" + java_block(picker, "public void allowEmojisForNonPremium(") + """
+    static void yes(boolean value){if(!value)throw new AssertionError();}
+    public static void main(String[] args) {
+        EditorEmojiPolicy v=new EditorEmojiPolicy();
+        v.allowLocalPremiumEmojis(canSend(0));
+        yes(!v.localPremiumEmojis && !v.allowEmojisForNonPremium && v.emojiAdapter.refreshes==0);
+        local=true;
+        v.allowLocalPremiumEmojis(canSend(0));
+        yes(v.localPremiumEmojis && v.allowEmojisForNonPremium && v.emojiAdapter.refreshes==1);
+        v.allowLocalPremiumEmojis(canSend(0));
+        yes(v.emojiAdapter.refreshes==1);
+        local=false;
+        v.allowLocalPremiumEmojis(canSend(0));
+        yes(!v.localPremiumEmojis && !v.allowEmojisForNonPremium && v.emojiAdapter.refreshes==2);
+        local=true;
+        v.allowLocalPremiumEmojis(canSend(1));
+        yes(!v.localPremiumEmojis && !v.allowEmojisForNonPremium && UserConfig.getInstance(1).isPremium());
+    }
+}
+""")
+    subprocess.run([javac, "-d", str(tmp_path), str(path)], check=True)
+    subprocess.run([java, "-cp", str(tmp_path), "EditorEmojiPolicy"], check=True)

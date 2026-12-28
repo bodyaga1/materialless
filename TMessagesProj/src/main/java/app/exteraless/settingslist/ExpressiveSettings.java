@@ -28,6 +28,7 @@ import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserObject;
@@ -49,6 +50,7 @@ import app.exteraless.appearance.FloatingDockConfig;
 import app.exteraless.features.BuiltInFeatures;
 import app.exteraless.gifts.MateriallessGifts;
 import app.exteraless.appearance.MaterialMotion;
+import app.exteraless.premium.SharedLocalPremium;
 import app.exteraless.updater.GitHubUpdater;
 
 /**
@@ -523,9 +525,10 @@ public final class ExpressiveSettings {
 
         statusEmoji.setCurrentAccount(account);
         final var badge = user == null ? null : MateriallessGifts.badge(user.id);
-        final Long status = UserObject.getEmojiStatusDocumentId(user);
-        statusEmoji.setParticles(badge == null && user != null && status != null
-                && user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible, false);
+        final TLRPC.EmojiStatus nameStatus = SharedLocalPremium.nameStatus(user);
+        final long status = DialogObject.getEmojiStatusDocumentId(nameStatus);
+        statusEmoji.setParticles(badge == null && status != 0
+                && nameStatus instanceof TLRPC.TL_emojiStatusCollectible, false);
         if (badge != null) {
             final TLRPC.Document artwork = MateriallessGifts.cachedArtwork(account, badge);
             if (artwork != null) {
@@ -542,9 +545,9 @@ public final class ExpressiveSettings {
                     });
                 }
             }
-        } else if (status != null && status != 0 && !MessagesController.isSupportUser(user)) {
+        } else if (status != 0) {
             statusEmoji.set(status, false);
-        } else if (MessagesController.getInstance(account).isPremiumUser(user)) {
+        } else if (SharedLocalPremium.showNameStar(user)) {
             statusEmoji.set(context.getDrawable(R.drawable.msg_premium_prolfilestar).mutate(), false);
         } else {
             statusEmoji.set((Drawable) null, false);

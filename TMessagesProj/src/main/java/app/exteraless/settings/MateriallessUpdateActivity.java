@@ -44,7 +44,7 @@ import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalRecyclerView;
-import org.telegram.ui.Components.ScaleStateListAnimator;
+import app.exteraless.appearance.MaterialMotion;
 import org.telegram.ui.Components.SizeNotifierFrameLayout;
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 
@@ -205,6 +205,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
 
         // ------------------------------------------------------------ карточка статуса
         statusCard = new FrameLayout(context);
+        MaterialMotion.pressCard(statusCard, true);
         content.addView(statusCard, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
         final LinearLayout statusColumn = new LinearLayout(context);
         statusColumn.setOrientation(LinearLayout.HORIZONTAL);
@@ -250,6 +251,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         autoHeader = header(context, tr("Автопроверка", "Auto-check"));
         content.addView(autoHeader, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, dp(14), dp(22), 0, dp(8)));
         autoCard = new LinearLayout(context);
+        MaterialMotion.pressCard(autoCard, true);
         autoCard.setOrientation(LinearLayout.VERTICAL);
         autoCard.setPadding(dp(20), dp(16), dp(20), dp(18));
         autoTitle = text(context, 17, true, 3);
@@ -271,7 +273,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
                 GitHubUpdater.setAutoHours(hours);
                 refresh();
             });
-            ScaleStateListAnimator.apply(chip);
+            MaterialMotion.pressCard(chip, false);
             chip.setContentDescription(hours == 0 ? tr("Автопроверка выключена", "Automatic checks off")
                     : hours == 24 ? tr("Раз в сутки", "Every day") : hours + tr(" ч", " h"));
             chips[i] = chip;
@@ -282,6 +284,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         betaRow.setOrientation(LinearLayout.HORIZONTAL);
         betaRow.setGravity(Gravity.CENTER_VERTICAL);
         betaRow.setPadding(0, dp(14), 0, 0);
+        MaterialMotion.pressCard(betaRow, false);
         betaRow.setClickable(true);
         betaRow.setFocusable(true);
         betaTitle = text(context, 16, true, 2);
@@ -718,7 +721,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         view.setMaxLines(2);
         view.setMinHeight(dp(56));
         view.setPadding(dp(16), dp(12), dp(16), dp(12));
-        ScaleStateListAnimator.apply(view);
+        MaterialMotion.pressCard(view, false);
         return view;
     }
 
@@ -738,6 +741,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
 
         Row(Context context, String name, String subtitle) {
             view = new LinearLayout(context);
+            MaterialMotion.pressCard(view, true);
             view.setOrientation(LinearLayout.HORIZONTAL);
             view.setGravity(Gravity.CENTER_VERTICAL);
             view.setPadding(dp(14), dp(14), dp(18), dp(14));

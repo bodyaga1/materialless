@@ -71,6 +71,57 @@ final class SupporterSealGeometry {
         return (second ? .5f : 0f) + .25f * (1f - (float) Math.cos(Math.PI * leg));
     }
 
+    static final int TURN = 0, BACKTRACK = 1, ROCK = 2, SWEEP = 3, DOUBLE_TURN = 4;
+    static final int SHOWCASE_COUNT = 5;
+
+    /** Five different, smoothly resting motions; only the full turns expose the reverse seal. */
+    static float showcaseYaw(int style, float t, float direction) {
+        float progress = showcaseProgress(t);
+        if (style == ROCK) return direction * 54f * rocking(t);
+        if (style == BACKTRACK) return direction * 360f * (progress > .5f ? 1f - progress : progress);
+        if (style == DOUBLE_TURN) return direction * 720f * smooth(t);
+        return direction * 360f * progress;
+    }
+
+    static float showcasePitch(int style, float t, float tilt) {
+        if (t <= 0f || t >= 1f) return 0f;
+        if (style == ROCK) return tilt * (float) Math.pow(Math.sin(Math.PI * t), 2);
+        if (style == SWEEP) return tilt * 2.2f * rocking(t);
+        if (style == DOUBLE_TURN) return tilt * (float) Math.sin(2 * Math.PI * smooth(t));
+        return tilt * (float) Math.sin(Math.PI * showcaseProgress(t));
+    }
+
+    private static float smooth(float t) {
+        t = Math.max(0f, Math.min(1f, t));
+        return .5f - .5f * (float) Math.cos(Math.PI * t);
+    }
+
+    private static float rocking(float t) {
+        if (t <= 0f || t >= 1f) return 0f;
+        double envelope = Math.sin(Math.PI * t);
+        return (float) (Math.sin(2 * Math.PI * t) * envelope * envelope);
+    }
+
+    // A fixed soft key above and to the left of the viewer, independent of the model.
+    // Transform unit normals (not perspective positions) before evaluating diffuse light.
+    float normalLight(float x, float y, float z) {
+        float tx = cy * x + sy * z;
+        float tz = -sy * x + cy * z;
+        float ty = cx * y - sx * tz;
+        tz = sx * y + cx * tz;
+        float diffuse = Math.max(0f, -.40f * tx - .52f * ty + .755f * tz);
+        float fill = Math.max(0f, .82f * tx + .30f * ty + .486f * tz);
+        return .28f + .61f * diffuse + .11f * fill;
+    }
+
+    /** Light an extruded edge/bevel using its true model-space normal. */
+    float edgeLight(float dx, float dy, float radialChange, float zChange, float x, float y) {
+        float nx = dy * -zChange, ny = dx * zChange;
+        float nz = radialChange * (dy * x - dx * y);
+        float length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+        return length > 0f ? normalLight(nx / length, ny / length, nz / length) : .5f;
+    }
+
     /** Rotate back through the shorter arc, not a nearly complete revolution. */
     static float nearestRest(float angle) {
         angle = wrap(angle);
