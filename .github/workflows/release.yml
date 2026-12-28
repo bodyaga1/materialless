@@ -408,23 +408,82 @@ jobs:
               fi
               upload_and_publish false true
             fi
-            echo "published=true" >> "$GITHUB_OUTPUT"
+            # Expose only the exact manifest-bound APK and the newly published
+            # release; a rerun of an already published release has no outputs.
+            APK_NAME=$(jq -er 'keys[] | select(startswith("materialless-") and endswith(".apk"))' "$ASSET_MANIFEST")
+            APK_SHA256=$(jq -er --arg name "$APK_NAME" '.[$name].digest | sub("^sha256:"; "")' "$ASSET_MANIFEST")
+            {
+              echo "version=$VERSION_LABEL"
+              echo "release_id=$PINNED_RELEASE_ID"
+              echo "release_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
+              echo "apk_path=$APK_DIR/$APK_NAME"
+              echo "apk_sha256=$APK_SHA256"
+              echo "revisions_path=$REVISION_DIR/revisions-ru.md"
+              echo "published=true"
+            } >> "$GITHUB_OUTPUT"
           fi
           # Preserve preceding release tags and assets; publication never deletes history.
-      - name: Send Stable APK to Telegram
-        if: ${{ steps.release.outputs.channel == 'stable' && steps.publish_release.outputs.published == 'true' && !contains(github.event.head_commit.message, '[skip publish]') }}
+      - name: Publish release to Telegram
+        if: ${{ success() && steps.release.outputs.publish == 'true' && steps.publish_release.outcome == 'success' && steps.publish_release.outputs.published == 'true' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[skip publish]') }}
+        # GitHub Release/OTA is already complete. An optional Telegram failure
+        # must not turn a published release into a failed build or retry it.
+        continue-on-error: true
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-          COMMIT_SHA: ${{ github.sha }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TG_BETA_CHAT_ID: ${{ secrets.TG_BETA_CHAT_ID }}
+          TG_TOPIC_ID: ${{ secrets.TG_TOPIC_ID }}
+          TG_BETA_TOPIC_ID: ${{ secrets.TG_BETA_TOPIC_ID }}
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ steps.release.outputs.channel }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          VERSION_BASE: ${{ steps.release.outputs.version_base }}
+          VERSION_SUFFIX: ${{ steps.release.outputs.version_suffix }}
+          VERSION_CODE: ${{ steps.release.outputs.version_code }}
+          RELEASE_VERSION: ${{ steps.publish_release.outputs.version }}
+          RELEASE_ID: ${{ steps.publish_release.outputs.release_id }}
+          RELEASE_URL: ${{ steps.publish_release.outputs.release_url }}
+          VERIFIED_APK: ${{ steps.publish_release.outputs.apk_path }}
+          APK_SHA256: ${{ steps.publish_release.outputs.apk_sha256 }}
+          REVISIONS_RU: ${{ steps.publish_release.outputs.revisions_path }}
         run: |
-          if [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_API_ID" ] || [ -z "$TG_API_HASH" ] || [ -z "$TG_CHAT_ID" ]; then
-            echo "секреты Telegram не заданы — отправка пропущена"
+          set -euo pipefail
+          if [ -z "${TG_BOT_TOKEN:-}" ] || [ -z "${TG_API_ID:-}" ] || [ -z "${TG_API_HASH:-}" ] || [ -z "${TG_CHAT_ID:-}" ]; then
+            echo "Telegram secrets not configured; delivery skipped"
             exit 0
           fi
-          pip install --quiet kurigram tgcrypto
-          python3 .github/scripts/send_apk.py
+          COMMIT_MESSAGE=$(git log -1 --format=%B)
+          export COMMIT_MESSAGE
+          if [[ "${COMMIT_MESSAGE,,}" == *"[skip telegram]"* ]]; then
+            echo "Telegram delivery skipped by commit request"
+            exit 0
+          fi
+          # Recheck the exact local manifest and the pinned published release.
+          # Use its actual Russian Beta notes if the APK's revision file contains
+          # only source (stable-style) revision headings.
+          SHORT=$(git rev-parse HEAD | cut -c1-7)
+          python3 .github/scripts/verify_release_assets.py local \
+            --manifest "$RUNNER_TEMP/verified-release-assets.json" \
+            --apk-dir "$(dirname "$VERIFIED_APK")" --notes-dir "$(dirname "$REVISIONS_RU")" \
+            --code "$VERSION_CODE" --name "${VERSION_BASE}${VERSION_SUFFIX}-$SHORT"
+          PUBLISHED_JSON="$RUNNER_TEMP/telegram-published-release.json"
+          [[ "$RELEASE_ID" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > "$PUBLISHED_JSON"
+          jq -e --arg tag "$RELEASE_TAG" --arg url "$RELEASE_URL" --arg channel "$CHANNEL" --argjson id "$RELEASE_ID" \
+            '.id == $id and .draft == false and .tag_name == $tag and .html_url == $url and .prerelease == ($channel == "beta")' \
+            "$PUBLISHED_JSON" > /dev/null
+          # An external edit between the Release step and Telegram must not
+          # advertise an APK/assets set that no longer matches GitHub.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" | jq -s '.' | \
+            python3 .github/scripts/verify_release_assets.py check --manifest "$RUNNER_TEMP/verified-release-assets.json"
+          PUBLISHED_NOTES="$RUNNER_TEMP/telegram-published-notes.md"
+          jq -r '.body // ""' "$PUBLISHED_JSON" > "$PUBLISHED_NOTES"
+          python3 -m pip install --quiet -r Tools/release_poster/requirements.txt
+          python3 Tools/release_poster/publish_release.py \
+            --apk "$VERIFIED_APK" --sha256 "$APK_SHA256" \
+            --version "$RELEASE_VERSION" --channel "$CHANNEL" --release-url "$RELEASE_URL" \
+            --revisions "$REVISIONS_RU" --release-notes "$PUBLISHED_NOTES" \
+            --min-android 7.0 --abis arm64-v8a,x86_64 \
+            --banner "$RUNNER_TEMP/telegram-release-banner.png"

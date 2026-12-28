@@ -173,8 +173,12 @@ workflow на проверенном коммите с тем же канало�
 - `LOCAL_PROPERTIES` — содержимое `local.properties` в base64.
 - `RELEASE_KEYSTORE` — файл ключа в base64.
 
-Отправка APK в Telegram выполняется только при наличии `TG_BOT_TOKEN`, `TG_API_ID`,
-`TG_API_HASH` и `TG_CHAT_ID`. Они не нужны для получения артефакта в Actions.
+После успешной новой публикации Stable или Beta в Telegram отправляются баннер
+с изменениями и проверенный APK отдельным тихим сообщением. Отправка выполняется
+только при наличии `TG_BOT_TOKEN`, `TG_API_ID`, `TG_API_HASH` и `TG_CHAT_ID`; они не
+нужны для получения артефакта в Actions. Шаблон, шрифты, маршрутизация по каналам и
+темам, офлайн-проверка и восстановление описаны в [инструкции release_poster](Tools/release_poster/README.md).
+`[skip telegram]` оставляет опубликованный релиз доступным через GitHub/OTA без рассылки.
 
 ## Тесты
 
