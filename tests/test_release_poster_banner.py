@@ -94,3 +94,34 @@ def test_missing_asset_identifies_file(tmp_path, test_font, which):
     paths[{"base": "base_path", "bold": "bold_path", "extra": "extra_bold_path"}[which]] = missing
     with pytest.raises(FileNotFoundError, match=missing.name.replace(".", r"\.")):
         generate_banner("1.9.3", "stable", tmp_path / "poster.png", **paths)
+
+
+def test_production_banner_assets_and_revision_identity(tmp_path):
+    """The approved template/font set runs without manual asset overrides."""
+    from Tools.release_poster.generate_banner import ASSET_DIR
+    from PIL import ImageChops
+
+    base = Image.open(ASSET_DIR / "banner_base.png").convert("RGB")
+    assert base.size == (1440, 810)
+    assert (ASSET_DIR / "OFL.txt").is_file()
+    paths = [tmp_path / f"render-{i}.png" for i in range(4)]
+    for version, channel, output in [
+        ("1.9.4 v1", "stable", paths[0]),
+        ("1.9.4 v2", "stable", paths[1]),
+        ("v1.9.4-beta.6", "beta", paths[2]),
+        ("v1.12.10-beta.23", "beta", paths[3]),
+    ]:
+        generate_banner(version, channel, output)
+        with Image.open(output) as image:
+            assert image.size == base.size and image.format == "PNG"
+            assert not ImageChops.difference(
+                image.convert("RGB").crop((720, 0, 1440, 810)),
+                base.crop((720, 0, 1440, 810)),
+            ).getbbox()
+            assert output.stat().st_size < 10 * 1024 * 1024
+    first, second = [Image.open(path).convert("RGB") for path in paths[:2]]
+    # Stable revisions have distinct printed labels, not identical imagery.
+    box = ImageChops.difference(first, second).getbbox()
+    assert box is not None
+    assert box[2] < 720
+    assert 180 < box[1] < box[3] < 320

@@ -9,8 +9,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 
 THEMES = {
-    "stable": {"text": "#FCE2BA", "pill": "#C98A55", "pill_text": "#211510"},
-    "beta": {"text": "#FCE2BA", "pill": "#8FA8C8", "pill_text": "#211510"},
+    "stable": {"text": "#FCE2BA", "pill": "#C98A55", "pill_text": "#211510", "eyebrow": "#D7B691"},
+    "beta": {"text": "#FCE2BA", "pill": "#8FA8C8", "pill_text": "#211510", "eyebrow": "#D7B691"},
 }
 ASSET_DIR = Path(__file__).resolve().parent
 VERSION = re.compile(
@@ -49,7 +49,7 @@ def _asset(path: Path | str | None, name: str) -> Path:
     return path
 
 
-def _fit_font(draw, text, path, max_size, width, height):
+def _fit_font(draw, text, path, max_size, width, height, *, tracking=0):
     """Fit actual glyph bounds rather than assuming an average character width."""
     smallest, largest = 1, max(1, int(max_size))
     fitted = None
@@ -60,7 +60,7 @@ def _fit_font(draw, text, path, max_size, width, height):
         except OSError as error:
             raise ValueError(f"Cannot load banner font: {path}") from error
         left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
-        if right - left <= width and bottom - top <= height:
+        if right - left + max(0, len(text) - 1) * tracking <= width and bottom - top <= height:
             fitted = font, (left, top, right, bottom)
             smallest = size + 1
         else:
@@ -105,30 +105,48 @@ def generate_banner(
     w, h = width * SUPERSAMPLING, height * SUPERSAMPLING
     overlay = Image.new("RGBA", (w, h))
     draw = ImageDraw.Draw(overlay)
-    left = round(w * .05)
-    # Reserve enough space for anti-aliasing even at very small resolutions.
-    right = min(round(w * .455), w // 2 - 4 * SUPERSAMPLING)
+    # Optical grid for the approved editorial layout. Keep a substantial
+    # divider gutter, even for long versions and alternate template ratios.
+    left = round(w * .0715)
+    right = min(round(w * .458), w // 2 - 4 * SUPERSAMPLING)
     available = right - left
 
     title_font, title_bbox = _fit_font(
-        draw, "materialless", bold_path, h * .12, available, h * .16,
+        draw, "materialless", bold_path, h * .082, available, h * .10,
     )
-    _draw_ink(draw, "materialless", title_font, title_bbox, left, h * .11, theme["text"])
+    _draw_ink(draw, "materialless", title_font, title_bbox,
+              left, h * .137, theme["text"])
+
+    # Stable revisions must be distinguishable visually even if their base
+    # semver is identical. The status pill remains exactly STABLE / BETA N.
+    revision = VERSION.fullmatch(version.strip())["revision"]
+    eyebrow = f"RELEASE · REV {revision[2:]}" if revision else "NEW RELEASE"
+    tracking = min(h * .0045, available / max(1, len(eyebrow) * 4))
+    eyebrow_font, eyebrow_bbox = _fit_font(
+        draw, eyebrow, bold_path, h * .032, available, h * .05,
+        tracking=tracking,
+    )
+    cursor = left - eyebrow_bbox[0]
+    top = round(h * .303) - eyebrow_bbox[1]
+    for character in eyebrow:
+        draw.text((round(cursor), top), character, font=eyebrow_font,
+                  fill=theme["eyebrow"])
+        cursor += draw.textlength(character, font=eyebrow_font) + tracking
 
     version_font, version_bbox = _fit_font(
-        draw, number, extra_bold_path, h * .42, available, h * .31,
+        draw, number, extra_bold_path, h * .268, available, h * .22,
     )
     version_height = version_bbox[3] - version_bbox[1]
     _draw_ink(
         draw, number, version_font, version_bbox,
-        left, h * .49 - version_height / 2, theme["text"],
+        left, h * .516 - version_height / 2, theme["text"],
     )
 
-    pill_height = round(h * .14)
+    pill_height = round(h * .084)
     pill_y = round(h * .80 - pill_height / 2)
-    pad_x = max(SUPERSAMPLING, min(round(w * .023), round(pill_height * .35)))
+    pad_x = max(SUPERSAMPLING, min(round(w * .022), round(pill_height * .48)))
     pill_font, pill_bbox = _fit_font(
-        draw, badge, bold_path, pill_height * .54,
+        draw, badge, bold_path, pill_height * .50,
         available - 2 * pad_x, pill_height * .60,
     )
     pill_width = pill_bbox[2] - pill_bbox[0] + 2 * pad_x
