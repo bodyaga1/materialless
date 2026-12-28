@@ -33,7 +33,8 @@ def test_telegram_only_after_fresh_verified_publication():
                              'VERIFIED_APK': 'apk_path', 'APK_SHA256': 'apk_sha256',
                              'REVISIONS_RU': 'revisions_path', 'RELEASE_ID': 'release_id'}.items():
         assert step['env'][variable] == '${{ steps.publish_release.outputs.' + output + ' }}'
-    for key in ('TG_BOT_TOKEN', 'TG_API_ID', 'TG_API_HASH', 'TG_CHAT_ID',
+    assert step['env']['TG_BOT_TOKEN'] == '${{ secrets.TG_BOT_TOKEN || secrets.UPDATER_BOT }}'
+    for key in ('TG_API_ID', 'TG_API_HASH', 'TG_CHAT_ID',
                 'TG_BETA_CHAT_ID', 'TG_TOPIC_ID', 'TG_BETA_TOPIC_ID'):
         assert step['env'][key] == '${{ secrets.' + key + ' }}'
     assert step['continue-on-error'] is True
