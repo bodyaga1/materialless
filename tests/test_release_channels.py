@@ -262,5 +262,5 @@ def test_workflow_separates_stable_and_beta_triggers():
     inputs = triggers["workflow_dispatch"]["inputs"]
     assert inputs["beta"]["default"] is False
     text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    assert "Send Stable APK to Telegram" in text
-    assert "channel == 'stable'" in text
+    assert "Publish release to Telegram" in text
+    assert "steps.publish_release.outputs.published == 'true'" in text
