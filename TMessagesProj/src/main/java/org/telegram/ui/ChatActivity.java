@@ -14382,16 +14382,33 @@ public class ChatActivity extends BaseFragment implements
         }
         builder.setMessage(AndroidUtilities.replaceTags(message));
         builder.setTitle(LocaleController.formatPluralString("messages", messagePreviewParams.forwardMessages.messages.size()));
-        builder.setPositiveButton(LocaleController.getString(R.string.CancelForwarding), (dialogInterface, i) -> {
+        final MessagePreviewParams.Messages forwards = messagePreviewParams.forwardMessages;
+        final int account = currentAccount;
+        final long owner = getUserConfig().getClientUserId(), target = dialog_id;
+        java.util.function.BooleanSupplier valid = () -> !isFinished && !isPaused() && currentAccount == account
+                && dialog_id == target && getUserConfig().getClientUserId() == owner
+                && messagePreviewParams != null && messagePreviewParams.forwardMessages == forwards;
+        Runnable cancelForward = () -> {
+            if (!valid.getAsBoolean()) return;
             forbidForwardingWithDismiss = false;
-            if (messagePreviewParams != null) {
-                messagePreviewParams.updateForward(null, dialog_id);
-            }
+            messagePreviewParams.updateForward(null, dialog_id);
             fallbackFieldPanel();
-        });
-
-        builder.setNegativeButton(LocaleController.getString(R.string.ShowForwardingOptions), (dialogInterface, i) -> {
-            openForwardingPreview(MessagePreviewView.TAB_FORWARD);
+        };
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    getParentActivity(), themeDelegate, LocaleController.formatPluralString("messages", forwards.messages.size()));
+            sheet.addSubtitle(AndroidUtilities.replaceTags(message));
+            boolean[] preview = {false};
+            sheet.addCenteredChoice(getString(R.string.ShowForwardingOptions), true, false, () -> preview[0] = true);
+            sheet.addDestructiveChoice(getString(R.string.CancelForwarding), cancelForward);
+            showDialog(sheet, d -> {
+                if (preview[0] && valid.getAsBoolean()) openForwardingPreview(MessagePreviewView.TAB_FORWARD);
+            });
+            return;
+        }
+        builder.setPositiveButton(getString(R.string.CancelForwarding), (di, which) -> cancelForward.run());
+        builder.setNegativeButton(getString(R.string.ShowForwardingOptions), (di, which) -> {
+            if (valid.getAsBoolean()) openForwardingPreview(MessagePreviewView.TAB_FORWARD);
         });
         AlertDialog dialog = builder.create();
         showDialog(dialog);
@@ -50255,16 +50272,35 @@ public class ChatActivity extends BaseFragment implements
             AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
             builder.setTitle(LocaleController.getString(R.string.ClearDeleted));
             builder.setMessage(LocaleController.getString(R.string.ClearDeletedAlertMessage));
-            builder.setPositiveButton(LocaleController.getString(R.string.Clear), (dialogInterface, i) -> {
-                AyuMessagesController.getInstance().deleteCurrent(getUserConfig().getClientUserId(), dialog_id, mergeDialogId, () -> {
+            final int account = currentAccount;
+            final long owner = getUserConfig().getClientUserId(), target = dialog_id, merged = mergeDialogId;
+            Runnable clearAction = () -> {
+                if (isFinished || isPaused() || currentAccount != account || dialog_id != target
+                        || getUserConfig().getClientUserId() != owner || mergeDialogId != merged) return;
+                AyuMessagesController.getInstance().deleteCurrent(owner, target, merged, () -> {
                     AndroidUtilities.runOnUIThread(() -> {
-                        getNotificationCenter().removeObserver(ChatActivity.this, NotificationCenter.closeChats);
-                        getNotificationCenter().postNotificationName(NotificationCenter.closeChats);
+                        if (isFinished || currentAccount != account || dialog_id != target
+                                || getUserConfig().getClientUserId() != owner || mergeDialogId != merged) return;
+                        NotificationCenter notifications = NotificationCenter.getInstance(account);
+                        notifications.removeObserver(ChatActivity.this, NotificationCenter.closeChats);
+                        notifications.postNotificationName(NotificationCenter.closeChats);
                         finishFragment();
                     });
-                    if (!NekoConfig.disableVibration.Bool()) LaunchActivity.getLastFragment().getFragmentView().performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    BaseFragment top = LaunchActivity.getLastFragment();
+                    if (!NekoConfig.disableVibration.Bool() && top != null && top.getFragmentView() != null) {
+                        top.getFragmentView().performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    }
                 });
-            });
+            };
+            if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+                app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                        getParentActivity(), themeDelegate, getString(R.string.ClearDeleted));
+                sheet.addSubtitle(getString(R.string.ClearDeletedAlertMessage));
+                sheet.addConfirmationButtons(getString(R.string.Cancel), getString(R.string.Clear), true, clearAction);
+                showDialog(sheet);
+                return;
+            }
+            builder.setPositiveButton(getString(R.string.Clear), (di, which) -> clearAction.run());
             builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
             AlertDialog alertDialog = builder.create();
             showDialog(alertDialog);

@@ -651,3 +651,41 @@
 
 **Build**
 - Beta 16 includes the changes from Beta 15; Android build code 1361.
+
+## 1.9.4 v1
+
+**Stories and sharing**
+- Story progress uses Material 3 Expressive styling: completed segments use the theme accent, upcoming ones are muted, and the active segment is slightly thicker with a smooth wave. The wave straightens on pause and does not advance offscreen or when motion is restricted.
+- Story replies use the microphone only, regardless of the previously selected recording mode in chats. Microphone and send-permission checks are retained.
+- Copy link is now a wide accent button with an icon from the active pack, sentence-case text and safe internal padding in a full-width bottom panel. Sharing and copying behavior is unchanged.
+
+**Round videos, voice and dictation**
+- Locked recording groups delete, a live waveform and timer, pause and send; resume is placed beside the preview player where space allows. Round videos have compact zoom controls, aligned camera actions and a thin themed progress ring.
+- The recording and preview trash icon follows the active icon pack, with centered geometry and theme color. Existing deletion animations, trimming, pausing and previews remain intact.
+- Dictation and live speech input use compact theme-colored surfaces without excess glow. Controls and language selection adapt to the available field width.
+
+**Confirmation dialogs**
+- Contact, profile photo and chat deletion, blocking, logout, clearing local deleted-message history and cancelling forwarding use edge-to-edge Material bottom panels. Side-by-side buttons have equal widths; destructive actions are red.
+- Checkboxes, original warnings, additional confirmations and stale account or target checks are preserved.
+
+**Build**
+- 1.9.4 Beta 1 includes all changes from 1.9.3 Beta 16; Android build code 1362. Stable is unchanged.
+
+## 1.9.4-beta.1
+
+**Stories and sharing**
+- Story progress uses Material 3 Expressive styling: completed segments use the theme accent, upcoming ones are muted, and the active segment is slightly thicker with a smooth wave. The wave straightens on pause and does not advance offscreen or when motion is restricted.
+- Story replies use the microphone only, regardless of the previously selected recording mode in chats. Microphone and send-permission checks are retained.
+- Copy link is now a wide accent button with an icon from the active pack, sentence-case text and safe internal padding in a full-width bottom panel. Sharing and copying behavior is unchanged.
+
+**Round videos, voice and dictation**
+- Locked recording groups delete, a live waveform and timer, pause and send; resume is placed beside the preview player where space allows. Round videos have compact zoom controls, aligned camera actions and a thin themed progress ring.
+- The recording and preview trash icon follows the active icon pack, with centered geometry and theme color. Existing deletion animations, trimming, pausing and previews remain intact.
+- Dictation and live speech input use compact theme-colored surfaces without excess glow. Controls and language selection adapt to the available field width.
+
+**Confirmation dialogs**
+- Contact, profile photo and chat deletion, blocking, logout, clearing local deleted-message history and cancelling forwarding use edge-to-edge Material bottom panels. Side-by-side buttons have equal widths; destructive actions are red.
+- Checkboxes, original warnings, additional confirmations and stale account or target checks are preserved.
+
+**Build**
+- 1.9.4 Beta 1 includes all changes from 1.9.3 Beta 16; Android build code 1362. Stable is unchanged.

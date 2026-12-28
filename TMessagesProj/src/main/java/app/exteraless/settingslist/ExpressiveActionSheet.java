@@ -8,6 +8,7 @@ import android.graphics.Typeface;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.FrameLayout;
 import android.widget.ScrollView;
@@ -79,7 +80,7 @@ public final class ExpressiveActionSheet extends BottomSheet {
     }
 
     /** Reuse the native checkbox rows and listeners created by the original dialog. */
-    public void addConfirmationOptions(FrameLayout options) {
+    public void addConfirmationOptions(ViewGroup options) {
         if (options == null) return;
         while (options.getChildCount() != 0) {
             View child = options.getChildAt(0);
@@ -102,17 +103,18 @@ public final class ExpressiveActionSheet extends BottomSheet {
     private boolean confirmationHandled;
 
     private TextView confirmationButton(CharSequence title, int style, Runnable action) {
-        // style: 0 = tonal, 1 = accent, 2 = error, 3 = text
+        // style: 0 = tonal, 1 = accent, 2 = error, 3 = text, 4 = tonal error
         int fill = style == 1 ? colors.primary
                 : style == 2 ? getThemedColor(Theme.key_text_RedRegular) | 0xff000000
+                : style == 4 ? ExpressiveStyle.mix(colors.surface, getThemedColor(Theme.key_text_RedRegular), .48f)
                 : style == 3 ? Color.TRANSPARENT : ExpressiveStyle.mix(colors.surface, colors.primary, .09f);
-        int ink = style == 1 || style == 2 ? ExpressiveStyle.ink(fill) : colors.primary;
+        int ink = style == 1 || style == 2 || style == 4 ? ExpressiveStyle.ink(fill) : colors.primary;
         TextView button = ExpressiveStyle.label(getContext(), title, 16, ink, true);
         button.setGravity(Gravity.CENTER);
         button.setMinHeight(dp(56));
         button.setPadding(dp(12), dp(12), dp(12), dp(12));
-        button.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, style == 1 || style == 2 ? 40 : 20,
-                style == 1 || style == 2 ? 40 : 20), ink));
+        button.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, style == 1 || style == 2 || style == 4 ? 40 : 20,
+                style == 1 || style == 2 || style == 4 ? 40 : 20), ink));
         button.setOnClickListener(v -> {
             if (isDismissed() || confirmationHandled) return;
             confirmationHandled = true;
@@ -141,6 +143,11 @@ public final class ExpressiveActionSheet extends BottomSheet {
 
     public void addCenteredChoice(CharSequence title, boolean primary, boolean textOnly, Runnable action) {
         TextView button = confirmationButton(title, textOnly ? 3 : primary ? 1 : 0, action);
+        card.addView(button, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 8));
+    }
+
+    public void addDestructiveChoice(CharSequence title, Runnable action) {
+        TextView button = confirmationButton(title, 4, action);
         card.addView(button, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 8));
     }
 

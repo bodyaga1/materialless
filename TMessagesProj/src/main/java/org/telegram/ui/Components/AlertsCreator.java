@@ -1478,11 +1478,15 @@ public class AlertsCreator {
         AlertDialog.Builder builder = new AlertDialog.Builder(fragment.getParentActivity(), resourcesProvider);
         CharSequence reportText;
         CheckBoxCell[] cells;
+        LinearLayout options = null;
+        CharSequence blockTitle = null, blockMessage = null;
         SharedPreferences preferences = MessagesController.getNotificationsSettings(fragment.getCurrentAccount());
         boolean showReport = encryptedChat != null || preferences.getBoolean("dialog_bar_report" + dialog_id, false);
         if (currentUser != null) {
-            builder.setTitle(LocaleController.formatString("BlockUserTitle", R.string.BlockUserTitle, UserObject.getFirstName(currentUser)));
-            builder.setMessage(replaceTags(LocaleController.formatString("BlockUserAlert", R.string.BlockUserAlert, UserObject.getFirstName(currentUser))));
+            blockTitle = LocaleController.formatString("BlockUserTitle", R.string.BlockUserTitle, UserObject.getFirstName(currentUser));
+            blockMessage = replaceTags(LocaleController.formatString("BlockUserAlert", R.string.BlockUserAlert, UserObject.getFirstName(currentUser)));
+            builder.setTitle(blockTitle);
+            builder.setMessage(blockMessage);
             reportText = LocaleController.getString(R.string.BlockContact);
 
             cells = new CheckBoxCell[2];
@@ -1507,6 +1511,7 @@ public class AlertsCreator {
                     cells[num].setChecked(!cells[num].isChecked(), true);
                 });
             }
+            options = linearLayout;
             builder.setView(linearLayout);
         } else {
             cells = null;
@@ -1528,7 +1533,7 @@ public class AlertsCreator {
             }
             reportText = LocaleController.getString(R.string.ReportChat);
         }
-        builder.setPositiveButton(reportText, (dialogInterface, i) -> {
+        AlertDialog.OnButtonClickListener confirmBlock = (dialogInterface, i) -> {
             if (currentUser != null) {
                 accountInstance.getMessagesController().blockPeer(currentUser.id);
             }
@@ -1549,7 +1554,25 @@ public class AlertsCreator {
             } else {
                 callback.run(0);
             }
-        });
+        };
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings() && currentUser != null) {
+            final int account = fragment.getCurrentAccount();
+            final long owner = accountInstance.getUserConfig().getClientUserId();
+            final Context context = fragment.getParentActivity();
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    context, resourcesProvider, blockTitle);
+            sheet.addSubtitle(blockMessage);
+            sheet.addConfirmationOptions(options);
+            sheet.addConfirmationButtons(LocaleController.getString(R.string.Cancel), reportText, true, () -> {
+                if (fragment.getParentActivity() == context && fragment.getCurrentAccount() == account
+                        && accountInstance.getUserConfig().getClientUserId() == owner) {
+                    confirmBlock.onClick(null, DialogInterface.BUTTON_POSITIVE);
+                }
+            });
+            fragment.showDialog(sheet);
+            return;
+        }
+        builder.setPositiveButton(reportText, confirmBlock);
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
         AlertDialog dialog = builder.create();
         fragment.showDialog(dialog);
@@ -2925,13 +2948,16 @@ public class AlertsCreator {
                 }
             }
         }
-        builder.setPositiveButton(actionText, (dialogInterface, i) -> {
+        AlertDialog.OnButtonClickListener confirmAction = (dialogInterface, i) -> {
             if (!clearingCache && !second && !secret) {
                 if (UserObject.isUserSelf(user)) {
                     createClearOrDeleteDialogAlert(fragment, clear, true, chat, user, false, checkDeleteForAll, deleteForAll[0], canDeleteHistory, onProcessRunnable, resourcesProvider);
                     return;
                 } else if (user != null && deleteForAll[0]) {
-                    MessagesStorage.getInstance(fragment.getCurrentAccount()).getMessagesCount(user.id, (count) -> {
+                    MessagesStorage.getInstance(account).getMessagesCount(user.id, (count) -> {
+                        if (fragment.isFinished || fragment.getParentActivity() != context
+                                || fragment.getCurrentAccount() != account
+                                || UserConfig.getInstance(account).getClientUserId() != selfUserId) return;
                         if (count >= 50) {
                             createClearOrDeleteDialogAlert(fragment, clear, true, chat, user, false, checkDeleteForAll, deleteForAll[0], canDeleteHistory, onProcessRunnable, resourcesProvider);
                         } else {
@@ -2980,7 +3006,29 @@ public class AlertsCreator {
             if (onProcessRunnable != null) {
                 onProcessRunnable.run(second || deleteForAll[0]);
             }
-        });
+        };
+        // Ordinary private-chat deletion; preserve native special warnings and owner transfer.
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings() && !clear && !second && !secret
+                && user != null && !user.bot && user.id != selfUserId && chat == null) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    context, resourcesProvider, textView.getText());
+            sheet.addSubtitle(messageTextView.getText());
+            if (cell[0] != null) {
+                frameLayout.removeView(cell[0]);
+                FrameLayout options = new FrameLayout(context);
+                options.addView(cell[0]);
+                sheet.addConfirmationOptions(options);
+            }
+            sheet.addConfirmationButtons(LocaleController.getString(R.string.Cancel), actionText, true, () -> {
+                if (fragment.getParentActivity() == context && fragment.getCurrentAccount() == account
+                        && UserConfig.getInstance(account).getClientUserId() == selfUserId) {
+                    confirmAction.onClick(null, DialogInterface.BUTTON_POSITIVE);
+                }
+            });
+            fragment.showDialog(sheet);
+            return;
+        }
+        builder.setPositiveButton(actionText, confirmAction);
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
         final AlertDialog alertDialog = builder.create();
         fragment.showDialog(alertDialog);

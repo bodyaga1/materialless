@@ -942,7 +942,15 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                 boolean buffering = currentStory.isVideo() && playerSharedScope.isBuffering();
                 boolean zoom = isLongPressed && (currentStory != null && currentStory.isVideo) && (storyViewer != null && storyViewer.inSeekingMode);
                 float linesInterfaceAlpha = linesAlpha.set(!isLongPressed || zoom);
-                storyLines.draw(canvas, getMeasuredWidth(), linesPosition, timeProgress, linesCount, linesInterfaceAlpha, alpha * (1f - outT), buffering, zoom, zoomTimeProgress);
+                boolean advancing = isActive && !paused && !isLongPressed && !buffering && !isCaptionPartVisible
+                        && !isUploading && !isEditing && !isFailed
+                        && (currentStory.isVideo() ? playerSharedScope.player != null
+                        && playerSharedScope.firstFrameRendered && playerSharedScope.player.isPlaying()
+                        : imageReceiver.hasNotThumb());
+                storyLines.draw(canvas, getMeasuredWidth(), linesPosition, timeProgress, linesCount, linesInterfaceAlpha,
+                        alpha * (1f - outT), buffering, zoom, zoomTimeProgress, advancing,
+                        isActive && storyViewer.isShown(), this, storyTones.primary,
+                        app.exteraless.settingslist.ExpressiveStyle.mix(storyTones.surface, storyTones.primary, .40f));
                 canvas.restore();
             }
 

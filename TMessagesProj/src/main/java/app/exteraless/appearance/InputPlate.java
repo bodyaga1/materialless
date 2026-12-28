@@ -1374,17 +1374,20 @@ public final class InputPlate {
                 st.trashCircle = new GradientDrawable();
                 st.trashCircle.setShape(GradientDrawable.OVAL);
             }
-            st.trashCircle.setColor(st.dark);
+            st.trashCircle.setColor(androidx.core.graphics.ColorUtils.blendARGB(st.dark,
+                    view.getThemedColor(Theme.key_text_RedRegular), .15f));
             if (trash.getBackground() != st.trashCircle) {
                 trash.setBackground(st.trashCircle);
             }
             unclip(trash, view);
-            trash.setPivotX(trash.getWidth() / 2f);
-            trash.setPivotY(trash.getHeight() / 2f);
-            final float f = D / Math.max(trash.getWidth(), trash.getHeight());
-            if (Math.abs(trash.getScaleX() - f) > 0.001f) {
-                trash.setScaleX(f);
-                trash.setScaleY(f);
+            if (!view.isRecordDeleteTransitionRunning()) {
+                trash.setPivotX(trash.getWidth() / 2f);
+                trash.setPivotY(trash.getHeight() / 2f);
+                final float f = D / Math.max(trash.getWidth(), trash.getHeight());
+                if (Math.abs(trash.getScaleX() - f) > 0.001f) {
+                    trash.setScaleX(f);
+                    trash.setScaleY(f);
+                }
             }
             try {
                 final float[] c = centerInView(view, trash);
@@ -1403,7 +1406,7 @@ public final class InputPlate {
         try {
             final Rect pr = posInView(view, panel);
             final int left = Math.round(210f * s - pr.left);
-            final int right = Math.round(pr.right - rightX(view.getWidth(), s, 870f));
+            final int right = Math.round(pr.right - rightX(view.getWidth(), s, 870f)) + view.getMaterialPreviewResumeSpace();
             final int h = Math.round(D);
             final int bottom = Math.round(pr.bottom - (cy + D / 2f));
             final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) track.getLayoutParams();

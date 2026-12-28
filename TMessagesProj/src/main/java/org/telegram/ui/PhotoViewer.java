@@ -1109,7 +1109,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     private boolean maskPaintViewEraser;
     private MaskPaintView maskPaintView;
     private boolean maskPaintViewShuttingDown;
-    private AlertDialog visibleDialog;
+    private Dialog visibleDialog;
     private CaptionTextViewSwitcher captionTextViewSwitcher;
     private FrameLayout adButtonView;
     private TextView adButtonTextView;
@@ -5613,31 +5613,35 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     }
                     AlertDialog.Builder builder = new AlertDialog.Builder(parentActivity);
                     String text = placeProvider.getDeleteMessageString();
+                    String title;
+                    String deleteMessageText;
                     if (text != null) {
-                        builder.setTitle(getString("AreYouSureDeletePhotoTitle", R.string.AreYouSureDeletePhotoTitle));
-                        builder.setMessage(text);
+                        title = getString("AreYouSureDeletePhotoTitle", R.string.AreYouSureDeletePhotoTitle);
+                        deleteMessageText = text;
                     } else if (isEmbedVideo || currentFileLocationVideo != null && currentFileLocationVideo != currentFileLocation || currentMessageObject != null && currentMessageObject.isVideo()) {
-                        builder.setTitle(getString("AreYouSureDeleteVideoTitle", R.string.AreYouSureDeleteVideoTitle));
+                        title = getString("AreYouSureDeleteVideoTitle", R.string.AreYouSureDeleteVideoTitle);
                         if (isChannel) {
-                            builder.setMessage(LocaleController.formatString("AreYouSureDeleteVideoEveryone", R.string.AreYouSureDeleteVideoEveryone));
+                            deleteMessageText = LocaleController.formatString("AreYouSureDeleteVideoEveryone", R.string.AreYouSureDeleteVideoEveryone);
                         } else {
-                            builder.setMessage(LocaleController.formatString("AreYouSureDeleteVideo", R.string.AreYouSureDeleteVideo));
+                            deleteMessageText = LocaleController.formatString("AreYouSureDeleteVideo", R.string.AreYouSureDeleteVideo);
                         }
                     } else if (currentMessageObject != null && currentMessageObject.isGif()) {
-                        builder.setTitle(getString("AreYouSureDeleteGIFTitle", R.string.AreYouSureDeleteGIFTitle));
+                        title = getString("AreYouSureDeleteGIFTitle", R.string.AreYouSureDeleteGIFTitle);
                         if (isChannel) {
-                            builder.setMessage(LocaleController.formatString("AreYouSureDeleteGIFEveryone", R.string.AreYouSureDeleteGIFEveryone));
+                            deleteMessageText = LocaleController.formatString("AreYouSureDeleteGIFEveryone", R.string.AreYouSureDeleteGIFEveryone);
                         } else {
-                            builder.setMessage(LocaleController.formatString("AreYouSureDeleteGIF", R.string.AreYouSureDeleteGIF));
+                            deleteMessageText = LocaleController.formatString("AreYouSureDeleteGIF", R.string.AreYouSureDeleteGIF);
                         }
                     } else {
-                        builder.setTitle(getString("AreYouSureDeletePhotoTitle", R.string.AreYouSureDeletePhotoTitle));
+                        title = getString("AreYouSureDeletePhotoTitle", R.string.AreYouSureDeletePhotoTitle);
                         if (isChannel) {
-                            builder.setMessage(LocaleController.formatString("AreYouSureDeletePhotoEveryone", R.string.AreYouSureDeletePhotoEveryone));
+                            deleteMessageText = LocaleController.formatString("AreYouSureDeletePhotoEveryone", R.string.AreYouSureDeletePhotoEveryone);
                         } else {
-                            builder.setMessage(LocaleController.formatString("AreYouSureDeletePhoto", R.string.AreYouSureDeletePhoto));
+                            deleteMessageText = LocaleController.formatString("AreYouSureDeletePhoto", R.string.AreYouSureDeletePhoto);
                         }
                     }
+                    builder.setTitle(title);
+                    builder.setMessage(deleteMessageText);
 
                     final boolean[] deleteForAll = new boolean[1];
                     if (currentMessageObject != null && !currentMessageObject.scheduled) {
@@ -5688,7 +5692,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                             }
                         }
                     }
-                    builder.setPositiveButton(getString("Delete", R.string.Delete), (dialogInterface, i) -> {
+                    Runnable deletePhoto = () -> {
                         if (!placeProvider.onDeletePhoto(currentIndex)) {
                             closePhoto(false, false);
                             return;
@@ -5787,7 +5791,46 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                                 setImageIndex(index);
                             }
                         }
-                    });
+                    };
+                    // This redesign is only for profile photos, not shared messages or documents.
+                    if (app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                            && imagesArr.isEmpty() && !avatarsArr.isEmpty() && avatarsDialogId != 0
+                            && currentIndex >= 0 && currentIndex < avatarsArr.size()
+                            && currentIndex < imagesArrLocations.size()) {
+                        final int account = currentAccount, index = currentIndex;
+                        final long accountOwner = UserConfig.getInstance(account).getClientUserId(), peer = avatarsDialogId;
+                        final PhotoViewerProvider provider = placeProvider;
+                        final TLRPC.Photo photo = avatarsArr.get(index);
+                        final ImageLocation location = imagesArrLocations.get(index);
+                        final boolean currentSet = isCurrentAvatarSet();
+                        app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                                parentActivity, resourcesProvider, title);
+                        sheet.addSubtitle(deleteMessageText);
+                        sheet.addConfirmationButtons(getString("Cancel", R.string.Cancel), getString("Delete", R.string.Delete), true, () -> {
+                            // Never delete a replacement avatar after an asynchronous list refresh.
+                            if (!isVisible || parentActivity == null || placeProvider != provider
+                                    || currentAccount != account || UserConfig.getInstance(account).getClientUserId() != accountOwner
+                                    || avatarsDialogId != peer || !imagesArr.isEmpty() || currentIndex != index
+                                    || index >= avatarsArr.size() || index >= imagesArrLocations.size()
+                                    || index >= imagesArrMessages.size()) return;
+                            TLRPC.Photo displayedPhoto = avatarsArr.get(index);
+                            boolean samePhoto = photo != null && photo.id != 0
+                                    ? displayedPhoto != null && displayedPhoto.id == photo.id
+                                    : location == imagesArrLocations.get(index);
+                            if (!samePhoto || currentSet != isCurrentAvatarSet()) return;
+                            if (!canEditAvatar || peer < 0 && !currentSet
+                                    && !MessageObject.canDeleteMessage(account, false, imagesArrMessages.get(index),
+                                    MessagesController.getInstance(account).getChat(-peer))) return;
+                            deletePhoto.run();
+                        });
+                        if (windowLayoutParams != null && (windowLayoutParams.flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
+                                && sheet.getWindow() != null) {
+                            sheet.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                        }
+                        showViewerDialog(sheet, sheet::show);
+                        return;
+                    }
+                    builder.setPositiveButton(getString("Delete", R.string.Delete), (dialogInterface, i) -> deletePhoto.run());
                     builder.setNegativeButton(getString("Cancel", R.string.Cancel), null);
                     AlertDialog alertDialog = builder.create();
                     showAlertDialog(builder);
@@ -12127,6 +12170,13 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         if (parentActivity == null) {
             return;
         }
+        showViewerDialog(builder.create(), builder::show);
+    }
+
+    private void showViewerDialog(Dialog dialog, Runnable show) {
+        if (parentActivity == null) {
+            return;
+        }
         try {
             if (visibleDialog != null) {
                 visibleDialog.dismiss();
@@ -12136,10 +12186,14 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             FileLog.e(e);
         }
         try {
-            visibleDialog = builder.show();
+            visibleDialog = dialog;
             visibleDialog.setCanceledOnTouchOutside(true);
-            visibleDialog.setOnDismissListener(dialog -> visibleDialog = null);
+            visibleDialog.setOnDismissListener(dismissed -> {
+                if (dismissed == visibleDialog) visibleDialog = null;
+            });
+            show.run();
         } catch (Exception e) {
+            if (visibleDialog == dialog) visibleDialog = null;
             FileLog.e(e);
         }
     }
@@ -20018,6 +20072,14 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     public void destroyPhotoViewer() {
         if (parentActivity == null || windowView == null) {
             return;
+        }
+        try {
+            if (visibleDialog != null) {
+                visibleDialog.dismiss();
+                visibleDialog = null;
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
         }
         if (pipSession != null) {
             final PipSession session = pipSession;

@@ -792,6 +792,210 @@ public class ChatActivityEnterView extends FrameLayout implements
         return Math.max(0f, Math.min(1f, slideText.cancelToProgress));
     }
 
+    // The locked recorder shares the actual input row with the native send circle.
+    private android.widget.ImageButton recordFooterDelete, recordFooterPause, recordPreviewResume;
+    private final Paint recordFooterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF recordFooterCapsule = new RectF();
+    private final float[] recordFooterSamples = new float[32];
+    private int recordFooterSampleIndex;
+    private long recordFooterSampleAt;
+    private int recordFooterFill, recordFooterTint, recordFooterError;
+    private tw.nekomimi.nekogram.ui.icons.IconsResources recordingIconResources;
+    private Drawable recordingTrashIcon;
+    private long recordingIconGeneration = -1;
+    private int recordingIconBasePack = -1;
+
+    private float recordingFooterProgress() {
+        if (!recordingAudioVideo || !sendButtonVisible || recordPanel == null || slideText == null
+                || recordPanel.getVisibility() != VISIBLE || !app.exteraless.appearance.InputPlate.styled(this)
+                || recordPanel.getWidth() < dp(220) || recordPanel.getHeight() < dp(DEFAULT_HEIGHT) || dictHold()
+                || !isInVideoMode() && org.telegram.ui.VoiceLive.VoiceLive.isAvailable()
+                    && org.telegram.ui.VoiceLive.VoiceLive.isFieldMode()) return 0f;
+        return Utilities.clamp((slideText.cancelToProgress - .35f) / .65f, 1f, 0f);
+    }
+
+    private float recordFooterDiameter() {
+        return Math.min(dp(DEFAULT_HEIGHT), recordPanel.getHeight());
+    }
+
+    private void updateRecordingFooterBounds() {
+        final float d = recordFooterDiameter(), left = dp(8), right = recordPanel.getWidth() - dp(6);
+        final float center = recordPanel.getHeight() / 2f;
+        recordFooterCapsule.set(left + d + dp(6), center - d / 2f, right - d - dp(6), center + d / 2f);
+    }
+
+    private void recordFooterSample(float amplitude) {
+        final long now = SystemClock.uptimeMillis();
+        if (!recordingAudioVideo || isInVideoMode() || now - recordFooterSampleAt < 45L) return;
+        recordFooterSampleAt = now;
+        recordFooterSamples[recordFooterSampleIndex++ % recordFooterSamples.length] = Utilities.clamp(amplitude, 1f, 0f);
+        if (recordFooterSampleIndex >= recordFooterSamples.length) recordFooterSampleIndex %= recordFooterSamples.length;
+        if (recordPanel != null && recordingFooterProgress() > 0) recordPanel.invalidate();
+    }
+
+    /** Use the installed pack's ordinary delete glyph, not a bespoke oversized Lottie frame. */
+    private boolean drawPackedRecordingTrash(Canvas canvas, View view, int color, float size) {
+        app.exteraless.icons.picker.IconObserver.log(R.drawable.msg_delete);
+        final long generation = app.exteraless.icons.IconPackManager.getInstance().getCacheGeneration();
+        final int base = app.exteraless.icons.BaseIconPacks.getSelected();
+        if (recordingIconResources == null) {
+            android.content.res.Resources resources = view.getResources();
+            recordingIconResources = resources instanceof tw.nekomimi.nekogram.ui.icons.IconsResources
+                    ? (tw.nekomimi.nekogram.ui.icons.IconsResources) resources
+                    : new tw.nekomimi.nekogram.ui.icons.IconsResources(resources);
+        }
+        if (recordingTrashIcon == null || generation != recordingIconGeneration || base != recordingIconBasePack) {
+            recordingIconGeneration = generation;
+            recordingIconBasePack = base;
+            try {
+                Drawable icon = recordingIconResources.getDrawable(R.drawable.msg_delete);
+                recordingTrashIcon = icon == null ? null : icon.mutate();
+            } catch (android.content.res.Resources.NotFoundException ignored) {
+                Drawable icon = view.getContext().getDrawable(R.drawable.msg_delete);
+                recordingTrashIcon = icon == null ? null : icon.mutate();
+            }
+        }
+        if (recordingTrashIcon == null) return false;
+        int left = Math.round((view.getWidth() - size) / 2f);
+        int top = Math.round((view.getHeight() - size) / 2f);
+        recordingTrashIcon.setBounds(left, top, left + Math.round(size), top + Math.round(size));
+        recordingTrashIcon.setTint(color);
+        recordingTrashIcon.draw(canvas);
+        return true;
+    }
+
+    private void updateRecordingFooterColors() {
+        final int fill = app.exteraless.appearance.InputPlate.circleColor();
+        final int tint = app.exteraless.appearance.InputPlate.circleLightIconColor();
+        final int error = getThemedColor(Theme.key_text_RedRegular) | 0xff000000;
+        if (recordFooterDelete == null || recordFooterPause == null) return;
+        if (recordFooterDelete.getBackground() != null && recordFooterFill == fill
+                && recordFooterTint == tint && recordFooterError == error
+                && (recordPreviewResume == null || recordPreviewResume.getBackground() != null)) return;
+        recordFooterFill = fill;
+        recordFooterTint = tint;
+        recordFooterError = error;
+        recordFooterDelete.setBackground(Theme.createSimpleSelectorCircleDrawable(dp(DEFAULT_HEIGHT),
+                ColorUtils.blendARGB(fill, error, .15f), ColorUtils.setAlphaComponent(error, 38)));
+        recordFooterPause.setBackground(Theme.createSimpleSelectorCircleDrawable(dp(DEFAULT_HEIGHT),
+                fill, ColorUtils.setAlphaComponent(tint, 38)));
+        recordFooterPause.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
+        if (recordPreviewResume != null) {
+            recordPreviewResume.setBackground(Theme.createSimpleSelectorCircleDrawable(dp(DEFAULT_HEIGHT),
+                    fill, ColorUtils.setAlphaComponent(tint, 38)));
+            recordPreviewResume.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
+        }
+        recordFooterDelete.invalidate();
+    }
+
+    private void drawRecordingFooter(Canvas canvas) {
+        if (recordFooterDelete == null || recordFooterPause == null) return;
+        final float p = recordingFooterProgress();
+        final boolean canControl = p >= .85f && slideText != null && slideText.isEnabled();
+        syncRecordingButton(recordFooterDelete, p, canControl);
+        syncRecordingButton(recordFooterPause, p, canControl && (!isInVideoMode() || millisecondsRecorded < 59_000));
+        if (p <= 0f) return;
+        updateRecordingFooterBounds();
+        updateRecordingFooterColors();
+        final float d = recordFooterDiameter(), y = (recordPanel.getHeight() - d) / 2f;
+        recordFooterDelete.setTranslationX(dp(8) - recordFooterDelete.getLeft());
+        recordFooterDelete.setTranslationY(y - recordFooterDelete.getTop());
+        recordFooterPause.setTranslationX(recordPanel.getWidth() - dp(6) - d - recordFooterPause.getLeft());
+        recordFooterPause.setTranslationY(y - recordFooterPause.getTop());
+        recordFooterPaint.setColor(recordFooterFill);
+        recordFooterPaint.setAlpha(Math.round(Color.alpha(recordFooterFill) * p));
+        canvas.drawRoundRect(recordFooterCapsule, d / 2f, d / 2f, recordFooterPaint);
+        if (isInVideoMode()) return;
+        // Real microphone amplitude history, no decorative random signal. Time remains readable on narrow displays.
+        final float timerWidth = recordTimerView == null ? dp(54) : Math.max(dp(54), recordTimerView.getLeftProperty());
+        final float start = recordFooterCapsule.left + dp(8 + 28 + 6 + 8) + timerWidth;
+        final float end = recordFooterCapsule.right - dp(10), step = dpf2(4);
+        final int count = Math.min(recordFooterSamples.length, (int) ((end - start) / step));
+        if (count < 3) return;
+        recordFooterPaint.setColor(getThemedColor(Theme.key_chat_messagePanelSend));
+        recordFooterPaint.setAlpha(Math.round(230 * p));
+        final float cy = recordFooterCapsule.centerY(), halfW = dpf2(1.2f);
+        for (int i = 0; i < count; ++i) {
+            float amplitude = recordFooterSamples[(recordFooterSampleIndex - count + i + recordFooterSamples.length) % recordFooterSamples.length];
+            float h = dpf2(1.5f) + amplitude * Math.min(dp(10), d * .24f);
+            float x = end - (count - i - .5f) * step;
+            canvas.drawRoundRect(x - halfW, cy - h, x + halfW, cy + h, halfW, halfW, recordFooterPaint);
+        }
+    }
+
+    private void syncRecordingButton(View button, float progress, boolean enabled) {
+        final int visibility = progress > 0f ? VISIBLE : INVISIBLE;
+        if (button.getVisibility() != visibility) button.setVisibility(visibility);
+        if (button.getAlpha() != progress) button.setAlpha(progress);
+        if (button.isEnabled() != enabled) button.setEnabled(enabled);
+    }
+
+    /** Space reserved for the real resume control, using the same diameter/spacing during the morph. */
+    public int getMaterialPreviewResumeSpace() {
+        if (recordPreviewResume == null || recordedAudioPanel == null || recordedAudioPanel.getVisibility() != VISIBLE
+                || recordedAudioPanel.getWidth() < dp(245) || !sendButtonVisible || recordingAudioVideo || recordIsCanceled
+                || !app.exteraless.appearance.InputPlate.styled(this) || voiceTextMode
+                || !isInVideoMode() && org.telegram.ui.VoiceLive.VoiceLive.isAvailable()
+                    && org.telegram.ui.VoiceLive.VoiceLive.isFieldMode()
+                || (isInVideoMode() ? videoToSendMessageObject == null || millisecondsRecorded >= 59_000 : audioToSend == null)) return 0;
+        return dp(DEFAULT_HEIGHT + 8);
+    }
+
+    private float previewResumeProgress() {
+        return getMaterialPreviewResumeSpace() == 0 ? 0f
+                : Utilities.clamp((transformToSeekbar - .65f) / .35f, 1f, 0f);
+    }
+
+    public boolean isRecordDeleteTransitionRunning() {
+        return runningAnimationAudio != null && runningAnimationAudio.isRunning()
+                || audioTimelineView != null && audioTimelineView.isVacuuming();
+    }
+
+    private final float[] recordPreviewAnchor = new float[2];
+    private final int[] recordPreviewLocation = new int[2];
+    private int recordResumeIcon;
+    private void layoutRecordedPreviewResume() {
+        if (recordPreviewResume == null) return;
+        final int space = getMaterialPreviewResumeSpace();
+        final float progress = previewResumeProgress();
+        syncRecordingButton(recordPreviewResume, progress, progress >= .95f);
+        // Keep the native trim/play controls live, making room rather than overlaying them.
+        if (videoTimelineView != null && videoTimelineView.getLayoutParams() instanceof FrameLayout.LayoutParams lp) {
+            final int right = dp(8) + (isInVideoMode() ? space : 0);
+            if (lp.rightMargin != right) {
+                lp.rightMargin = right;
+                videoTimelineView.setLayoutParams(lp);
+            }
+        }
+        if (!newVoiceActive && audioTimelineView != null && audioTimelineView.getLayoutParams() instanceof FrameLayout.LayoutParams lp) {
+            final int right = dp(4) + (!isInVideoMode() ? space : 0);
+            if (lp.rightMargin != right) {
+                lp.rightMargin = right;
+                audioTimelineView.setLayoutParams(lp);
+            }
+        }
+        if (progress <= 0f) return;
+        updateRecordingFooterColors();
+        final int icon = isInVideoMode() ? R.drawable.input_video : R.drawable.input_mic;
+        if (recordResumeIcon != icon) {
+            recordResumeIcon = icon;
+            recordPreviewResume.setImageResource(icon);
+            recordPreviewResume.setColorFilter(recordFooterTint, PorterDuff.Mode.SRC_IN);
+        }
+        final int d = dp(DEFAULT_HEIGHT), gap = dp(6);
+        float right = recordedAudioPanel.getWidth() - gap;
+        float center = recordedAudioPanel.getHeight() - d / 2f;
+        if (app.exteraless.appearance.InputPlate.sendCircleCenterOnScreen(this, recordPreviewAnchor)) {
+            recordedAudioPanel.getLocationOnScreen(recordPreviewLocation);
+            right = Math.min(right, recordPreviewAnchor[0] - recordPreviewLocation[0]
+                    - app.exteraless.appearance.InputPlate.sendCircleRadius(this) - gap);
+            center = Utilities.clamp(recordPreviewAnchor[1] - recordPreviewLocation[1],
+                    recordedAudioPanel.getHeight() - d / 2f, d / 2f);
+        }
+        recordPreviewResume.setTranslationX(Math.max(0, right - d) - recordPreviewResume.getLeft());
+        recordPreviewResume.setTranslationY(center - d / 2f - recordPreviewResume.getTop());
+    }
+
     /** Тёмная «таблетка» под таймер: точка и время по центру; при блокировке записи уезжает влево на уровень скрепки. */
     /**
      * Верх и низ подложек записи в координатах {@code local}: ровно по кругу кнопки отправки (тот же диаметр и тот же центр).
@@ -843,6 +1047,20 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (plateRecordPillBounds(box, bounds)) {
                 shiftY = ((bounds[0] + bounds[1]) / 2f - box.getHeight() / 2f) * p;
             }
+        }
+        final float footer = recordingFooterProgress();
+        if (footer > 0f) {
+            updateRecordingFooterBounds();
+            final int[] boxLoc = new int[2], panelLoc = new int[2];
+            box.getLocationOnScreen(boxLoc);
+            recordPanel.getLocationOnScreen(panelLoc);
+            final float textWidth = Math.max(dp(54), recordTimerView.getLeftProperty());
+            final float contentWidth = recordDot.getWidth() + dp(6) + textWidth;
+            final float left = isInVideoMode()
+                    ? Math.max(recordFooterCapsule.left + dp(4), recordFooterCapsule.centerX() - contentWidth / 2f)
+                    : recordFooterCapsule.left + dp(8);
+            shift = lerp(shift, panelLoc[0] - boxLoc[0] + left - recordDot.getLeft(), footer);
+            shiftY = lerp(shiftY, panelLoc[1] - boxLoc[1] + recordFooterCapsule.centerY() - box.getHeight() / 2f, footer);
         }
         if (Math.abs(recordDot.getTranslationX() - shift) > 0.01f) {
             recordDot.setTranslationX(shift);
@@ -1566,6 +1784,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                 return;
             }
             if (dictBin) { // [DICT-VOICE]
+                if (app.exteraless.appearance.InputPlate.styled(ChatActivityEnterView.this)
+                        && drawPackedRecordingTrash(canvas, this, getThemedColor(Theme.key_text_RedRegular), dp(22))) return;
                 final RLottieDrawable b = vtBin();
                 b.setBounds(0, 0, getMeasuredWidth(), getMeasuredHeight());
                 b.setAlpha(255);
@@ -2106,7 +2326,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                 dy = lerp(dy, platePauseCy - restCenter, platePauseK);
             }
             final float pillHalfW = lerp(dpf2(18), platePauseD > 0f ? platePauseD / 2f : dpf2(22), platePauseK);
-            float s = (1f - hidePause) * controlsScale * (1f - exitProgress2) * slideToCancelLockProgress;
+            final float footer = Math.max(recordingFooterProgress(), previewResumeProgress());
+            float s = (1f - hidePause) * controlsScale * (1f - exitProgress2) * slideToCancelLockProgress * (1f - footer);
             canvas.scale(s, s, cx, lockMiddleY + dy);
             applyPlateLockColors(); // materialless: значки замка и паузы в цвет подложки панели
 
@@ -2132,6 +2353,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             pauseRect.set(rectF);
             scale(pauseRect, s);
+            if (footer >= .85f) pauseRect.setEmpty();
             if (pauseHint != null) {
                 pauseHint.setJointPx(0, rectF.centerY());
                 pauseHint.invalidate();
@@ -2873,6 +3095,66 @@ public class ChatActivityEnterView extends FrameLayout implements
             rect.bottom = lerp(cy, rect.bottom, s);
         }
 
+        private void performRecordingPause() {
+            if (!sendButtonVisible || recordCircle == null || destroyed || isPaused) return;
+            if (dictHoldMode && !isInVideoMode()) { // [DICT-VOICE] ⏸ / 🎤: listening stops / goes on, the recording UI stays
+                dictTogglePause();
+                return;
+            }
+            if (isInVideoMode()) {
+                if (slideText != null) {
+                    slideText.setEnabled(false);
+                }
+                delegate.toggleVideoRecordingPause();
+            } else {
+                final Runnable resume = () -> {
+                    if (!MediaController.getInstance().isRecordingPaused()) {
+                        MessagesController.getGlobalMainSettings().edit().putInt("voicepausehint", 3).apply();
+                    }
+                    if (sendButtonVisible) {
+                        calledRecordRunnable = true;
+                    }
+                    MediaController.getInstance().toggleRecordingPause(voiceOnce);
+                    delegate.needStartRecordAudio(0);
+                    if (slideText != null) {
+                        slideText.setEnabled(false);
+                    }
+                };
+                if (pauseHint != null && pauseHint.shown()) {
+                    hideHintView();
+                }
+                if (newVoiceActive) {
+                    setVoiceTextMode(false, false);
+                    cancelVoiceTranscription();
+                    setNewVoiceIslands(false, true);
+                }
+                if (audioTimelineView != null) {
+                    audioTimelineView.setPlaying(false);
+                }
+                if (MediaController.getInstance().isRecordingPaused() && audioTimelineView != null && (audioTimelineView.getAudioLeft() > 0.01f || audioTimelineView.getAudioRight() < 0.99f)) {
+                    final Runnable trim = () -> {
+                        millisecondsRecorded = audioTimelineView.getAudioRightMs() - audioTimelineView.getAudioLeftMs();
+                        MediaController.getInstance().trimCurrentRecording(audioTimelineView.getAudioLeftMs(), audioTimelineView.getAudioRightMs(), resume);
+                    };
+                    if (MessagesController.getGlobalMainSettings().getBoolean("trimvoicehint", true)) {
+                        new AlertDialog.Builder(getContext(), resourcesProvider)
+                            .setTitle(getString(R.string.RecordingTrimTitle))
+                            .setMessage(getString(R.string.RecordingTrimText))
+                            .setPositiveButton(getString(R.string.OK), (di, w) -> {
+                                trim.run();
+                                MessagesController.getGlobalMainSettings().edit().putBoolean("trimvoicehint", false).apply();
+                            })
+                            .setNegativeButton(getString(R.string.Cancel), null)
+                            .show();
+                    } else {
+                        trim.run();
+                    }
+                } else {
+                    resume.run();
+                }
+            }
+        }
+
         private boolean oncePressed;
         private boolean pausePressed;
 
@@ -2944,63 +3226,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 AndroidUtilities.rectTmp.set(pauseRect);
                 AndroidUtilities.rectTmp.inset(-dp(10), -dp(10));
                 if (pausePressed && AndroidUtilities.rectTmp.contains(x, y)) {
-                    if (dictHoldMode && !isInVideoMode()) { // [DICT-VOICE] ⏸ / 🎤: listening stops / goes on, the recording UI stays
-                        pausePressed = oncePressed = false;
-                        dictTogglePause();
-                        return true;
-                    }
-                    if (isInVideoMode()) {
-                        if (slideText != null) {
-                            slideText.setEnabled(false);
-                        }
-                        delegate.toggleVideoRecordingPause();
-                    } else {
-                        final Runnable resume = () -> {
-                            if (!MediaController.getInstance().isRecordingPaused()) {
-                                MessagesController.getGlobalMainSettings().edit().putInt("voicepausehint", 3).apply();
-                            }
-                            if (sendButtonVisible) {
-                                calledRecordRunnable = true;
-                            }
-                            MediaController.getInstance().toggleRecordingPause(voiceOnce);
-                            delegate.needStartRecordAudio(0);
-                            if (slideText != null) {
-                                slideText.setEnabled(false);
-                            }
-                        };
-                        if (pauseHint != null && pauseHint.shown()) {
-                            hideHintView();
-                        }
-                        if (newVoiceActive) {
-                            setVoiceTextMode(false, false);
-                            cancelVoiceTranscription();
-                            setNewVoiceIslands(false, true);
-                        }
-                        if (audioTimelineView != null) {
-                            audioTimelineView.setPlaying(false);
-                        }
-                        if (MediaController.getInstance().isRecordingPaused() && (audioTimelineView.getAudioLeft() > 0.01f || audioTimelineView.getAudioRight() < 0.99f)) {
-                            final Runnable trim = () -> {
-                                millisecondsRecorded = audioTimelineView.getAudioRightMs() - audioTimelineView.getAudioLeftMs();
-                                MediaController.getInstance().trimCurrentRecording(audioTimelineView.getAudioLeftMs(), audioTimelineView.getAudioRightMs(), resume);
-                            };
-                            if (MessagesController.getGlobalMainSettings().getBoolean("trimvoicehint", true)) {
-                                new AlertDialog.Builder(getContext(), resourcesProvider)
-                                    .setTitle(getString(R.string.RecordingTrimTitle))
-                                    .setMessage(getString(R.string.RecordingTrimText))
-                                    .setPositiveButton(getString(R.string.OK), (di, w) -> {
-                                        trim.run();
-                                        MessagesController.getGlobalMainSettings().edit().putBoolean("trimvoicehint", false).apply();
-                                    })
-                                    .setNegativeButton(getString(R.string.Cancel), null)
-                                    .show();
-                            } else {
-                                trim.run();
-                            }
-                        } else {
-                            resume.run();
-                        }
-                    }
+                    performRecordingPause();
                     pausePressed = oncePressed = false;
                     return true;
                 } else if (oncePressed && onceRect.contains(x, y)) {
@@ -3048,7 +3274,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             protected void getVisibleVirtualViews(List<Integer> list) {
-                if (sendButtonVisible) {
+                if (sendButtonVisible && !pauseRect.isEmpty()) {
                     list.add(2);
                 }
                 if (onceVisible && (recordCircle != null && snapAnimationProgress > .1f)) {
@@ -3234,6 +3460,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             tinyWaveDrawable.setValue((float) (Math.min(WaveDrawable.MAX_AMPLITUDE, value) / WaveDrawable.MAX_AMPLITUDE), false);
 
             animateToAmplitude = (float) (Math.min(WaveDrawable.MAX_AMPLITUDE, value) / WaveDrawable.MAX_AMPLITUDE);
+            recordFooterSample(animateToAmplitude);
             animateAmplitudeDiff = (animateToAmplitude - amplitude) / (100 + 500.0f * WaveDrawable.animationSpeedCircle);
 
             invalidate();
@@ -3968,6 +4195,8 @@ public class ChatActivityEnterView extends FrameLayout implements
         public void setTransformToSeekbar(float value) {
             transformToSeekbar = value;
             invalidate();
+            if (recordedAudioPanel != null) recordedAudioPanel.invalidate();
+            if (controlsView != null) controlsView.invalidate();
         }
 
         public float getTransformToSeekbarProgressStep3() {
@@ -4051,7 +4280,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 if (isSendButtonVisible()) {
                     list.add(1);
 //                    list.add(2);
-                    list.add(3);
+                    if (slideText != null && !slideText.cancelRect.isEmpty()) list.add(3);
                 }
             }
 
@@ -4666,7 +4895,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                     }
 
                     dictRefreshHoldMode(); // [DICT-HOLD] the press decides with today's config / Premium, not the chat-open one
-                    TLRPC.Chat chat = parentFragment == null ? null : parentFragment.getCurrentChat();
+                    TLRPC.Chat chat = parentFragment != null ? parentFragment.getCurrentChat()
+                            : isStories && DialogObject.isChatDialog(dialog_id) ? accountInstance.getMessagesController().getChat(-dialog_id) : null;
                     TLRPC.UserFull userFull = parentFragment == null ? userInfo : parentFragment.getCurrentUserInfo();
                     if (!dictHoldMode && (chat != null && !(ChatObject.canSendVoice(chat) || (ChatObject.canSendRoundVideo(chat) && hasRecordVideo)) || userFull != null && userFull.voice_messages_forbidden)) {
                         delegate.needShowMediaBanHint();
@@ -5772,6 +6002,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             protected void dispatchDraw(@NonNull Canvas canvas) {
+                layoutRecordedPreviewResume();
                 if (newVoiceActive && newVoiceIslandsT > 0) {
                     drawNewVoiceIslands(canvas, this);
                 }
@@ -5790,7 +6021,16 @@ public class ChatActivityEnterView extends FrameLayout implements
         recordedAudioPanel.setClickable(true);
         messageEditTextContainer.addView(recordedAudioPanel, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DEFAULT_HEIGHT, Gravity.BOTTOM));
 
-        recordDeleteImageView = new RLottieImageView(getContext());
+        recordDeleteImageView = new RLottieImageView(getContext()) {
+            @Override protected void onDraw(Canvas canvas) {
+                if (app.exteraless.appearance.InputPlate.styled(ChatActivityEnterView.this)
+                        && (getAnimatedDrawable() == null || !getAnimatedDrawable().isRunning())
+                        && (audioTimelineView == null || !audioTimelineView.isVacuuming())
+                        && !newVoiceDeleteVacuumed
+                        && drawPackedRecordingTrash(canvas, this, getThemedColor(Theme.key_text_RedRegular), dp(23))) return;
+                super.onDraw(canvas);
+            }
+        };
         recordDeleteImageView.setScaleType(ImageView.ScaleType.CENTER);
         recordDeleteImageView.setAnimation(R.raw.chat_audio_record_delete_2, 28, 28);
         recordDeleteImageView.getAnimatedDrawable().setInvalidateOnProgressSet(true);
@@ -5857,6 +6097,14 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         audioTimelineView = new RecordedAudioPlayerView(getContext(), resourcesProvider);
         recordedAudioPanel.addView(audioTimelineView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 32, Gravity.CENTER_VERTICAL | Gravity.LEFT, DEFAULT_HEIGHT, 0, 4, 0));
+        recordPreviewResume = new android.widget.ImageButton(getContext());
+        recordPreviewResume.setScaleType(ImageView.ScaleType.CENTER);
+        recordPreviewResume.setVisibility(INVISIBLE);
+        recordPreviewResume.setContentDescription(getString(R.string.AccActionResume));
+        recordPreviewResume.setOnClickListener(v -> {
+            if (previewResumeProgress() >= .95f && controlsView != null) controlsView.performRecordingPause();
+        });
+        recordedAudioPanel.addView(recordPreviewResume, LayoutHelper.createFrame(DEFAULT_HEIGHT, DEFAULT_HEIGHT, Gravity.BOTTOM | Gravity.RIGHT));
 
         updateFieldRight(lastAttachVisible);
     }
@@ -9950,9 +10198,9 @@ public class ChatActivityEnterView extends FrameLayout implements
             return;
         }
 
-        isInVideoMode = visible;
+        isInVideoMode = !isStories && visible;
 
-        if (animated) {
+        if (animated && !isStories) {
             SharedPreferences preferences = MessagesController.getGlobalMainSettings();
             boolean isChannel = false;
             if (DialogObject.isChatDialog(dialog_id)) {
@@ -11954,6 +12202,12 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void checkRoundVideo() {
+        // Story replies use the microphone only and do not inherit chat camera mode.
+        if (isStories) {
+            hasRecordVideo = false;
+            setRecordVideoButtonVisible(false, false);
+            return;
+        }
         if (hasRecordVideo) {
             return;
         }
@@ -14393,6 +14647,9 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
                 MediaDataController.getInstance(currentAccount).toggleDraftVoiceOnce(dialog_id, parentFragment != null && parentFragment.isTopic ? parentFragment.getTopicId() : 0, voiceOnce);
                 millisecondsRecorded = 0;
+                java.util.Arrays.fill(recordFooterSamples, 0f);
+                recordFooterSampleIndex = 0;
+                recordFooterSampleAt = 0;
             }
 
             createRecordAudioPanel();
@@ -15368,6 +15625,12 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         recordPanel = new FrameLayout(getContext()) {
             @Override
+            protected void dispatchDraw(Canvas canvas) {
+                drawRecordingFooter(canvas);
+                super.dispatchDraw(canvas);
+            }
+
+            @Override
             public boolean onTouchEvent(MotionEvent event) {
                 return super.onTouchEvent(event);
             }
@@ -15385,7 +15648,18 @@ public class ChatActivityEnterView extends FrameLayout implements
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 drawPlateTimerPill(this, canvas, platePillPaint, platePillRect); // materialless
-                super.dispatchDraw(canvas);
+                if (recordingFooterProgress() >= .999f) {
+                    int[] boxLoc = new int[2], panelLoc = new int[2];
+                    getLocationOnScreen(boxLoc);
+                    recordPanel.getLocationOnScreen(panelLoc);
+                    canvas.save();
+                    canvas.clipRect(recordFooterCapsule.left + panelLoc[0] - boxLoc[0], 0,
+                            recordFooterCapsule.right + panelLoc[0] - boxLoc[0], getHeight());
+                    super.dispatchDraw(canvas);
+                    canvas.restore();
+                } else {
+                    super.dispatchDraw(canvas);
+                }
             }
         };
         recordTimeContainer.setOrientation(LinearLayout.HORIZONTAL);
@@ -15400,6 +15674,31 @@ public class ChatActivityEnterView extends FrameLayout implements
         recordTimeContainer.addView(recordTimerView = new TimerView(getContext()), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER_VERTICAL, 6, 0, 0, 0));
 
         recordPanel.addView(recordTimeContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER_VERTICAL));
+        recordFooterDelete = new android.widget.ImageButton(getContext()) {
+            @Override protected void onDraw(Canvas canvas) {
+                if (!drawPackedRecordingTrash(canvas, this, getThemedColor(Theme.key_text_RedRegular), dp(23))) super.onDraw(canvas);
+            }
+        };
+        recordFooterDelete.setContentDescription(getString(R.string.Delete));
+        recordFooterDelete.setOnClickListener(v -> {
+            if (recordingFooterProgress() >= .85f && recordingAudioVideo && slideText != null && slideText.isEnabled()) {
+                slideText.onCancelButtonPressed();
+            }
+        });
+        recordFooterPause = new android.widget.ImageButton(getContext());
+        recordFooterPause.setImageResource(R.drawable.baseline_pause_24);
+        recordFooterPause.setScaleType(ImageView.ScaleType.CENTER);
+        recordFooterPause.setContentDescription(getString(R.string.AccActionPause));
+        recordFooterPause.setOnClickListener(v -> {
+            if (recordingFooterProgress() >= .85f && recordingAudioVideo && controlsView != null
+                    && slideText != null && slideText.isEnabled()) {
+                controlsView.performRecordingPause();
+            }
+        });
+        for (View button : new View[]{recordFooterDelete, recordFooterPause}) {
+            button.setVisibility(INVISIBLE);
+            recordPanel.addView(button, LayoutHelper.createFrame(DEFAULT_HEIGHT, DEFAULT_HEIGHT, Gravity.LEFT | Gravity.CENTER_VERTICAL));
+        }
     }
 
     @Override
@@ -19033,6 +19332,8 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (!dictTrashShown()) {
             return false;
         }
+        if (app.exteraless.appearance.InputPlate.styled(this)
+                && drawPackedRecordingTrash(canvas, view, getThemedColor(Theme.key_text_RedRegular), dp(23))) return true;
         final RLottieDrawable bin = dictTrashBin(view);
         float cx = view.getWidth() / 2f, cy = view.getHeight() / 2f;
         final float sx = view.getScaleX() != 0 ? view.getScaleX() : 1f, sy = view.getScaleY() != 0 ? view.getScaleY() : 1f;
@@ -20414,6 +20715,13 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (slideToLayout == null || cancelLayout == null || recordCircle == null) {
                 return;
             }
+            final float footer = recordingFooterProgress();
+            if (footer >= .999f) {
+                cancelRect.setEmpty();
+                return;
+            }
+            final int footerSave = footer > 0f ? canvas.saveLayerAlpha(0, 0, getMeasuredWidth(), getMeasuredHeight(),
+                    Math.round(255f * (1f - footer))) : -1;
             int w = cancelLayout.getWidth() + dp(16);
 
             // [DICTATION] Dark: same grey as the lock icon (one tone for the whole hold state); Light unchanged
@@ -20521,6 +20829,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                 setPressed(false);
             }
 
+            if (footer >= .85f) cancelRect.setEmpty();
+            if (footerSave != -1) canvas.restoreToCount(footerSave);
             if (cancelToProgress != 1 && !externalFrameClock) {
                 invalidate();
             }
@@ -20583,6 +20893,8 @@ public class ChatActivityEnterView extends FrameLayout implements
         @Keep
         public void setCancelToProgress(float cancelToProgress) {
             this.cancelToProgress = cancelToProgress;
+            if (recordPanel != null) recordPanel.invalidate();
+            if (controlsView != null) controlsView.invalidate();
         }
 
         @Keep
@@ -20659,7 +20971,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         protected void onDraw(Canvas canvas) {
             if (textPaint == null) {
                 textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-                textPaint.setTextSize(dp(14));
+                textPaint.setTextSize(dp(app.exteraless.appearance.InputPlate.styled(ChatActivityEnterView.this) ? 16 : 14));
                 textPaint.setTypeface(AndroidUtilities.bold());
                 textPaint.setFontFeatureSettings("tnum");
                 textPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));

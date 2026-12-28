@@ -3009,10 +3009,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     if (user == null || getParentActivity() == null) {
                         return;
                     }
-                    AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
-                    builder.setTitle(LocaleController.getString(R.string.DeleteContact));
-                    builder.setMessage(LocaleController.getString(R.string.AreYouSureDeleteContact));
-                    builder.setPositiveButton(LocaleController.getString(R.string.Delete), (dialogInterface, i) -> {
+                    showProfileDestructiveConfirmation(LocaleController.getString(R.string.DeleteContact),
+                            LocaleController.getString(R.string.AreYouSureDeleteContact),
+                            LocaleController.getString(R.string.Delete), () -> {
                         ArrayList<TLRPC.User> arrayList = new ArrayList<>();
                         arrayList.add(user);
                         getContactsController().deleteContact(arrayList, true);
@@ -3021,13 +3020,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             updateListAnimated(false);
                         }
                     });
-                    builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
-                    AlertDialog dialog = builder.create();
-                    showDialog(dialog);
-                    TextView button = (TextView) dialog.getButton(DialogInterface.BUTTON_POSITIVE);
-                    if (button != null) {
-                        ThemeBind.textColor(button, Theme.key_text_RedBold, ProfileActivity.this.resourcesProvider);
-                    }
                 } else if (id == leave_group) {
                     leaveChatPressed(false);
                 } else if (id == delete_group) {
@@ -7291,6 +7283,39 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private void showProfileDestructiveConfirmation(CharSequence title, CharSequence message, CharSequence confirmText, Runnable action) {
+        if (getParentActivity() == null) return;
+        final int account = currentAccount;
+        final long owner = getUserConfig().getClientUserId(), peer = userId;
+        final boolean[] handled = {false};
+        Runnable confirm = () -> {
+            if (handled[0]) return;
+            handled[0] = true;
+            if (isFinished || currentAccount != account || userId != peer || getUserConfig().getClientUserId() != owner) return;
+            action.run();
+        };
+        CharSequence cancelText = LocaleController.getString(R.string.Cancel);
+        if (BuiltInFeatures.expressiveSettings()) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    getParentActivity(), resourcesProvider, title);
+            sheet.addSubtitle(message);
+            sheet.addConfirmationButtons(cancelText, confirmText, true, confirm);
+            sheet.setOnHideListener(di -> handled[0] = true);
+            if (showDialog(sheet) == null) handled[0] = true;
+            return;
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
+        builder.setTitle(title);
+        builder.setMessage(message);
+        builder.setPositiveButton(confirmText, (di, which) -> confirm.run());
+        builder.setNegativeButton(cancelText, null);
+        builder.setOnPreDismissListener(di -> handled[0] = true);
+        AlertDialog dialog = builder.create();
+        if (showDialog(dialog) == null) handled[0] = true;
+        TextView button = (TextView) dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+        if (button != null) ThemeBind.textColor(button, Theme.key_text_RedBold, resourcesProvider);
+    }
+
     private void onBlockContactClicked(boolean fromActions) {
         TLRPC.User user = getMessagesController().getUser(userId);
         if (user == null) {
@@ -7315,22 +7340,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         }
                     }, resourcesProvider);
                 } else {
-                    AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
-                    builder.setTitle(LocaleController.getString(R.string.BlockUser));
-                    builder.setMessage(AndroidUtilities.replaceTags(formatString("AreYouSureBlockContact2", R.string.AreYouSureBlockContact2, ContactsController.formatName(user.first_name, user.last_name))));
-                    builder.setPositiveButton(LocaleController.getString(R.string.BlockContact), (dialogInterface, i) -> {
+                    showProfileDestructiveConfirmation(LocaleController.getString(R.string.BlockUser),
+                            AndroidUtilities.replaceTags(formatString("AreYouSureBlockContact2", R.string.AreYouSureBlockContact2, ContactsController.formatName(user.first_name, user.last_name))),
+                            LocaleController.getString(R.string.BlockContact), () -> {
                         getMessagesController().blockPeer(userId);
                         if (BulletinFactory.canShowBulletin(ProfileActivity.this)) {
                             BulletinFactory.createBanBulletin(ProfileActivity.this, true).show();
                         }
                     });
-                    builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
-                    AlertDialog dialog = builder.create();
-                    showDialog(dialog);
-                    TextView button = (TextView) dialog.getButton(DialogInterface.BUTTON_POSITIVE);
-                    if (button != null) {
-                        ThemeBind.textColor(button, Theme.key_text_RedBold, resourcesProvider);
-                    }
                 }
             }
         } else {

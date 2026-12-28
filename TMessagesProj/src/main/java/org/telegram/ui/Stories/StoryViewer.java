@@ -62,6 +62,7 @@ import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.FileStreamLoadOperation;
 import org.telegram.messenger.ImageReceiver;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
@@ -1070,7 +1071,8 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                                 if (videoDuration > 0) {
                                     final float x = ev.getX();
                                     final float wasSeek = currentPlayerScope.player.currentSeek;
-                                    final float nowSeek = currentPlayerScope.player.seek((x - lastTouchX) / dp(220), videoDuration);
+                                    final float direction = peerView.useMaterialStoryLayout() && LocaleController.isRTL ? -1f : 1f;
+                                    final float nowSeek = currentPlayerScope.player.seek(direction * (x - lastTouchX) / dp(220), videoDuration);
                                     if ((int) (nowSeek * 10) != (int) (wasSeek * 10)) {
                                         try {
                                             if (!NekoConfig.disableVibration.Bool()) peerView.performHapticFeedback(9, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);

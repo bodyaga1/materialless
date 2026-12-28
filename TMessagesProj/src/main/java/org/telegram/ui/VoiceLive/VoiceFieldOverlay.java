@@ -27,6 +27,7 @@ import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.StaticLayout;
 import android.text.TextPaint;
+import android.text.TextUtils;
 import android.text.style.BackgroundColorSpan;
 import android.text.style.CharacterStyle;
 import android.text.style.UpdateAppearance;
@@ -149,9 +150,9 @@ public class VoiceFieldOverlay extends View {
     // ---- materialless: the look of the input plate (dark opaque islands, columns and margins of the bottom buttons)
     private final Paint platePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private boolean styled() { return app.exteraless.appearance.InputPlate.enabled(); }
-    private float ps() { return Math.max(getWidth(), 1) / 1080f; }
+    private float ps() { return app.exteraless.appearance.InputPlate.circleDiameterPx(getWidth()) / 140f; }
     /** the row above the field (gear, language, Enhance, mic): 75% of the bottom circles */
-    private float rowH() { return styled() ? 105f * ps() : dp(36); }
+    private float rowH() { return styled() ? Math.max(dp(32), 105f * ps()) : dp(36); }
     private float gapY() { return styled() ? 24f * ps() : dp(8); }
     private float sendR() { return styled() ? 50f * ps() : SEND_R; }
     private float sendIn() { return styled() ? 20f * ps() : SEND_IN; }
@@ -160,12 +161,33 @@ public class VoiceFieldOverlay extends View {
     private float padLv() { return styled() ? 40f * ps() : dp(16); }
     private float gearW() { return styled() ? rowH() : GEAR_W; }
     /** the gear sits in the paperclip's column (centre 101.5 of 1080) */
-    private float rowLeft0() { return styled() ? curL + 101.5f * ps() - rowH() / 2f : field.left + dp(2); }
+    private float rowLeft0() { return styled() ? Math.max(field.left, curL + 101.5f * ps() - rowH() / 2f) : field.left + dp(2); }
     private void islandFill(Canvas canvas, RectF r, float rad, float a) {
-        platePaint.setColor(app.exteraless.appearance.InputPlate.circleColor() | 0xFF000000);
+        platePaint.setColor(Theme.getColor(Theme.key_chat_messagePanelBackground, rp) | 0xFF000000);
         platePaint.setAlpha((int) (255 * Math.max(0f, Math.min(1f, a))));
         canvas.drawRoundRect(r, rad, rad, platePaint);
     }
+    private final Paint statusRim = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF statusBounds = new RectF();
+    private int plateInk(int preferred) {
+        final int bg = Theme.getColor(Theme.key_chat_messagePanelBackground, rp) | 0xFF000000;
+        return DictationController.readableTone(preferred, bg, DictationGlow.isDark(bg));
+    }
+
+    /** A single contained focus outline, not the floating halo used by the legacy design. */
+    private void drawStatusRim(Canvas canvas, RectF r, float rad, float a) {
+        final float half = dpf2(1f);
+        if (r.width() <= 2 * half || r.height() <= 2 * half) return;
+        statusBounds.set(r);
+        statusBounds.inset(half, half);
+        statusRim.setStyle(Paint.Style.STROKE);
+        statusRim.setStrokeWidth(half * 2f);
+        statusRim.setColor(accent);
+        statusRim.setAlpha(Math.round(255f * Math.max(0f, Math.min(1f, a))));
+        final float radius = Math.max(0, rad - half);
+        canvas.drawRoundRect(statusBounds, radius, radius, statusRim);
+    }
+
     private LinearGradient rimShader;
     private float rimShaderR;
     private final Matrix rimMatrix = new Matrix();
@@ -229,7 +251,11 @@ public class VoiceFieldOverlay extends View {
         // contrast-pushed near-white tone; Day keeps the readable tone
         accent = dark ? ColorUtils.blendARGB(sendColor, 0xFFFFFFFF, .12f)
             : DictationController.readableTone(sendColor, white, dark);
-        tintGlowR = dark ? dp(7) : 0;
+        if (styled()) {
+            accent = plateInk(sendColor);
+            textColor = plateInk(textColor);
+        }
+        tintGlowR = dark && !styled() ? dp(7) : 0;
         // user 11-14: the to-be-cut mark lighter and clearer — the theme's light accent (the new words' tone), not the
         // send colour half-transparent over the dark glass (it read murky); the pale words lean to the same accent
         // user 11-14: the words to be cut in the new words' accent (softer than the white text), the mark = that accent
@@ -567,6 +593,12 @@ public class VoiceFieldOverlay extends View {
     /** the dictation's "Listening…" colours: a muted pastel gradient drifting with the flow (Night), the placeholder grey
      *  with a light palette tint (Day) */
     private void updateHintShader() {
+        if (styled()) {
+            hintPaint.setShader(null);
+            hintPaint.setColor(accent);
+            hintBaseA = 255;
+            return;
+        }
         if (hintGrad == null) {
             final int[] pal = glow.getDayPalette();
             final int base = (dark ? DictationGlow.nightHued(Theme.getColor(Theme.key_chat_messagePanelHint, rp)) : Theme.getColor(Theme.key_chat_messagePanelHint, rp)) | 0xFF000000;
@@ -618,8 +650,9 @@ public class VoiceFieldOverlay extends View {
         frameNow = now;
         tintAccent = accent;
         tintText = textColor;
+        tintGlowR = dark && !styled() ? dp(7) : 0;
         if (styled()) {
-            final int ic = app.exteraless.appearance.InputPlate.circleIconColor() | 0xFF000000;
+            final int ic = plateInk(Theme.getColor(Theme.key_chat_messagePanelText, rp));
             if (labelPaint.getColor() != ic) {
                 labelPaint.setColor(ic);
                 aiIcon.setColorFilter(new PorterDuffColorFilter(ic, PorterDuff.Mode.SRC_IN));
@@ -678,7 +711,9 @@ public class VoiceFieldOverlay extends View {
                 curR = wToR;
                 curPadR = wToPad;
             }
-            curB = approach(curB, frame.bottom, dt, .07f);
+            // The input bar already animates with the IME. Follow its current edge; a second
+            // easing would briefly put the transcript over the native recording controls.
+            curB = styled() ? frame.bottom : approach(curB, frame.bottom, dt, .07f);
         } else if (!haveFrame) {
             postInvalidateOnAnimation();
             return;
@@ -724,7 +759,8 @@ public class VoiceFieldOverlay extends View {
         final float padV = Math.max(dp(6), (baseH() - lineH) / 2f);
         final float editH = delegate.getEditContentHeight();
         final float textH = editH >= 0 ? Math.max(lineH, editH) : layout != null ? layout.getHeight() : lineH;
-        final float visibleH = Math.min(textH, lineH * MAX_LINES);
+        final float maxTranscriptH = styled() ? Math.max(lineH, curB - 2 * (rowH() + dp(8)) - gapY() - 2 * padV - dp(8)) : lineH * MAX_LINES;
+        final float visibleH = Math.min(textH, Math.min(lineH * MAX_LINES, maxTranscriptH));
         final float targetH = Math.max(baseH(), visibleH + padV * 2);
         if (!haveFrame || hTo < 0) {
             curH = hFrom = hTo = targetH;
@@ -746,6 +782,11 @@ public class VoiceFieldOverlay extends View {
         scroll = dragging ? targetScroll : approach(scroll, targetScroll, dt, .12f);
 
         field.set(curL + fieldMargin(), curB - curH, curR - fieldMargin() * pe, curB);
+        if (styled()) {
+            // During resume the host reserves the right recording-control column immediately.
+            // Keep the entire field, including its hit target, out of that column.
+            field.right = Math.min(field.right, frame.right);
+        }
         final float rad = styled() ? Math.min(baseH() / 2f, curH / 2f) : Math.min(dp(ChatInputViewsContainer.INPUT_BUBBLE_RADIUS), curH / 2f);
 
         // ---- enter / exit: rises a little out of the bar, scales about its bottom-left
@@ -811,8 +852,12 @@ public class VoiceFieldOverlay extends View {
         }
         if (glowK > .002f) {
             // Night: the field's calmer rim / glow / saturation than the dictation's (70 % stroke, 60 % glow, 85 % saturation)
-            glow.setNightTune(NIGHT_STROKE, NIGHT_GLOW, NIGHT_SATURATION);
-            glow.draw(canvas, field, rad, glowK, sweep, levelSmooth);
+            if (styled()) {
+                drawStatusRim(canvas, field, rad, glowK * (.58f + .27f * levelSmooth));
+            } else {
+                glow.setNightTune(NIGHT_STROKE, NIGHT_GLOW, NIGHT_SATURATION);
+                glow.draw(canvas, field, rad, glowK, sweep, levelSmooth);
+            }
         }
 
         // 3. text (scrolls inside the field, its top edge fading); edited in place: the edit view draws it
@@ -1065,11 +1110,19 @@ public class VoiceFieldOverlay extends View {
             left = Float.isNaN(enhLeft) ? tLeft : enhLeft;
             bottom -= Float.isNaN(enhLeft) ? tDy : enhDy;
         }
-        pill.set(left, bottom - h, left + w, bottom);
+        final float reserve = ((revertShown || revertT > .01f) && !busy ? dp(6) + h : 0f);
+        if (styled() && field.right - reserve - left < dp(74)) {
+            // When the mic/gear column would consume the label, move Enhance up to the
+            // full-width row instead of letting it overrun the native controls.
+            left = rowLeft0();
+            bottom = field.top - gapY() - h - dp(8);
+        }
+        final float fittedW = styled() ? Math.max(0f, Math.min(w, field.right - reserve - left)) : w;
+        pill.set(left, bottom - h, left + fittedW, bottom);
         final float ew = 1f - (float) Math.pow(1f - v, 3);
         final float eh = Math.min(1f, v / .55f);
         final float hh = h * (.62f + .38f * (1f - (1f - eh) * (1f - eh)) + .07f * (float) Math.sin(Math.PI * Math.min(1f, v / .8f)) * (1f - v));
-        final float ww = Math.max(hh, h * .62f + (pill.width() - h * .62f) * ew);
+        final float ww = styled() ? Math.min(fittedW, Math.max(hh, h * .62f + (pill.width() - h * .62f) * ew)) : Math.max(hh, h * .62f + (pill.width() - h * .62f) * ew);
         tmp.set(pill.left, pill.bottom - hh, pill.left + ww, pill.bottom);
         final float glassA = Math.min(1f, v * 3f) * alpha;
         final float contentA = Math.max(0f, Math.min(1f, (v - .62f) / .38f)) * alpha;
@@ -1095,6 +1148,7 @@ public class VoiceFieldOverlay extends View {
         }
         if (contentA > 0f) {
             final float cy = pill.centerY();
+            if (styled()) canvas.clipRect(pill);
             float x = pill.left + dp(12);
             aiIcon.setBounds((int) x, (int) (cy - dp(12)), (int) x + dp(24), (int) (cy + dp(12)));
             aiIcon.setAlpha((int) (255 * contentA));
@@ -1103,7 +1157,10 @@ public class VoiceFieldOverlay extends View {
             final int la = labelPaint.getAlpha();
             labelPaint.setAlpha((int) (255 * contentA));
             final Paint.FontMetrics fm = labelPaint.getFontMetrics();
-            canvas.drawText(label, x, cy - (fm.ascent + fm.descent) / 2f, labelPaint);
+            final String drawLabel = styled()
+                    ? TextUtils.ellipsize(label, labelPaint, Math.max(0f, pill.right - dp(36) - x), TextUtils.TruncateAt.END).toString()
+                    : label;
+            canvas.drawText(drawLabel, x, cy - (fm.ascent + fm.descent) / 2f, labelPaint);
             labelPaint.setAlpha(la);
             drawChevronPart(canvas, pill, contentA);
         }
@@ -1190,6 +1247,21 @@ public class VoiceFieldOverlay extends View {
         return dp(12) + dp(18) + dp(6) + lw + dp(8) + dp(8) + dp(13);
     }
 
+    /** Reused geometry result: language width, send width, icon-only send, wrapped send.
+     * Reserve a reachable action slot before giving remaining room to a localized label. */
+    private static void fitLanguageRow(float remaining, float preferredLang, float preferredSend, float compactSend,
+                                       float gap, float minLanguage, boolean showSend, boolean canWrap, float[] out) {
+        final boolean compact = remaining < preferredLang + gap + preferredSend;
+        final boolean wrap = showSend && remaining < minLanguage + gap + compactSend && canWrap;
+        final float send = !showSend ? 0f : compact ? compactSend : preferredSend;
+        out[0] = Math.min(preferredLang, Math.max(0f, remaining - (showSend && !wrap ? gap + send : 0f)));
+        out[1] = send;
+        out[2] = compact ? 1f : 0f;
+        out[3] = wrap ? 1f : 0f;
+    }
+
+    private final float[] fittedRow = new float[4];
+
     private void drawLangPill(Canvas canvas, float a, float dt, boolean hasText) {
         languageKnownT = approach(languageKnownT, languageName != null ? 1f : 0f, dt, .09f);
         languageShown = languageName;
@@ -1224,11 +1296,22 @@ public class VoiceFieldOverlay extends View {
         canvas.restore();
         // (🌐 English ⌃)
         final float left = gearRect.right + dp(8);
-        langRect.set(left, bottom - h, left + langWidth(), bottom);
+        final String sendLabel = org.telegram.messenger.LocaleController.getString(R.string.Send);
+        final float desiredSendW = dp(12) + dp(22) + dp(8) + labelPaint.measureText(sendLabel) + dp(16);
+        final boolean needsSend = !paused && (hasText || sendTextT > .01f);
+        final float remaining = Math.max(0f, field.right - left);
+        final float compactSendW = Math.min(h, Math.max(0f, field.right - rowLeft0()));
+        fitLanguageRow(remaining, langWidth(), desiredSendW, compactSendW, dp(8), dp(44), needsSend,
+                bottom - h - dp(8) >= h, fittedRow);
+        final boolean compactSend = styled() && fittedRow[2] > 0f;
+        final boolean wrapSend = styled() && fittedRow[3] > 0f;
+        final float sendW = styled() ? fittedRow[1] : desiredSendW;
+        final float fittedLangW = styled() ? fittedRow[0] : langWidth();
+        langRect.set(left, bottom - h, left + fittedLangW, bottom);
         // user 11-17: paused (done) — the language pill goes, Enhance takes the row after ⚙
         final float lv = Math.max(0f, 1f - pausedT * 2f);
         if (lv < .01f && !langHidden) langRect.setEmpty();
-        if (!langHidden && lv >= .01f) {
+        if (!langHidden && lv >= .01f && !langRect.isEmpty()) {
             final float a0 = a;
             a *= lv;
             if (langGlass == null) langGlass = delegate.createGlass(this);
@@ -1243,26 +1326,37 @@ public class VoiceFieldOverlay extends View {
         }
         // (💬 Send): listening with some text — the text goes as a message right away
         sendTextT = approach(sendTextT, !paused && hasText ? 1f : 0f, dt, .10f);
-        if (sendTextT > .01f) {
-            final String send = org.telegram.messenger.LocaleController.getString(R.string.Send);
-            final float sl = langRect.right + dp(8);
-            sendTextRect.set(sl, bottom - h, sl + dp(12) + dp(22) + dp(8) + labelPaint.measureText(send) + dp(16), bottom);
+        if (sendTextT > .01f && (!styled() || !paused)) {
+            final String send = sendLabel;
+            final float sl = wrapSend ? rowLeft0() : langRect.right + dp(8);
+            final float sb = wrapSend ? bottom - h - dp(8) : bottom;
+            sendTextRect.set(sl, sb - h, styled() ? Math.min(field.right, sl + sendW) : sl + sendW, sb);
             if (sendTextGlass == null) sendTextGlass = delegate.createGlass(this);
             final float se = sendTextT * sendTextT * (3 - 2 * sendTextT), sa = a * sendTextT;
             canvas.save();
             sc = (.85f + .15f * se) * (1f - .04f * pressSendText);
             canvas.scale(sc, sc, sendTextRect.left, sendTextRect.centerY());
-            drawIsland(canvas, sendTextGlass, sendTextRect, sa);
+            if (styled()) {
+                canvas.clipRect(sendTextRect);
+                platePaint.setColor(sendPaint.getColor() | 0xFF000000);
+                platePaint.setAlpha((int) (255 * sa));
+                canvas.drawRoundRect(sendTextRect, h / 2f, h / 2f, platePaint);
+            } else {
+                drawIsland(canvas, sendTextGlass, sendTextRect, sa);
+            }
             if (sendTextIcon == null) sendTextIcon = getContext().getResources().getDrawable(R.drawable.voice_field_send_text).mutate();
-            sendTextIcon.setColorFilter(new PorterDuffColorFilter(fg, PorterDuff.Mode.SRC_IN));
+            final int sendFg = styled() ? app.exteraless.settingslist.ExpressiveStyle.ink(sendPaint.getColor() | 0xFF000000) : fg;
+            sendTextIcon.setColorFilter(new PorterDuffColorFilter(sendFg, PorterDuff.Mode.SRC_IN));
             sendTextIcon.setAlpha((int) (255 * sa));
-            final int ix = (int) (sendTextRect.left + dp(12)), iy = (int) (sendTextRect.centerY() - dp(11));
+            final int ix = (int) (compactSend ? sendTextRect.centerX() - dp(11) : sendTextRect.left + dp(12)), iy = (int) (sendTextRect.centerY() - dp(11));
             sendTextIcon.setBounds(ix, iy, ix + dp(22), iy + dp(22));
             sendTextIcon.draw(canvas);
             final int la = labelPaint.getAlpha();
+            labelPaint.setColor(sendFg);
             labelPaint.setAlpha((int) (255 * sa));
             final Paint.FontMetrics fm = labelPaint.getFontMetrics();
-            canvas.drawText(send, sendTextRect.left + dp(12) + dp(22) + dp(8), sendTextRect.centerY() - (fm.ascent + fm.descent) / 2f, labelPaint);
+            if (!compactSend) canvas.drawText(send, sendTextRect.left + dp(12) + dp(22) + dp(8), sendTextRect.centerY() - (fm.ascent + fm.descent) / 2f, labelPaint);
+            labelPaint.setColor(fg);
             labelPaint.setAlpha(la);
             canvas.restore();
         } else {
@@ -1294,9 +1388,12 @@ public class VoiceFieldOverlay extends View {
         final float cy = r.centerY();
         globeIcon.setColorFilter(new PorterDuffColorFilter(fg, PorterDuff.Mode.SRC_IN));
         globeIcon.setAlpha((int) (255 * a));
-        final int gl = (int) (r.left + dp(12)), gt = (int) (cy - dp(9));
+        final boolean iconOnly = styled() && r.width() < dp(76);
+        if (styled() && r.width() < dp(18)) return;
+        final int gl = (int) (iconOnly ? r.centerX() - dp(9) : r.left + dp(12)), gt = (int) (cy - dp(9));
         globeIcon.setBounds(gl, gt, gl + dp(18), gt + dp(18));
         globeIcon.draw(canvas);
+        if (iconOnly) return;
         final float mainR = r.right;
         final float chevCx = mainR - dp(13) - dp(4);
         canvas.save();
@@ -1304,7 +1401,7 @@ public class VoiceFieldOverlay extends View {
         final int la = labelPaint.getAlpha();
         final float tx0 = r.left + dp(12) + dp(18) + dp(6);
         // user 11-14: "Detecting…" isn't just faded — a soft light glint runs through it now and then
-        final boolean glint = languageName == null && languageKnownT < .99f;
+        final boolean glint = !styled() && languageName == null && languageKnownT < .99f;
         if (glint) {
             if (detectGlint == null) {
                 detectGlint = new LinearGradient(0, 0, 1, 0, new int[]{0x00FFFFFF, 0xFFFFFFFF, 0x00FFFFFF}, null, Shader.TileMode.CLAMP);
@@ -1343,8 +1440,10 @@ public class VoiceFieldOverlay extends View {
                 canvas.drawText(languageShown, tx0, ty0, labelPaint);
             }
         } else {
-            labelPaint.setAlpha((int) (255 * a * (.5f + .5f * languageKnownT)));
-            canvas.drawText(languageShown != null ? languageShown : DETECTING, tx0, ty0, labelPaint);
+            labelPaint.setAlpha((int) (255 * a * (styled() ? 1f : .5f + .5f * languageKnownT)));
+            final String name = languageShown != null ? languageShown : DETECTING;
+            final String label = styled() ? TextUtils.ellipsize(name, labelPaint, Math.max(0f, chevCx - dp(8) - tx0), TextUtils.TruncateAt.END).toString() : name;
+            canvas.drawText(label, tx0, ty0, labelPaint);
         }
         if (glint && (SystemClock.uptimeMillis() % 2200L) < 1100L) {
             detectGlintPaint.setShader(detectGlint);
@@ -2057,7 +2156,7 @@ public class VoiceFieldOverlay extends View {
     private final Matrix shimmerM = new Matrix();
 
     private void shimmerOn(long now) {
-        if (!busy) return;
+        if (!busy || styled()) return;
         if (shimmer == null) {
             final int mid = DictationGlow.nightTint(dark ? 0xFF5B8CFF : 0xFF1565C8), end = DictationGlow.nightTint(dark ? 0xFFA27CFF : 0xFF0E8C84);
             final float k = dark ? .6f : .75f;

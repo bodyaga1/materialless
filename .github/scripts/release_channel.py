@@ -51,11 +51,16 @@ def resolve(event, ref, ref_name, input_beta, input_publish, input_beta_base, ap
     stable_keys = [version_key(f"{m.group(1)}.{m.group(2)}.{m.group(3)}")
                    for tag in tags if (m := STABLE_TAG.fullmatch(tag))]
     latest_stable = max(stable_keys, default=None)
-    # Keep an established same-version Beta train alive after Stable ships.
-    # Otherwise preserve the next-patch rule and explicit input override.
+    latest_beta = max((tuple(int(m[i]) for i in range(1, 4))
+                       for tag in tags if (m := BETA_TAG.fullmatch(tag))), default=None)
+    # Keep established Beta trains alive and allow a deliberate source bump to
+    # the next Beta patch even if Stable still lags. Otherwise preserve the
+    # historical next-patch rule and explicit input override.
     if latest_stable is not None and (
         app_key == next_patch(latest_stable)
         or app_key == latest_stable and beta_number(version_text(app_key), tags) > 1
+        or latest_beta is not None and latest_beta > latest_stable
+            and app_key in (latest_beta, next_patch(latest_beta))
     ):
         default_beta_base = version_text(app_key)
     else:
