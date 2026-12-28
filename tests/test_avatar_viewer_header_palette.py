@@ -1,0 +1,224 @@
+"""Profile avatar viewer uses the exact Materialless header roles, not a thumbnail accent."""
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+from java_source import java_block
+
+MAIN = Path(__file__).resolve().parents[1] / 'TMessagesProj/src/main/java'
+UI = MAIN / 'org/telegram/ui'
+
+
+def test_avatar_opening_forwards_the_origin_theme():
+    profile = (UI / 'ProfileActivity.java').read_text()
+    viewer = (UI / 'PhotoViewer.java').read_text()
+    opening = java_block(profile, 'private void openAvatar(boolean ignoreDragging)')
+    assert opening.count('BuiltInFeatures.expressiveSettings() ? getResourceProvider() : null') == 2
+    assert opening.count('openPhotoWithVideo(fileLocation, carouselImageLocation, videoLocation, provider)') == 2
+    route = java_block(viewer, 'public boolean openPhotoWithVideo(final TLRPC.FileLocation fileLocation, ImageLocation imageLocation,')
+    assert 'return openPhoto(null, fileLocation, imageLocation, videoLocation' in route
+    show = java_block(viewer, 'private void onPhotoShow(')
+    assert 'avatarsDialogId = object != null ? object.dialogId : 0' in show
+    assert 'imagesArrLocations.add(imageLocation)' in show
+    assert 'setImageIndex(0)' in show
+    style = java_block(viewer, 'private void checkActionBarStyle()')
+    assert 'profileMediaPlatePaint.setColor(surface)' in style
+    assert 'countView.setMaterialProfileColors(profilePlate, headerSurface, headerText)' in style
+    update = java_block(viewer, 'public void updateColors()')
+    assert 'useMaterialProfileViewer())' in update
+    assert 'checkActionBarStyle()' in update
+    simple = (UI / 'ActionBar/SimpleActionBar.java').read_text()
+    assert 'ChatHeaderUiHelper.getButtonFillColor(resourcesProvider)' in java_block(simple, 'private void drawSolidCircle(')
+    assert 'ChatHeaderUiHelper.getButtonIconColor(resourcesProvider)' in java_block(simple, 'private void resolveColors()')
+
+
+def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
+    javac, java = shutil.which('javac'), shutil.which('java')
+    if not javac or not java:
+        pytest.skip('JDK required')
+    source = (UI / 'PhotoViewer.java').read_text()
+    helper = (MAIN / 'app/exteraless/appearance/ChatHeaderUiHelper.java').read_text()
+    methods = '\n'.join(java_block(source, method) for method in (
+        'private boolean useMaterialMediaHeader()', 'private boolean useMaterialProfileViewer()',
+        'private void checkActionBarStyle()',
+    ))
+    helper_methods = '\n'.join(java_block(helper, method) for method in (
+        'public static int getButtonFillColor(', 'public static int getButtonIconColor(',
+    )).replace('org.telegram.ui.ActionBar.Theme', 'Theme').replace('androidx.core.graphics.ColorUtils', 'ColorUtils')
+    harness = tmp_path / 'AvatarHeaderPalette.java'
+    harness.write_text('''import java.util.ArrayList;
+    class AvatarHeaderPalette {
+        static int dp(int x) { return x; }
+        static class Color {static int WHITE=0xffffffff,BLACK=0xff000000,TRANSPARENT=0;}
+        static class ColorUtils {
+            static double calculateLuminance(int c) {
+                double r=channel((c>>16)&255),g=channel((c>>8)&255),b=channel(c&255);
+                return .2126*r+.7152*g+.0722*b;
+            }
+            static double channel(int c) {
+                double n=c/255.0; return n<=.04045?n/12.92:Math.pow((n+.055)/1.055,2.4);
+            }
+            static double calculateContrast(int a,int b) {
+                double x=calculateLuminance(a)+.05,y=calculateLuminance(b)+.05;
+                return Math.max(x,y)/Math.min(x,y);
+            }
+        }
+        static class Theme {
+            static int key_windowBackgroundWhite=0,key_windowBackgroundWhiteBlackText=1,key_windowBackgroundWhiteGrayText=2,
+                key_windowBackgroundGray=3,key_chat_messagePanelBackground=4,key_chat_messagePanelIcons=5,
+                key_featuredStickers_addButton=6,key_featuredStickers_unread=7;
+            static class ResourcesProvider {int[] colors;ResourcesProvider(int... c){colors=c;}}
+            static ResourcesProvider fallback=new ResourcesProvider(0xff554433,0xffeeeeee,0xffcccccc,0xff332211,
+                    0xff402020,0xffffeeee,0xff2288ee,0xff8888ee);
+            static int getColor(int key,ResourcesProvider provider){return (provider==null?fallback:provider).colors[key];}
+            static Drawable createInsetRoundRectDrawable(int fill,int radius,int horizontal,int vertical){return new Drawable(fill,0);}
+            static Theme active=new Theme();boolean night;
+            static Theme getActiveTheme(){return active;}boolean isMonetNight(){return night;}
+        }
+        static class ChatHeaderUiHelper {''' + helper_methods + '''}
+        static class app {
+            static class exteraless {
+                static class features {static class BuiltInFeatures {
+                    static boolean enabled=true;static boolean expressiveSettings(){return enabled;}
+                }}
+                static class appearance {static class MaterialMotion {
+                    static boolean enabled(){return false;}
+                }}
+                static class settingslist {static class ExpressiveStyle {
+                    int surface=0xff222830,text=0xfff4f4f4,secondary=0xffb0b0b0,primary=0xff6688ee;
+                    static ExpressiveStyle media(Theme.ResourcesProvider provider){return new ExpressiveStyle();}
+                    // A distinct representative rail tint. The header must not receive this value.
+                    static int actionSurface(int surface,int accent,int text){return accent ^ 0x00151515;}
+            static int ink(int surface){return ColorUtils.calculateContrast(Color.WHITE,surface)>=4.5?Color.WHITE:Color.BLACK;}
+                }}
+            }
+        }
+        static class Drawable {
+            int surface,ink;Drawable(){}Drawable(int s,int i){surface=s;ink=i;}
+            Drawable setColorProvider(Object p){return this;}Drawable setRadius(int r){return this;}Drawable setPadding(int p){return this;}
+        }
+        static class ViewGroup {static class LayoutParams {int width=48,height=68;}}
+        static class PorterDuff {enum Mode {SRC_IN}}
+        static class View {
+            Drawable background;int color,translation;boolean lightStatus,lightNav;
+            ViewGroup.LayoutParams lp=new ViewGroup.LayoutParams();
+            View icon;
+            void setBackground(Drawable d){background=d;}void setBackgroundColor(int c){color=c;}
+            void setColorFilter(int c,PorterDuff.Mode m){color=c;}
+            void setTranslationX(int x){translation=x;}void setStateListAnimator(Object a){}
+            ViewGroup.LayoutParams getLayoutParams(){return lp;}void setLayoutParams(ViewGroup.LayoutParams p){lp=p;}
+            View getIconView(){if(icon==null)icon=new View();return icon;}
+        }
+        static class Count {
+            boolean enabled;int surface,text;
+            void setMaterialProfileColors(boolean e,int s,int t){enabled=e;surface=s;text=t;}
+        }
+        static class Rail extends View {
+            boolean enabled;int surface,accent;
+            void setMaterialProfileStyle(boolean e,int s,int a){enabled=e;surface=s;accent=a;}
+        }
+        static class Title {
+            boolean enabled,profile;int surface,text,secondary;
+            void setMaterialHeader(boolean e,boolean p,int s,int t,int y){enabled=e;profile=p;surface=s;text=t;secondary=y;}
+        }
+        static class Paint {int color;void setColor(int c){color=c;}}
+        static class Background {int color;void setViewerColor(int c){color=c;}}
+        static class AndroidUtilities {
+            static void setLightStatusBar(View v,boolean b){v.lightStatus=b;}
+            static void setLightNavigationBar(View v,boolean b){v.lightNav=b;}
+        }
+        static class ScaleStateListAnimator {static void apply(View v){}}
+        static class Blur3Utils {static Drawable wrapCenteredDrawable(Drawable d,int w,int h){return d;}}
+        static class BlurredBackgroundProviderImpl {static Object photoViewer(Theme.ResourcesProvider p){return null;}}
+        static class GlassFactory {Drawable create(View v){return new Drawable();}}
+        final GlassFactory iBlur3FactoryFrostedLiquidGlass=new GlassFactory();
+        int sendPhotoType,currentEditMode;long avatarsDialogId;
+        static int SELECT_TYPE_AVATAR=2,EDIT_MODE_NONE=0;
+        boolean editing,sendPhotoTypeIsPollMedia,sendPhotoTypeIsPollMediaEdit,materialProfileViewerStyled;
+        ArrayList<Integer> imagesArr=new ArrayList<>(),imagesArrLocations=new ArrayList<>();
+        Theme.ResourcesProvider resourcesProvider;
+        View menu=new View(),deleteItem=new View(),actionBarBackButton=new View(),menuItem=new View(),
+            actionBar=new View(),windowView=new View(),containerView=new View();Title actionBarContainer=new Title();
+        Count countView=new Count(); Rail groupedPhotosListView=new Rail();
+        Paint profileMediaPlatePaint=new Paint(); Background backgroundDrawable=new Background();
+        Drawable mediaMoreDefaultBackground=new Drawable(11,12),actionBarBackButtonDrawableDeafult=new Drawable(13,14),
+            actionBarBackButtonDrawableGlass;
+        Object setAvatarFor;int navColor;
+        Drawable createMediaHeaderCircle(int surface,int text){return new Drawable(surface,text);}
+        Drawable createProfileHeaderCircle(int surface,int text){return new Drawable(surface,text);}
+        void setItemVisible(View v,boolean visible,boolean animated){}
+        void animateNavBarColorTo(int c,boolean b){navColor=c;}
+    ''' + methods + '''
+        static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+        void verifyProfile(Theme.ResourcesProvider p,long dialog,boolean night){
+            resourcesProvider=p; avatarsDialogId=dialog;imagesArrLocations.add(1);
+            Theme.active.night=night;
+            check(useMaterialProfileViewer(),"real profile route");
+            checkActionBarStyle();
+            int[] c=p.colors;
+            check(actionBarBackButton.background.surface==c[4],"back uses message panel, not blue selection accent");
+            check(menuItem.background.surface==c[4],"overflow same panel");
+            check(actionBarBackButton.color==c[5] && menuItem.getIconView().color==c[5],"shared icon role");
+            check(actionBarBackButton.background.ink==c[5] && menuItem.background.ink==c[5],"shared ripple ink");
+            check(actionBarContainer.enabled && actionBarContainer.profile && actionBarContainer.surface==c[4],"title capsule matches buttons");
+            check(ColorUtils.calculateContrast(actionBarContainer.text,c[4])>=4.5 &&
+                  ColorUtils.calculateContrast(actionBarContainer.secondary,c[4])>=4.5,"readable title and subtitle on actual header fill");
+            if(ColorUtils.calculateContrast(c[1],c[4])>=4.5) check(actionBarContainer.text==c[1],"keep readable title role");
+            if(ColorUtils.calculateContrast(c[2],c[4])>=4.5) check(actionBarContainer.secondary==c[2],"keep readable subtitle role");
+            check(countView.enabled && countView.surface==c[4] && countView.text==actionBarContainer.text,"counter matches title");
+            check(profileMediaPlatePaint.color==c[0],"separate photo card");
+            int accent=c[night?7:6];
+            check(groupedPhotosListView.enabled && groupedPhotosListView.accent==accent &&
+                  groupedPhotosListView.surface==(accent^0x00151515),"rail retains independent tint");
+            check(backgroundDrawable.color==c[3] && navColor==c[3],"whole viewer follows active theme");
+            check(actionBarBackButton.translation==10 && menu.translation==-10 && menuItem.lp.width==54,"profile geometry retained");
+        }
+        public static void main(String[] args){
+            AvatarHeaderPalette v=new AvatarHeaderPalette();
+            Theme.ResourcesProvider dark=new Theme.ResourcesProvider(0xff19191a,0xffececec,0xffb7b7b7,
+                    0xff111111,0xff252525,0xffa3a3a3,0xff1a68fa,0xff778aff);
+            Theme.ResourcesProvider light=new Theme.ResourcesProvider(0xfffdfdfd,0xff171717,0xff494949,
+                    0xffeeeeee,0xffe8e4de,0xff454545,0xff1a68fa,0xff778aff);
+            v.verifyProfile(dark,12,true);
+            v.verifyProfile(light,-12,false);
+            // A custom chat provider may define a dark header on a light settings/theme palette.
+            Theme.ResourcesProvider mixed=new Theme.ResourcesProvider(0xfffdfdfd,0xff171717,0xff494949,
+                    0xffeeeeee,0xff202020,0xffcccccc,0xff1a68fa,0xff778aff);
+            v.verifyProfile(mixed,12,false);
+            check(v.actionBarContainer.text==Color.WHITE && v.actionBarContainer.secondary==Color.WHITE,
+                  "unreadable title/date replaced by contrasting ink");
+            // A weak subtitle alone must not replace a title that is already legible.
+            mixed.colors[1]=0xffececec;
+            v.checkActionBarStyle();
+            check(v.actionBarContainer.text==0xffececec && v.actionBarContainer.secondary==0xffececec,
+                  "only weak subtitle falls back to existing readable title");
+            v.verifyProfile(light,-12,false);
+            // Change the theme provider and redraw without reopening, while still on the same avatar.
+            light.colors[4]=0xffddceba;light.colors[5]=0xff383838;
+            v.checkActionBarStyle();
+            check(v.actionBarBackButton.background.surface==light.colors[4],"live provider refresh");
+            // Close profile viewer, reuse the singleton for a normal message video.
+            v.avatarsDialogId=0;v.imagesArrLocations.clear();v.imagesArr.add(1);
+            v.checkActionBarStyle();
+            check(v.actionBarContainer.enabled&&!v.actionBarContainer.profile,"ordinary media mode");
+            check(v.actionBarBackButton.background.surface==0xff222830 &&
+                  v.menuItem.background.surface==0xff222830,"ordinary media palette unchanged");
+            check(!v.countView.enabled&&!v.groupedPhotosListView.enabled&&!v.materialProfileViewerStyled,"profile state reset");
+            check(v.backgroundDrawable.color==Color.BLACK && !v.windowView.lightNav,"cinema background restored");
+            check(v.actionBarBackButton.translation==0&&v.menu.translation==0,"profile geometry reset");
+            // Enter avatar crop/editor and then ordinary non-material viewing.
+            v.editing=true;v.sendPhotoType=SELECT_TYPE_AVATAR;
+            v.checkActionBarStyle();
+            check(!v.actionBarContainer.enabled&&!v.countView.enabled,"editor is not profile playback");
+            check(v.menuItem.background==v.mediaMoreDefaultBackground,"editor overflow unchanged");
+            v.editing=false;
+            app.exteraless.features.BuiltInFeatures.enabled=false;
+            v.checkActionBarStyle();
+            check(v.actionBarBackButton.background==v.actionBarBackButtonDrawableDeafult &&
+                  v.actionBarBackButton.color==Color.WHITE,"classic control defaults restored");
+        }
+    }
+    ''')
+    subprocess.run([javac,'-d',str(tmp_path),str(harness)],check=True,timeout=30)
+    subprocess.run([java,'-cp',str(tmp_path),'AvatarHeaderPalette'],check=True,timeout=30)

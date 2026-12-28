@@ -581,3 +581,37 @@
 
 **Build**
 - Beta 14 includes the changes from Beta 13; Android build code 1359.
+
+## 1.9.3 v13
+
+**Profiles and avatars**
+- Full-screen profile photos use rounded corners from the first opening frame. Header buttons use the same theme colors as other materialless screens.
+- Closing a photo returns it to its matching avatar in the profile. A fade is used if the original photo is unavailable.
+- Profile Studio now has a confirmation checkmark, a centered preview card and correctly clipped tab edges.
+- Orbits have smooth Material motion. Material and Orbit ornaments can coexist with Premium profile colors and background emoji or be hidden when those customizations are active.
+- The live preview includes actual background emoji, name badges and status emoji.
+
+**Chats and gestures**
+- Added configurable message swipe actions: reply, react, copy, forward, edit, save, repeat, delete and translate. Chats → Gestures → Swipe actions includes reordering, looping, reverse scrolling and an interactive preview. The existing swipe-to-reply behavior remains the default.
+- Fixed top and bottom screen-edge rendering during interactive back gestures, including interrupted and cancelled animations.
+- Fixed the delayed appearance and alignment of the More button in the attachment gallery header.
+
+**Build**
+- Beta 15 includes the changes from Beta 14; Android build code 1360.
+
+## 1.9.3-beta.15
+
+**Profiles and avatars**
+- Full-screen profile photos use rounded corners from the first opening frame. Header buttons use the same theme colors as other materialless screens.
+- Closing a photo returns it to its matching avatar in the profile. A fade is used if the original photo is unavailable.
+- Profile Studio now has a confirmation checkmark, a centered preview card and correctly clipped tab edges.
+- Orbits have smooth Material motion. Material and Orbit ornaments can coexist with Premium profile colors and background emoji or be hidden when those customizations are active.
+- The live preview includes actual background emoji, name badges and status emoji.
+
+**Chats and gestures**
+- Added configurable message swipe actions: reply, react, copy, forward, edit, save, repeat, delete and translate. Chats → Gestures → Swipe actions includes reordering, looping, reverse scrolling and an interactive preview. The existing swipe-to-reply behavior remains the default.
+- Fixed top and bottom screen-edge rendering during interactive back gestures, including interrupted and cancelled animations.
+- Fixed the delayed appearance and alignment of the More button in the attachment gallery header.
+
+**Build**
+- Beta 15 includes the changes from Beta 14; Android build code 1360.

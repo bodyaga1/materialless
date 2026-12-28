@@ -503,7 +503,9 @@ class BaseFragmentSimpleGlass {
     gestures = (ROOT / 'tests/android/BackGestures.java').read_text(encoding='utf-8')
     fields = between(route, '    public static final int BACK_ANIMATION_SPRING', '    private static final float SPRING_STIFFNESS =')
     gestures = gestures.replace('// ROUTE_STATE', fields.replace('app.exteraless.features.', '').replace('app.exteraless.appearance.', ''))
-    gestures = gestures.replace('// BEGIN_GESTURE', between(route, '    private void prepareForMoving() {', '        maybeStartTracking = false;').split('endPreviewExpandAnimation();',1)[1])
+    gestures = gestures.replace('// BEGIN_GESTURE', between(route, '    private void prepareForMoving(boolean horizontalGesture) {', '        maybeStartTracking = false;').split('endPreviewExpandAnimation();',1)[1])
+    gestures = gestures.replace('// HORIZONTAL_VISUALS', '\n'.join(java_block(route, method) for method in (
+        'private static void getSwipeBackBounds(', 'static float swipeBackEdgeOpacity(')))
     gestures = gestures.replace('// SELECT_STYLE', between(navigation, 'NaConfig.INSTANCE.getBackAnimationStyle().setConfigInt(which);', '                        update();'))
     gestures = gestures.replace('// RELEASE', between(route, 'final boolean cancelled = ev.getActionMasked()', 'animateBackEndAnimation(backAnimation,'))
     gestures = gestures.replace('// SHIFT', between(route, 'springRouteYRatio = MathUtils.clamp(', 'containerView.setTranslationY('))

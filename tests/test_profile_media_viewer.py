@@ -13,15 +13,17 @@ def test_profile_viewer_geometry_and_route(tmp_path):
     style = java_block(source, 'private void checkActionBarStyle()')
     draw = java_block(source, 'private void onDraw(Canvas canvas) {\n        Canvas realCanvas = canvas;')
     assert 'useMaterialMediaHeader() || profilePlate' in style
-    assert 'setMaterialProfileStyle(profilePlate' in style
-    assert 'setMaterialProfileColors(profilePlate' in style
-    assert 'createProfileHeaderCircle(controlSurface' in style
+    assert 'setMaterialProfileStyle(profilePlate, thumbnailSurface, accent)' in style
+    assert 'setMaterialProfileColors(profilePlate, headerSurface, headerText)' in style
+    assert 'createProfileHeaderCircle(headerSurface, headerIcon)' in style
     assert 'setViewerColor(viewerBackground)' in style
     assert 'Theme.key_windowBackgroundGray, resourcesProvider' in style
     assert 'Theme.key_windowBackgroundWhite, resourcesProvider' in style
     assert 'Theme.getActiveTheme().isMonetNight()' in style
     assert 'Theme.key_featuredStickers_unread' in style
-    assert 'setMaterialHeader(mediaPlate, profilePlate, surface, text, secondary)' in style
+    assert 'ChatHeaderUiHelper.getButtonFillColor(resourcesProvider)' in style
+    assert 'ChatHeaderUiHelper.getButtonIconColor(resourcesProvider)' in style
+    assert 'setMaterialHeader(mediaPlate, profilePlate, headerSurface, headerText, headerSecondary)' in style
     assert 'profileMediaPlateRect.set(-half, -half, half, half)' in source
     assert 'View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR' in java_block(source, 'private void updateContainerFlags(')
     assert 'canvas.clipPath(profileMediaPlatePath)' in java_block(source, 'private void drawProfileMediaCard(')

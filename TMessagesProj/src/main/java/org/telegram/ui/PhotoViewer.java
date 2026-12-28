@@ -359,6 +359,7 @@ import tw.nekomimi.nekogram.utils.AndroidUtil;
 import tw.nekomimi.nekogram.utils.ProxyUtil;
 import xyz.nextalone.nagram.NaConfig;
 
+import app.exteraless.appearance.ChatHeaderUiHelper;
 import app.exteraless.appearance.M3CircularProgress;
 import app.exteraless.utils.VideoSubtitlesHelper;
 import app.exteraless.utils.text.TranslatorUtils;
@@ -2951,6 +2952,11 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         public int starOffset;
         public boolean fadeIn;
         public boolean keepImageReceiverVisible;
+        // A live Material profile portrait/carousel, validated by its provider at close.
+        public boolean profileAvatarReturn;
+        public int profileAvatarReturnShape = -1;
+        public float profileAvatarReturnExpand, profileAvatarReturnCollapse;
+        public RectF profileAvatarReturnBounds;
     }
 
     public static class EmptyPhotoViewerProvider implements PhotoViewerProvider {
@@ -10779,6 +10785,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         boolean expressive = app.exteraless.features.BuiltInFeatures.expressiveSettings();
         var tones = app.exteraless.settingslist.ExpressiveStyle.media(resourcesProvider);
         updateMediaSelectionColors(expressive, tones);
+        if (isVisible() && actionBarContainer != null && useMaterialProfileViewer()) {
+            checkActionBarStyle();
+        }
         if (pollAttachButtons != null) pollAttachButtons.setColors(tones.hero, tones.text);
         if (expressive) {
             if (videoTimelineView != null) videoTimelineView.setSelectionColors(tones.primary, tones.hero);
@@ -16431,16 +16440,25 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         final boolean profilePlate = useMaterialProfileViewer();
         final boolean mediaPlate = useMaterialMediaHeader() || profilePlate;
         var mediaTones = app.exteraless.settingslist.ExpressiveStyle.media(resourcesProvider);
-        // Profile photos are an extension of the profile, not a dark cinema viewer.
-        // Match the actual active theme's surfaces and Monet accent (including night Monet).
+        // Continue the same solid Materialless header used by profiles/settings/chats.
+        // The media card and photo rail have independent surface roles; the header must not
+        // mix in the thumbnail's selection accent (which can be blue even in a neutral theme).
         final int surface = profilePlate ? Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider) | 0xff000000 : mediaTones.surface;
         final int text = profilePlate ? Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider) | 0xff000000 : mediaTones.text;
+        final int headerSurface = profilePlate ? ChatHeaderUiHelper.getButtonFillColor(resourcesProvider) | 0xff000000 : surface;
+        final int headerIcon = profilePlate ? ChatHeaderUiHelper.getButtonIconColor(resourcesProvider) : text;
+        // A custom chat theme can choose a message-panel tone unlike the regular page surface.
+        // Keep the normal title/date ink when readable; otherwise use the same legible ink for both.
+        final int headerText = profilePlate && ColorUtils.calculateContrast(text, headerSurface) < 4.5
+                ? app.exteraless.settingslist.ExpressiveStyle.ink(headerSurface) : text;
         final int accent = profilePlate ? Theme.getColor(Theme.getActiveTheme().isMonetNight()
                 ? Theme.key_featuredStickers_unread : Theme.key_featuredStickers_addButton, resourcesProvider) | 0xff000000 : mediaTones.primary;
-        final int controlSurface = profilePlate
+        final int thumbnailSurface = profilePlate
                 ? app.exteraless.settingslist.ExpressiveStyle.actionSurface(surface, accent, text)
                 : surface;
         final int secondary = profilePlate ? Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider) : mediaTones.secondary;
+        final int headerSecondary = profilePlate && ColorUtils.calculateContrast(secondary, headerSurface) < 4.5
+                ? headerText : secondary;
         final int viewerBackground = profilePlate ? Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider) | 0xff000000 : Color.BLACK;
         if (profilePlate || materialProfileViewerStyled) {
             backgroundDrawable.setViewerColor(viewerBackground);
@@ -16453,9 +16471,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             materialProfileViewerStyled = profilePlate;
         }
         profileMediaPlatePaint.setColor(surface);
-        if (countView != null) countView.setMaterialProfileColors(profilePlate, controlSurface, text);
+        if (countView != null) countView.setMaterialProfileColors(profilePlate, headerSurface, headerText);
         if (groupedPhotosListView != null) {
-            groupedPhotosListView.setMaterialProfileStyle(profilePlate, controlSurface, accent);
+            groupedPhotosListView.setMaterialProfileStyle(profilePlate, thumbnailSurface, accent);
             ViewGroup.LayoutParams lp = groupedPhotosListView.getLayoutParams();
             int height = dp(profilePlate ? 90 : 68);
             if (lp.height != height) {
@@ -16463,14 +16481,14 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 groupedPhotosListView.setLayoutParams(lp);
             }
         }
-        actionBarContainer.setMaterialHeader(mediaPlate, profilePlate, surface, text, secondary);
+        actionBarContainer.setMaterialHeader(mediaPlate, profilePlate, headerSurface, headerText, headerSecondary);
         if (menu != null && profilePlate) menu.setTranslationX(-dp(10));
         actionBarBackButton.setTranslationX(profilePlate ? dp(10) : 0);
         if (menuItem != null) {
             if (!mediaPlate || !app.exteraless.appearance.MaterialMotion.enabled()) menuItem.setStateListAnimator(null);
-            menuItem.setBackground(profilePlate ? createProfileHeaderCircle(controlSurface, text)
+            menuItem.setBackground(profilePlate ? createProfileHeaderCircle(headerSurface, headerIcon)
                     : mediaPlate ? createMediaHeaderCircle(surface, text) : mediaMoreDefaultBackground);
-            menuItem.getIconView().setColorFilter(mediaPlate ? text : Color.WHITE, PorterDuff.Mode.SRC_IN);
+            menuItem.getIconView().setColorFilter(mediaPlate ? headerIcon : Color.WHITE, PorterDuff.Mode.SRC_IN);
             ViewGroup.LayoutParams lp = menuItem.getLayoutParams();
             int targetWidth = dp(mediaPlate ? 54 : 48);
             if (lp.width != targetWidth) {
@@ -16497,9 +16515,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             } else {
                 actionBarBackButton.setStateListAnimator(null);
             }
-            actionBarBackButton.setBackground(profilePlate ? createProfileHeaderCircle(controlSurface, text)
+            actionBarBackButton.setBackground(profilePlate ? createProfileHeaderCircle(headerSurface, headerIcon)
                     : createMediaHeaderCircle(surface, text));
-            actionBarBackButton.setColorFilter(text, PorterDuff.Mode.SRC_IN);
+            actionBarBackButton.setColorFilter(headerIcon, PorterDuff.Mode.SRC_IN);
         } else if (pickerPlate) {
             var tones = app.exteraless.settingslist.ExpressiveStyle.media(resourcesProvider);
             ScaleStateListAnimator.apply(actionBarBackButton);
@@ -19037,6 +19055,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     animationValues[1][12] = 0;
 
                     for (int i = 0; i < animatingImageViews.length; i++) {
+                        if (useMaterialProfileViewer()) {
+                            setProfileTransitionCard(animatingImageViews[i], scale, false);
+                        }
                         animatingImageViews[i].setAnimationProgress(0);
                     }
                     backgroundDrawable.setAlpha(0);
@@ -19504,6 +19525,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         final boolean[] allowStart = new boolean[] { true };
         final Runnable[] start = new Runnable[1];
         final PlaceProviderObject object = placeProvider == null ? null : placeProvider.getPlaceForPhoto(currentMessageObject, getFileLocation(currentFileLocation), currentIndex, true, true);
+        final boolean materialProfileDismiss = useMaterialProfileViewer() && parentFragment instanceof ProfileActivity;
+        final boolean profileAvatarReturn = materialProfileDismiss && object != null && object.profileAvatarReturn;
+        if (profileAvatarReturn) armDeferredHide(object);
         if (videoPlayer != null && object != null) {
             AnimatedFileDrawable animation = object.imageReceiver.getAnimation();
             if (animation != null) {
@@ -19611,6 +19635,10 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 for (int i = 0; i < animatingImageViews.length; i++) {
                     animatingImageViews[i].setAnimationValues(animationValues, false, object == null ? false : object.fadeIn);
                     animatingImageViews[i].setVisibility(View.VISIBLE);
+                    if (profileAvatarReturn && object.profileAvatarReturnBounds != null) {
+                        animatingImageViews[i].setProfileReturnShape(object.profileAvatarReturnShape,
+                                object.profileAvatarReturnBounds, object.profileAvatarReturnExpand, object.profileAvatarReturnCollapse);
+                    }
                 }
 
                 final AnimatorSet animatorSet = new AnimatorSet();
@@ -19665,6 +19693,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 float width = layoutParams.width * scale * scale2;
                 float height = layoutParams.height * scale * scale2;
                 float xPos = (windowView.getMeasuredWidth() - width) / 2.0f;
+                if (materialProfileDismiss) {
+                    // Same center as the steady viewer, including an asymmetric display cutout.
+                    xPos = (getContainerViewWidth() - width) / 2f
+                            + (padImageForHorizontalInsets ? getLeftInset() / 2f - getRightInset() / 2f : 0f)
+                            + containerView.getLeft() - animatingImageView.getLeft();
+                }
                 float yPos;
                 if (sendPhotoType == SELECT_TYPE_AVATAR) {
                     float statusBarHeight = (isStatusBarVisible() ? AndroidUtilities.statusBarHeight : 0);
@@ -19680,6 +19714,10 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     animatingImageViews[i].setTranslationY(yPos + translationY);
                     animatingImageViews[i].setScaleX(scale * scale2);
                     animatingImageViews[i].setScaleY(scale * scale2);
+                    // Pinch zoom intentionally has no card clip in the steady viewer.
+                    if (useMaterialProfileViewer() && scale <= 1.001f) {
+                        setProfileTransitionCard(animatingImageViews[i], scale2, object == null);
+                    }
                 }
 
                 if (object != null) {
@@ -19738,6 +19776,15 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                             animator.addUpdateListener(animation -> {
                                 clippingImageProgress = (float) animation.getAnimatedValue();
                                 invalidateBlur();
+                                if (profileAvatarReturn && clippingImageProgress >= .83f) {
+                                    // The moving photo now nearly coincides with the real profile.
+                                    // Reveal its live image/frame/gradient underneath for a smooth
+                                    // handoff instead of covering the header until a hard cut.
+                                    if (isStillBound(object) && object.parentView.isAttachedToWindow()) {
+                                        object.imageReceiver.setVisible(true, true);
+                                    }
+                                    animatingImageView.setAlpha(1f - Utilities.clamp01((clippingImageProgress - .83f) / .17f));
+                                }
                             });
                         }
                         animators.add(animator);
@@ -19746,6 +19793,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                         animators.add(ObjectAnimator.ofFloat(animatingImageView, View.ALPHA, 0f));
                         animatingImageViews[1].setAdditionalTranslationX(-getLeftInset());
                     }
+                    if (useMaterialProfileViewer()) {
+                        for (ClippingImageView image : animatingImageViews) {
+                            image.setAnimationProgress(0f);
+                        }
+                    }
+                    if (profileAvatarReturn) animatingImageView.setAlpha(1f);
                     animators.add(ObjectAnimator.ofInt(backgroundDrawable, AnimationProperties.COLOR_DRAWABLE_ALPHA, 0));
                     animators.add(ObjectAnimator.ofFloat(containerView, View.ALPHA, 0.0f));
                     animators.add(ObjectAnimator.ofFloat(navigationBar, View.ALPHA, 0.0f));
@@ -19754,17 +19807,30 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     }
                     animatorSet.playTogether(animators);
                 } else {
+                    if (useMaterialProfileViewer()) {
+                        // This slide has no geometry animator to clear the previous thumbnail's clip.
+                        animatingImageView.setRadius(null);
+                        animatingImageView.setClipHorizontal(0);
+                        animatingImageView.setClipVertical(0);
+                        animatingImageView.setImageX(0);
+                        animatingImageView.setImageY(0);
+                        animatingImageView.setAlpha(1f);
+                    }
                     int h = (AndroidUtilities.displaySize.y + (isStatusBarVisible() ? AndroidUtilities.statusBarHeight : 0));
                     ValueAnimator progressAnimator = ValueAnimator.ofFloat(0, 1);
                     progressAnimator.addUpdateListener(animation -> clippingImageProgress = (float) animation.getAnimatedValue());
-                    animatorSet.playTogether(
-                            progressAnimator,
-                            ObjectAnimator.ofInt(backgroundDrawable, AnimationProperties.COLOR_DRAWABLE_ALPHA, 0),
-                            ObjectAnimator.ofFloat(animatingImageView, View.ALPHA, 0.0f),
-                            ObjectAnimator.ofFloat(animatingImageView, View.TRANSLATION_Y, translationY >= 0 ? h : -h),
-                            ObjectAnimator.ofFloat(containerView, View.ALPHA, 0.0f),
-                            ObjectAnimator.ofFloat(navigationBar, View.ALPHA, 0.0f)
-                    );
+                    ArrayList<Animator> dismissAnimators = new ArrayList<>();
+                    dismissAnimators.add(progressAnimator);
+                    dismissAnimators.add(ObjectAnimator.ofInt(backgroundDrawable, AnimationProperties.COLOR_DRAWABLE_ALPHA, 0));
+                    dismissAnimators.add(ObjectAnimator.ofFloat(animatingImageView, View.ALPHA, 0.0f));
+                    // A missing/unlaid-out profile anchor must not make the avatar fly off-screen.
+                    // Without a corresponding live photo, keep the current geometry and fade out.
+                    if (!materialProfileDismiss) {
+                        dismissAnimators.add(ObjectAnimator.ofFloat(animatingImageView, View.TRANSLATION_Y, translationY >= 0 ? h : -h));
+                    }
+                    dismissAnimators.add(ObjectAnimator.ofFloat(containerView, View.ALPHA, 0.0f));
+                    dismissAnimators.add(ObjectAnimator.ofFloat(navigationBar, View.ALPHA, 0.0f));
+                    animatorSet.playTogether(dismissAnimators);
                 }
 
                 if (placeProvider != null) {
@@ -19787,7 +19853,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     }
                 };
 
-                animatorSet.setDuration(200);
+                animatorSet.setDuration(profileAvatarReturn ? 320 : materialProfileDismiss ? 220 : 200);
+                if (profileAvatarReturn) animatorSet.setInterpolator(CubicBezierInterpolator.EASE_BOTH);
                 animatorSet.addListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(Animator animation) {
@@ -19800,7 +19867,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     }
                 });
                 start[0] = () -> {
-                    if (object != null && !object.keepImageReceiverVisible) {
+                    // The matching collapsed portrait was already hidden on open. Do not hide a
+                    // new live receiver at close time: it might be rebound during the handoff.
+                    if (object != null && !object.keepImageReceiverVisible && !profileAvatarReturn) {
                         object.imageReceiver.setVisible(false, true);
                     }
                     if (!doneButtonPressed) {
@@ -20094,7 +20163,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             hideAfterAnimation = null;
         }
         showAfterAnimation = null;
-        if (object != null) {
+        if (object != null && (!object.profileAvatarReturn || isStillBound(object))) {
             object.imageReceiver.setVisible(true, true);
         }
         if (parentChatActivity != null) {
@@ -20192,11 +20261,24 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         return Math.min(viewportWidth / (float) Math.max(1, width), viewportHeight / (float) Math.max(1, height));
     }
 
+    private float profileMediaRadius(int size) {
+        return Math.min(dp(32), size / 2f);
+    }
+
+    private void setProfileTransitionCard(ClippingImageView image, float fitScale, boolean fixed) {
+        if (fitScale <= 0f) return;
+        int size = profileMediaSize(getContainerViewWidth(), getContainerViewHeight());
+        // View scaling magnifies the local clipping path. Keep the final on-screen radius
+        // identical to the card drawn by the full viewer, irrespective of thumbnail resolution.
+        image.setTransitionCardClip(size / (2f * fitScale), profileMediaRadius(size) / fitScale, fixed);
+    }
+
     private void drawProfileMediaCard(Canvas canvas, int viewportWidth, int viewportHeight, float alpha) {
         if (!useMaterialProfileViewer()) return;
-        float half = profileMediaSize(viewportWidth, viewportHeight) / 2f;
+        int size = profileMediaSize(viewportWidth, viewportHeight);
+        float half = size / 2f;
         profileMediaPlateRect.set(-half, -half, half, half);
-        float radius = Math.min(dp(32), half);
+        float radius = profileMediaRadius(size);
         profileMediaPlatePaint.setAlpha(Math.round(255 * Utilities.clamp01(alpha)));
         canvas.drawRoundRect(profileMediaPlateRect, radius, radius, profileMediaPlatePaint);
         profileMediaPlatePath.rewind();

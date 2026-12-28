@@ -66,19 +66,38 @@ public class StudioHarness {
     static void expect(boolean ok, String label) { if (!ok) throw new AssertionError(label); }
     public static void main(String[] args) {
         int count = 0;
-        for (int c=0;c<4;c++) for (int a=0;a<7;a++) for (int p=0;p<4;p++) for (boolean l:new boolean[]{false,true}) {
-            int v = ProfileStudioStyle.pack(c,a,p,l);
+        for (int c=0;c<4;c++) for (int a=0;a<7;a++) for (int p=0;p<4;p++) for (boolean l:new boolean[]{false,true})
+        for (boolean show:new boolean[]{false,true}) {
+            int legacy = ProfileStudioStyle.pack(c,a,p,l);
+            int v = ProfileStudioStyle.pack(c,a,p,l,show);
             expect(ProfileStudioStyle.valid(v), "packed value");
             expect(ProfileStudioStyle.cover(v)==c && ProfileStudioStyle.accent(v)==a &&
-                    ProfileStudioStyle.position(v)==p && ProfileStudioStyle.list(v)==l, "roundtrip");
+                    ProfileStudioStyle.position(v)==p && ProfileStudioStyle.list(v)==l &&
+                    ProfileStudioStyle.showWithProfileCustomization(v)==show, "roundtrip");
+            expect(legacy==((c | a << 2 | p << 5 | (l ? 128 : 0))) &&
+                    v==(legacy | (show?0:256)), "original packed bits retain exact meaning");
+            expect(ProfileStudioStyle.showWithProfileCustomization(legacy), "old data defaults to showing both");
             expect(ProfileStudioStyle.importCode(ProfileStudioStyle.exportCode(v))==v, "transfer");
+            expect(ProfileStudioStyle.importCode(String.format("MLP1-%02X",legacy))==legacy,"legacy standalone code");
+            expect(ProfileStudioStyle.presetAppearance(v)==legacy,"preset selected despite independent flag");
+            expect(ProfileStudioStyle.withProfileCustomization(v,!show)==(v^256),"toggle only changes extension bit");
+            expect(ProfileStudioStyle.withCover(v,(c+1)%4)==ProfileStudioStyle.pack((c+1)%4,a,p,l,show),"cover preserves");
+            expect(ProfileStudioStyle.withAccent(v,(a+1)%7)==ProfileStudioStyle.pack(c,(a+1)%7,p,l,show),"palette preserves");
+            expect(ProfileStudioStyle.withPosition(v,(p+1)%4)==ProfileStudioStyle.pack(c,a,(p+1)%4,l,show),"position preserves");
+            expect(ProfileStudioStyle.withList(v,!l)==ProfileStudioStyle.pack(c,a,p,!l,show),"layout preserves");
+            for (int preset: ProfileStudioStyle.PRESETS) {
+                expect(ProfileStudioStyle.withPreset(v,preset)==(preset | (show?0:256)),"preset preserves");
+            }
             for (int inherit=0;inherit<3;inherit++) {
                 expect(ProfileStudioStyle.effectivePosition(v,inherit)==(p==0?inherit:p-1), "position");
             }
             count++;
         }
-        expect(count==224, "complete style combinations");
-        for (String code : new String[]{null,"","MLP1-FF","MLP2-01","MLP1-000","1","MLP1-1z"}) {
+        expect(count==448, "complete style combinations");
+        expect(ProfileStudioStyle.showWithProfileCustomization(ProfileStudioStyle.DEFAULT),"fresh defaults show ornaments");
+        expect(!ProfileStudioStyle.valid(512) && !ProfileStudioStyle.valid(511) && !ProfileStudioStyle.valid(-1),
+                "reject unknown extension bits and invalid palette");
+        for (String code : new String[]{null,"","MLP1-FF","MLP2-01","MLP1-000","1","MLP1-1z","MLP3-200","MLP3-1FF","MLP3-00","MLP3-0000"}) {
             expect(ProfileStudioStyle.importCode(code)==-1, "reject malformed code");
         }
         for (int preset: ProfileStudioStyle.PRESETS) expect(ProfileStudioStyle.valid(preset),"preset");
@@ -109,7 +128,18 @@ public class StudioHarness {
         var foreign=new ProfileStudioDraft(w, 3, frame, AvatarPhotoCropValues.DEFAULT);
         expect(own.valid(true) && foreign.valid(false),"draft validation");
         expect(ProfileStudioDraft.importCode(own.exportCode(),own,true).equals(own),"complete portable avatar code");
-        expect(ProfileStudioDraft.importCode(ProfileStudioStyle.exportCode(w),own,true).equals(own.withStyle(w)),"old style codes preserve avatar");
+        expect(ProfileStudioDraft.importCode(ProfileStudioStyle.exportCode(w),own,true).equals(own.withStyle(w)),"style codes preserve avatar");
+        var hidden=own.withStyle(ProfileStudioStyle.withProfileCustomization(v,false));
+        expect(ProfileStudioDraft.importCode(hidden.exportCode(),own,true).equals(hidden),"MLP3 imports explicit hide");
+        expect(ProfileStudioDraft.importCode(own.exportCode(),hidden,true).equals(own),"MLP3 imports explicit show");
+        int hiddenOtherStyle=ProfileStudioStyle.withProfileCustomization(w,false);
+        expect(ProfileStudioDraft.importCode(String.format("MLP1-%02X",w),hidden,true)
+                .equals(hidden.withStyle(hiddenOtherStyle)),"MLP1 preserves unspecified ornaments and avatar");
+        String old2=String.format("MLP2-%02X-%02X-%08X-%06X",w,AvatarShapeIds.DEFAULT,frame,crop.encode());
+        expect(ProfileStudioDraft.importCode(old2,hidden,true).equals(own.withStyle(hiddenOtherStyle)),
+                "MLP2 preserves unspecified ornaments and imports shape/frame/crop");
+        expect(ProfileStudioDraft.importCode("MLP3-200-03-0A000000-004F50",own,true)==null,"unknown extension rejected");
+        expect(ProfileStudioDraft.importCode("MLP3-1FF-03-0A000000-004F50",own,true)==null,"invalid extended palette rejected");
         expect(ProfileStudioDraft.importCode("MLP2-FF-03-00000000-FFFFFF",own,true)==null,"bad full code rejected");
         expect(ProfileStudioDraft.importCode("MLP2-01-04-00000000-000000",own,true)==null,"retired shape and bad frame rejected");
         var inherit=new ProfileStudioDraft(0,-1,-1,AvatarPhotoCropValues.DEFAULT);
@@ -139,6 +169,21 @@ public class StudioHarness {
         MessagesController.stores[0].data.put(ProfileStudioStyle.preferenceKey(123,777)+"_shape",4);
         MessagesController.stores[0].data.put(ProfileStudioStyle.preferenceKey(123,777)+"_frame","bad");
         expect(ProfileStudioSettings.readShape(0,777)==-1 && ProfileStudioSettings.readFrame(0,777)==-1,"corrupt overrides revert to inherit");
+        var hiddenPeer=foreign.withStyle(ProfileStudioStyle.withProfileCustomization(w,false));
+        expect(ProfileStudioSettings.writeDraft(0,123,777,false,hiddenPeer),"write extended style for this peer");
+        expect(ProfileStudioSettings.readDraft(0,777,false,2,frame,crop).equals(hiddenPeer),"read extended peer draft");
+        expect(ProfileStudioStyle.showWithProfileCustomization(ProfileStudioSettings.read(0,-777)) &&
+                ProfileStudioStyle.showWithProfileCustomization(ProfileStudioSettings.read(1,777)),
+                "ornament flag cannot leak across signed peers or accounts");
+        var hiddenOwn=hidden.withStyle(ProfileStudioStyle.withPosition(hidden.style(),3));
+        expect(ProfileStudioSettings.writeDraft(0,123,123,true,hiddenOwn),"write own draft with position");
+        expect(ProfileStudioSettings.read(0,123)==ProfileStudioStyle.withPosition(hiddenOwn.style(),0),
+                "own position normalization keeps extended ornament flag");
+        UserConfig.ids[0]=789;
+        expect(ProfileStudioStyle.showWithProfileCustomization(ProfileStudioSettings.read(0,777)) &&
+                !ProfileStudioSettings.writeDraft(0,123,777,false,hiddenPeer),"new account owner inherits; stale editor rejected");
+        UserConfig.ids[0]=123;
+        expect(ProfileStudioSettings.read(0,777)==hiddenPeer.style(),"returning to old owner restores ornament preference");
     }
 }
 """,
@@ -195,3 +240,14 @@ def test_fullscreen_studio_has_one_apply_boundary_and_real_preview():
         assert "presentFragment(ProfileStudioEditor.create(" in code
         assert "ProfileStudioSettings.writeDraft(" in code
         assert "AvatarFrameStyle.apply(draft.frame())" in code
+
+
+def test_cover_ornament_choice_edits_draft_without_resetting_on_preset():
+    editor = (SRC / "ProfileStudioEditor.java").read_text()
+    cover = editor.split("private void showCover()", 1)[1].split("private void showColors()", 1)[0]
+    assert "ProfileStudioStyle::presetAppearance" in cover
+    assert "ProfileStudioStyle.withPreset(style, value)" in cover
+    assert "ProfileStudioStyle.showWithProfileCustomization(style)" in cover
+    assert "ProfileStudioStyle.withProfileCustomization(style, i == 0)" in cover
+    assert "Цвет профиля имеет приоритет" in cover
+    assert 'code.setHint("MLP3-…")' in editor

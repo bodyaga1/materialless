@@ -23,19 +23,32 @@ public record ProfileStudioDraft(int style, int shape, int frame, AvatarPhotoCro
     /** A portable preset contains only rendering values, never identities or photo pixels. */
     public String exportCode() {
         if (!valid(false)) throw new IllegalStateException("Invalid profile studio draft");
-        return String.format(java.util.Locale.ROOT, "MLP2-%02X-%02X-%08X-%06X",
+        return String.format(java.util.Locale.ROOT, "MLP3-%03X-%02X-%08X-%06X",
                 style, shape & 0xff, frame, crop.encode());
     }
 
-    /** Old MLP1 codes change only the original style fields. */
+    /** Legacy MLP1/MLP2 codes leave unspecified ornament preferences unchanged. */
     public static ProfileStudioDraft importCode(String code, ProfileStudioDraft previous, boolean self) {
         if (code == null || previous == null) return null;
-        int legacy = ProfileStudioStyle.importCode(code);
-        if (legacy >= 0) return previous.withStyle(legacy);
         String trimmed = code.trim();
-        if (!trimmed.matches("(?i)MLP2-[0-9a-f]{2}-[0-9a-f]{2}-[0-9a-f]{8}-[0-9a-f]{6}")) return null;
+        int styleOnly = ProfileStudioStyle.importCode(trimmed);
+        if (styleOnly >= 0) {
+            if (trimmed.regionMatches(true, 0, "MLP1-", 0, 5)) {
+                styleOnly = ProfileStudioStyle.withProfileCustomization(styleOnly,
+                        ProfileStudioStyle.showWithProfileCustomization(previous.style()));
+            }
+            return previous.withStyle(styleOnly);
+        }
+        boolean legacy = trimmed.regionMatches(true, 0, "MLP2-", 0, 5);
+        if (!trimmed.matches("(?i)(MLP2-[0-9a-f]{2}|MLP3-[0-9a-f]{3})-[0-9a-f]{2}-[0-9a-f]{8}-[0-9a-f]{6}")) return null;
         String[] fields = trimmed.split("-");
         int style = Integer.parseInt(fields[1], 16);
+        // Validate first; never normalize a malformed imported style to DEFAULT.
+        if (!ProfileStudioStyle.valid(style)) return null;
+        if (legacy) {
+            style = ProfileStudioStyle.withProfileCustomization(style,
+                    ProfileStudioStyle.showWithProfileCustomization(previous.style()));
+        }
         int shape = Integer.parseInt(fields[2], 16);
         if (shape == 255) shape = INHERIT;
         int frame = (int) Long.parseLong(fields[3], 16);

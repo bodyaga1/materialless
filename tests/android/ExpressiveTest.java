@@ -1144,16 +1144,50 @@ public class ExpressiveTest extends Instrumentation {
                 check(actual.sameAs(step == 1 || step == 2 ? empty : start), "corner clip or restore " + step + " rtl=" + rtl);
             }
             start.recycle();actual.recycle();empty.recycle();
+
+            int orbit = ProfileStudioStyle.withCover(ProfileStudioStyle.DEFAULT, ProfileStudioStyle.COVER_ORBIT);
+            profile.setStudioStyle(orbit);
+            Bitmap orbitStart = ornament(profile, 0), orbitMiddle = ornament(profile, 12000);
+            Bitmap orbitEnd = ornament(profile, 48000), orbitBefore = ornament(profile, 47984), orbitAfter = ornament(profile, 16);
+            long orbitTravel = difference(orbitStart, orbitMiddle);
+            check(orbitTravel > 1000, "Orbit cover is static");
+            check(orbitStart.sameAs(orbitEnd) && difference(orbitBefore, orbitAfter) < orbitTravel / 5, "Orbit loop jumps");
+            for (int mode = 0; mode < 4; mode++) {
+                BuiltInFeatures.animated = mode != 0;
+                LiteMode.saver = mode == 1;
+                MessagesController.animated = mode != 2;
+                BuiltInFeatures.enabled = mode != 3;
+                Bitmap still = ornament(profile, 12345);
+                check(orbitStart.sameAs(still), "Orbit moving in reduced mode " + mode);
+                still.recycle();
+            }
+            BuiltInFeatures.enabled = true;
+            check(profile.coverArtVisible(false) && profile.coverArtVisible(true), "Orbit not combined by default");
+            profile.setStudioStyle(ProfileStudioStyle.withProfileCustomization(orbit, false));
+            check(profile.coverArtVisible(false) && !profile.coverArtVisible(true), "custom cover preference ignored");
+            Canvas customized = new Canvas(orbitEnd);
+            orbitEnd.eraseColor(0);
+            profile.drawOrnament(customized, orbitEnd.getWidth(), dp(208), true, 12000);
+            for (int y = 0; y < orbitEnd.getHeight(); y++) for (int x = 0; x < orbitEnd.getWidth(); x++) {
+                check(orbitEnd.getPixel(x, y) == 0, "hidden customization ornament still drawn");
+            }
+            orbitStart.recycle();orbitMiddle.recycle();orbitEnd.recycle();orbitBefore.recycle();orbitAfter.recycle();
         }
     }
 
     private void attachedCover(WindowControls host) throws Exception {
+        attachedCover(host, ProfileStudioStyle.COVER_DEFAULT);
+        attachedCover(host, ProfileStudioStyle.COVER_ORBIT);
+    }
+
+    private void attachedCover(WindowControls host, int coverStyle) throws Exception {
         var ticks = new java.util.concurrent.CountDownLatch(5);
         FrameLayout[] parent = new FrameLayout[1];
         ExpressiveProfile[] profile = new ExpressiveProfile[1];
         int[] paints = {0}, requests = {0};
         runOnMainSync(() -> {
             ExpressiveProfile p = profile[0] = new ExpressiveProfile(host, null, false, (key, anchor) -> {});
+            p.setStudioStyle(ProfileStudioStyle.withCover(ProfileStudioStyle.DEFAULT, coverStyle));
             parent[0] = new FrameLayout(host) {
                 @Override protected void onDraw(Canvas canvas) {
                     paints[0]++;
@@ -1169,7 +1203,7 @@ public class ExpressiveTest extends Instrumentation {
             p.cover.setActive(true);
             host.root.addView(parent[0], 0, new LinearLayout.LayoutParams(-1, dp(220)));
         });
-        check(ticks.await(3, java.util.concurrent.TimeUnit.SECONDS), "corner did not animate in window " + requests[0]);
+        check(ticks.await(3, java.util.concurrent.TimeUnit.SECONDS), "corner did not animate in window " + coverStyle + ": " + requests[0]);
         var quiet = new java.util.concurrent.CountDownLatch(1);
         int[] paused = {0};
         runOnMainSync(() -> {

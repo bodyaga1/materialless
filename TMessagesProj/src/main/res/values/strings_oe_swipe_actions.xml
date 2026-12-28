@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OEChatsGestures">Gestures</string>
+    <string name="OEChatsSwipeActions">Swipe actions</string>
+    <string name="OEChatsSwipeActionsInfo">Choose and arrange actions for swiping messages</string>
+    <string name="OEChatsSwipePreviewMessage">Swipe this message to the left</string>
+    <string name="OEChatsSwipePreviewHint">Keep holding, then slide up or down to select an action. This preview will not perform any real actions.</string>
+    <string name="OEChatsSwipePreviewDisabled">Enable actions below to try the preview. Until then, swipe-to-reply works as usual.</string>
+    <string name="OEChatsSwipePreviewSelected">Selected: %1$s</string>
+    <string name="OEChatsSwipeDemo">Watch gesture</string>
+    <string name="OEChatsSwipeBehavior">Behavior</string>
+    <string name="OEChatsSwipeLoop">Loop through actions</string>
+    <string name="OEChatsSwipeLoopInfo">After the last action, go back to the first.</string>
+    <string name="OEChatsSwipeReversed">Reverse selection direction</string>
+    <string name="OEChatsSwipeReversedInfo">Switch the vertical direction used to select actions.</string>
+    <string name="OEChatsSwipeEnabled">Enabled actions</string>
+    <string name="OEChatsSwipeDisabled">Available actions</string>
+    <string name="OEChatsSwipeOrderInfo">Hold and drag to rearrange. Tap an action to disable it; tap an available action to add it. Only actions available for each message are offered.</string>
+    <string name="OEChatsSwipeEmpty">No custom actions</string>
+    <string name="OEChatsSwipeRecommended">Enable recommended actions</string>
+    <string name="OEChatsSwipeRecommendedInfo">Reply, copy, edit, repeat and delete. Repeating and deleting messages require confirmation.</string>
+    <string name="OEChatsSwipeReorder">Reorder %1$s</string>
+    <string name="OEChatsSwipeMoveUp">Move up</string>
+    <string name="OEChatsSwipeMoveDown">Move down</string>
+    <string name="OEChatsSwipeRepeat">Repeat message</string>
+</resources>

@@ -286,6 +286,16 @@ object ChatsConfig {
     @JvmField
     val doubleTapSeekDuration = addConfig("OEChatsDoubleTapSeekDuration", ConfigItem.configTypeInt, 1)
 
+    // An empty ordered list leaves the original swipe-to-reply gesture untouched.
+    @JvmField
+    val messageSwipeActions = addConfig("OEChatsSwipeActions", ConfigItem.configTypeString, "")
+
+    @JvmField
+    val messageSwipeLoop = addConfig("OEChatsSwipeActionsLoop", ConfigItem.configTypeBool, false)
+
+    @JvmField
+    val messageSwipeReversed = addConfig("OEChatsSwipeActionsReversed", ConfigItem.configTypeBool, false)
+
     /** Свайп вниз по видео — в режим «картинка в картинке». */
     @JvmField
     val swipeToPip = addConfig("OEChatsSwipeToPip", ConfigItem.configTypeBool, false)

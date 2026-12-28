@@ -179,6 +179,7 @@ public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
     private int doubleTapIncomingRow = -1;
     private int doubleTapOutgoingRow = -1;
     private int doubleTapReactionRow = -1;
+    private int swipeActionsRow = -1;
     private int doubleTapDividerRow = -1;
 
     // Chats
@@ -489,6 +490,7 @@ public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
         } else {
             doubleTapReactionRow = -1;
         }
+        swipeActionsRow = addRow("swipeActions", "OEChatsSwipeActions");
         doubleTapDividerRow = addRow();
 
         chatsHeaderRow = addRow("chatsHeader");
@@ -1916,6 +1918,9 @@ public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
         } else if (position == doubleTapReactionRow) {
             DoubleTapCell.SetReactionCell.showSelectStatusDialog((DoubleTapCell.SetReactionCell) view, this);
             return;
+        } else if (position == swipeActionsRow) {
+            presentFragment(new MessageSwipeSettingsActivity(getResourceProvider()));
+            return;
         } else if (position == stickerTimeRow) {
             showOptions(view, stickerTimeOptions(), index -> {
                 ChatsConfig.setStickerTimeMode(index);
@@ -2644,7 +2649,7 @@ public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
             } else if (position == stickersHeaderRow) {
                 cell.setText(getString(R.string.OEChatsStickersAndEmoji));
             } else if (position == doubleTapHeaderRow) {
-                cell.setText(getString(R.string.OEChatsDoubleTap));
+                cell.setText(getString(R.string.OEChatsGestures));
             } else if (position == chatsHeaderRow) {
                 cell.setText(getString(R.string.OpenExteraChats));
             } else if (position == messagesHeaderRow) {
@@ -3115,6 +3120,9 @@ public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
             } else if (position == pinnedHashtagsRow) {
                 cell.setTextAndIcon(getString(R.string.OEChatsPinnedHashtags), R.drawable.msg_pin, true);
                 cell.setSubtitle(getString(R.string.OEChatsPinnedHashtagsInfo));
+            } else if (position == swipeActionsRow) {
+                cell.setTextAndIcon(getString(R.string.OEChatsSwipeActions), R.drawable.menu_reply, false);
+                cell.setSubtitle(getString(R.string.OEChatsSwipeActionsInfo));
             } else if (position == menusRow) {
                 cell.setTextAndIcon(getString(R.string.OEChatsMenus), R.drawable.msg_list, true);
                 cell.setSubtitle(getString(R.string.OEChatsMenusInfo));
@@ -3147,7 +3155,7 @@ public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
                         DoubleTap.doubleTapActionMap.get(NaConfig.INSTANCE.getDoubleTapAction().Int()), true);
             } else if (position == doubleTapOutgoingRow) {
                 cell.setTextAndValue(getString(R.string.DoubleTapOutgoing),
-                        DoubleTap.doubleTapActionMap.get(NaConfig.INSTANCE.getDoubleTapActionOut().Int()), doubleTapReactionRow != -1);
+                        DoubleTap.doubleTapActionMap.get(NaConfig.INSTANCE.getDoubleTapActionOut().Int()), true);
             } else if (position == stickerTimeRow) {
                 CharSequence[] options = stickerTimeOptions();
                 cell.setTextAndValue(getString(R.string.OEChatsStickerTime),
@@ -3240,7 +3248,7 @@ public class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
             if (position == doubleTapReactionRow) return TYPE_SET_REACTION;
             if (isHeader(position)) return TYPE_HEADER;
             if (isDivider(position)) return TYPE_INFO_PRIVACY;
-            if (position == inlineMathSettingsRow || position == pinnedHashtagsRow || position == aiChatRow
+            if (position == inlineMathSettingsRow || position == pinnedHashtagsRow || position == swipeActionsRow || position == aiChatRow
                     || position == chatSettingsRow || position == menusRow || position == mediaRow) {
                 return TYPE_TEXT;
             }

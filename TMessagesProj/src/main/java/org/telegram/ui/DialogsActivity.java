@@ -13418,6 +13418,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     @Override
+    public int getSwipeBackStatusBarColor() {
+        return getChatBackdropColor();
+    }
+
+    @Override
+    public int getSwipeBackNavigationBarColor() {
+        return getChatBackdropColor();
+    }
+
+    @Override
     public boolean isLightStatusBar() {
         if (!searching && rightSlidingDialogContainer != null && rightSlidingDialogContainer.getFragment() != null) {
             return rightSlidingDialogContainer.getFragment().isLightStatusBar();

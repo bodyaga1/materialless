@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OEChatsGestures">Жесты</string>
+    <string name="OEChatsSwipeActions">Действия свайпом</string>
+    <string name="OEChatsSwipeActionsInfo">Выбор и порядок действий при свайпе сообщения</string>
+    <string name="OEChatsSwipePreviewMessage">Смахните это сообщение влево</string>
+    <string name="OEChatsSwipePreviewHint">Не отпускайте палец и проведите вверх или вниз, чтобы выбрать действие. Предпросмотр не выполняет реальные действия.</string>
+    <string name="OEChatsSwipePreviewDisabled">Включите действия ниже, чтобы попробовать. До этого свайп для ответа работает как обычно.</string>
+    <string name="OEChatsSwipePreviewSelected">Выбрано: %1$s</string>
+    <string name="OEChatsSwipeDemo">Показать жест</string>
+    <string name="OEChatsSwipeBehavior">Поведение</string>
+    <string name="OEChatsSwipeLoop">Зациклить действия</string>
+    <string name="OEChatsSwipeLoopInfo">После последнего действия возвращаться к первому.</string>
+    <string name="OEChatsSwipeReversed">Обратное направление</string>
+    <string name="OEChatsSwipeReversedInfo">Изменить вертикальное направление выбора действий.</string>
+    <string name="OEChatsSwipeEnabled">Включённые действия</string>
+    <string name="OEChatsSwipeDisabled">Доступные действия</string>
+    <string name="OEChatsSwipeOrderInfo">Зажмите и перетащите для изменения порядка. Нажмите на действие, чтобы отключить его, или на доступное, чтобы добавить. Для каждого сообщения доступны только разрешённые действия.</string>
+    <string name="OEChatsSwipeEmpty">Нет дополнительных действий</string>
+    <string name="OEChatsSwipeRecommended">Включить рекомендуемые действия</string>
+    <string name="OEChatsSwipeRecommendedInfo">Ответить, скопировать, изменить, повторить и удалить. Повторная отправка и удаление требуют подтверждения.</string>
+    <string name="OEChatsSwipeReorder">Изменить порядок: %1$s</string>
+    <string name="OEChatsSwipeMoveUp">Переместить выше</string>
+    <string name="OEChatsSwipeMoveDown">Переместить ниже</string>
+    <string name="OEChatsSwipeRepeat">Повторить сообщение</string>
+</resources>

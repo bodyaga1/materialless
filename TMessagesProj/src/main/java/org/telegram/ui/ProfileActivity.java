@@ -1013,7 +1013,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 return null;
             }
 
-            if (avatarContainer.getScaleX() > 0.96f && closing) {
+            final boolean materialReturn = closing && expressiveProfile != null;
+            // The expanded Material gallery is a real return target, not a dismiss-only screen.
+            if (!materialReturn && avatarContainer.getScaleX() > 0.96f && closing) {
                 return null;
             }
 
@@ -1030,7 +1032,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
             }
 
-            boolean matches = photoBig != null && photoBig.local_id == fileLocation.local_id && photoBig.volume_id == fileLocation.volume_id && photoBig.dc_id == fileLocation.dc_id;
+            final boolean matchesPrimary = photoBig != null && photoBig.local_id == fileLocation.local_id && photoBig.volume_id == fileLocation.volume_id && photoBig.dc_id == fileLocation.dc_id;
+            boolean matches = matchesPrimary;
             int carouselMatchIndex = -1;
             if (avatarsViewPager != null) {
                 for (int i = 0, n = avatarsViewPager.getRealCount(); i < n; i++) {
@@ -1045,8 +1048,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (matches) {
                 BackupImageView anchorView = avatarImage;
                 boolean fromCarousel = false;
-                if (carouselMatchIndex >= 0 && avatarsViewPager != null && avatarsViewPager.getVisibility() == View.VISIBLE) {
+                final boolean carouselVisible = avatarsViewPager != null && avatarsViewPager.getVisibility() == View.VISIBLE;
+                if (carouselMatchIndex >= 0 && carouselVisible) {
                     if (carouselMatchIndex != avatarsViewPager.getRealPosition()) {
+                        // Viewer index changes normally sync the gallery before closing. A close must
+                        // not snap to another page whose item has not been measured/drawn yet.
+                        if (materialReturn) return null;
                         avatarsViewPager.setCurrentRealPosition(carouselMatchIndex, false);
                     }
                     BackupImageView carouselView = avatarsViewPager.getCurrentItemView();
@@ -1054,6 +1061,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         anchorView = carouselView;
                         fromCarousel = true;
                     }
+                }
+                if (materialReturn) {
+                    // Don't animate an older photo into the current portrait, or into the hidden
+                    // portrait beneath the full gallery if its page is unavailable.
+                    if (!fromCarousel && (!matchesPrimary || carouselVisible)) return null;
+                    if (!anchorView.isAttachedToWindow() || !anchorView.isShown() || anchorView.getAlpha() <= 0f
+                            || anchorView.getWidth() <= 0 || anchorView.getHeight() <= 0
+                            || !anchorView.getGlobalVisibleRect(new Rect())) return null;
+                    RectF region = anchorView.getImageReceiver().getDrawRegion();
+                    if (region.width() <= 0 || region.height() <= 0) return null;
                 }
                 int[] coords = new int[2];
                 anchorView.getLocationInWindow(coords);
@@ -1074,9 +1091,47 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 object.canEdit = userId == getUserConfig().clientUserId;
                 object.fadeIn = !fromCarousel && avatarContainer.getScaleX() > 0.96f;
                 object.keepImageReceiverVisible = fromCarousel;
+                if (materialReturn) {
+                    // No bitmap => no shared-element target; dismiss in place instead of flying
+                    // an invalid/placeholder thumbnail to an unrelated header.
+                    if (object.thumb == null) return null;
+                    if (object.thumb.isRecycled()) {
+                        object.thumb.release();
+                        return null;
+                    }
+                    object.profileAvatarReturn = true;
+                    object.fadeIn = false;
+                    if (!fromCarousel && avatarImage.getMaterialAvatarShape() != null) {
+                        final ImageReceiver receiver = object.imageReceiver;
+                        final RectF region = receiver.getDrawRegion();
+                        final boolean hasStoryInset = needInsetForStories();
+                        object.profileAvatarReturnShape = effectiveStudioShape();
+                        object.profileAvatarReturnExpand = ExpressiveProfile.photoFrameProgress(currentExpandAnimatorValue);
+                        object.profileAvatarReturnCollapse = hasStoryInset ? 0f : pullUpProgress;
+                        // Shape coordinates must match the real avatar mask, not just the
+                        // bitmap draw region (which may extend beyond the visible photo).
+                        object.profileAvatarReturnBounds = new RectF(
+                                (hasStoryInset ? receiver.getImageX() : 0f) - region.left,
+                                (hasStoryInset ? receiver.getImageY() : 0f) - region.top,
+                                (hasStoryInset ? receiver.getImageX() + receiver.getImageWidth() : anchorView.getWidth()) - region.left,
+                                (hasStoryInset ? receiver.getImageY() + receiver.getImageHeight() : anchorView.getHeight()) - region.top);
+                    }
+                }
                 return object;
             }
             return null;
+        }
+
+        @Override
+        public void onPreOpen() {
+            profilePhotoViewerOpen = true;
+            updateCoverMotion();
+        }
+
+        @Override
+        public void onClose() {
+            profilePhotoViewerOpen = false;
+            updateCoverMotion();
         }
 
         @Override
@@ -1696,9 +1751,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                 }
                 if (material && !capturing) {
-                    float artAlpha = 1f - Utilities.clamp01(currentExpandAnimatorValue * 4f);
-                    expressiveProfile.cover.setAlpha(artAlpha);
-                    expressiveProfile.cover.place(getMeasuredWidth(), height, y1, progressToGradient > 0, artAlpha <= 0 || hasEmoji);
+                    // This is a separate, optional ornament above the real peer gradient and
+                    // emoji pattern. Leave both native (including Local Premium) elements intact.
+                    final boolean customized = hasEmoji || hasColorById || progressToGradient > 0f;
+                    // Finish the original fade early in the avatar expansion; an already-open
+                    // photo route never draws this layer.
+                    final float artAlpha = openAnimationInProgress && playProfileAnimation == 2 ? 0f
+                            : 1f - Utilities.clamp01(currentExpandAnimatorValue * 4f);
+                    final boolean showArt = artAlpha > 0f && y1 > height + dp(12)
+                            && expressiveProfile.coverArtVisible(customized);
+                    expressiveProfile.cover.setAlpha(showArt ? artAlpha : 0f);
+                    expressiveProfile.cover.place(getMeasuredWidth(), height, y1, progressToGradient > 0, !showArt);
                 }
                 if (material) canvas.restore();
                 if (previousTransitionFragment != null) {
@@ -6986,7 +7049,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (hasAliasTile()) mask |= 1 << ExpressiveProfile.KEY_LOCAL_NAME;
         presentFragment(ProfileStudioEditor.create(getResourceProvider(), account, peer, self,
                 peerColor, avatarPalette == null ? 0 : avatarPalette.seed(), subtitle == null ? "" : subtitle.toString(),
-                mask, initial, draft -> {
+                mask, nameTextView == null ? null : nameTextView.getText(), initial, draft -> {
             if (isFinished || currentAccount != account || getDialogId() != dialog
                     || !canOpenProfileStudio() || getUserConfig().getClientUserId() != owner) return;
             if (!ProfileStudioSettings.writeDraft(account, owner, dialog, self, draft)) return;
@@ -7989,7 +8052,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (userId != 0) {
             TLRPC.User user = getMessagesController().getUser(userId);
             if (user.photo != null && user.photo.photo_big != null) {
-                PhotoViewer.getInstance().setParentActivity(ProfileActivity.this);
+                PhotoViewer.getInstance().setParentActivity(ProfileActivity.this,
+                        BuiltInFeatures.expressiveSettings() ? getResourceProvider() : null);
                 if (user.photo.dc_id != 0) {
                     user.photo.photo_big.dc_id = user.photo.dc_id;
                 }
@@ -8018,7 +8082,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } else if (chatId != 0) {
             TLRPC.Chat chat = getMessagesController().getChat(chatId);
             if (chat.photo != null && chat.photo.photo_big != null) {
-                PhotoViewer.getInstance().setParentActivity(ProfileActivity.this);
+                PhotoViewer.getInstance().setParentActivity(ProfileActivity.this,
+                        BuiltInFeatures.expressiveSettings() ? getResourceProvider() : null);
                 if (chat.photo.dc_id != 0) {
                     chat.photo.photo_big.dc_id = chat.photo.dc_id;
                 }
@@ -17842,10 +17907,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         idDateHint.showForView(anchor, true);
     }
 
-    private boolean fullyVisible;
+    private boolean fullyVisible, profilePhotoViewerOpen;
 
     private void updateCoverMotion() {
-        if (expressiveProfile != null) expressiveProfile.cover.setActive(fullyVisible && !isPaused());
+        // A recreated or externally dismissed viewer may not deliver its normal close callback.
+        // Recover on profile resume/visibility changes, without creating a viewer just to query it.
+        if (profilePhotoViewerOpen && (!PhotoViewer.hasInstance() || !PhotoViewer.getInstance().isVisible())) {
+            profilePhotoViewerOpen = false;
+        }
+        if (expressiveProfile != null) expressiveProfile.cover.setActive(fullyVisible && !isPaused() && !profilePhotoViewerOpen);
     }
 
     @Override

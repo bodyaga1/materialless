@@ -1,5 +1,6 @@
 import static app.materialless.expressivetest.AndroidUtilities.dp;
 import android.content.Context;
+import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -24,6 +25,7 @@ class BackGestures {
     float springRouteYRatio;
     boolean newBackTransitions(){return false;}
     // ROUTE_STATE
+    // HORIZONTAL_VISUALS
     BackGestures(Context c){
         containerView=new View(c);
         int spec=View.MeasureSpec.makeMeasureSpec(1000,View.MeasureSpec.EXACTLY);
@@ -81,6 +83,23 @@ class BackGestures {
         check(shift(500)==0,"horizontal swipe drift");
         check(shift(400)==-.2f&&shift(600)==.2f,"vertical follow direction");
         check(shift(-100)==-1&&shift(1200)==1,"vertical limits");
+        // The real Android View matrix must match the clipping rect through the
+        // live drag and the release/cancel spring, with nonzero layout insets.
+        containerView.layout(20,40,1020,1040);
+        containerView.setPivotX(500f);
+        containerView.setPivotY(500f);
+        RectF bounds = new RectF();
+        for(float p:new float[]{0f,.12f,.35f,.7f,1f,.7f,.35f,.12f,0f}){
+            float scale=1f-.15f*p, shift=60f*p;
+            containerView.setScaleX(scale);containerView.setScaleY(scale);
+            containerView.setTranslationX(1000f*p);containerView.setTranslationY(shift);
+            getSwipeBackBounds(containerView,bounds);
+            check(Math.abs(bounds.left-(20+1000*p+500*(1-scale)))<.03f,"scaled seam "+p);
+            check(Math.abs(bounds.top-(40+shift+500*(1-scale)))<.03f,"scaled top "+p);
+            check(Math.abs(bounds.width()-1000*scale)<.03f&&Math.abs(bounds.height()-1000*scale)<.03f,"scaled extents "+p);
+            check(swipeBackEdgeOpacity(p)==(p==0f||p==1f?0f:1f),"inset opacity "+p);
+        }
+        check(Math.abs(swipeBackEdgeOpacity(.03f)-.25f)<.001f&&Math.abs(swipeBackEdgeOpacity(.97f)-.25f)<.001f,"inset fade endpoints");
         for(int action:new int[]{MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL}){
             MotionEvent ev=MotionEvent.obtain(1,2,action,800,500,0);
             boolean cancelled=action==MotionEvent.ACTION_CANCEL;

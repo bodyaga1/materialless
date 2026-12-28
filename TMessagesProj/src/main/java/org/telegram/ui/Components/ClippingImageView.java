@@ -23,6 +23,7 @@ import android.view.View;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ImageReceiver;
+import app.exteraless.settingslist.ProfileAvatarShape;
 
 import java.util.Arrays;
 
@@ -54,6 +55,14 @@ public class ClippingImageView extends View {
     private float animationProgress;
     private boolean fade;
     private float[][] animationValues;
+    private float cardClipHalf, cardClipRadius;
+    private boolean staticCardClip;
+    private final RectF cardClipRect = new RectF();
+    private final Path cardClipPath = new Path();
+    private int returnShape = -1;
+    private float returnExpand, returnCollapse;
+    private final RectF returnBounds = new RectF();
+    private final Path returnPath = new Path();
 
     private float additionalTranslationY;
     private float additionalTranslationX;
@@ -75,6 +84,58 @@ public class ClippingImageView extends View {
         animationValues = values;
         this.in = in;
         this.fade = fade;
+        // This view is shared by ordinary media and successive photo transitions.
+        cardClipHalf = cardClipRadius = 0f;
+        staticCardClip = false;
+        returnShape = -1;
+    }
+
+    /**
+     * The viewer's card is square even when the image is letterboxed. Its mask is separate
+     * from the source image's per-corner radii, and uses unscaled view coordinates.
+     * A close with no destination thumbnail keeps the card throughout the fade.
+     */
+    public void setTransitionCardClip(float half, float radius, boolean fixed) {
+        cardClipHalf = half;
+        cardClipRadius = radius;
+        staticCardClip = fixed;
+        invalidate();
+    }
+
+    private void clipTransitionCard(Canvas canvas) {
+        if (cardClipHalf <= 0f) return;
+        float progress = staticCardClip ? 1f : Math.max(0f, Math.min(1f, in ? animationProgress : 1f - animationProgress));
+        if (progress <= 0f) return;
+        final float cx = getWidth() / 2f, cy = getHeight() / 2f;
+        float halfWidth = cx + (cardClipHalf - cx) * progress;
+        float halfHeight = cy + (cardClipHalf - cy) * progress;
+        float radius = Math.min(cardClipRadius * progress, Math.min(halfWidth, halfHeight));
+        cardClipRect.set(cx - halfWidth, cy - halfHeight, cx + halfWidth, cy + halfHeight);
+        cardClipPath.rewind();
+        cardClipPath.addRoundRect(cardClipRect, radius, radius, Path.Direction.CW);
+        canvas.clipPath(cardClipPath);
+    }
+
+    /** Morph the closing square into the actual Material portrait contour. */
+    public void setProfileReturnShape(int shape, RectF bounds, float expand, float collapse) {
+        returnShape = shape;
+        returnBounds.set(bounds);
+        returnExpand = expand;
+        returnCollapse = collapse;
+        invalidate();
+    }
+
+    private void clipProfileReturnShape(Canvas canvas) {
+        if (returnShape < 0 || in || returnBounds.isEmpty()) return;
+        float progress = Math.max(0f, Math.min(1f, animationProgress));
+        if (progress <= 0f) return;
+        float left = returnBounds.left * progress;
+        float top = returnBounds.top * progress;
+        float right = getWidth() + (returnBounds.right - getWidth()) * progress;
+        float bottom = getHeight() + (returnBounds.bottom - getHeight()) * progress;
+        ProfileAvatarShape.write(returnPath, returnShape, left, top, right - left, bottom - top,
+                1f + (returnExpand - 1f) * progress, returnCollapse * progress);
+        canvas.clipPath(returnPath);
     }
 
     public void setAdditionalTranslationY(float value) {
@@ -168,6 +229,8 @@ public class ClippingImageView extends View {
         if (bmp != null && !bmp.isRecycled()) {
             float scaleY = getScaleY();
             canvas.save();
+            clipTransitionCard(canvas);
+            clipProfileReturnShape(canvas);
 
             if (needRadius) {
                 shaderMatrix.reset();

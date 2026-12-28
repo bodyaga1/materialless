@@ -1378,6 +1378,18 @@ public abstract class BaseFragment {
         return color;
     }
 
+    /** Solid surface for the system-bar insets while an interactive back gesture moves this screen. */
+    public int getSwipeBackStatusBarColor() {
+        final int key = actionBar != null && actionBar.isActionModeShowed()
+                ? Theme.key_actionBarActionModeDefault
+                : simpleActionBar != null ? Theme.key_windowBackgroundGray : Theme.key_actionBarDefault;
+        return Theme.getColor(key, getResourceProvider());
+    }
+
+    public int getSwipeBackNavigationBarColor() {
+        return getNavigationBarColor();
+    }
+
     public void setNavigationBarColor(int color) {
         if (isSupportEdgeToEdge()) {
             return;

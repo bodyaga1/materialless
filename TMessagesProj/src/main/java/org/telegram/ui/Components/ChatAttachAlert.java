@@ -41,6 +41,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.media.MediaMetadataRetriever;
 import android.os.Build;
@@ -1106,7 +1107,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
     private AnimatorSet actionBarAnimation;
     private AnimatorSet menuAnimator;
     protected ActionBarMenuItem selectedMenuItem;
-    private Drawable galleryMenuFill;
+    private float galleryMenuSheetTranslationY;
     private MotionPhotoDrawable motionIcon;
     protected ActionBarMenuItem motionItem;
     private HintView2 motionHint;
@@ -1800,6 +1801,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                 notifyHeightChanged();
                 updateLayout(currentAttachLayout, false, 0);
                 updateLayout(nextAttachLayout, false, 0);
+                alignGalleryMenuToHeader();
                 if (captionAbove) {
                     updateCommentTextViewPosition();
                 }
@@ -2230,7 +2232,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                 float oldAlpha = getAlpha();
                 super.setAlpha(alpha);
                 if (oldAlpha != alpha) {
-                    if (galleryMenuFill != null) galleryMenuFill.setAlpha(alpha >= 1f ? 255 : 0);
+                    alignGalleryMenuToHeader();
                     if (selectedTextView != null) {
                         selectedTextView.setAlpha(1f - alpha);
                         selectedTextView.setVisibility(1f - alpha > 0 ? View.VISIBLE : View.GONE);
@@ -5793,27 +5795,44 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
     }
 
     private boolean alignGalleryMenuToHeader() {
-        if (!app.exteraless.features.BuiltInFeatures.expressiveSettings() || actionBar.getBackButton() == null) return false;
+        if (!app.exteraless.features.BuiltInFeatures.expressiveSettings() || actionBar == null
+                || selectedMenuItem == null || actionBar.getBackButton() == null) return false;
         View back = actionBar.getBackButton();
-        if (back.getMeasuredHeight() == 0 || selectedMenuItem.getMeasuredHeight() == 0) return false;
-        // Both views have the same outer container. The menu's layout top already
-        // includes the status inset, while the action bar's layout top is zero.
+        if (back.getMeasuredHeight() == 0 || selectedMenuItem.getMeasuredHeight() == 0
+                || actionBar.getMeasuredWidth() == 0 || selectedMenuItem.getMeasuredWidth() == 0) return false;
+        // The layout already places sibling views below the status inset. Align to the
+        // real header row after applying the actionbar's own position/keyboard pan.
         float targetTop = actionBar.getY() + back.getTop()
                 + (back.getMeasuredHeight() - selectedMenuItem.getMeasuredHeight()) / 2f;
-        selectedMenuItem.setTranslationY(targetTop - selectedMenuItem.getTop());
+        final float headerTranslation = targetTop - selectedMenuItem.getTop();
+        // A selected-items menu still belongs to the scrolling sheet while collapsed.
+        final float headerFactor = menuShowed && avatarPicker == 0 && !storyMediaPicker
+                ? Math.max(0f, Math.min(1f, actionBar.getAlpha())) : 1f;
+        selectedMenuItem.setTranslationY(AndroidUtilities.lerp(galleryMenuSheetTranslationY, headerTranslation, headerFactor));
+        // Mirror the visible 46dp back-button pill, not the sheet's extra right padding.
+        final float centerX = actionBar.getX() + actionBar.getMeasuredWidth()
+                - app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() - dp(46) / 2f;
+        selectedMenuItem.setTranslationX(centerX - selectedMenuItem.getLeft() - selectedMenuItem.getMeasuredWidth() / 2f);
+        if (motionItem != null) motionItem.setTranslationY(selectedMenuItem.getTranslationY());
+        if (motionHint != null) motionHint.setTranslationY(selectedMenuItem.getTranslationY());
         return true;
     }
 
     private void styleGalleryMenu() {
         int fill = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider);
         int ink = app.exteraless.appearance.ChatHeaderUiHelper.getButtonIconColor(resourcesProvider);
-        galleryMenuFill = Theme.createCircleDrawable(dp(46), fill);
-        galleryMenuFill.setAlpha(actionBar.getAlpha() >= 1f ? 255 : 0);
+        // Keep the 48dp touch target, but use the same visible 46dp circle as the back button.
+        final int size = dp(46);
+        final int extra = dp(48) - size;
+        final int start = extra / 2;
+        final int end = extra - start;
         selectedMenuItem.setBackground(new RippleDrawable(
                 ColorStateList.valueOf(ColorUtils.setAlphaComponent(ink, 36)),
-                galleryMenuFill, Theme.createCircleDrawable(dp(46), Color.WHITE)));
+                new InsetDrawable(Theme.createCircleDrawable(size, fill), start, start, end, end),
+                new InsetDrawable(Theme.createCircleDrawable(size, Color.WHITE), start, start, end, end)));
+        // The item's own alpha fades both icon and fill; no delayed drawable threshold.
         selectedMenuItem.setIconColor(ink);
-        selectedMenuItem.setTranslationX(0);
+        alignGalleryMenuToHeader();
     }
 
     public void checkColors() {
@@ -5839,7 +5858,6 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
             styleGalleryMenu();
         } else {
-            galleryMenuFill = null;
             Theme.setDrawableColor(selectedMenuItem.getBackground(), forceDarkTheme ? getThemedColor(Theme.key_voipgroup_actionBarItemsSelector) : getThemedColor(Theme.key_dialogButtonSelector));
         }
         selectedMenuItem.setPopupItemsColor(getThemedColor(Theme.key_actionBarDefaultSubmenuItem), false);
@@ -5992,10 +6010,11 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
 
         float offset = actionBar.getAlpha() != 0 ? 0.0f : dp(26 * (1.0f - headerView.getAlpha()));
         if (menuShowed && avatarPicker == 0 && !storyMediaPicker) {
-            selectedMenuItem.setTranslationY(Math.max(ActionBar.getCurrentActionBarHeight() - dp(3) - dp(37 + finalMove), scrollOffset - dp(37 + finalMove * moveProgress) + offset - topCommentContainer.getMeasuredHeight() * topCommentContainer.getAlpha()) + currentPanTranslationY);
+            galleryMenuSheetTranslationY = Math.max(ActionBar.getCurrentActionBarHeight() - dp(3) - dp(37 + finalMove), scrollOffset - dp(37 + finalMove * moveProgress) + offset - topCommentContainer.getMeasuredHeight() * topCommentContainer.getAlpha()) + currentPanTranslationY;
         } else {
-            selectedMenuItem.setTranslationY(ActionBar.getCurrentActionBarHeight() - dp(3) - dp(37 + finalMove) + currentPanTranslationY);
+            galleryMenuSheetTranslationY = ActionBar.getCurrentActionBarHeight() - dp(3) - dp(37 + finalMove) + currentPanTranslationY;
         }
+        selectedMenuItem.setTranslationY(galleryMenuSheetTranslationY);
         alignGalleryMenuToHeader();
         if (motionItem != null) {
             motionItem.setTranslationY(selectedMenuItem.getTranslationY());
@@ -6086,6 +6105,15 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                 needsSearchItem = false;
                 needMoreItem = false;
             }
+            final boolean materialGalleryMenu = needMoreItem && app.exteraless.features.BuiltInFeatures.expressiveSettings();
+            if (materialGalleryMenu) {
+                // Both header views start at identical alpha and share the same animator
+                // duration/interpolator. The Material circle does not independently grow.
+                selectedMenuItem.setAlpha(actionBar.getAlpha());
+                selectedMenuItem.setScaleX(1f);
+                selectedMenuItem.setScaleY(1f);
+                alignGalleryMenuToHeader();
+            }
             if (show) {
                 if (needsSearchItem) {
                     searchItem.setVisibility(View.VISIBLE);
@@ -6124,8 +6152,10 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                 }
                 if (needMoreItem) {
                     animators.add(ObjectAnimator.ofFloat(selectedMenuItem, View.ALPHA, show ? 1.0f : 0.0f));
-                    animators.add(ObjectAnimator.ofFloat(selectedMenuItem, View.SCALE_X, show ? 1.0f : 0.6f));
-                    animators.add(ObjectAnimator.ofFloat(selectedMenuItem, View.SCALE_Y, show ? 1.0f : 0.6f));
+                    if (!materialGalleryMenu) {
+                        animators.add(ObjectAnimator.ofFloat(selectedMenuItem, View.SCALE_X, show ? 1.0f : 0.6f));
+                        animators.add(ObjectAnimator.ofFloat(selectedMenuItem, View.SCALE_Y, show ? 1.0f : 0.6f));
+                    }
                 }
                 actionBarAnimation.playTogether(animators);
                 actionBarAnimation.addListener(new AnimatorListenerAdapter() {
@@ -6168,8 +6198,8 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                 }
                 if (needMoreItem) {
                     selectedMenuItem.setAlpha(show ? 1.0f : 0.0f);
-                    selectedMenuItem.setScaleX(show ? 1.0f : 0.6f);
-                    selectedMenuItem.setScaleY(show ? 1.0f : 0.6f);
+                    selectedMenuItem.setScaleX(show || materialGalleryMenu ? 1.0f : 0.6f);
+                    selectedMenuItem.setScaleY(show || materialGalleryMenu ? 1.0f : 0.6f);
                 }
                 if (!show) {
                     if (searchItem != null) {

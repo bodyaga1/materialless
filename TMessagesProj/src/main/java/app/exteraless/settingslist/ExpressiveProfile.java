@@ -282,14 +282,30 @@ public final class ExpressiveProfile {
     }
 
     public void drawHeader(Canvas canvas, int width, int barHeight, int bottom) {
+        drawHeader(canvas, width, barHeight, bottom, 0);
+    }
+
+    /** The detached preset thumbnails use phase zero; the live editor can supply its own clock. */
+    public void drawHeader(Canvas canvas, int width, int barHeight, int bottom, long elapsed) {
         drawBar(canvas, width, barHeight, dp(28));
         canvas.save();
         clipCard(canvas, width, barHeight, bottom);
         canvas.drawColor(heroColor);
         drawWash(canvas, width, barHeight, bottom, false);
         canvas.translate(0, barHeight);
-        drawOrnament(canvas, width, bottom - barHeight, false, 0);
+        drawOrnament(canvas, width, bottom - barHeight, false, elapsed);
         canvas.restore();
+    }
+
+    /** Personal colors and background emoji always remain intact. Only the decorative layer is optional. */
+    public boolean coverArtVisible(boolean personalized) {
+        int style = ProfileStudioStyle.cover(studioStyle);
+        return (style == ProfileStudioStyle.COVER_DEFAULT || style == ProfileStudioStyle.COVER_ORBIT)
+                && (!personalized || ProfileStudioStyle.showWithProfileCustomization(studioStyle));
+    }
+
+    public boolean isCoverAnimated(boolean personalized) {
+        return coverArtVisible(personalized) && MaterialMotion.expressive();
     }
 
     /** Called inside clipCard, above the optional peer gradient and below the avatar and gifts. */
@@ -350,15 +366,14 @@ public final class ExpressiveProfile {
     }
 
     void drawOrnament(Canvas canvas, int width, int height, boolean peer, long elapsed) {
-        if (width <= 0 || height <= dp(6)) return;
+        if (width <= 0 || height <= dp(CARD_TOP_GAP) || !coverArtVisible(peer)) return;
         int coverStyle = ProfileStudioStyle.cover(studioStyle);
-        if (coverStyle == ProfileStudioStyle.COVER_SOLID || coverStyle == ProfileStudioStyle.COVER_AURORA) return;
+        boolean motion = MaterialMotion.expressive();
+        long time = motion ? Math.floorMod(elapsed, TURN_MS) : 0;
         if (coverStyle == ProfileStudioStyle.COVER_ORBIT) {
-            drawStudioOrbits(canvas, width, height, peer);
+            drawStudioOrbits(canvas, width, height, peer, time);
             return;
         }
-        boolean motion = MaterialMotion.expressive();
-        long time = motion ? elapsed % TURN_MS : 0;
         morph(time);
         float reveal = Math.min(1f, (height - dp(6)) / (float) dp(192));
         int ink = peer ? 0xffffffff : colors.primary;
@@ -389,11 +404,16 @@ public final class ExpressiveProfile {
         canvas.restoreToCount(save);
     }
 
-    private void drawStudioOrbits(Canvas canvas, int width, int height, boolean peer) {
+    private void drawStudioOrbits(Canvas canvas, int width, int height, boolean peer, long time) {
         int save = canvas.save();
         if (LocaleController.isRTL) { canvas.translate(width, 0); canvas.scale(-1, 1); }
         canvas.translate(width - dp(22), dp(28));
-        canvas.rotate(-28f);
+        // All the ellipses precess and breathe together, rather than looking like
+        // independent loading indicators. Integral periods make the loop seamless.
+        double phase = 2 * Math.PI * time / TURN_MS;
+        float sway = (float) Math.sin(phase), breathe = (float) Math.sin(phase * 2);
+        canvas.rotate(-28f + 12f * sway + 3f * breathe);
+        canvas.scale(1f + .035f * breathe, 1f - .075f * sway);
         art.setColor(peer ? 0xffffffff : colors.primary);
         art.setShader(null);
         float reveal = Math.min(1f, height / (float) dp(120));
@@ -409,7 +429,8 @@ public final class ExpressiveProfile {
         }
         art.setStyle(Paint.Style.FILL);
         art.setAlpha(Math.round(160 * reveal));
-        drawSpark(canvas, -dp(66), dp(20), dp(6));
+        float shimmer = (float) Math.sin(2 * Math.PI * time / 4800);
+        drawSpark(canvas, -dp(66), dp(20), dp(6) * (1f + .08f * shimmer));
         canvas.restoreToCount(save);
     }
 
@@ -433,7 +454,9 @@ public final class ExpressiveProfile {
 
         private CoverArt(Context context) {
             super(context);
-            setLayoutParams(new FrameLayout.LayoutParams(dp(120), dp(128), Gravity.LEFT | Gravity.TOP));
+            // Accommodate the widest orbit pose without clipping its inner edge;
+            // the actual art is still clipped by the profile's rounded card.
+            setLayoutParams(new FrameLayout.LayoutParams(dp(144), dp(128), Gravity.LEFT | Gravity.TOP));
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
@@ -446,7 +469,7 @@ public final class ExpressiveProfile {
             peer = colored;
             setTranslationX(left);
             setTranslationY(bar);
-            if (height <= dp(6)) stop();
+            if (height <= dp(CARD_TOP_GAP)) stop();
             invalidate();
         }
 
@@ -464,8 +487,12 @@ public final class ExpressiveProfile {
         }
 
         @Override protected void onDraw(Canvas canvas) {
-            if (available <= dp(6) || cardWidth <= 0) return;
-            if (ProfileStudioStyle.cover(studioStyle) == ProfileStudioStyle.COVER_DEFAULT && active && hasWindowFocus() && getWindowVisibility() == VISIBLE && isShown() && MaterialMotion.expressive()) {
+            if (available <= dp(CARD_TOP_GAP) || cardWidth <= dp(28) || !coverArtVisible(peer)) {
+                stop();
+                return;
+            }
+            if (active && isAttachedToWindow() && hasWindowFocus() && getWindowVisibility() == VISIBLE
+                    && isShown() && getAlpha() > 0f && isCoverAnimated(peer)) {
                 long now = SystemClock.uptimeMillis();
                 if (lastFrame != 0) elapsed = (elapsed + now - lastFrame) % TURN_MS;
                 lastFrame = now;

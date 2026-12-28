@@ -20,24 +20,44 @@ def run(tmp_path,name,code):
 
 def test_gallery_aligns_in_container_coordinates(tmp_path):
     source=(JAVA/'org/telegram/ui/Components/ChatAttachAlert.java').read_text()
-    method=java_block(source,'private boolean alignGalleryMenuToHeader()').replace('app.exteraless.features.','')
+    method=java_block(source,'private boolean alignGalleryMenuToHeader()').replace('app.exteraless.features.','').replace('app.exteraless.appearance.','')
     code='''
 class GalleryPosition {
  static class BuiltInFeatures{static boolean material=true;static boolean expressiveSettings(){return material;}}
- static class View{int top,height;float translation;int getTop(){return top;}int getMeasuredHeight(){return height;}float getY(){return top+translation;}void setTranslationY(float y){translation=y;}}
+ static class ChatHeaderUiHelper{static int getEdgeMargin(){return 10;}}
+ static class AndroidUtilities{static float lerp(float a,float b,float t){return a+(b-a)*t;}}
+ static int dp(int value){return value;}
+ static class View{
+   int top,left,height,width;float translationY,translationX,alpha=1f;
+   int getTop(){return top;}int getLeft(){return left;}int getMeasuredHeight(){return height;}int getMeasuredWidth(){return width;}
+   float getY(){return top+translationY;}float getX(){return left+translationX;}float getAlpha(){return alpha;}
+   float getTranslationY(){return translationY;}void setTranslationY(float y){translationY=y;}void setTranslationX(float x){translationX=x;}
+ }
  static class Bar extends View{View back=new View();View getBackButton(){return back;}}
- Bar actionBar=new Bar();View selectedMenuItem=new View();
+ Bar actionBar=new Bar();View selectedMenuItem=new View(),motionItem=new View(),motionHint=new View();
+ boolean menuShowed,storyMediaPicker;int avatarPicker;float galleryMenuSheetTranslationY;
  METHOD
+ static void near(float v,float target,String label){if(Math.abs(target-v)>.001)throw new AssertionError(label+": "+v+" != "+target);}
  public static void main(String[] args){
-  for(int status:new int[]{0,24,44})for(int row:new int[]{48,56,64})for(int pan:new int[]{0,-180,36}){
-   GalleryPosition p=new GalleryPosition();p.actionBar.back.top=status;p.actionBar.back.height=row;p.actionBar.translation=pan;
-   p.selectedMenuItem.top=status;p.selectedMenuItem.height=48;
+  for(int status:new int[]{0,24,44})for(int row:new int[]{48,56,64})for(int pan:new int[]{0,-180,36})for(int padding:new int[]{0,8,24}){
+   GalleryPosition p=new GalleryPosition();p.actionBar.back.top=status;p.actionBar.back.height=row;p.actionBar.translationY=pan;
+   p.actionBar.left=padding;p.actionBar.width=390-2*padding;
+   p.selectedMenuItem.top=status;p.selectedMenuItem.height=p.selectedMenuItem.width=48;
+   p.selectedMenuItem.left=390-48-2*padding-10;
    if(!p.alignGalleryMenuToHeader())throw new AssertionError("No alignment");
-   float target=p.actionBar.getY()+status+row/2f, actual=p.selectedMenuItem.getY()+24;
-   if(Math.abs(target-actual)>.001)throw new AssertionError("Double status inset or pan drift");
+   float y=p.actionBar.getY()+status+row/2f, x=p.actionBar.getX()+p.actionBar.width-10-23;
+   near(p.selectedMenuItem.getY()+24,y,"Double status inset or pan drift");
+   near(p.selectedMenuItem.getX()+24,x,"Right edge must mirror the actionbar, not the sheet double padding");
+   near(p.motionItem.getTranslationY(),p.selectedMenuItem.getTranslationY(),"Motion item drift");
+   p.menuShowed=true;p.galleryMenuSheetTranslationY=180+pan;
+   for(float fade:new float[]{0f,.2f,.5f,.8f,1f,.8f,.2f,0f}){
+    p.actionBar.alpha=fade;
+    if(!p.alignGalleryMenuToHeader())throw new AssertionError("No selected-menu alignment");
+    near(p.selectedMenuItem.getY(),AndroidUtilities.lerp(status+p.galleryMenuSheetTranslationY,y-24,fade),"Selected-menu drag interpolation");
+   }
   }
-  GalleryPosition p=new GalleryPosition();p.selectedMenuItem.translation=13;BuiltInFeatures.material=false;
-  if(p.alignGalleryMenuToHeader()||p.selectedMenuItem.translation!=13)throw new AssertionError("Legacy gallery changed");
+  GalleryPosition p=new GalleryPosition();p.selectedMenuItem.translationY=13;p.selectedMenuItem.translationX=7;BuiltInFeatures.material=false;
+  if(p.alignGalleryMenuToHeader()||p.selectedMenuItem.translationY!=13||p.selectedMenuItem.translationX!=7)throw new AssertionError("Legacy gallery changed");
  }
 }'''.replace('METHOD',method)
     run(tmp_path,'GalleryPosition',code)

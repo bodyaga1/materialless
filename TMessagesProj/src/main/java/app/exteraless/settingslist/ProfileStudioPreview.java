@@ -7,41 +7,71 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
+import android.graphics.Rect;
 import android.graphics.Shader;
+import android.graphics.PorterDuff;
+import android.graphics.drawable.Drawable;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.ColorUtils;
+
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ChatObject;
+import org.telegram.messenger.Emoji;
 import org.telegram.messenger.ImageLocation;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
-import org.telegram.messenger.UserObject;
+import org.telegram.messenger.R;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.PeerColorActivity;
+import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AvatarDrawable;
+import org.telegram.ui.Components.CombinedDrawable;
 import org.telegram.ui.Components.ProfileActionsView;
+import org.telegram.ui.Components.ScamDrawable;
+import org.telegram.ui.Stars.StarGiftPatterns;
 
+import java.util.ArrayList;
 import java.util.function.IntConsumer;
 
+import app.exteraless.appearance.MaterialMotion;
+import app.exteraless.badges.MultiBadgeDrawable;
 import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.gifts.MateriallessGifts;
+import xyz.nextalone.nagram.NaConfig;
 
 /** The real profile header and a representative row of its actions, bound only to the editor draft. */
 public final class ProfileStudioPreview extends ViewGroup {
     private final ExpressiveProfile renderer;
+    private final Theme.ResourcesProvider provider;
+    private final ProfileStudioIdentity identity;
     private final MessagesController.PeerColor nativeColor;
     private final ProfileShapeAvatarView avatar;
     private final TextView name, subtitle;
     private final Hero hero;
-    private final LinearLayout details, tiles;
+    private final LinearLayout details, tiles, nameRow;
     private final int actionMask;
     private final boolean notifications, inCall;
     private final AvatarPositionDrag drag;
     private final IntConsumer onPositionChanged;
+    private final ArrayList<NameDecoration> nameDecorations = new ArrayList<>();
+    private AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable pattern, statusEmoji, botEmoji;
+    private MultiBadgeDrawable badges;
+    private Drawable verifiedBackground, verifiedCheck;
+    private ScamDrawable warningDrawable;
+    private boolean decorationsAttached;
+    private final Rect visibleRect = new Rect();
 
     private int position = BuiltInFeatures.AVATAR_CENTER;
     private int placementChoice = -1, pendingPosition = -1;
@@ -50,8 +80,10 @@ public final class ProfileStudioPreview extends ViewGroup {
 
     public ProfileStudioPreview(Context context, Theme.ResourcesProvider provider, int account, TLObject peer,
                                 boolean self, MessagesController.PeerColor nativeColor, int inheritedAccent,
-                                CharSequence subtitle, int actionMask, IntConsumer onPositionChanged) {
+                                CharSequence subtitle, int actionMask, ProfileStudioIdentity identity, IntConsumer onPositionChanged) {
         super(context);
+        this.provider = provider;
+        this.identity = identity;
         this.nativeColor = nativeColor;
         this.actionMask = actionMask;
         this.onPositionChanged = onPositionChanged;
@@ -75,13 +107,10 @@ public final class ProfileStudioPreview extends ViewGroup {
         avatar.getImageReceiver().setCurrentAccount(account);
         AvatarDrawable placeholder = new AvatarDrawable();
         placeholder.setBackgroundClippedByParent(true);
-        CharSequence displayName = "";
         if (user != null) {
             placeholder.setInfo(account, user);
-            displayName = UserObject.getUserName(user);
         } else if (chat != null) {
             placeholder.setInfo(account, chat);
-            displayName = chat.title;
         }
         avatar.setImage(ImageLocation.getForUserOrChat(account, peer, ImageLocation.TYPE_BIG), "320_320",
                 ImageLocation.getForUserOrChat(account, peer, ImageLocation.TYPE_SMALL), "50_50",
@@ -91,18 +120,31 @@ public final class ProfileStudioPreview extends ViewGroup {
         avatar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
 
         int ink = nativeColor == null ? Theme.getColor(Theme.key_profile_title, provider) : Color.WHITE;
-        name = label(context, displayName, 23, ink, true);
+        name = label(context, identity.name(), 23, ink, true);
+        updateNameText();
         this.subtitle = label(context, subtitle, 14, ink, false);
         if (TextUtils.isEmpty(subtitle)) this.subtitle.setVisibility(GONE);
         details = new LinearLayout(context);
         details.setOrientation(LinearLayout.VERTICAL);
-        details.addView(name, ExpressiveStyle.row(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 0, 0));
+        nameRow = new LinearLayout(context);
+        // The verification mark is physically to the left of the name on the real profile.
+        nameRow.setLayoutDirection(LAYOUT_DIRECTION_LTR);
+        nameRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.CENTER_HORIZONTAL);
+        bindNameDecorations(context, account);
+        details.addView(nameRow, ExpressiveStyle.row(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 0, 0));
         details.addView(this.subtitle, ExpressiveStyle.row(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 0, 3));
 
         hero = new Hero(context);
         hero.addView(details);
         hero.addView(renderer.primary);
         hero.addView(avatar);
+        if (identity.hasPattern()) {
+            pattern = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(hero, false, dp(20),
+                    AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW_STATIC);
+            pattern.setCurrentAccount(account);
+            pattern.set(identity.pattern(), false);
+            pattern.setColor(patternColor());
+        }
         addView(hero, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         tiles = new LinearLayout(context);
@@ -126,6 +168,150 @@ public final class ProfileStudioPreview extends ViewGroup {
         return view;
     }
 
+    private void updateNameText() {
+        name.setText(Emoji.replaceEmoji(identity.name(), name.getPaint().getFontMetricsInt(), false));
+    }
+
+    /** Independent drawable instances; the original profile may still be alive underneath us. */
+    private void bindNameDecorations(Context context, int account) {
+        int cache = MaterialMotion.expressive() ? AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD
+                : AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW_STATIC;
+        if (identity.botVerification() != 0) {
+            ImageView image = new ImageView(context);
+            botEmoji = emoji(image, account, dp(17), cache);
+            botEmoji.offset(0, dp(1));
+            botEmoji.set(identity.botVerification(), false);
+            addNameDecoration(image, botEmoji, LocaleController.getString(R.string.AccDescrVerified));
+        }
+        nameRow.addView(name, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        if (identity.gift() || identity.status() != 0 || identity.premiumStar()) {
+            ImageView image = new ImageView(context);
+            statusEmoji = emoji(image, account, dp(24), cache);
+            if (identity.gift()) {
+                if (identity.giftArtwork() != null) statusEmoji.set(identity.giftArtwork(), false);
+                else statusEmoji.set(MateriallessGifts.icon(identity.giftFallback(), dp(24)), false);
+            } else if (identity.status() != 0) {
+                statusEmoji.set(identity.status(), false);
+            } else {
+                statusEmoji.set(ContextCompat.getDrawable(context, R.drawable.msg_premium_liststar).mutate(), false);
+            }
+            addNameDecoration(image, statusEmoji, identity.gift() ? identity.giftName()
+                    : LocaleController.getString(R.string.AccDescrPremium));
+        }
+        if (identity.warning() >= 0) {
+            warningDrawable = new ScamDrawable(11, identity.warning());
+            addNameDecoration(new ImageView(context), warningDrawable, LocaleController.getString(
+                    identity.warning() == 0 ? R.string.ScamMessage : R.string.FakeMessage));
+        } else if (identity.verified()) {
+            Theme.createProfileResources(context);
+            verifiedBackground = Theme.profile_verifiedDrawable.getConstantState().newDrawable().mutate();
+            verifiedCheck = Theme.profile_verifiedCheckDrawable.getConstantState().newDrawable().mutate();
+            addNameDecoration(new ImageView(context), new CombinedDrawable(verifiedBackground, verifiedCheck),
+                    LocaleController.getString(R.string.AccDescrVerified));
+        } else if (!identity.badges().isEmpty()) {
+            ImageView image = new ImageView(context);
+            badges = new MultiBadgeDrawable(image, dp(24), cache);
+            badges.setCurrentAccount(account);
+            long[] documents = new long[identity.badges().size()];
+            StringBuilder description = new StringBuilder();
+            for (int i = 0; i < documents.length; i++) {
+                ProfileStudioIdentity.Badge badge = identity.badges().get(i);
+                documents[i] = badge.documentId();
+                if (!TextUtils.isEmpty(badge.label())) {
+                    if (description.length() > 0) description.append(", ");
+                    description.append(badge.label());
+                }
+            }
+            badges.set(documents, false);
+            addNameDecoration(image, badges, description.length() == 0
+                    ? LocaleController.getString(R.string.OpenExteraBadges) : description);
+        }
+        refreshDecorationColors();
+    }
+
+    private static AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable emoji(ImageView view, int account, int size, int cache) {
+        AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable drawable =
+                new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(view, size, cache);
+        drawable.setCurrentAccount(account);
+        return drawable;
+    }
+
+    private record NameDecoration(ImageView image, int width, int height) {}
+
+    private void addNameDecoration(ImageView image, Drawable drawable, CharSequence description) {
+        image.setImageDrawable(drawable);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setContentDescription(description);
+        image.setImportantForAccessibility(TextUtils.isEmpty(description) ? IMPORTANT_FOR_ACCESSIBILITY_NO : IMPORTANT_FOR_ACCESSIBILITY_YES);
+        int width = Math.max(1, drawable.getIntrinsicWidth());
+        int height = Math.max(1, drawable.getIntrinsicHeight());
+        NameDecoration item = new NameDecoration(image, width, height);
+        nameDecorations.add(item);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, height);
+        if (name.getParent() == null) params.rightMargin = dp(4);
+        else params.leftMargin = dp(4);
+        nameRow.addView(image, params);
+    }
+
+    /** Keep the name and all of its badges on one centered line, even in narrow landscape/split-screen. */
+    private void measureName(int width) {
+        int decorations = 0;
+        for (NameDecoration item : nameDecorations) decorations += item.width() + dp(4);
+        float scale = decorations == 0 ? 1f : Math.min(1f, Math.max(0, width - dp(32)) / (float) decorations);
+        int reserved = 0;
+        boolean beforeName = true;
+        for (int i = 0; i < nameRow.getChildCount(); i++) {
+            if (nameRow.getChildAt(i) == name) {
+                beforeName = false;
+                continue;
+            }
+            for (NameDecoration item : nameDecorations) {
+                if (item.image() != nameRow.getChildAt(i)) continue;
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) item.image().getLayoutParams();
+                lp.width = Math.round(item.width() * scale);
+                lp.height = Math.round(item.height() * scale);
+                lp.leftMargin = beforeName ? 0 : Math.round(dp(4) * scale);
+                lp.rightMargin = beforeName ? Math.round(dp(4) * scale) : 0;
+                reserved += lp.width + lp.leftMargin + lp.rightMargin;
+                break;
+            }
+        }
+        int max = Math.max(1, width - reserved);
+        if (name.getMaxWidth() != max) name.setMaxWidth(max);
+    }
+
+    private void refreshDecorationColors() {
+        boolean dark = Theme.isCurrentThemeDark();
+        int ink = nativeColor == null ? Theme.getColor(Theme.key_profile_verifiedBackground, provider)
+                : ColorUtils.blendARGB(nativeColor.getStoryColor1(dark), Color.WHITE, .25f);
+        if (statusEmoji != null) statusEmoji.setColor(identity.gift() ? null : ink);
+        if (botEmoji != null) botEmoji.setColor(ink);
+        if (badges != null) badges.setColor(ink);
+        if (pattern != null) pattern.setColor(patternColor());
+        if (warningDrawable != null) warningDrawable.setColor(Theme.getColor(Theme.key_avatar_subtitleInProfileBlue, provider));
+        if (verifiedBackground != null && verifiedCheck != null) {
+            int fill = nativeColor == null ? Theme.getColor(Theme.key_profile_verifiedBackground, provider)
+                    : Theme.adaptHSV(nativeColor.hasColor6(dark) ? nativeColor.getColor5() : nativeColor.getColor3(), .1f, dark ? -.1f : -.08f);
+            verifiedBackground.setColorFilter(fill, PorterDuff.Mode.MULTIPLY);
+            verifiedCheck.setColorFilter(nativeColor == null ? Theme.getColor(Theme.key_profile_verifiedCheck, provider) : Color.WHITE,
+                    PorterDuff.Mode.MULTIPLY);
+        }
+    }
+
+    private int patternColor() {
+        if (nativeColor != null) return nativeColor.patternColor != 0 ? nativeColor.patternColor
+                : PeerColorActivity.adaptProfileEmojiColor(nativeColor.getBgColor1(Theme.isCurrentThemeDark()));
+        int color = Theme.getColor(Theme.key_actionBarDefault, provider);
+        double brightness = AndroidUtilities.computePerceivedBrightness(color);
+        if (brightness > .8f) {
+            if (!NaConfig.INSTANCE.getDisableAvatarBlur().Bool()) return Color.WHITE;
+            return Theme.getColor(Theme.getActiveTheme().isMonet() ? Theme.key_chat_botKeyboardButtonBackground
+                    : Theme.key_windowBackgroundWhiteBlueText, provider);
+        }
+        if (brightness < .2f) return Theme.multAlpha(Theme.adaptHSV(color, .02f, .25f), .5f);
+        return PeerColorActivity.adaptProfileEmojiColor(color);
+    }
+
     public void render(ProfileStudioDraft draft, int inheritedPosition, int inheritedShape, int inheritedFrame) {
         int nextPosition = Math.max(0, Math.min(2, ProfileStudioStyle.effectivePosition(draft.style(), inheritedPosition)));
         int nextChoice = ProfileStudioStyle.position(draft.style());
@@ -140,6 +326,8 @@ public final class ProfileStudioPreview extends ViewGroup {
         }
         avatar.setDraftAppearance(draft.effectiveShape(inheritedShape), draft.effectiveFrame(inheritedFrame), draft.crop());
         if (renderer.setStudioStyle(draft.style())) updateActions();
+        refreshDecorationColors();
+        hero.invalidate();
     }
 
     private void onDrop(int selected) {
@@ -175,7 +363,54 @@ public final class ProfileStudioPreview extends ViewGroup {
     @Override
     protected void onDetachedFromWindow() {
         discardPendingPosition();
+        attachDecorations(false);
+        hero.stopCoverMotion();
         super.onDetachedFromWindow();
+    }
+
+    private boolean previewVisible() {
+        return isAttachedToWindow() && isShown() && hasWindowFocus() && getAlpha() > 0f
+                && getWindowVisibility() == VISIBLE && getGlobalVisibleRect(visibleRect);
+    }
+
+    private void attachDecorations(boolean value) {
+        if (decorationsAttached == value) return;
+        decorationsAttached = value;
+        if (pattern != null) { if (value) pattern.attach(); else pattern.detach(); }
+        if (statusEmoji != null) {
+            statusEmoji.setParticles(value && identity.collectibleStatus() && MaterialMotion.expressive(), false);
+            if (value) statusEmoji.attach(); else statusEmoji.detach();
+        }
+        if (botEmoji != null) { if (value) botEmoji.attach(); else botEmoji.detach(); }
+        if (badges != null) { if (value) badges.attach(); else badges.detach(); }
+    }
+
+    private void updateDecorationVisibility() {
+        if (hero == null) return;
+        boolean visible = previewVisible();
+        attachDecorations(visible);
+        if (!visible) hero.stopCoverMotion();
+    }
+
+    @Override protected void dispatchDraw(Canvas canvas) {
+        updateDecorationVisibility();
+        super.dispatchDraw(canvas);
+    }
+
+    @Override protected void onVisibilityChanged(View changed, int visibility) {
+        super.onVisibilityChanged(changed, visibility);
+        updateDecorationVisibility();
+    }
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        updateDecorationVisibility();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        updateDecorationVisibility();
+        if (focused && hero != null) hero.invalidate();
     }
 
     private void updateActions() {
@@ -272,6 +507,16 @@ public final class ProfileStudioPreview extends ViewGroup {
         private int gradientWidth, color1, color2;
         private int size, side, top, identityHeight, textWidth, primaryTop, primaryHeight;
         private int currentTitleSize = 23;
+        private long elapsed, lastFrame;
+        private boolean coverFramePending;
+        private final Runnable coverFrame = () -> {
+            coverFramePending = false;
+            if (previewVisible() && renderer.isCoverAnimated(personalized())) invalidate();
+            else {
+                updateDecorationVisibility();
+                stopCoverMotion();
+            }
+        };
 
         Hero(Context context) {
             super(context);
@@ -301,17 +546,22 @@ public final class ProfileStudioPreview extends ViewGroup {
                     center ? contentWidth : contentWidth - sideGap - dp(88))));
 
             name.setGravity(center ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
+            nameRow.setGravity(Gravity.CENTER_VERTICAL | (center ? Gravity.CENTER_HORIZONTAL
+                    : LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT));
             subtitle.setGravity(center ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
             int titleSize = compact ? 19 : 23;
             if (currentTitleSize != titleSize) {
                 name.setTextSize(currentTitleSize = titleSize);
+                updateNameText();
             }
             // In a short viewport with large system text, keep the avatar usable for shape/drag.
-            int minimumCaption = name.getLineHeight() + subtitle.getLineHeight() + dp(3);
+            int minimumCaption = Math.max(name.getLineHeight(), nameDecorations.isEmpty() ? 0 : dp(24))
+                    + subtitle.getLineHeight() + dp(3);
             boolean showSubtitle = !TextUtils.isEmpty(subtitle.getText()) && (!center
                     ? minimumCaption <= available : minimumCaption + minPortrait + portraitGap <= available);
             subtitle.setVisibility(showSubtitle ? VISIBLE : GONE);
             textWidth = center ? backdropWidth : Math.max(0, contentWidth - preferred - sideGap);
+            measureName(textWidth);
             details.measure(exactly(textWidth), atMost(available));
             int detailsHeight = details.getMeasuredHeight();
             int minimum = center ? minPortrait + portraitGap + detailsHeight : Math.max(minPortrait, detailsHeight);
@@ -322,6 +572,7 @@ public final class ProfileStudioPreview extends ViewGroup {
                     ? bodyHeight - portraitGap - detailsHeight : bodyHeight));
             if (!center) {
                 textWidth = Math.max(0, contentWidth - size - sideGap);
+                measureName(textWidth);
                 details.measure(exactly(textWidth), atMost(bodyHeight));
             }
             avatar.measure(exactly(size), exactly(size));
@@ -357,28 +608,68 @@ public final class ProfileStudioPreview extends ViewGroup {
             child.layout(x, y, x + child.getMeasuredWidth(), y + child.getMeasuredHeight());
         }
 
+        private boolean personalized() { return nativeColor != null || identity.hasPattern(); }
+
+        private long coverTime() {
+            if (!previewVisible() || !renderer.isCoverAnimated(personalized())) {
+                stopCoverMotion();
+                return elapsed;
+            }
+            long now = SystemClock.uptimeMillis();
+            if (lastFrame != 0) elapsed = (elapsed + Math.min(now - lastFrame, 100)) % 48_000L;
+            lastFrame = now;
+            if (!coverFramePending) {
+                coverFramePending = true;
+                postOnAnimationDelayed(coverFrame, 20);
+            }
+            return elapsed;
+        }
+
+        void stopCoverMotion() {
+            lastFrame = 0;
+            if (coverFramePending) {
+                coverFramePending = false;
+                removeCallbacks(coverFrame);
+            }
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             int w = getWidth(), h = getHeight();
-            if (w <= dp(28) || h <= dp(12)) return;
-            if (nativeColor == null) {
-                renderer.drawHeader(canvas, w, 0, h);
+            if (w <= dp(28) || h <= dp(12)) {
+                stopCoverMotion();
                 return;
             }
-            boolean dark = Theme.isCurrentThemeDark();
-            int darkColor = nativeColor.getBgColor1(dark), lightColor = nativeColor.getBgColor2(dark);
-            if (gradientWidth != w || color1 != darkColor || color2 != lightColor) {
-                gradientWidth = w;
-                color1 = darkColor;
-                color2 = lightColor;
-                nativePaint.setShader(new RadialGradient(w / 2f, dp(91), dp(192),
-                        lightColor, darkColor, Shader.TileMode.CLAMP));
+            long time = coverTime();
+            if (!personalized()) {
+                renderer.drawHeader(canvas, w, 0, h, time);
+                return;
             }
             int save = canvas.save();
             renderer.clipCard(canvas, w, 0, h);
-            canvas.drawRect(0, 0, w, h, nativePaint);
-            renderer.drawWash(canvas, w, 0, h, true);
-            renderer.drawOrnament(canvas, w, h, true, 0);
+            canvas.drawColor(renderer.heroColor());
+            if (nativeColor != null) {
+                boolean dark = Theme.isCurrentThemeDark();
+                int darkColor = nativeColor.getBgColor1(dark), lightColor = nativeColor.getBgColor2(dark);
+                if (gradientWidth != w || color1 != darkColor || color2 != lightColor) {
+                    gradientWidth = w;
+                    color1 = darkColor;
+                    color2 = lightColor;
+                    nativePaint.setShader(new RadialGradient(w / 2f, dp(91), dp(192),
+                            lightColor, darkColor, Shader.TileMode.CLAMP));
+                }
+                canvas.drawRect(0, 0, w, h, nativePaint);
+            }
+            renderer.drawWash(canvas, w, 0, h, nativeColor != null);
+            if (pattern != null && pattern.getDrawable() instanceof AnimatedEmojiDrawable emoji
+                    && emoji.getImageReceiver() != null && emoji.getImageReceiver().hasImageLoaded()
+                    && avatar.getWidth() > 0) {
+                StarGiftPatterns.drawProfileAnimatedPattern(canvas, pattern, w, top + identityHeight,
+                        1f, avatar, 1f);
+            }
+            if (renderer.coverArtVisible(personalized())) {
+                renderer.drawOrnament(canvas, w, h, nativeColor != null, time);
+            }
             canvas.restoreToCount(save);
         }
     }

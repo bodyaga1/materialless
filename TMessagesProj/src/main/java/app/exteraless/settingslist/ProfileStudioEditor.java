@@ -6,6 +6,8 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
@@ -41,11 +43,14 @@ import org.telegram.ui.ActionBar.Theme;
 public final class ProfileStudioEditor extends BaseFragment {
     private static final int AVATAR = 0, COVER = 1, COLORS = 2, LAYOUT = 3;
     private static final int GUTTER = 16;
+    // The preview's real profile card and representative tiles already inset their sides by 14dp.
+    private static final int PREVIEW_GUTTER = GUTTER - 14;
     private final TLObject peer;
     private final boolean self;
     private final MessagesController.PeerColor nativeColor;
     private final int inheritedAccent, inheritedPosition, inheritedShape, inheritedFrame, actionMask;
     private final CharSequence subtitle;
+    private final String displayedName;
     private final Consumer<ProfileStudioDraft> apply;
 
     private ProfileStudioDraft draft;
@@ -55,6 +60,7 @@ public final class ProfileStudioEditor extends BaseFragment {
     private ExpressiveStyle colors;
     private LinearLayout screen, panel;
     private ScrollView controls;
+    private HorizontalScrollView tabBar;
     private ProfileStudioPreview preview;
     private int previewLimit;
     private final TextView[] tabs = new TextView[4];
@@ -68,13 +74,21 @@ public final class ProfileStudioEditor extends BaseFragment {
                                              boolean self, MessagesController.PeerColor nativeColor,
                                              int inheritedAccent, CharSequence subtitle, int actionMask,
                                              ProfileStudioDraft initial, Consumer<ProfileStudioDraft> apply) {
+        return create(provider, account, peer, self, nativeColor, inheritedAccent, subtitle,
+                actionMask, null, initial, apply);
+    }
+
+    public static ProfileStudioEditor create(Theme.ResourcesProvider provider, int account, TLObject peer,
+                                             boolean self, MessagesController.PeerColor nativeColor,
+                                             int inheritedAccent, CharSequence subtitle, int actionMask,
+                                             CharSequence displayedName, ProfileStudioDraft initial, Consumer<ProfileStudioDraft> apply) {
         return new ProfileStudioEditor(provider, account, peer, self, nativeColor, inheritedAccent,
-                subtitle, actionMask, initial, apply);
+                subtitle, actionMask, displayedName, initial, apply);
     }
 
     private ProfileStudioEditor(Theme.ResourcesProvider provider, int account, TLObject peer,
                                 boolean self, MessagesController.PeerColor nativeColor, int inheritedAccent,
-                                CharSequence subtitle, int actionMask, ProfileStudioDraft initial,
+                                CharSequence subtitle, int actionMask, CharSequence displayedName, ProfileStudioDraft initial,
                                 Consumer<ProfileStudioDraft> apply) {
         setCurrentAccount(account);
         setResourceProvider(provider);
@@ -83,6 +97,7 @@ public final class ProfileStudioEditor extends BaseFragment {
         this.nativeColor = nativeColor;
         this.inheritedAccent = inheritedAccent;
         this.subtitle = subtitle;
+        this.displayedName = displayedName == null ? null : displayedName.toString();
         this.actionMask = actionMask;
         this.draft = initial;
         this.apply = apply;
@@ -124,6 +139,7 @@ public final class ProfileStudioEditor extends BaseFragment {
 
         preview = new ProfileStudioPreview(context, getResourceProvider(), getCurrentAccount(), peer, self,
                 nativeColor, inheritedAccent, subtitle, actionMask,
+                ProfileStudioIdentity.resolve(getCurrentAccount(), peer, displayedName),
                 position -> update(draft.withStyle(ProfileStudioStyle.withPosition(draft.style(), position + 1))));
         FrameLayout previewSlot = new FrameLayout(context) {
             @Override
@@ -148,7 +164,10 @@ public final class ProfileStudioEditor extends BaseFragment {
                 LinearLayout.LayoutParams portrait = (LinearLayout.LayoutParams) previewSlot.getLayoutParams();
                 portrait.width = split ? 0 : -1;
                 portrait.weight = split ? .86f : 0f;
-                portrait.setMarginEnd(dp(split ? 0 : GUTTER));
+                // This is a physical, centered preview. Do not change only a relative end
+                // margin during onMeasure: the framework may already have resolved it.
+                portrait.setMargins(dp(PREVIEW_GUTTER), dp(4), dp(PREVIEW_GUTTER), dp(split ? 4 : 0));
+                portrait.gravity = split ? Gravity.CENTER_VERTICAL : Gravity.TOP;
                 LinearLayout.LayoutParams body = (LinearLayout.LayoutParams) editor.getLayoutParams();
                 body.width = split ? 0 : -1;
                 body.height = split ? -1 : 0;
@@ -157,7 +176,7 @@ public final class ProfileStudioEditor extends BaseFragment {
         };
         stage.setBaselineAligned(false);
         LinearLayout.LayoutParams previewParams = ExpressiveStyle.row(-1, -2, 0, 4);
-        previewParams.setMarginStart(dp(GUTTER));
+        previewParams.leftMargin = previewParams.rightMargin = dp(PREVIEW_GUTTER);
         stage.addView(previewSlot, previewParams);
         stage.addView(editor, new LinearLayout.LayoutParams(-1, 0, 1));
         screen.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -212,9 +231,11 @@ public final class ProfileStudioEditor extends BaseFragment {
         headingParams.setMarginEnd(dp(6));
         header.addView(heading, headingParams);
 
-        TextView done = button(LocaleController.getString(R.string.Done), colors.primary);
-        // Keep enough room for the title; long translations wrap naturally.
-        done.setMaxWidth(dp(124));
+        ImageView done = icon(R.drawable.ic_ab_done, ExpressiveStyle.ink(colors.primary), 12);
+        done.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        done.setContentDescription(LocaleController.getString(R.string.Done));
+        done.setBackground(ExpressiveStyle.button(colors.primary, 24, 0));
+        done.setFocusable(true);
         done.setOnClickListener(v -> {
             if (!committed) {
                 preview.finishPlacementForApply();
@@ -223,27 +244,41 @@ public final class ProfileStudioEditor extends BaseFragment {
                 finishFragment();
             }
         });
-        header.addView(done, new LinearLayout.LayoutParams(-2, -2));
+        header.addView(done, new LinearLayout.LayoutParams(dp(48), dp(48)));
     }
 
     private void createTabs(LinearLayout editor) {
         String[] labels = {tr("Аватар", "Avatar"), tr("Обложка", "Cover"), tr("Цвета", "Colors"), tr("Компоновка", "Layout")};
         HorizontalScrollView bar = carousel();
+        tabBar = bar;
         bar.setFillViewport(true);
+        bar.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
         row.setBaselineAligned(false);
         row.setPadding(dp(4), dp(4), dp(4), dp(4));
-        bar.setBackground(ExpressiveStyle.shape(colors.surface, 27, 27));
+        // A uniform-corner GradientDrawable has a real round-rect outline, unlike an
+        // arbitrary corner path whose outline cannot clip on older Android versions.
+        GradientDrawable viewport = new GradientDrawable();
+        viewport.setColor(colors.surface);
+        viewport.setCornerRadius(dp(28));
+        bar.setBackground(viewport);
+        bar.setClipToOutline(true);
         bar.addView(row, new FrameLayout.LayoutParams(-2, -2));
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             TextView label = button(labels[i], colors.surface);
-            label.setPadding(dp(10), dp(8), dp(10), dp(8));
+            label.setPadding(dp(6), dp(8), dp(6), dp(8));
+            label.setMinWidth(dp(48));
             label.setSingleLine(true); // Horizontal scrolling is the fallback for large fonts.
+            label.setEllipsize(null);
             label.setOnClickListener(v -> {
                 if (tab != index) showTab(index);
+                else revealSelectedTab(!app.exteraless.appearance.MaterialMotion.enabled());
             });
             tabs[i] = label;
+            // Natural text widths are measured before fillViewport distributes spare space.
+            // Never force equal widths that would truncate the longest translated label.
             LinearLayout.LayoutParams item = new LinearLayout.LayoutParams(-2, -2, 1f);
             if (i > 0) item.setMarginStart(dp(3));
             row.addView(label, item);
@@ -252,6 +287,24 @@ public final class ProfileStudioEditor extends BaseFragment {
         params.setMarginStart(dp(GUTTER));
         params.setMarginEnd(dp(GUTTER));
         editor.addView(bar, params);
+        bar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (v == tabBar && (r - l != or - ol || b - t != ob - ot)) {
+                bar.post(() -> {
+                    if (tabBar == bar) revealSelectedTab(true);
+                });
+            }
+        });
+    }
+
+    private void revealSelectedTab(boolean immediate) {
+        if (tabBar == null || !ViewCompat.isLaidOut(tabBar)) return;
+        TextView selected = tabs[tab];
+        if (!(selected.getParent() instanceof LinearLayout row) || row.getParent() != tabBar) return;
+        int inset = dp(4);
+        Rect bounds = new Rect(selected.getLeft() - inset, 0, selected.getRight() + inset, row.getHeight());
+        // Let the native scroll container reveal the physical child bounds on either layout
+        // direction. The inset keeps the focused/selected pill off the rounded clipping edge.
+        tabBar.requestChildRectangleOnScreen(row, bounds, immediate);
     }
 
     private void showTab(int target) {
@@ -265,6 +318,7 @@ public final class ProfileStudioEditor extends BaseFragment {
             tabs[i].setTextColor(selected ? ExpressiveStyle.ink(background) : colors.text);
             tabs[i].setBackground(ExpressiveStyle.button(background, 22, 0));
         }
+        revealSelectedTab(!app.exteraless.appearance.MaterialMotion.enabled());
         switch (tab) {
             case AVATAR -> {
                 description(self
@@ -297,8 +351,9 @@ public final class ProfileStudioEditor extends BaseFragment {
         strip.addView(row, new FrameLayout.LayoutParams(-2, -2));
         for (int i = 0; i < presetLabels.length; i++) {
             int value = ProfileStudioStyle.PRESETS[i];
-            Choice choice = new Choice(presetLabels[i], value, style -> style, style -> value,
-                    new CoverSwatch(style -> value, true));
+            Choice choice = new Choice(presetLabels[i], value, ProfileStudioStyle::presetAppearance,
+                    style -> ProfileStudioStyle.withPreset(style, value),
+                    new CoverSwatch(style -> ProfileStudioStyle.withPreset(style, value), true));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(126), -1);
             if (i > 0) params.setMarginStart(dp(8));
             row.addView(choice, params);
@@ -307,12 +362,19 @@ public final class ProfileStudioEditor extends BaseFragment {
 
         section(tr("Обложка", "Cover"));
         if (nativeColor != null) {
-            description(tr("Сейчас обложку задаёт цвет профиля Telegram. Стиль ниже вступит в силу, когда этот цвет будет снят.",
-                    "The Telegram profile color controls the cover now. The style below takes effect if that color is removed."));
+            description(tr("Цвет профиля имеет приоритет. Орнаменты Material и Orbit могут дополнять его.",
+                    "Your profile color takes priority. Material and Orbit ornaments can complement it."));
         }
         grid(new String[]{"Material", tr("Однотонная", "Solid"), tr("Аврора", "Aurora"), tr("Орбиты", "Orbit")},
                 ProfileStudioStyle::cover, ProfileStudioStyle::withCover,
                 i -> new CoverSwatch(style -> ProfileStudioStyle.withCover(style, i), false));
+
+        section(tr("Орнаменты на фоне Premium", "Ornaments on Premium covers"));
+        description(tr("Выберите, будут ли узоры Material и Orbit видны вместе с цветом и фоновыми эмодзи профиля. Сам цвет и эмодзи не меняются.",
+                "Choose whether Material and Orbit ornaments appear alongside the profile color and background emoji. The color and emoji stay unchanged."));
+        grid(new String[]{tr("Показывать вместе", "Show together"), tr("Скрывать орнаменты", "Hide ornaments")},
+                style -> ProfileStudioStyle.showWithProfileCustomization(style) ? 0 : 1,
+                (style, i) -> ProfileStudioStyle.withProfileCustomization(style, i == 0), null);
     }
 
     private void showColors() {
@@ -371,7 +433,7 @@ public final class ProfileStudioEditor extends BaseFragment {
         code.setHintTextColor(colors.secondary);
         code.setTextSize(16);
         code.setTextDirection(View.TEXT_DIRECTION_LTR);
-        code.setHint("MLP2-…");
+        code.setHint("MLP3-…");
         code.setContentDescription(tr("Код оформления", "Style code"));
         container.addView(code, new LinearLayout.LayoutParams(-1, -2));
         AlertDialog dialog = new AlertDialog.Builder(context, getResourceProvider())

@@ -49,6 +49,13 @@ public class BackupPolicyHarness {
         yes(SettingsBackupPolicy.allowsKey("mainconfig", "autoNightLocationLatitude3_long", false));
         yes(SettingsBackupPolicy.expectedKind("mainconfig", "autoNightLocationLatitude3_long") == SettingsBackupPolicy.Kind.LONG);
         no(SettingsBackupPolicy.allowsKey("mainconfig", "proxy_pass", true));
+        // Profile Studio preferences are keyed by both owner and signed peer, not global
+        // settings. Portable MLP3 codes move appearance only without disclosing these IDs.
+        for (String key : new String[]{"materialless_profile_studio_v1_123_777",
+                "materialless_profile_studio_v1_123_-777_shape", "materialless_profile_studio_v1_123_777_frame"}) {
+            no(SettingsBackupPolicy.allowsKey("mainconfig", key, true));
+            no(SettingsBackupPolicy.allowsKey("mainconfig", key, false));
+        }
         no(SettingsBackupPolicy.allowsKey("nkmrcfg", "plugin_enabled_payload", true));
         no(SettingsBackupPolicy.allowsKey("nkmrcfg", "pluginsUnsafeMode", true));
         yes(SettingsBackupPolicy.allowsKey("nkmrcfg", "OEAppearanceFloatingDock", true));

@@ -93,6 +93,7 @@ import org.telegram.ui.Components.GroupCallPip;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.ProfileActivity;
+import org.telegram.ui.ViewPagerActivity;
 import org.telegram.ui.Stories.StoryViewer;
 
 import java.util.ArrayList;
@@ -188,13 +189,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         private LinearGradient navbarGradient;
         private Matrix navbarGradientMatrix = new Matrix();
         private Paint navbarPaint;
+        private final SwipeBackEdgeFade topSwipeFade = new SwipeBackEdgeFade();
+        private final SwipeBackEdgeFade bottomSwipeFade = new SwipeBackEdgeFade();
 
         @Override
         protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-            BaseFragment lastFragment = null;
-            if (!fragmentsStack.isEmpty()) {
-                lastFragment = fragmentsStack.get(fragmentsStack.size() - 1);
-            }
+            BaseFragment lastFragment = getDrawingFragment(this);
             if (sheetFragment != null && sheetFragment.sheetsStack != null && !sheetFragment.sheetsStack.isEmpty()) {
                 lastFragment = sheetFragment;
             }
@@ -277,9 +277,11 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 return;
             }
 
-            final int color = drawerLayoutContainer != null ?
-                drawerLayoutContainer.getInternalNavbarPaint().getColor() :
-                Theme.getColor(Theme.key_windowBackgroundGray);
+            final BaseFragment fragment = getDrawingFragment(this);
+            final int color = horizontalBackGesture && this != sheetContainer && fragment != null
+                ? fragment.getNavigationBarColor()
+                : drawerLayoutContainer != null ? drawerLayoutContainer.getInternalNavbarPaint().getColor()
+                : Theme.getColor(Theme.key_windowBackgroundGray);
 
             if (this == sheetContainer) {
                 final float hasSheets = hasSheetsAnimator.set(sheetFragment != null && sheetFragment.hasSheet());
@@ -287,7 +289,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     drawInsets(canvas, Theme.multAlpha(color, hasSheets), drawNavigationBar);
                 }
             } else {
-                final BaseFragment fragment = getLastFragment();
                 if (fragment != null && !fragment.inPreviewMode) {
                     boolean drawNavbar = false;
                     if (this == containerView && edgeToEdgeSupportMode != EdgeToEdgeSupportMode.NONE) {
@@ -1218,6 +1219,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     canvas, springRouteBackgroundDrawable, getWidth(), getHeight(), predictiveBackTmpRect);
         }
         super.dispatchDraw(canvas);
+        if (horizontalBackGesture) {
+            drawSwipeBackSystemBars(canvas);
+        }
         if (isLayersLayout) {
             canvas.restore();
         }
@@ -1285,6 +1289,11 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             final boolean m3Result = super.drawChild(canvas, child, drawingTime);
             canvas.restoreToCount(restoreCount2);
             return m3Result;
+        }
+        if (horizontalBackGesture && (child == containerView || child == containerViewBack)) {
+            final boolean result = drawHorizontalBackChild(canvas, (LayoutContainer) child, drawingTime);
+            canvas.restoreToCount(restoreCount2);
+            return result;
         }
         // exteraGram 12.9.0, drawChild: на «пружинном маршруте» (открытие/закрытие фрагмента
         // без жеста предиктивного назад) уезжающий экран дополнительно притемняется.
@@ -1407,6 +1416,191 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         return result;
     }
 
+    // Only the in-app horizontal gesture uses these bounds. Keep them through the
+    // release spring, rather than reverting to the old unscaled clip at ACTION_UP.
+    private boolean horizontalBackGesture;
+    private final RectF horizontalBackBounds = new RectF();
+    private final RectF horizontalBackFrontBounds = new RectF();
+    private final Paint swipeBackEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    private BaseFragment getDrawingFragment(LayoutContainer container) {
+        if (horizontalBackGesture && container == containerViewBack) {
+            return getBackgroundFragment();
+        }
+        return getLastFragment();
+    }
+
+    private static BaseFragment getSwipeBackColorOwner(BaseFragment fragment) {
+        // The dock is hosted by MainTabsActivity, but its actual backdrop belongs
+        // to the visible page (Chats, Settings, etc.).
+        while (fragment instanceof ViewPagerActivity) {
+            BaseFragment visible = ((ViewPagerActivity) fragment).getCurrentVisibleFragment();
+            if (visible == null || visible == fragment) break;
+            fragment = visible;
+        }
+        return fragment;
+    }
+
+    private static boolean needsSwipeBackEdgeProtection(BaseFragment fragment) {
+        return fragment != null && fragment.isSupportEdgeToEdge() && !fragment.drawEdgeNavigationBar();
+    }
+
+    private static void getSwipeBackBounds(View child, RectF out) {
+        out.set(0, 0, child.getWidth(), child.getHeight());
+        // View's matrix already includes scale about its pivot and translation.
+        child.getMatrix().mapRect(out);
+        out.offset(child.getLeft(), child.getTop());
+    }
+
+    private float swipeBackProgress() {
+        return clamp01(innerTranslationX / Math.max(1f, containerView.getMeasuredWidth()));
+    }
+
+    // Fade in/out the temporary edge guard on drag, commit and cancellation.
+    static float swipeBackEdgeOpacity(float progress) {
+        return Math.max(0f, Math.min(1f, Math.min(progress, 1f - progress) / .12f));
+    }
+
+    private boolean drawHorizontalBackChild(Canvas canvas, LayoutContainer child, long drawingTime) {
+        final boolean front = child == containerView;
+        final float progress = swipeBackProgress();
+        getSwipeBackBounds(child, horizontalBackBounds);
+        getSwipeBackBounds(containerView, horizontalBackFrontBounds);
+        final RectF bounds = horizontalBackBounds;
+        final float remaining = MathUtils.clamp(1f - progress, 0f, .8f);
+        float cornerOverlap = dp(1);
+        boolean rounded = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            final WindowInsets insets = getRootWindowInsets();
+            if (insets != null) {
+                for (int i = 0; i < 4; i++) {
+                    final RoundedCorner corner = insets.getRoundedCorner(i);
+                    radii[i * 2] = radii[i * 2 + 1] = corner == null ? 0f : corner.getRadius();
+                }
+                if (isRightLayout) {
+                    final float factor = clamp01(innerTranslationX / dpf2(12));
+                    radii[0] *= factor;
+                    radii[1] *= factor;
+                    radii[6] *= factor;
+                    radii[7] *= factor;
+                }
+                cornerOverlap += Math.max(radii[0], radii[6]);
+                rounded = front && progress > 0f;
+            }
+        }
+
+        final int saved = canvas.save();
+        canvas.clipRect(getPaddingLeft(), 0, getWidth() - getPaddingRight(), getHeight());
+        // The translating background must fill the exposed space *above and below*
+        // the scaled foreground. Classic sliding only needs the space at the seam.
+        if (!front && !useSpringAnimation) {
+            canvas.clipRect(getPaddingLeft(), 0, horizontalBackFrontBounds.left + cornerOverlap, getHeight());
+        }
+        if (front && useSpringAnimation) {
+            // Dim the whole underlying route, including the fallback behind the
+            // parallax-shifted previous screen, but never the closing card itself.
+            scrimPaint.setColor(Color.argb((int) ((useActionBarCrossfade ? 0x29 : 102) * remaining), 0, 0, 0));
+            canvas.drawRect(0, 0, getWidth(), getHeight(), scrimPaint);
+        }
+        canvas.clipRect(bounds);
+        if (rounded) {
+            clipPath.rewind();
+            clipPath.addRoundRect(bounds, radii, Path.Direction.CW);
+            canvas.clipPath(clipPath);
+        }
+        final boolean result = super.drawChild(canvas, child, drawingTime);
+        final BaseFragment owner = getSwipeBackColorOwner(getDrawingFragment(child));
+        if (needsSwipeBackEdgeProtection(owner)) {
+            drawSwipeBackLayerEdges(canvas, bounds, child, owner, swipeBackEdgeOpacity(progress));
+        }
+        if (!front && !useSpringAnimation) {
+            scrimPaint.setColor(Color.argb((int) (120 * remaining), 0, 0, 0));
+            canvas.drawRect(bounds.left, Math.max(bounds.top, getTop((int) ((1f - progress) * containerView.getWidth()),
+                    Math.max(1f, containerView.getWidth()))), bounds.right, bounds.bottom, scrimPaint);
+        }
+        canvas.restoreToCount(saved);
+
+        // Preserve the familiar pre-Android 12 seam shadow for the unscaled slide.
+        if (front && !useSpringAnimation && Build.VERSION.SDK_INT < Build.VERSION_CODES.S && progress > 0f) {
+            final int seam = Math.round(bounds.left);
+            layerShadowDrawable.setBounds(seam - layerShadowDrawable.getIntrinsicWidth(),
+                    Math.round(bounds.top), seam, Math.round(bounds.bottom));
+            layerShadowDrawable.setAlpha(MathUtils.clamp((int) (255f * (1f - progress)
+                    * containerView.getWidth() / Math.max(1, dp(20))), 0, 255));
+            layerShadowDrawable.draw(canvas);
+        }
+        return result;
+    }
+
+    private boolean swipeBackProtectBottom() {
+        // Insets for the IME and bottom-sheet tabs are owned by their own surface.
+        return systemAndDisplayInsets.bottom > 0
+                && systemAndDisplayAndImeInsets.bottom <= systemAndDisplayInsets.bottom
+                && getBottomTabsHeight(false) == 0;
+    }
+
+    private void drawSwipeBackLayerEdges(Canvas canvas, RectF bounds, LayoutContainer child, BaseFragment owner, float alpha) {
+        if (alpha <= 0f) return;
+        final float top = Math.min(bounds.height(), systemAndDisplayInsets.top * child.getScaleY());
+        final float bottom = swipeBackProtectBottom()
+                ? Math.min(bounds.height(), systemAndDisplayInsets.bottom * child.getScaleY()) : 0f;
+        final int topColor = owner.getSwipeBackStatusBarColor();
+        final int bottomColor = owner.getSwipeBackNavigationBarColor();
+        final float fadeTail = dp(12) * child.getScaleY();
+        drawSwipeBackBand(canvas, bounds.left, bounds.top, bounds.right, bounds.top + top, topColor, alpha);
+        if (top > 0) child.topSwipeFade.draw(canvas, bounds, bounds.top + top, fadeTail, topColor, alpha);
+        drawSwipeBackBand(canvas, bounds.left, bounds.bottom - bottom, bounds.right, bounds.bottom, bottomColor, alpha);
+        if (bottom > 0) child.bottomSwipeFade.draw(canvas, bounds, bounds.bottom - bottom, -fadeTail, bottomColor, alpha);
+    }
+
+    private static final class SwipeBackEdgeFade {
+        private Paint paint;
+        private int color;
+
+        void draw(Canvas canvas, RectF bounds, float y, float tail, int color, float alpha) {
+            if (tail == 0f) return;
+            if (this.color != color || paint == null) {
+                this.color = color;
+                if (paint == null) paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                paint.setShader(new LinearGradient(0, 0, 0, 1, ColorUtils.setAlphaComponent(color, 255),
+                        ColorUtils.setAlphaComponent(color, 0), Shader.TileMode.CLAMP));
+            }
+            paint.setAlpha(Math.round(alpha * 255f));
+            final int saved = canvas.save();
+            canvas.translate(0, y);
+            canvas.scale(1f, tail);
+            canvas.drawRect(bounds.left, 0, bounds.right, 1, paint);
+            canvas.restoreToCount(saved);
+        }
+    }
+
+    private void drawSwipeBackBand(Canvas canvas, float left, float top, float right, float bottom, int color, float alpha) {
+        if (bottom <= top || right <= left) return;
+        swipeBackEdgePaint.setColor(ColorUtils.setAlphaComponent(color, Math.round(255f * alpha)));
+        canvas.drawRect(left, top, right, bottom, swipeBackEdgePaint);
+    }
+
+    private void drawSwipeBackSystemBars(Canvas canvas) {
+        final BaseFragment front = getSwipeBackColorOwner(getLastFragment());
+        final BaseFragment back = getSwipeBackColorOwner(getBackgroundFragment());
+        if (front == null || back == null
+                || !needsSwipeBackEdgeProtection(front) && !needsSwipeBackEdgeProtection(back)) return;
+        final float progress = swipeBackProgress();
+        final float alpha = swipeBackEdgeOpacity(progress);
+        if (alpha <= 0f) return;
+        // These strips remain stationary with Android's status icons / gesture
+        // handle. Moving message/header/composer content must never bleed through.
+        // Match the visible fragments' colors, rather than hardcoding black.
+        final int frontStatus = front.getSwipeBackStatusBarColor();
+        final int status = front.isLightStatusBar() == back.isLightStatusBar()
+                ? ColorUtils.blendARGB(frontStatus, back.getSwipeBackStatusBarColor(), progress) : frontStatus;
+        drawSwipeBackBand(canvas, 0, 0, getWidth(), Math.min(getHeight(), systemAndDisplayInsets.top), status, alpha);
+        if (swipeBackProtectBottom()) {
+            drawSwipeBackBand(canvas, 0, Math.max(0, getHeight() - systemAndDisplayInsets.bottom), getWidth(), getHeight(),
+                    ColorUtils.blendARGB(front.getSwipeBackNavigationBarColor(), back.getSwipeBackNavigationBarColor(), progress), alpha);
+        }
+    }
+
     public void parentDraw(View parent, Canvas canvas) {
         if (bottomSheetTabs != null && getHeight() < parent.getHeight()) {
             canvas.save();
@@ -1480,6 +1674,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     }
 
     private void onSlideAnimationEnd(final boolean backAnimation) {
+        clearHorizontalBackGesture();
         if (profileBackMotion != null) {
             profileBackMotion.clear();
             profileBackMotion = null;
@@ -1573,7 +1768,16 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
     }
 
-    private void prepareForMoving() {
+    private void clearHorizontalBackGesture() {
+        if (!horizontalBackGesture) return;
+        horizontalBackGesture = false;
+        springRouteBackgroundDrawable = null;
+        containerView.invalidate();
+        containerViewBack.invalidate();
+        invalidate();
+    }
+
+    private void prepareForMoving(boolean horizontalGesture) {
         endPreviewExpandAnimation();
         captureNavigationStyle();
         maybeStartTracking = false;
@@ -1639,6 +1843,21 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             profileBackProgress = 0f;
             useActionBarCrossfade = false;
         }
+        if (!startedTracking) {
+            // A reentrant child requestDisallowInterceptTouchEvent during onResume.
+            onSlideAnimationEnd(true);
+            return;
+        }
+        horizontalBackGesture = horizontalGesture && profileBackMotion == null && !isSheet && !isLayersLayout
+                && !currentFragment.hasShownSheet() && !lastFragment.hasShownSheet();
+        if (horizontalBackGesture) {
+            if (useSpringAnimation) {
+                springRouteBackgroundDrawable = app.exteraless.utils.PredictiveBackAnimationHelper
+                        .getTransitionBackground(fragmentsStack, getLastFragment());
+            }
+            containerView.invalidate();
+            containerViewBack.invalidate();
+        }
         currentFragment.prepareFragmentToSlide(true, true);
         lastFragment.prepareFragmentToSlide(false, true);
 
@@ -1680,7 +1899,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                         BaseFragment currentFragment = fragmentsStack.get(fragmentsStack.size() - 1);
                         if (currentFragment.canBeginSlide() && findScrollingChild(this, ev.getX(), ev.getY()) == null) {
                             startedTrackingX = (int) ev.getX();
-                            prepareForMoving();
+                            prepareForMoving(true);
                         } else {
                             maybeStartTracking = false;
                         }
@@ -1738,7 +1957,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                                 && velX >= AppUtils.getSwipeVelocity() && velX > Math.abs(velY)
                                 && currentFragment.canBeginSlide()) {
                             startedTrackingX = (int) ev.getX();
-                            prepareForMoving();
+                            prepareForMoving(true);
                             if (!beginTrackingSent) {
                                 if (((Activity) getContext()).getCurrentFocus() != null) {
                                     AndroidUtilities.hideKeyboard(((Activity) getContext()).getCurrentFocus());
@@ -1769,7 +1988,11 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                         velocityTracker = null;
                     }
                 } else if (ev == null) {
-                    if (profileBackMotion != null && startedTracking) {
+                    if ((profileBackMotion != null || horizontalBackGesture) && startedTracking) {
+                        if (velocityTracker != null) {
+                            velocityTracker.recycle();
+                            velocityTracker = null;
+                        }
                         animateBackEndAnimation(true, 0f);
                         return true;
                     }
@@ -2015,7 +2238,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         predictiveInput = true;
         predictiveBackLeft = touchX < AndroidUtilities.displaySize.x / 2f;
         predictiveBackY = touchY;
-        prepareForMoving();
+        prepareForMoving(false);
         if (!startedTracking) {
             predictiveInput = false;
             resetPredictiveBackState();
@@ -2168,7 +2391,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             currentSpringAnimation.addEndListener((animation, canceled, value, velocity) -> {
                 predictiveBackInProgress = false;
                 m3PredictiveBack = false;
-                onSlideAnimationEnd(backAnimation);
+                onSlideAnimationEnd(backAnimation || canceled && horizontalBackGesture);
             });
             animationInProgress = true;
             layoutToIgnore = containerViewBack;
@@ -2297,6 +2520,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             }
             currentSpringAnimation = null;
         }
+        clearHorizontalBackGesture();
         // openExtera: подложка и масштаб карточки живут только на время перехода
         springRouteBackgroundDrawable = null;
         springRouteYRatio = 0f;
@@ -4473,7 +4697,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         // Кроссфейд NagramX рисует общий ActionBar поверх всего в draw(), а сами
         // фрагменты свой при этом не рисуют — и получалось, что экран уменьшался,
         // а шапка оставалась висеть на месте во всю ширину.
-        if (m3BackTransition() || newBackTransitions()) {
+        if (m3BackTransition() || newBackTransitions() || horizontalBackGesture && useSpringAnimation) {
             return false;
         }
         boolean crossfadeNoFragments = SharedConfig.animationsEnabled() && !isInPreviewMode() && (isSwipeInProgress() || isTransitionAnimationInProgress()) && currentAnimation == null;
