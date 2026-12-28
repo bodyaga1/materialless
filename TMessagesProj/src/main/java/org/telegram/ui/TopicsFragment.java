@@ -159,7 +159,6 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     final long chatId;
     ArrayList<Item> forumTopics = new ArrayList<>();
 
-    private int lastItemsCount;
     private ArrayList<Item> frozenForumTopicsList = new ArrayList<>();
     private boolean forumTopicsListFrozen;
 
@@ -1755,15 +1754,6 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             firstLayout = true;
         }
 
-        private void checkIfAdapterValid() {
-            RecyclerView.Adapter adapter = getAdapter();
-            if (lastItemsCount != adapter.getItemCount() && !forumTopicsListFrozen) {
-                ignoreLayout = true;
-                adapter.notifyDataSetChanged();
-                ignoreLayout = false;
-            }
-        }
-
         @Override
         protected void onMeasure(int widthSpec, int heightSpec) {
             if (firstLayout && getMessagesController().dialogsLoaded) {
@@ -1909,7 +1899,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             }
             if (e.getAction() == MotionEvent.ACTION_DOWN) {
                 allowSwipeDuringCurrentTouch = !actionBar.isActionModeShowed();
-                checkIfAdapterValid();
+                // Topic mutations already dispatch adapter updates. Never invalidate the tapped row here.
             }
             return super.onInterceptTouchEvent(e);
         }
@@ -3106,12 +3096,6 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                 recyclerListView.setItemAnimator(itemAnimator);
             }
             notifyItemMoved(from, to);
-        }
-
-        @Override
-        public void notifyDataSetChanged() {
-            lastItemsCount = getItemCount();
-            super.notifyDataSetChanged();
         }
     }
 

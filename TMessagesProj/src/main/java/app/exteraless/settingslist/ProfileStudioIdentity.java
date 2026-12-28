@@ -63,7 +63,8 @@ record ProfileStudioIdentity(String name, long pattern, long status, boolean col
         ArrayList<Badge> badges = new ArrayList<>();
         if (peer != null && warning < 0 && !verified) {
             for (BadgeDTO badge : BadgesController.INSTANCE.getBadges(peer)) {
-                if (badge == null || badge.getDocumentId() <= 0) continue;
+                if (badge == null || badge.getDocumentId() <= 0
+                        && badge.getDocumentId() != app.exteraless.badges.SupporterBadge.DISPLAY_ID) continue;
                 badges.add(new Badge(badge.getDocumentId(), badge.getText()));
                 if (badges.size() == MultiBadgeDrawable.MAX) break;
             }

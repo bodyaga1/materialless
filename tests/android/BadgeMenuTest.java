@@ -1,4 +1,5 @@
 import app.exteraless.badges.BadgesRepository;
+import app.exteraless.badges.SupporterBadge;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;

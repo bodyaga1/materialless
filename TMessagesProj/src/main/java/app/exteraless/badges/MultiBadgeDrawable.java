@@ -23,6 +23,7 @@ public class MultiBadgeDrawable extends Drawable {
 
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable[] items =
             new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable[MAX];
+    private final View parent;
     private final int size;
     private final int gap;
     private int count;
@@ -65,6 +66,7 @@ public class MultiBadgeDrawable extends Drawable {
     }
 
     public MultiBadgeDrawable(View parent, int sizePx, int cacheType) {
+        this.parent = parent;
         this.size = sizePx;
         this.gap = AndroidUtilities.dp(1);
         for (int i = 0; i < MAX; i++) {
@@ -88,7 +90,7 @@ public class MultiBadgeDrawable extends Drawable {
         int n = documentIds == null ? 0 : Math.min(MAX, documentIds.length);
         for (int i = 0; i < MAX; i++) {
             if (i < n) {
-                items[i].set(documentIds[i], animated);
+                SupporterSealDrawable.set(parent.getContext(), items[i], documentIds[i], animated);
                 items[i].setParticles(false, animated);
                 if (attached) {
                     items[i].attach();

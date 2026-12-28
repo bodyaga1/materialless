@@ -141,7 +141,7 @@ def test_actual_identity_and_premium_guard(tmp_path):
                 check(id.pattern()==902&&id.status()==901&&id.collectibleStatus()&&!id.premiumStar(),"channel collectible pattern and name");
             }
         }""")
-    subprocess.run([javac, "-d", str(tmp_path), *map(str, files.values()), str(SRC / "ProfileStudioIdentity.java")],
+    subprocess.run([javac, "-d", str(tmp_path), *map(str, files.values()), str(SRC / "ProfileStudioIdentity.java"), str(JAVA / "app/exteraless/badges/SupporterBadge.java")],
                    check=True, timeout=30)
     subprocess.run([java, "-cp", str(tmp_path), "app.exteraless.settingslist.IdentityProbe"], check=True, timeout=30)
 

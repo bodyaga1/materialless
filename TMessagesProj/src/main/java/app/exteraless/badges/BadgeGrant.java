@@ -46,12 +46,43 @@ public final class BadgeGrant {
         if (f == null || f.getParentActivity() == null || id == 0 || !ready(f)) {
             return;
         }
-        BadgesRepository.Entry e = BadgesRepository.INSTANCE.get(id);
-        if (e == null || e.badges.isEmpty()) {
-            addBadge(f, id);
-        } else {
-            showEntryMenu(f, e);
+        if (BadgesRepository.validClientUserId(id) && BadgesConfig.canPublishClientAccess()) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet =
+                    new app.exteraless.settingslist.ExpressiveActionSheet(f.getParentActivity(), f.getResourceProvider(), title(f, id));
+            sheet.addAction(tr("Обычные бейджи", "Manage badges"), R.drawable.msg_emoji_gem, false, () -> openBadges(f, id));
+            sheet.addAction(tr("Выдать печать поддержки", "Issue supporter seal"), R.drawable.msg_gift_premium, false,
+                    () -> promptSupporter(f, id));
+            f.showDialog(sheet);
+            return;
         }
+        openBadges(f, id);
+    }
+
+    private static void openBadges(BaseFragment f, long id) {
+        if (!ready(f)) return;
+        BadgesRepository.Entry e = BadgesRepository.INSTANCE.get(id);
+        if (e == null || e.badges.isEmpty()) addBadge(f, id);
+        else showEntryMenu(f, e);
+    }
+
+    private static void promptSupporter(BaseFragment f, long id) {
+        if (!ready(f) || !BadgesConfig.canPublishClientAccess()) return;
+        prompt(f, tr("Номер печати поддержки", "Supporter seal number"), "", input -> {
+            try {
+                String digits = input.trim();
+                if (digits.startsWith("#")) digits = digits.substring(1);
+                if (!digits.matches("[0-9]{1,9}")) throw new IllegalArgumentException();
+                SupporterBadge supporter = new SupporterBadge(Integer.parseInt(digits),
+                        java.time.LocalDate.now(java.time.ZoneOffset.UTC));
+                if (!BadgesRepository.INSTANCE.grantSupporter(id, supporter)) {
+                    toast(f, false, tr("Номер занят, печать уже выдана или нет свободного места.", "Number in use, seal already issued, or no free badge slot."));
+                    return;
+                }
+                publish(f, tr("Печать выдана: ", "Seal issued: ") + supporter.label());
+            } catch (IllegalArgumentException ex) {
+                toast(f, false, tr("Введи номер от 1 до 999999999", "Enter a number from 1 to 999999999"));
+            }
+        });
     }
 
     private static boolean ready(BaseFragment f) {
@@ -132,6 +163,14 @@ public final class BadgeGrant {
             return;
         }
         final BadgesRepository.Badge badge = e.badges.get(index);
+        if (SupporterBadge.reserved(badge.documentId, badge.text)) {
+            BadgePicker.showActions(f, badge.text, new CharSequence[]{tr("Забрать печать", "Revoke seal")}, which -> {
+                if (ready(f) && changed(f, BadgesRepository.INSTANCE.removeBadge(e, index))) {
+                    publish(f, tr("Печать забрана", "Seal revoked"));
+                }
+            });
+            return;
+        }
         BadgePicker.showActions(f, tr("Бейдж ", "Badge ") + (index + 1), new CharSequence[]{
                 tr("Сменить эмодзи", "Change emoji"),
                 tr("Изменить подпись", "Edit text"),

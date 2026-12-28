@@ -122,7 +122,7 @@ public class BadgesController {
         encoding='utf-8',
     )
     sources = [JAVA / 'app/exteraless/badges' / f'{name}.java'
-               for name in ('BadgesConfig', 'BadgesCrypto', 'BadgesRepository')]
+               for name in ('BadgesConfig', 'BadgesCrypto', 'BadgesRepository', 'SupporterBadge')]
     sources.extend(JAVA / 'com/exteragram/messenger' / f'{name}.java' for name in (
         'api/dto/BadgeDTO', 'api/model/ProfileStatus', 'badges/source/BadgeInfo', 'badges/source/ApiBadgeSource'))
     subprocess.run(['javac', '-encoding', 'UTF-8', '-cp', jars[-1], '-d', out, *out.rglob('*.java'),
@@ -132,7 +132,7 @@ public class BadgesController {
 
 @pytest.mark.parametrize('scenario', [
     'fresh', 'expired', 'damaged', 'future', 'long-session', 'retry', 'shared', 'shared-error',
-    'local-key-client-access',
+    'local-key-client-access', 'supporter-catalogue',
     'reject-old', 'invalid', 'truncated', 'edit', 'remove', 'cold-edit', 'snapshot', 'atomic-cache',
     'close-refresh', 'close-error', 'close-publish', 'close-read-error', 'publish', 'publish-failure',
     'queued-edits', 'during-publish', 'after-publish', 'changed-branch', 'remote-changed', 'limit',

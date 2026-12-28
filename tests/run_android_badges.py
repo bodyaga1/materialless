@@ -35,7 +35,7 @@ def generate(out):
     bindings = between(profile, '    private List<BadgeDTO> displayedBadges', '    private float lastEmojiStatusProgress;')
     bindings = bindings.replace('app.exteraless.badges.', '')
     update = java_block(cell, 'private void updateExtraBadges(')
-    update = update.replace('org.telegram.tgnet.', '').replace('com.exteragram.messenger.api.dto.', '').replace('com.exteragram.messenger.badges.', '')
+    update = update.replace('org.telegram.tgnet.', '').replace('com.exteragram.messenger.api.dto.', '').replace('com.exteragram.messenger.badges.', '').replace('app.exteraless.badges.', '')
     reset = between(cell, '        drawPremium = false;\n', '        drawForwardIcon = false;')
     rtl = between(cell, 'if ((dialogMuted || drawUnmute || dialogMutedProgress > 0) && !drawVerified', '                if (left == 0)')
     ltr = java_block(cell, 'if ((dialogMuted || true)')
@@ -92,6 +92,9 @@ class AnimatedEmojiDrawable {
             canvas.drawRect(getBounds(), paint);
         }
     }
+}
+class SupporterSealDrawable {
+    static void set(android.content.Context c, AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable slot, long id, boolean animated) {slot.set(id, animated);}
 }
 class AnimatedEmojiSpan {
     static class EmojiGroupedSpans {void clearPositions() {}}

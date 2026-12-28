@@ -149,6 +149,55 @@ class BadgesRepositoryTest {
             assert repo.get(-2).documentId == 31;
             return;
         }
+        if (scenario.equals("supporter-catalogue")) {
+            SupporterBadge seal = new SupporterBadge(42, java.time.LocalDate.parse("2026-12-28"));
+            String caption = seal.caption();
+            assert caption.equals("materialless Supporter #0042 · 2026-12-28");
+            assert SupporterBadge.parse(0, caption).equals(seal);
+            assert SupporterBadge.parse(51, caption) == null;
+            assert SupporterBadge.parse(0, caption.replace("2026-12-28", "2026-02-31")) == null;
+            assert SupporterBadge.parse(0, caption.replace("0042", "00042")) == null;
+            assert !repo.grantSupporter(13, seal); // local signing key cannot issue official support
+            assert !repo.addBadge(13, 0, caption);
+            assert !repo.addBadge(13, SupporterBadge.DISPLAY_ID, caption);
+
+            JSONObject record = new JSONObject().put("id", 12).put("doc", 0).put("text", caption);
+            JSONArray users = new JSONArray().put(record);
+            String message = "materialless-badges-v1\n200\n12|0|" + caption + "\n";
+            String catalog = new JSONObject().put("v", 1).put("updated", 200).put("users", users)
+                    .put("sig", BadgesCrypto.sign(BadgesConfig.privateKey(), message)).toString();
+            repo.refresh(BadgesRepositoryTest::done);
+            request("GET").respond(200, catalog);
+            expect(true);
+            assert repo.supporterOf(12) == null;
+            assert repo.badgesOf(12).isEmpty();
+            assert BadgesController.INSTANCE.getApiBadgeSource().getBadge(12, true) == null;
+
+            // Isolate the post-verification path using an authoritative fixture; no owner's private key.
+            Class<?> clazz = Class.forName("app.exteraless.badges.BadgesRepository$Snapshot");
+            var ctor = clazz.getDeclaredConstructor(String.class, long.class, int.class, boolean.class, TreeMap.class);
+            ctor.setAccessible(true);
+            var install = BadgesRepository.class.getDeclaredMethod("install", clazz);
+            install.setAccessible(true);
+            TreeMap<Long, BadgesRepository.Entry> entries = new TreeMap<>();
+            entries.put(12L, new BadgesRepository.Entry(12, 0, caption));
+            install.invoke(repo, ctor.newInstance(catalog, 201L, 15, true, entries));
+            assert seal.equals(repo.supporterOf(12));
+            assert repo.badgesOf(12).get(0).getDocumentId() == SupporterBadge.DISPLAY_ID;
+            assert !repo.setBadge(repo.get(12), 0, 123, "fake edit");
+            assert repo.supporterOf(12).equals(seal);
+            entries.put(13L, new BadgesRepository.Entry(13, 0, caption));
+            install.invoke(repo, ctor.newInstance(catalog, 202L, 15, true, entries));
+            assert repo.supporterOf(12) == null && repo.supporterOf(13) == null;
+            assert repo.badgesOf(12).isEmpty() && repo.badgesOf(13).isEmpty();
+            entries.remove(13L);
+            install.invoke(repo, ctor.newInstance(catalog, 203L, 15, true, entries));
+            assert repo.removeBadge(repo.get(12), 0);
+            assert repo.supporterOf(12) == null;
+            install.invoke(repo, ctor.newInstance(catalog, 204L, 15, false, entries));
+            assert repo.badgesOf(12).isEmpty();
+            return;
+        }
         if (scenario.equals("local-key-client-access")) {
             long key = Long.MIN_VALUE + 12;
             String value = "materialless:client-access:denied";

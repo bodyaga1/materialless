@@ -1059,6 +1059,34 @@
 **Build**
 - Beta 4 includes previous Betas 1–3 and Stable 1.9.3. Android build code 1365; Stable is unchanged.
 
+**Beta 5 updates**
+
+**Numbered 3D supporter seals**
+- Added a branded three-dimensional materialless seal based on the original caramel logo. Drag to rotate it on two axes, with inertia when motion is enabled. Its number is engraved on the back.
+- Tapping an official seal in a message, profile or chat header opens a Material sheet with its serial number, support date and details. Preview it in Settings → materialless → Support the project.
+- The owner can manually issue numbered seals from a user's badge menu. Official status is verified against the signed catalogue; duplicate numbers are not shown as valid. Ordinary badges remain available. Automatic purchases are not connected yet.
+
+**Fixes**
+- Removed an unnecessary forum topic-list refresh on touch-down which could prevent ordinary taps from opening topics. Tap validation during actual row changes remains intact.
+- Added the compatible `elyxcore._plugin_engine` module for zwylib 3.2.1 loading and correct hook-owner lookup during regular and Elyx plugin initialization. Permission checks and isolation remain in place.
+
+**Build**
+- Beta 5 includes all changes from Betas 1–4 and Stable 1.9.3. Android build code 1366; Stable is unchanged.
+
+## 1.9.4-beta.5
+
+**Numbered 3D supporter seals**
+- Added a branded three-dimensional materialless seal based on the original caramel logo. Drag to rotate it on two axes, with inertia when motion is enabled. Its number is engraved on the back.
+- Tapping an official seal in a message, profile or chat header opens a Material sheet with its serial number, support date and details. Preview it in Settings → materialless → Support the project.
+- The owner can manually issue numbered seals from a user's badge menu. Official status is verified against the signed catalogue; duplicate numbers are not shown as valid. Ordinary badges remain available. Automatic purchases are not connected yet.
+
+**Fixes**
+- Removed an unnecessary forum topic-list refresh on touch-down which could prevent ordinary taps from opening topics. Tap validation during actual row changes remains intact.
+- Added the compatible `elyxcore._plugin_engine` module for zwylib 3.2.1 loading and correct hook-owner lookup during regular and Elyx plugin initialization. Permission checks and isolation remain in place.
+
+**Build**
+- Beta 5 includes all changes from Betas 1–4 and Stable 1.9.3. Android build code 1366; Stable is unchanged.
+
 ## 1.9.4-beta.4
 
 **Profiles, media and appearance**

@@ -758,6 +758,14 @@ public class BadgesAdminActivity extends BaseFragment {
             return;
         }
         final BadgesRepository.Badge badge = e.badges.get(index);
+        if (app.exteraless.badges.SupporterBadge.reserved(badge.documentId, badge.text)) {
+            BadgePicker.showActions(this, badge.text, new CharSequence[]{tr("Забрать печать", "Revoke seal")}, which -> {
+                if (ready() && changed(BadgesRepository.INSTANCE.removeBadge(e, index))) {
+                    publish(tr("Печать забрана", "Seal revoked"));
+                }
+            });
+            return;
+        }
         BadgePicker.showActions(this, tr("Бейдж ", "Badge ") + (index + 1), new CharSequence[]{
                 tr("Сменить эмодзи", "Change emoji"),
                 tr("Изменить подпись", "Edit text"),

@@ -4085,14 +4085,15 @@ def _load_plugin_impl(path: str, plugin_id: str, developer_reload_record=None) -
             instance.min_version = _min_version_of(meta)
         except Exception:
             pass
-        plugins[plugin_id] = PluginRecord(module=module, instance=instance, path=path,
-                                          module_name=module_name)
+        record = PluginRecord(module=module, instance=instance, path=path,
+                              module_name=module_name)
+        plugins[plugin_id] = record
         clock.lap("instantiate")
 
         try:
             _assert_execution_policy(path, plugin_id, snapshot[1], meta, True)
             if _overrides(plugin_class, "on_plugin_load"):
-                with plugin_context(plugin_id):
+                with plugin_context(plugin_id), _elyx_loading_hook_scope(plugin_id, record):
                     instance.on_plugin_load()
             _assert_execution_policy(path, plugin_id, snapshot[1], meta, True)
         except Exception:
@@ -4238,6 +4239,76 @@ def _activate_elyx_cached_imports(plugin_id, record, state, source_stat):
     namespace.cached_execution_guard = authorize_cached
 
 
+@contextlib.contextmanager
+def _elyx_loading_hook_scope(plugin_id, record):
+    """The Java SDK map is published only after load_plugin returns."""
+    previous = getattr(_context_state, "elyx_loading_hooks", None)
+    _context_state.elyx_loading_hooks = (plugin_id, record, object())
+    try:
+        yield
+    finally:
+        _context_state.elyx_loading_hooks = previous
+
+
+def _elyx_loading_hook_record(plugin_id, token):
+    scope = getattr(_context_state, "elyx_loading_hooks", None)
+    if (type(plugin_id) is not str or scope is None or scope[0] != plugin_id
+            or scope[2] is not token or current_plugin_id() != plugin_id
+            or plugins.get(plugin_id) is not scope[1]
+            or getattr(_context_state, "teardown_imports", None) is not None):
+        return None
+    # A library may act for its calling plugin, but not for a plugin absent
+    # from the real call stack. Do not infer identity from mutable module names.
+    frame = sys._getframe(1)
+    barrier = getattr(_context_state, "import_barrier", None)
+    for _ in range(_MAX_FRAMES):
+        if frame is None or frame is barrier:
+            break
+        if _owner_of_frame(frame) == plugin_id:
+            return scope[1] if plugins.get(plugin_id) is scope[1] else None
+        frame = frame.f_back
+    return None
+
+
+class _ElyxLoadingHookOwner:
+    """Only the hook operations used by Elyx library adapters, not an engine."""
+    __slots__ = ("_plugin_id", "_token")
+
+    def __init__(self, plugin_id, token):
+        self._plugin_id = plugin_id
+        self._token = token
+
+    def hook_method(self, *args, **kwargs):
+        record = _elyx_loading_hook_record(self._plugin_id, self._token)
+        if record is None:
+            return None
+        # The existing BasePlugin path keeps Java permission, target and
+        # lifecycle checks. Never elevate or publish the trial instance.
+        return BasePlugin.hook_method(record.instance, *args, **kwargs)
+
+    def unhook_method(self, unhook=None, unhook_obj=None):
+        record = _elyx_loading_hook_record(self._plugin_id, self._token)
+        if record is None:
+            return None
+        value = unhook if unhook is not None else unhook_obj
+        if value is None:
+            return None
+        # A pre-publication compatibility handle can retire only hooks that
+        # were tracked by this exact plugin instance.
+        tracked = record.instance._exteraless_state("_exteraless_method_hook_ids", list)
+        ids = [str(value)] if isinstance(value, str) else [str(item) for item in value]
+        if _elyx_loading_hook_record(self._plugin_id, self._token) is not record:
+            return None
+        return BasePlugin.unhook_method(record.instance, [item for item in ids if item in tracked])
+
+
+def _compat_elyx_hook_owner(plugin_id, default=None):
+    scope = getattr(_context_state, "elyx_loading_hooks", None)
+    if scope is None or _elyx_loading_hook_record(plugin_id, scope[2]) is None:
+        return default
+    return _ElyxLoadingHookOwner(plugin_id, scope[2])
+
+
 def _load_elyx_plugin(path: str, plugin_id: str, clock=None, developer_reload_record=None) -> str:
     """Structured .elyx/.eaf plugins delegate to elyx_runtime (owned elsewhere).
 
@@ -4304,7 +4375,7 @@ def _load_elyx_plugin(path: str, plugin_id: str, clock=None, developer_reload_re
                 raise RuntimeError("Elyx runtime did not register the plugin")
             _assert_execution_policy(path, plugin_id, state.digest, state.metainfo, True)
             if _overrides(type(record.instance), "on_plugin_load"):
-                with plugin_context(plugin_id):
+                with plugin_context(plugin_id), _elyx_loading_hook_scope(plugin_id, record):
                     record.instance.on_plugin_load()
             _assert_execution_policy(path, plugin_id, state.digest, state.metainfo, True)
             # Publication is journaled with the source/permissions before Java's

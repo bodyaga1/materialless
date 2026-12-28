@@ -755,7 +755,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         drawPremium = true;
         nameLayoutEllipsizeByGradient = true;
         emojiStatus.center = LocaleController.isRTL;
-        emojiStatus.set(badges.get(0).getDocumentId(), false);
+        app.exteraless.badges.SupporterSealDrawable.set(getContext(), emojiStatus, badges.get(0).getDocumentId(), false);
         emojiStatus.setParticles(false, false);
         updateExtraBadges(badges);
         return true;
@@ -769,7 +769,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     extraBadges[i] = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(this, dp(22));
                     extraBadges[i].setCurrentAccount(currentAccount);
                 }
-                extraBadges[i].set(all.get(i + 1).getDocumentId(), false);
+                app.exteraless.badges.SupporterSealDrawable.set(getContext(), extraBadges[i], all.get(i + 1).getDocumentId(), false);
                 extraBadges[i].setParticles(false, false);
                 if (attachedToWindow) {
                     extraBadges[i].attach();

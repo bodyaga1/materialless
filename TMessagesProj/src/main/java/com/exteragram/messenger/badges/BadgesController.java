@@ -100,7 +100,7 @@ public final class BadgesController {
         }
         SharedPreferences preferences = prefs();
         long documentId = preferences.getLong(KEY_DOCUMENT + id, 0);
-        if (documentId == 0) {
+        if (documentId == 0 || documentId == app.exteraless.badges.SupporterBadge.DISPLAY_ID) {
             return null;
         }
         return new BadgeDTO(documentId, preferences.getString(KEY_TEXT + id, null));
@@ -200,6 +200,14 @@ public final class BadgesController {
         if (user == null || badge == null) {
             return;
         }
+        if (badge.getDocumentId() == app.exteraless.badges.SupporterBadge.DISPLAY_ID) {
+            app.exteraless.badges.SupporterBadge verified = app.exteraless.badges.BadgesRepository.INSTANCE.supporterOf(user.id);
+            if (verified != null && verified.caption().equals(badge.getText())
+                    && !user.scam && !user.fake && !user.verified) {
+                app.exteraless.badges.SupporterSheet.show(fragment, user, verified);
+            }
+            return;
+        }
         showBadgeBulletin(fragment, badge, formatBadgeText(badge, UserObject.getUserName(user)), resourcesProvider, account, containerLayout);
     }
 
@@ -212,6 +220,7 @@ public final class BadgesController {
     private void showBadgeBulletin(BaseFragment fragment, BadgeDTO badge, CharSequence text,
                                    Theme.ResourcesProvider resourcesProvider, int account,
                                    FrameLayout containerLayout) {
+        if (badge.getDocumentId() == app.exteraless.badges.SupporterBadge.DISPLAY_ID) return;
         BulletinFactory factory = containerLayout != null
                 ? BulletinFactory.of(containerLayout, resourcesProvider)
                 : BulletinFactory.of(fragment);

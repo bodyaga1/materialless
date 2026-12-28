@@ -89,6 +89,7 @@ public final class BadgesRepository {
     private static final String CLIENT_ACCESS_DENIED = "materialless:client-access:denied";
 
     private final HashSet<Long> deniedClientUsers = new HashSet<>();
+    private final HashMap<Long, SupporterBadge> officialSupporters = new HashMap<>();
     private final TreeMap<Long, Entry> entries = new TreeMap<>();
     private final ArrayDeque<Publication> publications = new ArrayDeque<>();
     private Download download;
@@ -174,7 +175,16 @@ public final class BadgesRepository {
         Entry e = entries.get(id);
         if (e == null) return Collections.emptyList();
         ArrayList<BadgeDTO> result = new ArrayList<>(e.badges.size());
-        for (Badge b : e.badges) result.add(new BadgeDTO(b.documentId, b.text));
+        for (Badge b : e.badges) {
+            if (SupporterBadge.reserved(b.documentId, b.text)) {
+                SupporterBadge supporter = SupporterBadge.parse(b.documentId, b.text);
+                if (supporter != null && supporter.equals(officialSupporters.get(id))) {
+                    result.add(new BadgeDTO(SupporterBadge.DISPLAY_ID, supporter.caption()));
+                }
+            } else {
+                result.add(new BadgeDTO(b.documentId, b.text));
+            }
+        }
         return Collections.unmodifiableList(result);
     }
 
@@ -183,6 +193,66 @@ public final class BadgesRepository {
         if (isAccessRecord(userId)) return null;
         Entry e = entries.get(userId);
         return e == null ? null : new Entry(e.id, e.badges);
+    }
+
+    /** Only the official signed snapshot, not an unsaved edit or local/plugin badge, confers support status. */
+    public synchronized SupporterBadge supporterOf(long id) {
+        initialize();
+        SupporterBadge verified = officialSupporters.get(id);
+        Entry current = entries.get(id);
+        if (verified == null || current == null) return null;
+        for (Badge badge : current.badges) {
+            if (verified.equals(SupporterBadge.parse(badge.documentId, badge.text))) return verified;
+        }
+        return null;
+    }
+
+    /** Manual issuance through the existing owner's signed publication workflow. */
+    public synchronized boolean grantSupporter(long id, SupporterBadge supporter) {
+        initialize();
+        if (!BadgesConfig.canPublishClientAccess() || !validClientUserId(id) || supporter == null) return false;
+        Entry old = entries.get(id);
+        if (old != null && old.badges.size() >= MAX_BADGES) return false;
+        for (Entry entry : entries.values()) {
+            for (Badge badge : entry.badges) {
+                SupporterBadge existing = SupporterBadge.parse(badge.documentId, badge.text);
+                if (existing != null && (entry.id == id || existing.number == supporter.number)) return false;
+            }
+        }
+        // Pending revocations must not allow the same serial to be sold to another user.
+        for (SupporterBadge existing : officialSupporters.values()) {
+            if (existing.number == supporter.number) return false;
+        }
+        ArrayList<Badge> list = old == null ? new ArrayList<>() : new ArrayList<>(old.badges);
+        list.add(new Badge(0, supporter.caption()));
+        entries.put(id, new Entry(id, list));
+        edited();
+        return true;
+    }
+
+    private boolean updateSupporters(Snapshot snapshot) {
+        HashMap<Long, SupporterBadge> next = new HashMap<>();
+        HashMap<Integer, Integer> counts = new HashMap<>();
+        if (snapshot.authoritative) {
+            for (Entry entry : snapshot.entries.values()) {
+                if (!validClientUserId(entry.id)) continue;
+                SupporterBadge only = null;
+                int total = 0;
+                for (Badge badge : entry.badges) {
+                    SupporterBadge supporter = SupporterBadge.parse(badge.documentId, badge.text);
+                    if (supporter == null) continue;
+                    counts.merge(supporter.number, 1, Integer::sum);
+                    only = supporter;
+                    total++;
+                }
+                if (total == 1) next.put(entry.id, only);
+            }
+            next.values().removeIf(badge -> counts.get(badge.number) != 1);
+        }
+        if (next.equals(officialSupporters)) return false;
+        officialSupporters.clear();
+        officialSupporters.putAll(next);
+        return true;
     }
 
     public static boolean validClientUserId(long userId) {
@@ -250,7 +320,9 @@ public final class BadgesRepository {
     }
 
     public synchronized boolean setBadge(Entry shown, int index, long doc, String text) {
-        if (!matches(shown) || index < 0 || index >= shown.badges.size()) return false;
+        if (!matches(shown) || index < 0 || index >= shown.badges.size()
+                || SupporterBadge.reserved(doc, text)
+                || SupporterBadge.reserved(shown.badges.get(index).documentId, shown.badges.get(index).text)) return false;
         setBadge(shown.id, index, doc, text);
         return true;
     }
@@ -269,7 +341,7 @@ public final class BadgesRepository {
 
     /** Старое поведение: заменяет все бейджи пользователя одним. */
     public synchronized void put(long userId, long documentId, String text) {
-        if (isAccessRecord(userId)) return;
+        if (isAccessRecord(userId) || SupporterBadge.reserved(documentId, text)) return;
         initialize();
         entries.put(userId, new Entry(userId, documentId, text));
         edited();
@@ -277,7 +349,7 @@ public final class BadgesRepository {
 
     /** @return false, если у пользователя уже {@link #MAX_BADGES} бейджа. */
     public synchronized boolean addBadge(long userId, long documentId, String text) {
-        if (isAccessRecord(userId)) return false;
+        if (isAccessRecord(userId) || SupporterBadge.reserved(documentId, text)) return false;
         initialize();
         Entry old = entries.get(userId);
         ArrayList<Badge> list = old == null ? new ArrayList<>() : new ArrayList<>(old.badges);
@@ -291,10 +363,11 @@ public final class BadgesRepository {
     }
 
     public synchronized void setBadge(long userId, int index, long documentId, String text) {
-        if (isAccessRecord(userId)) return;
+        if (isAccessRecord(userId) || SupporterBadge.reserved(documentId, text)) return;
         initialize();
         Entry old = entries.get(userId);
-        if (old == null || index < 0 || index >= old.badges.size()) {
+        if (old == null || index < 0 || index >= old.badges.size()
+                || SupporterBadge.reserved(old.badges.get(index).documentId, old.badges.get(index).text)) {
             return;
         }
         ArrayList<Badge> list = new ArrayList<>(old.badges);
@@ -339,7 +412,13 @@ public final class BadgesRepository {
             if (isAccessRecord(e.id) || e.badges.isEmpty()) {
                 continue;
             }
-            badges.put(e.id, new BadgeInfo(new BadgeDTO(e.documentId, e.text), ProfileStatus.DEFAULT, false));
+            // The compatibility API only exposes real Telegram emoji IDs.
+            for (Badge badge : e.badges) {
+                if (!SupporterBadge.reserved(badge.documentId, badge.text)) {
+                    badges.put(e.id, new BadgeInfo(new BadgeDTO(badge.documentId, badge.text), ProfileStatus.DEFAULT, false));
+                    break;
+                }
+            }
         }
         BadgesController.INSTANCE.getApiBadgeSource().replaceAll(badges);
     }
@@ -414,7 +493,8 @@ public final class BadgesRepository {
         entries.clear();
         entries.putAll(snapshot.entries);
         apply();
-        if (updateClientAccess(snapshot) || changed) notifyChanged();
+        boolean supporterChanged = updateSupporters(snapshot);
+        if (updateClientAccess(snapshot) || changed || supporterChanged) notifyChanged();
     }
 
     private static String buildSigned(Publication publication, long updated) throws Exception {
@@ -606,9 +686,10 @@ public final class BadgesRepository {
                     verifiedJson = json;
                     if (revision == job.revision) dirty = false;
                     saveCache(json, null, job.minutes);
-                    if (BadgesConfig.isOfficialCatalog(job.repo, job.branch, job.path)
-                            && updateClientAccess(parse(json))) {
-                        notifyChanged();
+                    if (BadgesConfig.isOfficialCatalog(job.repo, job.branch, job.path)) {
+                        Snapshot published = parse(json);
+                        boolean supporterChanged = updateSupporters(published);
+                        if (updateClientAccess(published) || supporterChanged) notifyChanged();
                     }
                 }
             } catch (Exception e) {
