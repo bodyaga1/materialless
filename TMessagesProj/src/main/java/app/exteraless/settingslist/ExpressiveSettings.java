@@ -80,11 +80,14 @@ public final class ExpressiveSettings {
         void openAbout();
 
         boolean aboutLongPress();
+
+        default void openSupporter(int account, long userId) {}
     }
 
     private static final int H_CARD = 112;
 
     private final Context context;
+    private final Actions actions;
     private final ColorSource colors;
     private final int titleHeightDp;
     public final boolean largeCards;
@@ -113,6 +116,7 @@ public final class ExpressiveSettings {
     private final View profilePattern;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable patternEmoji;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable statusEmoji;
+    private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable supporterSeal;
     private MessagesController.PeerColor profileColor;
     private int avatarPaletteSeed, avatarPaletteGeneration;
     private final AvatarPalette avatarPalette;
@@ -153,6 +157,7 @@ public final class ExpressiveSettings {
 
     public ExpressiveSettings(Context context, Actions actions, ColorSource colors) {
         this.context = context;
+        this.actions = actions;
         this.colors = colors;
         largeCards = BuiltInFeatures.largeCards();
         final android.content.res.Configuration config = context.getResources().getConfiguration();
@@ -240,11 +245,13 @@ public final class ExpressiveSettings {
             protected void onAttachedToWindow() {
                 super.onAttachedToWindow();
                 statusEmoji.attach();
+                supporterSeal.attach();
             }
 
             @Override
             protected void onDetachedFromWindow() {
                 statusEmoji.detach();
+                supporterSeal.detach();
                 super.onDetachedFromWindow();
             }
         };
@@ -253,6 +260,7 @@ public final class ExpressiveSettings {
         nameView.setMaxLines(largeCards ? 2 : 1);
         nameView.setDrawablePadding(dp(5));
         statusEmoji = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(nameView, dp(24), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD);
+        supporterSeal = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(nameView, dp(24), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD);
         column.addView(nameView, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
         subView = text(13, false, 1);
         column.addView(subView, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(2), 0, 0));
@@ -544,6 +552,21 @@ public final class ExpressiveSettings {
         statusEmoji.setColor(badge == null && statusEmoji.getDrawable() != null
                 && !(statusEmoji.getDrawable() instanceof AnimatedEmojiDrawable) ? profilePatternColor : null);
         nameView.setRightDrawable(statusEmoji.isEmpty() ? null : statusEmoji);
+
+        supporterSeal.setCurrentAccount(account);
+        app.exteraless.badges.SupporterBadge seal = user == null || user.scam || user.fake || user.verified
+                ? null : app.exteraless.badges.BadgesRepository.INSTANCE.supporterOf(user.id);
+        if (seal != null) {
+            app.exteraless.badges.SupporterSealDrawable.set(nameView, supporterSeal,
+                    app.exteraless.badges.SupporterBadge.DISPLAY_ID, false);
+            nameView.setRightDrawable2(supporterSeal);
+            long supporterUserId = user.id;
+            nameView.setRightDrawable2OnClick(v -> actions.openSupporter(account, supporterUserId));
+        } else {
+            supporterSeal.set((Drawable) null, false);
+            nameView.setRightDrawable2(null);
+            nameView.setRightDrawable2OnClick(null);
+        }
     }
 
     // ---------------------------------------------------------------- цвета

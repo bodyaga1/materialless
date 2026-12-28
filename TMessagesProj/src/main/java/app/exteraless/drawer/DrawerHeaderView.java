@@ -77,6 +77,10 @@ public class DrawerHeaderView extends FrameLayout {
     private final ImageView proxyIcon;
     private final AnimatedTextView proxyTextView;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable premiumStatusDrawable;
+    private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable supporterSeal;
+    private final app.exteraless.badges.BadgesRepository.Listener supporterBadgesChanged = () -> {
+        if (isAttachedToWindow()) updateUserInfo();
+    };
 
     private boolean chevronExpanded;
     private int lastProxyState = -1;
@@ -86,6 +90,7 @@ public class DrawerHeaderView extends FrameLayout {
     private Runnable onNavigateToProfile;
     private Runnable onProxyClick;
     private Runnable onStatusClick;
+    private Runnable onSupporterClick;
     private Runnable onThemeToggle;
     private Runnable onThemeToggleLongClick;
 
@@ -183,6 +188,10 @@ public class DrawerHeaderView extends FrameLayout {
                 Gravity.LEFT | Gravity.TOP, 16.0f, 0.0f, 64.0f, 0.0f));
 
         premiumStatusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(nameView, AndroidUtilities.dp(22.0f));
+        supporterSeal = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(nameView, AndroidUtilities.dp(22.0f));
+        nameView.setRightDrawable2OnClick(v -> {
+            if (onSupporterClick != null) onSupporterClick.run();
+        });
         nameView.setRightDrawable(premiumStatusDrawable);
         nameView.setRightDrawableOnClick(v -> {
             if (onStatusClick != null) {
@@ -239,6 +248,10 @@ public class DrawerHeaderView extends FrameLayout {
         this.onStatusClick = onStatusClick;
     }
 
+    public void setOnSupporterClick(Runnable onSupporterClick) {
+        this.onSupporterClick = onSupporterClick;
+    }
+
     public void setOnThemeToggle(Runnable onThemeToggle) {
         this.onThemeToggle = onThemeToggle;
     }
@@ -281,6 +294,8 @@ public class DrawerHeaderView extends FrameLayout {
         final int account = UserConfig.selectedAccount;
         final TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
         if (user == null) {
+            supporterSeal.set((Drawable) null, false);
+            nameView.setRightDrawable2(null);
             return;
         }
         avatarDrawable.setInfo(account, user);
@@ -316,6 +331,17 @@ public class DrawerHeaderView extends FrameLayout {
         premiumStatusDrawable.setParticles(DialogObject.isEmojiStatusCollectible(user.emoji_status), true);
         premiumStatusDrawable.setColor(statusColor);
         nameView.setRightDrawable(emojiStatusId != 0 || premium ? premiumStatusDrawable : null);
+        supporterSeal.setCurrentAccount(account);
+        app.exteraless.badges.SupporterBadge seal = user.scam || user.fake || user.verified ? null
+                : app.exteraless.badges.BadgesRepository.INSTANCE.supporterOf(user.id);
+        if (seal != null) {
+            app.exteraless.badges.SupporterSealDrawable.set(nameView, supporterSeal,
+                    app.exteraless.badges.SupporterBadge.DISPLAY_ID, false);
+            nameView.setRightDrawable2(supporterSeal);
+        } else {
+            supporterSeal.set((Drawable) null, false);
+            nameView.setRightDrawable2(null);
+        }
 
         updateProxyStatus();
     }
@@ -370,6 +396,9 @@ public class DrawerHeaderView extends FrameLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         premiumStatusDrawable.attach();
+        supporterSeal.attach();
+        app.exteraless.badges.BadgesRepository.INSTANCE.addListener(supporterBadgesChanged);
+        updateUserInfo();
         if (themeToggleView.isPlaying() || DialogsActivity.switchingTheme) {
             return;
         }
@@ -380,6 +409,8 @@ public class DrawerHeaderView extends FrameLayout {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         premiumStatusDrawable.detach();
+        supporterSeal.detach();
+        app.exteraless.badges.BadgesRepository.INSTANCE.removeListener(supporterBadgesChanged);
     }
 
     // ---- переключатель темы ----

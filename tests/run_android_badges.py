@@ -94,7 +94,7 @@ class AnimatedEmojiDrawable {
     }
 }
 class SupporterSealDrawable {
-    static void set(android.content.Context c, AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable slot, long id, boolean animated) {slot.set(id, animated);}
+    static void set(android.view.View c, AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable slot, long id, boolean animated) {slot.set(id, animated);}
 }
 class AnimatedEmojiSpan {
     static class EmojiGroupedSpans {void clearPositions() {}}

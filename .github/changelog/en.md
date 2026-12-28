@@ -1,3 +1,27 @@
+## 1.9.4 v6
+
+**3D supporter seal**
+- Redesigned the reverse face: a chocolate flower with a centered engraved number and no duplicate paper plane. Corrected the outline and bevel alignment during rotation.
+- The seal makes a full turn when opened. While idle it occasionally reveals the reverse and returns to the front, varying direction, tilt, speed and pauses.
+- Touching immediately interrupts automatic rotation. After manual rotation, the seal smoothly returns to the front after a brief delay.
+- Added animated stars beside the seal in chats, profiles, chat list, settings, drawer and detail sheet. Particles slow during rotation; effects respect motion and visibility settings.
+- The numbered seal stays alongside ordinary emoji status in the chat list. Profiles, chat list and settings refresh the seal when the verified catalogue changes. Authenticity checks and Telegram warning precedence are preserved. Automatic purchases are not connected yet.
+
+**Build**
+- Beta 6 includes all changes from Betas 1–5 and Stable 1.9.3. Android build code 1367; Stable is unchanged.
+
+## 1.9.4-beta.6
+
+**3D supporter seal**
+- Redesigned the reverse face: a chocolate flower with a centered engraved number and no duplicate paper plane. Corrected the outline and bevel alignment during rotation.
+- The seal makes a full turn when opened. While idle it occasionally reveals the reverse and returns to the front, varying direction, tilt, speed and pauses.
+- Touching immediately interrupts automatic rotation. After manual rotation, the seal smoothly returns to the front after a brief delay.
+- Added animated stars beside the seal in chats, profiles, chat list, settings, drawer and detail sheet. Particles slow during rotation; effects respect motion and visibility settings.
+- The numbered seal stays alongside ordinary emoji status in the chat list. Profiles, chat list and settings refresh the seal when the verified catalogue changes. Authenticity checks and Telegram warning precedence are preserved. Automatic purchases are not connected yet.
+
+**Build**
+- Beta 6 includes all changes from Betas 1–5 and Stable 1.9.3. Android build code 1367; Stable is unchanged.
+
 ## 1.9.4 v5
 
 **Numbered 3D supporter seals**

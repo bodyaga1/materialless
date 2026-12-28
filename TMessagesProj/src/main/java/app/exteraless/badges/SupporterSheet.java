@@ -101,7 +101,7 @@ public final class SupporterSheet extends BottomSheet {
         content.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
 
-        SupporterSealView seal = new SupporterSealView(context, badge, style.primary);
+        SupporterSealView seal = new SupporterSealView(context, badge, fragment.getResourceProvider());
         int height = Math.min(244, Math.max(164, (int) (org.telegram.messenger.AndroidUtilities.displaySize.y /
                 org.telegram.messenger.AndroidUtilities.density * .29f)));
         content.addView(seal, LayoutHelper.createLinear(-1, height));

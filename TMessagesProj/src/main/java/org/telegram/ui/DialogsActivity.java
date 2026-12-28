@@ -2951,6 +2951,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     private NotificationCenter.ObserversGroup observersGroup;
 
+    private final app.exteraless.badges.BadgesRepository.Listener supporterBadgesChanged = () -> {
+        if (!isFinished && fragmentView != null) updateVisibleRows(MessagesController.UPDATE_MASK_EMOJI_STATUS, false);
+    };
+
     @Override
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
@@ -3117,6 +3121,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         additionFloatingButtonOffset = hasMainTabs && MainTabsLayout.isBottomNavigationVisible() ? dp(app.exteraless.appearance.MainTabsUiHelper.getTabsFabOffsetDp()) : 0;
 
         LastSeenHelper.preload();
+        app.exteraless.badges.BadgesRepository.INSTANCE.addListener(supporterBadgesChanged);
 
         return true;
     }
@@ -3261,6 +3266,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onFragmentDestroy() {
+        app.exteraless.badges.BadgesRepository.INSTANCE.removeListener(supporterBadgesChanged);
         AndroidUtilities.cancelRunOnUIThread(resortAfterTopicsLoaded);
         super.onFragmentDestroy();
         removeSelectAllObserver();

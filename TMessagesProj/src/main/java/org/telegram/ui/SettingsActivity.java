@@ -250,6 +250,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private boolean pendingItemsUpdateAnimated;
     private NotificationCenter.ObserversGroup observersGroup;
 
+    private final app.exteraless.badges.BadgesRepository.Listener supporterBadgesChanged = () -> {
+        if (!isFinished && !isPaused() && fragmentView != null) setInfo();
+    };
+
     @Override
     public boolean onFragmentCreate() {
         if (observersGroup != null) {
@@ -269,7 +273,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         additionNavigationBarHeight = hasMainTabs ? dp(app.exteraless.appearance.MainTabsUiHelper.getTabsViewHeightDp()) : 0;
-        return super.onFragmentCreate();
+        boolean created = super.onFragmentCreate();
+        if (created) app.exteraless.badges.BadgesRepository.INSTANCE.addListener(supporterBadgesChanged);
+        return created;
     }
 
     @Override
@@ -698,6 +704,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
 
                 @Override
+                public void openSupporter(int account, long userId) {
+                    if (currentAccount == account && getUserConfig().getClientUserId() == userId
+                            && app.exteraless.badges.BadgesRepository.INSTANCE.supporterOf(userId) != null) {
+                        app.exteraless.badges.SupporterSheet.showSelf(SettingsActivity.this);
+                    }
+                }
+
+                @Override
                 public boolean aboutLongPress() {
                     return versionView.performLongClick();
                 }
@@ -730,6 +744,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public void onFragmentDestroy() {
+        app.exteraless.badges.BadgesRepository.INSTANCE.removeListener(supporterBadgesChanged);
         super.onFragmentDestroy();
         if (observersGroup != null) {
             observersGroup.removeAllObservers();

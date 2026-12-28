@@ -82,7 +82,8 @@ public final class BadgesController {
         }
         // Keep the public lookup as the fallback for plugins providing a single badge.
         BadgeDTO single = getBadge(object);
-        return single == null ? java.util.Collections.<BadgeDTO>emptyList() : java.util.Collections.singletonList(single);
+        return single == null || single.getDocumentId() == app.exteraless.badges.SupporterBadge.DISPLAY_ID
+                ? java.util.Collections.<BadgeDTO>emptyList() : java.util.Collections.singletonList(single);
     }
 
     public ApiBadgeSource getApiBadgeSource() {

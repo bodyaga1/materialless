@@ -60,4 +60,21 @@ final class SupporterSealGeometry {
     static float wrap(float angle) {
         return angle % 360f;
     }
+
+    /** Eased half-turn, short hold at the reverse face, eased return. */
+    static float showcaseProgress(float t) {
+        if (t <= 0f) return 0f;
+        if (t >= 1f) return 1f;
+        if (t >= .42f && t <= .58f) return .5f;
+        boolean second = t > .58f;
+        float leg = second ? (t - .58f) / .42f : t / .42f;
+        return (second ? .5f : 0f) + .25f * (1f - (float) Math.cos(Math.PI * leg));
+    }
+
+    /** Rotate back through the shorter arc, not a nearly complete revolution. */
+    static float nearestRest(float angle) {
+        angle = wrap(angle);
+        return angle > 180f ? 360f : angle < -180f ? -360f : 0f;
+    }
+
 }

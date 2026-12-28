@@ -8,16 +8,23 @@ import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.RectF;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
+
+import java.util.concurrent.ThreadLocalRandom;
 
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.appearance.FloatingDockConfig;
+import org.telegram.messenger.LiteMode;
+import org.telegram.messenger.SharedConfig;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.Premium.StarParticlesView;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
@@ -34,22 +41,50 @@ final class SupporterSealView extends View {
     private final int[] sideOrder = new int[N * (RINGS - 1)];
     private final float[] depth = new float[sideOrder.length];
     private final int[] shade = new int[sideOrder.length];
-    private final Bitmap bitmap;
+    private final Bitmap bitmap, backside;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Path path = new Path();
     private final Matrix matrix = new Matrix();
     private final String number;
-    private final int particleColor;
+    private final StarParticlesView.Drawable particles;
+    private static final long RETURN_DELAY_MS = 1400;
+    private boolean returnPending, idlePending, opening = true;
+    private final Rect visibleRect = new Rect();
+    private final Runnable idleTurn = this::startIdleTurn;
+    private final Runnable returnToFront = () -> {
+        returnPending = false;
+        if (!isAttachedToWindow() || this.velocity != null) return;
+        returnHome();
+    };
     private float yaw, pitch, downX, downY, lastX, lastY;
     private boolean dragging;
     private VelocityTracker velocity;
     private ValueAnimator motion;
 
-    SupporterSealView(Context context, SupporterBadge badge, int particleColor) {
+    SupporterSealView(Context context, SupporterBadge badge, Theme.ResourcesProvider resourcesProvider) {
         super(context);
         bitmap = SupporterSealDrawable.artwork(context);
+        backside = SupporterSealDrawable.backside(context);
         number = badge == null ? null : badge.label();
-        this.particleColor = particleColor;
+        // Reuse the same Telegram star renderer configured by exteraGram's
+        // SupporterArrowView, without importing its branded arrow or GL model.
+        int count = switch (SharedConfig.getDevicePerformanceClass()) {
+            case SharedConfig.PERFORMANCE_CLASS_HIGH -> 90;
+            case SharedConfig.PERFORMANCE_CLASS_AVERAGE -> 50;
+            default -> 25;
+        };
+        particles = new StarParticlesView.Drawable(count);
+        particles.type = 100;
+        particles.roundEffect = true;
+        particles.useGradient = false;
+        particles.useBlur = false;
+        particles.forceMaxAlpha = true;
+        particles.checkBounds = true;
+        particles.size1 = 4;
+        particles.k1 = particles.k2 = particles.k3 = .98f;
+        particles.colorKey = Theme.key_featuredStickers_addButton;
+        particles.resourcesProvider = resourcesProvider;
+        particles.init();
         if (bitmap != null) {
             source[2] = source[4] = bitmap.getWidth();
             source[5] = source[7] = bitmap.getHeight();
@@ -62,13 +97,108 @@ final class SupporterSealView extends View {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (MaterialMotion.enabled() && yaw == 0 && pitch == 0) animateRotation(-24, 10, 0, 0, 420);
+        opening = true;
+        yaw = pitch = 0;
+        invalidate();
     }
 
     @Override protected void onDetachedFromWindow() {
+        removeCallbacks(returnToFront);
+        returnPending = false;
+        cancelIdleTurn();
         stopMotion();
         finishTouch();
         super.onDetachedFromWindow();
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        float extent = Math.min(w, h);
+        particles.rect.set(w / 2f - extent * .40f, h / 2f - extent * .37f,
+                w / 2f + extent * .40f, h / 2f + extent * .37f);
+        particles.rect2.set(0, 0, w, h);
+        particles.resetPositions();
+    }
+
+    private void scheduleReturn() {
+        removeCallbacks(returnToFront);
+        returnPending = true;
+        postDelayed(returnToFront, RETURN_DELAY_MS);
+    }
+
+    private boolean canAutoRotate() {
+        return isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE
+                && MaterialMotion.enabled() && getLocalVisibleRect(visibleRect) && velocity == null;
+    }
+
+    private void cancelIdleTurn() {
+        removeCallbacks(idleTurn);
+        idlePending = false;
+    }
+
+    private void maybeScheduleIdleTurn() {
+        if (idlePending || returnPending || velocity != null || motion != null && motion.isRunning()
+                || !canAutoRotate()) return;
+        idlePending = true;
+        postDelayed(idleTurn, opening ? 240 : ThreadLocalRandom.current().nextLong(2500, 5201));
+    }
+
+    private void startIdleTurn() {
+        idlePending = false;
+        if (returnPending || !canAutoRotate() || motion != null && motion.isRunning()) return;
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        boolean intro = opening;
+        opening = false;
+        float direction = random.nextBoolean() ? 1f : -1f;
+        boolean reverse = !intro && random.nextBoolean();
+        float tilt = random.nextFloat() * 22f - 11f;
+        // A slow front-to-back turn, a moment to see the engraving, and a
+        // return to the front. Alternate full revolutions and reverse turns.
+        stopMotion();
+        motion = ValueAnimator.ofFloat(0f, 1f);
+        motion.setDuration(intro ? 2100 : random.nextLong(2400, 3401));
+        motion.setInterpolator(new LinearInterpolator());
+        motion.addUpdateListener(a -> {
+            if (!canAutoRotate()) {
+                stopMotion();
+                yaw = pitch = 0;
+                invalidate();
+                return;
+            }
+            float t = (float) a.getAnimatedValue();
+            float progress = SupporterSealGeometry.showcaseProgress(t);
+            yaw = SupporterSealGeometry.wrap(direction * 360f *
+                    (reverse && progress > .5f ? 1f - progress : progress));
+            pitch = t == 1f ? 0f : tilt * (float) Math.sin(Math.PI * progress);
+            invalidate();
+        });
+        motion.start();
+    }
+
+    @Override public void onVisibilityAggregated(boolean visible) {
+        super.onVisibilityAggregated(visible);
+        if (!visible) {
+            removeCallbacks(returnToFront);
+            returnPending = false;
+            cancelIdleTurn();
+            stopMotion();
+            finishTouch();
+            yaw = pitch = 0;
+        } else {
+            invalidate();
+        }
+    }
+
+    private void returnHome() {
+        if (MaterialMotion.enabled() && isAttachedToWindow() && isShown()
+                && getWindowVisibility() == VISIBLE && getLocalVisibleRect(visibleRect)) {
+            animateRotation(yaw, pitch, SupporterSealGeometry.nearestRest(yaw),
+                    SupporterSealGeometry.nearestRest(pitch), 580);
+        } else {
+            stopMotion();
+            yaw = pitch = 0;
+            invalidate();
+        }
     }
 
     private void stopMotion() {
@@ -95,6 +225,10 @@ final class SupporterSealView extends View {
     @Override public boolean onTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                removeCallbacks(returnToFront);
+                returnPending = false;
+                cancelIdleTurn();
+                opening = false;
                 stopMotion();
                 finishTouch();
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
@@ -108,6 +242,7 @@ final class SupporterSealView extends View {
                 if (velocity == null) return false;
                 if (event.getPointerCount() != 1) {
                     finishTouch();
+                    scheduleReturn();
                     return true;
                 }
                 velocity.addMovement(event);
@@ -134,14 +269,18 @@ final class SupporterSealView extends View {
                             animateRotation(yaw, pitch, yaw + dyaw, pitch + dpitch, 450);
                         }
                     } else if (!dragging) {
+                        finishTouch();
                         performClick();
+                        return true;
                     }
                 }
                 finishTouch();
+                scheduleReturn();
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
             case MotionEvent.ACTION_CANCEL:
                 finishTouch();
+                scheduleReturn();
                 return true;
             default:
                 return true;
@@ -159,8 +298,11 @@ final class SupporterSealView extends View {
 
     @Override public boolean performClick() {
         super.performClick();
-        if (MaterialMotion.enabled()) animateRotation(yaw, pitch, 0, 0, 280);
-        else { yaw = pitch = 0; invalidate(); }
+        removeCallbacks(returnToFront);
+        returnPending = false;
+        cancelIdleTurn();
+        opening = false;
+        returnHome();
         return true;
     }
 
@@ -168,9 +310,10 @@ final class SupporterSealView extends View {
         super.onDraw(canvas);
         float extent = Math.min(getWidth(), getHeight());
         if (bitmap == null || extent <= 0) return;
+        maybeScheduleIdleTurn();
+        drawParticles(canvas);
         canvas.save();
         canvas.translate(getWidth() / 2f, getHeight() / 2f);
-        drawParticles(canvas, extent);
         canvas.scale(extent * .37f, extent * .37f);
         geometry.rotate(yaw, pitch);
         for (int ring = 0; ring < RINGS; ring++) {
@@ -231,39 +374,38 @@ final class SupporterSealView extends View {
         }
         if (!matrix.setPolyToPoly(source, 0, destination, 0, 4)) return;
         paint.setColor(Color.WHITE);
-        canvas.drawBitmap(bitmap, matrix, paint);
+        Bitmap face = front ? bitmap : backside;
+        if (face == null) return;
+        canvas.drawBitmap(face, matrix, paint);
         if (!front && number != null) {
             canvas.save();
             canvas.concat(matrix);
             float w = bitmap.getWidth(), h = bitmap.getHeight();
-            paint.setColor(0xff3d2418);
-            RectF plaque = new RectF(w * .29f, h * .72f, w * .71f, h * .82f);
-            canvas.drawRoundRect(plaque, h * .05f, h * .05f, paint);
-            paint.setColor(0xffffe2b9);
             paint.setTypeface(Typeface.DEFAULT_BOLD);
             paint.setTextAlign(Paint.Align.CENTER);
-            paint.setTextSize(Math.min(h * .051f, w * .37f / Math.max(1, number.length()) * 1.5f));
-            canvas.drawText(number, w * .5f, plaque.centerY() - (paint.ascent() + paint.descent()) / 2f, paint);
+            paint.setTextSize(h * .115f);
+            float maxWidth = w * .41f;
+            float measured = paint.measureText(number);
+            if (measured > maxWidth) paint.setTextSize(paint.getTextSize() * maxWidth / measured);
+            float centerY = h * .5f - (paint.ascent() + paint.descent()) / 2f;
+            // A central recessed number replaces the Telegram arrow and the old plaque.
+            paint.setColor(0xff160d09);
+            canvas.drawText(number, w * .5f, centerY + h * .004f, paint);
+            paint.setColor(0xffc49a67);
+            canvas.drawText(number, w * .5f, centerY, paint);
             canvas.restore();
         }
     }
 
-    private void drawParticles(Canvas canvas, float extent) {
-        for (int i = 0; i < 26; i++) {
-            double theta = i * 2.39996323;
-            float radius = extent * (.29f + (i % 5) * .039f);
-            float x = (float) Math.cos(theta) * radius, y = (float) Math.sin(theta) * radius;
-            float s = dp(i % 5 == 0 ? 4 : 2);
-            paint.setColor(particleColor);
-            paint.setAlpha(45 + i % 4 * 19);
-            path.rewind();
-            path.moveTo(x, y - s); path.lineTo(x + s * .23f, y - s * .23f);
-            path.lineTo(x + s, y); path.lineTo(x + s * .23f, y + s * .23f);
-            path.lineTo(x, y + s); path.lineTo(x - s * .23f, y + s * .23f);
-            path.lineTo(x - s, y); path.lineTo(x - s * .23f, y - s * .23f); path.close();
-            canvas.drawPath(path, paint);
-        }
-        paint.setAlpha(255);
+    private void drawParticles(Canvas canvas) {
+        if (!isAttachedToWindow() || !isShown() || getWindowVisibility() != VISIBLE
+                || !MaterialMotion.enabled() || !LiteMode.isEnabled(LiteMode.FLAG_PARTICLES)) return;
+        // Moving the seal slows the radial particles; settle smoothly to the
+        // normal idle speed when the finger and the inertial animation stop.
+        float targetSpeed = velocity != null || motion != null && motion.isRunning() ? .20f : 1f;
+        particles.speedScale += (targetSpeed - particles.speedScale) * .14f;
+        particles.onDraw(canvas);
+        postInvalidateOnAnimation();
     }
 
     private static int mixShade(int base, float light) {

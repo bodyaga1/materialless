@@ -90,7 +90,7 @@ public class MultiBadgeDrawable extends Drawable {
         int n = documentIds == null ? 0 : Math.min(MAX, documentIds.length);
         for (int i = 0; i < MAX; i++) {
             if (i < n) {
-                SupporterSealDrawable.set(parent.getContext(), items[i], documentIds[i], animated);
+                SupporterSealDrawable.set(parent, items[i], documentIds[i], animated);
                 items[i].setParticles(false, animated);
                 if (attached) {
                     items[i].attach();

@@ -755,7 +755,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         drawPremium = true;
         nameLayoutEllipsizeByGradient = true;
         emojiStatus.center = LocaleController.isRTL;
-        app.exteraless.badges.SupporterSealDrawable.set(getContext(), emojiStatus, badges.get(0).getDocumentId(), false);
+        app.exteraless.badges.SupporterSealDrawable.set(this, emojiStatus, badges.get(0).getDocumentId(), false);
         emojiStatus.setParticles(false, false);
         updateExtraBadges(badges);
         return true;
@@ -769,7 +769,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     extraBadges[i] = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(this, dp(22));
                     extraBadges[i].setCurrentAccount(currentAccount);
                 }
-                app.exteraless.badges.SupporterSealDrawable.set(getContext(), extraBadges[i], all.get(i + 1).getDocumentId(), false);
+                app.exteraless.badges.SupporterSealDrawable.set(this, extraBadges[i], all.get(i + 1).getDocumentId(), false);
                 extraBadges[i].setParticles(false, false);
                 if (attachedToWindow) {
                     extraBadges[i].attach();
@@ -1729,8 +1729,31 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                                 emojiStatus.setParticles(false, false);
                             }
                         }
-                        if (!drawVerified && drawScam == 0 && (!drawPremium || emojiStatusId == 0)) {
-                            showBadges(user);
+                        if (!drawVerified && drawScam == 0) {
+                            if (!drawPremium) {
+                                showBadges(user);
+                            } else {
+                                // A numbered seal must coexist with the user's active emoji status or Premium star.
+                                List<BadgeDTO> badges = BadgesController.INSTANCE.getBadges(user);
+                                BadgeDTO seal = null;
+                                for (BadgeDTO badge : badges) {
+                                    if (badge.getDocumentId() == app.exteraless.badges.SupporterBadge.DISPLAY_ID) {
+                                        seal = badge;
+                                        break;
+                                    }
+                                }
+                                if (seal != null) {
+                                    ArrayList<BadgeDTO> companion = new ArrayList<>();
+                                    companion.add(null); // slot zero already displays the real status
+                                    companion.add(seal);
+                                    for (BadgeDTO badge : badges) {
+                                        if (badge != seal && companion.size() < 3) companion.add(badge);
+                                    }
+                                    updateExtraBadges(companion);
+                                } else if (emojiStatusId == 0) {
+                                    showBadges(user);
+                                }
+                            }
                         }
                     }
                     if (dialogBotVerificationIcon != 0 && drawBotVerified) {
