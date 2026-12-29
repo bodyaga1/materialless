@@ -148,8 +148,14 @@ public class BadgesController {
     test_grant = out / 'app/exteraless/badges/NewYearGrant.java'
     test_grant.parent.mkdir(parents=True, exist_ok=True)
     test_grant.write_text(re.sub(r'(ISSUER_PUBLIC_KEY = )"[^"]*";', r'\1"";', grant.read_text()))
+    # The legacy catalogue-only cases also predate the transfer issuer. Disable
+    # its pin only in this fixture; test_verified_transfer_overlay recompiles the
+    # production verifier/ledger with its own signing key and verifies live-mode rules.
+    transfer = JAVA / 'app/exteraless/badges/SealTransferProof.java'
+    test_transfer = out / 'app/exteraless/badges/SealTransferProof.java'
+    test_transfer.write_text(re.sub(r'(ISSUER_PUBLIC_KEY = )"[^"]*";', r'\1"";', transfer.read_text()))
     sources = [JAVA / 'app/exteraless/badges' / f'{name}.java'
-               for name in ('BadgesConfig', 'BadgesCrypto', 'BadgesRepository', 'SupporterBadge', 'SealPreferences', 'NewYearClaims', 'SealTransferProof', 'SealTransferLedger')]
+               for name in ('BadgesConfig', 'BadgesCrypto', 'BadgesRepository', 'SupporterBadge', 'SealPreferences', 'NewYearClaims', 'SealTransferLedger')]
     sources.extend(JAVA / 'com/exteragram/messenger' / f'{name}.java' for name in (
         'api/dto/BadgeDTO', 'api/model/ProfileStatus', 'badges/source/BadgeInfo', 'badges/source/ApiBadgeSource'))
     subprocess.run(['javac', '-encoding', 'UTF-8', '-cp', jars[-1], '-d', out, *out.rglob('*.java'),

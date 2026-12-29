@@ -1101,6 +1101,20 @@
 **Build**
 - Beta 7 includes all changes from Betas 1–6 and Stable 1.9.3. Android build code 1368; Stable is unchanged.
 
+**Beta 13 updates**
+
+**Collectible seals**
+- Gift, confirmation, incoming and outgoing offer, and receipt windows now use Material 3 Expressive: cards with artwork, serial and date, a readable Telegram ID field, and separate accept and decline actions.
+- Inspect a seal immediately after verified receipt. Fixed the last unpaired collection card collapsing; the seasonal offer remains the first card.
+- The three-seal profile limit message uses the new style.
+
+**Chats**
+- Avatar long press opens the quick profile when Materialless redesigns are enabled, independently of the selected chat header style. Classic mode retains the standard preview.
+- Fluid header-menu animation: the button merges into the growing surface, menu items appear later, and the surface returns to the button on dismissal. Animation preferences and classic mode are preserved.
+
+**Build**
+- Beta 13 includes prior betas; Android build code 1374. Stable is unchanged.
+
 **Beta 12 updates**
 **First-run setup**
 - Expanded setup wizard with chat list, conversation, profile and settings previews, 40 avatar shapes, 16 send/record button shapes, three avatar positions and additional fonts. Colors follow the theme.
@@ -1191,6 +1205,20 @@
 
 **Build**
 - Beta 8 includes all changes from Betas 1–7 and Stable 1.9.3. Android build code 1369; Stable is unchanged.
+
+## 1.9.4-beta.13
+
+**Collectible seals**
+- Gift, confirmation, incoming and outgoing offer, and receipt windows now use Material 3 Expressive: cards with artwork, serial and date, a readable Telegram ID field, and separate accept and decline actions.
+- Inspect a seal immediately after verified receipt. Fixed the last unpaired collection card collapsing; the seasonal offer remains the first card.
+- The three-seal profile limit message uses the new style.
+
+**Chats**
+- Avatar long press opens the quick profile when Materialless redesigns are enabled, independently of the selected chat header style. Classic mode retains the standard preview.
+- Fluid header-menu animation: the button merges into the growing surface, menu items appear later, and the surface returns to the button on dismissal. Animation preferences and classic mode are preserved.
+
+**Build**
+- Beta 13 includes prior betas; Android build code 1374. Stable is unchanged.
 
 ## 1.9.4-beta.12
 

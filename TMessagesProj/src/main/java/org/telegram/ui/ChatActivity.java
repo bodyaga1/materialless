@@ -45854,8 +45854,7 @@ public class ChatActivity extends BaseFragment implements
                 }
                 // Keep the existing action permissions and navigation paths; only the Material
                 // avatar preview changes. Sponsored messages and selection never open the card.
-                if (app.exteraless.appearance.ChatHeaderUiHelper.isMaterial3ChatHeaderStyle()
-                        && !actionBar.isActionModeShowed() && !isReport() && !isInPreviewMode()
+                if (!actionBar.isActionModeShowed() && !isReport() && !isInPreviewMode()
                         && !isSecretChat() && cell != null && cell.currentAccount == currentAccount
                         && cell.getMessageObject() != null && !cell.getMessageObject().isSponsored()) {
                     final MessageObject source = cell.getMessageObject();
@@ -46005,8 +46004,7 @@ public class ChatActivity extends BaseFragment implements
                 if (enableSearchMessages) {
                     menuItems[a++] = AvatarPreviewer.MenuItem.SEARCH_MESSAGES;
                 }
-                if (app.exteraless.appearance.ChatHeaderUiHelper.isMaterial3ChatHeaderStyle()
-                        && !actionBar.isActionModeShowed() && !isReport() && !isInPreviewMode()
+                if (!actionBar.isActionModeShowed() && !isReport() && !isInPreviewMode()
                         && !isSecretChat() && cell != null && cell.currentAccount == currentAccount
                         && cell.getMessageObject() != null && !cell.getMessageObject().isSponsored()) {
                     final MessageObject source = cell.getMessageObject();

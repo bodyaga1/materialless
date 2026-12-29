@@ -16,6 +16,7 @@ import app.exteraless.appearance.ChatHeaderUiHelper;
 import app.exteraless.appearance.TapFeedback;
 import app.exteraless.badges.BadgesRepository;
 import app.exteraless.badges.MultiBadgeDrawable;
+import app.exteraless.features.BuiltInFeatures;
 import app.exteraless.settingslist.ExpressiveActionSheet;
 import app.exteraless.settingslist.ExpressiveStyle;
 
@@ -46,8 +47,10 @@ public final class QuickProfileSheet {
     public static boolean show(ChatActivity fragment, TLObject peer,
                                AvatarPreviewer.MenuItem[] actions, AvatarPreviewer.Callback callback) {
         Context context = fragment.getParentActivity();
-        if (context == null || fragment.isFinished || fragment.isRemovingFromStack()
-                || !fragment.isLastFragment() || !ChatHeaderUiHelper.isMaterial3ChatHeaderStyle()) return false;
+        // The header style is an independent appearance setting (off by default).
+        // Quick profile follows the Materialless master switch, not the shape of the header.
+        if (!BuiltInFeatures.redesignsEnabled() || context == null || fragment.isFinished
+                || fragment.isRemovingFromStack() || !fragment.isLastFragment()) return false;
         final TLRPC.User user = peer instanceof TLRPC.User ? (TLRPC.User) peer : null;
         final TLRPC.Chat chat = peer instanceof TLRPC.Chat ? (TLRPC.Chat) peer : null;
         if (user == null && chat == null || user != null && (user.id <= 0 || UserObject.isDeleted(user)

@@ -62,6 +62,20 @@ def test_collection_tiles_keep_buttons_on_the_same_baseline():
     assert 'profile.setContentDescription(inProfile ? tr("Убрать из профиля"' in tile
 
 
+def test_unpaired_received_seal_does_not_collapse_under_scroll_measurement():
+    screen = (JAVA / "app/exteraless/badges/SealCollectionActivity.java").read_text()
+    render = java_block(screen, "private void render(boolean force)")
+    lone = java_block(render, "if (row != null && row.getChildCount() == 1)")
+    # Horizontal LinearLayout ignores MATCH_PARENT child height in a wrap-content
+    # row when a zero-height sibling isn't MATCH_PARENT. The unpaired tile must
+    # contribute its measured height, and the empty placeholder preserves width.
+    assert "tileParams.height = LinearLayout.LayoutParams.WRAP_CONTENT;" in lone
+    assert lone.index("tile.setLayoutParams(tileParams)") < lone.index("row.addView(new View(context), spacer)")
+    assert "new LinearLayout.LayoutParams(0, 0, 1)" in lone
+    # The seasonal offer remains the first card, above the owned collection.
+    assert render.index("addNewYearGift(context, campaignState)") < render.index("addHero(context, main)")
+
+
 def test_new_year_gift_claim_uses_verified_session_and_reveal():
     root = JAVA / "app/exteraless/badges"
     screen = (root / "SealCollectionActivity.java").read_text()
@@ -104,7 +118,7 @@ def test_seal_transfer_consent_and_stale_ownership():
     assert "compatibilityNotice()" in ui and "Older versions can show the previous owner" in ui
     assert "Номер" in screen or "номер" in screen
     assert "The seal remains yours until" in ui and "sender loses ownership" in ui
-    assert 'setPositiveButton(tr("Принять", "Accept")' in ui
+    assert 'addCenteredChoice(tr("Принять", "Accept")' in ui
     assert "SealTransferLedger.verify(data.optJSONObject" in ui
     assert "SharedLocalPremium.linkForGifts" in ui
     assert "transferReadyForChoice()" in screen and 'result.done(null, "ownership_pending")' in preferences

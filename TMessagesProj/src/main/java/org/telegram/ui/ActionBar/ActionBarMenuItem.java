@@ -1098,6 +1098,8 @@ public class ActionBarMenuItem extends FrameLayout {
             popupWindow.setReplaceRevealAnchor(true);
         }
         popupWindow.setRevealAnchor(anchor != null ? anchor : showSubMenuFrom != null ? showSubMenuFrom : this);
+        // Only header popups use the fluid transition. Custom anchored cards and other menus keep their animation.
+        popupWindow.setLiquidHeaderMorph(parentMenu != null && parentMenu.parentActionBar != null && container == popupLayout);
         if (animationEnabled) {
             popupWindow.setAnimationStyle(0);
         } else {

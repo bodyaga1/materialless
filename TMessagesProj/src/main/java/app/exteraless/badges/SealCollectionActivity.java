@@ -17,6 +17,7 @@ import org.telegram.ui.Components.SectionsScrollView;
 
 import app.exteraless.premium.SharedLocalPremium;
 import app.exteraless.settingslist.ExpressiveStyle;
+import app.exteraless.settingslist.ExpressiveActionSheet;
 import app.exteraless.appearance.MaterialMotion;
 
 import java.time.format.DateTimeFormatter;
@@ -174,7 +175,13 @@ public final class SealCollectionActivity extends BaseFragment {
                 row.addView(tile, p);
             }
             if (row != null && row.getChildCount() == 1) {
-                // Keep one-column remnants the same width as the preceding tiles.
+                // A sole MATCH_PARENT tile next to a zero-height spacer makes a
+                // horizontal WRAP_CONTENT row collapse under ScrollView measurement.
+                // Let the real tile contribute its intrinsic height; retain the half width.
+                View tile = row.getChildAt(0);
+                LinearLayout.LayoutParams tileParams = (LinearLayout.LayoutParams) tile.getLayoutParams();
+                tileParams.height = LinearLayout.LayoutParams.WRAP_CONTENT;
+                tile.setLayoutParams(tileParams);
                 LinearLayout.LayoutParams spacer = new LinearLayout.LayoutParams(0, 0, 1);
                 spacer.setMarginStart(dp(8));
                 row.addView(new View(context), spacer);
@@ -373,10 +380,12 @@ public final class SealCollectionActivity extends BaseFragment {
             ArrayList<SupporterBadge> selected = new ArrayList<>(BadgesRepository.INSTANCE.profileCollectionOf(owner));
             if (!selected.remove(badge)) {
                 if (selected.size() >= 3) {
-                    showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
-                            .setTitle(tr("В профиле уже три печати", "Three seals in your profile"))
-                            .setMessage(tr("Сними одну печать, чтобы добавить другую.", "Remove one seal to add another."))
-                            .setPositiveButton("OK", null).create());
+                    if (getParentActivity() == null) return;
+                    ExpressiveActionSheet sheet = new ExpressiveActionSheet(getParentActivity(), getResourceProvider(),
+                            tr("В профиле уже три печати", "Three seals in your profile"));
+                    sheet.addSubtitle(tr("Сними одну печать, чтобы добавить другую.", "Remove one seal to add another."));
+                    sheet.addCenteredChoice(tr("Понятно", "Got it"), true, false, null);
+                    showDialog(sheet);
                     return;
                 }
                 selected.add(badge);
