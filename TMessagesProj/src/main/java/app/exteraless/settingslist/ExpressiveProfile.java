@@ -794,6 +794,14 @@ public final class ExpressiveProfile {
         // The list owns the tap; mirror its pressed state on the inset pill only.
         bar.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(bg, 24, 24), ink));
         bar.setDuplicateParentStateEnabled(true);
+        MaterialMotion.pressCard(bar, false);
+        outer.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) {
+                v.setPressed(false);
+                bar.jumpDrawablesToCurrentState();
+            }
+        });
         bar.addView(profileBadge(c, R.drawable.msg_contact_add, colors.hero, 7, 11), row(dp(44), dp(44), 0, 0));
         TextView title = label(c, text, 16, ink, true);
         title.setPaddingRelative(dp(12), 0, dp(8), 0);

@@ -181,7 +181,8 @@ def test_idle_seal_rotations_respect_interaction_and_visibility():
     schedule = java_block(view, "private void maybeScheduleIdleTurn()")
     assert "idlePending || returnPending || velocity != null" in schedule
     assert "motion.isRunning()" in schedule and "!canAutoRotate()" in schedule
-    assert "opening ? 160 : ThreadLocalRandom.current().nextLong(2500, 5201)" in schedule
+    assert "opening ? 160 : continuousShowcase ? 16" in schedule
+    assert "ThreadLocalRandom.current().nextLong(2500, 5201)" in schedule
     spin = java_block(view, "private void startIdleTurn()")
     assert "idlePending = false" in spin and "returnPending || !canAutoRotate()" in spin
     assert "opening = false" in spin and "random.nextBoolean()" in spin
@@ -192,6 +193,11 @@ def test_idle_seal_rotations_respect_interaction_and_visibility():
     assert "random.nextInt(styleCount - 1)" in spin
     assert "automaticMotion = true" in spin
     assert "if (!canAutoRotate())" in spin and "stopMotion()" in spin
+    end = java_block(spin, "public void onAnimationEnd(Animator animation)")
+    assert "if (automaticMotion && motion == animation)" in end
+    assert "motion = null" in end and "maybeScheduleIdleTurn()" in end
+    stop = java_block(view, "private void stopMotion()")
+    assert stop.index("automaticMotion = false") < stop.index("motion.cancel()")
     visible = java_block(view, "private boolean canAutoRotate()")
     for guard in ("isAttachedToWindow()", "isShown()", "getWindowVisibility() == VISIBLE",
                   "MaterialMotion.enabled()", "getLocalVisibleRect(visibleRect)", "velocity == null"):
@@ -384,7 +390,8 @@ public class CollectibleMeshProbe {
 def test_tree_snow_emerges_from_projected_outline_and_lighting_is_dynamic():
     from java_source import java_block
     view = (BASE / "SupporterSealView.java").read_text()
-    assert "snowCount = count >= 90 ? 44 : count >= 50 ? 32 : 22" in view
+    assert "snowSteadyCount = count >= 90 ? 72 : count >= 50 ? 52 : 32" in view
+    assert "snowCount = snowSteadyCount +" in view
     draw = java_block(view, "protected void onDraw(Canvas canvas)")
     assert draw.index("geometry.rotate(yaw, pitch)") < draw.index("drawSnowflakes(canvas, extent)")
     snow = java_block(view, "private void drawSnowflakes(Canvas canvas, float extent)")
@@ -449,7 +456,7 @@ public class SnowClockProbe {
     static final class Motion { boolean isRunning() { return true; } }
     final SupporterBadge.Kind kind = SupporterBadge.Kind.TREE;
     final float[] outline = CollectibleTreeOutline.OUTLINE;
-    final int N = outline.length/2, snowCount = 44;
+    final int N = outline.length/2, snowSteadyCount = 44, snowCount = 96;
     final float[] snowOrigins = new float[snowCount*3], snowAge = new float[snowCount];
     final float[] Z = {SupporterSealGeometry.HALF_DEPTH,.065f,-.065f,-SupporterSealGeometry.HALF_DEPTH};
     final SupporterSealGeometry geometry = new SupporterSealGeometry();
@@ -457,7 +464,7 @@ public class SnowClockProbe {
     boolean automaticMotion;
     final Paint ambientPaint = new Paint();
     long ambientTime;
-    float ambientPhase, ambientSpeed = 1f;
+    float ambientPhase, ambientElapsed, ambientSpeed = 1f;
     boolean visible = true;
     Object velocity;
     Motion motion;
@@ -538,9 +545,20 @@ public class StarFieldProbe {
     public static void main(String[] args) {
         SupporterSealGeometry geometry=new SupporterSealGeometry();
         geometry.rotate(0,0);
-        for(int[] counts : new int[][]{{20,24},{34,46},{48,72}}) {
+        for(int[] counts : new int[][]{{44,60},{76,100},{110,150}}) {
             var field=new SupporterSealGeometry.StarField(counts[0],counts[1]);
             field.reset(2398);
+            field.advance(0f,1f,geometry,SupporterSealGeometry.OUTLINE);
+            require(visible(field)>counts[0]*1.3f,"first rendered frame was empty");
+            int visibleOutside=0;
+            for(var star:field.stars) {
+                if(star.opacity()<.20f) continue;
+                float r=star.radius();
+                float x=(star.originRadius+(r-star.originRadius)*1.6f*1.25f)*(float)Math.cos(star.angle());
+                float y=r*(float)Math.sin(star.angle());
+                if (Math.abs(x)<.78f && Math.abs(y)<.48f && Math.hypot(x,y)>.39f) visibleOutside++;
+            }
+            require(visibleOutside>=counts[0]*.45f,"not enough first-frame particles outside the seal: "+visibleOutside);
             step(field,geometry,320,1f);
             int intro=visible(field);
             require(intro>counts[0]*1.3f,"opening not dense enough on visible sheet: "+intro);
@@ -557,13 +575,15 @@ public class StarFieldProbe {
             var slower=new SupporterSealGeometry.StarField(counts[0],counts[1]);
             slower.reset(2398);
             step(slower,geometry,320,1f);
-            float oldAge=slower.stars[0].age, beforeAge=field.stars[0].age;
-            float origin=field.stars[0].originRadius, direction=field.stars[0].startAngle;
+            int tracked=0;
+            while(field.stars[tracked].age > .85f) tracked++;
+            float oldAge=slower.stars[tracked].age, beforeAge=field.stars[tracked].age;
+            float origin=field.stars[tracked].originRadius, direction=field.stars[tracked].startAngle;
             geometry.rotate(60,20);
             step(slower,geometry,80,.20f);
             step(field,geometry,80,1f);
-            require(field.stars[0].age-beforeAge > 4f*(slower.stars[0].age-oldAge),"manual speed does not affect particles");
-            require(field.stars[0].originRadius==origin&&field.stars[0].startAngle==direction,"already emitted stars move with model");
+            require(field.stars[tracked].age-beforeAge > 4f*(slower.stars[tracked].age-oldAge),"manual speed does not affect particles");
+            require(field.stars[tracked].originRadius==origin&&field.stars[tracked].startAngle==direction,"already emitted stars move with model");
             step(field,geometry,2500,1f);
             int steady=visible(field);
             require(steady>0 && steady<=counts[0] && steady<intro,"opening failed to settle to calm field");
@@ -583,8 +603,50 @@ public class StarFieldProbe {
     view = (BASE / "SupporterSealView.java").read_text()
     update = java_block(view, "private void updateAmbient()")
     assert "ambientVisible()" in update and "LiteMode.FLAG_PARTICLES" in update
-    assert "(kind == SupporterBadge.Kind.TREE || !automaticMotion)" in update
+    assert "&& !automaticMotion ? .20f : 1f" in update
+    assert "ambientTime == 0 ? 0f" in update
     assert "postInvalidateOnAnimation()" in update
     draw = java_block(view, "private void drawParticles(Canvas canvas)")
     assert "star.opacity()" in draw and "star.radius()" in draw and "star.angle()" in draw
     assert "starGlyph" in draw and "setAlpha(255)" in draw
+
+
+def test_sheet_translation_wakes_particle_clock_without_touch(tmp_path):
+    """The first recorded child draw can occur while the sheet is offscreen."""
+    from java_source import java_block
+    view = (BASE / "SupporterSealView.java").read_text()
+    wake = java_block(view, "private void wakeAmbient()")
+    attach = java_block(view, "protected void onAttachedToWindow()")
+    detach = java_block(view, "protected void onDetachedFromWindow()")
+    assert "addOnPreDrawListener(ambientWakeup)" in attach
+    assert "removeOnPreDrawListener(ambientWakeup)" in detach
+    assert "wakeAmbient();" in view and "ViewTreeObserver.OnPreDrawListener" in view
+    probe = tmp_path / "AmbientWakeProbe.java"
+    probe.write_text("""
+class AmbientWakeProbe {
+ static class SupporterBadge { enum Kind { SUPPORTER, TREE, ORBIT } }
+ static class LiteMode { static final int FLAG_PARTICLES=1;static boolean enabled=true;
+     static boolean isEnabled(int f){return enabled;} }
+ SupporterBadge.Kind kind=SupporterBadge.Kind.SUPPORTER;
+ boolean visible; int invalidates,idles,resets;long ambientTime;
+ boolean ambientVisible(){return visible;}
+ void invalidate(){invalidates++;}
+ void maybeScheduleIdleTurn(){idles++;}
+ void resetAmbient(){resets++;ambientTime=0;}
+ WAKE
+ static void check(boolean b){if(!b)throw new AssertionError();}
+ public static void main(String[] args) {
+  AmbientWakeProbe p=new AmbientWakeProbe();
+  // First sheet frame is still outside its viewport.
+  p.wakeAmbient();check(p.invalidates==0&&p.idles==0);
+  // Parent translation reveals the view with no touch or child draw.
+  p.visible=true;p.wakeAmbient();check(p.invalidates==1&&p.idles==1);
+  p.ambientTime=1;p.wakeAmbient();check(p.invalidates==1);
+  p.visible=false;p.wakeAmbient();check(p.resets==1&&p.ambientTime==0);
+  p.visible=true;p.wakeAmbient();check(p.invalidates==2);
+  LiteMode.enabled=false;p.wakeAmbient();check(p.invalidates==2);
+ }
+}
+""".replace("WAKE", wake))
+    subprocess.run(["javac", "-d", str(tmp_path), str(probe)],check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "AmbientWakeProbe"],check=True)

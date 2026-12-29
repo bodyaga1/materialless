@@ -3,8 +3,8 @@ package app.exteraless.badges;
 import android.content.Context;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.telegram.messenger.R;
@@ -13,6 +13,7 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.Components.SectionsScrollView;
 
 import app.exteraless.premium.SharedLocalPremium;
 import app.exteraless.settingslist.ExpressiveStyle;
@@ -63,23 +64,32 @@ public final class SealCollectionActivity extends BaseFragment {
         super.onFragmentDestroy();
     }
 
+    @Override public boolean isSupportEdgeToEdge() { return true; }
+
     @Override public View createView(Context context) {
         colors = new ExpressiveStyle(getResourceProvider());
-        actionBar.setTitle(title());
+        actionBar.setTitle(tr("Коллекция", "Collection"));
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override public void onItemClick(int id) { if (id == -1) finishFragment(); }
         });
-        ScrollView scroll = new ScrollView(context);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(colors.canvas);
-        scroll.setVerticalScrollBarEnabled(false);
+        // Match the native materialless settings host: the root owns the
+        // edge-to-edge surface and the glass helper applies the header inset once.
+        FrameLayout root = new FrameLayout(context);
+        root.setBackgroundColor(colors.canvas);
         content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(12), dp(16), dp(28));
-        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
+        SectionsScrollView scroll = new SectionsScrollView(context, content, getResourceProvider());
+        scroll.setDrawBackground(false);
+        scroll.setDrawSectionSurfaces(false);
+        scroll.setDrawSectionCorners(false);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        content.setPadding(dp(16), dp(8), dp(16), dp(16));
+        scroll.addView(content);
+        root.addView(scroll, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
         applyStandaloneSettingsHeader(scroll);
-        fragmentView = scroll;
+        fragmentView = root;
         render(true);
         return fragmentView;
     }
@@ -155,6 +165,7 @@ public final class SealCollectionActivity extends BaseFragment {
             tile.addView(chip, new LinearLayout.LayoutParams(-2, -2));
         }
         SupporterSealView seal = new SupporterSealView(context, badge, getResourceProvider());
+        seal.setContinuousShowcase(true);
         Runnable open = () -> {
             TLRPC.User user = peer();
             if (user != null && badge.equals(BadgesRepository.INSTANCE.collectibleOf(owner, badge.kind.displayId))) {
@@ -168,6 +179,7 @@ public final class SealCollectionActivity extends BaseFragment {
         tile.addView(seal, new LinearLayout.LayoutParams(-1, dp(main ? 196 : 130)));
         TextView name = ExpressiveStyle.label(context, SupporterSheet.kindName(badge.kind), main ? 20 : 16, colors.text, true);
         name.setGravity(Gravity.CENTER);
+        if (!main) name.setMinLines(2);
         tile.addView(name, new LinearLayout.LayoutParams(-1, -2));
         TextView serial = ExpressiveStyle.label(context, badge.label(), 15, colors.primary, true);
         serial.setGravity(Gravity.CENTER);
@@ -175,6 +187,9 @@ public final class SealCollectionActivity extends BaseFragment {
         TextView date = ExpressiveStyle.label(context, badge.since.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)), 12, colors.secondary, false);
         date.setGravity(Gravity.CENTER);
         tile.addView(date, ExpressiveStyle.row(-1, -2, 0, 4));
+        // Two tiles share the row height; keep the actions bottom-aligned even
+        // when a translated title or date needs an additional line.
+        if (!main) tile.addView(new View(context), new LinearLayout.LayoutParams(0, 0, 1f));
         TextView details = button(context, tr("Рассмотреть", "View seal"), false);
         details.setOnClickListener(v -> open.run());
         tile.addView(details, ExpressiveStyle.row(-1, -2, 0, 10));
@@ -185,7 +200,7 @@ public final class SealCollectionActivity extends BaseFragment {
                 tile.addView(wear, ExpressiveStyle.row(-1, -2, 0, 6));
             }
             boolean inProfile = shownProfile.contains(badge);
-            TextView profile = button(context, inProfile ? tr("В профиле ✓", "In profile ✓") :
+            TextView profile = button(context, inProfile ? tr("В профиле", "In profile") :
                     tr("В профиль", "Wear in profile"), inProfile);
             profile.setSelected(inProfile);
             profile.setContentDescription(inProfile ? tr("Убрать из профиля", "Remove from profile") :
@@ -193,7 +208,7 @@ public final class SealCollectionActivity extends BaseFragment {
             profile.setOnClickListener(v -> toggleProfile(badge));
             tile.addView(profile, ExpressiveStyle.row(-1, -2, 0, 6));
         } else if (shownProfile.contains(badge)) {
-            TextView worn = ExpressiveStyle.label(context, tr("В профиле ✓", "In profile ✓"), 13, colors.primary, true);
+            TextView worn = ExpressiveStyle.label(context, tr("В профиле", "In profile"), 13, colors.primary, true);
             worn.setGravity(Gravity.CENTER);
             tile.addView(worn, ExpressiveStyle.row(-1, -2, 0, 6));
         }

@@ -1,5 +1,7 @@
 package app.exteraless.badges;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -18,6 +20,7 @@ import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewTreeObserver;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 
@@ -62,19 +65,26 @@ final class SupporterSealView extends View {
     private final LinearGradient nearRingLight = new LinearGradient(-1, -1, 1, 1,
             new int[]{0xfffafcff, 0xffcbd3e6, 0xff8a91b2}, null, Shader.TileMode.CLAMP);
     private final float[] snowOrigins, snowAge;
-    private final int snowCount;
+    private final int snowCount, snowSteadyCount;
     private float ambientSpeed = 1f;
     private int lastShowcase = -1;
-    private float ambientPhase;
+    private float ambientPhase, ambientElapsed;
     private long ambientTime;
     private final String number;
     private final SupporterSealGeometry.StarField stars;
     private final Path starGlyph = new Path();
     private final Theme.ResourcesProvider resourcesProvider;
-    private boolean automaticMotion;
+    private boolean automaticMotion, continuousShowcase;
     private static final long RETURN_DELAY_MS = 1400;
     private boolean returnPending, idlePending, opening = true;
     private final Rect visibleRect = new Rect();
+    // The sheet can move an already-recorded child display list into view.
+    // A pre-draw wakeup starts the clock when it actually enters the viewport,
+    // even if Android never calls this child's onDraw during the translation.
+    private final ViewTreeObserver.OnPreDrawListener ambientWakeup = () -> {
+        wakeAmbient();
+        return true;
+    };
     private final Runnable idleTurn = this::startIdleTurn;
     private final Runnable returnToFront = () -> {
         returnPending = false;
@@ -113,12 +123,13 @@ final class SupporterSealView extends View {
             case SharedConfig.PERFORMANCE_CLASS_AVERAGE -> 50;
             default -> 25;
         };
-        snowCount = count >= 90 ? 44 : count >= 50 ? 32 : 22;
+        snowSteadyCount = count >= 90 ? 72 : count >= 50 ? 52 : 32;
+        snowCount = snowSteadyCount + (count >= 90 ? 80 : count >= 50 ? 56 : 36);
         snowOrigins = new float[snowCount * 3];
         snowAge = new float[snowCount];
         Arrays.fill(snowAge, -1f);
         stars = kind == SupporterBadge.Kind.TREE ? null : new SupporterSealGeometry.StarField(
-                count >= 90 ? 48 : count >= 50 ? 34 : 20, count >= 90 ? 72 : count >= 50 ? 46 : 24);
+                count >= 90 ? 110 : count >= 50 ? 76 : 44, count >= 90 ? 150 : count >= 50 ? 100 : 60);
         // Thin, tapered four-point stars like the existing status sparkles.
         starGlyph.moveTo(0f, -1f);
         starGlyph.lineTo(.18f, -.18f);
@@ -146,10 +157,12 @@ final class SupporterSealView extends View {
         lastShowcase = -1;
         yaw = pitch = 0;
         resetAmbient();
+        getViewTreeObserver().addOnPreDrawListener(ambientWakeup);
         invalidate();
     }
 
     @Override protected void onDetachedFromWindow() {
+        getViewTreeObserver().removeOnPreDrawListener(ambientWakeup);
         removeCallbacks(returnToFront);
         returnPending = false;
         cancelIdleTurn();
@@ -175,11 +188,16 @@ final class SupporterSealView extends View {
         idlePending = false;
     }
 
+    void setContinuousShowcase(boolean continuous) {
+        continuousShowcase = continuous;
+    }
+
     private void maybeScheduleIdleTurn() {
         if (idlePending || returnPending || velocity != null || motion != null && motion.isRunning()
                 || !canAutoRotate()) return;
         idlePending = true;
-        postDelayed(idleTurn, opening ? 160 : ThreadLocalRandom.current().nextLong(2500, 5201));
+        postDelayed(idleTurn, opening ? 160 : continuousShowcase ? 16
+                : ThreadLocalRandom.current().nextLong(2500, 5201));
     }
 
     private void startIdleTurn() {
@@ -222,6 +240,17 @@ final class SupporterSealView extends View {
             yaw = SupporterSealGeometry.wrap(SupporterSealGeometry.showcaseYaw(style, t, direction));
             pitch = SupporterSealGeometry.showcasePitch(style, t, tilt);
             invalidate();
+        });
+        motion.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                // A manual cancellation clears automaticMotion before cancel().
+                // Only a completed automatic turn may schedule the next one.
+                if (automaticMotion && motion == animation) {
+                    motion = null;
+                    automaticMotion = false;
+                    maybeScheduleIdleTurn();
+                }
+            }
         });
         motion.start();
     }
@@ -513,6 +542,7 @@ final class SupporterSealView extends View {
 
     private void resetAmbient() {
         ambientTime = 0;
+        ambientElapsed = ambientPhase = 0f;
         ambientSpeed = 1f;
         if (snowAge != null) Arrays.fill(snowAge, -1f);
         if (stars != null) stars.reset(ThreadLocalRandom.current().nextLong());
@@ -521,6 +551,17 @@ final class SupporterSealView extends View {
     private boolean ambientVisible() {
         return isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE
                 && MaterialMotion.enabled() && getLocalVisibleRect(visibleRect);
+    }
+
+    private void wakeAmbient() {
+        if (ambientVisible()) {
+            if (ambientTime == 0 && (kind == SupporterBadge.Kind.ORBIT || LiteMode.isEnabled(LiteMode.FLAG_PARTICLES))) {
+                invalidate();
+            }
+            maybeScheduleIdleTurn();
+        } else if (ambientTime != 0) {
+            resetAmbient();
+        }
     }
 
     private void updateAmbient() {
@@ -532,14 +573,14 @@ final class SupporterSealView extends View {
         // Independent, clamped frame clock. Manual rotation/inertia eases
         // particles down; the fast opening burst is not cancelled by auto-turn.
         long now = android.os.SystemClock.elapsedRealtime();
-        if (ambientTime != 0) {
-            float dt = Math.min(40, Math.max(0, now - ambientTime));
-            float targetSpeed = velocity != null || motion != null && motion.isRunning()
-                    && (kind == SupporterBadge.Kind.TREE || !automaticMotion) ? .20f : 1f;
-            ambientSpeed += (targetSpeed - ambientSpeed) * Math.min(1f, dt / 110f);
-            ambientPhase = (ambientPhase + dt * ambientSpeed / 4500f) % 1f;
-            if (stars != null && particlesEnabled) stars.advance(dt, ambientSpeed, geometry, outline);
-        }
+        float dt = ambientTime == 0 ? 0f : Math.min(40, Math.max(0, now - ambientTime));
+        float targetSpeed = velocity != null || motion != null && motion.isRunning()
+                && !automaticMotion ? .20f : 1f;
+        ambientSpeed += (targetSpeed - ambientSpeed) * Math.min(1f, dt / 110f);
+        ambientElapsed += dt * ambientSpeed;
+        ambientPhase = (ambientPhase + dt * ambientSpeed / 4500f) % 1f;
+        // Seed visible stars on the very first frame (dt == 0).
+        if (stars != null && particlesEnabled) stars.advance(dt, ambientSpeed, geometry, outline);
         ambientTime = now;
         postInvalidateOnAnimation();
     }
@@ -553,7 +594,10 @@ final class SupporterSealView extends View {
             // Emit from a visible contour on birth, then drift independently of
             // the rotating tree. Existing flakes must not rotate with the mesh.
             int point = (i * 53) % N, p = i * 3;
-            float t = (ambientPhase + i * .381966f) % 1f;
+            boolean burst = i >= snowSteadyCount;
+            float t = burst ? .09f + (i * .381966f % 1f) * .28f
+                    + ambientElapsed / 1350f : (ambientPhase + i * .381966f) % 1f;
+            if (t >= 1f) continue;
             if (snowAge[i] < 0f || t < snowAge[i]) {
                 geometry.project(outline[point * 2] * 1.025f, outline[point * 2 + 1] * 1.025f,
                         geometry.frontFacing() > 0 ? Z[0] : Z[3], snowOrigins, p);
@@ -634,7 +678,7 @@ final class SupporterSealView extends View {
     private void drawParticles(Canvas canvas) {
         if (ambientTime == 0 || stars == null || !LiteMode.isEnabled(LiteMode.FLAG_PARTICLES)) return;
         float width = getWidth(), height = getHeight(), extent = Math.min(width, height);
-        float spreadX = Math.min(1.40f, width / extent);
+        float spreadX = Math.max(1f, width / extent);
         int color = ColorUtils.blendARGB(
                 Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider),
                 Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), .38f);
@@ -643,18 +687,18 @@ final class SupporterSealView extends View {
             float opacity = star.opacity();
             if (opacity <= .01f) continue;
             float angle = star.angle(), radius = star.radius() * extent;
-            float horizontalRadius = (star.originRadius + (star.radius() - star.originRadius) * spreadX) * extent;
+            float horizontalRadius = (star.originRadius + (star.radius() - star.originRadius) * spreadX * 1.25f) * extent;
             float x = width * .5f + horizontalRadius * (float) Math.cos(angle);
             float y = height * .5f + radius * (float) Math.sin(angle);
             // Conceal only at the view boundary; no hard circular clipping,
             // bloom or bright orbital trails behind the object.
             float edge = Math.min(Math.min(x, width - x), Math.min(y, height - y));
-            opacity *= Math.max(0f, Math.min(1f, edge / dp(12f)));
+            opacity *= Math.max(0f, Math.min(1f, edge / dp(9f)));
             if (opacity <= .01f) continue;
             ambientPaint.setColor(color);
             ambientPaint.setAlpha(Math.round(255f * opacity));
             float size = dp(star.size) * (.80f + .20f * (float) Math.sin(star.age * 8f + star.phase));
-            if (star.index % 5 == 0) {
+            if (star.index % 3 == 0) {
                 canvas.drawCircle(x, y, size * .42f, ambientPaint);
             } else {
                 canvas.save();

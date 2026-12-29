@@ -1101,6 +1101,19 @@
 **Build**
 - Beta 7 includes all changes from Betas 1–6 and Stable 1.9.3. Android build code 1368; Stable is unchanged.
 
+**Beta 10 updates**
+
+**Collectible seals**
+- Increased the opening particle burst: stars and snow appear immediately without touch, then continue moving smoothly.
+- All visible 3D seals in the showcase continuously play randomized motions; the tree emits snow even when stationary.
+- Fixed the collection header and spacing, aligned card buttons and removed redundant checkmarks. Selected seals remain color-highlighted.
+
+**Interface**
+- The Add to contacts or Add members card in profiles reacts to pressing without changing its touch area.
+
+**Build**
+- Beta 10 includes the previous beta changes. Android build code 1371; Stable is unchanged.
+
 **Beta 9 updates**
 
 **Collectible seals**
@@ -1138,6 +1151,19 @@
 
 **Build**
 - Beta 8 includes all changes from Betas 1–7 and Stable 1.9.3. Android build code 1369; Stable is unchanged.
+
+## 1.9.4-beta.10
+
+**Collectible seals**
+- Increased the opening particle burst: stars and snow appear immediately without touch, then continue moving smoothly.
+- All visible 3D seals in the showcase continuously play randomized motions; the tree emits snow even when stationary.
+- Fixed the collection header and spacing, aligned card buttons and removed redundant checkmarks. Selected seals remain color-highlighted.
+
+**Interface**
+- The Add to contacts or Add members card in profiles reacts to pressing without changing its touch area.
+
+**Build**
+- Beta 10 includes the previous beta changes. Android build code 1371; Stable is unchanged.
 
 ## 1.9.4-beta.9
 

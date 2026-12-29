@@ -25,6 +25,7 @@ def test_main_seal_choice_and_previews():
     assert "if (own())" in screen and "toggleProfile(badge)" in screen
     assert "selected.size() >= 3" in screen
     assert "seal.setOnClickListener(v -> open.run())" in screen
+    assert "seal.setContinuousShowcase(true)" in screen
     assert "SharedLocalPremium.linkForGifts" in screen
     assert "getClientUserId() != owner" in preference
     assert "collectibleOf(owner, badge.kind.displayId)" in preference
@@ -32,3 +33,30 @@ def test_main_seal_choice_and_previews():
     assert "profileBadgesOf(user.id)" in controller
     assert "selectProfile(currentAccount, owner, selected" in screen
     assert "SealCollectionActivity(getUserConfig().getClientUserId())" in settings
+
+
+def test_collection_uses_the_same_edge_to_edge_glass_host_as_stats():
+    screen = (JAVA / "app/exteraless/badges/SealCollectionActivity.java").read_text()
+    stats = (JAVA / "app/exteraless/settings/MateriallessStatsActivity.java").read_text()
+    view = java_block(screen, "public View createView(Context context)")
+    assert 'public boolean isSupportEdgeToEdge() { return true; }' in screen
+    for part in ('FrameLayout root = new FrameLayout(context)', 'SectionsScrollView scroll = new SectionsScrollView(',
+                 'scroll.setDrawBackground(false)', 'root.addView(scroll, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)',
+                 'applyStandaloneSettingsHeader(scroll)'):
+        assert part in view and part in stats
+    assert 'fragmentView = root' in view and 'fragmentView = scroll' not in view
+    assert 'actionBar.setTitle(tr("Коллекция", "Collection"))' in view
+    assert 'content.setPadding(dp(16), dp(8), dp(16), dp(16))' in view
+
+
+def test_collection_tiles_keep_buttons_on_the_same_baseline():
+    screen = (JAVA / "app/exteraless/badges/SealCollectionActivity.java").read_text()
+    render = java_block(screen, "private void render(boolean force)")
+    tile = java_block(screen, "private LinearLayout makeTile(")
+    assert 'new LinearLayout.LayoutParams(0, -1, 1)' in render
+    assert 'if (!main) name.setMinLines(2)' in tile
+    assert tile.index('new LinearLayout.LayoutParams(0, 0, 1f)') < tile.index('TextView details = button')
+    assert "✓" not in tile
+    assert 'profile.setSelected(inProfile)' in tile and 'toggleProfile(badge)' in tile
+    assert 'tr("В профиле", "In profile")' in tile
+    assert 'profile.setContentDescription(inProfile ? tr("Убрать из профиля"' in tile

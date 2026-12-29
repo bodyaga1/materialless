@@ -203,9 +203,10 @@ final class SupporterSealGeometry {
             for (Star star : stars) {
                 star.finished = false;
                 star.born = false;
-                // Stagger the opening over a few hundred milliseconds; it
-                // remains visible during the bottom sheet entry animation.
-                star.age = -.11f * random.nextFloat();
+                // Seed the ordinary field at varied ages and launch most of
+                // the burst on frame zero; the rest follow a fraction later.
+                star.age = star.index < steadyCount ? .12f + .66f * random.nextFloat()
+                        : star.index % 4 == 0 ? -.07f * random.nextFloat() : .10f + .21f * random.nextFloat();
                 star.lifetime = star.index < steadyCount ? 3100f + 1500f * random.nextFloat()
                         : 2100f + 650f * random.nextFloat();
             }
@@ -220,13 +221,13 @@ final class SupporterSealGeometry {
             // Keep the new particle's direction varied, not fixed at x=0.
             star.startAngle = Math.abs(x) + Math.abs(y) < .05f
                     ? random.nextFloat() * (float) (Math.PI * 2) : (float) Math.atan2(y, x);
-            star.originRadius = .012f + .37f * (float) Math.hypot(x, y);
-            star.travel = .18f + .14f * random.nextFloat();
+            star.originRadius = .020f + .37f * (float) Math.hypot(x, y);
+            star.travel = .10f + .23f * random.nextFloat();
             star.flow = (star.index + random.nextInt(4)) % 4;
             star.twist = .38f + .95f * random.nextFloat();
             star.phase = random.nextFloat() * 6.283185f;
-            star.size = .80f + 1.55f * random.nextFloat();
-            star.alpha = .32f + .44f * random.nextFloat();
+            star.size = 1.10f + 1.75f * random.nextFloat();
+            star.alpha = .50f + .38f * random.nextFloat();
             star.born = true;
         }
 
