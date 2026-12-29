@@ -3240,6 +3240,19 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         }
     }
 
+    /** Prepare only the explicitly confirmed gallery item, never an album. */
+    public boolean selectGalleryRound(MediaController.PhotoEntry entry) {
+        if (selectedPhotos.isEmpty()) addToSelectedPhotos(entry, -1);
+        return selectedPhotos.size() == 1 && selectedPhotos.get(entry.imageId) == entry;
+    }
+
+    /** Source file belongs to the send pipeline now, so do not delete camera files. */
+    public void finishGalleryRound() {
+        selectedPhotos.clear();
+        selectedPhotosOrder.clear();
+        cameraPhotos.clear();
+    }
+
     public HashMap<Object, Object> getSelectedPhotos() {
         return selectedPhotos;
     }

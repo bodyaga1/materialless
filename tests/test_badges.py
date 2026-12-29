@@ -100,6 +100,8 @@ public class SharedLocalPremium {
     public interface GiftResult { void done(JSONObject data, String error); }
     public static void requestSealPreferences(int account, long after, GiftResult result) { result.done(null, "offline"); }
     public static void selectSeal(int account, JSONObject body, GiftResult result) { result.done(null, "offline"); }
+    public static void requestNewYearGrants(int account, long after, GiftResult result) { result.done(null, "offline"); }
+    public static void claimNewYearGrant(int account, GiftResult result) { result.done(null, "offline"); }
 }
 ''',
         'com/exteragram/messenger/badges/BadgesController.java': '''
@@ -138,8 +140,15 @@ public class BadgesController {
         menu.replace('// PICKER_ACTIONS', picker_methods).replace('// ADMIN_MENU', '\n'.join(methods)),
         encoding='utf-8',
     )
+    # Existing owner-catalogue tests exercise a build with the event issuer
+    # disabled; campaign signature checks below use an independent fixture key.
+    import re
+    grant = JAVA / 'app/exteraless/badges/NewYearGrant.java'
+    test_grant = out / 'app/exteraless/badges/NewYearGrant.java'
+    test_grant.parent.mkdir(parents=True, exist_ok=True)
+    test_grant.write_text(re.sub(r'(ISSUER_PUBLIC_KEY = )"[^"]*";', r'\1"";', grant.read_text()))
     sources = [JAVA / 'app/exteraless/badges' / f'{name}.java'
-               for name in ('BadgesConfig', 'BadgesCrypto', 'BadgesRepository', 'SupporterBadge', 'SealPreferences')]
+               for name in ('BadgesConfig', 'BadgesCrypto', 'BadgesRepository', 'SupporterBadge', 'SealPreferences', 'NewYearClaims')]
     sources.extend(JAVA / 'com/exteragram/messenger' / f'{name}.java' for name in (
         'api/dto/BadgeDTO', 'api/model/ProfileStatus', 'badges/source/BadgeInfo', 'badges/source/ApiBadgeSource'))
     subprocess.run(['javac', '-encoding', 'UTF-8', '-cp', jars[-1], '-d', out, *out.rglob('*.java'),
@@ -149,7 +158,7 @@ public class BadgesController {
 
 @pytest.mark.parametrize('scenario', [
     'fresh', 'expired', 'damaged', 'future', 'long-session', 'retry', 'shared', 'shared-error',
-    'local-key-client-access', 'supporter-catalogue', 'collectible-catalogue',
+    'local-key-client-access', 'access-restrictions-list', 'supporter-catalogue', 'collectible-catalogue', 'guitar-catalogue', 'new-year-grants',
     'reject-old', 'invalid', 'truncated', 'edit', 'remove', 'cold-edit', 'snapshot', 'atomic-cache',
     'close-refresh', 'close-error', 'close-publish', 'close-read-error', 'publish', 'publish-failure',
     'queued-edits', 'during-publish', 'after-publish', 'changed-branch', 'remote-changed', 'limit',

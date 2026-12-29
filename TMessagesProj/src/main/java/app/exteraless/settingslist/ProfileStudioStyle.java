@@ -4,10 +4,15 @@ package app.exteraless.settingslist;
 public final class ProfileStudioStyle {
     public static final int DEFAULT = 0;
     public static final int COVER_DEFAULT = 0, COVER_SOLID = 1, COVER_AURORA = 2, COVER_ORBIT = 3;
-    public static final int ACCENT_COUNT = 7;
+    public static final int COVER_LIVE_AURORA = 4, COVER_STARS = 5, COVER_SNOW = 6, COVER_IRIDESCENT = 7;
+    public static final int COVER_COUNT = 8, ACCENT_COUNT = 7;
     // Keep every v1 preference intact. A zero extension bit restores ornaments on personalized covers.
     private static final int HIDE_WITH_PROFILE_CUSTOMIZATION = 1 << 8;
     private static final int ORIGINAL_MASK = HIDE_WITH_PROFILE_CUSTOMIZATION - 1;
+    // Keep legacy packed codes byte-for-byte; bit 9 remains reserved.
+    private static final int LIVE_COVER = 1 << 10;
+    private static final int APPEARANCE_MASK = ORIGINAL_MASK | LIVE_COVER;
+    private static final int STYLE_MASK = APPEARANCE_MASK | HIDE_WITH_PROFILE_CUSTOMIZATION;
     public static final int[] PRESETS = {
             DEFAULT, pack(COVER_SOLID, 0, 0, true),
             pack(COVER_AURORA, 4, 2, false), pack(COVER_ORBIT, 2, 1, false),
@@ -21,18 +26,22 @@ public final class ProfileStudioStyle {
     }
 
     public static int pack(int cover, int accent, int position, boolean list, boolean showWithProfileCustomization) {
-        if (cover < 0 || cover > COVER_ORBIT || accent < 0 || accent >= ACCENT_COUNT || position < 0 || position > 3) {
+        if (cover < 0 || cover >= COVER_COUNT || accent < 0 || accent >= ACCENT_COUNT || position < 0 || position > 3) {
             throw new IllegalArgumentException("Invalid profile studio style");
         }
-        return cover | accent << 2 | position << 5 | (list ? 128 : 0)
+        return (cover & 3) | (cover >= COVER_LIVE_AURORA ? LIVE_COVER : 0) | accent << 2 | position << 5 | (list ? 128 : 0)
                 | (showWithProfileCustomization ? 0 : HIDE_WITH_PROFILE_CUSTOMIZATION);
     }
     public static boolean valid(int value) {
-        return value >= 0 && value <= (ORIGINAL_MASK | HIDE_WITH_PROFILE_CUSTOMIZATION)
+        return value >= 0 && (value & ~STYLE_MASK) == 0
                 && ((value >> 2) & 7) < ACCENT_COUNT;
     }
     public static int resolve(int value) { return valid(value) ? value : DEFAULT; }
-    public static int cover(int value) { return resolve(value) & 3; }
+    public static int cover(int value) {
+        int resolved = resolve(value);
+        return (resolved & 3) + ((resolved & LIVE_COVER) == 0 ? 0 : 4);
+    }
+    public static boolean isLive(int cover) { return cover >= COVER_LIVE_AURORA && cover < COVER_COUNT; }
     public static int accent(int value) { return (resolve(value) >> 2) & 7; }
     /** 0 inherits the shared app position; 1, 2, 3 select physical left, center, right. */
     public static int position(int value) { return (resolve(value) >> 5) & 3; }
@@ -42,10 +51,10 @@ public final class ProfileStudioStyle {
         return (resolve(value) & HIDE_WITH_PROFILE_CUSTOMIZATION) == 0;
     }
     public static int withProfileCustomization(int value, boolean show) {
-        return (resolve(value) & ORIGINAL_MASK) | (show ? 0 : HIDE_WITH_PROFILE_CUSTOMIZATION);
+        return (resolve(value) & APPEARANCE_MASK) | (show ? 0 : HIDE_WITH_PROFILE_CUSTOMIZATION);
     }
     /** Presets change cover, palette, position and cards, not the independent ornament preference. */
-    public static int presetAppearance(int value) { return resolve(value) & ORIGINAL_MASK; }
+    public static int presetAppearance(int value) { return resolve(value) & APPEARANCE_MASK; }
     public static int withPreset(int value, int preset) {
         return withProfileCustomization(preset, showWithProfileCustomization(value));
     }

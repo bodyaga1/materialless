@@ -327,11 +327,91 @@ async function gifts(request, env, url) {
 
 // Only a Telegram-linked account can set its own presentation preference.
 // Clients must still verify the selected caption against the signed ownership catalogue.
-const sealCaption = /^materialless Supporter #[0-9]{4,9} · [0-9]{4}-[0-9]{2}-[0-9]{2}(?: · (NewYear2027|Orbit))?$/;
+const sealCaption = /^materialless Supporter #[0-9]{4,9} · [0-9]{4}-[0-9]{2}-[0-9]{2}(?: · (NewYear2027|Orbit|GuitarYui|GuitarMio|GuitarAzusa))?$/;
 function sealKind(caption) {
   if (typeof caption !== "string") return null;
   const match = sealCaption.exec(caption);
   return match && match[0] === caption ? match[1] || "Supporter" : null;
+}
+
+// A separate campaign-only P-256 issuer; never use the offline catalogue key.
+const newYearStart = Date.parse("2026-12-31T00:00:00Z");
+const newYearEnd = Date.parse("2027-01-08T00:00:00Z");
+function newYearState(env, timestamp) {
+  return { server_time: timestamp, starts_at: newYearStart, ends_at: newYearEnd,
+    configured: Boolean(env.NEW_YEAR_ISSUER_PKCS8) };
+}
+async function newYearKey(env) {
+  if (typeof env.NEW_YEAR_ISSUER_PKCS8 !== "string" || !env.NEW_YEAR_ISSUER_PKCS8) return null;
+  try {
+    return await crypto.subtle.importKey("pkcs8", Uint8Array.from(atob(env.NEW_YEAR_ISSUER_PKCS8), c => c.charCodeAt(0)),
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  } catch {
+    return null;
+  }
+}
+function newYearMessage(row) {
+  return `materialless-new-year-2027-v1\n${row.telegram_user_id}\n${row.serial}\n${row.issued_on}`;
+}
+async function signNewYear(key, row) {
+  // Web Crypto emits IEEE P1363 (r || s). Android's SHA256withECDSA expects DER.
+  const raw = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key,
+    new TextEncoder().encode(newYearMessage(row))));
+  if (raw.length !== 64) throw new Error("Invalid campaign signature");
+  const integer = bytes => {
+    let first = 0;
+    while (first < bytes.length - 1 && bytes[first] === 0) first++;
+    const value = [...bytes.slice(first)];
+    if (value[0] & 0x80) value.unshift(0);
+    return [2, value.length, ...value];
+  };
+  const pair = [...integer(raw.slice(0, 32)), ...integer(raw.slice(32))];
+  return btoa(String.fromCharCode(0x30, pair.length, ...pair));
+}
+const newYearRows = "SELECT c.telegram_user_id, c.serial, c.issued_on, p.cursor, p.signature " +
+  "FROM ml_new_year_claims c JOIN ml_new_year_publications p ON p.serial = c.serial ";
+
+async function newYearClaim(request, env, url) {
+  const db = env.DB;
+  const timestamp = Date.now();
+  const status = newYearState(env, timestamp);
+  if (request.method === "GET" && url.pathname === "/v1/seals/new-year") {
+    const after = Number(url.searchParams.get("after") || 0);
+    if (!Number.isSafeInteger(after) || after < 0) return json({ error: "bad_cursor" }, 400);
+    status.configured = Boolean(await newYearKey(env));
+    const { results } = await db.prepare(newYearRows + "WHERE p.cursor > ? ORDER BY p.cursor LIMIT 151").bind(after).all();
+    const page = results.slice(0, 150);
+    return json({ ...status, grants: page, after: results.length > 150 ? page.at(-1).cursor : null });
+  }
+  if (request.method !== "POST" || url.pathname !== "/v1/seals/new-year/claim") return json({ error: "not_found" }, 404);
+  const owner = Number(await userFromToken(request, env));
+  if (!validUserId(owner)) return json({ error: "unauthorized" }, 401);
+  const body = await request.json().catch(() => null);
+  if (!body || Array.isArray(body) || typeof body !== "object" || Object.keys(body).length) return json({ error: "bad_request" }, 400);
+  const published = () => db.prepare(newYearRows + "WHERE c.telegram_user_id = ?").bind(owner).first();
+  let grant = await published();
+  if (grant) return json({ ...status, grant });
+  let row = await db.prepare("SELECT telegram_user_id, serial, issued_on FROM ml_new_year_claims WHERE telegram_user_id = ?").bind(owner).first();
+  if (row?.serial === 1) return json({ error: "already_owned" }, 409);
+  if (!row && (timestamp < newYearStart || timestamp >= newYearEnd)) return json({ error: "campaign_closed" }, 409);
+  const key = await newYearKey(env);
+  if (!key) return json({ error: "campaign_unavailable" }, 503);
+  // One atomic allocation per authenticated account. Duplicate retries after a
+  // lost response reuse its immutable row, even after the event has closed.
+  if (!row) {
+    await db.prepare("INSERT INTO ml_new_year_claims (telegram_user_id, issued_on) " +
+      "SELECT ?, ? WHERE ? >= ? AND ? < ? AND NOT EXISTS (SELECT 1 FROM ml_new_year_claims WHERE telegram_user_id = ?) " +
+      "ON CONFLICT(telegram_user_id) DO NOTHING")
+      .bind(owner, new Date(timestamp).toISOString().slice(0, 10), timestamp, newYearStart, timestamp, newYearEnd, owner).run();
+    row = await db.prepare("SELECT telegram_user_id, serial, issued_on FROM ml_new_year_claims WHERE telegram_user_id = ?").bind(owner).first();
+  }
+  if (!row || row.serial < 2) return json({ error: "campaign_closed" }, 409);
+  const signature = await signNewYear(key, row);
+  await db.prepare("INSERT INTO ml_new_year_publications (serial, signature) VALUES (?, ?) ON CONFLICT(serial) DO NOTHING")
+    .bind(row.serial, signature).run();
+  grant = await published();
+  if (!grant) return json({ error: "campaign_unavailable" }, 503);
+  return json({ ...status, grant });
 }
 
 async function sealPreferences(request, env, url) {
@@ -416,6 +496,7 @@ export default {
     try {
       if (path.startsWith("/v1/reactions/")) return await reactions(request, env, path);
       if (path.startsWith("/v1/gifts/")) return await gifts(request, env, url);
+      if (path === "/v1/seals/new-year" || path === "/v1/seals/new-year/claim") return await newYearClaim(request, env, url);
       if (path.startsWith("/v1/seals/")) return await sealPreferences(request, env, url);
 
       // Разовая установка вебхука

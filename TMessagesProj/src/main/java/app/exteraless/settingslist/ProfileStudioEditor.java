@@ -362,16 +362,20 @@ public final class ProfileStudioEditor extends BaseFragment {
 
         section(tr("Обложка", "Cover"));
         if (nativeColor != null) {
-            description(tr("Цвет профиля имеет приоритет. Орнаменты Material и Orbit могут дополнять его.",
-                    "Your profile color takes priority. Material and Orbit ornaments can complement it."));
+            description(tr("Цвет профиля имеет приоритет. Орнаменты и живые обложки могут дополнять его.",
+                    "Your profile color takes priority. Ornaments and live covers can complement it."));
         }
-        grid(new String[]{"Material", tr("Однотонная", "Solid"), tr("Аврора", "Aurora"), tr("Орбиты", "Orbit")},
+        grid(new String[]{"Material", tr("Однотонная", "Solid"), tr("Аврора", "Aurora"), tr("Орбиты", "Orbit"),
+                tr("Северное сияние", "Northern lights"), tr("Звёздное небо", "Starry sky"),
+                tr("Снегопад", "Snowfall"), tr("Переливы", "Iridescent")},
                 ProfileStudioStyle::cover, ProfileStudioStyle::withCover,
                 i -> new CoverSwatch(style -> ProfileStudioStyle.withCover(style, i), false));
 
+        description(tr("Четыре живые обложки мягко реагируют на наклон телефона. При отключённых анимациях они остаются статичными.",
+                "Four live covers react gently to phone tilt. They remain static when animations are disabled."));
         section(tr("Орнаменты на фоне Premium", "Ornaments on Premium covers"));
-        description(tr("Выберите, будут ли узоры Material и Orbit видны вместе с цветом и фоновыми эмодзи профиля. Сам цвет и эмодзи не меняются.",
-                "Choose whether Material and Orbit ornaments appear alongside the profile color and background emoji. The color and emoji stay unchanged."));
+        description(tr("Выберите, будут ли узоры и живые обложки видны вместе с цветом и фоновыми эмодзи профиля. Сам цвет и эмодзи не меняются.",
+                "Choose whether ornaments and live covers appear alongside the profile color and background emoji. The color and emoji stay unchanged."));
         grid(new String[]{tr("Показывать вместе", "Show together"), tr("Скрывать орнаменты", "Hide ornaments")},
                 style -> ProfileStudioStyle.showWithProfileCustomization(style) ? 0 : 1,
                 (style, i) -> ProfileStudioStyle.withProfileCustomization(style, i == 0), null);

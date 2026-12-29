@@ -94,6 +94,22 @@ public class StudioHarness {
             count++;
         }
         expect(count==448, "complete style combinations");
+        for(int c=4;c<8;c++) for (int a=0;a<7;a++) for (int p=0;p<4;p++)
+        for (boolean l:new boolean[]{false,true}) for (boolean show:new boolean[]{false,true}) {
+            int value=ProfileStudioStyle.pack(c,a,p,l,show);
+            expect(ProfileStudioStyle.isLive(c) && ProfileStudioStyle.valid(value), "live cover bits");
+            expect(ProfileStudioStyle.cover(value)==c && ProfileStudioStyle.accent(value)==a &&
+                    ProfileStudioStyle.position(value)==p && ProfileStudioStyle.list(value)==l &&
+                    ProfileStudioStyle.showWithProfileCustomization(value)==show,"live roundtrip");
+            expect(ProfileStudioStyle.importCode(ProfileStudioStyle.exportCode(value))==value,"live code roundtrip");
+            expect(ProfileStudioStyle.withAccent(value,(a+1)%7)==ProfileStudioStyle.pack(c,(a+1)%7,p,l,show),"live palette");
+            expect(ProfileStudioStyle.withPosition(value,(p+1)%4)==ProfileStudioStyle.pack(c,a,(p+1)%4,l,show),"live position");
+            expect(ProfileStudioStyle.withList(value,!l)==ProfileStudioStyle.pack(c,a,p,!l,show),"live cards");
+            expect(ProfileStudioStyle.withProfileCustomization(value,!show)==(value^256), "live ornaments flag");
+            expect(ProfileStudioStyle.withCover(value,c-4)==ProfileStudioStyle.pack(c-4,a,p,l,show),"old cover after live");
+            expect(ProfileStudioStyle.withCover(value,c-4+4)==value,"live reselection");
+            expect(ProfileStudioStyle.presetAppearance(value)==(value&~256),"live flag retained");
+        }
         expect(ProfileStudioStyle.showWithProfileCustomization(ProfileStudioStyle.DEFAULT),"fresh defaults show ornaments");
         expect(!ProfileStudioStyle.valid(512) && !ProfileStudioStyle.valid(511) && !ProfileStudioStyle.valid(-1),
                 "reject unknown extension bits and invalid palette");
@@ -129,6 +145,10 @@ public class StudioHarness {
         expect(own.valid(true) && foreign.valid(false),"draft validation");
         expect(ProfileStudioDraft.importCode(own.exportCode(),own,true).equals(own),"complete portable avatar code");
         expect(ProfileStudioDraft.importCode(ProfileStudioStyle.exportCode(w),own,true).equals(own.withStyle(w)),"style codes preserve avatar");
+        var liveDraft=own.withStyle(ProfileStudioStyle.withCover(own.style(),ProfileStudioStyle.COVER_SNOW));
+        expect(ProfileStudioDraft.importCode(liveDraft.exportCode(),own,true).equals(liveDraft),"live full code preserves avatar");
+        expect(ProfileStudioSettings.writeDraft(0,123,123,true,liveDraft),"live local profile saved");
+        expect(ProfileStudioStyle.cover(ProfileStudioSettings.read(0,123))==ProfileStudioStyle.COVER_SNOW,"live local profile restored");
         var hidden=own.withStyle(ProfileStudioStyle.withProfileCustomization(v,false));
         expect(ProfileStudioDraft.importCode(hidden.exportCode(),own,true).equals(hidden),"MLP3 imports explicit hide");
         expect(ProfileStudioDraft.importCode(own.exportCode(),hidden,true).equals(own),"MLP3 imports explicit show");

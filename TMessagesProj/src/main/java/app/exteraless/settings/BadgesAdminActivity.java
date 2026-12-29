@@ -3,9 +3,6 @@ package app.exteraless.settings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.RectF;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -17,13 +14,18 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import app.exteraless.appearance.FloatingDockConfig;
+import app.exteraless.appearance.MaterialMotion;
+import app.exteraless.badges.BadgeGrant;
 import app.exteraless.badges.BadgesConfig;
 import app.exteraless.premium.SharedLocalPremium;
 import app.exteraless.badges.BadgesCrypto;
 import app.exteraless.badges.BadgePicker;
 import app.exteraless.badges.BadgesRepository;
+import app.exteraless.badges.SupporterBadge;
+import app.exteraless.badges.SupporterSheet;
 import app.exteraless.features.BuiltInFeatures;
 import app.exteraless.settingslist.ExpressiveStyle;
 import org.telegram.messenger.AndroidUtilities;
@@ -38,6 +40,8 @@ import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.AvatarDrawable;
+import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
@@ -62,13 +66,17 @@ public class BadgesAdminActivity extends BaseFragment {
     private static final int ID_AUTO = -410;
     private static final int ID_PUSH = -411;
     private static final int ID_CLIENT_ACCESS = -412;
+    private static final int ID_RESTRICTED_USER = -413;
+    private static final int TAB_BADGES = 0, TAB_ACCESS = 1, TAB_CONFIG = 2;
     /** Варианты автообновления для всех пользователей, минуты (0 = только при запуске приложения). */
     private static final int[] AUTO_MINUTES = {1, 5, 15, 30, 60, 360, 1440, 0};
     private static final int ID_USER = 1_000_000;
 
     private UniversalRecyclerView listView;
     private boolean materialDashboard;
-    private int dashboardCanvas, dashboardSurface, dashboardAccent, dashboardText, dashboardSecondary;
+    private int selectedTab = TAB_BADGES;
+    private int dashboardCanvas, dashboardSurface, dashboardAccent, dashboardText, dashboardSecondary, dashboardHero, dashboardWarning;
+    private final BadgesRepository.Listener repositoryListener = this::update;
 
     private static String tr(String ru, String en) {
         return FloatingDockConfig.tr(ru, en);
@@ -80,7 +88,14 @@ public class BadgesAdminActivity extends BaseFragment {
 
     @Override
     public boolean onFragmentCreate() {
-        return canOpen(currentAccount) && super.onFragmentCreate();
+        if (!canOpen(currentAccount) || !super.onFragmentCreate()) return false;
+        BadgesRepository.INSTANCE.addListener(repositoryListener);
+        return true;
+    }
+
+    @Override public void onFragmentDestroy() {
+        BadgesRepository.INSTANCE.removeListener(repositoryListener);
+        super.onFragmentDestroy();
     }
 
     @Override
@@ -125,14 +140,17 @@ public class BadgesAdminActivity extends BaseFragment {
 
     private boolean updateDashboardColors() {
         ExpressiveStyle colors = new ExpressiveStyle(getResourceProvider());
-        int canvas = getThemedColor(Theme.key_windowBackgroundGray);
+        int canvas = colors.canvas;
         boolean changed = dashboardCanvas != canvas || dashboardSurface != colors.surface || dashboardAccent != colors.primary
-                || dashboardText != colors.text || dashboardSecondary != colors.secondary;
+                || dashboardText != colors.text || dashboardSecondary != colors.secondary || dashboardHero != colors.hero
+                || dashboardWarning != getThemedColor(Theme.key_text_RedRegular);
         dashboardCanvas = canvas;
         dashboardSurface = colors.surface;
         dashboardAccent = colors.primary;
         dashboardText = colors.text;
         dashboardSecondary = colors.secondary;
+        dashboardHero = colors.hero;
+        dashboardWarning = getThemedColor(Theme.key_text_RedRegular);
         return changed;
     }
 
@@ -156,6 +174,7 @@ public class BadgesAdminActivity extends BaseFragment {
     }
 
     private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        if (!canOpen(currentAccount)) return;
         if (materialDashboard) {
             fillDashboard(items);
             return;
@@ -188,7 +207,15 @@ public class BadgesAdminActivity extends BaseFragment {
                 "The interval is stored in the published list and every client checks it at that period. “Update everyone now” republishes the list: users get it on their next check, no later than the chosen interval.")));
 
         if (owner) {
-            items.add(UItem.asButton(ID_CLIENT_ACCESS, tr("Доступ к materialless", "materialless access")));
+            List<BadgesRepository.AccessRestriction> restrictions = BadgesRepository.INSTANCE.clientAccessRestrictions();
+            items.add(UItem.asHeader(tr("Ограничения доступа", "Access restrictions")));
+            items.add(UItem.asButton(ID_CLIENT_ACCESS, tr("Управление доступом по ID", "Manage access by ID")));
+            for (BadgesRepository.AccessRestriction restriction : restrictions) {
+                UItem row = UItem.asButton(ID_RESTRICTED_USER, userTitle(restriction.userId), restrictionLabel(restriction));
+                row.dialogId = restriction.userId;
+                items.add(row);
+            }
+            if (restrictions.isEmpty()) items.add(UItem.asShadow(tr("Нет заблокированных пользователей", "No blocked users")));
         }
         items.add(UItem.asHeader(tr("Выданные бейджи", "Issued badges")));
         items.add(UItem.asButton(ID_GIVE, R.drawable.msg_add, tr("Выдать бейдж", "Give a badge")));
@@ -215,86 +242,211 @@ public class BadgesAdminActivity extends BaseFragment {
 
     private void fillDashboard(ArrayList<UItem> items) {
         Context context = actionBar.getContext();
-        final boolean owner = BadgesConfig.hasOfficialSigningKey();
-        LinearLayout keyCard = dashboardColumn(context);
-        final int keySurface = ExpressiveStyle.mix(dashboardSurface, dashboardAccent, .21f);
-        keyCard.setBackground(ExpressiveStyle.shape(keySurface, 24, 24));
-        keyCard.setPadding(dp(13), dp(14), dp(13), dp(12));
-        keyCard.addView(dashboardTile(context, R.drawable.baseline_vpn_key_24, tr("Ключ подписи", "Signing key"),
-                owner ? tr("Приватный ключ только на этом устройстве", "Private key stored on this device")
-                        : tr("Ключ ещё не добавлен", "No key configured"), false, null));
-        LinearLayout controls = new LinearLayout(context);
-        keyControl(controls, R.drawable.msg_copy, tr("Копировать", "Copy"), ID_COPY_PUBLIC, false, owner);
-        keyControl(controls, R.drawable.msg_download, tr("Импорт", "Import"), ID_IMPORT, true, true);
-        keyCard.addView(controls, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 10, 0, 0));
-        addDashboardRow(items, ID_IMPORT, keyCard, 10, 14);
-
-        addDashboardSection(items, context, -421, "GitHub", null);
-        addDashboardRow(items, ID_REPO, dashboardTile(context, R.drawable.github_logo_white, BadgesConfig.repo().isEmpty()
-                        ? tr("не задан", "not set") : BadgesConfig.repo(), tr("Репозиторий", "Repository"), true,
-                () -> runAction(ID_REPO)), 0, 7);
-        LinearLayout fileBranch = new LinearLayout(context);
-        addSideTile(fileBranch, dashboardTile(context, 0, BadgesConfig.path(), tr("Файл", "File"), true, () -> runAction(ID_PATH)), 0);
-        addSideTile(fileBranch, dashboardTile(context, 0, BadgesConfig.branch(), tr("Ветка", "Branch"), true, () -> runAction(ID_BRANCH)), 7);
-        addDashboardRow(items, ID_PATH, fileBranch, 0, 7);
-        addDashboardRow(items, ID_TOKEN, dashboardTile(context, R.drawable.baseline_lock_24, mask(BadgesConfig.token()),
-                tr("Токен · Contents: Read and write", "Token · Contents: Read and write"), true, () -> runAction(ID_TOKEN)), 0, 14);
-
-        addDashboardSection(items, context, -422, tr("Обновление у пользователей", "Updates for users"), null);
-        LinearLayout schedule = dashboardColumn(context);
-        schedule.setPadding(dp(13), dp(10), dp(13), dp(12));
-        schedule.setBackground(ExpressiveStyle.shape(dashboardSurface, 24, 24));
-        final int minutes = BadgesConfig.autoMinutes();
-        LinearLayout stepper = new LinearLayout(context);
-        stepper.setGravity(Gravity.CENTER_VERTICAL);
-        stepper.addView(intervalStep(context, "−", tr("Проверять чаще", "Check more often"), -1));
-        LinearLayout interval = dashboardColumn(context);
-        TextView value = ExpressiveStyle.label(context, minutes > 0 ? Integer.toString(minutes) : tr("Запуск", "Startup"), 34, dashboardText, true);
-        value.setGravity(Gravity.CENTER);
-        interval.addView(value);
-        TextView unit = ExpressiveStyle.label(context, minutes > 0
-                ? tr("минут между проверками", "minutes between checks") : tr("проверка при запуске", "check when the app starts"),
-                13, dashboardSecondary, false);
-        unit.setGravity(Gravity.CENTER);
-        interval.addView(unit);
-        interval.setContentDescription(autoLabel(minutes));
-        interval.setOnClickListener(v -> chooseAuto());
-        stepper.addView(interval, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1));
-        stepper.addView(intervalStep(context, "+", tr("Проверять реже", "Check less often"), 1));
-        schedule.addView(stepper);
-        TextView push = dashboardButton(context, tr("Обновить у всех сейчас", "Update everyone now"), dashboardAccent);
-        push.setOnClickListener(v -> runAction(ID_PUSH));
-        schedule.addView(push, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 0, 12, 0, 0));
-        addDashboardRow(items, ID_AUTO, schedule, 0, 14);
-
-        if (owner) {
-            addDashboardRow(items, ID_CLIENT_ACCESS, dashboardTile(context, R.drawable.baseline_vpn_key_24,
-                    tr("Доступ к materialless", "materialless access"), tr("По Telegram ID", "By Telegram ID"),
-                    true, () -> runAction(ID_CLIENT_ACCESS)), 0, 14);
-        }
+        boolean owner = BadgesConfig.hasOfficialSigningKey();
         var entries = BadgesRepository.INSTANCE.list();
-        addDashboardSection(items, context, -423, tr("Выданные бейджи", "Issued badges"), Integer.toString(entries.size()));
-        for (BadgesRepository.Entry entry : entries) {
-            LinearLayout row = dashboardTile(context, 0, dashboardRecipient(entry.id), badgeCaptions(entry), false, () -> {
-                BadgesRepository.Entry current = BadgesRepository.INSTANCE.get(entry.id);
-                if (current != null) showEntryMenu(current);
-                else update();
-            });
-            row.addView(new BadgeCountView(context, entry.badges.size()), 0, LayoutHelper.createLinear(44, 44));
-            UItem item = addDashboardRow(items, ID_USER, row, 0, 7);
-            item.dialogId = entry.id;
+        List<BadgesRepository.AccessRestriction> restrictions = owner
+                ? BadgesRepository.INSTANCE.clientAccessRestrictions() : java.util.Collections.emptyList();
+        if (selectedTab == TAB_ACCESS && !owner) selectedTab = TAB_BADGES;
+
+        LinearLayout overview = dashboardColumn(context);
+        overview.setPadding(dp(18), dp(18), dp(18), dp(16));
+        overview.setBackground(ExpressiveStyle.shape(dashboardHero, 30, 30));
+        int ink = ExpressiveStyle.ink(dashboardHero);
+        overview.addView(ExpressiveStyle.label(context, tr("Управление бейджами", "Badge administration"), 24, ink, true));
+        overview.addView(ExpressiveStyle.label(context, BadgesRepository.INSTANCE.pendingRevision() >= 0
+                ? tr("Есть неопубликованные изменения", "Unpublished changes")
+                : tr("Подписанный каталог materialless", "Signed materialless catalogue"), 14, ink, false),
+                ExpressiveStyle.row(-1, -2, 0, 5));
+        LinearLayout stats = new LinearLayout(context);
+        stats.setBaselineAligned(false);
+        addSideTile(stats, overviewMetric(context, R.drawable.msg_emoji_gem, entries.size(),
+                tr("Получатели", "Recipients"), false, TAB_BADGES), 0);
+        if (owner) {
+            int blocked = 0;
+            for (BadgesRepository.AccessRestriction restriction : restrictions) if (restriction.published) blocked++;
+            addSideTile(stats, overviewMetric(context, R.drawable.msg_block, blocked,
+                    tr("Заблокированы", "Blocked"), true, TAB_ACCESS), 7);
         }
-        TextView give = dashboardButton(context, tr("+  Выдать бейдж", "+  Give a badge"), dashboardAccent);
-        give.setPadding(dp(18), 0, dp(18), 0);
-        give.setOnClickListener(v -> runAction(ID_GIVE));
-        FrameLayout giveRow = new FrameLayout(context);
-        giveRow.addView(give, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 52, Gravity.END));
-        addDashboardRow(items, ID_GIVE, giveRow, 5, 10);
-        TextView note = ExpressiveStyle.label(context, tr(
-                "Изменения публикуются сразу. Бейдж появится у пользователя при следующей проверке списка.",
-                "Changes are published immediately. The badge appears for the recipient on their next check."),
-                14, dashboardSecondary, false);
-        addDashboardRow(items, -424, note, 2, 16);
+        overview.addView(stats, ExpressiveStyle.row(-1, -2, 0, 14));
+        addDashboardRow(items, -420, overview, 8, 8);
+
+        LinearLayout tabs = new LinearLayout(context);
+        tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
+        tabs.setBackground(ExpressiveStyle.shape(dashboardSurface, 28, 28));
+        addDashboardTab(tabs, TAB_BADGES, tr("Бейджи", "Badges"), 0);
+        if (owner) addDashboardTab(tabs, TAB_ACCESS, tr("Доступ", "Access"), 4);
+        addDashboardTab(tabs, TAB_CONFIG, tr("Настройки", "Settings"), 4);
+        addDashboardRow(items, -425, tabs, 0, 14);
+
+        if (selectedTab == TAB_BADGES) {
+            addDashboardRow(items, ID_GIVE, dashboardAction(context, tr("Выдать бейдж", "Give a badge"), ID_GIVE, true), 0, 14);
+            addDashboardSection(items, context, -423, tr("Выданные бейджи", "Issued badges"), Integer.toString(entries.size()));
+            if (entries.isEmpty()) addDashboardRow(items, -424, emptyCard(context,
+                    tr("Пока нет получателей", "No recipients yet"), tr("Выдай первый бейдж по ID или имени пользователя.", "Give the first badge by ID or username.")), 0, 8);
+            for (BadgesRepository.Entry entry : entries) {
+                LinearLayout row = recipientTile(context, entry.id, badgeCaptions(entry), String.valueOf(entry.badges.size()), dashboardAccent, () -> {
+                    BadgesRepository.Entry current = BadgesRepository.INSTANCE.get(entry.id);
+                    if (current != null) showEntryMenu(current);
+                    else update();
+                });
+                UItem item = addDashboardRow(items, ID_USER, row, 0, 5);
+                item.dialogId = entry.id;
+            }
+            addDashboardRow(items, -426, ExpressiveStyle.label(context, tr("Изменения вступят в силу при следующей проверке каталога. Для управления гитарами используй актуальную версию клиента.",
+                    "Changes take effect on the next catalogue check. Use the current client to manage guitar seals."), 14, dashboardSecondary, false), 7, 16);
+        } else if (selectedTab == TAB_ACCESS) {
+            addDashboardRow(items, ID_CLIENT_ACCESS, dashboardAction(context, tr("Управление доступом по ID", "Manage access by ID"), ID_CLIENT_ACCESS, true), 0, 12);
+            addDashboardSection(items, context, -428, tr("Ограничения доступа к materialless", "materialless access restrictions"), Integer.toString(restrictions.size()));
+            if (restrictions.isEmpty()) addDashboardRow(items, -429, emptyCard(context,
+                    tr("Никто не заблокирован", "No blocked users"), tr("Ограничения клиента появятся здесь после выдачи.", "Client restrictions appear here once issued.")), 0, 8);
+            for (BadgesRepository.AccessRestriction restriction : restrictions) {
+                String subtitle = restrictionLabel(restriction);
+                LinearLayout row = recipientTile(context, restriction.userId, subtitle,
+                        restriction.pending() ? tr("Ожидает", "Pending") : tr("Блок", "Blocked"),
+                        dashboardWarning, () -> openAccessRestriction(restriction.userId));
+                UItem item = addDashboardRow(items, ID_RESTRICTED_USER, row, 0, 5);
+                item.dialogId = restriction.userId;
+            }
+            addDashboardRow(items, -430, ExpressiveStyle.label(context, tr("Ограничение действует только в materialless, не в Telegram. Нажми на пользователя для управления доступом.", "Restrictions affect materialless only, not Telegram. Tap a user to manage access."), 14, dashboardSecondary, false), 7, 16);
+        } else {
+            addDashboardSection(items, context, -421, tr("Подключение и подпись", "Connection and signing"), null);
+            LinearLayout keyCard = dashboardColumn(context);
+            keyCard.setPadding(dp(12), dp(10), dp(12), dp(12));
+            keyCard.setBackground(ExpressiveStyle.shape(dashboardSurface, 26, 26));
+            keyCard.addView(dashboardTile(context, R.drawable.baseline_vpn_key_24, tr("Ключ подписи", "Signing key"),
+                    owner ? tr("Ключ владельца подтверждён", "Owner key verified") : tr("Ключ не добавлен", "No key configured"), false, null));
+            LinearLayout controls = new LinearLayout(context);
+            controls.setBaselineAligned(false);
+            keyControl(controls, R.drawable.msg_copy, tr("Копировать", "Copy"), ID_COPY_PUBLIC, false, owner);
+            keyControl(controls, R.drawable.msg_download, tr("Импорт", "Import"), ID_IMPORT, true, true);
+            keyCard.addView(controls, ExpressiveStyle.row(-1, -2, 0, 7));
+            addDashboardRow(items, ID_IMPORT, keyCard, 0, 10);
+            addDashboardSection(items, context, -431, "GitHub", null);
+            addDashboardRow(items, ID_REPO, dashboardTile(context, R.drawable.github_logo_white, tr("Репозиторий", "Repository"),
+                    BadgesConfig.repo().isEmpty() ? tr("не задан", "not set") : BadgesConfig.repo(), false, () -> runAction(ID_REPO)), 0, 4);
+            addDashboardRow(items, ID_PATH, dashboardTile(context, 0, tr("Файл", "File"), BadgesConfig.path(), false, () -> runAction(ID_PATH)), 0, 4);
+            addDashboardRow(items, ID_BRANCH, dashboardTile(context, 0, tr("Ветка", "Branch"), BadgesConfig.branch(), false, () -> runAction(ID_BRANCH)), 0, 4);
+            addDashboardRow(items, ID_TOKEN, dashboardTile(context, R.drawable.baseline_lock_24, tr("Токен доступа", "Access token"), mask(BadgesConfig.token()), false, () -> runAction(ID_TOKEN)), 0, 10);
+            addDashboardSection(items, context, -422, tr("Синхронизация", "Synchronization"), null);
+            addDashboardRow(items, ID_AUTO, dashboardTile(context, R.drawable.msg_retry, tr("Автообновление", "Auto-update"), autoLabel(BadgesConfig.autoMinutes()), false, () -> runAction(ID_AUTO)), 0, 4);
+            addDashboardRow(items, ID_PUSH, dashboardAction(context, tr("Обновить у всех сейчас", "Update everyone now"), ID_PUSH, true), 0, 4);
+            addDashboardRow(items, ID_REFRESH, dashboardAction(context, tr("Обновить список с сервера", "Reload from server"), ID_REFRESH, false), 0, 10);
+            addDashboardRow(items, -432, ExpressiveStyle.label(context, tr("Ключ и токен хранятся на устройстве. Токену нужен доступ Contents: Read and write только к каталогу.", "The key and token stay on the device. The token needs Contents: Read and write for the catalogue only."), 14, dashboardSecondary, false), 0, 16);
+        }
+    }
+
+    private void selectDashboardTab(int tab) {
+        if (selectedTab == tab || !canOpen(currentAccount) || tab == TAB_ACCESS && !BadgesConfig.hasOfficialSigningKey()) return;
+        selectedTab = tab;
+        if (listView != null) {
+            listView.adapter.update(false);
+            listView.scrollToPosition(0);
+        }
+    }
+
+    private View overviewMetric(Context context, int icon, int count, String title, boolean warning, int tab) {
+        LinearLayout card = dashboardColumn(context);
+        card.setPadding(dp(12), dp(10), dp(12), dp(12));
+        card.setBackground(ExpressiveStyle.button(dashboardSurface, 22, 0));
+        card.addView(ExpressiveStyle.badge(context, icon, warning ? dashboardWarning : dashboardAccent, warning ? 6 : 8, 8),
+                LayoutHelper.createLinear(38, 38));
+        card.addView(ExpressiveStyle.label(context, Integer.toString(count), 27, dashboardText, true), ExpressiveStyle.row(-1, -2, 0, 7));
+        card.addView(ExpressiveStyle.label(context, title, 13, dashboardSecondary, false));
+        card.setOnClickListener(v -> selectDashboardTab(tab));
+        MaterialMotion.pressCard(card, false);
+        return card;
+    }
+
+    private void addDashboardTab(LinearLayout tabs, int tab, CharSequence label, int gap) {
+        boolean selected = selectedTab == tab;
+        TextView chip = ExpressiveStyle.label(tabs.getContext(), label, 14, selected ? ExpressiveStyle.ink(dashboardAccent) : dashboardText, true);
+        chip.setGravity(Gravity.CENTER);
+        chip.setMinHeight(dp(46));
+        chip.setPadding(dp(4), dp(8), dp(4), dp(8));
+        chip.setBackground(ExpressiveStyle.button(selected ? dashboardAccent : dashboardSurface, 24, 0));
+        chip.setSelected(selected);
+        chip.setOnClickListener(v -> selectDashboardTab(tab));
+        MaterialMotion.pressCard(chip, false);
+        addSideTile(tabs, chip, gap);
+    }
+
+    private TextView dashboardAction(Context context, CharSequence text, int id, boolean accent) {
+        TextView button = dashboardButton(context, text, accent ? dashboardAccent : dashboardSurface);
+        button.setPadding(dp(16), dp(12), dp(16), dp(12));
+        button.setMinHeight(dp(52));
+        button.setOnClickListener(v -> runAction(id));
+        MaterialMotion.pressCard(button, false);
+        return button;
+    }
+
+    private LinearLayout emptyCard(Context context, String title, String subtitle) {
+        LinearLayout card = dashboardColumn(context);
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setBackground(ExpressiveStyle.shape(dashboardSurface, 24, 24));
+        card.addView(ExpressiveStyle.label(context, title, 17, dashboardText, true));
+        card.addView(ExpressiveStyle.label(context, subtitle, 14, dashboardSecondary, false), ExpressiveStyle.row(-1, -2, 0, 5));
+        return card;
+    }
+
+    private LinearLayout recipientTile(Context context, long id, String subtitle, String status, int accent, Runnable action) {
+        LinearLayout row = new LinearLayout(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(12), dp(12), dp(12));
+        row.setBackground(ExpressiveStyle.button(dashboardSurface, 23, 0));
+        BackupImageView avatar = new BackupImageView(context);
+        avatar.setRoundRadius(dp(23));
+        AvatarDrawable placeholder = new AvatarDrawable(getResourceProvider());
+        TLObject peer = MessagesController.getInstance(currentAccount).getUserOrChat(id);
+        if (peer instanceof TLRPC.User || peer instanceof TLRPC.Chat) {
+            placeholder.setInfo(currentAccount, peer);
+            avatar.setForUserOrChat(peer, placeholder);
+        } else {
+            placeholder.setInfo(id, Long.toString(id), "");
+            avatar.setImageDrawable(placeholder);
+        }
+        row.addView(avatar, LayoutHelper.createLinear(46, 46));
+        LinearLayout texts = dashboardColumn(context);
+        texts.setPaddingRelative(dp(12), 0, dp(8), 0);
+        TextView title = ExpressiveStyle.label(context, dashboardRecipient(id), 16, dashboardText, true);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(title);
+        TextView idLabel = ExpressiveStyle.label(context, "ID " + id, 12, dashboardSecondary, false);
+        texts.addView(idLabel, ExpressiveStyle.row(-1, -2, 0, 3));
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView detail = ExpressiveStyle.label(context, subtitle, 13, dashboardSecondary, false);
+            detail.setMaxLines(3);
+            detail.setEllipsize(TextUtils.TruncateAt.END);
+            texts.addView(detail, ExpressiveStyle.row(-1, -2, 0, 4));
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView pill = ExpressiveStyle.label(context, status, 12, ExpressiveStyle.ink(accent), true);
+        pill.setGravity(Gravity.CENTER);
+        pill.setMaxWidth(dp(86));
+        pill.setPadding(dp(9), dp(6), dp(9), dp(6));
+        pill.setBackground(ExpressiveStyle.shape(accent, 20, 20));
+        row.addView(pill, LayoutHelper.createLinear(-2, -2));
+        row.setOnClickListener(v -> action.run());
+        MaterialMotion.pressCard(row, false);
+        return row;
+    }
+
+    private static String restrictionLabel(BadgesRepository.AccessRestriction r) {
+        if (!r.pending()) return tr("Доступ ограничен", "Access restricted");
+        return r.denied ? tr("Блокировка ожидает публикации", "Block awaiting publication")
+                : tr("Разблокировка ожидает публикации", "Restore awaiting publication");
+    }
+
+    private void openAccessRestriction(long userId) {
+        if (!BadgesConfig.hasOfficialSigningKey() || !ready() || !BadgesConfig.canPublishClientAccess()) return;
+        if (!BadgesRepository.validClientUserId(userId) || userId == getUserConfig().getClientUserId()) return;
+        for (BadgesRepository.AccessRestriction restriction : BadgesRepository.INSTANCE.clientAccessRestrictions()) {
+            if (restriction.userId == userId) {
+                confirmClientAccess(userId);
+                return;
+            }
+        }
+        update();
     }
 
     private LinearLayout dashboardColumn(Context context) {
@@ -330,6 +482,7 @@ public class BadgesAdminActivity extends BaseFragment {
         if (action != null) {
             tile.setBackground(ExpressiveStyle.button(dashboardSurface, 22, 0));
             tile.setOnClickListener(v -> action.run());
+            MaterialMotion.pressCard(tile, false);
         }
         if (icon != 0) {
             ImageView image = new ImageView(context);
@@ -372,12 +525,13 @@ public class BadgesAdminActivity extends BaseFragment {
         image.setBackground(ExpressiveStyle.button(fill, 16, 0));
         image.setOnClickListener(v -> runAction(id));
         image.setEnabled(enabled);
+        MaterialMotion.pressCard(image, false);
         control.addView(image, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44));
         TextView caption = ExpressiveStyle.label(row.getContext(), label, 12, dashboardText, false);
         caption.setGravity(Gravity.CENTER);
         control.addView(caption, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 5, 0, 0));
         control.setAlpha(enabled ? 1f : .45f);
-        addSideTile(row, control, primary ? 0 : 7);
+        addSideTile(row, control, row.getChildCount() == 0 ? 0 : 7);
     }
 
     private TextView dashboardButton(Context context, CharSequence label, int fill) {
@@ -385,51 +539,6 @@ public class BadgesAdminActivity extends BaseFragment {
         button.setGravity(Gravity.CENTER);
         button.setBackground(ExpressiveStyle.button(fill, 20, 0));
         return button;
-    }
-
-    private TextView intervalStep(Context context, String glyph, String label, int direction) {
-        TextView button = dashboardButton(context, glyph, ExpressiveStyle.mix(dashboardSurface, dashboardAccent, .12f));
-        button.setLayoutParams(LayoutHelper.createLinear(40, 40));
-        button.setContentDescription(label);
-        button.setOnClickListener(v -> {
-            final int minutes = BadgesConfig.autoMinutes();
-            int current = 0;
-            while (current < AUTO_MINUTES.length - 1 && AUTO_MINUTES[current] != minutes) current++;
-            int next = Math.max(0, Math.min(AUTO_MINUTES.length - 1, current + direction));
-            if (next != current) saveAutoInterval(AUTO_MINUTES[next]);
-        });
-        return button;
-    }
-
-    private final class BadgeCountView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF ring = new RectF();
-        private final int count;
-
-        BadgeCountView(Context context, int count) {
-            super(context);
-            this.count = count;
-            setContentDescription(count + "/" + BadgesRepository.MAX_BADGES);
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            float cx = getWidth() / 2f, cy = getHeight() / 2f;
-            float radius = Math.min(cx, cy) - dp(4);
-            ring.set(cx - radius, cy - radius, cx + radius, cy + radius);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(4));
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setColor(ExpressiveStyle.mix(dashboardSurface, dashboardAccent, .20f));
-            canvas.drawOval(ring, paint);
-            paint.setColor(dashboardAccent);
-            canvas.drawArc(ring, -90, 360f * count / BadgesRepository.MAX_BADGES, false, paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setTypeface(AndroidUtilities.bold());
-            paint.setTextSize(dp(13));
-            paint.setTextAlign(Paint.Align.CENTER);
-            paint.setColor(dashboardText);
-            canvas.drawText(count + "/" + BadgesRepository.MAX_BADGES, cx, cy - (paint.ascent() + paint.descent()) / 2f, paint);
-        }
     }
 
     private void chooseAuto() {
@@ -452,7 +561,7 @@ public class BadgesAdminActivity extends BaseFragment {
     }
 
     private String entrySubtitle(BadgesRepository.Entry e) {
-        return e.badges.size() + "/" + BadgesRepository.MAX_BADGES + ": " + badgeCaptions(e);
+        return e.badges.size() + ": " + badgeCaptions(e);
     }
 
     private String badgeCaptions(BadgesRepository.Entry e) {
@@ -461,7 +570,9 @@ public class BadgesAdminActivity extends BaseFragment {
             if (sb.length() > 0) {
                 sb.append(" · ");
             }
-            sb.append(b.text.isEmpty() ? "—" : b.text);
+            SupporterBadge seal = SupporterBadge.parse(b.documentId, b.text);
+            sb.append(seal == null ? (b.text.isEmpty() ? "—" : b.text)
+                    : SupporterSheet.kindName(seal.kind) + " " + seal.label());
         }
         return sb.toString();
     }
@@ -489,6 +600,10 @@ public class BadgesAdminActivity extends BaseFragment {
 
     private void onItemClick(UItem item, View view, int position, float x, float y) {
         if (getParentActivity() == null || !canOpen(currentAccount)) {
+            return;
+        }
+        if (item.id == ID_RESTRICTED_USER) {
+            openAccessRestriction(item.dialogId);
             return;
         }
         if (item.id == ID_USER) {
@@ -649,11 +764,16 @@ public class BadgesAdminActivity extends BaseFragment {
                 .setTitle(action)
                 .setMessage(deny
                         ? tr("ID будет записан в публичный каталог ограничений materialless.",
-                                "This ID will be recorded in the public materialless access catalog.") + "\n\n" + userId
-                        : Long.toString(userId))
+                                "This ID will be recorded in the public materialless access catalog.") + "\n\n" + userTitle(userId)
+                        : userTitle(userId))
                 .setNegativeButton(tr("Отмена", "Cancel"), null)
                 .setPositiveButton(action, (dialog, which) -> {
-                    if (!ready() || !BadgesConfig.canPublishClientAccess()) return;
+                    if (!ready() || !BadgesConfig.canPublishClientAccess() || userId == getUserConfig().getClientUserId()) return;
+                    if (repository.hasClientAccessRestriction(userId) == deny) {
+                        toast(false, tr("Список изменился. Выбери пользователя ещё раз.", "The list changed. Select the user again."));
+                        update();
+                        return;
+                    }
                     repository.setClientAccessDenied(userId, deny);
                     publish(tr("Доступ обновлён", "Access updated"));
                 }).create());
@@ -670,8 +790,12 @@ public class BadgesAdminActivity extends BaseFragment {
                         "Not found. Enter a numeric ID (with a minus for a channel, -100… works too) or a @username the client has already seen."));
                 return;
             }
+            if (BadgesRepository.validClientUserId(id) && BadgesConfig.canPublishClientAccess()) {
+                BadgeGrant.show(this, id);
+                return;
+            }
             BadgesRepository.Entry existing = BadgesRepository.INSTANCE.get(id);
-            if (existing != null && existing.badges.size() >= BadgesRepository.MAX_BADGES) {
+            if (existing != null && BadgesRepository.legacyBadgeCount(existing) >= BadgesRepository.MAX_BADGES) {
                 toast(false, tr("У пользователя уже 3 бейджа. Забери один или замени.",
                         "The user already has 3 badges. Revoke or replace one."));
                 return;
@@ -721,7 +845,7 @@ public class BadgesAdminActivity extends BaseFragment {
 
     private void showEntryMenu(BadgesRepository.Entry e) {
         final ArrayList<CharSequence> labels = new ArrayList<>();
-        final boolean canAdd = e.badges.size() < BadgesRepository.MAX_BADGES;
+        final boolean canAdd = BadgesRepository.legacyBadgeCount(e) < BadgesRepository.MAX_BADGES;
         if (canAdd) {
             labels.add(tr("Добавить бейдж", "Add a badge"));
         }

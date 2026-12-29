@@ -1,3 +1,43 @@
+## 1.9.4 v11
+
+**Collectible seals**
+- Three new numbered K-ON!-inspired 3D seals: Yui's and Azusa's guitars and Mio's left-handed bass. Reference-matched silhouettes, individual materials, rear engraving, dynamic lighting and musical particles.
+- Free New Year Cookie 2027: December 31 through January 7 inclusive (UTC), one unique serial per verified account. The seal remains owned permanently; grants are signed by the server.
+- Redesigned badge administration with dedicated badge, access and settings tabs, a blocked-user list and access restoration.
+
+**Appearance**
+- Live covers in Profile Studio: northern lights, starry sky, snowfall and iridescent gradients that respond to device tilt. Existing profile decorations are preserved.
+
+**Round video**
+- Gallery videos can be sent as round video messages after cropping and preview, without a separate toggle.
+- Optional extended round-video recording with configurable segment length, total limit and progress. Long recordings are split before sending; chat restrictions are preserved.
+
+**Interface**
+- Redesigned profile music style selection and duplicate sign-in dialogs in Material 3 Expressive.
+
+**Build**
+- Beta 11 includes the previous beta changes. Android build code 1372; Stable is unchanged.
+
+## 1.9.4-beta.11
+
+**Collectible seals**
+- Three new numbered K-ON!-inspired 3D seals: Yui's and Azusa's guitars and Mio's left-handed bass. Reference-matched silhouettes, individual materials, rear engraving, dynamic lighting and musical particles.
+- Free New Year Cookie 2027: December 31 through January 7 inclusive (UTC), one unique serial per verified account. The seal remains owned permanently; grants are signed by the server.
+- Redesigned badge administration with dedicated badge, access and settings tabs, a blocked-user list and access restoration.
+
+**Appearance**
+- Live covers in Profile Studio: northern lights, starry sky, snowfall and iridescent gradients that respond to device tilt. Existing profile decorations are preserved.
+
+**Round video**
+- Gallery videos can be sent as round video messages after cropping and preview, without a separate toggle.
+- Optional extended round-video recording with configurable segment length, total limit and progress. Long recordings are split before sending; chat restrictions are preserved.
+
+**Interface**
+- Redesigned profile music style selection and duplicate sign-in dialogs in Material 3 Expressive.
+
+**Build**
+- Beta 11 includes the previous beta changes. Android build code 1372; Stable is unchanged.
+
 ## 1.9.4 v10
 
 **Collectible seals**

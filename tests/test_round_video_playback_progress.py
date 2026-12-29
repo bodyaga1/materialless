@@ -38,13 +38,13 @@ def test_recording_uses_shared_ring_without_changing_lifecycle():
     legacy = (ROOT / 'org/telegram/ui/Components/InstantCameraView.java').read_text()
     modern = (ROOT / 'org/telegram/ui/Components/InstantCameraView2.java').read_text()
     draw = java_block(legacy, '\n    protected void onDraw(Canvas canvas)')
-    assert 'recordedTime / 60000.0f' in draw
+    assert 'longRoundSession.ringFraction(recordedTime)' in draw
     assert 'expressiveRecordingRing.drawRecording(canvas, rect, progress, paint.getAlpha() / 255f' in draw
     assert 'canvas.drawArc(rect, -90, 360 * progress, false, paint)' in draw
     assert 'BuiltInFeatures.expressiveSettings()' in draw
     assert 'new RoundVideoProgressView(context, resourcesProvider)' in modern
     assert 'progressView.setRecording(active)' in java_block(modern, 'private void setRecordingUiFrameClockActive(')
-    assert 'progressView.setProgress(duration / (float) info.getMaximumDurationMs())' in modern
+    assert 'progressView.setProgress(longRoundSession.ringFraction(duration))' in modern
     assert 'progressView.setRecording(false)' in java_block(modern, 'public void showCamera(')
     draw = java_block(RECORD, 'protected void dispatchDraw(Canvas canvas)')
     assert 'expressiveRing.drawRecording(canvas, arcBounds, progress, progressPaint.getAlpha() / 255f' in draw

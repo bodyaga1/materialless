@@ -215,7 +215,10 @@ def test_engraving_inner_bevel_geometry(tmp_path):
     """Run the actual path construction on equivalent JDK vector operations."""
     from java_source import java_block
     view = (BASE / "SupporterSealView.java").read_text()
-    prepare = java_block(view, "private void prepareEngraving(float w, float h)") + java_block(view, "private void appendGlyph(String text, float w, float cy, float textSize, float maxWidth)")
+    prepare = (java_block(view, "private void prepareEngraving(float w, float h)")
+               + java_block(view, "private void appendGlyph(String text, float w, float cy, float textSize, float maxWidth)")
+               + java_block(view, "private void appendGlyphAt(String text, float cx, float cy, float textSize, float maxWidth)"))
+    guitar = (BASE / "CollectibleGuitarOutline.java").read_text().replace("package app.exteraless.badges;", "").replace("final class CollectibleGuitarOutline", "static final class CollectibleGuitarOutline")
     probe = tmp_path / "EngravingProbe.java"
     probe.write_text(r'''
 import java.awt.Font;
@@ -256,10 +259,10 @@ public class EngravingProbe {
     }
     final Paint paint = new Paint();
     final Path engraving = new Path(), engravingShadow = new Path(), engravingHighlight = new Path();
-    static final class SupporterBadge { enum Kind { SUPPORTER, TREE, ORBIT } }
+    static final class SupporterBadge { enum Kind { SUPPORTER, TREE, ORBIT, GUITAR_YUI, GUITAR_MIO, GUITAR_AZUSA } }
     SupporterBadge.Kind kind = SupporterBadge.Kind.SUPPORTER;
     String number;
-''' + prepare + r'''
+''' + guitar + prepare + r'''
     static void require(boolean value,String why) { if(!value) throw new AssertionError(why); }
     static void inside(Path opening,Path rim) {
         require(!rim.area.isEmpty(),"missing bevel");
@@ -304,6 +307,18 @@ public class EngravingProbe {
         tree.kind = SupporterBadge.Kind.TREE;
         tree.prepareEngraving(512,512);
         require(!tree.engraving.area.isEmpty(),"year missing from tree preview");
+        SupporterBadge.Kind[] types = {SupporterBadge.Kind.GUITAR_YUI, SupporterBadge.Kind.GUITAR_MIO, SupporterBadge.Kind.GUITAR_AZUSA};
+        float[][] anchors = {CollectibleGuitarOutline.YUI_ENGRAVING, CollectibleGuitarOutline.MIO_ENGRAVING, CollectibleGuitarOutline.AZUSA_ENGRAVING};
+        for (int i=0;i<types.length;i++) {
+            for (String label:new String[]{"#0001","#999999999"}) {
+                EngravingProbe g = new EngravingProbe();g.kind=types[i];g.number=label;g.prepareEngraving(512,512);
+                Rectangle2D b=g.engraving.area.getBounds2D();
+                require(Math.abs(b.getCenterX()-512*anchors[i][0])<.02,"guitar serial left body");
+                require(Math.abs(b.getCenterY()-512*anchors[i][1])<.02,"guitar serial vertical drift");
+                require(b.getWidth()<=512*anchors[i][2]+1,"guitar serial exceeds mount");
+                inside(g.engraving,g.engravingShadow);inside(g.engraving,g.engravingHighlight);
+            }
+        }
         // A straight vertical stem proves the light and shadow are on the
         // inside edges and in the recessed (rather than raised) direction.
         EngravingProbe p = new EngravingProbe();

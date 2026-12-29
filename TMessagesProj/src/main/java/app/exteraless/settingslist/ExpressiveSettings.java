@@ -116,6 +116,9 @@ public final class ExpressiveSettings {
     private final View actionsGap;
     private final SimpleTextView nameView;
     private final View profilePattern;
+    private final LiveCoverView liveCover;
+    private int studioStyle = ProfileStudioStyle.DEFAULT;
+    private boolean coverPersonalized;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable patternEmoji;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable statusEmoji;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable supporterSeal;
@@ -184,6 +187,9 @@ public final class ExpressiveSettings {
                 Gravity.TOP, dp(12), dp(4), dp(12), dp(4)));
         cardSurface.setMinimumHeight(dp(largeCards ? 148 : H_CARD - 8));
         cardSurface.setClipToOutline(true);
+        liveCover = new LiveCoverView(context);
+        cardSurface.addView(liveCover, fl(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.TOP, 0, 0, 0, 0));
         profilePattern = new View(context) {
             private final RectF portrait = new RectF();
 
@@ -515,10 +521,12 @@ public final class ExpressiveSettings {
         setTexts(UserObject.getUserName(user), subtitle, version);
 
         profileColor = ExpressiveProfile.userColor(account, user, null);
+        studioStyle = user == null ? ProfileStudioStyle.DEFAULT : ProfileStudioSettings.read(account, user.id);
+        final long pattern = UserObject.getProfileEmojiId(user);
+        coverPersonalized = profileColor != null || pattern != 0 && pattern != -1;
         syncAvatarPalette();
         applyColors();
         patternEmoji.setCurrentAccount(account);
-        final long pattern = UserObject.getProfileEmojiId(user);
         if (pattern != 0 && pattern != -1) patternEmoji.set(pattern, false);
         else patternEmoji.set((Drawable) null, false);
         profilePattern.invalidate();
@@ -586,8 +594,10 @@ public final class ExpressiveSettings {
         titleText.setTextColor(text);
 
         // карточка профиля
+        final boolean live = ProfileStudioStyle.isLive(ProfileStudioStyle.cover(studioStyle));
+        final int studioAccent = live ? ProfileStudioStyle.accentSeed(studioStyle) : 0;
         final int cardBg = profileColor == null
-                ? new ExpressiveStyle(bg, useAvatarPalette() ? avatarPaletteSeed : colors.get(Theme.key_featuredStickers_addButton)).hero
+                ? new ExpressiveStyle(bg, studioAccent != 0 ? studioAccent : useAvatarPalette() ? avatarPaletteSeed : colors.get(Theme.key_featuredStickers_addButton)).hero
                 : profileColor.getBgColor1(dark);
         final int onCard = on(cardBg);
         final GradientDrawable backdrop = round(cardBg, 32);
@@ -598,6 +608,7 @@ public final class ExpressiveSettings {
             backdrop.setGradientRadius(dp(192));
         }
         cardSurface.setBackground(backdrop);
+        liveCover.bind(studioStyle, cardBg, onCard, coverPersonalized);
         profilePatternColor = profileColor != null && profileColor.patternColor != 0
                 ? profileColor.patternColor : PeerColorActivity.adaptProfileEmojiColor(cardBg);
         patternEmoji.setColor(profilePatternColor);
@@ -631,6 +642,67 @@ public final class ExpressiveSettings {
         aboutSub.setTextColor(textVar);
         chevronButton.setBackground(round(blend(surface, text, 0.08f), 24));
         tint(chevronIcon, text);
+    }
+
+    public void setCoverActive(boolean active) { liveCover.setActive(active); }
+
+    /** Settings owns its existing peer gradient and emoji; live art is a separate layer beneath them. */
+    private static final class LiveCoverView extends View {
+        private final LiveProfileCover art = new LiveProfileCover();
+        private final LiveProfileCover.Motion motion = new LiveProfileCover.Motion(this);
+        private int style, base, ink;
+        private boolean peer, active;
+
+        LiveCoverView(Context context) {
+            super(context);
+            setVisibility(GONE);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        void bind(int style, int base, int ink, boolean peer) {
+            this.style = style;
+            this.base = base;
+            this.ink = ink;
+            this.peer = peer;
+            boolean show = ProfileStudioStyle.isLive(ProfileStudioStyle.cover(style))
+                    && (!peer || ProfileStudioStyle.showWithProfileCustomization(style));
+            setVisibility(show ? VISIBLE : GONE);
+            if (!show) motion.stop();
+            else invalidate();
+        }
+
+        void setActive(boolean active) {
+            this.active = active;
+            if (active) invalidate(); else motion.stop();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            motion.setEnabled(active);
+            art.draw(canvas, ProfileStudioStyle.cover(style), getWidth(), getHeight(), base, ink, peer,
+                    motion.time(), motion.x(), motion.y());
+        }
+
+        @Override public void onWindowFocusChanged(boolean focused) {
+            super.onWindowFocusChanged(focused);
+            if (focused) invalidate(); else motion.stop();
+        }
+
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (visibility == VISIBLE) invalidate(); else motion.stop();
+        }
+
+        @Override protected void onVisibilityChanged(View changed, int visibility) {
+            super.onVisibilityChanged(changed, visibility);
+            if (motion != null) {
+                if (visibility == VISIBLE) invalidate(); else motion.stop();
+            }
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            motion.stop();
+            super.onDetachedFromWindow();
+        }
     }
 
     private void applyProfileActionColors() {

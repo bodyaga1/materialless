@@ -61,6 +61,8 @@ public class VideoEditedInfo {
     public long estimatedSize;
     public long estimatedDuration;
     public boolean roundVideo;
+    /** Transient gallery editor route; never changes the meaning of ordinary roundVideo. */
+    public boolean galleryRound;
     public boolean muted;
     public float volume = 1f;
     public long originalDuration;

@@ -350,6 +350,22 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 () -> presentFragment(new OpenExteraChatsActivity(OpenExteraChatsActivity.SCREEN_HIDING)));
         toggle("nextChatPreview", tr("Карточка следующего чата", "Next chat preview"), R.drawable.msg_discussion,
                 BuiltInFeatures::nextChatPreview, () -> BuiltInFeatures.setBool(BuiltInFeatures.NEXT_CHAT_PREVIEW, !BuiltInFeatures.nextChatPreview()));
+        header("Безлимитные кружки", "Long video messages");
+        toggle("longRoundEnabled", tr("Безлимитные кружки", "Long video messages"), R.drawable.msg_media,
+                app.exteraless.camera.LongRoundConfig::enabled,
+                () -> BuiltInFeatures.setBool(app.exteraless.camera.LongRoundConfig.ENABLED, !app.exteraless.camera.LongRoundConfig.enabled()));
+        link("longRoundMinutes", tr("Максимальная запись", "Maximum recording"),
+                longRoundMinuteLabel(app.exteraless.camera.LongRoundConfig.minutes()), R.drawable.msg_media,
+                () -> chooseLongRoundDuration(true));
+        link("longRoundSeconds", tr("Длина одного кружка", "Duration per video message"),
+                app.exteraless.camera.LongRoundConfig.seconds() + tr(" сек.", " sec."), R.drawable.msg_media,
+                () -> chooseLongRoundDuration(false));
+        toggle("longRoundRing", tr("Кольцо и счётчик по кружкам", "Ring and part counter"), R.drawable.msg_customize,
+                app.exteraless.camera.LongRoundConfig::ring,
+                () -> BuiltInFeatures.setBool(app.exteraless.camera.LongRoundConfig.RING, !app.exteraless.camera.LongRoundConfig.ring()));
+        toggle("longRoundProgress", tr("Уведомления о подготовке", "Preparation notifications"), R.drawable.msg_notifications,
+                app.exteraless.camera.LongRoundConfig::progress,
+                () -> BuiltInFeatures.setBool(app.exteraless.camera.LongRoundConfig.PROGRESS, !app.exteraless.camera.LongRoundConfig.progress()));
         header("Анимации", "Animations");
         toggle("messageMotion", tr("Анимации сообщений", "Message animations"), R.drawable.msg_message,
                 MessageMotion::enabled, () -> BuiltInFeatures.setBool(MessageMotion.ENABLED, !MessageMotion.enabled()));
@@ -596,6 +612,33 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
 
     private static String[] musicPlayerStyleNames() {
         return new String[]{"materialless", tr("В стиле exteraGram", "exteraGram style")};
+    }
+
+    private static String longRoundMinuteLabel(int minutes) {
+        return minutes == 0 ? tr("Без лимита (предохранитель 30 мин)", "Unlimited (30 min safety cap)")
+                : minutes + tr(" мин.", " min.");
+    }
+
+    private void chooseLongRoundDuration(boolean minutes) {
+        if (getParentActivity() == null) return;
+        int[] values = minutes ? app.exteraless.camera.LongRoundConfig.MINUTE_CHOICES : app.exteraless.camera.LongRoundConfig.SECOND_CHOICES;
+        int current = minutes ? app.exteraless.camera.LongRoundConfig.minutes() : app.exteraless.camera.LongRoundConfig.seconds();
+        String[] labels = new String[values.length];
+        int selected = 0;
+        for (int i = 0; i < values.length; i++) {
+            labels[i] = minutes ? longRoundMinuteLabel(values[i]) : values[i] + tr(" сек.", " sec.");
+            if (values[i] == current) selected = i;
+        }
+        String title = minutes ? tr("Максимальная запись", "Maximum recording") : tr("Длина одного кружка", "Duration per video message");
+        java.util.function.IntConsumer choose = index -> {
+            BuiltInFeatures.setInt(minutes ? app.exteraless.camera.LongRoundConfig.MINUTES : app.exteraless.camera.LongRoundConfig.SECONDS, values[index]);
+            updateRows();
+            if (listAdapter != null) listAdapter.notifyDataSetChanged();
+        };
+        if (BuiltInFeatures.expressiveSettings()) showDialog(app.exteraless.settingslist.ExpressiveChoiceDialog.create(
+                getParentActivity(), getResourceProvider(), title, labels, selected, choose));
+        else showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(
+                getParentActivity(), labels, title, selected, (dialog, index) -> choose.accept(index)));
     }
 
     private void chooseMusicPlayerStyle() {

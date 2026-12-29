@@ -389,7 +389,8 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         progressView.setRecording(false);
         progressView.setProgress(0f);
         showInitialPlaceholder();
-        upload = new TelegramRoundVideoUpload(currentAccount, secretChat);
+        beginRoundRecording(delegate);
+        upload = longRoundSession.enabled ? null : new TelegramRoundVideoUpload(currentAccount, secretChat);
         activeOutputResolution = SharedSettings.roundVideoOutputResolution.get();
         session = new RoundVideoSession.Builder(getContext(), textureView)
                 .setOutputDirectory(new File(ApplicationLoader.getFilesDirFixed(), "cache"))
@@ -399,8 +400,9 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 .setCameraResolution(SharedSettings.roundVideoCameraResolution.get())
                 .setFrameRate(app.exteraless.chats.ChatsConfig.extendedFramesPerSecond.Bool() ? RoundVideoSession.FrameRate.FPS_60 : RoundVideoSession.FrameRate.FPS_30)
                 .setCompositionEnabled(SharedSettings.roundVideoComposition.get())
+                .setMaximumDurationMs(longRoundSession.limitMs)
                 .setListener(sessionListener)
-                .setOutputListener(upload)
+                .setOutputListener(upload != null ? upload : new RoundVideoSession.OutputListener() {})
                 .setScreenFlashController(this::setScreenFlashEnabled)
                 .build();
         MediaController.getInstance().requestRecordAudioFocus(true);
@@ -710,7 +712,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                         - info.getRecordingStartedAtRealtimeMs()
         );
         lastVisibleDurationMs = duration;
-        progressView.setProgress(duration / (float) info.getMaximumDurationMs());
+        progressView.setProgress(longRoundSession.ringFraction(duration));
         dispatchRecordingUiFrame(duration);
     }
 
@@ -745,7 +747,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             } else {
                 setRecordingUiFrameClockActive(false);
                 progressView.setProgress(
-                        info.getRecordedDurationMs() / (float) info.getMaximumDurationMs()
+                        longRoundSession.ringFraction(info.getRecordedDurationMs())
                 );
             }
             if (info.getState() == RoundVideoSession.State.COMPLETED
@@ -802,7 +804,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
         @Override
         public void onPreviewReady(long durationMs, long trimStartMs, long trimEndMs) {
-            progressView.setProgress(durationMs / 60_000f);
+            progressView.setProgress(longRoundSession.ringFraction(durationMs));
             muted = false;
             muteImageView.setAlpha(0f);
             // A send deferred while pausing finishes right away; the host already left the
@@ -928,6 +930,18 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 uploadInfo
         );
         info.muted = !result.hasAudio();
+        if (needsLongRoundSplit(result.getDurationMs(), -1, -1)) {
+            delegate.sendLongRoundMedia(result.getFile(), info, longRoundSession, options.notify,
+                    options.scheduleDate, options.scheduleRepeatPeriod, options.ttl, options.effectId, options.stars);
+            MediaController.getInstance().requestRecordAudioFocus(false);
+            if (sendDetached) {
+                sendDetached = false;
+                session = null;
+            } else {
+                startAnimation(false, false);
+            }
+            return;
+        }
         MediaController.PhotoEntry entry = new MediaController.PhotoEntry(
                 0,
                 0,

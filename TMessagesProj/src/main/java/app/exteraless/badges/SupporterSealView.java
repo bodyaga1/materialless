@@ -42,9 +42,13 @@ final class SupporterSealView extends View {
     private final int N;
     private final float[] outline;
     private final SupporterBadge.Kind kind;
+    private final boolean guitar;
+    private final float[] meshDepth;
     private static final int RINGS = 4;
     private static final float[] Z = {SupporterSealGeometry.HALF_DEPTH, .065f, -.065f, -SupporterSealGeometry.HALF_DEPTH};
     private static final float[] RADIUS = {1f, 1.018f, 1.018f, 1f};
+    // A thinner bevel suits the elongated wood-and-metal instruments.
+    private static final float[] GUITAR_Z = {.064f, .054f, -.054f, -.064f};
     private final SupporterSealGeometry geometry = new SupporterSealGeometry();
     private final float[][] rings;
     private final float[] corners = new float[12], destination = new float[8], source = new float[8];
@@ -72,9 +76,9 @@ final class SupporterSealView extends View {
     private long ambientTime;
     private final String number;
     private final SupporterSealGeometry.StarField stars;
-    private final Path starGlyph = new Path();
+    private final Path starGlyph = new Path(), noteGlyph = new Path();
     private final Theme.ResourcesProvider resourcesProvider;
-    private boolean automaticMotion, continuousShowcase;
+    private boolean automaticMotion, continuousShowcase, celebration, celebrationStarted;
     private static final long RETURN_DELAY_MS = 1400;
     private boolean returnPending, idlePending, opening = true;
     private final Rect visibleRect = new Rect();
@@ -83,6 +87,7 @@ final class SupporterSealView extends View {
     // even if Android never calls this child's onDraw during the translation.
     private final ViewTreeObserver.OnPreDrawListener ambientWakeup = () -> {
         wakeAmbient();
+        wakeCelebration();
         return true;
     };
     private final Runnable idleTurn = this::startIdleTurn;
@@ -103,10 +108,16 @@ final class SupporterSealView extends View {
     SupporterSealView(Context context, SupporterBadge badge, SupporterBadge.Kind kind, Theme.ResourcesProvider resourcesProvider) {
         super(context);
         this.kind = kind;
+        guitar = kind == SupporterBadge.Kind.GUITAR_YUI || kind == SupporterBadge.Kind.GUITAR_MIO
+                || kind == SupporterBadge.Kind.GUITAR_AZUSA;
+        meshDepth = guitar ? GUITAR_Z : Z;
         this.resourcesProvider = resourcesProvider;
         outline = switch (kind) {
             case TREE -> CollectibleTreeOutline.OUTLINE;
             case ORBIT -> CollectibleOrbitOutline.OUTLINE;
+            case GUITAR_YUI -> CollectibleGuitarOutline.YUI;
+            case GUITAR_MIO -> CollectibleGuitarOutline.MIO;
+            case GUITAR_AZUSA -> CollectibleGuitarOutline.AZUSA;
             default -> SupporterSealGeometry.OUTLINE;
         };
         N = outline.length / 2;
@@ -140,6 +151,15 @@ final class SupporterSealView extends View {
         starGlyph.lineTo(-1f, 0f);
         starGlyph.lineTo(-.18f, -.18f);
         starGlyph.close();
+        // An occasional tiny note silhouette among the sparks. No sound is played.
+        if (guitar) {
+            noteGlyph.addOval(-.80f, .19f, .15f, .94f, Path.Direction.CW);
+            noteGlyph.addRoundRect(-.06f, -.94f, .14f, .65f, .10f, .10f, Path.Direction.CW);
+            noteGlyph.moveTo(.10f, -.94f);
+            noteGlyph.cubicTo(.26f, -.61f, .91f, -.68f, .66f, -.12f);
+            noteGlyph.cubicTo(.60f, -.42f, .32f, -.41f, .10f, -.63f);
+            noteGlyph.close();
+        }
         if (bitmap != null) {
             source[2] = source[4] = bitmap.getWidth();
             source[5] = source[7] = bitmap.getHeight();
@@ -154,6 +174,11 @@ final class SupporterSealView extends View {
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         opening = true;
+        celebrationStarted = false;
+        if (celebration && MaterialMotion.enabled()) {
+            setScaleX(.76f);
+            setScaleY(.76f);
+        }
         lastShowcase = -1;
         yaw = pitch = 0;
         resetAmbient();
@@ -163,6 +188,11 @@ final class SupporterSealView extends View {
 
     @Override protected void onDetachedFromWindow() {
         getViewTreeObserver().removeOnPreDrawListener(ambientWakeup);
+        if (celebration) {
+            animate().cancel();
+            setScaleX(1f);
+            setScaleY(1f);
+        }
         removeCallbacks(returnToFront);
         returnPending = false;
         cancelIdleTurn();
@@ -187,6 +217,8 @@ final class SupporterSealView extends View {
         removeCallbacks(idleTurn);
         idlePending = false;
     }
+
+    void setCelebration() { celebration = true; }
 
     void setContinuousShowcase(boolean continuous) {
         continuousShowcase = continuous;
@@ -395,8 +427,10 @@ final class SupporterSealView extends View {
         maybeScheduleIdleTurn();
         geometry.rotate(yaw, pitch);
         updateAmbient();
-        if (kind == SupporterBadge.Kind.TREE) drawSnowflakes(canvas, extent);
-        else drawParticles(canvas);
+        if (kind == SupporterBadge.Kind.TREE) {
+            drawSnowflakes(canvas, extent);
+            if (celebration) drawCelebration(canvas, extent);
+        } else drawParticles(canvas);
         canvas.save();
         canvas.translate(getWidth() / 2f, getHeight() / 2f);
         canvas.scale(extent * .37f, extent * .37f);
@@ -407,7 +441,7 @@ final class SupporterSealView extends View {
         for (int ring = 0; ring < RINGS; ring++) {
             for (int i = 0; i < N; i++) {
                 geometry.project(outline[i * 2] * RADIUS[ring],
-                        outline[i * 2 + 1] * RADIUS[ring], Z[ring], rings[ring], 3 * i);
+                        outline[i * 2 + 1] * RADIUS[ring], meshDepth[ring], rings[ring], 3 * i);
             }
         }
         // Cull back-facing quads, then paint the visible bevels and rim far to near.
@@ -424,10 +458,14 @@ final class SupporterSealView extends View {
                 int next = (i + 1) % N;
                 float x = outline[2 * i], y = outline[2 * i + 1];
                 float light = geometry.edgeLight(outline[2 * next] - x, outline[2 * next + 1] - y,
-                        RADIUS[ring + 1] - RADIUS[ring], Z[ring + 1] - Z[ring], x, y);
-                int base = kind == SupporterBadge.Kind.ORBIT
-                        ? (ring == 1 ? 0xff44336c : 0xff8873b8)
-                        : ring == 1 ? 0xff794724 : 0xffb77d4b;
+                        RADIUS[ring + 1] - RADIUS[ring], meshDepth[ring + 1] - meshDepth[ring], x, y);
+                int base = switch (kind) {
+                    case ORBIT -> ring == 1 ? 0xff44336c : 0xff8873b8;
+                    case GUITAR_YUI -> ring == 1 ? 0xff562622 : 0xffbd8051;
+                    case GUITAR_MIO -> ring == 1 ? 0xff32251f : 0xff806050;
+                    case GUITAR_AZUSA -> ring == 1 ? 0xff4c1229 : 0xffb16478;
+                    default -> ring == 1 ? 0xff794724 : 0xffb77d4b;
+                };
                 shade[id] = mixShade(base, light);
                 int at = visible++;
                 while (at > 0 && depth[sideOrder[at - 1]] > depth[id]) {
@@ -456,7 +494,7 @@ final class SupporterSealView extends View {
     }
 
     private void drawFace(Canvas canvas, boolean front) {
-        float z = front ? Z[0] : Z[3], direction = front ? 1f : -1f;
+        float z = front ? meshDepth[0] : meshDepth[3], direction = front ? 1f : -1f;
         geometry.project(-direction, -1, z, corners, 0);
         geometry.project(direction, -1, z, corners, 3);
         geometry.project(direction, 1, z, corners, 6);
@@ -474,20 +512,28 @@ final class SupporterSealView extends View {
         float normalZ = front ? 1f : -1f;
         float diffuse = geometry.normalLight(0f, 0f, normalZ);
         float specular = kind == SupporterBadge.Kind.SUPPORTER ? 0f
-                : geometry.normalSpecular(0f, 0f, normalZ, kind == SupporterBadge.Kind.TREE ? 8f : 20f);
-        int lighting = Math.round(32f * (.90f * diffuse + .10f * specular));
+                : geometry.normalSpecular(0f, 0f, normalZ, kind == SupporterBadge.Kind.TREE ? 8f : guitar ? 26f : 20f);
+        // Clear-coated guitar lacquer receives a stronger, tighter moving highlight.
+        int lighting = Math.round(32f * (guitar ? .76f * diffuse + .24f * specular : .90f * diffuse + .10f * specular));
         lighting = Math.max(0, Math.min(faceLighting.length - 1, lighting));
         if (faceLighting[lighting] == null) {
             // Warm bounced light on baked dough, gentle cool glaze on the tree
             // and cool silver on Orbit. Preserve existing texture contrast.
             float strength = lighting / 32f;
             int multiply = Math.round(208f + 39f * strength);
+            int lacquerMultiply = Math.round(206f + 44f * strength);
             float highlight = strength * strength;
             faceLighting[lighting] = switch (kind) {
                 case TREE -> new LightingColorFilter(Color.rgb(multiply - 3, multiply, multiply + 2),
                         Color.rgb(Math.round(9f * highlight), Math.round(13f * highlight), Math.round(12f * highlight)));
                 case ORBIT -> new LightingColorFilter(Color.rgb(multiply - 7, multiply - 2, multiply + 4),
                         Color.rgb(Math.round(11f * highlight), Math.round(14f * highlight), Math.round(17f * highlight)));
+                case GUITAR_YUI -> new LightingColorFilter(Color.rgb(lacquerMultiply + 3, lacquerMultiply, lacquerMultiply - 3),
+                        Color.rgb(Math.round(27f * highlight), Math.round(22f * highlight), Math.round(16f * highlight)));
+                case GUITAR_MIO -> new LightingColorFilter(Color.rgb(lacquerMultiply + 1, lacquerMultiply, lacquerMultiply - 2),
+                        Color.rgb(Math.round(21f * highlight), Math.round(24f * highlight), Math.round(28f * highlight)));
+                case GUITAR_AZUSA -> new LightingColorFilter(Color.rgb(lacquerMultiply + 3, lacquerMultiply - 2, lacquerMultiply),
+                        Color.rgb(Math.round(26f * highlight), Math.round(20f * highlight), Math.round(24f * highlight)));
                 default -> new LightingColorFilter(Color.rgb(multiply + 5, multiply, multiply - 5),
                         Color.rgb(Math.round(11f * highlight), Math.round(7f * highlight), Math.round(3f * highlight)));
             };
@@ -498,11 +544,17 @@ final class SupporterSealView extends View {
             canvas.save();
             canvas.concat(matrix);
             // The dark well and both inset bevel walls are projected with the rear face.
-            paint.setColor(kind == SupporterBadge.Kind.ORBIT ? 0xff1a1033 : 0xff22120b);
+            paint.setColor(guitar ? 0xff201219 : kind == SupporterBadge.Kind.ORBIT ? 0xff1a1033 : 0xff22120b);
             canvas.drawPath(engraving, paint);
-            paint.setColor(kind == SupporterBadge.Kind.ORBIT ? 0xff0b071a : 0xff0f0704);
+            paint.setColor(guitar ? 0xff100a0d : kind == SupporterBadge.Kind.ORBIT ? 0xff0b071a : 0xff0f0704);
             canvas.drawPath(engravingShadow, paint);
-            paint.setColor(kind == SupporterBadge.Kind.ORBIT ? 0xffac99de : 0xff9a663e);
+            paint.setColor(switch (kind) {
+                case ORBIT -> 0xffac99de;
+                case GUITAR_YUI -> 0xffd6a063;
+                case GUITAR_MIO -> 0xffb5a090;
+                case GUITAR_AZUSA -> 0xffd58f9e;
+                default -> 0xff9a663e;
+            });
             canvas.drawPath(engravingHighlight, paint);
             canvas.restore();
         }
@@ -515,6 +567,14 @@ final class SupporterSealView extends View {
         if (kind == SupporterBadge.Kind.TREE) {
             appendGlyph("2027", w, h * .66f, h * .09f, w * .31f);
             if (number != null) appendGlyph(number, w, h * .57f, h * .09f, w * .40f);
+        } else if (kind == SupporterBadge.Kind.GUITAR_YUI || kind == SupporterBadge.Kind.GUITAR_MIO
+                || kind == SupporterBadge.Kind.GUITAR_AZUSA) {
+            float[] anchor = switch (kind) {
+                case GUITAR_YUI -> CollectibleGuitarOutline.YUI_ENGRAVING;
+                case GUITAR_MIO -> CollectibleGuitarOutline.MIO_ENGRAVING;
+                default -> CollectibleGuitarOutline.AZUSA_ENGRAVING;
+            };
+            appendGlyphAt(number, w * anchor[0], h * anchor[1], h * anchor[3], w * anchor[2]);
         } else {
             appendGlyph(number, w, h * .5f, h * .115f, w * .41f);
         }
@@ -529,6 +589,10 @@ final class SupporterSealView extends View {
     }
 
     private void appendGlyph(String text, float w, float cy, float textSize, float maxWidth) {
+        appendGlyphAt(text, w * .5f, cy, textSize, maxWidth);
+    }
+
+    private void appendGlyphAt(String text, float cx, float cy, float textSize, float maxWidth) {
         paint.setTextSize(textSize);
         float measured = paint.measureText(text);
         if (measured > maxWidth) paint.setTextSize(paint.getTextSize() * maxWidth / measured);
@@ -536,7 +600,7 @@ final class SupporterSealView extends View {
         paint.getTextPath(text, 0, text.length(), 0, 0, glyph);
         RectF bounds = new RectF();
         glyph.computeBounds(bounds, true);
-        glyph.offset(w * .5f - bounds.centerX(), cy - bounds.centerY());
+        glyph.offset(cx - bounds.centerX(), cy - bounds.centerY());
         engraving.addPath(glyph);
     }
 
@@ -562,6 +626,13 @@ final class SupporterSealView extends View {
         } else if (ambientTime != 0) {
             resetAmbient();
         }
+    }
+
+    private void wakeCelebration() {
+        if (!celebration || celebrationStarted || !ambientVisible()) return;
+        celebrationStarted = true;
+        animate().scaleX(1f).scaleY(1f).setDuration(440)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(.9f)).start();
     }
 
     private void updateAmbient() {
@@ -632,6 +703,33 @@ final class SupporterSealView extends View {
         ambientPaint.setAlpha(255);
     }
 
+    // One celebratory burst in the claim reveal; ordinary detail screens retain snow only.
+    private void drawCelebration(Canvas canvas, float extent) {
+        if (ambientTime == 0 || !LiteMode.isEnabled(LiteMode.FLAG_PARTICLES)) return;
+        float t = ambientElapsed / 1100f;
+        if (t >= 1f) return;
+        ambientPaint.setStyle(Paint.Style.FILL);
+        for (int i = 0; i < 32; i++) {
+            double angle = i * Math.PI * .763932;
+            float radius = extent * (.22f + t * (.30f + .06f * (i % 3)));
+            float x = getWidth() / 2f + radius * (float) Math.cos(angle);
+            float y = getHeight() / 2f + radius * (float) Math.sin(angle) + extent * .12f * t * t;
+            ambientPaint.setColor(switch (i % 4) {
+                case 0 -> 0xffffce72;
+                case 1 -> 0xffec8d8a;
+                case 2 -> 0xffa4eacb;
+                default -> 0xffaecbff;
+            });
+            ambientPaint.setAlpha(Math.round(230 * Math.min(1f, (1f - t) * 2f)));
+            canvas.save();
+            canvas.translate(x, y);
+            canvas.rotate(i * 35f + t * 280f);
+            canvas.drawRect(-dp(1.7f), -dp(3.2f), dp(1.7f), dp(3.2f), ambientPaint);
+            canvas.restore();
+        }
+        ambientPaint.setAlpha(255);
+    }
+
     private void buildOrbit() {
         orbitFar.rewind();
         orbitNear.rewind();
@@ -682,6 +780,14 @@ final class SupporterSealView extends View {
         int color = ColorUtils.blendARGB(
                 Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider),
                 Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), .38f);
+        if (guitar) {
+            int instrumentColor = switch (kind) {
+                case GUITAR_YUI -> 0xffffc778;
+                case GUITAR_MIO -> 0xffb5d3ff;
+                default -> 0xffff9caf;
+            };
+            color = ColorUtils.blendARGB(color, instrumentColor, .68f);
+        }
         ambientPaint.setStyle(Paint.Style.FILL);
         for (SupporterSealGeometry.StarField.Star star : stars.stars) {
             float opacity = star.opacity();
@@ -698,7 +804,14 @@ final class SupporterSealView extends View {
             ambientPaint.setColor(color);
             ambientPaint.setAlpha(Math.round(255f * opacity));
             float size = dp(star.size) * (.80f + .20f * (float) Math.sin(star.age * 8f + star.phase));
-            if (star.index % 3 == 0) {
+            if (guitar && star.index % 9 == 0) {
+                canvas.save();
+                canvas.translate(x, y);
+                canvas.rotate((float) Math.toDegrees(star.phase) * .10f);
+                canvas.scale(size * 1.5f, size * 1.5f);
+                canvas.drawPath(noteGlyph, ambientPaint);
+                canvas.restore();
+            } else if (star.index % 3 == 0) {
                 canvas.drawCircle(x, y, size * .42f, ambientPaint);
             } else {
                 canvas.save();

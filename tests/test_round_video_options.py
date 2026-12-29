@@ -96,6 +96,9 @@ class RoundVideo {
     void updateFlash(){} void stopProgressTimer(){} void saveLastCameraBitmap(){}
     void startAnimation(boolean open,boolean paused){} void cancelCameraFlip(){} void cancelZoomGestures(){}
     SendOptions result;
+    Object longRoundSession;
+    boolean needsLongRoundSplit(long duration, long start, long end) {return false;}
+    void sendLongRoundMedia(File file, VideoEditedInfo info, Object config, boolean notify, int date, int repeat, int ttl, long effect, long stars) {throw new AssertionError("ordinary recording split");}
     void sendMedia(MediaController.PhotoEntry entry,VideoEditedInfo info,boolean notify,int date,int repeat,boolean doc,long stars){
         result=new SendOptions(notify,date,repeat,entry.ttl,entry.effectId,stars);
     }

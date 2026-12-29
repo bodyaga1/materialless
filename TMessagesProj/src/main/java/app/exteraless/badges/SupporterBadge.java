@@ -13,7 +13,10 @@ public final class SupporterBadge {
     public enum Kind {
         SUPPORTER(DISPLAY_ID, ""),
         TREE(Long.MIN_VALUE + 195, " · NewYear2027"),
-        ORBIT(Long.MIN_VALUE + 196, " · Orbit");
+        ORBIT(Long.MIN_VALUE + 196, " · Orbit"),
+        GUITAR_YUI(Long.MIN_VALUE + 197, " · GuitarYui"),
+        GUITAR_MIO(Long.MIN_VALUE + 198, " · GuitarMio"),
+        GUITAR_AZUSA(Long.MIN_VALUE + 199, " · GuitarAzusa");
 
         public final long displayId;
         private final String suffix;
@@ -23,6 +26,10 @@ public final class SupporterBadge {
             this.suffix = suffix;
         }
 
+        public boolean isGuitar() {
+            return this == GUITAR_YUI || this == GUITAR_MIO || this == GUITAR_AZUSA;
+        }
+
         public static Kind fromDisplayId(long id) {
             for (Kind kind : values()) if (kind.displayId == id) return kind;
             return null;
@@ -30,7 +37,7 @@ public final class SupporterBadge {
     }
 
     private static final String PREFIX = "materialless Supporter #";
-    private static final Pattern CAPTION = Pattern.compile("^materialless Supporter #([0-9]{4,9}) · ([0-9]{4}-[0-9]{2}-[0-9]{2})(?: · (NewYear2027|Orbit))?$");
+    private static final Pattern CAPTION = Pattern.compile("^materialless Supporter #([0-9]{4,9}) · ([0-9]{4}-[0-9]{2}-[0-9]{2})(?: · (NewYear2027|Orbit|GuitarYui|GuitarMio|GuitarAzusa))?$");
     public final Kind kind;
     public final int number;
     public final LocalDate since;
@@ -71,7 +78,14 @@ public final class SupporterBadge {
         Matcher m = CAPTION.matcher(text);
         if (!m.matches()) return null;
         try {
-            Kind kind = m.group(3) == null ? Kind.SUPPORTER : "NewYear2027".equals(m.group(3)) ? Kind.TREE : Kind.ORBIT;
+            Kind kind = Kind.SUPPORTER;
+            String suffix = m.group(3) == null ? "" : " · " + m.group(3);
+            for (Kind candidate : Kind.values()) {
+                if (candidate.suffix.equals(suffix)) {
+                    kind = candidate;
+                    break;
+                }
+            }
             SupporterBadge badge = new SupporterBadge(kind, Integer.parseInt(m.group(1)), LocalDate.parse(m.group(2)));
             return badge.caption().equals(text) ? badge : null;
         } catch (RuntimeException ignored) {

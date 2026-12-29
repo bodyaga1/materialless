@@ -160,7 +160,7 @@ def test_real_studio_uses_guarded_identity_and_layers():
     hero = java_block(preview, "private final class Hero")
     draw = java_block(hero, "protected void onDraw(Canvas canvas)")
     assert draw.index("renderer.drawWash(canvas") < draw.index("StarGiftPatterns.drawProfileAnimatedPattern")
-    assert draw.index("StarGiftPatterns.drawProfileAnimatedPattern") < draw.index("renderer.coverArtVisible(personalized())")
+    assert draw.index("StarGiftPatterns.drawProfileAnimatedPattern") < draw.index("if (renderer.coverArtVisible(personalized()))")
     assert "nativeColor != null || identity.hasPattern()" in hero
     assert "if (!previewVisible() || !renderer.isCoverAnimated(personalized()))" in hero
     assert "removeCallbacks(coverFrame)" in hero

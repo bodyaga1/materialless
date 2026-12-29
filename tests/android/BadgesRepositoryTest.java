@@ -353,6 +353,256 @@ class BadgesRepositoryTest {
             assert repo.collectibleOf(12, orbit.kind.displayId) == null;
             return;
         }
+        if (scenario.equals("guitar-catalogue")) {
+            var date = java.time.LocalDate.parse("2026-12-29");
+            var owned = Arrays.stream(SupporterBadge.Kind.values()).map(kind -> new SupporterBadge(kind, 42, date)).toList();
+            assert owned.size() == 6;
+            for (SupporterBadge badge : owned) {
+                assert badge.equals(SupporterBadge.parse(0, badge.caption()));
+                assert !repo.grantSupporter(12, badge);
+                assert !repo.addBadge(12, 0, badge.caption());
+                assert !repo.addBadge(12, badge.kind.displayId, "fake");
+            }
+            assert owned.get(3).caption().endsWith(" · GuitarYui");
+            assert owned.get(4).caption().endsWith(" · GuitarMio");
+            assert owned.get(5).caption().endsWith(" · GuitarAzusa");
+            assert !SupporterBadge.parse(0, owned.get(3).caption()).equals(owned.get(4));
+            var owner = BadgesConfig.class.getDeclaredField("officialSigningKey");
+            owner.setAccessible(true);
+            owner.set(null, true);
+            BadgesConfig.setRepo("bodyaga1/materialless-badges");
+            for (SupporterBadge badge : owned) assert repo.grantSupporter(15, badge);
+            assert repo.get(15).badges.size() == 6;
+            assert BadgesRepository.legacyBadgeCount(repo.get(15)) == 3;
+            assert !repo.addBadge(15, 123, "fourth");
+            assert !repo.grantSupporter(15, new SupporterBadge(SupporterBadge.Kind.GUITAR_YUI, 43, date));
+            assert !repo.grantSupporter(16, owned.get(3));
+            assert repo.collectionOf(15).isEmpty(); // draft is not official ownership
+            repo.setClientAccessDenied(15, true);
+            assert repo.hasClientAccessRestriction(15);
+            var publicationClass = Class.forName("app.exteraless.badges.BadgesRepository$Publication");
+            var publicationCtor = publicationClass.getDeclaredConstructor(TreeMap.class, long.class, BadgesRepository.Result.class);
+            publicationCtor.setAccessible(true);
+            var entriesField = BadgesRepository.class.getDeclaredField("entries");
+            entriesField.setAccessible(true);
+            var buildSigned = BadgesRepository.class.getDeclaredMethod("buildSigned", publicationClass, long.class);
+            buildSigned.setAccessible(true);
+            String json = (String) buildSigned.invoke(null, publicationCtor.newInstance(entriesField.get(repo), 1L, null), 200L);
+            JSONObject root = new JSONObject(json);
+            JSONArray rows = root.getJSONArray("users");
+            // Recompute exactly what a v1 legacy parser sees. It caps each
+            // array at 3 and uses the signed, sorted ID rows.
+            StringBuilder legacy = new StringBuilder("materialless-badges-v1\n200\n");
+            long overflow = Long.MIN_VALUE + 2 * (1L << 52) + 15;
+            boolean found = false;
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.getJSONObject(i);
+                long id = row.getLong("id");
+                JSONArray badges = row.getJSONArray("badges");
+                assert badges.length() <= 3;
+                legacy.append(id);
+                for (int j = 0; j < Math.min(3, badges.length()); j++) {
+                    JSONObject badge = badges.getJSONObject(j);
+                    legacy.append('|').append(badge.getLong("doc")).append('|').append(badge.getString("text"));
+                }
+                if (id == overflow) {
+                    found = true;
+                    assert badges.length() == 3 && badges.getJSONObject(0).getString("text").endsWith("GuitarYui");
+                }
+                legacy.append('\n');
+            }
+            assert found && BadgesCrypto.verify(keys[0], legacy.toString(), root.getString("sig"));
+            assert !BadgesRepository.validClientUserId(overflow);
+            assert repo.get(overflow) == null && !repo.addBadge(overflow, 123, "fake");
+            var parse = BadgesRepository.class.getDeclaredMethod("parse", String.class);
+            parse.setAccessible(true);
+            Object snapshot = parse.invoke(null, json);
+            Class<?> clazz = snapshot.getClass();
+            var parsedEntries = clazz.getDeclaredField("entries");
+            parsedEntries.setAccessible(true);
+            var merged = (TreeMap<Long, BadgesRepository.Entry>) parsedEntries.get(snapshot);
+            assert merged.get(15L).badges.size() == 6 && !merged.containsKey(overflow);
+            var ctor = clazz.getDeclaredConstructor(String.class, long.class, int.class, boolean.class, TreeMap.class);
+            ctor.setAccessible(true);
+            var install = BadgesRepository.class.getDeclaredMethod("install", clazz);
+            install.setAccessible(true);
+            install.invoke(repo, snapshot);
+            assert repo.collectionOf(15).isEmpty(); // local signature is insufficient
+            install.invoke(repo, ctor.newInstance(json, 201L, 15, true, merged));
+            assert repo.collectionOf(15).equals(owned);
+            assert repo.profileCollectionOf(15).equals(owned.subList(0, 3));
+            assert repo.displayBadgesOf(15).size() == 1;
+            var preferenceClass = Class.forName("app.exteraless.badges.SealPreferences");
+            var choices = preferenceClass.getDeclaredField("choices");
+            choices.setAccessible(true);
+            choices.set(null, Map.of(15L, owned.get(5)));
+            assert repo.firstCollectible(15).equals(owned.get(5));
+            assert repo.displayBadgesOf(15).get(0).getDocumentId() == owned.get(5).kind.displayId;
+            var profileChoices = preferenceClass.getDeclaredField("profileChoices");
+            profileChoices.setAccessible(true);
+            profileChoices.set(null, Map.of(15L, owned.subList(3, 6), 16L, List.of(owned.get(3))));
+            assert repo.profileCollectionOf(15).equals(owned.subList(3, 6));
+            assert repo.profileCollectionOf(16).isEmpty();
+            assert repo.isClientAccessDenied(15);
+            assert repo.list().stream().noneMatch(entry -> entry.id == overflow);
+            assert repo.addBadge(12, 123, "unrelated");
+            String republished = (String) buildSigned.invoke(null, publicationCtor.newInstance(entriesField.get(repo), 2L, null), 201L);
+            Object republishedSnapshot = parse.invoke(null, republished);
+            var roundTrip = (TreeMap<Long, BadgesRepository.Entry>) parsedEntries.get(republishedSnapshot);
+            assert roundTrip.get(15L).badges.stream().map(b -> b.text).toList().equals(owned.stream().map(SupporterBadge::caption).toList());
+            assert roundTrip.get(12L).badges.size() == 2;
+            assert roundTrip.containsKey(Long.MIN_VALUE + 15);
+            // Even a validly signed malformed base record cannot grant a guitar;
+            // nor can an ordinary badge or deny marker be injected in the extension.
+            long malformedOverflow = Long.MIN_VALUE + 2 * (1L << 52) + 99;
+            String malformed = "materialless-badges-v1\n203\n" + malformedOverflow +
+                    "|0|materialless:client-access:denied|123|ordinary\n99|0|" + owned.get(3).caption() + "|51|legacy\n";
+            JSONArray malformedRows = new JSONArray()
+                    .put(new JSONObject().put("id", malformedOverflow).put("badges", new JSONArray()
+                        .put(new JSONObject().put("doc", 0).put("text", "materialless:client-access:denied"))
+                        .put(new JSONObject().put("doc", 123).put("text", "ordinary"))))
+                    .put(new JSONObject().put("id", 99).put("badges", new JSONArray()
+                        .put(new JSONObject().put("doc", 0).put("text", owned.get(3).caption()))
+                        .put(new JSONObject().put("doc", 51).put("text", "legacy"))));
+            Object malformedSnapshot = parse.invoke(null, new JSONObject().put("v", 1).put("updated", 203)
+                    .put("users", malformedRows).put("sig", BadgesCrypto.sign(keys[1], malformed)).toString());
+            var malformedMerged = (TreeMap<Long, BadgesRepository.Entry>) parsedEntries.get(malformedSnapshot);
+            assert malformedMerged.size() == 1 && malformedMerged.get(99L).badges.size() == 1;
+            assert malformedMerged.get(99L).documentId == 51;
+            assert !repo.setBadge(repo.get(15), 3, 123, "fake edit");
+            merged.put(16L, new BadgesRepository.Entry(16, 0, owned.get(3).caption()));
+            install.invoke(repo, ctor.newInstance(json, 202L, 15, true, merged));
+            assert repo.collectibleOf(15, owned.get(3).kind.displayId) == null;
+            assert repo.collectibleOf(16, owned.get(3).kind.displayId) == null;
+            assert repo.collectibleOf(15, owned.get(4).kind.displayId).equals(owned.get(4));
+            assert repo.removeBadge(repo.get(15), 4);
+            assert repo.collectibleOf(15, owned.get(4).kind.displayId) == null;
+            assert !repo.grantSupporter(16, owned.get(4)); // pending revocation does not free serial
+            // A full legacy row must not hide a chosen guitar behind the
+            // drawable's pre-existing three-item visual limit.
+            var extra = new ArrayList<BadgesRepository.Badge>();
+            for (int i = 0; i < 3; i++) extra.add(new BadgesRepository.Badge(101 + i, "ordinary " + i));
+            var guitars = owned.subList(3, 6).stream()
+                    .map(guitar -> new SupporterBadge(guitar.kind, 88, date)).toList();
+            for (SupporterBadge guitar : guitars) extra.add(new BadgesRepository.Badge(0, guitar.caption()));
+            merged.put(17L, new BadgesRepository.Entry(17, extra));
+            install.invoke(repo, ctor.newInstance(json, 204L, 15, true, merged));
+            assert repo.badgesOf(17).size() == 6;
+            choices.set(null, Map.of(17L, guitars.get(2)));
+            assert repo.displayBadgesOf(17).stream().map(b -> b.getDocumentId()).toList()
+                    .equals(List.of(guitars.get(2).kind.displayId, 101L, 102L));
+            profileChoices.set(null, Map.of(17L, List.of(guitars.get(2), guitars.get(0), guitars.get(1))));
+            assert repo.profileBadgesOf(17).stream().map(b -> b.getDocumentId()).toList()
+                    .equals(List.of(guitars.get(2).kind.displayId, guitars.get(0).kind.displayId, guitars.get(1).kind.displayId));
+            profileChoices.set(null, Map.of(17L, List.of()));
+            assert repo.profileBadgesOf(17).stream().map(b -> b.getDocumentId()).toList().equals(List.of(101L, 102L, 103L));
+            return;
+        }
+        if (scenario.equals("new-year-grants")) {
+            Class<?> grantClass = Class.forName("app.exteraless.badges.NewYearGrant");
+            var verify = grantClass.getDeclaredMethod("verify", JSONObject.class, String.class);
+            verify.setAccessible(true);
+            String[] issuer = BadgesCrypto.generateKeys();
+            String date = "2026-12-31";
+            String signed = "materialless-new-year-2027-v1\n37\n2\n" + date;
+            JSONObject row = new JSONObject().put("telegram_user_id", 37L).put("serial", 2)
+                    .put("issued_on", date).put("signature", BadgesCrypto.sign(issuer[1], signed));
+            Object grant = verify.invoke(null, row, issuer[0]);
+            assert grant != null;
+            assert verify.invoke(null, row, "") == null;
+            assert verify.invoke(null, row, keys[0]) == null;
+            assert verify.invoke(null, new JSONObject(row.toString()).put("telegram_user_id", 38), issuer[0]) == null;
+            assert verify.invoke(null, new JSONObject(row.toString()).put("serial", 3), issuer[0]) == null;
+            assert verify.invoke(null, new JSONObject(row.toString()).put("issued_on", "2027-01-01"), issuer[0]) == null;
+            for (String invalidDate : List.of("2026-12-30", "2027-01-08", "2026-12-28")) {
+                assert verify.invoke(null, new JSONObject(row.toString()).put("issued_on", invalidDate)
+                        .put("signature", BadgesCrypto.sign(issuer[1], "materialless-new-year-2027-v1\n37\n2\n" + invalidDate)), issuer[0]) == null;
+            }
+            assert verify.invoke(null, new JSONObject(row.toString()).put("serial", 1)
+                    .put("signature", BadgesCrypto.sign(issuer[1], "materialless-new-year-2027-v1\n37\n1\n" + date)), issuer[0]) == null;
+            assert verify.invoke(null, new JSONObject(row.toString()).put("signature",
+                    BadgesCrypto.sign(issuer[1], "materialless-badges-v1\n37\n2\n" + date)), issuer[0]) == null;
+            Class<?> claims = Class.forName("app.exteraless.badges.NewYearClaims");
+            var merge = claims.getDeclaredMethod("merge", List.class, boolean.class);
+            merge.setAccessible(true);
+            assert Boolean.TRUE.equals(merge.invoke(null, List.of(grant), false));
+            SupporterBadge tree = new SupporterBadge(SupporterBadge.Kind.TREE, 2, java.time.LocalDate.parse(date));
+            assert repo.get(37) == null; // not injected into the offline owner's signed catalogue
+            assert tree.equals(repo.collectibleOf(37, tree.kind.displayId));
+            assert tree.equals(repo.firstCollectible(37));
+            assert repo.collectionOf(37).equals(List.of(tree));
+            assert repo.profileCollectionOf(37).equals(List.of(tree));
+            assert repo.displayBadgesOf(37).get(0).getDocumentId() == tree.kind.displayId;
+            assert repo.profileBadgesOf(37).get(0).getDocumentId() == tree.kind.displayId;
+            assert repo.supporterOf(37) == null;
+            assert repo.collectibleOf(37, SupporterBadge.Kind.ORBIT.displayId) == null;
+            // Another signed claim with the same serial or another serial for the
+            // same owner is rejected rather than replacing an immutable grant.
+            for (long[] duplicate : new long[][]{{38, 2}, {37, 3}}) {
+                JSONObject bad = new JSONObject(row.toString()).put("telegram_user_id", duplicate[0]).put("serial", duplicate[1])
+                        .put("signature", BadgesCrypto.sign(issuer[1], "materialless-new-year-2027-v1\n" + duplicate[0]
+                                + "\n" + duplicate[1] + "\n" + date));
+                Object conflict = verify.invoke(null, bad, issuer[0]);
+                assert conflict != null;
+                assert Boolean.FALSE.equals(merge.invoke(null, List.of(conflict), false));
+                assert tree.equals(repo.collectibleOf(37, tree.kind.displayId));
+                assert repo.collectionOf(38).isEmpty();
+            }
+            // An authoritative legacy/manual catalogue claim has priority.
+            Class<?> snapshot = Class.forName("app.exteraless.badges.BadgesRepository$Snapshot");
+            var constructor = snapshot.getDeclaredConstructor(String.class, long.class, int.class, boolean.class, TreeMap.class);
+            constructor.setAccessible(true);
+            var install = BadgesRepository.class.getDeclaredMethod("install", snapshot);
+            install.setAccessible(true);
+            TreeMap<Long, BadgesRepository.Entry> entries = new TreeMap<>();
+            SupporterBadge legacy = new SupporterBadge(SupporterBadge.Kind.TREE, 1, java.time.LocalDate.parse("2026-12-28"));
+            entries.put(12L, new BadgesRepository.Entry(12, 0, legacy.caption()));
+            entries.put(38L, new BadgesRepository.Entry(38, 0, tree.caption()));
+            install.invoke(repo, constructor.newInstance(base, 201L, 15, true, entries));
+            assert legacy.equals(repo.collectibleOf(12, tree.kind.displayId));
+            assert repo.collectibleOf(37, tree.kind.displayId) == null;
+            assert repo.displayBadgesOf(37).isEmpty();
+            return;
+        }
+        if (scenario.equals("access-restrictions-list")) {
+            Class<?> snapshot = Class.forName("app.exteraless.badges.BadgesRepository$Snapshot");
+            var constructor = snapshot.getDeclaredConstructor(String.class, long.class, int.class, boolean.class, TreeMap.class);
+            constructor.setAccessible(true);
+            var install = BadgesRepository.class.getDeclaredMethod("install", snapshot);
+            install.setAccessible(true);
+            String denial = "materialless:client-access:denied";
+            TreeMap<Long, BadgesRepository.Entry> entries = new TreeMap<>();
+            entries.put(Long.MIN_VALUE + 42, new BadgesRepository.Entry(Long.MIN_VALUE + 42, 0, denial));
+            entries.put(Long.MIN_VALUE + 12, new BadgesRepository.Entry(Long.MIN_VALUE + 12, 0, denial));
+            entries.put(Long.MIN_VALUE + 22, new BadgesRepository.Entry(Long.MIN_VALUE + 22, 42, denial)); // malformed
+            entries.put(31L, new BadgesRepository.Entry(31, 0, denial)); // not an access record
+            install.invoke(repo, constructor.newInstance(base, 201L, 15, true, entries));
+            var list = repo.clientAccessRestrictions();
+            assert list.size() == 2 && list.get(0).userId == 12 && list.get(1).userId == 42;
+            assert list.get(0).published && list.get(0).denied && !list.get(0).pending();
+            assert repo.list().size() == 1;
+            assert repo.get(Long.MIN_VALUE + 42) == null;
+            boolean immutable = false;
+            try { list.clear(); } catch (UnsupportedOperationException e) { immutable = true; }
+            assert immutable;
+            var owner = BadgesConfig.class.getDeclaredField("officialSigningKey");
+            owner.setAccessible(true);
+            owner.set(null, true);
+            BadgesConfig.setRepo("bodyaga1/materialless-badges");
+            assert BadgesConfig.canPublishClientAccess();
+            repo.setClientAccessDenied(12, false);
+            repo.setClientAccessDenied(23, true);
+            repo.setClientAccessDenied(-1, true);
+            list = repo.clientAccessRestrictions();
+            assert list.size() == 3 && list.get(0).userId == 12 && list.get(1).userId == 23 && list.get(2).userId == 42;
+            assert list.get(0).published && !list.get(0).denied && list.get(0).pending();
+            assert !list.get(1).published && list.get(1).denied && list.get(1).pending();
+            assert repo.isClientAccessDenied(12) && !repo.isClientAccessDenied(23);
+            owner.set(null, false);
+            list = repo.clientAccessRestrictions(); // no privileged draft visibility
+            assert list.size() == 2 && list.get(0).denied && list.get(0).published && !list.get(0).pending();
+            return;
+        }
         if (scenario.equals("local-key-client-access")) {
             long key = Long.MIN_VALUE + 12;
             String value = "materialless:client-access:denied";
@@ -365,6 +615,7 @@ class BadgesRepositoryTest {
             expect(true);
 
             assert !repo.isClientAccessDenied(12);
+            assert repo.clientAccessRestrictions().isEmpty();
             assert repo.list().isEmpty();
             assert repo.get(key) == null && repo.badgesOf(key).isEmpty();
             assert !repo.addBadge(key, 1, "badge");

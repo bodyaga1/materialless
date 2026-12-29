@@ -43,7 +43,9 @@ def test_native_profile_cover_composition_and_lifecycle():
                      'protected void onWindowVisibilityChanged(', 'protected void onVisibilityChanged(',
                      'protected void onDetachedFromWindow('):
         assert 'stop();' in java_block(cover, callback)
-    assert 'removeCallbacks(frame)' in java_block(cover, 'private void stop()')
+    assert 'stopOrnament()' in java_block(cover, 'private void stop()')
+    assert 'liveMotion.stop()' in java_block(cover, 'private void stop()')
+    assert 'removeCallbacks(frame)' in java_block(cover, 'private void stopOrnament()')
     assert 'fullyVisible && !isPaused() && !profilePhotoViewerOpen' in java_block(profile, 'private void updateCoverMotion()')
     assert 'profilePhotoViewerOpen = true;' in java_block(profile, 'public void onPreOpen()')
     assert 'profilePhotoViewerOpen = false;' in java_block(profile, 'public void onClose()')

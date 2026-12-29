@@ -388,8 +388,10 @@ public final class ProfileStudioPreview extends ViewGroup {
     private void updateDecorationVisibility() {
         if (hero == null) return;
         boolean visible = previewVisible();
+        boolean justVisible = visible && !decorationsAttached;
         attachDecorations(visible);
         if (!visible) hero.stopCoverMotion();
+        else if (justVisible && renderer.hasLiveCover()) hero.invalidate();
     }
 
     @Override protected void dispatchDraw(Canvas canvas) {
@@ -508,6 +510,7 @@ public final class ProfileStudioPreview extends ViewGroup {
         private int size, side, top, identityHeight, textWidth, primaryTop, primaryHeight;
         private int currentTitleSize = 23;
         private long elapsed, lastFrame;
+        private final LiveProfileCover.Motion liveMotion = new LiveProfileCover.Motion(this);
         private boolean coverFramePending;
         private final Runnable coverFrame = () -> {
             coverFramePending = false;
@@ -626,6 +629,11 @@ public final class ProfileStudioPreview extends ViewGroup {
         }
 
         void stopCoverMotion() {
+            liveMotion.stop();
+            stopOrnamentMotion();
+        }
+
+        private void stopOrnamentMotion() {
             lastFrame = 0;
             if (coverFramePending) {
                 coverFramePending = false;
@@ -640,9 +648,16 @@ public final class ProfileStudioPreview extends ViewGroup {
                 stopCoverMotion();
                 return;
             }
-            long time = coverTime();
+            boolean live = renderer.hasLiveCover();
+            if (live) {
+                stopOrnamentMotion();
+                liveMotion.setEnabled(renderer.coverArtVisible(personalized()));
+            } else {
+                liveMotion.stop();
+            }
+            long time = live ? liveMotion.time() : coverTime();
             if (!personalized()) {
-                renderer.drawHeader(canvas, w, 0, h, time);
+                renderer.drawHeader(canvas, w, 0, h, time, liveMotion.x(), liveMotion.y());
                 return;
             }
             int save = canvas.save();
@@ -668,7 +683,8 @@ public final class ProfileStudioPreview extends ViewGroup {
                         1f, avatar, 1f);
             }
             if (renderer.coverArtVisible(personalized())) {
-                renderer.drawOrnament(canvas, w, h, nativeColor != null, time);
+                if (live) renderer.drawLiveCover(canvas, w, h, personalized(), time, liveMotion.x(), liveMotion.y());
+                else renderer.drawOrnament(canvas, w, h, nativeColor != null, time);
             }
             canvas.restoreToCount(save);
         }

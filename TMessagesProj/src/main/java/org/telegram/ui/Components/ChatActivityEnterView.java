@@ -2118,7 +2118,8 @@ public class ChatActivityEnterView extends FrameLayout implements
             float progressToSeekbarStep1 = 0f;
             float progressToSeekbarStep2 = 0;
             float exitProgress2 = 0f;
-            float hidePause = hidePauseT.set(isInVideoMode && millisecondsRecorded >= 59_000);
+            float hidePause = hidePauseT.set(isInVideoMode && millisecondsRecorded >=
+                    (parentFragment == null ? 59_000L : parentFragment.roundRecordingPolicy().limitMs - 1000L));
 
             if (transformToSeekbar != 0 && audioTimelineView != null) {
                 float step1Time = 0.38f;
@@ -3084,6 +3085,13 @@ public class ChatActivityEnterView extends FrameLayout implements
                     pausePressed = oncePressed = false;
                     return true;
                 } else if (oncePressed && onceRect.contains(x, y)) {
+                    if (isInVideoMode() && parentFragment != null && parentFragment.roundRecordingPolicy().enabled) {
+                        BulletinFactory.of(parentFragment).createSimpleBulletin(R.raw.chats_infotip,
+                                app.exteraless.appearance.FloatingDockConfig.tr(
+                                    "Для одного просмотра отключи длинные кружки.", "Disable long video messages for view-once.")).show();
+                        pausePressed = oncePressed = false;
+                        return true;
+                    }
                     voiceOnce = !voiceOnce;
                     periodDrawable.setValue(1, voiceOnce, true);
                     MediaDataController.getInstance(currentAccount).toggleDraftVoiceOnce(dialog_id, parentFragment != null && parentFragment.isTopic ? parentFragment.getTopicId() : 0, voiceOnce);
@@ -20938,7 +20946,8 @@ public class ChatActivityEnterView extends FrameLayout implements
             int ms = (int) (t % 1000L) / 10;
 
             if (isInVideoMode()) {
-                if (t >= 59500 && !stoppedInternal) {
+                long roundLimit = parentFragment == null ? 60_000L : parentFragment.roundRecordingPolicy().limitMs;
+                if (t >= roundLimit - 500L && !stoppedInternal) {
                     startedDraggingX = -1;
                     delegate.needStartRecordVideo(3, true, 0, 0, voiceOnce ? 0x7FFFFFFF : 0, effectId, 0);
                     sendButton.setEffect(effectId = 0);
@@ -20952,6 +20961,10 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
 
             String newString = AndroidUtilities.formatTimerDurationFast((int) time, ms);
+            if (isInVideoMode() && parentFragment != null && parentFragment.roundRecordingPolicy().enabled
+                    && parentFragment.roundRecordingPolicy().ring) {
+                newString = parentFragment.roundRecordingPolicy().partNumber(t) + " · " + newString;
+            }
             if (newString.length() >= 3 && oldString != null && oldString.length() >= 3 && newString.length() == oldString.length() && newString.charAt(newString.length() - 3) != oldString.charAt(newString.length() - 3)) {
                 int n = newString.length();
 

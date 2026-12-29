@@ -900,7 +900,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         rect.set(x - dp(8), y - dp(8), x + cameraContainer.getMeasuredWidth() + dp(8), y + cameraContainer.getMeasuredHeight() + dp(8));
         if (recording) {
             recordedTime = System.currentTimeMillis() - recordStartTime + recordPlusTime;
-            progress = Math.min(1f, recordedTime / 60000.0f);
+            progress = longRoundSession.ringFraction(recordedTime);
             invalidate();
         }
 
@@ -978,6 +978,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 videoEncoder.pause();
             }
         } else if (videoEncoder != null) {
+            if (longRoundSession.enabled && recordedTime >= longRoundSession.limitMs - 1000) return;
             videoEncoder.resume();
             hideCamera(false);
             if (videoPlayer != null) {
@@ -1033,6 +1034,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         cameraReady = false;
         selectedCamera = null;
         if (!fromPaused) {
+            beginRoundRecording(delegate);
             int cameraMode = NaConfig.INSTANCE.getCameraInVideoMessages().Int();
             if (cameraMode != 2) {
                 isFrontface = (cameraMode == 0); // 0 = front, 1 = rear
@@ -1327,6 +1329,13 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 videoEditedInfo = new VideoEditedInfo();
                 videoEditedInfo.startTime = -1;
                 videoEditedInfo.endTime = -1;
+            }
+            if (needsLongRoundSplit(Math.max(recordedTime, videoEditedInfo.estimatedDuration), videoEditedInfo.startTime, videoEditedInfo.endTime)) {
+                delegate.sendLongRoundMedia(cameraFile, videoEditedInfo, longRoundSession, notify,
+                        scheduleDate, scheduleRepeatPeriod, ttl, effectId, stars);
+                startAnimation(false, false);
+                MediaController.getInstance().requestRecordAudioFocus(false);
+                return;
             }
             if (videoEditedInfo.needConvert()) {
                 file = null;
@@ -2691,6 +2700,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     private class VideoRecorder implements Runnable {
+        private final app.exteraless.camera.LongRoundConfig.Session recordingPolicy = longRoundSession;
 
         private static final String VIDEO_MIME_TYPE = "video/avc";
         private static final String AUDIO_MIME_TYPE = "audio/mp4a-latm";
@@ -3108,9 +3118,9 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                         for (int a = input.lastWroteBuffer; a <= input.results; a++) {
                             if (a < input.results) {
                                 long totalTime = input.offset[a] - audioStartTime;
-                                if (!running && (input.offset[a] >= videoLast / 1000 - desyncTime || totalTime >= 60_000000)) {
+                                if (!running && (input.offset[a] >= videoLast / 1000 - desyncTime || totalTime >= recordingPolicy.limitMs * 1000L)) {
                                     if (BuildVars.LOGS_ENABLED) {
-                                        if (totalTime >= 60_000000) {
+                                        if (totalTime >= recordingPolicy.limitMs * 1000L) {
                                             FileLog.d("InstantCamera stop audio encoding because recorded time more than 60s");
                                         } else {
                                             FileLog.d("InstantCamera stop audio encoding because of stoped video recording at " + input.offset[a] + " last video " + videoLast);
@@ -3238,7 +3248,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
         private void createKeyframeThumb() {
             DispatchQueue queue = generateKeyframeThumbsQueue;
-            if (queue != null && SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_HIGH && frameCount % 33 == 0) {
+            if (!recordingPolicy.enabled && queue != null && SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_HIGH && frameCount % 33 == 0) {
                 GenerateKeyframeThumbTask task = new GenerateKeyframeThumbTask();
                 queue.postRunnable(task);
             }
@@ -3419,7 +3429,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
         private void handleStopRecording(final int send, final SendOptions sendOptions) {
             final boolean runDone;
-            if (send == ENCODER_SEND_SEND && (videoEditedInfo == null || !videoEditedInfo.needConvert()) && !delegate.isInScheduleMode()) {
+            if (!recordingPolicy.enabled && send == ENCODER_SEND_SEND && (videoEditedInfo == null || !videoEditedInfo.needConvert()) && !delegate.isInScheduleMode()) {
                 runDone = false;
                 if (!sentMedia) {
                     sentMedia = true;
@@ -3559,6 +3569,37 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                             videoEditedInfo = new VideoEditedInfo();
                             videoEditedInfo.startTime = -1;
                             videoEditedInfo.endTime = -1;
+                        }
+                        if (send == ENCODER_SEND_SEND && recordingPolicy.needsSplit(
+                                Math.max(recordedTime, videoEditedInfo.estimatedDuration),
+                                videoEditedInfo.startTime, videoEditedInfo.endTime)) {
+                            final VideoEditedInfo longInfo = videoEditedInfo;
+                            longInfo.estimatedDuration = Math.max(recordedTime, longInfo.estimatedDuration);
+                            longInfo.framerate = encoderFrameRate;
+                            longInfo.file = null;
+                            longInfo.encryptedFile = null;
+                            longInfo.key = null;
+                            longInfo.iv = null;
+                            final app.exteraless.camera.LongRoundConfig.Session config = recordingPolicy;
+                            if (delegate.isInScheduleMode() && (sendOptions == null || sendOptions.scheduleDate == 0)) {
+                                AlertsCreator.createScheduleDatePickerDialog(delegate.getParentActivity(), delegate.getDialogId(),
+                                    (notify, scheduleDate, repeat) -> {
+                                        delegate.sendLongRoundMedia(videoFile, longInfo, config, notify, scheduleDate, repeat,
+                                                sendOptions == null ? 0 : sendOptions.ttl,
+                                                sendOptions == null ? 0 : sendOptions.effectId, sendOptions == null ? 0 : sendOptions.stars);
+                                        startAnimation(false, false);
+                                    }, () -> startAnimation(false, false), resourcesProvider);
+                            } else {
+                                delegate.sendLongRoundMedia(videoFile, longInfo, config,
+                                        sendOptions == null || sendOptions.notify,
+                                        sendOptions == null ? 0 : sendOptions.scheduleDate,
+                                        sendOptions == null ? 0 : sendOptions.scheduleRepeatPeriod,
+                                        sendOptions == null ? 0 : sendOptions.ttl,
+                                        sendOptions == null ? 0 : sendOptions.effectId, sendOptions == null ? 0 : sendOptions.stars);
+                                startAnimation(false, false);
+                            }
+                            videoEditedInfo = null;
+                            return;
                         }
                         if (videoEditedInfo.needConvert()) {
                             file = null;
@@ -3874,6 +3915,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
 
         private void didWriteData(File file, long availableSize, boolean last) {
+            // A potentially split recording must never upload the unsent original.
+            if (recordingPolicy.enabled) return;
             if (videoConvertFirstWrite) {
                 FileLoader.getInstance(currentAccount).uploadFile(file.toString(), isSecretChat, false, 1, ConnectionsManager.FileTypeVideo, false);
                 videoConvertFirstWrite = false;
@@ -4665,6 +4708,14 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         Activity getParentActivity();
         int getClassGuid();
         long getDialogId();
+
+        default boolean allowsLongRoundRecording() { return false; }
+
+        default void sendLongRoundMedia(File file, VideoEditedInfo info,
+                app.exteraless.camera.LongRoundConfig.Session config, boolean notify,
+                int scheduleDate, int scheduleRepeatPeriod, int ttl, long effectId, long stars) {
+            // Only a chat with the dedicated multi-part send path can enable the mode.
+        }
 
         default boolean isSecretChat() {
             return false;

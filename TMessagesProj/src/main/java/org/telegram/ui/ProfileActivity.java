@@ -1767,6 +1767,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             : 1f - Utilities.clamp01(currentExpandAnimatorValue * 4f);
                     final boolean showArt = artAlpha > 0f && y1 > height + dp(12)
                             && expressiveProfile.coverArtVisible(customized);
+                    expressiveProfile.cover.setPersonalized(customized);
                     expressiveProfile.cover.setAlpha(showArt ? artAlpha : 0f);
                     expressiveProfile.cover.place(getMeasuredWidth(), height, y1, progressToGradient > 0, !showArt);
                 }
@@ -13187,14 +13188,30 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return;
         }
         final boolean card = app.exteraless.appearance.AppearanceConfig.profileMusicCard();
-        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
-        builder.setTitle(getString(R.string.OEProfileMusicDesign));
-        builder.setMessage(getString(card ? R.string.OEProfileMusicUseOfficialInfo : R.string.OEProfileMusicUseCardInfo));
-        builder.setPositiveButton(getString(card ? R.string.OEProfileMusicUseOfficial : R.string.OEProfileMusicUseCard), (dialog, which) -> {
+        CharSequence title = getString(R.string.OEProfileMusicDesign);
+        CharSequence message = getString(card ? R.string.OEProfileMusicUseOfficialInfo : R.string.OEProfileMusicUseCardInfo);
+        CharSequence confirmText = getString(card ? R.string.OEProfileMusicUseOfficial : R.string.OEProfileMusicUseCard);
+        final int account = currentAccount;
+        final long peer = getDialogId();
+        Runnable confirm = () -> {
+            if (isFinished || getParentActivity() == null || currentAccount != account || getDialogId() != peer
+                    || app.exteraless.appearance.AppearanceConfig.profileMusicCard() != card) return;
             app.exteraless.appearance.AppearanceConfig.profileMusicCard.setConfigBool(!card);
             updateListAnimated(false);
             needLayout(true);
-        });
+        };
+        if (BuiltInFeatures.expressiveSettings()) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    getParentActivity(), resourcesProvider, title);
+            sheet.addSubtitle(message);
+            sheet.addConfirmationButtons(getString(R.string.Cancel), confirmText, false, confirm);
+            showDialog(sheet);
+            return;
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
+        builder.setTitle(title);
+        builder.setMessage(message);
+        builder.setPositiveButton(confirmText, (dialog, which) -> confirm.run());
         builder.setNegativeButton(getString(R.string.Cancel), null);
         showDialog(builder.create());
     }

@@ -34,6 +34,7 @@ public final class SealCollectionActivity extends BaseFragment {
     private LinearLayout content;
     private ExpressiveStyle colors;
     private boolean busy;
+    private NewYearClaims.State shownCampaignState;
     private List<SupporterBadge> shown = java.util.Collections.emptyList();
     private SupporterBadge shownMain;
     private List<SupporterBadge> shownProfile = java.util.Collections.emptyList();
@@ -55,6 +56,7 @@ public final class SealCollectionActivity extends BaseFragment {
         if (!super.onFragmentCreate()) return false;
         BadgesRepository.INSTANCE.addListener(listener);
         SealPreferences.refresh();
+        NewYearClaims.refresh();
         return true;
     }
 
@@ -96,6 +98,7 @@ public final class SealCollectionActivity extends BaseFragment {
 
     @Override public void onResume() {
         super.onResume();
+        NewYearClaims.refresh();
         render(false);
     }
 
@@ -105,7 +108,10 @@ public final class SealCollectionActivity extends BaseFragment {
         List<SupporterBadge> collection = peer == null ? java.util.Collections.emptyList() : BadgesRepository.INSTANCE.collectionOf(owner);
         SupporterBadge main = peer == null ? null : BadgesRepository.INSTANCE.firstCollectible(owner);
         List<SupporterBadge> profile = peer == null ? java.util.Collections.emptyList() : BadgesRepository.INSTANCE.profileCollectionOf(owner);
-        if (!force && collection.equals(shown) && Objects.equals(main, shownMain) && profile.equals(shownProfile)) return;
+        NewYearClaims.State campaignState = NewYearClaims.state();
+        if (!force && collection.equals(shown) && Objects.equals(main, shownMain) && profile.equals(shownProfile)
+                && campaignState == shownCampaignState) return;
+        shownCampaignState = campaignState;
         shown = collection;
         shownMain = main;
         shownProfile = profile;
@@ -122,29 +128,119 @@ public final class SealCollectionActivity extends BaseFragment {
                     "Your main seal appears in chats. Wear up to three in your profile. Choices are saved for your account."), 14, colors.secondary, false);
             content.addView(info, ExpressiveStyle.row(-1, -2, 0, 10));
         }
+        if (own() && peer != null && NewYearClaims.configured()
+                && collection.stream().noneMatch(badge -> badge.kind == SupporterBadge.Kind.TREE)) {
+            addNewYearGift(context, campaignState);
+        }
         if (collection.isEmpty()) {
             content.addView(ExpressiveStyle.label(context, tr("Пока нет полученных печатей", "No seals collected yet"), 18, colors.text, true),
                     ExpressiveStyle.row(-1, -2, 0, 20));
         } else {
             // Hero first, remaining seals in a compact two-column grid.
             addHero(context, main);
-            LinearLayout row = new LinearLayout(context);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            content.addView(row, ExpressiveStyle.row(-1, -2, 0, 10));
+            LinearLayout row = null;
             for (SupporterBadge badge : collection) {
                 if (badge.equals(main)) continue;
+                if (row == null || row.getChildCount() == 2) {
+                    row = new LinearLayout(context);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    content.addView(row, ExpressiveStyle.row(-1, -2, 0, 10));
+                }
                 LinearLayout tile = makeTile(context, badge, false);
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
                 if (row.getChildCount() != 0) p.setMarginStart(dp(8));
                 row.addView(tile, p);
             }
-            if (row.getChildCount() == 0) content.removeView(row);
+            if (row != null && row.getChildCount() == 1) {
+                // Keep one-column remnants the same width as the preceding tiles.
+                LinearLayout.LayoutParams spacer = new LinearLayout.LayoutParams(0, 0, 1);
+                spacer.setMarginStart(dp(8));
+                row.addView(new View(context), spacer);
+            }
         }
         if (own()) {
             TextView catalog = button(context, tr("Все печати materialless", "Browse all materialless seals"), false);
             catalog.setOnClickListener(v -> SupporterSheet.showCollection(this));
             content.addView(catalog, ExpressiveStyle.row(-1, -2, 0, 16));
         }
+    }
+
+    private void addNewYearGift(Context context, NewYearClaims.State state) {
+        LinearLayout tile = new LinearLayout(context);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER_HORIZONTAL);
+        tile.setPadding(dp(16), dp(12), dp(16), dp(16));
+        tile.setBackground(ExpressiveStyle.shape(colors.hero, 28, 28));
+        TextView chip = ExpressiveStyle.label(context, tr("Лимитированный подарок", "Limited-time gift"), 13,
+                ExpressiveStyle.ink(colors.primary), true);
+        chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+        chip.setBackground(ExpressiveStyle.shape(colors.primary, 20, 20));
+        tile.addView(chip, new LinearLayout.LayoutParams(-2, -2));
+        SupporterSealView preview = new SupporterSealView(context, null, SupporterBadge.Kind.TREE, getResourceProvider());
+        preview.setContinuousShowcase(true);
+        tile.addView(preview, new LinearLayout.LayoutParams(-1, dp(178)));
+        TextView title = ExpressiveStyle.label(context, tr("Новогоднее печенье 2027", "New Year Cookie 2027"), 20, colors.text, true);
+        title.setGravity(Gravity.CENTER);
+        tile.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        String description = switch (state) {
+            case UPCOMING -> tr("Подарок откроется 31 декабря в 00:00 UTC.", "The gift opens December 31 at 00:00 UTC.");
+            case OPEN -> tr("Бесплатно, один номер на аккаунт. Успей забрать до конца 7 января (UTC). Ёлочка останется у тебя навсегда. Номер печати и ID владельца будут видны в materialless.",
+                    "Free, one numbered seal per account. Claim by the end of January 7 (UTC). Keep your tree forever. The seal number and owner ID will be visible in materialless.");
+            case CLOSED -> tr("Выдача завершилась 7 января. Уже полученные ёлочки остаются в коллекции. Если подарок не отобразился после получения, восстанови его здесь.",
+                    "The event ended January 7. Previously claimed trees stay in your collection. Recover your tree here if it did not appear after claiming.");
+            case UNAVAILABLE -> tr("Подарок пока недоступен. Проверь подключение и повтори проверку.", "The gift is not available right now. Check your connection and try again.");
+            default -> tr("Проверяем доступность новогоднего подарка.", "Checking New Year gift availability.");
+        };
+        TextView info = ExpressiveStyle.label(context, description, 14, colors.secondary, false);
+        info.setGravity(Gravity.CENTER);
+        tile.addView(info, ExpressiveStyle.row(-1, -2, 0, 6));
+        String label = busy ? tr("Подожди…", "Please wait…") : switch (state) {
+            case OPEN -> tr("Забрать подарок", "Claim gift");
+            case UPCOMING -> tr("Скоро", "Coming soon");
+            case CLOSED -> tr("Восстановить полученный подарок", "Recover claimed gift");
+            default -> tr("Проверить доступность", "Check availability");
+        };
+        TextView action = button(context, label, state == NewYearClaims.State.OPEN && !busy);
+        action.setEnabled(!busy && state != NewYearClaims.State.UPCOMING);
+        action.setOnClickListener(v -> {
+            if (state == NewYearClaims.State.OPEN || state == NewYearClaims.State.CLOSED) {
+                withSession(true, this::claimNewYear);
+            } else {
+                NewYearClaims.retry();
+            }
+        });
+        tile.addView(action, ExpressiveStyle.row(-1, -2, 0, 12));
+        content.addView(tile, ExpressiveStyle.row(-1, -2, 0, 16));
+    }
+
+    private void claimNewYear() {
+        if (busy || !own() || peer() == null || !NewYearClaims.configured()
+                || BadgesRepository.INSTANCE.collectibleOf(owner, SupporterBadge.Kind.TREE.displayId) != null) return;
+        busy = true;
+        render(true);
+        NewYearClaims.claim(currentAccount, owner, (data, error) -> {
+            busy = false;
+            if (isFinished || isRemovingFromStack() || !own() || content == null) return;
+            render(true);
+            SupporterBadge badge = BadgesRepository.INSTANCE.collectibleOf(owner, SupporterBadge.Kind.TREE.displayId);
+            if (data != null && badge != null && peer() != null) {
+                SupporterSheet.showClaimed(this, peer(), badge);
+            } else {
+                NewYearClaims.retry();
+                if (getParentActivity() == null) return;
+                String explanation = "campaign_closed".equals(error)
+                        ? tr("Выдача ещё не началась или уже закончилась. Новый подарок получить нельзя.",
+                            "The event has not started or has ended. A new gift cannot be claimed now.")
+                        : "already_owned".equals(error)
+                        ? tr("Ёлочка уже была выдана этому аккаунту. Обнови коллекцию.",
+                            "A tree has already been issued to this account. Refresh your collection.")
+                        : tr("Не удалось подтвердить подарок. Проверь подключение и повтори попытку.",
+                            "The gift could not be verified. Check your connection and try again.");
+                showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                        .setTitle(tr("Новогодний подарок", "New Year gift"))
+                        .setMessage(explanation).setPositiveButton("OK", null).create());
+            }
+        });
     }
 
     private void addHero(Context context, SupporterBadge badge) {
@@ -237,7 +333,13 @@ public final class SealCollectionActivity extends BaseFragment {
             if (busy || !own() || peer() == null || !badge.equals(BadgesRepository.INSTANCE.collectibleOf(owner, badge.kind.displayId))) return;
             ArrayList<SupporterBadge> selected = new ArrayList<>(BadgesRepository.INSTANCE.profileCollectionOf(owner));
             if (!selected.remove(badge)) {
-                if (selected.size() >= 3) return;
+                if (selected.size() >= 3) {
+                    showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                            .setTitle(tr("В профиле уже три печати", "Three seals in your profile"))
+                            .setMessage(tr("Сними одну печать, чтобы добавить другую.", "Remove one seal to add another."))
+                            .setPositiveButton("OK", null).create());
+                    return;
+                }
                 selected.add(badge);
             }
             busy = true;
@@ -250,22 +352,28 @@ public final class SealCollectionActivity extends BaseFragment {
         });
     }
 
-    private void withSession(Runnable action) {
-        if (busy || !own() || peer() == null) return;
+    private void withSession(Runnable action) { withSession(false, action); }
+
+    private void withSession(boolean claiming, Runnable action) {
+        if (busy || !own() || peer() == null || getParentActivity() == null) return;
         if (SharedLocalPremium.hasGiftSession(currentAccount)) {
             action.run();
             return;
         }
         showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
                 .setTitle(tr("Подключить коллекцию", "Connect collection"))
-                .setMessage(tr("Чтобы выбор был виден всем, materialless отправит одну команду служебному боту с этого аккаунта. Будет опубликован только выбор печатей для чатов и профиля.",
+                .setMessage(claiming ? tr("Чтобы выдать один подарок на аккаунт, materialless подтвердит этот аккаунт через служебного бота. Номер печати и ID владельца будут видны в materialless.",
+                        "To issue one gift per account, materialless verifies this account through its service bot. The seal number and owner ID will be visible in materialless.")
+                        : tr("Чтобы выбор был виден всем, materialless отправит одну команду служебному боту с этого аккаунта. Будет опубликован только выбор печатей для чатов и профиля.",
                         "To share your seals, materialless sends one command to its service bot from this account. Only the choice of seals for chats and profile is published."))
                 .setPositiveButton(tr("Подключить", "Connect"), (dialog, which) -> {
                     if (busy || !own() || peer() == null) return;
                     busy = true;
+                    if (claiming) render(true);
                     SharedLocalPremium.linkForGifts(currentAccount, ok -> {
                         busy = false;
                         if (isFinished || !own()) return;
+                        if (claiming) render(true);
                         if (ok) action.run(); else showError();
                     });
                 })

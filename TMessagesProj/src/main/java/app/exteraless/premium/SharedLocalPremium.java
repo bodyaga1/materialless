@@ -762,6 +762,14 @@ public final class SharedLocalPremium {
         requestForAccount(account, "/v1/seals/me", body, true, result);
     }
 
+    public static void requestNewYearGrants(int account, long after, GiftResult result) {
+        requestForAccount(account, "/v1/seals/new-year?after=" + after, null, false, result);
+    }
+
+    public static void claimNewYearGrant(int account, GiftResult result) {
+        requestForAccount(account, "/v1/seals/new-year/claim", new JSONObject(), true, result);
+    }
+
     static void requestReactions(int account, long peer, JSONObject body, GiftResult result) {
         requestForAccount(account, "/v1/reactions/" + peer, body, true, result);
     }

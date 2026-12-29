@@ -339,3 +339,17 @@ test("seal preference is authenticated, account-bound, idempotent and public", a
     assert.deepEqual(next.preferences.map(row => row.telegram_user_id), [2]);
     assert.equal((await call("preferences?after=-1", 0, null, "seals")).status, 400);
 });
+
+test("K-ON guitar choices stay account-bound, one kind each, and max three in profile", async () => {
+    const { call } = await setup();
+    const prefix = "materialless Supporter #0001 · 2026-12-29 · ";
+    const guitars = ["GuitarYui", "GuitarMio", "GuitarAzusa"].map(kind => prefix + kind);
+    assert.equal((await call("me", 0, { caption: guitars[0] }, "seals")).status, 401);
+    assert.equal((await call("me", 1, { caption: guitars[1] }, "seals")).ok, true);
+    assert.equal((await call("me", 1, { profile: guitars }, "seals")).ok, true);
+    assert.equal((await call("me", 1, { profile: [guitars[0], guitars[0].replace("#0001", "#0002")] }, "seals")).status, 400);
+    assert.equal((await call("me", 1, { profile: [...guitars, prefix + "Orbit"] }, "seals")).status, 400);
+    assert.equal((await call("me", 1, { caption: prefix + "GuitarFake" }, "seals")).status, 400);
+    const all = await call("preferences", 0, null, "seals");
+    assert.deepEqual(all.preferences.map(row => [row.telegram_user_id, row.caption, row.profile]), [[1, guitars[1], guitars]]);
+});

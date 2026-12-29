@@ -40782,6 +40782,124 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
+    public app.exteraless.camera.LongRoundConfig.Session roundRecordingPolicy() {
+        return instantCameraView == null ? app.exteraless.camera.LongRoundConfig.standard() : instantCameraView.getLongRoundSession();
+    }
+
+    @Override public boolean allowsLongRoundRecording() {
+        return !isSecretChat() && !isPeerNoForwards() && !isFinished && !isFinishing()
+                && (chatMode == MODE_DEFAULT || chatMode == MODE_SCHEDULED)
+                && editingMessageObject == null && !ChatObject.isMonoForum(currentChat)
+                && chatActivityEnterView != null && !chatActivityEnterView.isVoiceOnce()
+                && messageSuggestionParams == null
+                && (messagePreviewParams == null || messagePreviewParams.forwardMessages == null)
+                && (currentChat == null || ChatObject.canSendRoundVideo(currentChat)
+                    && (!currentChat.slowmode_enabled || ChatObject.hasAdminRights(currentChat)))
+                && (userInfo == null || !userInfo.voice_messages_forbidden)
+                && getMessagesController().getSendPaidMessagesStars(dialog_id) <= 0
+                && (dialog_id <= 0 || DialogObject.getMessagesStarsPrice(getMessagesController().isUserContactBlocked(dialog_id)) <= 0);
+    }
+
+    private static String roundText(String ru, String en) {
+        return app.exteraless.appearance.FloatingDockConfig.tr(ru, en);
+    }
+
+    private void longRoundFailure() {
+        if (!isFinished && getParentActivity() != null) {
+            BulletinFactory.of(this).createSimpleBulletin(R.raw.chats_infotip,
+                    roundText("Не удалось подготовить длинные кружки. Исходная запись не отправлена.",
+                            "Could not prepare long video messages. The original recording was not sent.")).show();
+        }
+    }
+
+    /** The recorded file is finalized; validate all local parts before enqueuing any message. */
+    @Override public void sendLongRoundMedia(File source, VideoEditedInfo info,
+            app.exteraless.camera.LongRoundConfig.Session config, boolean notify,
+            int scheduleDate, int scheduleRepeatPeriod, int ttl, long effectId, long stars) {
+        if (!config.enabled || ttl != 0 || stars != 0 || !allowsLongRoundRecording() || !checkSlowModeAlert()) {
+            longRoundFailure();
+            return;
+        }
+        animatorRoundMessageCameraVisibility.setValue(false, true);
+        final int account = currentAccount;
+        final long userId = getUserConfig().getClientUserId();
+        final long peer = dialog_id;
+        final MessageObject reply = replyingMessageObject;
+        final MessageObject thread = getThreadMessage();
+        final ReplyQuote quote = replyingQuote;
+        final SendMessageChatArguments chatArguments = getMessageChatSendParams();
+        final long monoPeer = getSendMonoForumPeerId();
+        final long startMs = info.startTime, endMs = info.endTime;
+        final int frameRate = info.framerate;
+        final long threadId = threadMessageId;
+        if (config.progress && getParentActivity() != null) {
+            BulletinFactory.of(this).createSimpleBulletin(R.raw.convert_video,
+                    roundText("Подготовка кружков…", "Preparing video messages…")).show();
+        }
+        org.telegram.messenger.AutoDeleteMediaTask.lockFile(source);
+        new Thread(() -> {
+            List<org.telegram.utils.recorder.round.LongRoundVideoSplitter.Part> parts;
+            try {
+                parts = org.telegram.utils.recorder.round.LongRoundVideoSplitter.split(source,
+                        FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), startMs, endMs, config.partMs, frameRate);
+            } catch (Exception e) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    org.telegram.messenger.AutoDeleteMediaTask.unlockFile(source);
+                    if (currentAccount == account && dialog_id == peer && threadMessageId == threadId
+                            && getUserConfig().getClientUserId() == userId && !isFinished && getParentActivity() != null
+                            && replyingMessageObject == reply && replyingQuote == quote && source.exists()) {
+                        new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                                .setTitle(roundText("Не удалось подготовить кружки", "Could not prepare video messages"))
+                                .setMessage(roundText("Ничего не отправлено. Повторить подготовку?", "Nothing was sent. Try preparing the recording again?"))
+                                .setPositiveButton(roundText("Повторить", "Retry"), (dialog, which) -> {
+                                    if (currentAccount == account && dialog_id == peer && threadMessageId == threadId
+                                            && getUserConfig().getClientUserId() == userId && replyingMessageObject == reply && replyingQuote == quote) {
+                                        sendLongRoundMedia(source, info, config, notify, scheduleDate, scheduleRepeatPeriod, ttl, effectId, stars);
+                                    }
+                                })
+                                .setNegativeButton(LocaleController.getString(R.string.Cancel), null).show();
+                    } else longRoundFailure();
+                });
+                return;
+            }
+            AndroidUtilities.runOnUIThread(() -> {
+                org.telegram.messenger.AutoDeleteMediaTask.unlockFile(source);
+                // Never send to a changed account, topic, restricted or paid conversation.
+                if (currentAccount != account || getUserConfig().getClientUserId() != userId
+                        || !getUserConfig().isClientActivated() || dialog_id != peer || threadMessageId != threadId
+                        || !allowsLongRoundRecording() || !checkSlowModeAlert()) {
+                    org.telegram.utils.recorder.round.LongRoundVideoSplitter.discard(parts);
+                    longRoundFailure();
+                    return;
+                }
+                // A normal free chat still needs the ordinary paid-message gate (prices may change).
+                if (getMessagesController().getSendPaidMessagesStars(peer) > 0) {
+                    org.telegram.utils.recorder.round.LongRoundVideoSplitter.discard(parts);
+                    longRoundFailure();
+                    return;
+                }
+                boolean sameComposer = replyingMessageObject == reply && replyingQuote == quote
+                        && chatActivityEnterView != null && TextUtils.isEmpty(chatActivityEnterView.getFieldText());
+                if (sameComposer) beforeMessageSend(notify, scheduleDate, true, 0);
+                for (int i = 0; i < parts.size(); i++) {
+                    var part = parts.get(i);
+                    SendMessagesHelper.prepareSendingVideo(AccountInstance.getInstance(account),
+                            part.file.getAbsolutePath(), part.info, null, null, peer, reply, thread,
+                            null, quote, null, 0, null, notify, scheduleDate, scheduleRepeatPeriod,
+                            false, false, null, chatArguments, i == 0 ? effectId : 0, 0,
+                            monoPeer, null, false, true);
+                }
+                if (sameComposer) afterMessageSend();
+                // The original was never uploaded; only the validated clips enter the send queue.
+                source.delete();
+                if (config.progress && getParentActivity() != null) {
+                    BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check,
+                            roundText("Кружки добавлены в очередь: ", "Video messages queued: ") + parts.size()).show();
+                }
+            });
+        }, "RoundVideoParts").start();
+    }
+
     public void sendMedia(MediaController.PhotoEntry photoEntry, VideoEditedInfo videoEditedInfo, boolean notify, int scheduleDate, int scheduleRepeatPeriod, boolean forceDocument, long stars) {
         if (photoEntry == null) {
             return;

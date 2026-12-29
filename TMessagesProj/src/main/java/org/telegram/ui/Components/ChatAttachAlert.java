@@ -4073,6 +4073,19 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                     options.addGap();
                 }
             }
+            // A single, local, unmodified video can use the native crop/trim editor.
+            if (photoLayout != null && photoLayout.getSelectedPhotos().size() == 1) {
+                Object selected = photoLayout.getSelectedPhotos().values().iterator().next();
+                if (selected instanceof MediaController.PhotoEntry entry && canSendGalleryRound(entry)) {
+                    options.add(R.drawable.input_video, app.exteraless.media.GalleryRoundComposer.title(), () -> {
+                        if (messageSendPreview != null) {
+                            messageSendPreview.dismiss(false);
+                            messageSendPreview = null;
+                        }
+                        showGalleryRoundEditor(entry, entry.editedInfo, () -> true, null);
+                    });
+                }
+            }
             final boolean self = UserObject.isUserSelf(user);
             if (editingMessageObject == null && (chatActivity == null || !ChatObject.isMonoForum(chatActivity.getCurrentChat())) && ((chatActivity != null && chatActivity.canScheduleMessage()) || currentAttachLayout.canScheduleMessages())) {
                 final long finalDialogId = dialogId;
@@ -4710,6 +4723,55 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
             return;
         }
         currentAttachLayout.applyCaption(getCommentView().getText());
+    }
+
+    public boolean canSendGalleryRound(MediaController.PhotoEntry entry) {
+        if (isDismissed() || buttonPressed || destroyed || photoLayout == null || delegate == null
+                || currentAttachLayout != photoLayout && currentAttachLayout != photoPreviewLayout
+                || isPhotoPicker || isPollAttach || isStickerMode || avatarPicker != 0 || storyMediaPicker
+                || editingMessageObject != null || !(baseFragment instanceof ChatActivity chat)
+                || chat.getChatMode() != ChatActivity.MODE_DEFAULT || chat.getParentActivity() == null
+                || getDialogId() != chat.getDialogId() || chat.getCurrentAccount() != currentAccount
+                || ChatObject.isMonoForum(chat.getCurrentChat())
+                || !ChatObject.canSendRoundVideo(chat.getCurrentChat())
+                || chat.getCurrentUserInfo() != null && chat.getCurrentUserInfo().voice_messages_forbidden
+                || photoLayout.getStarsPrice() > 0
+                || getCommentView() != null && getCommentView().length() > 0
+                || !app.exteraless.media.GalleryRoundComposer.eligible(entry)) return false;
+        HashMap<Object, Object> selected = photoLayout.getSelectedPhotos();
+        return selected.isEmpty() || selected.size() == 1 && selected.get(entry.imageId) == entry;
+    }
+
+    public void showGalleryRoundEditor(MediaController.PhotoEntry entry, VideoEditedInfo initial,
+            java.util.function.BooleanSupplier stillCurrent, Runnable afterAccepted) {
+        if (!canSendGalleryRound(entry) || !stillCurrent.getAsBoolean()) return;
+        final ChatActivity chat = (ChatActivity) baseFragment;
+        final long dialogId = chat.getDialogId(), topic = chat.getTopicId();
+        final long owner = UserConfig.getInstance(currentAccount).getClientUserId();
+        final String path = entry.path;
+        app.exteraless.media.GalleryRoundComposer.show(chat.getParentActivity(), resourcesProvider, path, initial, info -> {
+            if (!stillCurrent.getAsBoolean() || !canSendGalleryRound(entry) || baseFragment != chat
+                    || chat.getDialogId() != dialogId || chat.getTopicId() != topic || !path.equals(entry.path)
+                    || owner <= 0 || UserConfig.getInstance(currentAccount).getClientUserId() != owner) return;
+            final boolean notify = !NaConfig.INSTANCE.getSilentMessageByDefault().Bool();
+            // The original gallery flow owns paid-message confirmation and the chat delegate.
+            AlertsCreator.ensurePaidMessageConfirmation(currentAccount, dialogId, 1 + getAdditionalMessagesCount(), payStars -> {
+                if (!stillCurrent.getAsBoolean() || !canSendGalleryRound(entry) || baseFragment != chat
+                        || chat.getDialogId() != dialogId || chat.getTopicId() != topic || !path.equals(entry.path)
+                        || owner <= 0 || UserConfig.getInstance(currentAccount).getClientUserId() != owner
+                        || !photoLayout.selectGalleryRound(entry)) return;
+                entry.editedInfo = info;
+                TLRPC.Chat currentChat = chat.getCurrentChat();
+                if (chat.getCurrentUser() != null || ChatObject.isChannel(currentChat) && currentChat.megagroup || !ChatObject.isChannel(currentChat)) {
+                    MessagesController.getNotificationsSettings(currentAccount).edit().putBoolean("silent_" + dialogId, !notify).apply();
+                }
+                sent = true;
+                setButtonPressed(true);
+                delegate.didPressedButton(7, true, notify, 0, 0, 0, false, false, payStars);
+                photoLayout.finishGalleryRound();
+                if (afterAccepted != null) afterAccepted.run();
+            });
+        });
     }
 
     private boolean sendPressed(boolean notify, int scheduleDate, int scheduleRepeatPeriod, long effectId, boolean invertMedia) {

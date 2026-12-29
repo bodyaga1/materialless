@@ -61,6 +61,7 @@ public final class ExpressiveProfile {
     private Theme.ResourcesProvider resourcesProvider;
     private int avatarPaletteSeed;
     private int studioStyle;
+    private LiveProfileCover liveArt;
     private int heroColor, profileTitleColor;
     private LinearGradient wash;
     private int washWidth;
@@ -111,6 +112,7 @@ public final class ExpressiveProfile {
         value = ProfileStudioStyle.resolve(value);
         if (studioStyle == value) return false;
         studioStyle = value;
+        cover.refreshExtent();
         theme(resourcesProvider);
         return true;
     }
@@ -297,21 +299,35 @@ public final class ExpressiveProfile {
 
     /** The detached preset thumbnails use phase zero; the live editor can supply its own clock. */
     public void drawHeader(Canvas canvas, int width, int barHeight, int bottom, long elapsed) {
+        drawHeader(canvas, width, barHeight, bottom, elapsed, 0f, 0f);
+    }
+
+    public void drawHeader(Canvas canvas, int width, int barHeight, int bottom, long elapsed, float tiltX, float tiltY) {
         drawBar(canvas, width, barHeight, dp(28));
         canvas.save();
         clipCard(canvas, width, barHeight, bottom);
         canvas.drawColor(heroColor);
         drawWash(canvas, width, barHeight, bottom, false);
         canvas.translate(0, barHeight);
-        drawOrnament(canvas, width, bottom - barHeight, false, elapsed);
+        if (hasLiveCover()) drawLiveCover(canvas, width, bottom - barHeight, false, elapsed, tiltX, tiltY);
+        else drawOrnament(canvas, width, bottom - barHeight, false, elapsed);
         canvas.restore();
     }
 
     /** Personal colors and background emoji always remain intact. Only the decorative layer is optional. */
     public boolean coverArtVisible(boolean personalized) {
         int style = ProfileStudioStyle.cover(studioStyle);
-        return (style == ProfileStudioStyle.COVER_DEFAULT || style == ProfileStudioStyle.COVER_ORBIT)
+        return (style == ProfileStudioStyle.COVER_DEFAULT || style == ProfileStudioStyle.COVER_ORBIT || ProfileStudioStyle.isLive(style))
                 && (!personalized || ProfileStudioStyle.showWithProfileCustomization(studioStyle));
+    }
+
+    public boolean hasLiveCover() { return ProfileStudioStyle.isLive(ProfileStudioStyle.cover(studioStyle)); }
+
+    void drawLiveCover(Canvas canvas, int width, int height, boolean peer, long elapsed, float tiltX, float tiltY) {
+        if (!hasLiveCover()) return;
+        if (liveArt == null) liveArt = new LiveProfileCover();
+        liveArt.draw(canvas, ProfileStudioStyle.cover(studioStyle), width, height, heroColor,
+                profileTitleColor, peer, elapsed, tiltX, tiltY);
     }
 
     public boolean isCoverAnimated(boolean personalized) {
@@ -322,7 +338,7 @@ public final class ExpressiveProfile {
     public void drawWash(Canvas canvas, int width, int barHeight, int bottom, boolean peer) {
         if (width <= 0 || bottom <= barHeight + dp(6)) return;
         int coverStyle = ProfileStudioStyle.cover(studioStyle);
-        if (coverStyle == ProfileStudioStyle.COVER_SOLID || peer && coverStyle != ProfileStudioStyle.COVER_DEFAULT) return;
+        if (ProfileStudioStyle.isLive(coverStyle) || coverStyle == ProfileStudioStyle.COVER_SOLID || peer && coverStyle != ProfileStudioStyle.COVER_DEFAULT) return;
         boolean rtl = LocaleController.isRTL;
         if (wash == null || washWidth != width || washRtl != rtl) {
             washWidth = width;
@@ -378,6 +394,7 @@ public final class ExpressiveProfile {
     void drawOrnament(Canvas canvas, int width, int height, boolean peer, long elapsed) {
         if (width <= 0 || height <= dp(CARD_TOP_GAP) || !coverArtVisible(peer)) return;
         int coverStyle = ProfileStudioStyle.cover(studioStyle);
+        if (ProfileStudioStyle.isLive(coverStyle)) return;
         boolean motion = MaterialMotion.expressive();
         long time = motion ? Math.floorMod(elapsed, TURN_MS) : 0;
         if (coverStyle == ProfileStudioStyle.COVER_ORBIT) {
@@ -452,10 +469,11 @@ public final class ExpressiveProfile {
         canvas.restore();
     }
 
-    /** Only the small corner redraws. The parent owns the gradient and glass capture. */
+    /** Independent cover redraws keep the profile header and glass capture static. */
     public final class CoverArt extends View {
         private int cardWidth, available;
-        private boolean peer, active, pending;
+        private boolean peer, personalized, active, pending;
+        private final LiveProfileCover.Motion liveMotion = new LiveProfileCover.Motion(this);
         private long lastFrame, elapsed;
         private final Runnable frame = () -> {
             pending = false;
@@ -470,9 +488,18 @@ public final class ExpressiveProfile {
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
+        private void refreshExtent() {
+            int w = hasLiveCover() ? MATCH_PARENT : dp(144);
+            int h = hasLiveCover() ? MATCH_PARENT : dp(128);
+            if (getLayoutParams().width != w || getLayoutParams().height != h) {
+                setLayoutParams(new FrameLayout.LayoutParams(w, h, Gravity.LEFT | Gravity.TOP));
+                stop();
+            }
+        }
+
         public void place(int width, int bar, int bottom, boolean colored, boolean hidden) {
             int height = hidden ? 0 : Math.max(0, bottom - bar);
-            int left = LocaleController.isRTL ? 0 : width - getLayoutParams().width;
+            int left = hasLiveCover() || LocaleController.isRTL ? 0 : width - getLayoutParams().width;
             if (cardWidth == width && available == height && peer == colored && getTranslationX() == left && getTranslationY() == bar) return;
             cardWidth = width;
             available = height;
@@ -483,6 +510,12 @@ public final class ExpressiveProfile {
             invalidate();
         }
 
+        public void setPersonalized(boolean value) {
+            if (personalized == value) return;
+            personalized = value;
+            if (hasLiveCover()) invalidate();
+        }
+
         public void setActive(boolean value) {
             if (active == value) return;
             active = value;
@@ -491,18 +524,29 @@ public final class ExpressiveProfile {
         }
 
         private void stop() {
+            if (liveMotion != null) liveMotion.stop();
+            stopOrnament();
+        }
+
+        private void stopOrnament() {
             if (pending) removeCallbacks(frame);
             pending = false;
             lastFrame = 0;
         }
 
         @Override protected void onDraw(Canvas canvas) {
-            if (available <= dp(CARD_TOP_GAP) || cardWidth <= dp(28) || !coverArtVisible(peer)) {
+            if (available <= dp(CARD_TOP_GAP) || cardWidth <= dp(28) || !coverArtVisible(peer)
+                    || hasLiveCover() && !coverArtVisible(personalized)) {
                 stop();
                 return;
             }
-            if (active && isAttachedToWindow() && hasWindowFocus() && getWindowVisibility() == VISIBLE
-                    && isShown() && getAlpha() > 0f && isCoverAnimated(peer)) {
+            boolean animate = active && isAttachedToWindow() && hasWindowFocus() && getWindowVisibility() == VISIBLE
+                    && isShown() && getAlpha() > 0f && isCoverAnimated(peer);
+            if (hasLiveCover()) {
+                stopOrnament();
+                liveMotion.setEnabled(active && coverArtVisible(personalized));
+            } else if (animate) {
+                liveMotion.stop();
                 long now = SystemClock.uptimeMillis();
                 if (lastFrame != 0) elapsed = (elapsed + now - lastFrame) % TURN_MS;
                 lastFrame = now;
@@ -516,7 +560,8 @@ public final class ExpressiveProfile {
             canvas.save();
             canvas.translate(-getTranslationX(), 0);
             clipCard(canvas, cardWidth, 0, available);
-            drawOrnament(canvas, cardWidth, available, peer, elapsed);
+            if (hasLiveCover()) drawLiveCover(canvas, cardWidth, available, personalized, liveMotion.time(), liveMotion.x(), liveMotion.y());
+            else drawOrnament(canvas, cardWidth, available, peer, elapsed);
             canvas.restore();
         }
 

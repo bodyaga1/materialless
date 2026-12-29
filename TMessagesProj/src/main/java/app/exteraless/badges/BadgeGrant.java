@@ -52,10 +52,16 @@ public final class BadgeGrant {
             sheet.addAction(tr("Обычные бейджи", "Manage badges"), R.drawable.msg_emoji_gem, false, () -> openBadges(f, id));
             sheet.addAction(tr("Выдать печать поддержки", "Issue supporter seal"), R.drawable.msg_gift_premium, false,
                     () -> promptSupporter(f, id, SupporterBadge.Kind.SUPPORTER));
-            sheet.addAction(tr("Выдать ёлочку 2027", "Issue New Year tree 2027"), R.drawable.msg_gift_premium, false,
+            if (!NewYearClaims.configured()) sheet.addAction(tr("Выдать ёлочку 2027", "Issue New Year tree 2027"), R.drawable.msg_gift_premium, false,
                     () -> promptSupporter(f, id, SupporterBadge.Kind.TREE));
             sheet.addAction(tr("Выдать «Орбиту»", "Issue Orbit"), R.drawable.msg_emoji_gem, false,
                     () -> promptSupporter(f, id, SupporterBadge.Kind.ORBIT));
+            sheet.addAction(tr("Выдать гитару Юи", "Issue Yui's guitar"), R.drawable.msg_gift_premium, false,
+                    () -> promptSupporter(f, id, SupporterBadge.Kind.GUITAR_YUI));
+            sheet.addAction(tr("Выдать бас Мио", "Issue Mio's bass"), R.drawable.msg_gift_premium, false,
+                    () -> promptSupporter(f, id, SupporterBadge.Kind.GUITAR_MIO));
+            sheet.addAction(tr("Выдать гитару Адзусы", "Issue Azusa's guitar"), R.drawable.msg_gift_premium, false,
+                    () -> promptSupporter(f, id, SupporterBadge.Kind.GUITAR_AZUSA));
             f.showDialog(sheet);
             return;
         }
@@ -74,6 +80,9 @@ public final class BadgeGrant {
         String heading = switch (kind) {
             case TREE -> tr("Номер ёлочки 2027", "New Year tree 2027 number");
             case ORBIT -> tr("Номер «Орбиты»", "Orbit number");
+            case GUITAR_YUI -> tr("Номер гитары Юи", "Yui's guitar number");
+            case GUITAR_MIO -> tr("Номер баса Мио", "Mio's bass number");
+            case GUITAR_AZUSA -> tr("Номер гитары Адзусы", "Azusa's guitar number");
             default -> tr("Номер печати поддержки", "Supporter seal number");
         };
         prompt(f, heading, "", input -> {
@@ -122,7 +131,7 @@ public final class BadgeGrant {
 
     private static void addBadge(BaseFragment f, long id) {
         BadgesRepository.Entry existing = BadgesRepository.INSTANCE.get(id);
-        if (existing != null && existing.badges.size() >= BadgesRepository.MAX_BADGES) {
+        if (existing != null && BadgesRepository.legacyBadgeCount(existing) >= BadgesRepository.MAX_BADGES) {
             toast(f, false, tr("Уже три бейджа. Забери один или замени.", "Already three badges. Revoke or replace one."));
             return;
         }
@@ -138,7 +147,7 @@ public final class BadgeGrant {
 
     private static void showEntryMenu(BaseFragment f, BadgesRepository.Entry e) {
         final ArrayList<CharSequence> labels = new ArrayList<>();
-        final boolean canAdd = e.badges.size() < BadgesRepository.MAX_BADGES;
+        final boolean canAdd = BadgesRepository.legacyBadgeCount(e) < BadgesRepository.MAX_BADGES;
         if (canAdd) {
             labels.add(tr("Добавить бейдж", "Add a badge"));
         }

@@ -308,6 +308,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             listView.adapter.update(false);
         }
         if (expressive != null) {
+            expressive.setCoverActive(true);
             app.exteraless.gifts.MateriallessGifts.loadBadge(currentAccount, getUserConfig().getClientUserId(), () -> {
                 if (expressive != null && !isFinished && !isPaused()) setInfo();
             });
@@ -317,6 +318,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public void onPause() {
         super.onPause();
+        if (expressive != null) expressive.setCoverActive(false);
         Bulletin.removeDelegate(this);
     }
 
@@ -653,6 +655,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public void onParentTabAppear() {
         syncExpressive();
+        if (expressive != null) expressive.setCoverActive(!isPaused());
     }
 
     @Override
@@ -661,10 +664,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (!syncExpressive() && expressive != null) {
             scheduleItemsUpdate(true);
         }
+        if (expressive != null) expressive.setCoverActive(!isPaused());
     }
 
     /** Создаёт или убирает Expressive-шапку по переключателю в настройках materialless. */
     private void setupExpressive(Context context) {
+        if (expressive != null) expressive.setCoverActive(false);
         expressive = null;
         if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
             expressive = new app.exteraless.settingslist.ExpressiveSettings(context, new app.exteraless.settingslist.ExpressiveSettings.Actions() {
@@ -716,6 +721,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     return versionView.performLongClick();
                 }
             }, key -> getThemedColor(key));
+            expressive.setCoverActive(!isPaused());
             // аватар живёт в карточке профиля, а не над списком
             avatarGooey.setVisibility(View.GONE);
             cameraButton.setVisibility(View.GONE);

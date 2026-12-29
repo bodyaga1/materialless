@@ -46,8 +46,20 @@ public final class BadgesRepository {
         void onBadgesChanged();
     }
 
-    /** Максимум бейджей у одного пользователя. */
+    /** Legacy badge-slot limit, also the maximum number of badges shown beside a name. */
     public static final int MAX_BADGES = 3;
+    private static boolean isGuitar(Badge badge) {
+        SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
+        return seal != null && seal.kind.isGuitar();
+    }
+
+    /** Legacy ordinary/collectible slots remain independent from the guitar set. */
+    public static int legacyBadgeCount(Entry entry) {
+        if (entry == null) return 0;
+        int count = 0;
+        for (Badge badge : entry.badges) if (!isGuitar(badge)) count++;
+        return count;
+    }
 
     public static final class Badge {
         public final long documentId;
@@ -88,6 +100,21 @@ public final class BadgesRepository {
 
     // A reserved range outside Telegram peer IDs keeps the catalog readable by older clients.
     private static final long CLIENT_USER_ID_LIMIT = 1L << 52;
+    // Keep each signed v1 wire record at three badges so installed v1 clients
+    // verify the same canonical bytes. A disjoint range holds guitar seals.
+    private static final long OVERFLOW_BASE = Long.MIN_VALUE + 2 * CLIENT_USER_ID_LIMIT;
+
+    private static boolean isOverflowRecord(long id) {
+        return id >= OVERFLOW_BASE && id < OVERFLOW_BASE + CLIENT_USER_ID_LIMIT;
+    }
+
+    private static long overflowOwner(long id) {
+        return id - OVERFLOW_BASE;
+    }
+
+    private static boolean isInternalRecord(long id) {
+        return isAccessRecord(id) || isOverflowRecord(id);
+    }
     private static final String CLIENT_ACCESS_DENIED = "materialless:client-access:denied";
 
     private final HashSet<Long> deniedClientUsers = new HashSet<>();
@@ -114,6 +141,7 @@ public final class BadgesRepository {
                 }
             }
             SealPreferences.refresh();
+            NewYearClaims.refresh();
             AndroidUtilities.runOnUIThread(this, 30_000);
         }
     };
@@ -136,6 +164,7 @@ public final class BadgesRepository {
         }
         refresh(null);
         SealPreferences.refresh();
+        NewYearClaims.refresh();
         AndroidUtilities.runOnUIThread(autoTick, 30_000);
     }
 
@@ -167,34 +196,39 @@ public final class BadgesRepository {
         ensureStarted();
         ArrayList<Entry> result = new ArrayList<>(entries.size());
         for (Entry e : entries.values()) {
-            if (!isAccessRecord(e.id)) result.add(new Entry(e.id, e.badges));
+            if (!isInternalRecord(e.id)) result.add(new Entry(e.id, e.badges));
         }
         return result;
     }
 
-    /** Все бейджи пользователя (до трёх); пусто, если ничего не выдано. */
+    /** All issued badges, including the independent guitar set; empty if none. */
     public synchronized List<BadgeDTO> badgesOf(long id) {
         ensureStarted();
-        if (isAccessRecord(id)) return Collections.emptyList();
+        if (isInternalRecord(id)) return Collections.emptyList();
         Entry e = entries.get(id);
-        if (e == null) return Collections.emptyList();
-        ArrayList<BadgeDTO> result = new ArrayList<>(e.badges.size());
-        for (Badge b : e.badges) {
+        ArrayList<BadgeDTO> result = new ArrayList<>(e == null ? 1 : e.badges.size() + 1);
+        boolean hasTree = false;
+        for (Badge b : e == null ? Collections.<Badge>emptyList() : e.badges) {
             if (SupporterBadge.reserved(b.documentId, b.text)) {
                 SupporterBadge supporter = SupporterBadge.parse(b.documentId, b.text);
                 if (supporter != null && supporter.equals(verifiedSupporter(id, supporter.kind))) {
                     result.add(new BadgeDTO(supporter.kind.displayId, supporter.caption()));
+                    hasTree |= supporter.kind == SupporterBadge.Kind.TREE;
                 }
             } else {
                 result.add(new BadgeDTO(b.documentId, b.text));
             }
+        }
+        if (!hasTree) {
+            SupporterBadge tree = campaignTree(id);
+            if (tree != null) result.add(new BadgeDTO(tree.kind.displayId, tree.caption()));
         }
         return Collections.unmodifiableList(result);
     }
 
     public synchronized Entry get(long userId) {
         ensureStarted();
-        if (isAccessRecord(userId)) return null;
+        if (isInternalRecord(userId)) return null;
         Entry e = entries.get(userId);
         return e == null ? null : new Entry(e.id, e.badges);
     }
@@ -210,11 +244,25 @@ public final class BadgesRepository {
         if (kind == null) return null;
         SupporterBadge verified = verifiedSupporter(id, kind);
         Entry current = entries.get(id);
-        if (verified == null || current == null) return null;
-        for (Badge badge : current.badges) {
-            if (verified.equals(SupporterBadge.parse(badge.documentId, badge.text))) return verified;
+        if (verified != null && current != null) {
+            for (Badge badge : current.badges) {
+                if (verified.equals(SupporterBadge.parse(badge.documentId, badge.text))) return verified;
+            }
         }
-        return null;
+        return kind == SupporterBadge.Kind.TREE ? campaignTree(id) : null;
+    }
+
+    private SupporterBadge campaignTree(long id) {
+        if (verifiedSupporter(id, SupporterBadge.Kind.TREE) != null) return null;
+        SupporterBadge tree = NewYearClaims.owned(id);
+        if (tree == null) return null;
+        // The offline owner's authoritative catalogue takes precedence over the
+        // limited campaign issuer, including in the event of a legacy collision.
+        for (EnumMap<SupporterBadge.Kind, SupporterBadge> byKind : officialSupporters.values()) {
+            SupporterBadge signed = byKind.get(SupporterBadge.Kind.TREE);
+            if (signed != null && signed.number == tree.number) return null;
+        }
+        return tree;
     }
 
     synchronized void presentationChanged() {
@@ -234,13 +282,30 @@ public final class BadgesRepository {
     public synchronized List<SupporterBadge> profileCollectionOf(long id) {
         List<SupporterBadge> owned = collectionOf(id);
         List<SupporterBadge> selected = SealPreferences.visibleProfile(id);
-        if (selected == null) return owned;
+        if (selected == null) return Collections.unmodifiableList(new ArrayList<>(owned.subList(0, Math.min(MAX_BADGES, owned.size()))));
         ArrayList<SupporterBadge> result = new ArrayList<>();
         for (SupporterBadge badge : selected) {
             if (owned.contains(badge) && !result.contains(badge)) result.add(badge);
             if (result.size() == MAX_BADGES) break;
         }
         return Collections.unmodifiableList(result);
+    }
+
+    private static List<BadgeDTO> visibleBadges(ArrayList<BadgeDTO> badges) {
+        if (badges.size() <= MAX_BADGES) return Collections.unmodifiableList(badges);
+        ArrayList<BadgeDTO> visible = new ArrayList<>(MAX_BADGES);
+        // Preserve the historic order for existing combinations. Only when
+        // the expanded collection exceeds the drawable's three slots do we
+        // reserve those slots for the user's selected collectibles first.
+        for (BadgeDTO badge : badges) {
+            if (SupporterBadge.isDisplayId(badge.getDocumentId())) visible.add(badge);
+            if (visible.size() == MAX_BADGES) return Collections.unmodifiableList(visible);
+        }
+        for (BadgeDTO badge : badges) {
+            if (!SupporterBadge.isDisplayId(badge.getDocumentId())) visible.add(badge);
+            if (visible.size() == MAX_BADGES) break;
+        }
+        return Collections.unmodifiableList(visible);
     }
 
     public synchronized List<BadgeDTO> profileBadgesOf(long id) {
@@ -251,7 +316,7 @@ public final class BadgesRepository {
         for (SupporterBadge badge : profileCollectionOf(id)) {
             result.add(new BadgeDTO(badge.kind.displayId, badge.caption()));
         }
-        return Collections.unmodifiableList(result);
+        return visibleBadges(result);
     }
 
     /** Keep ordinary badges; only the selected, verified collectible is shown beside a name. */
@@ -265,7 +330,7 @@ public final class BadgesRepository {
             if (!SupporterBadge.isDisplayId(badge.getDocumentId()) || badge.getDocumentId() == main.kind.displayId)
                 result.add(badge);
         }
-        return Collections.unmodifiableList(result);
+        return visibleBadges(result);
     }
 
     /** Single-slot headers prefer the authenticated choice if it is still officially owned. */
@@ -288,8 +353,9 @@ public final class BadgesRepository {
     public synchronized boolean grantSupporter(long id, SupporterBadge supporter) {
         initialize();
         if (!BadgesConfig.canPublishClientAccess() || !validClientUserId(id) || supporter == null) return false;
+        if (NewYearClaims.configured() && supporter.kind == SupporterBadge.Kind.TREE) return false;
         Entry old = entries.get(id);
-        if (old != null && old.badges.size() >= MAX_BADGES) return false;
+        if (!supporter.kind.isGuitar() && legacyBadgeCount(old) >= MAX_BADGES) return false;
         for (Entry entry : entries.values()) {
             for (Badge badge : entry.badges) {
                 SupporterBadge existing = SupporterBadge.parse(badge.documentId, badge.text);
@@ -360,6 +426,40 @@ public final class BadgesRepository {
         return validClientUserId(userId) && isDenial(entries.get(Long.MIN_VALUE + userId));
     }
 
+    /** A signed restriction and its optional unpublished edit, never a normal badge entry. */
+    public static final class AccessRestriction {
+        public final long userId;
+        public final boolean published;
+        public final boolean denied;
+
+        private AccessRestriction(long userId, boolean published, boolean denied) {
+            this.userId = userId;
+            this.published = published;
+            this.denied = denied;
+        }
+
+        public boolean pending() { return published != denied; }
+    }
+
+    /** Sorted, defensive view of the verified access list; only a signing owner can see draft changes. */
+    public synchronized List<AccessRestriction> clientAccessRestrictions() {
+        initialize();
+        TreeMap<Long, AccessRestriction> result = new TreeMap<>();
+        boolean showDraft = dirty && BadgesConfig.canPublishClientAccess();
+        for (Long userId : deniedClientUsers) {
+            boolean desired = !showDraft || isDenial(entries.get(Long.MIN_VALUE + userId));
+            result.put(userId, new AccessRestriction(userId, true, desired));
+        }
+        if (showDraft) {
+            for (Entry entry : entries.values()) {
+                if (!isDenial(entry)) continue;
+                long userId = entry.id - Long.MIN_VALUE;
+                if (!result.containsKey(userId)) result.put(userId, new AccessRestriction(userId, false, true));
+            }
+        }
+        return Collections.unmodifiableList(new ArrayList<>(result.values()));
+    }
+
     public synchronized void setClientAccessDenied(long userId, boolean denied) {
         initialize();
         if (!BadgesConfig.canPublishClientAccess() || !validClientUserId(userId)) return;
@@ -396,7 +496,7 @@ public final class BadgesRepository {
 
     // A menu refers to the badges it displayed. An index alone can point at a different badge later.
     private boolean matches(Entry shown) {
-        if (isAccessRecord(shown.id)) return false;
+        if (isInternalRecord(shown.id)) return false;
         Entry current = entries.get(shown.id);
         if (current == null || current.badges.size() != shown.badges.size()) return false;
         for (int i = 0; i < current.badges.size(); i++) {
@@ -428,7 +528,7 @@ public final class BadgesRepository {
 
     /** Старое поведение: заменяет все бейджи пользователя одним. */
     public synchronized void put(long userId, long documentId, String text) {
-        if (isAccessRecord(userId) || SupporterBadge.reserved(documentId, text)) return;
+        if (isInternalRecord(userId) || SupporterBadge.reserved(documentId, text)) return;
         initialize();
         entries.put(userId, new Entry(userId, documentId, text));
         edited();
@@ -436,11 +536,11 @@ public final class BadgesRepository {
 
     /** @return false, если у пользователя уже {@link #MAX_BADGES} бейджа. */
     public synchronized boolean addBadge(long userId, long documentId, String text) {
-        if (isAccessRecord(userId) || SupporterBadge.reserved(documentId, text)) return false;
+        if (isInternalRecord(userId) || SupporterBadge.reserved(documentId, text)) return false;
         initialize();
         Entry old = entries.get(userId);
         ArrayList<Badge> list = old == null ? new ArrayList<>() : new ArrayList<>(old.badges);
-        if (list.size() >= MAX_BADGES) {
+        if (legacyBadgeCount(old) >= MAX_BADGES) {
             return false;
         }
         list.add(new Badge(documentId, text));
@@ -450,7 +550,7 @@ public final class BadgesRepository {
     }
 
     public synchronized void setBadge(long userId, int index, long documentId, String text) {
-        if (isAccessRecord(userId) || SupporterBadge.reserved(documentId, text)) return;
+        if (isInternalRecord(userId) || SupporterBadge.reserved(documentId, text)) return;
         initialize();
         Entry old = entries.get(userId);
         if (old == null || index < 0 || index >= old.badges.size()
@@ -464,7 +564,7 @@ public final class BadgesRepository {
     }
 
     public synchronized void removeBadge(long userId, int index) {
-        if (isAccessRecord(userId)) return;
+        if (isInternalRecord(userId)) return;
         initialize();
         Entry old = entries.get(userId);
         if (old == null || index < 0 || index >= old.badges.size()) {
@@ -481,7 +581,7 @@ public final class BadgesRepository {
     }
 
     public synchronized void remove(long userId) {
-        if (isAccessRecord(userId)) return;
+        if (isInternalRecord(userId)) return;
         initialize();
         if (entries.remove(userId) != null) edited();
     }
@@ -496,7 +596,7 @@ public final class BadgesRepository {
     private void apply() {
         HashMap<Long, BadgeInfo> badges = new HashMap<>();
         for (Entry e : entries.values()) {
-            if (isAccessRecord(e.id) || e.badges.isEmpty()) {
+            if (isInternalRecord(e.id) || e.badges.isEmpty()) {
                 continue;
             }
             // The compatibility API only exposes real Telegram emoji IDs.
@@ -569,7 +669,32 @@ public final class BadgesRepository {
         if (!authoritative && !BadgesCrypto.verify(BadgesConfig.localPublicKey(), message, signature)) {
             throw new IOException("bad signature");
         }
-        return new Snapshot(json, updated, root.optInt("refresh", -1), authoritative, parsed);
+        // Interpret overflow only after verifying the exact v1 wire representation.
+        // Old clients preserve/verify these reserved rows but never confer seals
+        // on synthetic peer IDs; new clients merge them into the actual owner.
+        TreeMap<Long, Entry> merged = new TreeMap<>(parsed);
+        // A guitar is only admitted from its typed extension record; do not
+        // allow a signed or legacy base row to bypass the independent slots.
+        for (Entry entry : parsed.values()) {
+            if (isInternalRecord(entry.id)) continue;
+            ArrayList<Badge> legacy = new ArrayList<>(entry.badges);
+            legacy.removeIf(BadgesRepository::isGuitar);
+            if (legacy.isEmpty()) merged.remove(entry.id);
+            else if (legacy.size() != entry.badges.size()) merged.put(entry.id, new Entry(entry.id, legacy));
+        }
+        for (Entry entry : parsed.values()) {
+            if (!isOverflowRecord(entry.id)) continue;
+            merged.remove(entry.id);
+            long owner = overflowOwner(entry.id);
+            if (!validClientUserId(owner)) continue;
+            Entry base = merged.get(owner);
+            ArrayList<Badge> list = base == null ? new ArrayList<>() : new ArrayList<>(base.badges);
+            for (Badge badge : entry.badges) {
+                if (isGuitar(badge)) list.add(badge);
+            }
+            if (!list.isEmpty()) merged.put(owner, new Entry(owner, list));
+        }
+        return new Snapshot(json, updated, root.optInt("refresh", -1), authoritative, merged);
     }
 
     private void install(Snapshot snapshot) {
@@ -589,8 +714,21 @@ public final class BadgesRepository {
         root.put("v", 1);
         root.put("updated", updated);
         root.put("refresh", publication.minutes);
+        TreeMap<Long, Entry> wire = new TreeMap<>();
+        for (Entry entry : publication.entries.values()) {
+            ArrayList<Badge> legacy = new ArrayList<>();
+            ArrayList<Badge> guitars = new ArrayList<>();
+            for (Badge badge : entry.badges) (isGuitar(badge) ? guitars : legacy).add(badge);
+            if (legacy.size() > MAX_BADGES || guitars.size() > MAX_BADGES
+                    || !guitars.isEmpty() && !validClientUserId(entry.id)) throw new IOException("invalid badge capacity");
+            if (!legacy.isEmpty()) wire.put(entry.id, new Entry(entry.id, legacy));
+            if (!guitars.isEmpty()) {
+                long recordId = OVERFLOW_BASE + entry.id;
+                wire.put(recordId, new Entry(recordId, guitars));
+            }
+        }
         JSONArray users = new JSONArray();
-        for (Entry e : publication.entries.values()) {
+        for (Entry e : wire.values()) {
             JSONObject u = new JSONObject();
             u.put("id", e.id);
             // doc/text — первый бейдж, их читают прежние версии; badges — все (до трёх)
@@ -607,7 +745,7 @@ public final class BadgesRepository {
             users.put(u);
         }
         root.put("users", users);
-        root.put("sig", BadgesCrypto.sign(publication.key, canonical(updated, publication.entries.values())));
+        root.put("sig", BadgesCrypto.sign(publication.key, canonical(updated, wire.values())));
         return root.toString(2);
     }
 

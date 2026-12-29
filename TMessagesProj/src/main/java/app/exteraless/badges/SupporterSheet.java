@@ -54,6 +54,9 @@ public final class SupporterSheet extends BottomSheet {
         return switch (kind) {
             case TREE -> tr("Новогоднее печенье 2027", "New Year Cookie 2027");
             case ORBIT -> tr("Орбита", "Orbit");
+            case GUITAR_YUI -> tr("Гитара Юи", "Yui's guitar");
+            case GUITAR_MIO -> tr("Бас Мио", "Mio's bass");
+            case GUITAR_AZUSA -> tr("Гитара Адзусы", "Azusa's guitar");
             default -> tr("Печать materialless", "materialless seal");
         };
     }
@@ -84,6 +87,7 @@ public final class SupporterSheet extends BottomSheet {
             labels.addView(ExpressiveStyle.label(context, kindName(kind), 17, colors.text, true));
             labels.addView(ExpressiveStyle.label(context, kind == SupporterBadge.Kind.TREE
                     ? tr("Новогодняя серия", "New Year collection")
+                    : kind.isGuitar() ? tr("Коллекция K-ON!", "K-ON! collection")
                     : kind == SupporterBadge.Kind.ORBIT ? tr("Печать сообщества", "Community collectible")
                     : tr("Печать поддержки", "Supporter seal"), 14, colors.secondary, false));
             row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
@@ -113,10 +117,19 @@ public final class SupporterSheet extends BottomSheet {
                 || fragment.getParentActivity() == null) return;
         if (badge != null && (user == null || user.scam || user.fake || user.verified
                 || !badge.equals(BadgesRepository.INSTANCE.collectibleOf(user.id, kind.displayId)))) return;
-        fragment.showDialog(new SupporterSheet(fragment, user, badge, kind));
+        fragment.showDialog(new SupporterSheet(fragment, user, badge, kind, false));
     }
 
-    private SupporterSheet(BaseFragment fragment, TLRPC.User user, SupporterBadge badge, SupporterBadge.Kind kind) {
+    static void showClaimed(BaseFragment fragment, TLRPC.User user, SupporterBadge badge) {
+        if (fragment == null || fragment.isFinished || fragment.isRemovingFromStack() || fragment.getParentActivity() == null
+                || user == null || user.scam || user.fake || user.verified || badge == null
+                || UserConfig.getInstance(fragment.getCurrentAccount()).getClientUserId() != user.id
+                || badge.kind != SupporterBadge.Kind.TREE
+                || !badge.equals(BadgesRepository.INSTANCE.collectibleOf(user.id, badge.kind.displayId))) return;
+        fragment.showDialog(new SupporterSheet(fragment, user, badge, badge.kind, true));
+    }
+
+    private SupporterSheet(BaseFragment fragment, TLRPC.User user, SupporterBadge badge, SupporterBadge.Kind kind, boolean claimed) {
         super(fragment.getParentActivity(), false, fragment.getResourceProvider());
         Context context = getContext();
         style = new ExpressiveStyle(fragment.getResourceProvider());
@@ -170,6 +183,7 @@ public final class SupporterSheet extends BottomSheet {
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
 
         SupporterSealView seal = new SupporterSealView(context, badge, kind, fragment.getResourceProvider());
+        if (claimed) seal.setCelebration();
         int height = Math.min(244, Math.max(164, (int) (org.telegram.messenger.AndroidUtilities.displaySize.y /
                 org.telegram.messenger.AndroidUtilities.density * .29f)));
         content.addView(seal, LayoutHelper.createLinear(-1, height));
@@ -185,7 +199,8 @@ public final class SupporterSheet extends BottomSheet {
         LinearLayout.LayoutParams pill = LayoutHelper.createLinear(-2, -2, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 14);
         content.addView(serial, pill);
 
-        String title = supporter
+        String title = claimed ? tr("С Новым годом! Ёлочка твоя", "Happy New Year! The tree is yours")
+                : supporter
                 ? (badge == null ? tr("Поддержи materialless", "Support materialless")
                 : tr(UserObject.getUserName(user) + " поддерживает materialless", UserObject.getUserName(user) + " supports materialless"))
                 : badge == null ? tr("Предпросмотр коллекции", "Collection preview")
@@ -201,7 +216,7 @@ public final class SupporterSheet extends BottomSheet {
         }
         TextView subtitle = centered(context, supporter ? tr("Значок поддержки проекта", "A badge of support") :
                 kind == SupporterBadge.Kind.TREE ? tr("Новогодняя серия 2027", "New Year 2027 collection") :
-                        tr("Печать сообщества", "Community collectible"), 17, style.text, true);
+                        kind.isGuitar() ? tr("Коллекция K-ON!", "K-ON! collection") : tr("Печать сообщества", "Community collectible"), 17, style.text, true);
         content.addView(subtitle, LayoutHelper.createLinear(-1, -2, 0, 4, 0, 12));
         perk(content, R.drawable.msg_emoji_gem, tr("Номерная печать", "Numbered seal"),
                 tr("Персональный значок рядом с именем, видимый в materialless.", "A personal badge beside your name, visible in materialless."), true, false);
@@ -213,8 +228,13 @@ public final class SupporterSheet extends BottomSheet {
         } else {
             perk(content, R.drawable.msg_info, tr("Коллекционная серия", "Collectible series"),
                     kind == SupporterBadge.Kind.TREE
-                            ? tr("Памятная печать к Новому году. Выдаётся командой проекта.", "A New Year commemorative seal, issued by the project team.")
-                            : tr("Печать для тестировщиков и участников сообщества, выдаётся командой проекта.", "A seal for testers and community contributors, issued by the project team."), false, true);
+                            ? (NewYearClaims.configured()
+                                ? tr("Бесплатная памятная печать. Выдача с 31 декабря по 7 января (UTC), владение навсегда.",
+                                    "A free commemorative seal. Claim from December 31 to January 7 (UTC), keep it forever.")
+                                : tr("Памятная печать к Новому году. Выдаётся командой проекта.", "A New Year commemorative seal, issued by the project team."))
+                            : kind.isGuitar()
+                                ? tr("Музыкальная коллекция, вдохновлённая K-ON! Выдаётся командой проекта.", "A musical collection inspired by K-ON!, issued by the project team.")
+                                : tr("Печать для тестировщиков и участников сообщества, выдаётся командой проекта.", "A seal for testers and community contributors, issued by the project team."), false, true);
         }
 
         TextView action = centered(context, supporter ? tr("Поддержать проект", "Support the project") : tr("Закрыть", "Close"), 16, ExpressiveStyle.ink(style.primary), true);

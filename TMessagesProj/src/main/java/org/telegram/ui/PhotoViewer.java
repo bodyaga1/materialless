@@ -8081,6 +8081,32 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             if (showCaptionTranslate) {
                 addTranslateCommentOption(options, LlmConfig.llmIsDefaultProvider() ? R.drawable.magic_stick_solar : R.drawable.ic_translate, getString(R.string.TranslateMessage) + ' ' + "(" + languageText + ")", 0);
             }
+            if (!canEdit && !canReplace && !multipleSelected && isCurrentVideo && !muteVideo
+                    && currentEditMode == EDIT_MODE_NONE && parentAlert != null
+                    && currentObject instanceof MediaController.PhotoEntry entry
+                    && !isCaptionOpen() && captionEdit.getText().length() == 0
+                    && (editState == null || (editState.cropState == null || editState.cropState.isEmpty())
+                            && editState.savedFilterState == null && editState.paintPath == null && editState.croppedPaintPath == null
+                            && (editState.mediaEntities == null || editState.mediaEntities.isEmpty())
+                            && (editState.croppedMediaEntities == null || editState.croppedMediaEntities.isEmpty()))
+                    && parentAlert.canSendGalleryRound(entry)) {
+                final ChatAttachAlert alert = parentAlert;
+                final PhotoViewerProvider provider = placeProvider;
+                final int index = currentIndex;
+                options.add(R.drawable.input_video, app.exteraless.media.GalleryRoundComposer.title(), () -> {
+                    java.util.function.BooleanSupplier current = () -> isVisible() && parentAlert == alert && provider == placeProvider
+                            && currentIndex == index && index < imagesArrLocals.size() && imagesArrLocals.get(index) == entry;
+                    if (!current.getAsBoolean()) return;
+                    VideoEditedInfo initial = getCurrentVideoEditedInfo();
+                    if (!app.exteraless.media.GalleryRoundComposer.compatibleInitial(initial)) return;
+                    alert.showGalleryRoundEditor(entry, initial, current, () -> {
+                        if (current.getAsBoolean()) {
+                            doneButtonPressed = true;
+                            closePhoto(closePhotoAfterSelectWithAnimation, false);
+                        }
+                    });
+                });
+            }
             options
                 .addIf(showSendAsFile, R.drawable.msg_sendfile, getString(multipleSelected ? R.string.SendAsFiles : R.string.SendAsFile), () -> sendPressed(!silentByDefault, 0, 0, false, true, false))
                 .addIf(canReplace, R.drawable.msg_send, getString(R.string.SendAsNewPhoto), () -> sendPressed(!silentByDefault, 0, 0))

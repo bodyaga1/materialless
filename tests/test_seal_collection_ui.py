@@ -60,3 +60,30 @@ def test_collection_tiles_keep_buttons_on_the_same_baseline():
     assert 'profile.setSelected(inProfile)' in tile and 'toggleProfile(badge)' in tile
     assert 'tr("В профиле", "In profile")' in tile
     assert 'profile.setContentDescription(inProfile ? tr("Убрать из профиля"' in tile
+
+
+def test_new_year_gift_claim_uses_verified_session_and_reveal():
+    root = JAVA / "app/exteraless/badges"
+    screen = (root / "SealCollectionActivity.java").read_text()
+    claims = (root / "NewYearClaims.java").read_text()
+    sheet = (root / "SupporterSheet.java").read_text()
+    view = (root / "SupporterSealView.java").read_text()
+    render = java_block(screen, "private void render(boolean force)")
+    tile = java_block(screen, "private void addNewYearGift(")
+    claim = java_block(screen, "private void claimNewYear()")
+    session = java_block(screen, "private void withSession(boolean claiming")
+    assert "own() && peer != null && NewYearClaims.configured()" in render
+    assert "noneMatch(badge -> badge.kind == SupporterBadge.Kind.TREE)" in render
+    assert "case UPCOMING" in tile and "case OPEN" in tile and "case CLOSED" in tile
+    assert "owner ID will be visible in materialless" in tile
+    assert "withSession(true, this::claimNewYear)" in tile
+    assert "SharedLocalPremium.linkForGifts" in session
+    assert "NewYearClaims.claim(currentAccount, owner" in claim and "data != null && badge != null" in claim
+    assert "SupporterSheet.showClaimed(this, peer(), badge)" in claim
+    assert "UserConfig.getInstance(account).getClientUserId() != owner" in claims
+    assert "NewYearGrant.verify(row, NewYearGrant.ISSUER_PUBLIC_KEY)" in claims
+    assert "grant.owner != owner" in claims
+    assert "collectibleOf(user.id, badge.kind.displayId)" in sheet
+    assert "if (claimed) seal.setCelebration();" in sheet
+    assert "if (celebration) drawCelebration(canvas, extent)" in view
+    assert "LiteMode.isEnabled(LiteMode.FLAG_PARTICLES)" in java_block(view, "private void drawCelebration(")
