@@ -173,7 +173,7 @@ class ReleasePosterCaptionsTest(unittest.TestCase):
         self.assertIn("Android 7.0+ · arm64-v8a, x86_64", caption)
         self.assertIn("<code>" + "a" * 64 + "</code>", caption)
         self.assertIn("предварительная сборка", caption)
-        self.assertIn("#apk #beta", caption)
+        self.assertIn("#materialless #apk #beta", caption)
         validate_caption(caption)
 
     def test_apk_caption_stable_and_invalid_hash(self):
@@ -181,7 +181,7 @@ class ReleasePosterCaptionsTest(unittest.TestCase):
                                     ["arm64-v8a", "x86_64"])
         self.assertIn("Android 7.0+ · arm64-v8a, x86_64", caption)
         self.assertNotIn("предварительная сборка", caption)
-        self.assertIn("#apk #stable", caption)
+        self.assertIn("#materialless #apk #stable", caption)
         with self.assertRaises(ValueError):
             build_apk_caption("1.9.4", "stable", "test.apk", 1, "not-a-hash", "7.0", [])
 

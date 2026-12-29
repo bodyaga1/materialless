@@ -412,7 +412,7 @@ def build_apk_caption(version: str, channel: str, filename: str, size_bytes: int
     ]
     if channel == "beta":
         lines.extend(("", "⚠️ Это предварительная сборка; возможны ошибки."))
-    lines.extend(("", f"#apk #{channel}"))
+    lines.extend(("", f"#materialless #apk #{channel}"))
     caption = "\n".join(lines)
     validate_caption(caption)
     return caption
