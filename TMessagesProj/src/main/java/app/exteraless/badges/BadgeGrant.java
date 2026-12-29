@@ -1,27 +1,35 @@
 package app.exteraless.badges;
 
 import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.EditText;
-import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import java.util.ArrayList;
 
 import app.exteraless.appearance.FloatingDockConfig;
+import app.exteraless.settingslist.ExpressiveActionSheet;
+import app.exteraless.settingslist.ExpressiveStyle;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
-import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.EditTextBoldCursor;
 import org.telegram.ui.Components.LayoutHelper;
+
+import static org.telegram.messenger.AndroidUtilities.dp;
 
 /**
  * Выдача бейджей прямо из чата (меню сообщения) и из профиля. Только для владельца: нужны ключ подписи,
@@ -47,23 +55,27 @@ public final class BadgeGrant {
             return;
         }
         if (BadgesRepository.validClientUserId(id) && BadgesConfig.canPublishClientAccess()) {
-            app.exteraless.settingslist.ExpressiveActionSheet sheet =
-                    new app.exteraless.settingslist.ExpressiveActionSheet(f.getParentActivity(), f.getResourceProvider(), title(f, id));
-            sheet.addAction(tr("Обычные бейджи", "Manage badges"), R.drawable.msg_emoji_gem, false, () -> openBadges(f, id));
+            final Context context = f.getParentActivity();
+            final int account = f.getCurrentAccount();
+            final long operator = UserConfig.getInstance(account).getClientUserId();
+            ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, f.getResourceProvider(), title(f, id));
+            sheet.addAction(tr("Обычные бейджи", "Manage badges"), R.drawable.msg_emoji_gem, false, () -> {
+                if (sameGrantContext(f, context, account, operator, id)) openBadges(f, id);
+            });
             sheet.addAction(tr("Выдать печать поддержки", "Issue supporter seal"), R.drawable.msg_gift_premium, false,
-                    () -> promptSupporter(f, id, SupporterBadge.Kind.SUPPORTER));
+                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.SUPPORTER));
             if (!NewYearClaims.configured()) sheet.addAction(tr("Выдать ёлочку 2027", "Issue New Year tree 2027"), R.drawable.msg_gift_premium, false,
-                    () -> promptSupporter(f, id, SupporterBadge.Kind.TREE));
+                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.TREE));
             sheet.addAction(tr("Выдать «Орбиту»", "Issue Orbit"), R.drawable.msg_emoji_gem, false,
-                    () -> promptSupporter(f, id, SupporterBadge.Kind.ORBIT));
+                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.ORBIT));
             sheet.addAction(tr("Выдать гитару Юи", "Issue Yui's guitar"), R.drawable.msg_gift_premium, false,
-                    () -> promptSupporter(f, id, SupporterBadge.Kind.GUITAR_YUI));
+                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.GUITAR_YUI));
             sheet.addAction(tr("Выдать бас Мио", "Issue Mio's bass"), R.drawable.msg_gift_premium, false,
-                    () -> promptSupporter(f, id, SupporterBadge.Kind.GUITAR_MIO));
+                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.GUITAR_MIO));
             sheet.addAction(tr("Выдать гитару Адзусы", "Issue Azusa's guitar"), R.drawable.msg_gift_premium, false,
-                    () -> promptSupporter(f, id, SupporterBadge.Kind.GUITAR_AZUSA));
+                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.GUITAR_AZUSA));
             sheet.addAction(tr("Выдать «Первопроходца»", "Issue Pioneer seal"), R.drawable.msg_emoji_gem, false,
-                    () -> confirmPioneer(f, id));
+                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.PIONEER));
             f.showDialog(sheet);
             return;
         }
@@ -77,29 +89,107 @@ public final class BadgeGrant {
         else showEntryMenu(f, e);
     }
 
+    private static boolean sameGrantContext(BaseFragment f, Context context, int account, long operator, long id) {
+        return operator > 0 && context == f.getParentActivity() && f.getCurrentAccount() == account
+                && UserConfig.getInstance(account).getClientUserId() == operator && ready(f)
+                && BadgesConfig.canPublishClientAccess() && BadgesRepository.validClientUserId(id);
+    }
+
+    private static void openSealPrompt(BaseFragment f, Context context, int account, long operator, long id, SupporterBadge.Kind kind) {
+        if (!sameGrantContext(f, context, account, operator, id)) return;
+        if (kind == SupporterBadge.Kind.PIONEER) confirmPioneer(f, id);
+        else promptSupporter(f, id, kind);
+    }
+
+    private static TextView sealPreview(ExpressiveActionSheet sheet, ExpressiveStyle colors, BaseFragment f,
+                                        long id, SupporterBadge.Kind kind, boolean showSerial) {
+        Context context = sheet.getContext();
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPaddingRelative(dp(12), dp(12), dp(12), dp(12));
+        row.setBackground(ExpressiveStyle.shape(ExpressiveStyle.mix(colors.surface, colors.primary, .09f), 24, 24));
+        ImageView art = new ImageView(context);
+        art.setImageBitmap(SupporterSealDrawable.artwork(context, kind));
+        art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(art, LayoutHelper.createLinear(88, 88));
+
+        LinearLayout labels = new LinearLayout(context);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setPaddingRelative(dp(12), 0, 0, 0);
+        labels.addView(ExpressiveStyle.label(context, SupporterSheet.kindName(kind), 18, colors.text, true));
+        TextView serial = ExpressiveStyle.label(context, "#—", 15, colors.primary, true);
+        if (showSerial) labels.addView(serial, LayoutHelper.createLinear(-1, -2, 0, 4, 0, 0));
+        labels.addView(ExpressiveStyle.label(context, tr("Получатель", "Recipient"), 13, colors.secondary, false),
+                LayoutHelper.createLinear(-1, -2, 0, 8, 0, 0));
+        labels.addView(ExpressiveStyle.label(context, title(f, id), 15, colors.text, true));
+        TextView target = ExpressiveStyle.label(context, "Telegram ID " + id, 13, colors.secondary, false);
+        target.setTextDirection(View.TEXT_DIRECTION_LTR);
+        labels.addView(target, LayoutHelper.createLinear(-1, -2, 0, 3, 0, 0));
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+        sheet.addContentView(row);
+        return serial;
+    }
+
+    private static void evidenceBlock(ExpressiveActionSheet sheet, ExpressiveStyle colors, String heading, String body) {
+        Context context = sheet.getContext();
+        LinearLayout block = new LinearLayout(context);
+        block.setOrientation(LinearLayout.VERTICAL);
+        block.setPadding(dp(12), dp(10), dp(12), dp(10));
+        block.setBackground(ExpressiveStyle.shape(ExpressiveStyle.mix(colors.surface, colors.primary, .06f), 20, 20));
+        block.addView(ExpressiveStyle.label(context, heading, 15, colors.primary, true));
+        block.addView(ExpressiveStyle.label(context, body, 14, colors.text, false),
+                LayoutHelper.createLinear(-1, -2, 0, 6, 0, 0));
+        sheet.addContentView(block);
+    }
+
     private static void confirmPioneer(BaseFragment f, long id) {
         if (!ready(f) || !BadgesConfig.canPublishClientAccess() || !BadgesRepository.validClientUserId(id)) return;
+        final Context context = f.getParentActivity();
         final int account = f.getCurrentAccount();
-        f.showDialog(new AlertDialog.Builder(f.getParentActivity(), f.getResourceProvider())
-                .setTitle(tr("Подтвердить раннее участие", "Verify early participation"))
-                .setMessage(tr("Получатель: " + title(f, id) + " (ID " + id + "). Выдавай печать только после личной проверки датированного доказательства участия именно этого аккаунта в ранних версиях materialless по условиям проекта. Например, старое сообщение о тестировании ранней сборки с этого аккаунта. Одиночный скрин, самоотчёт, текущая версия приложения и анонимный счётчик установок сами по себе не являются доказательством. Печать персональная, её нельзя передать.",
-                        "Recipient: " + title(f, id) + " (ID " + id + "). Only issue this seal after personally reviewing dated evidence that this account participated in early materialless versions under the project's eligibility rules. For example, an old test report about an early build from this account. A single screenshot, self-report, current app version and anonymous installation count alone are not evidence. The seal is personal and nontransferable."))
-                .setPositiveButton(tr("Доказательство проверено", "Evidence verified"), (dialog, which) -> {
-                    if (f.getCurrentAccount() == account && ready(f) && BadgesConfig.canPublishClientAccess()) {
-                        promptSupporter(f, id, SupporterBadge.Kind.PIONEER, true);
-                    }
-                })
-                .setNegativeButton(tr("Отмена", "Cancel"), null)
-                .create());
+        final long operator = UserConfig.getInstance(account).getClientUserId();
+        ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, f.getResourceProvider(),
+                tr("Подтвердить раннее участие", "Verify early participation"));
+        ExpressiveStyle colors = new ExpressiveStyle(f.getResourceProvider());
+        sealPreview(sheet, colors, f, id, SupporterBadge.Kind.PIONEER, false);
+        evidenceBlock(sheet, colors, tr("Что проверить", "What to verify"),
+                tr("Лично проверь датированное доказательство участия именно этого аккаунта в ранних версиях materialless по условиям проекта. Например, старое сообщение о тестировании ранней сборки с этого аккаунта.",
+                        "Personally review dated evidence that this account participated in early materialless versions under the project's eligibility rules. For example, an old test report about an early build from this account."));
+        evidenceBlock(sheet, colors, tr("Что не считается доказательством", "What does not qualify as evidence"),
+                tr("Одиночный скрин, самоотчёт, текущая версия приложения и анонимный счётчик установок сами по себе не являются доказательством.",
+                        "A single screenshot, self-report, current app version and anonymous installation count alone are not evidence."));
+        TextView note = ExpressiveStyle.label(context, tr("Печать персональная, её нельзя передать.",
+                "The seal is personal and nontransferable."), 14, colors.secondary, false);
+        note.setPadding(dp(4), dp(4), dp(4), dp(4));
+        sheet.addContentView(note);
+        sheet.addConfirmationButtons(tr("Отмена", "Cancel"), tr("Доказательство проверено", "Evidence verified"), false, () -> {
+            if (sameGrantContext(f, context, account, operator, id)) {
+                promptSupporter(f, id, SupporterBadge.Kind.PIONEER, true);
+            }
+        });
+        f.showDialog(sheet);
     }
 
     private static void promptSupporter(BaseFragment f, long id, SupporterBadge.Kind kind) {
         promptSupporter(f, id, kind, false);
     }
 
+    private static int sealNumber(String input) {
+        String digits = input.trim();
+        if (digits.startsWith("#")) digits = digits.substring(1);
+        if (!digits.matches("[0-9]{1,9}")) throw new IllegalArgumentException();
+        int number = Integer.parseInt(digits);
+        if (number <= 0) throw new IllegalArgumentException();
+        return number;
+    }
+
     private static void promptSupporter(BaseFragment f, long id, SupporterBadge.Kind kind, boolean evidenceVerified) {
-        if (!ready(f) || !BadgesConfig.canPublishClientAccess() || kind == SupporterBadge.Kind.PIONEER && !evidenceVerified) return;
+        if (!ready(f) || !BadgesConfig.canPublishClientAccess() || !BadgesRepository.validClientUserId(id)
+                || kind == SupporterBadge.Kind.PIONEER && !evidenceVerified) return;
+        final Context context = f.getParentActivity();
         final int account = f.getCurrentAccount();
+        final long operator = UserConfig.getInstance(account).getClientUserId();
         String heading = switch (kind) {
             case TREE -> tr("Номер ёлочки 2027", "New Year tree 2027 number");
             case ORBIT -> tr("Номер «Орбиты»", "Orbit number");
@@ -109,13 +199,19 @@ public final class BadgeGrant {
             case PIONEER -> tr("Номер «Первопроходца»", "Pioneer seal number");
             default -> tr("Номер печати поддержки", "Supporter seal number");
         };
-        prompt(f, heading, "", input -> {
-            if (f.getCurrentAccount() != account || !ready(f) || !BadgesConfig.canPublishClientAccess()) return;
+        ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, f.getResourceProvider(), heading, true);
+        ExpressiveStyle colors = new ExpressiveStyle(f.getResourceProvider());
+        TextView serial = sealPreview(sheet, colors, f, id, kind, true);
+        EditTextBoldCursor edit = grantField(sheet, colors, tr("Номер печати", "Seal number"), "", true);
+        String numberHint = tr("Введи номер от 1 до 999999999", "Enter a number from 1 to 999999999");
+        TextView hint = ExpressiveStyle.label(context, numberHint, 14, colors.secondary, false);
+        hint.setPadding(dp(4), 0, dp(4), dp(4));
+        sheet.addContentView(hint);
+        TextView confirm = sheet.addConfirmationButtons(tr("Отмена", "Cancel"), tr("Выдать печать", "Issue seal"), false, () -> {
+            if (!sameGrantContext(f, context, account, operator, id)
+                    || kind == SupporterBadge.Kind.PIONEER && !evidenceVerified) return;
             try {
-                String digits = input.trim();
-                if (digits.startsWith("#")) digits = digits.substring(1);
-                if (!digits.matches("[0-9]{1,9}")) throw new IllegalArgumentException();
-                SupporterBadge supporter = new SupporterBadge(kind, Integer.parseInt(digits),
+                SupporterBadge supporter = new SupporterBadge(kind, sealNumber(edit.getText().toString()),
                         java.time.LocalDate.now(java.time.ZoneOffset.UTC));
                 boolean granted = kind == SupporterBadge.Kind.PIONEER
                         ? evidenceVerified && BadgesRepository.INSTANCE.grantPioneerAfterVerification(id, supporter)
@@ -124,11 +220,28 @@ public final class BadgeGrant {
                     toast(f, false, tr("Номер занят, печать уже выдана или нет свободного места.", "Number in use, seal already issued, or no free badge slot."));
                     return;
                 }
+                AndroidUtilities.hideKeyboard(edit);
                 publish(f, tr("Печать выдана: ", "Seal issued: ") + supporter.label());
             } catch (IllegalArgumentException ex) {
-                toast(f, false, tr("Введи номер от 1 до 999999999", "Enter a number from 1 to 999999999"));
+                toast(f, false, numberHint);
             }
         });
+        Runnable update = () -> {
+            int number;
+            try { number = sealNumber(edit.getText().toString()); }
+            catch (IllegalArgumentException ignored) { number = 0; }
+            boolean valid = number > 0;
+            serial.setText(valid ? String.format(java.util.Locale.ROOT, "#%04d", number) : "#—");
+            confirm.setEnabled(valid);
+            confirm.setAlpha(valid ? 1f : .45f);
+        };
+        edit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { update.run(); }
+        });
+        update.run();
+        f.showDialog(sheet);
     }
 
     private static boolean ready(BaseFragment f) {
@@ -248,27 +361,52 @@ public final class BadgeGrant {
                 toast(f, ok, ok ? successText : tr("Не удалось опубликовать: ", "Publish failed: ") + message));
     }
 
+    private static EditTextBoldCursor grantField(ExpressiveActionSheet sheet, ExpressiveStyle colors,
+                                                 String hint, String initial, boolean numeric) {
+        EditTextBoldCursor edit = new EditTextBoldCursor(sheet.getContext());
+        edit.setTextColor(colors.text);
+        edit.setHintTextColor(colors.secondary);
+        edit.setCursorColor(colors.primary);
+        edit.setTextSize(17);
+        edit.setSingleLine(true);
+        edit.setHint(hint);
+        edit.setContentDescription(hint);
+        edit.setInputType(InputType.TYPE_CLASS_TEXT);
+        // Request a number keyboard without stripping pasted characters. The
+        // validator must reject malformed or overlong serials, not issue a
+        // different number after Android silently filters/truncates the paste.
+        if (numeric) {
+            edit.setRawInputType(InputType.TYPE_CLASS_NUMBER);
+            edit.setTextDirection(View.TEXT_DIRECTION_LTR);
+        }
+        edit.setText(initial);
+        edit.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        edit.setMinHeight(dp(56));
+        edit.setPaddingRelative(dp(16), dp(12), dp(16), dp(12));
+        GradientDrawable field = ExpressiveStyle.shape(ExpressiveStyle.mix(colors.surface, colors.primary, .05f), 20, 20);
+        field.setStroke(dp(1), colors.outline);
+        edit.setBackground(field);
+        edit.setOnFocusChangeListener((v, focused) -> field.setStroke(dp(focused ? 2 : 1), focused ? colors.primary : colors.outline));
+        sheet.addContentView(edit);
+        return edit;
+    }
+
     private static void prompt(BaseFragment f, String title, String initial, Utilities.Callback<String> onDone) {
         final Context context = f.getParentActivity();
-        if (context == null || f.isFinished || f.isRemovingFromStack()) {
-            return;
-        }
-        EditText edit = new EditText(context);
-        edit.setText(initial);
-        edit.setSingleLine(true);
-        edit.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-        edit.setInputType(InputType.TYPE_CLASS_TEXT);
-        FrameLayout frame = new FrameLayout(context);
-        frame.addView(edit, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
-                Gravity.CENTER, 24, 0, 24, 0));
-        AlertDialog.Builder b = new AlertDialog.Builder(context);
-        b.setTitle(title);
-        b.setView(frame);
-        b.setPositiveButton("OK", (d, w) -> {
-            if (context == f.getParentActivity() && ready(f)) onDone.run(edit.getText().toString());
+        if (context == null || f.isFinished || f.isRemovingFromStack()) return;
+        final int account = f.getCurrentAccount();
+        final long operator = UserConfig.getInstance(account).getClientUserId();
+        ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, f.getResourceProvider(), title, true);
+        ExpressiveStyle colors = new ExpressiveStyle(f.getResourceProvider());
+        EditTextBoldCursor edit = grantField(sheet, colors, title, initial, false);
+        sheet.addConfirmationButtons(tr("Отмена", "Cancel"), tr("Сохранить", "Save"), false, () -> {
+            if (context == f.getParentActivity() && f.getCurrentAccount() == account
+                    && UserConfig.getInstance(account).getClientUserId() == operator && ready(f)) {
+                AndroidUtilities.hideKeyboard(edit);
+                onDone.run(edit.getText().toString());
+            }
         });
-        b.setNegativeButton(context.getString(R.string.Cancel), null);
-        f.showDialog(b.create());
+        f.showDialog(sheet);
     }
 
     private static void toast(BaseFragment f, boolean ok, String text) {

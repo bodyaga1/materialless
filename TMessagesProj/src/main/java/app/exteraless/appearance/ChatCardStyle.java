@@ -129,7 +129,7 @@ public final class ChatCardStyle {
     public static void applyMargins(View view) {
         final ViewGroup.LayoutParams lp = view.getLayoutParams();
         if (lp instanceof ViewGroup.MarginLayoutParams) {
-            final int side = ChatHeaderUiHelper.getEdgeMargin();
+            final int side = ChatHeaderUiHelper.getInputEdgeMargin();
             final int gap = AndroidUtilities.dp(GAP_DP);
             ((ViewGroup.MarginLayoutParams) lp).setMargins(side, gap, side, gap);
         }

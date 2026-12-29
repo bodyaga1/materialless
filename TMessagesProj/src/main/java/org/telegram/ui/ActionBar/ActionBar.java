@@ -128,13 +128,15 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     /** Сплошная (непрозрачная) подложка цвета темы; bounds — как у стеклянной, с отступом p на тень. */
     private void drawSolidShape(Canvas canvas, int left, int top, int right, int bottom, int inset, float alpha) {
         if (right - inset * 2 <= left || alpha <= 0f) return;
-        final int color = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider);
+        final int color = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider);
         separatePaint.setColor(color);
         separatePaint.setAlpha(Math.round(android.graphics.Color.alpha(color) * Math.min(1f, alpha)));
         separateRect.set(left + inset, top + inset, right - inset, bottom - inset);
         final float r = app.exteraless.appearance.ChatHeaderUiHelper.localCornerRadius(
                 resourcesProvider, separateRect.height() / 2f);
         canvas.drawRoundRect(separateRect, r, r, separatePaint);
+        app.exteraless.appearance.ChatHeaderUiHelper.drawHeaderOutline(canvas, separatePaint, separateRect, r,
+                app.exteraless.appearance.ChatHeaderUiHelper.getHeaderOutlineColor(resourcesProvider), alpha);
     }
     private INavigationLayout.BackButtonState backButtonState = INavigationLayout.BackButtonState.BACK;
     public UnreadImageView backButtonImageView;
@@ -2603,7 +2605,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
     public void setItemsColor(int color, boolean isActionMode) {
         if (separateGlassButtons) {
-            color = app.exteraless.appearance.ChatHeaderUiHelper.getButtonIconColor(resourcesProvider);
+            color = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonIconColor(resourcesProvider);
         }
         if (isActionMode) {
             itemsActionModeColor = color;

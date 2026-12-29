@@ -621,6 +621,7 @@ public class AlertsCreator {
             rows = rows.replace("new app.exteraless.plugins.ui.PluginsActivity()", "new PluginManager()")
             rows = rows.replace("new app.exteraless.onboarding.MateriallessOnboardingActivity(true)", "new SetupWizard(true)")
             rows = rows.replace("app.exteraless.appearance.FloatingDockStudio", "FloatingDockStudio")
+            rows = rows.replace("app.exteraless.appearance.HeaderStylePicker", "HeaderStylePicker")
             rows = rows.replace("app.exteraless.appearance.MaterialMotion", "MaterialMotion")
             rows = rows.replace("app.exteraless.camera.LongRoundConfig", "LongRoundConfig")
             rows = rows.replace("app.exteraless.badges.SupporterSheet", "SupporterSheet")

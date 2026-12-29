@@ -5,6 +5,7 @@ import org.telegram.messenger.R;
 import org.telegram.ui.Components.AlertsCreator;
 
 public class SettingsNavigationTest {
+    static class HeaderStylePicker { static String title(){return "Header style";} static String name(int s){return "Materialless";} static Object create(Object a,Object b,Runnable r){return new Object();} }
     static class Fragment { int page; boolean isFinished; }
     static class Adapter { int notifications; void notifyDataSetChanged() { notifications++; } }
     static class BaseNekoSettingsActivity extends Fragment {
@@ -85,6 +86,7 @@ public class SettingsNavigationTest {
         static int profileAvatarPosition(){return avatarPosition;}
         static int profileAvatarShape(){return 2;}
         static int composerButtonShape(){return 0;}
+        static int headerStyle(){return 0;}
         static final String PROFILE_AVATAR_PALETTE="profile_avatar_palette";
         static boolean profileAvatarPalette(){return expressiveSettings() && bool(PROFILE_AVATAR_PALETTE);}
         static boolean centeredProfile(){return expressiveSettings() && avatarPosition==1;}
@@ -315,6 +317,7 @@ public class SettingsNavigationTest {
             for(String key:List.of("profileAvatarShape","profileAvatarFrame","profileAvatarCrop","profileAvatarPalette","profileStudio")) expected.put(offset++,key);
         }
         if (redesign) expected.put(offset++, "composerButtonShape");
+        if (redesign) expected.put(offset++, "headerStyle");
         expect(screen.getSearchRows().equals(expected), "visual grouping changed legacy search GUID offsets");
         for (String key : expected.values()) {
             expect(key.equals(screen.rows.get(screen.rowMap.get(key)).key), "deep link no longer points to visible row: " + key);
@@ -372,7 +375,7 @@ public class SettingsNavigationTest {
                                 expected.addAll(List.of("@Motion and transitions", "animationStudio", "materialMotion", "springNavigation",
                                         "sectionAnimationEditor", "profileDropdownMotion", "scrollAppear", "scrollAnimationEditor"));
                                 if (sdk >= 31) expected.addAll(List.of("scrollBlur", "scrollBlurStrength"));
-                                expected.addAll(List.of("@Surfaces and chats", "plateStyle", "headerSurface", "headerPlate",
+                                expected.addAll(List.of("@Surfaces and chats", "headerStyle", "plateStyle", "headerSurface", "headerPlate",
                                         "headerPlateBlur", "chatHeaderStackBlur", "groupHeaderButtons", "bottomSurface", "inputPlate", "composerButtonShape", "inputPlateBlur",
                                         "separateMediaActions", "chatCards"));
                                 if (cards) expected.add("chatBackdrop");

@@ -18,7 +18,9 @@ public final class LiquidMenuGeometry {
         return t * t * (3 - 2 * t);
     }
 
-    public static float rows(float p) { return smooth((p - .38f) / .55f); }
+    // Grow first; the unscaled rows only fade in once the destination has been reached.
+    public static float shape(float p) { return Math.min(1f, Math.max(0f, p / .78f)); }
+    public static float rows(float p) { return smooth((p - .78f) / .22f); }
     public static float surface(float p) { return 1f - smooth((p - .77f) / .23f); }
     public static float icon(float p) { return 1f - smooth(p / .33f); }
 

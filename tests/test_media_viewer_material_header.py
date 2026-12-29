@@ -44,6 +44,13 @@ def test_material_media_header_and_popup(tmp_path):
         Object setAvatarFor;
         static int dp(int x){return x;}
         static class AndroidUtilities {static int statusBarHeight=24; static Size displaySize=new Size();}
+        static class ChatHeaderUiHelper {
+            static int style;
+            static int getHeaderStyle(){return style;}
+            static int getEdgeMargin(){return style==1?16:style==2?4:10;}
+            static int getLeftGap(){return style==0?12:6;}
+            static int getRightGap(){return getLeftGap();}
+        }
         static class Size {int y=800;}
         static class app {static class exteraless {static class features {static class BuiltInFeatures {
           static boolean enabled=true;static boolean expressiveSettings(){return enabled;}
@@ -84,6 +91,17 @@ def test_material_media_header_and_popup(tmp_path):
             h.materialProfileHeader=false;h.headerMenu.width=102;
             h.owner.status=false;h.onMeasure(800,48);check(h.container.height==48);
             h.onMeasure(120,48);check(h.container.width==0);
+            h.headerMenu.width=54;
+            for(int preset:new int[]{1,2}) {
+                ChatHeaderUiHelper.style=preset;
+                int inset=ChatHeaderUiHelper.getEdgeMargin()+44+6;
+                h.onMeasure(360,48);check(h.leftInset==inset&&h.container.width==360-2*inset);
+                h.materialProfileHeader=true;h.materialPickerCounter=new Counter();h.materialPickerCounter.occupied=true;
+                h.onMeasure(360,48);check(h.leftInset==ChatHeaderUiHelper.getEdgeMargin()+48+6);
+                check(h.container.width==360-h.leftInset-(ChatHeaderUiHelper.getEdgeMargin()+48+12+32));
+                h.materialPickerCounter=null;h.materialProfileHeader=false;
+            }
+            ChatHeaderUiHelper.style=0;
             h.materialHeader=false;h.onMeasure(360,48);check(h.leftInset==0&&h.container.width==360);
             check(!h.useMaterialMediaHeader());h.imagesArr.add(1);check(h.useMaterialMediaHeader());
             h.editing=true;check(!h.useMaterialMediaHeader());h.editing=false;
@@ -110,7 +128,7 @@ def test_picker_header_selection_keeps_native_state(tmp_path):
     assert "checkImageView.setSize(enabled ? 48 : 34)" in controls
     assert "checkImageView.setUncheckedColors(enabled ? Color.TRANSPARENT : 0x44000000," in controls
     assert "check.width = check.height = size" in controls
-    assert "enabled ? createProfileHeaderCircle(surface, text) : null" in controls
+    assert "enabled ? createProfileHeaderCircle(surface, text, outline) : null" in controls
     assert "checkImageView.setOnClickListener(v -> {" in source
     assert "setPhotoChecked();" in source.split("checkImageView.setOnClickListener(v -> {", 1)[1][:300]
     assert "setPhotoChecked(currentIndex, getCurrentVideoEditedInfo())" in java_block(source, "private void setPhotoChecked()")

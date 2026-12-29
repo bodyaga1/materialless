@@ -19,10 +19,11 @@ final class SealTransferProof {
     private final Map<String, Row> rows;
 
     private static final class Row {
-        final long holder;
+        final long holder, sequence;
         final boolean invalidated;
-        Row(long holder, boolean invalidated) {
+        Row(long holder, long sequence, boolean invalidated) {
             this.holder = holder;
+            this.sequence = sequence;
             this.invalidated = invalidated;
         }
     }
@@ -34,6 +35,17 @@ final class SealTransferProof {
         this.issued = issued;
         this.expires = expires;
         this.rows = Collections.unmodifiableMap(rows);
+    }
+
+    /** A version may be re-signed with a new lease, but its actual state is immutable. */
+    boolean sameState(SealTransferProof other) {
+        if (other == null || revision != other.revision || version != other.version
+                || !catalogue.equals(other.catalogue) || rows.size() != other.rows.size()) return false;
+        for (Map.Entry<String, Row> entry : rows.entrySet()) {
+            Row a = entry.getValue(), b = other.rows.get(entry.getKey());
+            if (b == null || a.holder != b.holder || a.sequence != b.sequence || a.invalidated != b.invalidated) return false;
+        }
+        return true;
     }
 
     static boolean transferable(SupporterBadge.Kind kind) {
@@ -88,7 +100,7 @@ final class SealTransferProof {
                 last = asset;
                 if (invalidated == 0 && (!activeSerials.add(seal.kind + "|" + seal.number)
                         || !activeSlots.add(holder + "|" + seal.kind))) return null;
-                rows.put(asset, new Row(holder, invalidated != 0));
+                rows.put(asset, new Row(holder, sequence, invalidated != 0));
                 message.append(origin).append('|').append(caption).append('|').append(holder).append('|')
                         .append(sequence).append('|').append(invalidated).append('\n');
             }

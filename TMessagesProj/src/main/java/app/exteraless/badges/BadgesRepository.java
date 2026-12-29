@@ -245,9 +245,10 @@ public final class BadgesRepository {
             SupporterBadge tree = campaignTree(id);
             if (tree != null) result.add(new BadgeDTO(tree.kind.displayId, tree.caption()));
         }
+        SealTransferProof proof = transferProof();
         if (SealTransferProof.configured()) for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
             if (!SealTransferProof.transferable(kind)) continue;
-            SupporterBadge seal = transferredCollectible(id, kind);
+            SupporterBadge seal = transferredCollectible(id, kind, proof);
             if (seal != null) result.add(new BadgeDTO(seal.kind.displayId, seal.caption()));
         }
         return Collections.unmodifiableList(result);
@@ -268,8 +269,11 @@ public final class BadgesRepository {
     public synchronized SupporterBadge collectibleOf(long id, long displayId) {
         initialize();
         SupporterBadge.Kind kind = SupporterBadge.Kind.fromDisplayId(displayId);
-        if (kind == null) return null;
-        if (SealTransferProof.configured() && SealTransferProof.transferable(kind)) return transferredCollectible(id, kind);
+        return kind == null ? null : collectibleOf(id, kind, transferProof());
+    }
+
+    private SupporterBadge collectibleOf(long id, SupporterBadge.Kind kind, SealTransferProof proof) {
+        if (SealTransferProof.configured() && SealTransferProof.transferable(kind)) return transferredCollectible(id, kind, proof);
         SupporterBadge verified = verifiedSupporter(id, kind);
         Entry current = entries.get(id);
         if (verified != null && current != null) {
@@ -280,12 +284,22 @@ public final class BadgesRepository {
         return kind == SupporterBadge.Kind.TREE ? campaignTree(id) : null;
     }
 
-    synchronized boolean transferOwnershipReady() {
-        return !SealTransferProof.configured() || SealTransferLedger.current(officialCatalogueFingerprint, officialCatalogueRevision) != null;
+    public synchronized boolean transferOwnershipReady() {
+        return !SealTransferProof.configured() || transferProof() != null;
     }
 
-    private SupporterBadge transferredCollectible(long id, SupporterBadge.Kind kind) {
-        SealTransferProof proof = SealTransferLedger.current(officialCatalogueFingerprint, officialCatalogueRevision);
+    private SealTransferProof transferProof() {
+        return SealTransferLedger.current(officialCatalogueFingerprint, officialCatalogueRevision);
+    }
+
+    // A public proof must never roll a known newer signed owner catalogue
+    // backwards. An unsigned/local-only catalogue does not establish a fence.
+    synchronized boolean transferCatalogueObsolete(SealTransferProof proof) {
+        return !officialCatalogueFingerprint.isEmpty() && (proof.revision < officialCatalogueRevision
+                || proof.revision == officialCatalogueRevision && !proof.catalogue.equals(officialCatalogueFingerprint));
+    }
+
+    private SupporterBadge transferredCollectible(long id, SupporterBadge.Kind kind, SealTransferProof proof) {
         // An expired, incomplete or mismatched overlay never shows an original
         // source and a new holder from different snapshots.
         if (proof == null) return null;
@@ -341,9 +355,11 @@ public final class BadgesRepository {
     }
 
     public synchronized List<SupporterBadge> collectionOf(long id) {
+        initialize();
+        SealTransferProof proof = transferProof();
         ArrayList<SupporterBadge> result = new ArrayList<>();
         for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
-            SupporterBadge badge = collectibleOf(id, kind.displayId);
+            SupporterBadge badge = collectibleOf(id, kind, proof);
             if (badge != null) result.add(badge);
         }
         return Collections.unmodifiableList(result);
@@ -406,13 +422,10 @@ public final class BadgesRepository {
 
     /** Single-slot headers prefer the authenticated choice if it is still officially owned. */
     public synchronized SupporterBadge firstCollectible(long id) {
+        List<SupporterBadge> owned = collectionOf(id);
         SupporterBadge choice = SealPreferences.preferred(id);
-        if (choice != null && choice.equals(collectibleOf(id, choice.kind.displayId))) return choice;
-        for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
-            SupporterBadge badge = collectibleOf(id, kind.displayId);
-            if (badge != null) return badge;
-        }
-        return null;
+        if (choice != null && owned.contains(choice)) return choice;
+        return owned.isEmpty() ? null : owned.get(0);
     }
 
     private SupporterBadge verifiedSupporter(long id, SupporterBadge.Kind kind) {
@@ -796,12 +809,18 @@ public final class BadgesRepository {
         return hex.toString();
     }
 
-    private void install(Snapshot snapshot) {
+    private boolean updateCatalogueIdentity(Snapshot snapshot) {
         String fingerprint = snapshot.authoritative ? snapshot.fingerprint : "";
-        boolean catalogueChanged = !officialCatalogueFingerprint.equals(fingerprint) || officialCatalogueRevision != snapshot.updated;
+        boolean changed = !officialCatalogueFingerprint.equals(fingerprint) || officialCatalogueRevision != snapshot.updated;
         officialCatalogueFingerprint = fingerprint;
         officialCatalogueRevision = snapshot.updated;
         cachedTransferProof = null;
+        if (changed) transferOwners.clear();
+        return changed;
+    }
+
+    private void install(Snapshot snapshot) {
+        boolean catalogueChanged = updateCatalogueIdentity(snapshot);
         boolean changed = !canonical(0, entries.values()).equals(canonical(0, snapshot.entries.values()));
         updated = snapshot.updated;
         verifiedJson = snapshot.json;
@@ -811,6 +830,7 @@ public final class BadgesRepository {
         apply();
         boolean supporterChanged = updateSupporters(snapshot);
         if (updateClientAccess(snapshot) || changed || supporterChanged || SealTransferProof.configured() && catalogueChanged) notifyChanged();
+        if (catalogueChanged) SealTransferLedger.catalogueChanged();
     }
 
     private static String buildSigned(Publication publication, long updated) throws Exception {
@@ -942,6 +962,8 @@ public final class BadgesRepository {
                 if (result == null) {
                     BadgesConfig.setFetchedAt(System.currentTimeMillis());
                     lastCheck = SystemClock.elapsedRealtime();
+                } else if (SealTransferProof.configured() && !officialCatalogueFingerprint.isEmpty() && !result.authoritative) {
+                    error = "untrusted catalogue response";
                 } else if (result.updated < updated || result.updated == updated && verifiedJson != null
                         && !result.json.trim().equals(verifiedJson.trim())) {
                     error = "stale response";
@@ -1022,8 +1044,13 @@ public final class BadgesRepository {
                     saveCache(json, null, job.minutes);
                     if (BadgesConfig.isOfficialCatalog(job.repo, job.branch, job.path)) {
                         Snapshot published = parse(json);
+                        // Publish and ordinary refresh must advance the same
+                        // signed catalogue identity. Otherwise a fresh set of
+                        // origins could be paired with the previous proof.
+                        boolean catalogueChanged = updateCatalogueIdentity(published);
                         boolean supporterChanged = updateSupporters(published);
-                        if (updateClientAccess(published) || supporterChanged) notifyChanged();
+                        if (updateClientAccess(published) || supporterChanged || SealTransferProof.configured() && catalogueChanged) notifyChanged();
+                        if (catalogueChanged) SealTransferLedger.catalogueChanged();
                     }
                 }
             } catch (Exception e) {

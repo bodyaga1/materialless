@@ -17,6 +17,9 @@ def test_checkmark_header_keeps_the_existing_draft_transaction():
     assert "done.setFocusable(true)" in header
     for name in ("cancel", "done"):
         assert f"header.addView({name}, new LinearLayout.LayoutParams(dp(48), dp(48)))" in header
+    for helper in ("getEdgeMargin()", "getLeftGap()", "getRightGap()", "getHeaderButtonFillColor(", "getHeaderPositiveFillColor(", "getHeaderOutlineColor("):
+        assert "ChatHeaderUiHelper." + helper in header
+    assert "plate.setStroke(dp(1), outline)" in java_block(editor, "private static Drawable studioHeaderPlate(")
     assert "cancel.setOnClickListener(v -> finishFragment())" in header
     assert editor.count("apply.accept(draft)") == 1
     assert header.index("preview.finishPlacementForApply()") < header.index("committed = true;") < header.index("apply.accept(draft)")
@@ -64,3 +67,26 @@ def test_scrollable_tab_strip_has_a_real_rounded_clip_and_selected_reveal():
     assert "else revealSelectedTab(" in tabs
     assert "revealSelectedTab(" in java_block(editor, "private void showTab(")
     assert "LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR" in editor
+
+
+def test_login_and_update_chrome_follow_only_header_style():
+    login = (SRC / 'org/telegram/ui/LoginActivity.java').read_text()
+    chrome = java_block(login, 'private void applyLoginChrome()')
+    assert 'headerStyle == 0 ? LoginTheme.containerHigh()' in chrome
+    assert 'ChatHeaderUiHelper.getHeaderButtonFillColor(resourceProvider)' in chrome
+    assert 'ChatHeaderUiHelper.getHeaderOutlineColor(resourceProvider)' in chrome
+    assert 'circle.setStroke(dp(1), outline)' in chrome
+    assert 'outline == loginChromeOutline' in chrome
+    # The settings header and bottom action surface must use independent geometry.
+    update = (SRC / 'app/exteraless/settings/MateriallessUpdateActivity.java').read_text()
+    assert 'ChatHeaderUiHelper.getInputEdgeMargin()' in java_block(update, 'private void applyInsets()')
+    assert 'ChatHeaderUiHelper.getEdgeMargin()' in java_block(update, 'private int plateBottomPx()')
+    plate = (SRC / 'app/exteraless/appearance/HeaderPlate.java').read_text()
+    assert 'roundedTop ? org.telegram.messenger.AndroidUtilities.dp(28) + ChatHeaderUiHelper.getInputEdgeMargin()' in plate
+
+
+def test_dialogs_preset_does_not_force_disabled_backdrop():
+    dialogs = (SRC / 'org/telegram/ui/DialogsActivity.java').read_text()
+    assert 'HeaderPlate.enabled() || ChatHeaderUiHelper.getHeaderStyle() != 0' in dialogs
+    assert 'if (headerPlateOn && app.exteraless.appearance.HeaderPlate.enabled()) {' in dialogs
+    assert 'if (headerPlate == null || actionBar == null)' in java_block(dialogs, 'private void updateHeaderPlate(')

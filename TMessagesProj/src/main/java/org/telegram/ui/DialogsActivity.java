@@ -576,7 +576,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override public void updateColors() {
             setBackground(Theme.createSimpleSelectorCircleDrawable(dp(46),
-                    headerPlateOn ? ChatHeaderUiHelper.getButtonFillColor(resourceProvider) : Color.TRANSPARENT,
+                    headerPlateOn ? ChatHeaderUiHelper.getHeaderButtonFillColor(resourceProvider) : Color.TRANSPARENT,
                     getThemedColor(Theme.key_actionBarDefaultSelector)));
             updateCornerTint();
         }
@@ -3426,7 +3426,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         communityPendingRequests = null;
         topPanelLayout = null;
         headerPlate = null;
-        headerPlateOn = app.exteraless.appearance.HeaderPlate.enabled() && !onlySelect && !inPreviewMode && communityId == 0;
+        // A selected preset requests header pills, not a change to the independent backdrop switch.
+        headerPlateOn = (app.exteraless.appearance.HeaderPlate.enabled() || ChatHeaderUiHelper.getHeaderStyle() != 0)
+                && !onlySelect && !inPreviewMode && communityId == 0;
 
         ActionBarMenu menu = actionBar.createMenu();
         final boolean materialPickerHeader = usesMaterialPickerHeader();
@@ -5089,7 +5091,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
         }
 
-        if (headerPlateOn) {
+        if (headerPlateOn && app.exteraless.appearance.HeaderPlate.enabled()) {
             headerPlate = new app.exteraless.appearance.HeaderPlate(context,
                     app.exteraless.appearance.PlateStyle.factory(iBlur3FactoryFrostedLiquidGlass, iBlur3FactoryLiquidGlass));
             headerPlate.setEdgeOnly(true);
@@ -7209,7 +7211,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
                 @Override
                 protected void onDraw(Canvas canvas) {
-                    fill.setColor(ChatHeaderUiHelper.getButtonFillColor(resourceProvider));
+                    fill.setColor(ChatHeaderUiHelper.getHeaderButtonFillColor(resourceProvider));
                     canvas.drawCircle(getWidth() / 2f, getHeight() / 2f, Math.min(getWidth(), getHeight()) / 2f, fill);
                     super.onDraw(canvas);
                 }
@@ -7231,7 +7233,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             protected void onDraw(Canvas canvas) {
                 float radius = Math.min(dp(23), getHeight() / 2f);
                 float y = getHeight() / 2f;
-                fill.setColor(ChatHeaderUiHelper.getButtonFillColor(resourceProvider));
+                fill.setColor(ChatHeaderUiHelper.getHeaderButtonFillColor(resourceProvider));
                 canvas.drawRoundRect(0, y - radius, getWidth(), y + radius, radius, radius, fill);
                 super.onDraw(canvas);
             }
@@ -14964,7 +14966,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         boolean active = !cornerIsSearch && NekoConfig.isGhostModeActive();
         cornerButton.setSelected(active);
         cornerButton.setColorFilter(active ? getThemedColor(Theme.key_profile_verifiedBackground)
-                : headerPlateOn ? ChatHeaderUiHelper.getButtonIconColor(resourceProvider) : getThemedColor(Theme.key_actionBarDefaultIcon));
+                : headerPlateOn ? ChatHeaderUiHelper.getHeaderButtonIconColor(resourceProvider) : getThemedColor(Theme.key_actionBarDefaultIcon));
     }
 
     /**

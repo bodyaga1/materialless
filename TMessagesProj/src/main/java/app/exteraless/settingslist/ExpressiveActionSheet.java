@@ -146,7 +146,7 @@ public final class ExpressiveActionSheet extends BottomSheet {
         return button;
     }
 
-    public void addConfirmationButtons(CharSequence cancel, CharSequence confirm, boolean destructive, Runnable action) {
+    public TextView addConfirmationButtons(CharSequence cancel, CharSequence confirm, boolean destructive, Runnable action) {
         LinearLayout row = new LinearLayout(getContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
         TextView cancelButton = confirmationButton(cancel, 0, null);
@@ -156,6 +156,7 @@ public final class ExpressiveActionSheet extends BottomSheet {
         row.addView(cancelButton, left);
         row.addView(confirmButton, new LinearLayout.LayoutParams(0, -1, 1f));
         card.addView(row, LayoutHelper.createLinear(-1, -2, 0, 8, 0, 0));
+        return confirmButton;
     }
 
     public void addCenteredChoice(CharSequence title, boolean primary, boolean textOnly, Runnable action) {

@@ -1099,7 +1099,8 @@ public class ActionBarMenuItem extends FrameLayout {
         }
         popupWindow.setRevealAnchor(anchor != null ? anchor : showSubMenuFrom != null ? showSubMenuFrom : this);
         // Only header popups use the fluid transition. Custom anchored cards and other menus keep their animation.
-        popupWindow.setLiquidHeaderMorph(parentMenu != null && parentMenu.parentActionBar != null && container == popupLayout);
+        View revealButton = anchor != null ? anchor : showSubMenuFrom != null ? showSubMenuFrom : this;
+        popupWindow.setLiquidHeaderMorph(container == popupLayout && isHeaderMenuButton(revealButton));
         if (animationEnabled) {
             popupWindow.setAnimationStyle(0);
         } else {
@@ -1142,15 +1143,25 @@ public class ActionBarMenuItem extends FrameLayout {
         //}
         processedPopupClick = false;
         popupWindow.setFocusable(true);
-        updateOrShowPopup(true, container.getMeasuredWidth() == 0);
         popupLayout.updateRadialSelectors();
         if (popupLayout.getSwipeBack() != null) {
             popupLayout.getSwipeBack().closeForeground(false);
         }
+        updateOrShowPopup(true, container.getMeasuredWidth() == 0);
         popupWindow.startAnimation(fromStickersAlert);
         if (dimMenu > 0) {
             popupWindow.dimBehind(dimMenu);
         }
+    }
+
+    private static boolean isHeaderMenuButton(View view) {
+        if (!(view instanceof ActionBarMenuItem)) return false;
+        // SimpleActionBarMenuItem has no ActionBarMenu parent in its superclass.
+        // Look at the actual anchor's hierarchy, not the subclass's private field.
+        for (View current = view; current != null; current = current.getParent() instanceof View v ? v : null) {
+            if (current instanceof ActionBar || current instanceof SimpleActionBar) return true;
+        }
+        return false;
     }
 
     public void setDimMenu(float dimAmount) {

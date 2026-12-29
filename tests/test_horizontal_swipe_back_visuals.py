@@ -48,6 +48,17 @@ def test_owner_and_mask_are_local_not_persistent():
     # Dim the backing route before drawing the closing card, never over it.
     assert draw.index("canvas.drawRect(0, 0, getWidth(), getHeight(), scrimPaint)") < draw.index("super.drawChild")
     assert "getDrawingFragment(child)" in draw
+    # The moving chat already has its own glass/fade layers. Only the
+    # revealed route and the other fragment types get an extra edge guard.
+    assert "needsSwipeBackEdgeProtection(owner) && !(front && owner instanceof ChatActivity)" in draw
+    bars = java_block(ROUTE, "private void drawSwipeBackSystemBars(")
+    assert bars.index("if (front instanceof ChatActivity)") < bars.index("clipMovingChatFromSystemBars(canvas)") < bars.index("drawSwipeBackBand(canvas")
+    assert bars.index("canvas.save()") < bars.index("clipMovingChatFromSystemBars(canvas)") < bars.index("canvas.restoreToCount(saved)")
+    mask = java_block(ROUTE, "private void clipMovingChatFromSystemBars(")
+    assert "getSwipeBackBounds(containerView, horizontalBackFrontBounds)" in mask
+    assert "updateSwipeBackCornerRadii()" in draw and "updateSwipeBackCornerRadii()" in mask
+    assert "clipPath.addRoundRect(horizontalBackFrontBounds, radii" in mask and "canvas.clipOutPath(clipPath)" in mask
+    assert "canvas.clipOutRect(horizontalBackFrontBounds)" in mask and "Region.Op.DIFFERENCE" in mask
     owner = java_block(ROUTE, "private BaseFragment getDrawingFragment(")
     assert "container == containerViewBack" in owner and "return getBackgroundFragment()" in owner
     assert "getLastFragment()" in owner
@@ -139,3 +150,133 @@ class HorizontalSwipeBack {
 """)
     subprocess.run(["javac", "-d", str(tmp_path), str(java)], check=True)
     subprocess.run(["java", "-ea", "-cp", str(tmp_path), "HorizontalSwipeBack"], check=True)
+
+@pytest.mark.skipif(not shutil.which("javac") or not shutil.which("java"), reason="JDK required")
+def test_system_guard_does_not_overpaint_transformed_chat(tmp_path):
+    """Run the exact stationary-band route and transformed clip against a pixel surface."""
+    methods = "\n".join(java_block(ROUTE, method) for method in (
+        "private static boolean needsSwipeBackEdgeProtection(", "private static void getSwipeBackBounds(",
+        "static float swipeBackEdgeOpacity(", "private boolean updateSwipeBackCornerRadii(",
+        "private void drawSwipeBackSystemBars(", "private void clipMovingChatFromSystemBars(",
+    ))
+    java = tmp_path / "SwipeBackGuard.java"
+    java.write_text("""
+import java.awt.*;
+import java.awt.geom.*;
+import java.awt.image.BufferedImage;
+import java.util.ArrayDeque;
+class SwipeBackGuard {
+    static final int WIDTH=240, HEIGHT=480, CHAT=0xffd0a070, BACK=0xff9aa9bd, GUARD=0xff202020;
+    static class RectF {
+        float left,top,right,bottom;
+        void set(float l,float t,float r,float b){left=l;top=t;right=r;bottom=b;}
+        void offset(float x,float y){left+=x;right+=x;top+=y;bottom+=y;}
+        Rectangle2D shape(){return new Rectangle2D.Float(left,top,right-left,bottom-top);}
+    }
+    static class Matrix {
+        final View v; Matrix(View v){this.v=v;}
+        void mapRect(RectF r){float x=v.tx+v.px*(1-v.sx),y=v.ty+v.py*(1-v.sy);r.set(x+r.left*v.sx,y+r.top*v.sy,x+r.right*v.sx,y+r.bottom*v.sy);}
+    }
+    static class View {
+        float tx,ty,sx=1,sy=1,px=WIDTH/2f,py=HEIGHT/2f;
+        int getWidth(){return WIDTH;} int getHeight(){return HEIGHT;} int getLeft(){return 0;} int getTop(){return 0;}
+        Matrix getMatrix(){return new Matrix(this);}
+    }
+    static class Build {static class VERSION {static int SDK_INT=37;} static class VERSION_CODES {static final int S=31,O=26;}}
+    static class WindowInsets {RoundedCorner getRoundedCorner(int i){return new RoundedCorner();}}
+    static class RoundedCorner {int getRadius(){return 10;}}
+    static class Region {enum Op {DIFFERENCE}}
+    static class Path {
+        enum Direction {CW}
+        Shape shape;
+        void rewind(){shape=null;}
+        void addRoundRect(RectF r, float[] radii, Direction direction){
+            shape=new RoundRectangle2D.Float(r.left,r.top,r.right-r.left,r.bottom-r.top,radii[0]*2,radii[1]*2);
+        }
+    }
+    static class Canvas {
+        final BufferedImage bitmap = new BufferedImage(WIDTH,HEIGHT,BufferedImage.TYPE_INT_ARGB);
+        Area clip = new Area(new Rectangle(0,0,WIDTH,HEIGHT));
+        ArrayDeque<Area> stack=new ArrayDeque<>();
+        int clipMode;
+        int save(){stack.push(new Area(clip));return stack.size();}
+        void restoreToCount(int count){while(stack.size()>=count)clip=stack.pop();}
+        void clipOutRect(RectF r){clipMode=2;clip.subtract(new Area(r.shape()));}
+        void clipRect(RectF r, Region.Op op){clipMode=1;clip.subtract(new Area(r.shape()));}
+        void clipOutPath(Path path){clipMode=3;clip.subtract(new Area(path.shape));}
+        void fill(Shape shape,int color){Graphics2D g=bitmap.createGraphics();g.setClip(clip);g.setColor(new Color(color,true));g.fill(shape);g.dispose();}
+        int pixel(int x,int y){return bitmap.getRGB(x,y);}
+    }
+    static class BaseFragment {
+        boolean isSupportEdgeToEdge(){return true;}
+        boolean drawEdgeNavigationBar(){return false;}
+        boolean isLightStatusBar(){return true;}
+        int getSwipeBackStatusBarColor(){return GUARD;}
+        int getSwipeBackNavigationBarColor(){return GUARD;}
+    }
+    static class ChatActivity extends BaseFragment {}
+    static class ColorUtils {static int blendARGB(int a,int b,float t){return a;}}
+    static class Insets {int top=44,bottom=32;}
+    View containerView=new View();
+    RectF horizontalBackFrontBounds=new RectF();
+    Path clipPath=new Path(); float[] radii=new float[8]; float innerTranslationX;
+    boolean isRightLayout, protectBottom=true;
+    final Insets systemAndDisplayInsets=new Insets();
+    BaseFragment front=new ChatActivity(),back=new BaseFragment();
+    float progress;
+    static float clamp01(float f){return Math.max(0,Math.min(1,f));}
+    static float dpf2(int n){return n;}
+    WindowInsets getRootWindowInsets(){return new WindowInsets();}
+    int getWidth(){return WIDTH;} int getHeight(){return HEIGHT;}
+    BaseFragment getLastFragment(){return front;} BaseFragment getBackgroundFragment(){return back;}
+    BaseFragment getSwipeBackColorOwner(BaseFragment f){return f;}
+    boolean swipeBackProtectBottom(){return protectBottom;}
+    float swipeBackProgress(){return progress;}
+    void drawSwipeBackBand(Canvas c,float l,float t,float r,float b,int color,float alpha){
+        c.fill(new Rectangle2D.Float(l,t,r-l,b-t),(Math.round(alpha*255)<<24)|(color&0xffffff));
+    }
+""" + methods + """
+    Canvas frame(int sdk,boolean spring,float p,boolean isChat,boolean bottomOwnedByIme){
+        Build.VERSION.SDK_INT=sdk;
+        front=isChat?new ChatActivity():new BaseFragment();
+        progress=p;innerTranslationX=p*WIDTH;
+        containerView.tx=innerTranslationX;
+        containerView.sx=containerView.sy=spring?1-.15f*p:1f;
+        containerView.ty=0;
+        protectBottom=!bottomOwnedByIme;
+        RectF actual=new RectF();getSwipeBackBounds(containerView,actual);
+        Canvas c=new Canvas();
+        c.fill(new Rectangle(0,0,WIDTH,HEIGHT),BACK);
+        c.fill(actual.shape(),CHAT);
+        drawSwipeBackSystemBars(c);
+        check(c.stack.isEmpty(),"guard clip must not escape the frame");
+        return c;
+    }
+    static void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
+    public static void main(String[] args) {
+        SwipeBackGuard route=new SwipeBackGuard();
+        for(int sdk:new int[]{23,26,37})for(boolean spring:new boolean[]{false,true}){
+            for(float p:new float[]{.12f,.4f,.7f,.4f,.12f}){
+                Canvas card=route.frame(sdk,spring,p,true,false);
+                RectF moving=route.horizontalBackFrontBounds;
+                int x=(int)Math.min(WIDTH-1,Math.ceil(moving.left)+15);
+                int yTop=(int)Math.ceil(moving.top)+10,yBottom=(int)Math.floor(moving.bottom)-10;
+                if(x<WIDTH&&yTop<44)check(card.pixel(x,yTop)==CHAT,"moving chat top darkened");
+                if(x<WIDTH&&yBottom>=HEIGHT-32)check(card.pixel(x,yBottom)==CHAT,"moving chat bottom darkened");
+                check(card.pixel(0,3)==GUARD && card.pixel(0,HEIGHT-3)==GUARD,"revealed route lost physical guards");
+                check(card.clipMode==(sdk>=31?3:sdk>=26?2:1),"wrong clipping API");
+                Canvas other=route.frame(sdk,spring,p,false,false);
+                if(yTop<44)check(other.pixel(x,yTop)==GUARD,"other card's guard changed");
+                Canvas ime=route.frame(sdk,spring,p,true,true);
+                check(ime.pixel(0,HEIGHT-3)==BACK,"IME-owned bottom covered");
+            }
+            Canvas cancelled=route.frame(sdk,spring,0f,true,false);
+            check(cancelled.pixel(WIDTH/2,2)==CHAT&&cancelled.pixel(WIDTH/2,HEIGHT-2)==CHAT,"cancel leaves scrim");
+            Canvas committed=route.frame(sdk,spring,1f,true,false);
+            check(committed.pixel(WIDTH/2,2)==BACK&&committed.pixel(WIDTH/2,HEIGHT-2)==BACK,"finish leaves scrim");
+        }
+    }
+}
+""")
+    subprocess.run(["javac", "-d", str(tmp_path), str(java)], check=True)
+    subprocess.run(["java", "-ea", "-Djava.awt.headless=true", "-cp", str(tmp_path), "SwipeBackGuard"], check=True)

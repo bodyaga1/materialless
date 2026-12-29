@@ -105,6 +105,17 @@ public class ReleaseChangelogTest {
                 "current localized source history is available independently of beta tag");
         expect(!ReleaseChangelog.hasRevision("## 1.9.0 v11\n", "1.9.0", 11),
                 "empty revision is not a usable update description");
+        String publicBetaHistory = "<!-- materialless-revision-head: 1.9.4 v14 -->\n"
+                + "<!-- materialless-beta-head: 1.9.4-beta.14 -->\n"
+                + "## 1.9.4 v14\n- Real Beta 14\n## 1.9.4 v13\n- Real Beta 13\n"
+                + "## 1.9.3 v16\n- Older Stable history\n";
+        var numberedBeta = ReleaseChangelog.revisionsForRelease(publicBetaHistory, "1.9.4-beta.14");
+        expect(numberedBeta.size() == 2 && numberedBeta.get(0).label.equals("1.9.4-beta.14")
+                && numberedBeta.get(1).label.equals("1.9.4-beta.13"), "Public Beta tags label the actual notes");
+        expect(ReleaseChangelog.revisionsForRelease(publicBetaHistory, "1.9.4-beta.13").size() == 1,
+                "Do not expose a newer Beta in an older release");
+        expect(ReleaseChangelog.revisions(publicBetaHistory).get(2).label.equals("1.9.3 v16"),
+                "Older Stable revision remains unchanged");
         expect(ReleaseChangelog.matchingLocale("Old English notes", "en", "ru") == null,
                 "locale change does not expose a cached English description in Russian");
         expect(ReleaseChangelog.matchingLocale("Старое описание", "ru", "en") == null,

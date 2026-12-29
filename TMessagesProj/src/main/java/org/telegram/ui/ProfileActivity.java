@@ -878,6 +878,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int emptyRow;
     private int emptyRow2;
     private int sealCollectionRow = -1;
+    private long lastKnownSealCollectionOwner;
     private int musicCardRow;
     private int musicCardSectionRow;
     private int bottomPaddingRow;
@@ -6328,18 +6329,24 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (expressiveProfile != null) {
             collapsedTitlePlate = new View(context) {
                 private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+                private final RectF plateBounds = new RectF();
 
                 @Override
                 protected void onDraw(Canvas canvas) {
                     if (simpleActionBar == null) return;
                     float menuWidth = simpleActionBar.createMenu().getTargetPillWidth();
-                    float inset = Math.min(getWidth() / 3f, Math.max(dp(69), menuWidth + dp(14)));
+                    int style = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderStyle();
+                    int leftInset = style == 0 ? dp(69) : app.exteraless.appearance.ChatHeaderUiHelper.getTitleInsetWithBackButton();
+                    int gap = style == 0 ? dp(14) : app.exteraless.appearance.ChatHeaderUiHelper.getRightGap();
+                    float inset = Math.min(getWidth() / 3f, Math.max(leftInset, menuWidth + gap));
                     if (getWidth() <= inset * 2) return;
                     float center = getHeaderBarHeight() - ActionBar.getCurrentActionBarHeight() / 2f;
                     float radius = dp(23);
-                    fill.setColor(app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider));
-                    canvas.drawRoundRect(inset, center - radius, getWidth() - inset, center + radius,
-                            radius, radius, fill);
+                    fill.setColor(app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider));
+                    plateBounds.set(inset, center - radius, getWidth() - inset, center + radius);
+                    canvas.drawRoundRect(plateBounds, radius, radius, fill);
+                    app.exteraless.appearance.ChatHeaderUiHelper.drawHeaderOutline(canvas, fill, plateBounds, radius,
+                            app.exteraless.appearance.ChatHeaderUiHelper.getHeaderOutlineColor(resourcesProvider), 1f);
                 }
             };
             collapsedTitlePlate.setAlpha(0f);
@@ -6931,7 +6938,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (buttonsGlass != null) {
             buttonsGlass.setSimpleProgress(getHeaderSimpleFactor());
         }
-        final int iconsColor = expressiveProfile != null ? ChatHeaderUiHelper.getButtonIconColor(resourcesProvider)
+        final int iconsColor = expressiveProfile != null ? ChatHeaderUiHelper.getHeaderButtonIconColor(resourcesProvider)
                 : ColorUtils.blendARGB(profileIconsColor, getThemedColor(Theme.key_windowBackgroundWhiteBlackText), getHeaderSimpleFactor());
         if (headerIconsColor != iconsColor) {
             headerIconsColor = iconsColor;
@@ -11325,13 +11332,26 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (avatarImage != null) avatarImage.invalidate();
     }
 
+    /** Keep an already visible collection entry during verification, without claiming ownership. */
+    private boolean shouldShowSealCollection() {
+        if (userId <= 0) return false;
+        app.exteraless.badges.BadgesRepository badges = app.exteraless.badges.BadgesRepository.INSTANCE;
+        if (!badges.collectionOf(userId).isEmpty()) {
+            lastKnownSealCollectionOwner = userId;
+            return true;
+        }
+        if (!badges.transferOwnershipReady()) return lastKnownSealCollectionOwner == userId;
+        if (lastKnownSealCollectionOwner == userId) lastKnownSealCollectionOwner = 0;
+        return false;
+    }
+
     @Override
     public void onResume() {
         super.onResume();
         refreshStudioAppearance();
         syncProfileAvatarShape();
         if (userId > 0 && fragmentView != null && (sealCollectionRow >= 0
-                || !app.exteraless.badges.BadgesRepository.INSTANCE.collectionOf(userId).isEmpty())) {
+                || shouldShowSealCollection())) {
             updateProfileData(false);
             updateListAnimated(false);
         }
@@ -12669,7 +12689,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
 
             if (user != null && !user.scam && !user.fake && !user.verified
-                    && !app.exteraless.badges.BadgesRepository.INSTANCE.collectionOf(userId).isEmpty()) {
+                    && shouldShowSealCollection()) {
                 sealCollectionRow = rowCount++;
             }
 
@@ -16627,7 +16647,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             () -> {
                                 TLRPC.User owner = getMessagesController().getUser(userId);
                                 if (owner != null && !owner.scam && !owner.fake && !owner.verified
-                                        && !app.exteraless.badges.BadgesRepository.INSTANCE.collectionOf(userId).isEmpty())
+                                        && shouldShowSealCollection())
                                     presentFragment(new app.exteraless.badges.SealCollectionActivity(userId));
                             });
                     break;

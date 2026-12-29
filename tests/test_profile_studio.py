@@ -110,6 +110,34 @@ public class StudioHarness {
             expect(ProfileStudioStyle.withCover(value,c-4+4)==value,"live reselection");
             expect(ProfileStudioStyle.presetAppearance(value)==(value&~256),"live flag retained");
         }
+        // Every pair keeps the old fields, is portable, allows either selection to be removed,
+        // and refuses a third or an invalid duplicate/malformed encoded combination.
+        for (int first=4;first<8;first++) for (int second=4;second<8;second++) if (first!=second) {
+            int one=ProfileStudioStyle.pack(first,6,3,true,false);
+            int pair=ProfileStudioStyle.toggleLiveCover(one,second);
+            expect(ProfileStudioStyle.valid(pair) && ProfileStudioStyle.cover(pair)==first &&
+                ProfileStudioStyle.secondCover(pair)==second && ProfileStudioStyle.hasCover(pair,first) &&
+                ProfileStudioStyle.hasCover(pair,second), "pair encoding");
+            expect(!ProfileStudioStyle.hasCover(pair,0),"default not selected");
+            expect(ProfileStudioStyle.exportCode(pair).startsWith("MLP4-") &&
+                ProfileStudioStyle.importCode(ProfileStudioStyle.exportCode(pair))==pair, "pair code");
+            expect(ProfileStudioStyle.accent(pair)==6 && ProfileStudioStyle.position(pair)==3 &&
+                ProfileStudioStyle.list(pair) && !ProfileStudioStyle.showWithProfileCustomization(pair), "pair keeps style fields");
+            for (int third=4;third<8;third++) if (third!=first && third!=second)
+                expect(ProfileStudioStyle.toggleLiveCover(pair,third)==pair,"third denied");
+            expect(ProfileStudioStyle.toggleLiveCover(pair,second)==one,"remove second");
+            int remaining=ProfileStudioStyle.toggleLiveCover(pair,first);
+            expect(remaining==ProfileStudioStyle.withCover(pair,second),"remove first promotes second");
+            expect(ProfileStudioStyle.toggleLiveCover(remaining,second)==ProfileStudioStyle.withCover(pair,0),"remove last");
+            expect(ProfileStudioStyle.withCover(pair,2)==ProfileStudioStyle.pack(2,6,3,true,false),"static cover removes pair");
+            expect(ProfileStudioStyle.secondCover(ProfileStudioStyle.withAccent(pair,0))==second &&
+                ProfileStudioStyle.secondCover(ProfileStudioStyle.withPosition(pair,1))==second &&
+                ProfileStudioStyle.secondCover(ProfileStudioStyle.withList(pair,false))==second &&
+                ProfileStudioStyle.secondCover(ProfileStudioStyle.withProfileCustomization(pair,true))==second,
+                "other edits preserve pair");
+        }
+        for (String code : new String[]{"MLP3-C04","MLP4-0800","MLP4-0C00","MLP4-2C00","MLP4-0400"})
+            expect(ProfileStudioStyle.importCode(code)==-1,"reject invalid pair code");
         expect(ProfileStudioStyle.showWithProfileCustomization(ProfileStudioStyle.DEFAULT),"fresh defaults show ornaments");
         expect(!ProfileStudioStyle.valid(512) && !ProfileStudioStyle.valid(511) && !ProfileStudioStyle.valid(-1),
                 "reject unknown extension bits and invalid palette");
@@ -149,6 +177,14 @@ public class StudioHarness {
         expect(ProfileStudioDraft.importCode(liveDraft.exportCode(),own,true).equals(liveDraft),"live full code preserves avatar");
         expect(ProfileStudioSettings.writeDraft(0,123,123,true,liveDraft),"live local profile saved");
         expect(ProfileStudioStyle.cover(ProfileStudioSettings.read(0,123))==ProfileStudioStyle.COVER_SNOW,"live local profile restored");
+        var dualDraft=liveDraft.withStyle(ProfileStudioStyle.toggleLiveCover(liveDraft.style(),ProfileStudioStyle.COVER_STARS));
+        expect(ProfileStudioDraft.importCode(dualDraft.exportCode(),own,true).equals(dualDraft),"dual full code roundtrip");
+        expect(ProfileStudioDraft.importCode(ProfileStudioStyle.exportCode(dualDraft.style()),own,true)
+                .equals(own.withStyle(dualDraft.style())),"dual style-only code roundtrip");
+        expect(ProfileStudioDraft.importCode(dualDraft.exportCode().replace("MLP4-","MLP3-"),own,true)==null,"no ambiguous legacy encoding");
+        expect(ProfileStudioSettings.writeDraft(0,123,123,true,dualDraft),"save own dual style");
+        expect(ProfileStudioSettings.read(0,123)==ProfileStudioStyle.withPosition(dualDraft.style(),0),"normalization preserves secondary");
+        expect(ProfileStudioSettings.read(1,123)==ProfileStudioStyle.DEFAULT,"pair local to account");
         var hidden=own.withStyle(ProfileStudioStyle.withProfileCustomization(v,false));
         expect(ProfileStudioDraft.importCode(hidden.exportCode(),own,true).equals(hidden),"MLP3 imports explicit hide");
         expect(ProfileStudioDraft.importCode(own.exportCode(),hidden,true).equals(own),"MLP3 imports explicit show");
@@ -269,5 +305,8 @@ def test_cover_ornament_choice_edits_draft_without_resetting_on_preset():
     assert "ProfileStudioStyle.withPreset(style, value)" in cover
     assert "ProfileStudioStyle.showWithProfileCustomization(style)" in cover
     assert "ProfileStudioStyle.withProfileCustomization(style, i == 0)" in cover
+    assert "ProfileStudioStyle::hasCover" in cover
+    assert "ProfileStudioStyle.toggleLiveCover(style, i)" in cover
+    assert "selection.test(draft.style())" in editor
     assert "Цвет профиля имеет приоритет" in cover
-    assert 'code.setHint("MLP3-…")' in editor
+    assert 'code.setHint("MLP3-… / MLP4-…")' in editor

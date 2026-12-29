@@ -776,7 +776,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     }
 
     private Space statusBarSpacer;
-    private int loginChromeColor;
+    private int loginChromeColor, loginChromeOutline;
     private View cachedFragmentView;
     @Override
     public View createView(Context context) {
@@ -9379,16 +9379,26 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     /** Круглые кнопки «назад» и «ещё» на экране входа. */
     private void applyLoginChrome() {
-        final int fill = LoginTheme.containerHigh();
-        if (fill == loginChromeColor && backButtonView.getBackground() != null) {
+        final int headerStyle = ChatHeaderUiHelper.getHeaderStyle();
+        final int fill = headerStyle == 0 ? LoginTheme.containerHigh()
+                : ChatHeaderUiHelper.getHeaderButtonFillColor(resourceProvider);
+        final int outline = ChatHeaderUiHelper.getHeaderOutlineColor(resourceProvider);
+        if (headerStyle != 0) {
+            int ink = ChatHeaderUiHelper.getHeaderButtonIconColor(resourceProvider);
+            backButtonFilterColor = applyColorFilter(backButtonView, ink, backButtonFilterColor, PorterDuff.Mode.SRC_ATOP);
+            moreButtonView.setIconColor(ink);
+        }
+        if (fill == loginChromeColor && outline == loginChromeOutline && backButtonView.getBackground() != null) {
             return;
         }
         loginChromeColor = fill;
+        loginChromeOutline = outline;
         final ColorStateList ripple = ColorStateList.valueOf(Theme.getColor(Theme.key_listSelector));
         for (View v : new View[]{backButtonView, moreButtonView}) {
             GradientDrawable circle = new GradientDrawable();
             circle.setShape(GradientDrawable.OVAL);
             circle.setColor(fill);
+            if (outline != 0) circle.setStroke(dp(1), outline);
             v.setBackground(new RippleDrawable(ripple, circle, null));
         }
     }

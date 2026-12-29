@@ -43,6 +43,10 @@ import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider
 
 import java.util.ArrayList;
 
+import app.exteraless.appearance.LiquidMenuGeometry;
+import app.exteraless.appearance.MaterialMotion;
+import app.exteraless.appearance.ChatHeaderUiHelper;
+
 /**
  * Layer above a simple glass screen where the menus of {@link SimpleActionBar} open. It is not a
  * window: the fragment adds it to its root view (see {@link BaseFragment#getSimpleMenuOverlay()}).
@@ -175,6 +179,9 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
     private long animStart;
     private float animFrom, menuW, menuH, wobble;
     private boolean animating;
+    private boolean liquidHeader;
+    private float liquidAnimationSeconds;
+    private final float[] liquidPoints = new float[LiquidMenuGeometry.POINTS * 2];
     // the notifications wait while the menu moves: a list updated under it would drop frames
     private final AnimationNotificationsLocker notificationsLocker = new AnimationNotificationsLocker();
 
@@ -223,6 +230,10 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         this.item = item;
         pillBelow = bar.isMenuFromPillBelow();
         centered = bar.isMenuCentered();
+        // Header menus also open here (e.g. profile, chat, settings), not
+        // through ActionBarPopupWindow. Match its motion without changing
+        // the separate chip / bottom-up overlay animations.
+        liquidHeader = item != null && !pillBelow && !centered && MaterialMotion.expressive();
         menuPlaced = false;
         if (this.content != content) {
             if (this.content != null) {
@@ -314,6 +325,7 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         opened = false;
         menuPlaced = false;
         menuW = menuH = wobble = 0;
+        liquidHeader = false;
         clearFocus();
         setVisibility(GONE);
         restorePopupLook();
@@ -453,6 +465,10 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
 
     private void startAnimation() {
         animFrom = Math.max(menuW, menuH);
+        if (liquidHeader) {
+            liquidAnimationSeconds = Math.max(.001f, MaterialMotion.duration(opened ? 400 : 280) / 1000f
+                    * (opened ? 1f - animFrom : animFrom));
+        }
         lastMenuH = menuH;
         lastStepTime = 0;
         animStart = 0; // the clock starts with the first frame drawn: opening measures the items first
@@ -500,6 +516,20 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         }
         final float t = animationTime();
         final float f = animFrom;
+        if (liquidHeader) {
+            // One clock: the old width/height springs could reverse at
+            // different positions and physically squash the menu text.
+            float u = Utilities.clamp01(t / liquidAnimationSeconds);
+            menuW = menuH = lerp(f, opened ? 1f : 0f, u);
+            wobble = menuHVel = 0f;
+            if (u >= 1f) {
+                if (opened) setAnimating(false);
+                else post(() -> {
+                    if (!opened && animating) finish();
+                });
+            }
+            return;
+        }
         if (opened) {
             wobble = 0;
             menuW = t > 0.7f ? 1f : f + (1f - f) * (float) springStep(t, 0.78, 0.30);        // ≈2% overshoot
@@ -683,6 +713,12 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         computeContentRect(endRect);
 
         final float pw = menuW, ph = menuH, m = Utilities.clamp01(Math.max(pw, ph));
+        if (liquidHeader && m < 1f && !startRect.isEmpty() && !endRect.isEmpty()
+                && (content.getSwipeBack() == null || content.getSwipeBack().transitionProgress == 0f)) {
+            drawLiquidHeader(canvas, m);
+            if (animating) invalidate();
+            return;
+        }
         shapeRect.set(
             lerp(startRect.left, endRect.left, pw),
             lerp(startRect.top, endRect.top, ph),
@@ -807,6 +843,38 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         if (animating) {
             invalidate();
         }
+    }
+
+    private void drawLiquidHeader(Canvas canvas, float progress) {
+        float reveal = LiquidMenuGeometry.smooth(progress);
+        dimPaint.setAlpha((int) ((bar.getMenuDimAlpha() >= 0 ? bar.getMenuDimAlpha() : 0x1A) * reveal));
+        canvas.drawRect(0, 0, getWidth(), getHeight(), dimPaint);
+        ActionBarPopupWindow.traceLiquidOutline(clipPath, liquidPoints, progress, startRect, endRect);
+        int color = bar.getButtonsGlassBackgroundColor();
+        if (Color.alpha(color) == 0) color = ChatHeaderUiHelper.getHeaderButtonFillColor(bar.getMenuResourcesProvider());
+        fallbackPaint.setColor(ColorUtils.blendARGB(color,
+                ActionBarPopupWindow.liquidMenuColor(content, bar.getMenuResourcesProvider()), reveal));
+        canvas.drawPath(clipPath, fallbackPaint);
+        int saved = canvas.save();
+        canvas.clipPath(clipPath);
+
+        View icon = startFromPill ? bar.getMenuView() : item.getIconView();
+        float ia = LiquidMenuGeometry.icon(progress);
+        if (icon != null && ia > .004f) {
+            computeViewRect(icon, tmpRect);
+            saveFaded(canvas, tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom, ia);
+            canvas.translate(tmpRect.left, tmpRect.top);
+            icon.draw(canvas);
+            canvas.restore();
+        }
+        float rows = LiquidMenuGeometry.rows(progress);
+        if (rows > .004f) {
+            // The final-sized rows stay rigid; never scale or shear text.
+            saveFaded(canvas, endRect.left, endRect.top, endRect.right, endRect.bottom, rows);
+            super.dispatchDraw(canvas);
+            canvas.restore();
+        }
+        canvas.restoreToCount(saved);
     }
 
     private float menuBackingAlpha(float progress) {

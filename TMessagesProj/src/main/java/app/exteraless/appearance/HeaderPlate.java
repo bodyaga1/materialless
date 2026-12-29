@@ -106,7 +106,7 @@ public final class HeaderPlate extends View {
                     chatHeaderStack && blur ? chatStackFadeTail() : 0);
             return;
         }
-        final float r = roundedTop ? org.telegram.messenger.AndroidUtilities.dp(28) + ChatHeaderUiHelper.getEdgeMargin()
+        final float r = roundedTop ? org.telegram.messenger.AndroidUtilities.dp(28) + ChatHeaderUiHelper.getInputEdgeMargin()
                 : ChatHeaderUiHelper.isSeparateButtonsStyle() ? ChatHeaderUiHelper.getPlateBottomRadius()
                 : BOTTOM_RADIUS_PX_1080 * w / 1080f;
         final float radius = Math.min(r, plateBottom / 2f);

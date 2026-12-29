@@ -326,7 +326,7 @@ public final class ExpressiveProfile {
     void drawLiveCover(Canvas canvas, int width, int height, boolean peer, long elapsed, float tiltX, float tiltY) {
         if (!hasLiveCover()) return;
         if (liveArt == null) liveArt = new LiveProfileCover();
-        liveArt.draw(canvas, ProfileStudioStyle.cover(studioStyle), width, height, heroColor,
+        liveArt.drawStyle(canvas, studioStyle, width, height, heroColor,
                 profileTitleColor, peer, elapsed, tiltX, tiltY);
     }
 

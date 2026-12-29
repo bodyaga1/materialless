@@ -42,7 +42,7 @@ def test_actual_confirmation_button_guard_and_equal_width(tmp_path):
         pytest.skip("JDK required")
     s = (ROOT / "app/exteraless/settingslist/ExpressiveActionSheet.java").read_text()
     button = java_block(s, "private TextView confirmationButton(")
-    buttons = java_block(s, "public void addConfirmationButtons(")
+    buttons = java_block(s, "public TextView addConfirmationButtons(")
     choices = java_block(s, "public void addCenteredChoice(")
     destructive_choice = java_block(s, "public void addDestructiveChoice(")
     default_constructor = java_block(s, "public ExpressiveActionSheet(Context context, Theme.ResourcesProvider provider, CharSequence title)")

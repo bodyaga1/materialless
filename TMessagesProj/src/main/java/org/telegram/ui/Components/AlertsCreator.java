@@ -2690,6 +2690,17 @@ public class AlertsCreator {
         Context context = fragment.getParentActivity();
         AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
         long selfUserId = UserConfig.getInstance(account).getClientUserId();
+        final boolean expressiveChannel = app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && !clear && !second && !secret && user == null && chat != null && ChatObject.isChannel(chat)
+                && !ChatObject.isCommunity(chat) && !chat.monoforum;
+        final Runnable[] onDeleteChoiceChanged = {() -> {}};
+        final TextView[] expressiveConfirmButton = new TextView[1];
+        final app.exteraless.settingslist.ExpressiveActionSheet[] expressiveLeaveSheet =
+                new app.exteraless.settingslist.ExpressiveActionSheet[1];
+        final java.util.function.BooleanSupplier validLeaveContext = () -> !fragment.isFinished
+                && fragment.getParentActivity() == context && fragment.getCurrentAccount() == account
+                && UserConfig.getInstance(account).getClientUserId() == selfUserId;
+
 
         CheckBoxCell[] cell = new CheckBoxCell[1];
 
@@ -2812,6 +2823,11 @@ public class AlertsCreator {
             frameLayout.addView(cell[0], LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.BOTTOM | Gravity.LEFT, 0, 0, 0, 0));
             final Runnable updateText = () -> {
                 if (!deleteChatForAllFinal || !ChatObject.isChannel(chat)) return;
+                if (expressiveChannel) {
+                    onDeleteChoiceChanged[0].run();
+                    return;
+                }
+
 
                 final AlertDialog alertDialog = builder.create();
                 final View button = alertDialog.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -2969,23 +2985,45 @@ public class AlertsCreator {
                     return;
                 }
                 if (ChatObject.isChannel(chat) && chat.creator && !deleteForAll[0]) {
-                    final AlertDialog dialog = builder.create();
-                    final Browser.Progress progress = dialog.makeButtonLoading(AlertDialog.BUTTON_POSITIVE);
+                    final app.exteraless.settingslist.ExpressiveActionSheet leaveSheet = expressiveLeaveSheet[0];
+                    final Browser.Progress progress;
+                    if (leaveSheet != null) {
+                        progress = new Browser.Progress(() -> {
+                            final TextView button = expressiveConfirmButton[0];
+                            button.setEnabled(false);
+                            button.setAlpha(.65f);
+                            button.setText(getString(R.string.Loading));
+                            if (cell[0] != null) {
+                                cell[0].setEnabled(false);
+                                cell[0].setAlpha(.65f);
+                            }
+                        }, leaveSheet::dismiss);
+                    } else {
+                        final AlertDialog dialog = builder.create();
+                        progress = dialog.makeButtonLoading(AlertDialog.BUTTON_POSITIVE);
+                    }
                     progress.init();
                     final TLRPC.TL_messages_getFutureChatCreatorAfterLeave req = new TLRPC.TL_messages_getFutureChatCreatorAfterLeave();
                     req.peer = MessagesController.getInputPeer(chat);
                     ConnectionsManager.getInstance(account).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (futureCreatorAfterLeave, err) -> {
+                        // Cancel or account changes during an expressive owner lookup
+                        // must not turn a closed confirmation into an unexpected leave.
+                        if (leaveSheet != null && (leaveSheet.isDismissed() || !validLeaveContext.getAsBoolean())) {
+                            progress.end();
+                            return;
+                        }
                         progress.end();
                         if (futureCreatorAfterLeave instanceof TLRPC.TL_userEmpty)
                             futureCreatorAfterLeave = null;
                         if (futureCreatorAfterLeave == null) {
                             if (onProcessRunnable != null) {
-                                onProcessRunnable.run(second || deleteForAll[0]);
+                                onProcessRunnable.run(leaveSheet == null && (second || deleteForAll[0]));
                             }
                             return;
                         }
                         final TLRPC.User finalFutureCreator = futureCreatorAfterLeave;
                         showLeaveGroupWithFutureOwner(fragment, chat, finalFutureCreator, () -> {
+                            if (leaveSheet != null && !validLeaveContext.getAsBoolean()) return;
                             new SelectChatUserSheet(context, chat, finalFutureCreator, () -> {
                                 NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.closeChats);
                                 AndroidUtilities.runOnUIThread(() -> {
@@ -2995,6 +3033,7 @@ public class AlertsCreator {
                                 }, 250);
                             }, resourcesProvider).show();
                         }, () -> {
+                            if (leaveSheet != null && !validLeaveContext.getAsBoolean()) return;
                             if (onProcessRunnable != null) {
                                 onProcessRunnable.run(false);
                             }
@@ -3007,6 +3046,84 @@ public class AlertsCreator {
                 onProcessRunnable.run(second || deleteForAll[0]);
             }
         };
+        // The channel warning and primary action follow the *same* native
+        // creator checkbox, and the original confirmation still handles ownership.
+        if (expressiveChannel) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    context, resourcesProvider, null);
+            expressiveLeaveSheet[0] = sheet;
+            app.exteraless.settingslist.ExpressiveStyle colors = new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider);
+            final boolean broadcast = ChatObject.isChannelAndNotMegaGroup(chat);
+            final CharSequence leaveTitle = getString(broadcast ? R.string.LeaveChannel : R.string.LeaveMega);
+            final CharSequence leaveAction = getString(broadcast ? R.string.LeaveChannelMenu : R.string.LeaveMegaMenu);
+            final CharSequence deleteTitle = getString(broadcast ? R.string.ChannelDelete : R.string.DeleteMega);
+            final CharSequence leaveMessage = messageTextView.getText();
+            final CharSequence deleteMessage = broadcast ? replaceTags(getString(R.string.ChannelDeleteAlert))
+                    : app.exteraless.appearance.FloatingDockConfig.tr("Удаление группы исключит всех участников, а все сообщения будут потеряны. Удалить группу?",
+                    "Deleting this group will remove all members and all messages will be lost. Delete the group?");
+            final boolean offeredDeleteForAll = deleteChatForAll;
+
+            LinearLayout header = new LinearLayout(context);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            LinearLayout labels = new LinearLayout(context);
+            labels.setOrientation(LinearLayout.VERTICAL);
+            labels.setPaddingRelative(dp(12), 0, 0, 0);
+            TextView title = app.exteraless.settingslist.ExpressiveStyle.label(context, leaveTitle, 24, colors.text, true);
+            TextView name = app.exteraless.settingslist.ExpressiveStyle.label(context, chat.title, 15, colors.secondary, false);
+            name.setText(Emoji.replaceEmoji(chat.title, name.getPaint().getFontMetricsInt(), false));
+            labels.addView(title);
+            labels.addView(name, LayoutHelper.createLinear(-1, -2, 0, 4, 0, 0));
+            frameLayout.removeView(imageView);
+            imageView.setRoundRadius(dp(27));
+            avatarDrawable.setTextSize(dp(24));
+            header.addView(imageView, LayoutHelper.createLinear(54, 54));
+            header.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+            sheet.addContentView(header);
+
+            TextView warning = app.exteraless.settingslist.ExpressiveStyle.label(context, leaveMessage, 16, colors.text, false);
+            warning.setPadding(dp(12), dp(12), dp(12), dp(12));
+            sheet.addContentView(warning);
+            if (cell[0] != null) {
+                frameLayout.removeView(cell[0]);
+                FrameLayout options = new FrameLayout(context);
+                options.addView(cell[0]);
+                sheet.addConfirmationOptions(options);
+            }
+
+            // Only the owner lookup needs a non-dismissing confirm. Retain the
+            // model state during it; the ordinary cancel button stays available.
+            TextView confirm = sheet.addConfirmationButtons(getString(R.string.Cancel), actionText, true, null);
+            expressiveConfirmButton[0] = confirm;
+            onDeleteChoiceChanged[0] = () -> {
+                boolean deleting = offeredDeleteForAll && deleteForAll[0];
+                title.setText(deleting ? deleteTitle : leaveTitle);
+                warning.setText(deleting ? deleteMessage : leaveMessage);
+                warning.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(deleting
+                        ? app.exteraless.settingslist.ExpressiveStyle.mix(colors.surface, Theme.getColor(Theme.key_text_RedRegular, resourcesProvider), .12f)
+                        : app.exteraless.settingslist.ExpressiveStyle.mix(colors.surface, colors.primary, .07f), 20, 20));
+                confirm.setText(deleting ? deleteTitle : leaveAction);
+            };
+            onDeleteChoiceChanged[0].run();
+            confirm.setOnClickListener(v -> {
+                if (sheet.isDismissed() || !v.isEnabled() || !validLeaveContext.getAsBoolean()) return;
+                if (chat.creator && !deleteForAll[0]) {
+                    confirmAction.onClick(null, DialogInterface.BUTTON_POSITIVE);
+                } else {
+                    v.setEnabled(false);
+                    // The callback can finish the fragment, so dispatch before dismiss.
+                    try {
+                        confirmAction.onClick(null, DialogInterface.BUTTON_POSITIVE);
+                    } finally {
+                        sheet.dismiss();
+                    }
+                }
+            });
+            fragment.showDialog(sheet);
+            return;
+        }
+
         // Ordinary private-chat deletion; preserve native special warnings and owner transfer.
         if (app.exteraless.features.BuiltInFeatures.expressiveSettings() && !clear && !second && !secret
                 && user != null && !user.bot && user.id != selfUserId && chat == null) {
@@ -3086,6 +3203,20 @@ public class AlertsCreator {
         clipImageView.setRoundRadius(dp(12));
         clipImageView.setForUserOrChat(chat, clipAvatarDrawable);
         topView.addView(clipImageView, LayoutHelper.createFrame(24, 24, Gravity.CENTER, 72, 26, 0, 0));
+
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && ChatObject.isChannel(chat) && !ChatObject.isCommunity(chat) && !chat.monoforum) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    context, fragment.getResourceProvider(), getString(channel ? R.string.LeaveChannelTitle : R.string.LeaveGroupTitle));
+            sheet.addContentView(topView);
+            sheet.addSubtitle(replaceTags(formatString(channel ? R.string.LeaveChannelNewOwnerText : R.string.LeaveGroupNewOwnerText,
+                    UserObject.getUserName(futureCreator), chat.title)));
+            sheet.addCenteredChoice(getString(R.string.AppointNewOwner), true, false, onAppointNewOwner);
+            sheet.addDestructiveChoice(getString(channel ? R.string.LeaveChannel : R.string.LeaveMegaMenu), onLeave);
+            sheet.addCenteredChoice(getString(R.string.Cancel), false, true, null);
+            fragment.showDialog(sheet);
+            return;
+        }
 
         final AlertDialog.Builder builder = new AlertDialog.Builder(context);
         builder.setTopViewAspectRatio(-1);

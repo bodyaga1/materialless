@@ -56,6 +56,7 @@ public class SimpleActionBarDoneButton extends View implements FactorAnimator.Ta
     private final int id;
     private final Style style;
     private Shape shape;
+    private boolean materialIconStyle;
 
     private final Drawable checkDrawable;
     private final CircularProgressDrawable progressDrawable;
@@ -98,6 +99,14 @@ public class SimpleActionBarDoneButton extends View implements FactorAnimator.Ta
         shape = Shape.ICON;
         requestLayout();
         invalidate();
+    }
+
+    /** Screen-local solid save icon, without changing the saved visibility/shape preference. */
+    public void useMaterialIconStyle() {
+        materialIconStyle = true;
+        useIconShape();
+        updateColors();
+        parentBar.requestLayout();
     }
 
     public Shape getShape() {
@@ -186,8 +195,14 @@ public class SimpleActionBarDoneButton extends View implements FactorAnimator.Ta
         return style == Style.ACCENT || activeAnimator.getValue() ? 1f : 0f;
     }
 
+    private int headerPreset() {
+        return parentBar.isSolidButtons() ? app.exteraless.appearance.ChatHeaderUiHelper.getHeaderStyle() : 0;
+    }
+
     boolean drawsGlass() {
-        return style == Style.GLASS;
+        int preset = headerPreset();
+        if (preset != 0) return preset == 2;
+        return materialIconStyle || style == Style.GLASS;
     }
 
     @Override
@@ -206,11 +221,16 @@ public class SimpleActionBarDoneButton extends View implements FactorAnimator.Ta
         inactiveColor = ColorUtils.blendARGB(Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider), accentColor, 0.5f);
         contentColor = Theme.getColor(Theme.key_featuredStickers_buttonText, resourcesProvider);
         glassContentColor = parentBar.getItemsColor(false);
-        final int color = style == Style.ACCENT ? contentColor : glassContentColor;
+        if (headerPreset() == 1) {
+            accentColor = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderPositiveFillColor(resourcesProvider);
+            contentColor = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderPositiveIconColor(resourcesProvider);
+            inactiveColor = ColorUtils.blendARGB(Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider), accentColor, .5f);
+        }
+        final int color = drawsGlass() ? glassContentColor : contentColor;
         checkDrawable.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
         progressDrawable.setColor(color);
         textPaint.setColor(color);
-        setBackground(Theme.createRadSelectorDrawable(style == Style.ACCENT ? Theme.multAlpha(contentColor, 0.2f) : parentBar.getItemsBackgroundColor(false), dp(23), dp(23)));
+        setBackground(Theme.createRadSelectorDrawable(drawsGlass() ? parentBar.getItemsBackgroundColor(false) : Theme.multAlpha(contentColor, 0.2f), dp(23), dp(23)));
         invalidate();
     }
 
@@ -238,7 +258,7 @@ public class SimpleActionBarDoneButton extends View implements FactorAnimator.Ta
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
         final float w = getWidth(), h = getHeight();
-        if (style == Style.ACCENT) {
+        if (!drawsGlass()) {
             fillPaint.setColor(ColorUtils.blendARGB(inactiveColor, accentColor, activeAnimator.getFloatValue()));
             rect.set(0, 0, w, h);
             canvas.drawRoundRect(rect, h / 2f, h / 2f, fillPaint);
@@ -249,7 +269,9 @@ public class SimpleActionBarDoneButton extends View implements FactorAnimator.Ta
             final float scale = lerp(1f, 0.6f, loading);
             canvas.save();
             canvas.scale(scale, scale, w / 2f, h / 2f);
-            final int alpha = (int) (255 * (1f - loading));
+            final float activeAlpha = drawsGlass() && (materialIconStyle || headerPreset() == 2) && style == Style.ACCENT
+                    ? lerp(0.45f, 1f, activeAnimator.getFloatValue()) : 1f;
+            final int alpha = (int) (255 * (1f - loading) * activeAlpha);
             if (getShape() == Shape.ICON || TextUtils.isEmpty(text)) {
                 final int iw = checkDrawable.getIntrinsicWidth(), ih = checkDrawable.getIntrinsicHeight();
                 checkDrawable.setBounds((int) ((w - iw) / 2f), (int) ((h - ih) / 2f), (int) ((w + iw) / 2f), (int) ((h + ih) / 2f));

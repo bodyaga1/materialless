@@ -40,7 +40,15 @@ public class LiquidGeometryCheck {
             }
             check(area>0);
         }
-        check(LiquidMenuGeometry.rows(0)==0 && LiquidMenuGeometry.rows(.35f)==0 && LiquidMenuGeometry.rows(1)==1);
+        check(LiquidMenuGeometry.rows(0)==0 && LiquidMenuGeometry.rows(.78f)==0 && LiquidMenuGeometry.rows(1)==1);
+        for (int step=0; step<=100; step++) {
+            float p=step/100f;
+            check(LiquidMenuGeometry.rows(p)==0 || LiquidMenuGeometry.shape(p)==1);
+            if (step>0) {
+                check(LiquidMenuGeometry.rows(p)>=LiquidMenuGeometry.rows((step-1)/100f));
+                check(LiquidMenuGeometry.shape(p)>=LiquidMenuGeometry.shape((step-1)/100f));
+            }
+        }
         check(LiquidMenuGeometry.icon(0)==1 && LiquidMenuGeometry.icon(.5f)==0);
         check(LiquidMenuGeometry.surface(0)==1 && LiquidMenuGeometry.surface(1)==0);
         check(!LiquidMenuGeometry.contour(.5f, 290, 31, 23, 8, 8, 228, 312, 23, right));
@@ -54,16 +62,39 @@ public class LiquidGeometryCheck {
 def test_only_header_popups_opt_in_and_reversal_cleans_up():
     popup = POPUP.read_text()
     entry = (JAVA / 'org/telegram/ui/ActionBar/ActionBarMenuItem.java').read_text()
-    assert 'setLiquidHeaderMorph(parentMenu != null && parentMenu.parentActionBar != null && container == popupLayout)' in entry
+    assert 'setLiquidHeaderMorph(container == popupLayout && isHeaderMenuButton(revealButton))' in entry
+    header = java_block(entry, 'private static boolean isHeaderMenuButton(')
+    assert 'instanceof ActionBarMenuItem' in header and 'instanceof ActionBar || current instanceof SimpleActionBar' in header
+    assert entry.index('popupLayout.getSwipeBack().closeForeground(false);') < entry.index('updateOrShowPopup(true, container.getMeasuredWidth() == 0);')
     reveal = java_block(popup, 'public void startAnimation(boolean fromStickersAlert)')
     assert 'MaterialMotion.expressive()' in reveal and 'liquidHeaderEnabled && replaceRevealAnchor' in reveal
     assert 'startLiquidHeaderReveal(viewGroup, content)' in reveal and 'startExpressiveHeaderReveal(viewGroup, content)' in reveal
     open_anim = java_block(popup, 'private void startLiquidHeaderReveal(')
     assert 'ValueAnimator.ofFloat(0f, 1f)' in open_anim and 'group.setScaleX(1f)' in open_anim and 'group.setScaleY(1f)' in open_anim
     assert 'if (!cancelled)' in open_anim and 'content.liquidMorph = null' in open_anim
+    assert 'addOnPreDrawListener' in open_anim and 'if (windowAnimatorSet == reveal && isShowing()) reveal.start();' in open_anim
+    # Mask actual Android View background as well as dispatch content.
+    draw = java_block(popup, 'public void draw(Canvas canvas)')
+    assert 'morph.draw(this, canvas)' in draw and 'canvas.clipPath(morph.outline)' in draw
+    assert draw.index('canvas.clipPath(morph.outline)') < draw.rindex('super.draw(canvas)')
+    trace = java_block(popup, 'static void traceLiquidOutline(')
+    assert 'LiquidMenuGeometry.contour(' in trace and 'addRoundRect(' in trace
     close = java_block(popup, 'public void dismiss(boolean animated)')
     assert 'windowAnimatorSet.cancel()' in close and 'ValueAnimator.ofFloat(liquidProgress, 0f)' in close
     assert close.count('clearLiquidMorph();') >= 2
     end = java_block(close, 'public void onAnimationEnd(Animator animation)')
     assert end.index('clearLiquidMorph();') < end.index('ActionBarPopupWindow.super.dismiss();')
     assert 'setOnDismissListener' in popup and 'restoreAnchor()' in popup
+
+def test_other_header_overlay_uses_same_shape_without_squashing_rows():
+    overlay = (JAVA / 'org/telegram/ui/ActionBar/SimpleActionBarMenuOverlay.java').read_text()
+    opened = java_block(overlay, 'void open(MenuOverlayHost bar,')
+    assert 'item != null && !pillBelow && !centered && MaterialMotion.expressive()' in opened
+    step = java_block(overlay, 'private void stepAnimation()')
+    assert 'menuW = menuH = lerp(f, opened ? 1f : 0f, u)' in step
+    assert 'liquidAnimationSeconds' in step and 'if (liquidHeader)' in step
+    draw = java_block(overlay, 'private void drawLiquidHeader(')
+    assert 'ActionBarPopupWindow.traceLiquidOutline(' in draw
+    assert 'LiquidMenuGeometry.rows(progress)' in draw and 'super.dispatchDraw(canvas)' in draw
+    assert 'canvas.scale(' not in draw
+    assert 'drawLiquidHeader(canvas, m)' in java_block(overlay, 'protected void dispatchDraw(')

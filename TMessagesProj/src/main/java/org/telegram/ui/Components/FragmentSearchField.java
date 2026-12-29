@@ -229,7 +229,7 @@ public class FragmentSearchField extends FrameLayout implements FactorAnimator.T
             solidOutline.rewind();
             solidOutline.addRoundRect(solidRect, radius, radius, android.graphics.Path.Direction.CW);
             canvas.clipPath(solidOutline);
-            solidPaint.setColor(app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider));
+            solidPaint.setColor(app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider));
             canvas.drawPath(solidOutline, solidPaint);
         } else if (blurredBackgroundDrawable != null) {
             blurredBackgroundDrawable.setBounds(

@@ -89,7 +89,7 @@ public final class ChangelogSections extends LinearLayout {
         for (int i = entries.size() - 1; i >= 0; i--) {
             ReleaseChangelog.Revision revision = entries.get(i);
             boolean active = selectedRevision != null && revision.label.equals(selectedRevision.label);
-            TextView chip = revisionChip("v" + revision.number, revision, active);
+            TextView chip = revisionChip((ReleaseChangelog.isBeta(revision.label) ? "Beta " : "v") + revision.number, revision, active);
             choices.addView(chip);
             if (active) selected = chip;
         }

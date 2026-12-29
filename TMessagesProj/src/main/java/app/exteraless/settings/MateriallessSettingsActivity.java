@@ -244,6 +244,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         }
 
         header("Подложки и чаты", "Surfaces and chats");
+        link("headerStyle", app.exteraless.appearance.HeaderStylePicker.title(),
+                app.exteraless.appearance.HeaderStylePicker.name(BuiltInFeatures.headerStyle()), R.drawable.msg_customize,
+                () -> {
+                    if (getParentActivity() != null) showDialog(app.exteraless.appearance.HeaderStylePicker.create(
+                            getParentActivity(), getResourceProvider(), this::refreshDesign));
+                });
         link("plateStyle", tr("Стиль подложек", "Surface style"), plateNames()[BuiltInFeatures.plateStyle()],
                 R.drawable.msg_theme, this::choosePlateStyle);
         toggle("headerSurface", tr("Общий фон шапок", "Header backdrop"), R.drawable.msg_customize,
@@ -982,6 +988,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         ArrayList<String> avatarRowsPresent = new ArrayList<>();
         for (String key : avatarRows) if (remaining.remove(key)) avatarRowsPresent.add(key);
         boolean composerShapePresent = remaining.remove("composerButtonShape");
+        boolean headerStylePresent = remaining.remove("headerStyle");
         if (!remaining.isEmpty()) {
             ArrayList<Integer> positions = new ArrayList<>(actual.keySet());
             Collections.sort(positions);
@@ -991,7 +998,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             }
         }
         for (String key : avatarRowsPresent) stable.put(offset++, key);
-        if (composerShapePresent) stable.put(offset, "composerButtonShape");
+        if (composerShapePresent) stable.put(offset++, "composerButtonShape");
+        if (headerStylePresent) stable.put(offset, "headerStyle");
         return stable;
     }
 

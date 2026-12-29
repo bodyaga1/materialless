@@ -5136,13 +5136,20 @@ public class ChatActivity extends BaseFragment implements
         } else {
             actionBar.addView(avatarContainer, 0, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, !inPreviewMode ? 52 : 0, 0, 52, 0));
             actionBar.createMenu().bringToFront();
+            if (useMaterialWelcomeHeader()) {
+                // This is an editor title, not a peer with an avatar or a menu. The standard
+                // centered ActionBar pill fills the available space and handles selection mode.
+                avatarContainer.setVisibility(View.GONE);
+                actionBar.setCenterTitleAndGlass(true);
+                actionBar.setTitle(getString(R.string.WelcomeMessage));
+            }
         }
         actionBar.setOnActionModeFactorChangeListener(() -> {
             checkUi_avatarContainerVisibility();
         });
 
         ActionBarMenu menu = actionBar.createMenu();
-        menu.setCenteredTitle(isTitleCentered() && chatMode != MODE_QUICK_REPLIES);
+        menu.setCenteredTitle(!useMaterialWelcomeHeader() && isTitleCentered() && chatMode != MODE_QUICK_REPLIES);
 
         if (isThreadChat() && threadMessageId != 0 && !isTopic) {
             viewInChatItem = menu.addItem(nkbtn_view_in_chat, R.drawable.msg_viewreplies);
@@ -5628,12 +5635,12 @@ public class ChatActivity extends BaseFragment implements
             actionBar.setReserveTitleMenuSlot(true);
             actionBar.setChatAvatarContainer(avatarContainer);
             avatarContainer.setActionBar(actionBar);
-        } else if (chatMode == MODE_WELCOME_MESSAGES) {
+        } else if (chatMode == MODE_WELCOME_MESSAGES && !useMaterialWelcomeHeader()) {
             actionBar.setChatAvatarContainer(avatarContainer);
             actionBar.setForcedMenuWidth(dp(46));
             actionBar.doNotDrawGlassMenu = true;
             avatarContainer.setActionBar(actionBar);
-        } else if (isComments) {
+        } else if (isComments && !useMaterialWelcomeHeader()) {
             actionBar.setChatAvatarContainer(avatarContainer);
             actionBar.setForcedMenuMinWidth(dp(46));
             avatarContainer.setActionBar(actionBar);
@@ -9352,7 +9359,7 @@ public class ChatActivity extends BaseFragment implements
         // left button action end
         bottomViewsVisibilityController.setViewVisible(MESSAGE_ACTION_CONTAINER, false, false);
         final int actionInset = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
-                ? Math.max(0, app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin()
+                ? Math.max(0, app.exteraless.appearance.ChatHeaderUiHelper.getInputEdgeMargin()
                         - dp(ChatActivityBlurredRoundButton.CLICK_ZONE_MARGIN + 1)) : 0;
         actionsButtonsLayout.setPadding(actionInset, dp(56), actionInset, 0);
         actionsButtonsLayout.setClipToPadding(false);
@@ -11129,7 +11136,7 @@ public class ChatActivity extends BaseFragment implements
         topPanelLayout.setPriority(topChatPanelView, 2);
         topPanelLayout.setDebugName(topChatPanelView, "top chat panel view");
         topPanelLayout.setIndependentBackground(topChatPanelView, () -> solidPanels
-                ? app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(getResourceProvider())
+                ? app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(getResourceProvider())
                 : getThemedColor(Theme.key_chat_messagePanelBackground));
 
         reportSpamButton = new TextView(getContext());
@@ -11164,7 +11171,7 @@ public class ChatActivity extends BaseFragment implements
         topPanelLayout.setDebugName(emojiStatusSpamHint, "emoji status spam hint");
         if (solidPanels) {
             topPanelLayout.setIndependentBackground(emojiStatusSpamHint,
-                    () -> app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(getResourceProvider()));
+                    () -> app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(getResourceProvider()));
             emojiStatusSpamHint.setPadding(dp(12), dp(9), dp(12), dp(9));
         }
 
@@ -11312,7 +11319,7 @@ public class ChatActivity extends BaseFragment implements
 
             @Override
             protected int getGlassMenuFillColor() {
-                return app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(themeDelegate);
+                return app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(themeDelegate);
             }
 
         };
@@ -12220,7 +12227,7 @@ public class ChatActivity extends BaseFragment implements
             selectedMessagesCountTextView.setPadding(dp(8), 0, dp(8), 0);
             selectedMessagesCountTextView.setEllipsizeByGradient(false);
             selectedMessagesCountTextView.setBackground(Theme.createRoundRectDrawable(dp(23),
-                    app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(getResourceProvider())));
+                    app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(getResourceProvider())));
         }
         LinearLayout.LayoutParams counterParams = LayoutHelper.createLinear(0, counterPill ? 46 : LayoutHelper.MATCH_PARENT,
                 1.0f, 68, 0, 4, 0);
@@ -12504,7 +12511,7 @@ public class ChatActivity extends BaseFragment implements
             protected void onDraw(Canvas canvas) {
                 super.onDraw(canvas);
                 if (separateSearch) {
-                    searchPlatePaint.setColor(app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(getResourceProvider()));
+                    searchPlatePaint.setColor(app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(getResourceProvider()));
                     float radius = getHeight() / 2f;
                     canvas.drawRoundRect(0, 0, getWidth(), getHeight(), radius, radius, searchPlatePaint);
                 }
@@ -13809,7 +13816,7 @@ public class ChatActivity extends BaseFragment implements
         final float left = 0;
         final float right = panel.getWidth();
         if (right < dp(60)) return;
-        int color = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(themeDelegate);
+        int color = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(themeDelegate);
         if (panel.isPressed()) {
             color = ColorUtils.blendARGB(color, getThemedColor(Theme.key_chat_topPanelTitle), .08f);
         }
@@ -23012,7 +23019,10 @@ public class ChatActivity extends BaseFragment implements
             }
             avatarContainer.setMateriallessGift(chatMode == MODE_DEFAULT && owner instanceof TLRPC.User user
                     ? app.exteraless.gifts.MateriallessGifts.badge(user.id) : null);
-            final List<com.exteragram.messenger.api.dto.BadgeDTO> titleBadges = com.exteragram.messenger.badges.BadgesController.INSTANCE.getBadges(owner);
+            // The welcome editor's label is not the chat's display name, so it must not
+            // inherit a supporter seal or its tap action from the underlying channel.
+            final List<com.exteragram.messenger.api.dto.BadgeDTO> titleBadges = chatMode == MODE_WELCOME_MESSAGES
+                    ? Collections.emptyList() : com.exteragram.messenger.badges.BadgesController.INSTANCE.getBadges(owner);
             final long[] titleBadgeIds = new long[titleBadges.size()];
             for (int i = 0; i < titleBadgeIds.length; i++) {
                 titleBadgeIds[i] = titleBadges.get(i).getDocumentId();
@@ -35017,7 +35027,7 @@ public class ChatActivity extends BaseFragment implements
 
     private void applySearchButtonPlate(View button) {
         if (!app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) return;
-        int fill = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(getResourceProvider());
+        int fill = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(getResourceProvider());
         Drawable plate = Theme.createSimpleSelectorRoundRectDrawable(dp(24), fill, getThemedColor(Theme.key_listSelector));
         button.setBackground(new android.graphics.drawable.InsetDrawable(plate, dp(2)));
     }
@@ -53744,6 +53754,11 @@ public class ChatActivity extends BaseFragment implements
         return chatMode == MODE_DEFAULT && messageObject != null && messageObject.isWelcomeAnchored();
     }
 
+    private boolean useMaterialWelcomeHeader() {
+        return chatMode == MODE_WELCOME_MESSAGES
+                && app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+    }
+
     private boolean isTitleCentered() {
         return canShowCenteredTitle(this);
     }
@@ -54187,6 +54202,11 @@ public class ChatActivity extends BaseFragment implements
 
     private void checkUi_avatarContainerVisibility() {
         if (avatarContainer != null) {
+            if (useMaterialWelcomeHeader()) {
+                // Never re-show the old peer label after leaving message selection.
+                avatarContainer.setVisibility(View.GONE);
+                return;
+            }
             final float factor1 = 1f - actionBar.getActionModeFactor();
             final boolean commentMotion = actionBar.useCommentSearchTransition();
             final float searchProgress = animatorSearchFieldVisibility.getFloatValue();

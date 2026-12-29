@@ -30,6 +30,8 @@ final class LiveProfileCover {
     private final int[] colors = new int[3];
     private int lastCover = -1, lastBase, lastInk;
     private boolean lastPeer;
+    private LiveProfileCover secondaryArt;
+    private float layerOpacity = 1f;
 
     private void palette(int cover, int base, int ink, boolean peer) {
         if (cover == lastCover && base == lastBase && ink == lastInk && peer == lastPeer) return;
@@ -55,7 +57,27 @@ final class LiveProfileCover {
 
     void draw(Canvas canvas, int cover, float w, float h, int base, int ink,
               boolean peer, long elapsed, float tiltX, float tiltY) {
+        drawLayer(canvas, cover, w, h, base, ink, peer, elapsed, tiltX, tiltY, 1f);
+    }
+
+    /** Both hosts share the same composition and one motion clock. Keep each palette cached. */
+    void drawStyle(Canvas canvas, int style, float w, float h, int base, int ink,
+                   boolean peer, long elapsed, float tiltX, float tiltY) {
+        int cover = ProfileStudioStyle.cover(style), secondary = ProfileStudioStyle.secondCover(style);
+        if (!ProfileStudioStyle.isLive(secondary)) {
+            draw(canvas, cover, w, h, base, ink, peer, elapsed, tiltX, tiltY);
+            return;
+        }
+        // Blend the ambient layers without making the foreground text or peer gradient less readable.
+        drawLayer(canvas, cover, w, h, base, ink, peer, elapsed, tiltX, tiltY, .80f);
+        if (secondaryArt == null) secondaryArt = new LiveProfileCover();
+        secondaryArt.drawLayer(canvas, secondary, w, h, base, ink, peer, elapsed, tiltX, tiltY, .75f);
+    }
+
+    private void drawLayer(Canvas canvas, int cover, float w, float h, int base, int ink,
+                           boolean peer, long elapsed, float tiltX, float tiltY, float opacity) {
         if (!ProfileStudioStyle.isLive(cover) || w <= 0 || h <= 0) return;
+        layerOpacity = opacity;
         palette(cover, base, ink, peer);
         final float phase = (float) (2 * Math.PI * Math.floorMod(elapsed, LOOP_MS) / LOOP_MS);
         final float dx = tiltX * w * .045f, dy = tiltY * h * .045f;
@@ -77,7 +99,7 @@ final class LiveProfileCover {
                     ribbon.cubicTo(w * .6f + dx, cy + h * .52f, w * .25f + dx, cy - h * .23f, -w * .10f, cy + h * .20f);
                     ribbon.close();
                     paint.setColor(colors[i]);
-                    paint.setAlpha(peer ? 25 : 66 - 8 * i);
+                    paint.setAlpha(Math.round((peer ? 25 : 66 - 8 * i) * layerOpacity));
                     canvas.drawPath(ribbon, paint);
                 }
                 break;
@@ -108,7 +130,7 @@ final class LiveProfileCover {
         glows[index].setLocalMatrix(matrix);
         paint.setColor(Color.WHITE);
         paint.setShader(glows[index]);
-        paint.setAlpha(alpha);
+        paint.setAlpha(Math.round(alpha * layerOpacity));
         canvas.drawRect(x - rx, y - ry, x + rx, y + ry, paint);
         paint.setShader(null);
     }
@@ -131,7 +153,7 @@ final class LiveProfileCover {
                 fade = .25f + .75f * (.5f + .5f * sin(phase * (4 + i % 4) + random(i, 3) * 6.28f));
             }
             float r = unit * (.0025f + .0055f * random(i, 4));
-            paint.setAlpha((int) ((peer ? 50 : 72) * fade));
+            paint.setAlpha((int) ((peer ? 50 : 72) * fade * layerOpacity));
             if (i % 7 == 0) sparkle(canvas, x, y, r * 2f);
             else canvas.drawCircle(x, y, r, paint);
         }

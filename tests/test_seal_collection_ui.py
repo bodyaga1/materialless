@@ -8,7 +8,11 @@ def test_profile_collection_row_and_click():
     profile = (JAVA / "org/telegram/ui/ProfileActivity.java").read_text()
     rows = java_block(profile, "public void updateRowsIds()")
     assert "sealCollectionRow = -1;" in rows
-    assert "collectionOf(userId).isEmpty()" in rows
+    assert "shouldShowSealCollection()" in rows
+    helper = java_block(profile, "private boolean shouldShowSealCollection()")
+    assert "collectionOf(userId).isEmpty()" in helper
+    assert "transferOwnershipReady()" in helper and "lastKnownSealCollectionOwner == userId" in helper
+    assert "lastKnownSealCollectionOwner = 0" in helper
     assert "sealCollectionRow = rowCount++" in rows
     assert "new app.exteraless.badges.ProfileSealCollectionCard" in profile
     assert "new app.exteraless.badges.SealCollectionActivity(userId)" in profile

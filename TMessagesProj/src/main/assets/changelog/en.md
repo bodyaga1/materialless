@@ -1206,6 +1206,45 @@
 **Build**
 - Beta 8 includes all changes from Betas 1–7 and Stable 1.9.3. Android build code 1369; Stable is unchanged.
 
+
+**Version and changelog**
+- Beta numbers and changelog pages now follow actual published releases rather than maintenance commits. The 1.9.4 history maps Beta 1–13 to their own changes, and this build displays Beta 14 without duplicate v14/v15/v16 pages.
+- Android build code 1375; Stable is unchanged.
+
+**Interface**
+- Improved liquid opening and closing motion for three-dot menus, including chat selection and shared profile, chat, and settings header menus.
+- Redesigned channel-leave and delete confirmations: Material 3 Expressive bottom sheet, equal-width buttons, and a warning and action that change with the delete-for-everyone option. Existing permissions and ownership confirmations remain intact.
+- Channel type settings use separate circular back and confirmation buttons, a centered title plate, and current theme colors.
+- The bottom channel activity-log settings and help controls match the materialless style.
+- The welcome messages editor header is aligned with the other chat screens; the synthetic title no longer displays an unrelated seal.
+- The profile collection fits all seals in a responsive grid without clipping. While ownership is being verified, a sync state replaces the incomplete count.
+- Seal number entry and early participation verification use readable inputs and separate sections while retaining authority checks and eligibility criteria.
+- Improved renewal of signed transferable-seal ownership data to avoid gaps caused by late refreshes. Signature, expiry and actual-owner checks are preserved.
+- Profile Studio supports combinations of up to two different live covers with a joint preview.
+- Added three header formats with visual previews: materialless, Profile Studio and Telegram. Shared headers, profiles, settings and media viewers use the chosen parameters without changing existing actions or theme colors.
+- Removed duplicate dimming at the top and bottom of the closing chat during an interactive back swipe; the preceding screen retains its normal shading.
+- The trusted plugin access confirmation (Hooks and app modification) uses Material 3 Expressive. Clear warnings and explicit consent remain; a stale confirmation or missing host cannot grant access.
+
+## 1.9.4-beta.14
+
+**Version and changelog**
+- Beta numbers and changelog pages now follow actual published releases rather than maintenance commits. The 1.9.4 history maps Beta 1–13 to their own changes, and this build displays Beta 14 without duplicate v14/v15/v16 pages.
+- Android build code 1375; Stable is unchanged.
+
+**Interface**
+- Improved liquid opening and closing motion for three-dot menus, including chat selection and shared profile, chat, and settings header menus.
+- Redesigned channel-leave and delete confirmations: Material 3 Expressive bottom sheet, equal-width buttons, and a warning and action that change with the delete-for-everyone option. Existing permissions and ownership confirmations remain intact.
+- Channel type settings use separate circular back and confirmation buttons, a centered title plate, and current theme colors.
+- The bottom channel activity-log settings and help controls match the materialless style.
+- The welcome messages editor header is aligned with the other chat screens; the synthetic title no longer displays an unrelated seal.
+- The profile collection fits all seals in a responsive grid without clipping. While ownership is being verified, a sync state replaces the incomplete count.
+- Seal number entry and early participation verification use readable inputs and separate sections while retaining authority checks and eligibility criteria.
+- Improved renewal of signed transferable-seal ownership data to avoid gaps caused by late refreshes. Signature, expiry and actual-owner checks are preserved.
+- Profile Studio supports combinations of up to two different live covers with a joint preview.
+- Added three header formats with visual previews: materialless, Profile Studio and Telegram. Shared headers, profiles, settings and media viewers use the chosen parameters without changing existing actions or theme colors.
+- Removed duplicate dimming at the top and bottom of the closing chat during an interactive back swipe; the preceding screen retains its normal shading.
+- The trusted plugin access confirmation (Hooks and app modification) uses Material 3 Expressive. Clear warnings and explicit consent remain; a stale confirmation or missing host cannot grant access.
+
 ## 1.9.4-beta.13
 
 **Collectible seals**

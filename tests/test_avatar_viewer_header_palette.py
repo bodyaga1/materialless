@@ -29,8 +29,8 @@ def test_avatar_opening_forwards_the_origin_theme():
     assert 'useMaterialProfileViewer() || useMaterialMediaHeader() || materialPickerHeaderStyled || useMaterialPickerHeader()' in update
     assert 'checkActionBarStyle()' in update
     simple = (UI / 'ActionBar/SimpleActionBar.java').read_text()
-    assert 'ChatHeaderUiHelper.getButtonFillColor(resourcesProvider)' in java_block(simple, 'private void drawSolidCircle(')
-    assert 'ChatHeaderUiHelper.getButtonIconColor(resourcesProvider)' in java_block(simple, 'private void resolveColors()')
+    assert 'ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider)' in java_block(simple, 'private void drawSolidCircle(')
+    assert 'ChatHeaderUiHelper.getHeaderButtonIconColor(resourcesProvider)' in java_block(simple, 'private void resolveColors()')
 
 
 def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
@@ -45,6 +45,12 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
     ))
     helper_methods = '\n'.join(java_block(helper, method) for method in (
         'public static int getButtonFillColor(', 'public static int getButtonIconColor(',
+        'public static int getHeaderButtonFillColor(Theme.ResourcesProvider provider)',
+        'public static int getHeaderButtonFillColor(Theme.ResourcesProvider provider, int style)',
+        'public static int getHeaderButtonIconColor(Theme.ResourcesProvider provider)',
+        'public static int getHeaderButtonIconColor(Theme.ResourcesProvider provider, int style)',
+        'public static int getHeaderOutlineColor(Theme.ResourcesProvider provider)',
+        'public static int getHeaderOutlineColor(Theme.ResourcesProvider provider, int style)',
     )).replace('org.telegram.ui.ActionBar.Theme', 'Theme').replace('androidx.core.graphics.ColorUtils', 'ColorUtils')
     harness = tmp_path / 'AvatarHeaderPalette.java'
     harness.write_text('''import java.util.ArrayList;
@@ -58,6 +64,11 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
             }
             static double channel(int c) {
                 double n=c/255.0; return n<=.04045?n/12.92:Math.pow((n+.055)/1.055,2.4);
+            }
+            static int blendARGB(int a,int b,float f) {
+                int result=0;
+                for(int shift=0;shift<=24;shift+=8)result|=Math.round(((a>>>shift)&255)*(1-f)+((b>>>shift)&255)*f)<<shift;
+                return result;
             }
             static double calculateContrast(int a,int b) {
                 double x=calculateLuminance(a)+.05,y=calculateLuminance(b)+.05;
@@ -76,7 +87,11 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
             static Theme active=new Theme();boolean night;
             static Theme getActiveTheme(){return active;}boolean isMonetNight(){return night;}
         }
-        static class ChatHeaderUiHelper {''' + helper_methods + '''}
+        static class ChatHeaderUiHelper {
+            static int style=0;
+            static int getHeaderStyle(){return style;}
+            static int getEdgeMargin(){return style==1?16:style==2?4:10;}
+        ''' + helper_methods + '''}
         static class app {
             static class exteraless {
                 static class features {static class BuiltInFeatures {
@@ -122,7 +137,8 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
             boolean enabled,profile;int surface,text,secondary;
             View pickerCounter;
             void setMaterialPickerCounter(View counter){pickerCounter=counter;}
-            void setMaterialHeader(boolean e,boolean p,int s,int t,int y){enabled=e;profile=p;surface=s;text=t;secondary=y;}
+            int outline;
+            void setMaterialHeader(boolean e,boolean p,int s,int t,int y,int o){enabled=e;profile=p;surface=s;text=t;secondary=y;outline=o;}
         }
         static class Paint {int color;void setColor(int c){color=c;}}
         static class Background {int color;void setViewerColor(int c){color=c;}}
@@ -151,10 +167,10 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
         Object setAvatarFor;int navColor;
         View photosCounterView=new View();
         boolean pickerStyled;int pickerSurface,pickerInk;
-        void updatePickerHeaderControls(boolean enabled,int surface,int text){pickerStyled=enabled;pickerSurface=surface;pickerInk=text;}
+        void updatePickerHeaderControls(boolean enabled,int surface,int text,int outline){pickerStyled=enabled;pickerSurface=surface;pickerInk=text;}
 
-        Drawable createMediaHeaderCircle(int surface,int text){return new Drawable(surface,text);}
-        Drawable createProfileHeaderCircle(int surface,int text){return new Drawable(surface,text);}
+        Drawable createMediaHeaderCircle(int surface,int text,int outline){return new Drawable(surface,text);}
+        Drawable createProfileHeaderCircle(int surface,int text,int outline){return new Drawable(surface,text);}
         void setItemVisible(View v,boolean visible,boolean animated){}
         void animateNavBarColorTo(int c,boolean b){navColor=c;}
     ''' + methods + '''
@@ -245,6 +261,17 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
             v.imagesArrLocals.clear();v.editing=false;v.imagesArr.add(1);
             v.checkActionBarStyle();check(!v.pickerStyled && v.actionBarContainer.pickerCounter==null,
                  "viewer reuse removes picker controls");
+            for(int preset:new int[]{1,2}) {
+                ChatHeaderUiHelper.style=preset;
+                v.checkActionBarStyle();
+                int expectedFill=ChatHeaderUiHelper.getHeaderButtonFillColor(light);
+                check(v.actionBarContainer.surface==expectedFill && v.actionBarBackButton.background.surface==expectedFill,
+                      "viewer applies selected theme surface");
+                check(v.actionBarContainer.outline==ChatHeaderUiHelper.getHeaderOutlineColor(light), "selected outline");
+                check(v.actionBarBackButton.translation==(preset==1?11:-1), "selected physical edge");
+                check(v.menu.translation==-v.actionBarBackButton.translation, "symmetric menu edge");
+            }
+            ChatHeaderUiHelper.style=0;
             app.exteraless.features.BuiltInFeatures.enabled=false;
             v.checkActionBarStyle();
             check(v.actionBarBackButton.background==v.actionBarBackButtonDrawableDeafult &&

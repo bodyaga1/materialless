@@ -677,7 +677,7 @@ public final class ExpressiveSettings {
 
         @Override protected void onDraw(Canvas canvas) {
             motion.setEnabled(active);
-            art.draw(canvas, ProfileStudioStyle.cover(style), getWidth(), getHeight(), base, ink, peer,
+            art.drawStyle(canvas, style, getWidth(), getHeight(), base, ink, peer,
                     motion.time(), motion.x(), motion.y());
         }
 

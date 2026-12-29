@@ -128,7 +128,9 @@ public final class SealCollectionActivity extends BaseFragment {
         TextView heading = ExpressiveStyle.label(context, own() ? tr("Моя коллекция", "My collection")
                 : peer == null ? title() : UserObject.getUserName(peer), 26, colors.text, true);
         content.addView(heading, new LinearLayout.LayoutParams(-1, -2));
-        TextView count = ExpressiveStyle.label(context, collection.size() + " / " + SupporterBadge.Kind.values().length
+        TextView count = ExpressiveStyle.label(context, peer != null && !transferReady
+                ? tr("Проверяем коллекцию…", "Checking collection…")
+                : collection.size() + " / " + SupporterBadge.Kind.values().length
                 + " · " + tr("Полученные печати", "Collected seals"), 15, colors.secondary, false);
         content.addView(count, ExpressiveStyle.row(-1, -2, 0, 6));
         if (own()) {

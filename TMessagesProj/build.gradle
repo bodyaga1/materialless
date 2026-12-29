@@ -59,6 +59,10 @@ try {
 } catch (Exception ignored) {}
 def buildVersionBase = System.getenv('BUILD_VERSION_BASE')?.trim() ?: appVersionName
 def buildVersionSuffix = System.getenv('BUILD_VERSION_SUFFIX')?.trim() ?: ''
+// Public Beta numbering is resolved from releases, never from internal commit counts.
+if (buildVersionSuffix ==~ /-beta\.\d+/) {
+    appSubVersion = buildVersionSuffix.substring('-beta.'.length()).toInteger()
+}
 // Opt-in aggregate usage counter. Empty is the safe default for every build.
 def activeInstallsUrl = (System.getenv('MATERIALLESS_ACTIVE_INSTALLS_URL') ?: findProperty('MATERIALLESS_ACTIVE_INSTALLS_URL') ?: '').toString().trim()
 if (activeInstallsUrl) {
@@ -71,7 +75,7 @@ if (activeInstallsUrl) {
 }
 def buildVersionName = buildVersionBase + buildVersionSuffix
 def verName = "${buildVersionName}${shortCommit ? "-${shortCommit}" : ''}"
-def verCode = 1374
+def verCode = 1375
 
 def releaseVersionLabel = buildVersionSuffix ? buildVersionName : "${buildVersionBase} v${appSubVersion}"
 tasks.register('writeReleaseMetadata') {
@@ -116,6 +120,9 @@ def generateRevisionNotes = tasks.register('generateRevisionNotes', Exec) {
     workingDir rootProject.projectDir
     commandLine(chaquopyBuildPython ?: (OperatingSystem.current().isWindows() ? 'python' : 'python3'),
             rootProject.file('.github/scripts/revision_notes.py'), revisionNotesDir.get().dir('changelog').asFile)
+    if (buildVersionSuffix ==~ /-beta\.\d+/) {
+        args '--beta-version', buildVersionName
+    }
     outputs.dir(revisionNotesDir)
     outputs.upToDateWhen { false }
 }

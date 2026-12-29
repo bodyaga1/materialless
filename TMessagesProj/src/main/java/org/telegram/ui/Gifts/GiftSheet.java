@@ -775,7 +775,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
             int inset = dp(ResaleGiftsFragment.BalancePill.GLASS_PADDING_DP);
             int edge = app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
             Drawable plate = app.exteraless.settingslist.ExpressiveStyle.shape(
-                    app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider), 23, 23);
+                    app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider), 23, 23);
             int contentLeft = balanceView.getPaddingLeft();
             int contentRight = balanceView.getPaddingRight();
             balanceView.setBackground(new android.graphics.drawable.InsetDrawable(plate, inset, inset, inset, inset));

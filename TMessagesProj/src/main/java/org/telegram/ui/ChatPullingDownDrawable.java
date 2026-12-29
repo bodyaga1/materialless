@@ -948,7 +948,7 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
 
     private void drawHintPlate(Canvas canvas, float left, float y, int width, int height, float alpha) {
         if (!app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) return;
-        int color = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider);
+        int color = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider);
         hintPlatePaint.setColor(color);
         hintPlatePaint.setAlpha(Math.round(Color.alpha(color) * Math.max(0f, Math.min(1f, alpha))));
         int h = AndroidUtilities.dp(12), v = AndroidUtilities.dp(5);

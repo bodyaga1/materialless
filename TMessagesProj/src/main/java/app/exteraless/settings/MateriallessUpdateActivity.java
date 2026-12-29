@@ -425,7 +425,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
             params.height = headerHeight;
             headerBackdrop.setLayoutParams(params);
         }
-        final int edge = ChatHeaderUiHelper.getEdgeMargin();
+        final int edge = ChatHeaderUiHelper.getInputEdgeMargin();
         bottomBar.setPadding(edge, edge, edge, insetBottom + edge);
         updateListInsets();
         updateContentPadding();

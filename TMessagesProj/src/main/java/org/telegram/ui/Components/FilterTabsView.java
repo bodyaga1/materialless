@@ -386,7 +386,7 @@ public class FilterTabsView extends FrameLayout implements NotificationCenter.No
                     : currentTab.id == id2 && changingSelection ? 1f - animatingIndicatorProgress : 0f;
             final float selected = Math.max(0f, Math.min(1f, selection));
             final int folderSurface = materialFolderButtons
-                    ? app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider) | 0xff000000 : 0;
+                    ? app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider) | 0xff000000 : 0;
             final int folderAccent = materialFolderButtons ? Theme.getColor(Theme.key_chat_messagePanelSend, resourcesProvider) | 0xff000000 : 0;
             final int activeInk = materialFolderButtons ? app.exteraless.settingslist.ExpressiveStyle.ink(folderAccent) : 0;
             if (currentTab.id == id1) {
@@ -1954,7 +1954,7 @@ public class FilterTabsView extends FrameLayout implements NotificationCenter.No
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         if (solidFill && !materialFolderButtons) {
-            final int color = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider);
+            final int color = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider);
             solidFillPaint.setColor(color);
             solidFillRect.set(dp(6.666f), dp(6.666f), getWidth() - dp(6.666f), getHeight() - dp(6.666f));
             final float r = Math.min(solidFillRect.height() / 2f, AndroidUtilities.dpf2(com.exteragram.messenger.ExteraConfig.getPillRadius(16)) + dp(2.5f));

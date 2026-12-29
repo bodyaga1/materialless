@@ -94,6 +94,176 @@ class BadgesRepositoryTest {
         assert repo.badgesOf(12).get(0).getDocumentId() == doc;
         assert BadgesController.INSTANCE.getApiBadgeSource().getBadge(12, true).getDocumentId() == doc;
     }
+    static void waitFor(java.util.function.BooleanSupplier condition) throws Exception {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (!condition.getAsBoolean() && System.nanoTime() < end) {
+            Runnable task = AndroidUtilities.ui.poll(20, TimeUnit.MILLISECONDS);
+            if (task != null) task.run();
+        }
+        assert condition.getAsBoolean() : "timed out waiting for transfer response";
+    }
+
+    static JSONObject signedTransfer(String key, long revision, String digest, long version, long issued,
+                                     JSONArray rows) throws Exception {
+        long expires = issued + 90_000;
+        StringBuilder text = new StringBuilder("materialless-seal-transfer-v1\n").append(revision).append('\n')
+                .append(digest).append('\n').append(version).append('\n').append(issued).append('\n').append(expires).append('\n');
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.getJSONObject(i);
+            text.append(row.getLong("origin")).append('|').append(row.getString("caption")).append('|')
+                    .append(row.getLong("holder")).append('|').append(row.getLong("sequence")).append('|')
+                    .append(row.getLong("invalidated")).append('\n');
+        }
+        return new JSONObject().put("revision",revision).put("catalogue",digest).put("version",version)
+                .put("issued",issued).put("expires",expires).put("rows",rows)
+                .put("signature",BadgesCrypto.sign(key,text.toString()));
+    }
+
+    static void exerciseTransferRefresh() throws Exception {
+        Class<?> ledger = Class.forName("app.exteraless.badges.SealTransferLedger");
+        var current = ledger.getDeclaredField("current"); current.setAccessible(true);
+        var due = ledger.getDeclaredField("nextCheck"); due.setAccessible(true);
+        var loading = ledger.getDeclaredField("loading"); loading.setAccessible(true);
+        var refresh = ledger.getDeclaredMethod("refresh", boolean.class); refresh.setAccessible(true);
+        var verifier = ledger.getDeclaredField("verification"); verifier.setAccessible(true);
+        Class<?> verified = Class.forName("app.exteraless.badges.SealTransferLedger$Verified");
+        var deadline = verified.getDeclaredField("validUntil"); deadline.setAccessible(true);
+        Class<?> snapshot = Class.forName("app.exteraless.badges.BadgesRepository$Snapshot");
+        var snapshotCtor = snapshot.getDeclaredConstructor(String.class,long.class,int.class,boolean.class,TreeMap.class);
+        snapshotCtor.setAccessible(true);
+        var fingerprint = snapshot.getDeclaredField("fingerprint"); fingerprint.setAccessible(true);
+        var install = BadgesRepository.class.getDeclaredMethod("install",snapshot); install.setAccessible(true);
+        var queue = app.exteraless.premium.SharedLocalPremium.proofRequests;
+        app.exteraless.premium.SharedLocalPremium.captureProof = true;
+        String key = System.getProperty("materialless.fixture.transfer"), digest = "a".repeat(64), nextDigest = "b".repeat(64);
+        TreeMap<Long,BadgesRepository.Entry> entries = new TreeMap<>();
+        java.time.LocalDate date = java.time.LocalDate.parse("2026-12-29");
+        ArrayList<BadgesRepository.Badge> source = new ArrayList<>();
+        for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
+            source.add(new BadgesRepository.Badge(0,new SupporterBadge(kind,1,date).caption()));
+        }
+        entries.put(10L,new BadgesRepository.Entry(10,source));
+        Object initial = snapshotCtor.newInstance(base,200L,15,true,entries);
+        fingerprint.set(initial,digest);
+        install.invoke(repo,initial);
+        assert !repo.transferOwnershipReady() && repo.collectionOf(10).size() == 3;
+        waitFor(() -> !queue.isEmpty());
+
+        try {
+            // First read may already be 15s old at the Worker. Renew before
+            // the 75s remaining lease expires, rather than at the 60s tick.
+            long issued = System.currentTimeMillis()-14_000;
+            JSONObject first = signedTransfer(key,200,digest,1,issued,new JSONArray());
+            queue.remove().done(first,null);
+            waitFor(() -> repo.transferOwnershipReady());
+            assert repo.collectionOf(10).size()==7;
+            long oldDeadline = deadline.getLong(current.get(null));
+            long next = due.getLong(null);
+            assert oldDeadline - next >= 39_000 : "no early renewal margin";
+            assert next > SystemClock.now && next - SystemClock.now <= 40_000;
+
+            // Network error and invalid signature retain the current verified
+            // ownership for its original lease, including the name/profile.
+            SystemClock.now=next;
+            refresh.invoke(null,false);
+            waitFor(() -> !queue.isEmpty());
+            queue.remove().done(null,"network");
+            assert repo.transferOwnershipReady() && repo.collectionOf(10).size()==7;
+            assert deadline.getLong(current.get(null))==oldDeadline;
+            assert due.getLong(null)-SystemClock.now <= 5_000;
+            long display = repo.displayVersion();
+            SystemClock.now=due.getLong(null);
+            refresh.invoke(null,false);
+            waitFor(() -> !queue.isEmpty());
+            queue.remove().done(new JSONObject(first.toString()).put("version",99),null);
+            waitFor(() -> {
+                try {return !loading.getBoolean(null);} catch (Exception e) {throw new RuntimeException(e);}
+            });
+            assert repo.transferOwnershipReady() && repo.collectionOf(10).size()==7;
+            assert repo.displayVersion()==display && deadline.getLong(current.get(null))==oldDeadline;
+
+            // A genuine same-state renewal avoids reconstructing the profile.
+            SystemClock.now=due.getLong(null);
+            refresh.invoke(null,false);
+            waitFor(() -> !queue.isEmpty());
+            long newerIssued=System.currentTimeMillis();
+            JSONObject renewed=signedTransfer(key,200,digest,1,newerIssued,new JSONArray());
+            queue.remove().done(renewed,null);
+            waitFor(() -> {
+                try {return !loading.getBoolean(null);} catch (Exception e) {throw new RuntimeException(e);}
+            });
+            long renewedDeadline=deadline.getLong(current.get(null));
+            assert renewedDeadline>oldDeadline && repo.displayVersion()==display;
+            // A switch of Telegram accounts cannot change the contents of
+            // the globally signed catalogue/proof or leak another owner's badge.
+            org.telegram.messenger.UserConfig.selectedAccount=1;
+            SystemClock.now+=2_000;
+            refresh.invoke(null,true);
+            waitFor(() -> !queue.isEmpty());
+            queue.remove().done(renewed,null);
+            waitFor(() -> {
+                try {return !loading.getBoolean(null);} catch (Exception e) {throw new RuntimeException(e);}
+            });
+            assert deadline.getLong(current.get(null))==renewedDeadline;
+            assert repo.collectionOf(10).size()==7 && repo.collectionOf(11).isEmpty();
+
+            // Verified later ownership replaces, never mixes with, the old one.
+            SupporterBadge orbit=new SupporterBadge(SupporterBadge.Kind.ORBIT,1,date);
+            JSONObject moved=new JSONObject().put("origin",10L).put("caption",orbit.caption()).put("holder",11L)
+                    .put("sequence",1).put("invalidated",0);
+            JSONObject moveProof=signedTransfer(key,200,digest,2,newerIssued+1,new JSONArray().put(moved));
+            refresh.invoke(null,true);
+            waitFor(() -> !queue.isEmpty()); queue.remove().done(moveProof,null);
+            waitFor(() -> repo.collectionOf(11).contains(orbit));
+            assert repo.collectionOf(10).size()==6;
+            // A replay of version 1 cannot restore the original owner.
+            refresh.invoke(null,true);
+            waitFor(() -> !queue.isEmpty()); queue.remove().done(renewed,null);
+            waitFor(() -> {
+                try {return !loading.getBoolean(null);} catch (Exception e) {throw new RuntimeException(e);}
+            });
+            assert repo.collectionOf(11).contains(orbit) && repo.collectionOf(10).size()==6;
+            // Even a signed conflicting version 2 state is inadmissible.
+            JSONObject conflicting=signedTransfer(key,200,digest,2,newerIssued+2,
+                    new JSONArray().put(new JSONObject(moved.toString()).put("holder",12)));
+            refresh.invoke(null,true);
+            waitFor(() -> !queue.isEmpty()); queue.remove().done(conflicting,null);
+            waitFor(() -> {
+                try {return !loading.getBoolean(null);} catch (Exception e) {throw new RuntimeException(e);}
+            });
+            assert repo.collectionOf(11).contains(orbit) && repo.collectionOf(12).isEmpty();
+
+            // A newer proof with a different catalogue cannot be combined
+            // with old origins. Catalogue sync is requested immediately.
+            JSONObject tombstone=new JSONObject(moved.toString()).put("invalidated",1);
+            JSONObject newer=signedTransfer(key,201,nextDigest,3,newerIssued+3,new JSONArray().put(tombstone));
+            refresh.invoke(null,true);
+            waitFor(() -> !queue.isEmpty()); queue.remove().done(newer,null);
+            waitFor(() -> !repo.transferOwnershipReady());
+            assert repo.collectionOf(10).size()==3 && repo.collectionOf(11).isEmpty();
+            Connection catalogueRead=request("GET");
+            catalogueRead.respond(503,"offline");
+            catalogueRead.worker.join(2000);
+            assert !repo.transferOwnershipReady();
+            // The matching authoritative catalogue arrives; the tombstoned
+            // seal remains absent and no former owner is restored.
+            Object matching=snapshotCtor.newInstance(base,201L,15,true,entries);
+            fingerprint.set(matching,nextDigest); install.invoke(repo,matching);
+            assert repo.transferOwnershipReady() && repo.collectionOf(10).size()==6 && repo.collectionOf(11).isEmpty();
+            long last=deadline.getLong(current.get(null));
+            SystemClock.now=last+1;
+            assert !repo.transferOwnershipReady() && repo.collectionOf(10).size()==3;
+            refresh.invoke(null,true);
+            waitFor(() -> !queue.isEmpty()); queue.remove().done(newer,null);
+            waitFor(() -> {
+                try {return !loading.getBoolean(null);} catch (Exception e) {throw new RuntimeException(e);}
+            });
+            assert !repo.transferOwnershipReady() && current.get(null)==null;
+        } finally {
+            ((ExecutorService)verifier.get(null)).shutdownNow();
+        }
+    }
+
     static void run(String scenario) throws Exception {
         String[] keys = BadgesCrypto.generateKeys();
         BadgesConfig.setKeys(keys[0], keys[1]);
@@ -734,6 +904,10 @@ class BadgesRepositoryTest {
             owner.set(null, false);
             list = repo.clientAccessRestrictions(); // no privileged draft visibility
             assert list.size() == 2 && list.get(0).denied && list.get(0).published && !list.get(0).pending();
+            return;
+        }
+        if (scenario.equals("transfer-refresh")) {
+            exerciseTransferRefresh();
             return;
         }
         if (scenario.equals("transfer-proof")) {

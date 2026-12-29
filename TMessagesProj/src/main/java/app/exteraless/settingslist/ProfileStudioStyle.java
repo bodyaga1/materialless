@@ -11,7 +11,10 @@ public final class ProfileStudioStyle {
     private static final int ORIGINAL_MASK = HIDE_WITH_PROFILE_CUSTOMIZATION - 1;
     // Keep legacy packed codes byte-for-byte; bit 9 remains reserved.
     private static final int LIVE_COVER = 1 << 10;
-    private static final int APPEARANCE_MASK = ORIGINAL_MASK | LIVE_COVER;
+    // Secondary live cover: 0 means no overlay, 1..4 correspond to live covers 4..7.
+    private static final int SECONDARY_SHIFT = 11;
+    private static final int SECONDARY_MASK = 7 << SECONDARY_SHIFT;
+    private static final int APPEARANCE_MASK = ORIGINAL_MASK | LIVE_COVER | SECONDARY_MASK;
     private static final int STYLE_MASK = APPEARANCE_MASK | HIDE_WITH_PROFILE_CUSTOMIZATION;
     public static final int[] PRESETS = {
             DEFAULT, pack(COVER_SOLID, 0, 0, true),
@@ -33,8 +36,11 @@ public final class ProfileStudioStyle {
                 | (showWithProfileCustomization ? 0 : HIDE_WITH_PROFILE_CUSTOMIZATION);
     }
     public static boolean valid(int value) {
+        int secondary = (value & SECONDARY_MASK) >> SECONDARY_SHIFT;
         return value >= 0 && (value & ~STYLE_MASK) == 0
-                && ((value >> 2) & 7) < ACCENT_COUNT;
+                && ((value >> 2) & 7) < ACCENT_COUNT
+                && (secondary == 0 || (value & LIVE_COVER) != 0 && secondary <= 4
+                        && secondary - 1 != (value & 3));
     }
     public static int resolve(int value) { return valid(value) ? value : DEFAULT; }
     public static int cover(int value) {
@@ -42,6 +48,25 @@ public final class ProfileStudioStyle {
         return (resolved & 3) + ((resolved & LIVE_COVER) == 0 ? 0 : 4);
     }
     public static boolean isLive(int cover) { return cover >= COVER_LIVE_AURORA && cover < COVER_COUNT; }
+    /** The second live decoration, or COVER_DEFAULT when no second decoration is selected. */
+    public static int secondCover(int value) {
+        int secondary = (resolve(value) & SECONDARY_MASK) >> SECONDARY_SHIFT;
+        return secondary == 0 ? COVER_DEFAULT : COVER_LIVE_AURORA + secondary - 1;
+    }
+    public static boolean hasCover(int value, int cover) {
+        return cover(value) == cover || isLive(cover) && secondCover(value) == cover;
+    }
+    /** Toggle one live decoration; a third selection is declined until a slot is freed. */
+    public static int toggleLiveCover(int value, int cover) {
+        value = resolve(value);
+        if (!isLive(cover)) return value;
+        int primary = cover(value), secondary = secondCover(value);
+        if (!isLive(primary)) return withCover(value, cover);
+        if (primary == cover) return withCover(value, secondary);
+        if (secondary == cover) return value & ~SECONDARY_MASK;
+        if (secondary != COVER_DEFAULT) return value;
+        return value | ((cover - COVER_LIVE_AURORA + 1) << SECONDARY_SHIFT);
+    }
     public static int accent(int value) { return (resolve(value) >> 2) & 7; }
     /** 0 inherits the shared app position; 1, 2, 3 select physical left, center, right. */
     public static int position(int value) { return (resolve(value) >> 5) & 3; }
@@ -62,13 +87,13 @@ public final class ProfileStudioStyle {
         return pack(cover, accent(value), position(value), list(value), showWithProfileCustomization(value));
     }
     public static int withAccent(int value, int accent) {
-        return pack(cover(value), accent, position(value), list(value), showWithProfileCustomization(value));
+        return pack(cover(value), accent, position(value), list(value), showWithProfileCustomization(value)) | (resolve(value) & SECONDARY_MASK);
     }
     public static int withPosition(int value, int position) {
-        return pack(cover(value), accent(value), position, list(value), showWithProfileCustomization(value));
+        return pack(cover(value), accent(value), position, list(value), showWithProfileCustomization(value)) | (resolve(value) & SECONDARY_MASK);
     }
     public static int withList(int value, boolean list) {
-        return pack(cover(value), accent(value), position(value), list, showWithProfileCustomization(value));
+        return pack(cover(value), accent(value), position(value), list, showWithProfileCustomization(value)) | (resolve(value) & SECONDARY_MASK);
     }
     public static int effectivePosition(int value, int inherited) {
         int position = position(value);
@@ -76,15 +101,16 @@ public final class ProfileStudioStyle {
     }
     public static String exportCode(int value) {
         if (!valid(value)) throw new IllegalArgumentException("Invalid style");
-        return String.format(java.util.Locale.ROOT, "MLP3-%03X", value);
+        return String.format(java.util.Locale.ROOT, secondCover(value) == COVER_DEFAULT ? "MLP3-%03X" : "MLP4-%04X", value);
     }
     /** -1 is invalid, with no silent fallback that would overwrite a person's draft. */
     public static int importCode(String code) {
         if (code == null) return -1;
         String trimmed = code.trim();
-        if (!trimmed.matches("(?i)(MLP1-[0-9a-f]{2}|MLP3-[0-9a-f]{3})")) return -1;
+        if (!trimmed.matches("(?i)(MLP1-[0-9a-f]{2}|MLP3-[0-9a-f]{3}|MLP4-[0-9a-f]{4})")) return -1;
         int value = Integer.parseInt(trimmed.substring(5), 16);
-        return valid(value) ? value : -1;
+        boolean dual = trimmed.regionMatches(true, 0, "MLP4-", 0, 5);
+        return valid(value) && dual == (secondCover(value) != COVER_DEFAULT) ? value : -1;
     }
     public static String preferenceKey(long owner, long peer) {
         if (owner <= 0 || peer == 0) throw new IllegalArgumentException("Missing profile identity");

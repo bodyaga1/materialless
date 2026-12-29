@@ -19,6 +19,8 @@ import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
 import android.app.DatePickerDialog;
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.content.res.Resources;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Canvas;
@@ -31,6 +33,8 @@ import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -71,6 +75,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.collection.LongSparseArray;
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.WindowInsetsCompat;
 import org.telegram.ui.recyclerview.ChatListItemAnimator;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import org.telegram.ui.recyclerview.LinearSmoothScrollerCustom;
@@ -206,6 +212,10 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
     private ChatActivityAdapter chatAdapter;
     private TextView bottomOverlayChatText;
     private ChatActivityChannelButtonsLayout bottomOverlayChat2;
+    private LinearLayout materialLogActions;
+    private LinearLayout materialLogSettings;
+    private ImageView materialLogSettingsIcon;
+    private ImageView materialLogHelp;
     private FrameLayout emptyViewContainer;
     private ChatAvatarContainer avatarContainer;
     private LinearLayout emptyLayoutView;
@@ -914,8 +924,124 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
 
     }
 
+    private void createMaterialLogActions(Context context, View.OnClickListener filterAction, View.OnClickListener helpAction) {
+        bottomOverlayChat2 = null;
+        materialLogActions = new LinearLayout(context);
+        materialLogActions.setOrientation(LinearLayout.HORIZONTAL);
+        materialLogActions.setGravity(Gravity.CENTER_VERTICAL);
+        materialLogActions.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+
+        Resources base = context.getResources();
+        Resources icons = base instanceof tw.nekomimi.nekogram.ui.icons.IconsResources ? base
+                : new tw.nekomimi.nekogram.ui.icons.IconsResources(base);
+        materialLogSettings = new LinearLayout(context);
+        materialLogSettings.setGravity(Gravity.CENTER);
+        materialLogSettings.setOrientation(LinearLayout.HORIZONTAL);
+        materialLogSettings.setPaddingRelative(dp(12), 0, dp(12), 0);
+        materialLogSettings.setContentDescription(getString(R.string.SETTINGS));
+        materialLogSettings.setFocusable(true);
+        materialLogSettings.setBackground(app.exteraless.settingslist.ExpressiveStyle.ripple(
+                app.exteraless.settingslist.ExpressiveStyle.shape(Color.TRANSPARENT, 24, 24), Color.TRANSPARENT));
+        materialLogSettingsIcon = new ImageView(context);
+        materialLogSettingsIcon.setImageDrawable(icons.getDrawable(R.drawable.msg_settings).mutate());
+        materialLogSettingsIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        materialLogSettingsIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        materialLogSettings.addView(materialLogSettingsIcon, new LinearLayout.LayoutParams(dp(24), dp(24)));
+
+        bottomOverlayChatText = new TextView(context);
+        bottomOverlayChatText.setText(getString(R.string.SETTINGS));
+        bottomOverlayChatText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        bottomOverlayChatText.setTypeface(AndroidUtilities.bold());
+        bottomOverlayChatText.setSingleLine(true);
+        bottomOverlayChatText.setEllipsize(TextUtils.TruncateAt.END);
+        bottomOverlayChatText.setGravity(Gravity.CENTER);
+        bottomOverlayChatText.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT);
+        textParams.setMarginStart(dp(8));
+        materialLogSettings.addView(bottomOverlayChatText, textParams);
+        materialLogSettings.setOnClickListener(v -> {
+            app.exteraless.appearance.TapFeedback.perform(v);
+            filterAction.onClick(v);
+        });
+        app.exteraless.appearance.MaterialMotion.pressCard(materialLogSettings, false);
+        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        settingsParams.setMarginEnd(app.exteraless.appearance.ChatHeaderUiHelper.getInputGap());
+        materialLogActions.addView(materialLogSettings, settingsParams);
+
+        materialLogHelp = new ImageView(context);
+        materialLogHelp.setImageDrawable(icons.getDrawable(R.drawable.msg_help).mutate());
+        materialLogHelp.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        materialLogHelp.setPadding(dp(12), dp(12), dp(12), dp(12));
+        materialLogHelp.setContentDescription(getString(R.string.EventLogInfoTitle));
+        materialLogHelp.setFocusable(true);
+        materialLogHelp.setBackground(app.exteraless.settingslist.ExpressiveStyle.ripple(
+                app.exteraless.settingslist.ExpressiveStyle.shape(Color.TRANSPARENT, 24, 24), Color.TRANSPARENT));
+        materialLogHelp.setOnClickListener(v -> {
+            app.exteraless.appearance.TapFeedback.perform(v);
+            helpAction.onClick(v);
+        });
+        app.exteraless.appearance.MaterialMotion.pressCard(materialLogHelp, false);
+        materialLogActions.addView(materialLogHelp, new LinearLayout.LayoutParams(dp(48), dp(48)));
+
+        // 56dp frame with 48dp controls and 4dp internal vertical margins:
+        // same 9dp bottom breathing room as the original panel.
+        contentView.addView(materialLogActions, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 56, Gravity.BOTTOM, 0, 0, 0, 5));
+        updateMaterialLogActionColors();
+        updateMaterialLogActionInsets(0, 0, AndroidUtilities.navigationBarHeight);
+    }
+
+    private void updateMaterialLogActionColors() {
+        if (materialLogActions == null) return;
+        int fill = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourceProvider) | 0xff000000;
+        int icon = app.exteraless.appearance.ChatHeaderUiHelper.getButtonIconColor(resourceProvider);
+        int text = getThemedColor(Theme.key_chat_fieldOverlayText) | 0xff000000;
+        if (androidx.core.graphics.ColorUtils.calculateContrast(text, fill) < 4.5) {
+            text = app.exteraless.settingslist.ExpressiveStyle.ink(fill);
+        }
+        tintMaterialLogSurface(materialLogSettings, fill, text);
+        tintMaterialLogSurface(materialLogHelp, fill, icon);
+        materialLogSettingsIcon.setColorFilter(icon, PorterDuff.Mode.SRC_IN);
+        materialLogHelp.setColorFilter(icon, PorterDuff.Mode.SRC_IN);
+        bottomOverlayChatText.setTextColor(text);
+    }
+
+    private static void tintMaterialLogSurface(View button, int fill, int ink) {
+        RippleDrawable ripple = (RippleDrawable) button.getBackground();
+        ((GradientDrawable) ripple.getDrawable(0)).setColor(fill);
+        ripple.setColor(ColorStateList.valueOf((ink & 0x00ffffff) | 0x23000000));
+    }
+
+    private void updateMaterialLogActionInsets(int left, int right, int bottom) {
+        if (materialLogActions == null) return;
+        int edge = app.exteraless.appearance.ChatHeaderUiHelper.getInputEdgeMargin();
+        materialLogActions.setPadding(left + edge, 0, right + edge, 0);
+        materialLogActions.setTranslationY(-bottom);
+        int reserve = bottom + dp(48 + 9 + 7);
+        if (chatListView != null && chatListView.getPaddingBottom() != recommendedAdditionalSizeY + reserve) {
+            chatListView.setPadding(chatListView.getPaddingLeft(), chatListView.getPaddingTop(),
+                    chatListView.getPaddingRight(), recommendedAdditionalSizeY + reserve);
+        }
+        if (chatActivityFadeView != null) chatActivityFadeView.setFadeZoneBottom(reserve);
+    }
+
+    @Override
+    public WindowInsetsCompat onInsetsInternal(@NonNull View view, @NonNull WindowInsetsCompat insets) {
+        WindowInsetsCompat result = super.onInsetsInternal(view, insets);
+        if (materialLogActions != null) {
+            Insets system = AndroidUtilities.getDefaultWindowInsets(insets, false);
+            // Only the log's own search can move this panel above its keyboard.
+            // A filter/dialog owns its IME independently.
+            int ime = actionBar != null && actionBar.isSearchFieldVisible()
+                    && (visibleDialog == null || !visibleDialog.isShowing())
+                    ? insets.getInsets(WindowInsetsCompat.Type.ime()).bottom : 0;
+            updateMaterialLogActionInsets(system.left, system.right, Math.max(system.bottom, ime));
+        }
+        return result;
+    }
+
     @Override
     public View createView(Context context) {
+        materialLogActions = null;
         if (chatMessageCellsCache.isEmpty()) {
             for (int a = 0; a < 8; a++) {
                 chatMessageCellsCache.add(new ChatMessageCell(context, currentAccount));
@@ -1488,16 +1614,7 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
 
         contentView.addView(actionBar);
 
-        bottomOverlayChat2 = new ChatActivityChannelButtonsLayout(context, resourceProvider,
-            BlurredBackgroundProviderImpl.bottomPanelChatActivity(resourceProvider), glassBackgroundDrawableFactory);
-        bottomOverlayChat2.setTotalVisibilityFactor(1f);
-        bottomOverlayChat2.setTranslationY(-AndroidUtilities.navigationBarHeight);
-        bottomOverlayChat2.showButton(ChatActivityChannelButtonsLayout.BUTTON_RECENT_ACTIONS_INFO, true, false);
-        bottomOverlayChat2.setupDrawableForContainer();
-        contentView.addView(bottomOverlayChat2, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 56, Gravity.BOTTOM, 54, 0, 0, (44 - 56) / 2 + 9));
-
-        bottomOverlayChatText = new TextView(context);
-        bottomOverlayChatText.setOnClickListener(view -> {
+        View.OnClickListener filterAction = view -> {
             if (getParentActivity() == null) {
                 return;
             }
@@ -1514,17 +1631,10 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
                 loadMessages(true);
             });
             showDialog(adminLogFilterAlert);
-        });
-        bottomOverlayChatText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
-        bottomOverlayChatText.setTypeface(AndroidUtilities.bold());
-        ThemeBind.textColor(bottomOverlayChatText, Theme.key_chat_fieldOverlayText);
-        bottomOverlayChatText.setText(getString(R.string.SETTINGS));
-        bottomOverlayChatText.setPadding(dp(24), 0, dp(24), 0);
-        bottomOverlayChat2.getContainer().addView(bottomOverlayChatText, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
-        bottomOverlayChat2.makeViewWrapContent(bottomOverlayChatText);
-        bottomOverlayChat2.updateWrappingVisible(false);
+        };
 
-        bottomOverlayChat2.setButtonOnClickListener(ChatActivityChannelButtonsLayout.BUTTON_RECENT_ACTIONS_INFO, v -> {
+        View.OnClickListener helpAction = v -> {
+            if (getParentActivity() == null) return;
             AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
             if (currentChat.megagroup) {
                 builder.setMessage(AndroidUtilities.replaceTags(getString(R.string.EventLogInfoDetail)));
@@ -1534,7 +1644,33 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
             builder.setPositiveButton(getString(R.string.OK), null);
             builder.setTitle(getString(R.string.EventLogInfoTitle));
             showDialog(builder.create());
-        });
+        };
+
+        if (app.exteraless.features.BuiltInFeatures.redesignsEnabled()) {
+            createMaterialLogActions(context, filterAction, helpAction);
+        } else {
+            materialLogActions = null;
+            bottomOverlayChat2 = new ChatActivityChannelButtonsLayout(context, resourceProvider,
+                BlurredBackgroundProviderImpl.bottomPanelChatActivity(resourceProvider), glassBackgroundDrawableFactory);
+            bottomOverlayChat2.setTotalVisibilityFactor(1f);
+            bottomOverlayChat2.setTranslationY(-AndroidUtilities.navigationBarHeight);
+            bottomOverlayChat2.showButton(ChatActivityChannelButtonsLayout.BUTTON_RECENT_ACTIONS_INFO, true, false);
+            bottomOverlayChat2.setupDrawableForContainer();
+            contentView.addView(bottomOverlayChat2, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 56, Gravity.BOTTOM, 54, 0, 0, (44 - 56) / 2 + 9));
+
+            bottomOverlayChatText = new TextView(context);
+            bottomOverlayChatText.setOnClickListener(filterAction);
+            bottomOverlayChatText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+            bottomOverlayChatText.setTypeface(AndroidUtilities.bold());
+            ThemeBind.textColor(bottomOverlayChatText, Theme.key_chat_fieldOverlayText);
+            bottomOverlayChatText.setText(getString(R.string.SETTINGS));
+            bottomOverlayChatText.setPadding(dp(24), 0, dp(24), 0);
+            bottomOverlayChat2.getContainer().addView(bottomOverlayChatText, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+            bottomOverlayChat2.makeViewWrapContent(bottomOverlayChatText);
+            bottomOverlayChat2.updateWrappingVisible(false);
+
+            bottomOverlayChat2.setButtonOnClickListener(ChatActivityChannelButtonsLayout.BUTTON_RECENT_ACTIONS_INFO, helpAction);
+        }
 
         searchContainer = new FrameLayout(context);
         searchContainer.setWillNotDraw(false);
@@ -4324,6 +4460,7 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
     public void onThemeColorsChanged() {
         try {
             super.onThemeColorsChanged();
+            updateMaterialLogActionColors();
             if (progressBar != null) {
                 progressBar.setProgressColor(Theme.getColor(Theme.key_chat_serviceText));
             }

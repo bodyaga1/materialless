@@ -18,6 +18,7 @@ def test_live_cover_hosts_reuse_renderer_and_respect_native_profile():
     assert "hasLiveCover() && !coverArtVisible(personalized)" in drawing
     assert "liveMotion.setEnabled(active && coverArtVisible(personalized))" in drawing
     assert "drawLiveCover(canvas, cardWidth, available, personalized" in drawing
+    assert "liveArt.drawStyle(canvas, studioStyle," in expressive
     assert "hasLiveCover() ? MATCH_PARENT : dp(144)" in cover
     preview = (SRC / "ProfileStudioPreview.java").read_text()
     assert "liveMotion.setEnabled(renderer.coverArtVisible(personalized()))" in preview
@@ -27,6 +28,7 @@ def test_live_cover_hosts_reuse_renderer_and_respect_native_profile():
     settings = (SRC / "ExpressiveSettings.java").read_text()
     assert settings.index("cardSurface.addView(liveCover") < settings.index("cardSurface.addView(profilePattern")
     assert "ProfileStudioSettings.read(account, user.id)" in settings
+    assert "art.drawStyle(canvas, style," in settings
     assert "(!peer || ProfileStudioStyle.showWithProfileCustomization(style))" in settings
     assert "setVisibility(show ? VISIBLE : GONE)" in settings
     activity = (JAVA / "org/telegram/ui/SettingsActivity.java").read_text()
@@ -65,6 +67,25 @@ class LiveCoverProbe {
             yes(!start.equals(render(art,cover,0,0,0,true)), "native color treatment");
         }
         yes(views.size()==4, "distinct cover art");
+        for (int first=4;first<8;first++) for (int second=4;second<8;second++) if(first!=second) {
+            int single=ProfileStudioStyle.pack(first,0,0,false);
+            int pair=ProfileStudioStyle.toggleLiveCover(single,second);
+            Canvas a=new Canvas(), b=new Canvas(), c=new Canvas();
+            art.draw(a,first,380,240,0xff161622,Color.WHITE,false,0,0,0);
+            art.draw(b,second,380,240,0xff161622,Color.WHITE,false,0,0,0);
+            art.drawStyle(c,pair,380,240,0xff161622,Color.WHITE,false,0,0,0);
+            yes(c.depth==0 && c.draws==a.draws+b.draws, "both effects render, canvas balanced");
+            Canvas again=new Canvas(), moving=new Canvas(), peer=new Canvas();
+            art.drawStyle(again,pair,380,240,0xff161622,Color.WHITE,false,48000,0,0);
+            art.drawStyle(moving,pair,380,240,0xff161622,Color.WHITE,false,9000,.5f,-.2f);
+            art.drawStyle(peer,pair,380,240,0xff161622,Color.WHITE,true,0,0,0);
+            yes(c.ops.toString().equals(again.ops.toString()),"dual static/loop pose deterministic");
+            yes(!c.ops.toString().equals(moving.ops.toString()) && !c.ops.toString().equals(peer.ops.toString()),
+                "dual tilt/clock and native color treatment");
+            Canvas reset=new Canvas();
+            art.drawStyle(reset,single,380,240,0xff161622,Color.WHITE,false,0,0,0);
+            yes(reset.ops.toString().equals(a.ops.toString()),"single cover unchanged after pair");
+        }
         View host=new View();
         LiveProfileCover.Motion motion=new LiveProfileCover.Motion(host);
         motion.setEnabled(true);

@@ -23,8 +23,8 @@ public record ProfileStudioDraft(int style, int shape, int frame, AvatarPhotoCro
     /** A portable preset contains only rendering values, never identities or photo pixels. */
     public String exportCode() {
         if (!valid(false)) throw new IllegalStateException("Invalid profile studio draft");
-        return String.format(java.util.Locale.ROOT, "MLP3-%03X-%02X-%08X-%06X",
-                style, shape & 0xff, frame, crop.encode());
+        return String.format(java.util.Locale.ROOT, "%s-%02X-%08X-%06X",
+                ProfileStudioStyle.exportCode(style), shape & 0xff, frame, crop.encode());
     }
 
     /** Legacy MLP1/MLP2 codes leave unspecified ornament preferences unchanged. */
@@ -40,11 +40,12 @@ public record ProfileStudioDraft(int style, int shape, int frame, AvatarPhotoCro
             return previous.withStyle(styleOnly);
         }
         boolean legacy = trimmed.regionMatches(true, 0, "MLP2-", 0, 5);
-        if (!trimmed.matches("(?i)(MLP2-[0-9a-f]{2}|MLP3-[0-9a-f]{3})-[0-9a-f]{2}-[0-9a-f]{8}-[0-9a-f]{6}")) return null;
+        if (!trimmed.matches("(?i)(MLP2-[0-9a-f]{2}|MLP3-[0-9a-f]{3}|MLP4-[0-9a-f]{4})-[0-9a-f]{2}-[0-9a-f]{8}-[0-9a-f]{6}")) return null;
         String[] fields = trimmed.split("-");
         int style = Integer.parseInt(fields[1], 16);
         // Validate first; never normalize a malformed imported style to DEFAULT.
-        if (!ProfileStudioStyle.valid(style)) return null;
+        if (!ProfileStudioStyle.valid(style)
+                || trimmed.regionMatches(true, 0, "MLP4-", 0, 5) != (ProfileStudioStyle.secondCover(style) != ProfileStudioStyle.COVER_DEFAULT)) return null;
         if (legacy) {
             style = ProfileStudioStyle.withProfileCustomization(style,
                     ProfileStudioStyle.showWithProfileCustomization(previous.style()));

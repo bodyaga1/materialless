@@ -33,6 +33,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Region;
 import android.graphics.Shader;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -1463,6 +1464,25 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         return Math.max(0f, Math.min(1f, Math.min(progress, 1f - progress) / .12f));
     }
 
+    /** Same device-corner geometry for the moving card and the stationary inset guard. */
+    private boolean updateSwipeBackCornerRadii() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false;
+        final WindowInsets insets = getRootWindowInsets();
+        if (insets == null) return false;
+        for (int i = 0; i < 4; i++) {
+            final RoundedCorner corner = insets.getRoundedCorner(i);
+            radii[i * 2] = radii[i * 2 + 1] = corner == null ? 0f : corner.getRadius();
+        }
+        if (isRightLayout) {
+            final float factor = clamp01(innerTranslationX / dpf2(12));
+            radii[0] *= factor;
+            radii[1] *= factor;
+            radii[6] *= factor;
+            radii[7] *= factor;
+        }
+        return true;
+    }
+
     private boolean drawHorizontalBackChild(Canvas canvas, LayoutContainer child, long drawingTime) {
         final boolean front = child == containerView;
         final float progress = swipeBackProgress();
@@ -1472,23 +1492,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         final float remaining = MathUtils.clamp(1f - progress, 0f, .8f);
         float cornerOverlap = dp(1);
         boolean rounded = false;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            final WindowInsets insets = getRootWindowInsets();
-            if (insets != null) {
-                for (int i = 0; i < 4; i++) {
-                    final RoundedCorner corner = insets.getRoundedCorner(i);
-                    radii[i * 2] = radii[i * 2 + 1] = corner == null ? 0f : corner.getRadius();
-                }
-                if (isRightLayout) {
-                    final float factor = clamp01(innerTranslationX / dpf2(12));
-                    radii[0] *= factor;
-                    radii[1] *= factor;
-                    radii[6] *= factor;
-                    radii[7] *= factor;
-                }
-                cornerOverlap += Math.max(radii[0], radii[6]);
-                rounded = front && progress > 0f;
-            }
+        if (updateSwipeBackCornerRadii()) {
+            cornerOverlap += Math.max(radii[0], radii[6]);
+            rounded = front && progress > 0f;
         }
 
         final int saved = canvas.save();
@@ -1512,7 +1518,11 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
         final boolean result = super.drawChild(canvas, child, drawingTime);
         final BaseFragment owner = getSwipeBackColorOwner(getDrawingFragment(child));
-        if (needsSwipeBackEdgeProtection(owner)) {
+        // ChatActivity already draws its own themed header/composer fades.
+        // Painting an opaque synthetic band on that moving card darkened both
+        // ends (and obscured wallpaper/media visible through the glass).
+        // Keep the guard for the revealed route and all other card types.
+        if (needsSwipeBackEdgeProtection(owner) && !(front && owner instanceof ChatActivity)) {
             drawSwipeBackLayerEdges(canvas, bounds, child, owner, swipeBackEdgeOpacity(progress));
         }
         if (!front && !useSpringAnimation) {
@@ -1590,8 +1600,13 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         final float progress = swipeBackProgress();
         final float alpha = swipeBackEdgeOpacity(progress);
         if (alpha <= 0f) return;
-        // These strips remain stationary with Android's status icons / gesture
-        // handle. Moving message/header/composer content must never bleed through.
+        // The stationary guards still cover the physical status/gesture
+        // insets of the revealed route. The moving chat already has its
+        // native contrast treatment; never paint a second layer over it.
+        final int saved = canvas.save();
+        if (front instanceof ChatActivity) {
+            clipMovingChatFromSystemBars(canvas);
+        }
         // Match the visible fragments' colors, rather than hardcoding black.
         final int frontStatus = front.getSwipeBackStatusBarColor();
         final int status = front.isLightStatusBar() == back.isLightStatusBar()
@@ -1600,6 +1615,20 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (swipeBackProtectBottom()) {
             drawSwipeBackBand(canvas, 0, Math.max(0, getHeight() - systemAndDisplayInsets.bottom), getWidth(), getHeight(),
                     ColorUtils.blendARGB(front.getSwipeBackNavigationBarColor(), back.getSwipeBackNavigationBarColor(), progress), alpha);
+        }
+        canvas.restoreToCount(saved);
+    }
+
+    private void clipMovingChatFromSystemBars(Canvas canvas) {
+        getSwipeBackBounds(containerView, horizontalBackFrontBounds);
+        if (updateSwipeBackCornerRadii()) {
+            clipPath.rewind();
+            clipPath.addRoundRect(horizontalBackFrontBounds, radii, Path.Direction.CW);
+            canvas.clipOutPath(clipPath);
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            canvas.clipOutRect(horizontalBackFrontBounds);
+        } else {
+            canvas.clipRect(horizontalBackFrontBounds, Region.Op.DIFFERENCE);
         }
     }
 

@@ -142,9 +142,20 @@ def generate(out):
     buttons = '\n'.join(java_block(profile_bar, sig) for sig in ('private int solidEdge()', 'private void drawSolidCircle(',
                        'private void drawSolidButtons(', 'private static void setMargins('))
     buttons = buttons.replace('app.exteraless.appearance.ChatHeaderUiHelper.', 'ChatHeaderUiHelper.')
-    geometry = '\n'.join(java_block(header, sig) for sig in ('public static int getEdgeMargin()',
-                         'public static int getPlateBottomRadius()', 'public static int getButtonFillColor('))
+    geometry = '\n'.join(java_block(header, sig) for sig in (
+                         'public static int getHeaderStyle()', 'public static int getInputEdgeMargin()',
+                         'public static int getInputGap()', 'public static int getEdgeMargin()', 'public static int getEdgeMargin(int style)',
+                         'public static int getLeftGap()', 'public static int getRightGap()', 'public static int getHeaderGap(int style)',
+                         'public static int getPlateBottomRadius()', 'public static int getButtonFillColor(',
+                         'public static int getButtonIconColor(', 'public static int getHeaderButtonFillColor(Theme.ResourcesProvider provider)',
+                         'public static int getHeaderButtonFillColor(Theme.ResourcesProvider provider, int style)',
+                         'public static int getHeaderButtonIconColor(Theme.ResourcesProvider provider)',
+                         'public static int getHeaderButtonIconColor(Theme.ResourcesProvider provider, int style)',
+                         'public static int getHeaderOutlineColor(Theme.ResourcesProvider provider)',
+                         'public static int getHeaderOutlineColor(Theme.ResourcesProvider provider, int style)',
+                         'public static void drawHeaderOutline('))
     geometry = re.sub(r'org.telegram.(?:messenger|ui.ActionBar)\.', '', geometry)
+    geometry = geometry.replace('app.exteraless.settingslist.ExpressiveStyle.', 'ExpressiveStyle.')
     controls = (ROOT / 'tests/android/ProfileControls.java').read_text(encoding='utf-8')
     status = source('app/exteraless/settings/MateriallessUpdateActivity.java')
     title = '\n'.join(java_block(status, sig) for sig in ('private static String currentTitle(', 'private static String checkingTitle(',
@@ -215,7 +226,7 @@ class Theme {
     static int adaptHSV(int color,float saturation,float value){return color;}
     static final int key_actionBarDefaultIcon=5,key_actionBarDefault=4,key_actionBarActionModeDefaultIcon=2,key_actionBarActionModeDefault=1;
     static android.graphics.drawable.Drawable createRadSelectorDrawable(int color,int top,int bottom){return new android.graphics.drawable.ColorDrawable(0);}
-    static int key_windowBackgroundWhiteGrayText2=6,key_chat_messagePanelBackground=4;
+    static int key_windowBackgroundWhiteGrayText2=6,key_chat_messagePanelBackground=4,key_chat_messagePanelIcons=5;
     static String key_paint_divider="divider";
     static Paint dividerPaint=new Paint();
     static Paint getThemePaint(String key,ResourcesProvider params){return dividerPaint;}
@@ -317,6 +328,7 @@ class BuiltInFeatures {
     static boolean bottomSurface(){return true;}
     static boolean inputPlateBlur(){return true;}
     static int plateStyle(){return 0;}
+    static int headerStyle(){return 0;}
     static boolean large,centered,enabled=true,animated=true,lights=true;
     static final int AVATAR_LEFT=0, AVATAR_CENTER=1, AVATAR_RIGHT=2;
     static Integer avatarPosition;

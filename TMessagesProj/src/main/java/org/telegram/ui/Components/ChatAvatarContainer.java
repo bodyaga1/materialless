@@ -2120,7 +2120,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     private void updateTimerBackground() {
         if (timerDrawable != null) {
             timerDrawable.setBackgroundColor(ChatHeaderUiHelper.isSeparateButtonsStyle()
-                    ? ChatHeaderUiHelper.getButtonFillColor(resourcesProvider) : getThemedColor(Theme.key_actionBarDefault));
+                    ? ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider) : getThemedColor(Theme.key_actionBarDefault));
         }
     }
 

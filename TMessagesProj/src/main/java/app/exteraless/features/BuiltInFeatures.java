@@ -45,6 +45,18 @@ public final class BuiltInFeatures {
     public static final String CHAT_HEADER_STACK_BLUR = "chat_header_stack_blur";
     public static final String SEPARATE_MEDIA_ACTIONS = "separate_media_actions";
     public static final String GROUP_HEADER_BUTTONS = "group_header_buttons";
+    public static final String HEADER_STYLE = "header_style";
+
+    /** Independent from the old chat-header and backdrop switches. */
+    public static int headerStyle() {
+        if (ApplicationLoader.applicationContext == null) return 0;
+        try {
+            int style = integer(HEADER_STYLE, 0);
+            return style >= 0 && style <= 2 ? style : 0;
+        } catch (ClassCastException malformed) {
+            return 0;
+        }
+    }
 
     public static final String HEADER_SURFACE = "header_surface";
     public static final String BOTTOM_SURFACE = "bottom_surface";

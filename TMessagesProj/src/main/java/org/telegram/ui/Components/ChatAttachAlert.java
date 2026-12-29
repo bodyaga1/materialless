@@ -4318,7 +4318,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
             actionBar.setSeparateGlassButtons(true);
             actionBar.setCastShadows(false);
             actionBar.setGlassShadowAlpha(0f);
-            actionBar.setItemsColor(app.exteraless.appearance.ChatHeaderUiHelper.getButtonIconColor(resourcesProvider), false);
+            actionBar.setItemsColor(app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonIconColor(resourcesProvider), false);
         }
         animatorCurrentVisibleLayout.replace((long) LAYOUT_TYPE_PHOTO, false);
 
@@ -5881,8 +5881,8 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
     }
 
     private void styleGalleryMenu() {
-        int fill = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider);
-        int ink = app.exteraless.appearance.ChatHeaderUiHelper.getButtonIconColor(resourcesProvider);
+        int fill = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider);
+        int ink = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonIconColor(resourcesProvider);
         // Keep the 48dp touch target, but use the same visible 46dp circle as the back button.
         final int size = dp(46);
         final int extra = dp(48) - size;

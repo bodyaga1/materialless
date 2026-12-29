@@ -83,6 +83,7 @@ public class AndroidUtilities {
     public static final BlockingQueue<Runnable> delayed = new LinkedBlockingQueue<>();
     public static void runOnUIThread(Runnable r) {ui.add(r);}
     public static void runOnUIThread(Runnable r, long delay) {delayed.add(r);}
+    public static void cancelRunOnUIThread(Runnable r) {delayed.remove(r);}
 }
 ''',
         'org/telegram/messenger/UserConfig.java': '''
@@ -102,7 +103,12 @@ public class SharedLocalPremium {
     public static void selectSeal(int account, JSONObject body, GiftResult result) { result.done(null, "offline"); }
     public static void requestNewYearGrants(int account, long after, GiftResult result) { result.done(null, "offline"); }
     public static void claimNewYearGrant(int account, GiftResult result) { result.done(null, "offline"); }
-    public static void requestSealTransfers(int account, String action, JSONObject body, GiftResult result) { result.done(null, "offline"); }
+    public static boolean captureProof;
+    public static final java.util.concurrent.BlockingQueue<GiftResult> proofRequests = new java.util.concurrent.LinkedBlockingQueue<>();
+    public static void requestSealTransfers(int account, String action, JSONObject body, GiftResult result) {
+        if (captureProof && "proof".equals(action)) proofRequests.add(result);
+        else result.done(null, "offline");
+    }
 }
 ''',
         'com/exteragram/messenger/badges/BadgesController.java': '''
@@ -204,5 +210,6 @@ def test_verified_transfer_overlay(badge_classes, tmp_path):
     proof.write_text(re.sub(r'(ISSUER_PUBLIC_KEY = )"[^"]*";', lambda m: m.group(1) + '"' + public + '";',
                             (root / "SealTransferProof.java").read_text()))
     subprocess.run(["javac", "-encoding", "UTF-8", "-cp", badge_classes, "-d", tmp_path, proof, root / "SealTransferLedger.java"], check=True)
-    subprocess.run(["java", "-ea", "-Dmaterialless.fixture.transfer=" + private,
-                    "-cp", os.pathsep.join((str(tmp_path), badge_classes)), "BadgesRepositoryTest", "transfer-proof"], check=True, timeout=12)
+    for scenario in ("transfer-proof", "transfer-refresh"):
+        subprocess.run(["java", "-ea", "-Dmaterialless.fixture.transfer=" + private,
+                        "-cp", os.pathsep.join((str(tmp_path), badge_classes)), "BadgesRepositoryTest", scenario], check=True, timeout=12)

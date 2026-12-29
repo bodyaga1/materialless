@@ -8,6 +8,8 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
+import app.exteraless.appearance.ChatHeaderUiHelper;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
@@ -28,6 +30,7 @@ import java.util.ArrayList;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.function.IntUnaryOperator;
+import java.util.function.IntPredicate;
 
 import app.exteraless.features.BuiltInFeatures;
 import org.telegram.messenger.AndroidUtilities;
@@ -209,32 +212,41 @@ public final class ProfileStudioEditor extends BaseFragment {
     private void createHeader() {
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPaddingRelative(dp(GUTTER), dp(5), dp(GUTTER), dp(7));
+        final int edge = ChatHeaderUiHelper.getEdgeMargin();
+        final int gap = ChatHeaderUiHelper.getLeftGap();
+        final int surface = ChatHeaderUiHelper.getHeaderButtonFillColor(getResourceProvider());
+        final int ink = ChatHeaderUiHelper.getHeaderButtonIconColor(getResourceProvider());
+        final int outline = ChatHeaderUiHelper.getHeaderOutlineColor(getResourceProvider());
+        final int positive = ChatHeaderUiHelper.getHeaderPositiveFillColor(getResourceProvider());
+        final int positiveInk = ChatHeaderUiHelper.getHeaderPositiveIconColor(getResourceProvider());
+        final int titleInk = androidx.core.graphics.ColorUtils.calculateContrast(colors.text | 0xff000000, surface | 0xff000000) >= 4.5
+                ? colors.text : ExpressiveStyle.ink(surface | 0xff000000);
+        header.setPaddingRelative(edge, dp(5), edge, dp(7));
         screen.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
-        ImageView cancel = icon(R.drawable.msg_close, colors.text, 12);
+        ImageView cancel = icon(R.drawable.msg_close, ink, 12);
         cancel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         cancel.setContentDescription(LocaleController.getString(R.string.Cancel));
-        cancel.setBackground(ExpressiveStyle.button(colors.surface, 24, 0));
+        cancel.setBackground(studioHeaderPlate(surface, ink, outline, true));
         cancel.setFocusable(true);
         cancel.setOnClickListener(v -> finishFragment());
         header.addView(cancel, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
-        TextView heading = ExpressiveStyle.label(context, title(), 18, colors.text, true);
+        TextView heading = ExpressiveStyle.label(context, title(), 18, titleInk, true);
         heading.setGravity(Gravity.CENTER);
         heading.setPadding(dp(6), dp(8), dp(6), dp(8));
         heading.setMinHeight(dp(48));
-        heading.setBackground(ExpressiveStyle.shape(colors.surface, 24, 24));
+        heading.setBackground(studioHeaderPlate(surface, titleInk, outline, false));
         ViewCompat.setAccessibilityHeading(heading, true);
         LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(0, -2, 1f);
-        headingParams.setMarginStart(dp(6));
-        headingParams.setMarginEnd(dp(6));
+        headingParams.setMarginStart(gap);
+        headingParams.setMarginEnd(ChatHeaderUiHelper.getRightGap());
         header.addView(heading, headingParams);
 
-        ImageView done = icon(R.drawable.ic_ab_done, ExpressiveStyle.ink(colors.primary), 12);
+        ImageView done = icon(R.drawable.ic_ab_done, positiveInk, 12);
         done.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         done.setContentDescription(LocaleController.getString(R.string.Done));
-        done.setBackground(ExpressiveStyle.button(colors.primary, 24, 0));
+        done.setBackground(studioHeaderPlate(positive, positiveInk, outline, true));
         done.setFocusable(true);
         done.setOnClickListener(v -> {
             if (!committed) {
@@ -245,6 +257,12 @@ public final class ProfileStudioEditor extends BaseFragment {
             }
         });
         header.addView(done, new LinearLayout.LayoutParams(dp(48), dp(48)));
+    }
+
+    private static Drawable studioHeaderPlate(int surface, int ink, int outline, boolean clickable) {
+        GradientDrawable plate = ExpressiveStyle.shape(surface, 24, 24);
+        if (outline != 0) plate.setStroke(dp(1), outline);
+        return clickable ? ExpressiveStyle.ripple(plate, ink) : plate;
     }
 
     private void createTabs(LinearLayout editor) {
@@ -368,11 +386,18 @@ public final class ProfileStudioEditor extends BaseFragment {
         grid(new String[]{"Material", tr("Однотонная", "Solid"), tr("Аврора", "Aurora"), tr("Орбиты", "Orbit"),
                 tr("Северное сияние", "Northern lights"), tr("Звёздное небо", "Starry sky"),
                 tr("Снегопад", "Snowfall"), tr("Переливы", "Iridescent")},
-                ProfileStudioStyle::cover, ProfileStudioStyle::withCover,
+                ProfileStudioStyle::hasCover, (style, i) -> {
+                    if (!ProfileStudioStyle.isLive(i)) return ProfileStudioStyle.withCover(style, i);
+                    int next = ProfileStudioStyle.toggleLiveCover(style, i);
+                    if (next == style) Toast.makeText(context,
+                            tr("Можно выбрать две живые обложки. Снимите одну из них.", "Select up to two live covers. Deselect one first."),
+                            Toast.LENGTH_SHORT).show();
+                    return next;
+                },
                 i -> new CoverSwatch(style -> ProfileStudioStyle.withCover(style, i), false));
 
-        description(tr("Четыре живые обложки мягко реагируют на наклон телефона. При отключённых анимациях они остаются статичными.",
-                "Four live covers react gently to phone tilt. They remain static when animations are disabled."));
+        description(tr("Можно сочетать две живые обложки. Нажмите на выбранную ещё раз, чтобы снять её. При отключённых анимациях обе остаются статичными.",
+                "Combine up to two live covers. Tap a selected cover again to remove it. Both stay static when animations are disabled."));
         section(tr("Орнаменты на фоне Premium", "Ornaments on Premium covers"));
         description(tr("Выберите, будут ли узоры и живые обложки видны вместе с цветом и фоновыми эмодзи профиля. Сам цвет и эмодзи не меняются.",
                 "Choose whether ornaments and live covers appear alongside the profile color and background emoji. The color and emoji stay unchanged."));
@@ -437,7 +462,7 @@ public final class ProfileStudioEditor extends BaseFragment {
         code.setHintTextColor(colors.secondary);
         code.setTextSize(16);
         code.setTextDirection(View.TEXT_DIRECTION_LTR);
-        code.setHint("MLP3-…");
+        code.setHint("MLP3-… / MLP4-…");
         code.setContentDescription(tr("Код оформления", "Style code"));
         container.addView(code, new LinearLayout.LayoutParams(-1, -2));
         AlertDialog dialog = new AlertDialog.Builder(context, getResourceProvider())
@@ -459,8 +484,13 @@ public final class ProfileStudioEditor extends BaseFragment {
     }
 
     private interface StyleChange { int apply(int style, int index); }
+    private interface StyleSelection { boolean selected(int style, int index); }
 
     private void grid(String[] labels, IntUnaryOperator selection, StyleChange change, IntFunction<View> swatch) {
+        grid(labels, (style, index) -> selection.applyAsInt(style) == index, change, swatch);
+    }
+
+    private void grid(String[] labels, StyleSelection selection, StyleChange change, IntFunction<View> swatch) {
         int columns = context.getResources().getConfiguration().fontScale > 1.35f ? 1 : 2;
         for (int i = 0; i < labels.length; ) {
             LinearLayout row = new LinearLayout(context);
@@ -474,7 +504,7 @@ public final class ProfileStudioEditor extends BaseFragment {
                     continue;
                 }
                 final int index = i++;
-                row.addView(new Choice(labels[index], index, selection, style -> change.apply(style, index),
+                row.addView(new Choice(labels[index], style -> selection.selected(style, index), style -> change.apply(style, index),
                         swatch == null ? null : swatch.apply(index)), params);
             }
         }
@@ -482,13 +512,15 @@ public final class ProfileStudioEditor extends BaseFragment {
 
     private final class Choice extends LinearLayout {
         private final TextView text;
-        private final int key;
-        private final IntUnaryOperator selection;
+        private final IntPredicate selection;
         private final View sample;
 
         Choice(String label, int key, IntUnaryOperator selection, IntUnaryOperator change, View sample) {
+            this(label, style -> selection.applyAsInt(style) == key, change, sample);
+        }
+
+        Choice(String label, IntPredicate selection, IntUnaryOperator change, View sample) {
             super(ProfileStudioEditor.this.context);
-            this.key = key;
             this.selection = selection;
             this.sample = sample;
             setOrientation(VERTICAL);
@@ -510,7 +542,7 @@ public final class ProfileStudioEditor extends BaseFragment {
         }
 
         void refresh() {
-            boolean selected = selection.applyAsInt(draft.style()) == key;
+            boolean selected = selection.test(draft.style());
             setSelected(selected);
             int surface = selected ? colors.hero : colors.surface;
             setBackground(ExpressiveStyle.button(surface, 19, selected ? colors.primary : 0));

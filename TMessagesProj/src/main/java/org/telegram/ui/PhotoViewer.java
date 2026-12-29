@@ -463,6 +463,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         private ActionBarMenu headerMenu;
         private boolean materialHeader;
         private boolean materialProfileHeader;
+        private int materialHeaderStyle, materialOutline;
         private CounterView materialPickerCounter;
         private int materialSurface;
 
@@ -498,6 +499,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                         platePaint.setColor(materialSurface);
                         plateRect.set(0, top, getWidth(), top + h);
                         canvas.drawRoundRect(plateRect, h / 2f, h / 2f, platePaint);
+                        ChatHeaderUiHelper.drawHeaderOutline(canvas, platePaint, plateRect, h / 2f, materialOutline, 1f);
                     }
                 }
             };
@@ -540,10 +542,13 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             container.addView(subtitleTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 20, centered() ? Gravity.CENTER_HORIZONTAL | Gravity.TOP : Gravity.LEFT | Gravity.TOP, centered() ? 0 : 16, 0, 0, 0));
         }
 
-        public void setMaterialHeader(boolean enabled, boolean profile, int surface, int text, int secondary) {
-            boolean profileChanged = materialProfileHeader != profile;
+        public void setMaterialHeader(boolean enabled, boolean profile, int surface, int text, int secondary, int outline) {
+            int style = ChatHeaderUiHelper.getHeaderStyle();
+            boolean profileChanged = materialProfileHeader != profile || materialHeaderStyle != style;
             materialProfileHeader = profile;
+            materialHeaderStyle = style;
             materialSurface = surface;
+            materialOutline = outline;
             for (SimpleTextView title : titleTextView) {
                 title.setTextColor(enabled ? text : Color.WHITE);
             }
@@ -773,9 +778,19 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             int rightInset = materialHeader ? Math.max(leftInset,
                     (headerMenu != null && headerMenu.getVisibility() == View.VISIBLE ? headerMenu.getMeasuredWidth() : 0)
                             + dp(materialProfileHeader ? 18 : 6)) : 0;
+            if (materialHeader && ChatHeaderUiHelper.getHeaderStyle() != 0) {
+                int size = dp(materialProfileHeader ? 48 : 44);
+                int edge = ChatHeaderUiHelper.getEdgeMargin();
+                int gap = ChatHeaderUiHelper.getRightGap();
+                leftInset = edge + size + ChatHeaderUiHelper.getLeftGap();
+                int menuWidth = headerMenu != null && headerMenu.getVisibility() == View.VISIBLE ? headerMenu.getMeasuredWidth() : 0;
+                rightInset = Math.max(leftInset, menuWidth + edge + gap - (dp(54) - size));
+            }
             if (materialPickerCounter != null && materialPickerCounter.getVisibility() == View.VISIBLE
                     && materialPickerCounter.occupiesHeader()) {
-                rightInset = Math.max(rightInset, dp(69 + 11) + materialPickerCounter.getPillWidth());
+                int counterInset = ChatHeaderUiHelper.getHeaderStyle() == 0 ? dp(69 + 11)
+                        : ChatHeaderUiHelper.getEdgeMargin() + dp(48) + ChatHeaderUiHelper.getRightGap() * 2;
+                rightInset = Math.max(rightInset, counterInset + materialPickerCounter.getPillWidth());
             }
             container.measure(MeasureSpec.makeMeasureSpec(Math.max(0, width - leftInset - rightInset), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(Math.max(0, height - t), MeasureSpec.EXACTLY));
@@ -16559,17 +16574,18 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
     private boolean materialPickerHeaderStyled;
 
-    private void updatePickerHeaderControls(boolean enabled, int surface, int text) {
+    private void updatePickerHeaderControls(boolean enabled, int surface, int text, int outline) {
         materialPickerHeaderStyled = enabled;
         if (checkImageView == null || photosCounterView == null) return;
-        checkImageView.setBackground(enabled ? createProfileHeaderCircle(surface, text) : null);
+        checkImageView.setBackground(enabled ? createProfileHeaderCircle(surface, text, outline) : null);
         checkImageView.setSize(enabled ? 48 : 34);
         checkImageView.setUncheckedColors(enabled ? Color.TRANSPARENT : 0x44000000,
                 enabled ? text : Color.WHITE);
         photosCounterView.setMaterialHeaderColors(enabled, surface, text);
         FrameLayout.LayoutParams check = (FrameLayout.LayoutParams) checkImageView.getLayoutParams();
         int size = dp(enabled ? 48 : 34);
-        int right = dp(enabled ? 13 : 11);
+        int right = enabled && ChatHeaderUiHelper.getHeaderStyle() != 0
+                ? ChatHeaderUiHelper.getEdgeMargin() : dp(enabled ? 13 : 11);
         int top = (ActionBar.getCurrentActionBarHeight() - size) / 2
                 + (isStatusBarVisible() ? AndroidUtilities.statusBarHeight : 0);
         if (check.width != size || check.height != size || check.rightMargin != right || check.topMargin != top) {
@@ -16579,7 +16595,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             checkImageView.setLayoutParams(check);
         }
         FrameLayout.LayoutParams counter = (FrameLayout.LayoutParams) photosCounterView.getLayoutParams();
-        right = dp(enabled ? 69 : 64);
+        right = enabled && ChatHeaderUiHelper.getHeaderStyle() != 0
+                ? ChatHeaderUiHelper.getEdgeMargin() + dp(48) + ChatHeaderUiHelper.getRightGap() : dp(enabled ? 69 : 64);
         if (counter.rightMargin != right) {
             counter.rightMargin = right;
             photosCounterView.setLayoutParams(counter);
@@ -16593,7 +16610,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 && app.exteraless.features.BuiltInFeatures.expressiveSettings();
     }
 
-    private Drawable createMediaHeaderCircle(int surface, int text) {
+    private Drawable createMediaHeaderCircle(int surface, int text, int outline) {
+        if (outline != 0) return createOutlinedHeaderCircle(surface, text, outline, 44);
         final android.graphics.drawable.LayerDrawable plate = new android.graphics.drawable.LayerDrawable(
                 new Drawable[]{Theme.createSimpleSelectorCircleDrawable(dp(44), surface, Theme.multAlpha(text, .12f))});
         plate.setLayerSize(0, dp(44), dp(44));
@@ -16601,11 +16619,26 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         return plate;
     }
 
-    private Drawable createProfileHeaderCircle(int surface, int text) {
+    private Drawable createProfileHeaderCircle(int surface, int text, int outline) {
+        if (outline != 0) return createOutlinedHeaderCircle(surface, text, outline, 48);
         final android.graphics.drawable.LayerDrawable plate = new android.graphics.drawable.LayerDrawable(
                 new Drawable[]{Theme.createSimpleSelectorCircleDrawable(dp(48), surface, Theme.multAlpha(text, .12f))});
         plate.setLayerSize(0, dp(48), dp(48));
         plate.setLayerGravity(0, Gravity.CENTER);
+        return plate;
+    }
+
+    private Drawable createOutlinedHeaderCircle(int surface, int text, int outline, int size) {
+        GradientDrawable ring = new GradientDrawable();
+        ring.setShape(GradientDrawable.OVAL);
+        ring.setColor(Color.TRANSPARENT);
+        ring.setStroke(dp(1), outline);
+        android.graphics.drawable.LayerDrawable plate = new android.graphics.drawable.LayerDrawable(new Drawable[]{
+                Theme.createSimpleSelectorCircleDrawable(dp(size), surface, Theme.multAlpha(text, .12f)), ring});
+        for (int i = 0; i < 2; i++) {
+            plate.setLayerSize(i, dp(size), dp(size));
+            plate.setLayerGravity(i, Gravity.CENTER);
+        }
         return plate;
     }
 
@@ -16631,19 +16664,22 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         // mix in the thumbnail's selection accent (which can be blue even in a neutral theme).
         final int surface = profilePlate ? Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider) | 0xff000000 : mediaTones.surface;
         final int text = mediaPlate ? Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, headerProvider) | 0xff000000 : mediaTones.text;
-        final int headerSurface = mediaPlate ? ChatHeaderUiHelper.getButtonFillColor(headerProvider) | 0xff000000 : surface;
-        final int headerIcon = mediaPlate ? ChatHeaderUiHelper.getButtonIconColor(headerProvider) : text;
+        final int headerStyle = ChatHeaderUiHelper.getHeaderStyle();
+        final int headerSurface = mediaPlate ? (ChatHeaderUiHelper.getHeaderButtonFillColor(headerProvider)
+                | (headerStyle == 2 ? 0 : 0xff000000)) : surface;
+        final int headerIcon = mediaPlate ? ChatHeaderUiHelper.getHeaderButtonIconColor(headerProvider) : text;
+        final int headerOutline = mediaPlate ? ChatHeaderUiHelper.getHeaderOutlineColor(headerProvider) : 0;
         // A custom chat theme can choose a message-panel tone unlike the regular page surface.
         // Keep the normal title/date ink when readable; otherwise use the same legible ink for both.
-        final int headerText = mediaPlate && ColorUtils.calculateContrast(text, headerSurface) < 4.5
-                ? app.exteraless.settingslist.ExpressiveStyle.ink(headerSurface) : text;
+        final int headerText = mediaPlate && ColorUtils.calculateContrast(text, headerSurface | 0xff000000) < 4.5
+                ? app.exteraless.settingslist.ExpressiveStyle.ink(headerSurface | 0xff000000) : text;
         final int accent = profilePlate ? Theme.getColor(Theme.getActiveTheme().isMonetNight()
                 ? Theme.key_featuredStickers_unread : Theme.key_featuredStickers_addButton, resourcesProvider) | 0xff000000 : mediaTones.primary;
         final int thumbnailSurface = profilePlate
                 ? app.exteraless.settingslist.ExpressiveStyle.actionSurface(surface, accent, text)
                 : surface;
         final int secondary = mediaPlate ? Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, headerProvider) : mediaTones.secondary;
-        final int headerSecondary = mediaPlate && ColorUtils.calculateContrast(secondary, headerSurface) < 4.5
+        final int headerSecondary = mediaPlate && ColorUtils.calculateContrast(secondary, headerSurface | 0xff000000) < 4.5
                 ? headerText : secondary;
         final int viewerBackground = profilePlate ? Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider) | 0xff000000 : Color.BLACK;
         if (profilePlate || materialProfileViewerStyled) {
@@ -16668,14 +16704,17 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             }
         }
         actionBarContainer.setMaterialPickerCounter(sendPreviewPlate ? photosCounterView : null);
-        actionBarContainer.setMaterialHeader(mediaPlate, largePlate, headerSurface, headerText, headerSecondary);
-        updatePickerHeaderControls(sendPreviewPlate, headerSurface, headerText);
-        if (menu != null && largePlate) menu.setTranslationX(-dp(10));
-        actionBarBackButton.setTranslationX(largePlate ? dp(10) : 0);
+        actionBarContainer.setMaterialHeader(mediaPlate, largePlate, headerSurface, headerText, headerSecondary, headerOutline);
+        updatePickerHeaderControls(sendPreviewPlate, headerSurface, headerText, headerOutline);
+        final int headerOffset = mediaPlate && headerStyle != 0
+                ? ChatHeaderUiHelper.getEdgeMargin() - (dp(54) - dp(largePlate ? 48 : 44)) / 2
+                : largePlate ? dp(10) : 0;
+        if (menu != null && (largePlate || mediaPlate && headerStyle != 0)) menu.setTranslationX(-headerOffset);
+        actionBarBackButton.setTranslationX(headerOffset);
         if (menuItem != null) {
             if (!mediaPlate || !app.exteraless.appearance.MaterialMotion.enabled()) menuItem.setStateListAnimator(null);
-            menuItem.setBackground(largePlate ? createProfileHeaderCircle(headerSurface, headerIcon)
-                    : mediaPlate ? createMediaHeaderCircle(headerSurface, headerIcon) : mediaMoreDefaultBackground);
+            menuItem.setBackground(largePlate ? createProfileHeaderCircle(headerSurface, headerIcon, headerOutline)
+                    : mediaPlate ? createMediaHeaderCircle(headerSurface, headerIcon, headerOutline) : mediaMoreDefaultBackground);
             menuItem.getIconView().setColorFilter(mediaPlate ? headerIcon : Color.WHITE, PorterDuff.Mode.SRC_IN);
             ViewGroup.LayoutParams lp = menuItem.getLayoutParams();
             int targetWidth = dp(mediaPlate ? 54 : 48);
@@ -16703,8 +16742,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             } else {
                 actionBarBackButton.setStateListAnimator(null);
             }
-            actionBarBackButton.setBackground(largePlate ? createProfileHeaderCircle(headerSurface, headerIcon)
-                    : createMediaHeaderCircle(headerSurface, headerIcon));
+            actionBarBackButton.setBackground(largePlate ? createProfileHeaderCircle(headerSurface, headerIcon, headerOutline)
+                    : createMediaHeaderCircle(headerSurface, headerIcon, headerOutline));
             actionBarBackButton.setColorFilter(headerIcon, PorterDuff.Mode.SRC_IN);
         } else if (pickerPlate) {
             var tones = app.exteraless.settingslist.ExpressiveStyle.media(resourcesProvider);

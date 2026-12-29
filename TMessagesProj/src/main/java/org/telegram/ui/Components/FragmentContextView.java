@@ -2836,7 +2836,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         final boolean materialVoice = hasMaterialVoiceBar();
         final int voiceSave = materialVoice ? canvas.save() : -1;
         if (materialVoice) {
-            int fill = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider) | 0xff000000;
+            int fill = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider) | 0xff000000;
             voicePlatePaint.setColor(fill);
             final int verticalInset = hasChatVoicePill()
                     ? app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillInset() : 0;

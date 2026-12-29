@@ -222,3 +222,32 @@ def test_reused_commit_backfill_does_not_replay_earlier_curated_notes(tmp_path, 
         "en": "- Old change in normal build",
     }
     assert head == "1.9.0 v3" and index[normal]["starts_revision"]
+
+
+def test_beta_archive_follows_public_tags_not_internal_commits(tmp_path, monkeypatch):
+    repo = tmp_path / 'repo'
+    _history(repo)
+    _git(repo, 'tag', '1.9.0-beta.1')
+    _commit(repo, 'CI only')
+    _commit(repo, 'Docs only')
+    _commit(repo, 'Second published Beta')
+    _git(repo, 'tag', '1.9.0-beta.2')
+    _commit(repo, 'Third candidate')
+    curated = repo / '.github/changelog'
+    curated.mkdir(parents=True)
+    for lang in ('ru', 'en'):
+        (curated / f'{lang}.md').write_text(
+            '## 1.9.0-beta.1\n- One\n\n## 1.9.0-beta.2\n- Two\n\n'
+            '## 1.9.0-beta.3\n- Three\n\n## 1.9.0 v3\n- Wrong internal number\n', encoding='utf-8')
+    monkeypatch.setattr(revision_notes, 'ROOT', repo)
+    monkeypatch.setattr(revision_notes, 'CURATED_DIR', curated)
+    out = tmp_path / 'out'
+    revision_notes.generate(out, '1.9.0-beta.3')
+    for lang in ('ru', 'en'):
+        path = out / f'revisions-{lang}.md'
+        assert path.read_text().startswith('<!-- materialless-revision-head: 1.9.0 v3 -->\n\n'
+                                           '<!-- materialless-beta-head: 1.9.0-beta.3 -->')
+        assert _read_archive(path) == {'1.9.0 v3': '- Three', '1.9.0 v2': '- Two', '1.9.0 v1': '- One'}
+    # Stable remains source-revision based, unaffected by the Beta projection.
+    revision_notes.generate(out)
+    assert list(_read_archive(out / 'revisions-ru.md')) == [f'1.9.0 v{i}' for i in range(5, 0, -1)]
