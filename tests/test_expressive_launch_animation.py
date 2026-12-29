@@ -47,7 +47,7 @@ def test_cold_start_admission_cleanup_and_settings():
     renderer = (JAVA / "app/exteraless/appearance/ExpressiveLaunchView.java").read_text()
     assert "new LoadingIndicator(new ContextThemeWrapper" in renderer
     assert "indicator.getDrawable()" in renderer and "indicatorDrawable.draw(canvas)" in renderer
-    assert "indicator.setContainerColor(0x00000000)" in renderer
+    assert "indicator.setContainerColor(ColorUtils.setAlphaComponent(accent, 58))" in renderer
     assert "RadialGradient" in renderer and "Math.cos" not in renderer and "drawCircle" not in renderer
     picker = (JAVA / "app/exteraless/appearance/LaunchAnimationPicker.java").read_text()
     assert "new ExpressiveLaunchView(context, provider)" in picker
@@ -105,7 +105,7 @@ public class LoadingIndicatorDrawable extends Drawable {
  public boolean setVisible(boolean visible,boolean restart,boolean animate){this.visible=visible;animating=visible&&animate;if(animating)starts++;return true;}
  public void draw(Canvas c){if(visible)c.shapes++;}
 }""",
-        "androidx/core/graphics/ColorUtils.java": "package androidx.core.graphics; public class ColorUtils {public static double calculateLuminance(int c){return .2;}public static double calculateContrast(int a,int b){return 4;}public static int blendARGB(int a,int b,float f){return a;}public static int setAlphaComponent(int c,int a){return c;}}",
+        "androidx/core/graphics/ColorUtils.java": "package androidx.core.graphics; public class ColorUtils {public static double calculateLuminance(int c){return .2;}public static double calculateContrast(int a,int b){return 4;}public static int blendARGB(int a,int b,float f){return a;}public static int setAlphaComponent(int c,int a){return (c&0xffffff)|(a<<24);}}",
         "org/telegram/messenger/AndroidUtilities.java": "package org.telegram.messenger;public class AndroidUtilities {public static int dp(float p){return Math.round(p);}public static float getAnimatorDurationScale(){return 1;}}",
         "org/telegram/ui/ActionBar/Theme.java": "package org.telegram.ui.ActionBar; public class Theme {public static int key_windowBackgroundWhite=1,key_featuredStickers_addButton=2,key_windowBackgroundWhiteBlackText=3;public interface ResourcesProvider{}public static int getColor(int i,ResourcesProvider p){return 0xff224466;}}",
         "app/exteraless/appearance/MaterialMotion.java": "package app.exteraless.appearance; public class MaterialMotion {public static boolean motion=true;public static boolean enabled(){return motion;}public static boolean previewAllowed(){return motion;}}",
@@ -121,8 +121,9 @@ public class LaunchHarness {
  static Canvas draw(ExpressiveLaunchView v,long time){SystemClock.now=time;Canvas canvas=new Canvas();v.onDraw(canvas);if(!v.posted.isEmpty()){for(Runnable r:v.posted)r.run();v.posted.clear();}return canvas;}
  public static void main(String[] args){
   ExpressiveLaunchView v=start(260);ready=true;
-  expect(LoadingIndicator.last.size==94 && LoadingIndicator.last.width==94 && LoadingIndicator.last.height==94);
-  expect(LoadingIndicator.last.containerColor==0 && drawable().l==153 && drawable().t==353 && drawable().r==247 && drawable().b==447);
+  expect(LoadingIndicator.last.size==37 && LoadingIndicator.last.width==54 && LoadingIndicator.last.height==54);
+  expect((LoadingIndicator.last.containerColor >>> 24)==58 && (LoadingIndicator.last.containerColor&0xffffff)==(LoadingIndicator.last.color&0xffffff));
+  expect(drawable().l==173 && drawable().t==373 && drawable().r==227 && drawable().b==427);
   expect(drawable().callback==v && v.verifyDrawable(drawable()));
   Canvas first=draw(v,0);expect(first.shapes==1 && first.glow==1 && drawable().animating && drawable().starts==1);expect(finished==0);
   expect(draw(v,16).shapes==1);expect(draw(v,1299).layers==0);expect(finished==0 && drawable().starts==1);
@@ -139,7 +140,9 @@ public class LaunchHarness {
   v=start(260);draw(v,0);safe=false;expect(draw(v,16).shapes==0 && finished==1 && !drawable().animating);
   v=start(260);MaterialMotion.motion=false;expect(draw(v,0).shapes==0 && finished==1 && v.frames==0);
   v=new ExpressiveLaunchView(new Context(),null);v.onSizeChanged(300,120,0,0);v.onAttachedToWindow();
-  expect(LoadingIndicator.last.size==55);
+  expect(LoadingIndicator.last.size==22&&LoadingIndicator.last.width==32&&LoadingIndicator.last.height==32);
+  v.onSizeChanged(1200,800,300,120);expect(LoadingIndicator.last.size==41&&LoadingIndicator.last.width==60);
+  v.onSizeChanged(300,120,1200,800);
   expect(draw(v,0).shapes==1 && !v.isClickable() && v.frames==0 && !drawable().animating);
   MaterialMotion.motion=true;for(int t=0;t<2000;t+=17)expect(draw(v,t).shapes==1);expect(v.posted.isEmpty()&&drawable().starts==1);
   v.onWindowVisibilityChanged(8);expect(!drawable().animating&&!drawable().visible);

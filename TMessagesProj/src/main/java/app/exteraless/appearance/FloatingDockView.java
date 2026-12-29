@@ -1700,9 +1700,34 @@ public class FloatingDockView extends LinearLayout {
             return;
         }
         if (stockKeys.contains(key)) {
-            requestStockTab(key);
+            if ("settings".equals(key)) {
+                // The dock is also the only Settings entry on some layouts. Keep
+                // a native fragment route if its pager cannot accept navigation.
+                try {
+                    if (requestStockTab(key)) return;
+                } catch (RuntimeException error) {
+                    org.telegram.messenger.FileLog.e(error);
+                }
+                if (!"settings".equals(host.getSelectedStockKey())) openSettingsScreen();
+            } else {
+                requestStockTab(key);
+            }
         } else {
             runAction(key);
+        }
+    }
+
+    private void openSettingsScreen() {
+        if (!attached) return;
+        BaseFragment fragment = host.getFragment();
+        if (fragment == null || fragment.isFinished) return;
+        actionToken = new Object();
+        SettingsActivity settings = new SettingsActivity();
+        settings.setCurrentAccount(host.getCurrentAccount());
+        try {
+            fragment.presentFragment(settings);
+        } catch (RuntimeException error) {
+            org.telegram.messenger.FileLog.e(error);
         }
     }
 
@@ -1780,7 +1805,7 @@ public class FloatingDockView extends LinearLayout {
                 frag.presentFragment(new ContactsActivity(new Bundle()));
                 break;
             case "settings":
-                frag.presentFragment(new SettingsActivity());
+                openSettingsScreen();
                 break;
             case "profile": {
                 Bundle b = new Bundle();
@@ -2033,7 +2058,10 @@ public class FloatingDockView extends LinearLayout {
         e.id = actionKey;
         e.label = label != null ? label : labelOf(actionKey);
         e.icon = actionKey;
-        e.action = () -> performKey(k);
+        // Long-press Settings is an independent way into the same screen when
+        // the embedded pager is unavailable (e.g. the drawer hides Settings).
+        e.action = "settings".equals(k) && !(host instanceof PreviewHost)
+                ? this::openSettingsScreen : () -> performKey(k);
         return e;
     }
 

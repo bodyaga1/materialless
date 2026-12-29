@@ -21,6 +21,7 @@ import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -102,7 +103,9 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
 
     private final ButtonWithCounterView actionButton;
     private MaterialCallStyle.Palette callColors;
+    private UserConfig.AccountSession callSession;
     private final SelectorSearchCell searchField;
+    private View searchHost, callInviteHost;
     private final View sectionCell;
     private final SelectorHeaderCell headerView;
     private CheckBox2 videoCheckbox;
@@ -119,6 +122,8 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
     private final List<String> contactsLetters = new ArrayList<>();
     private final HashMap<Long, TLRPC.User> allSelectedObjects = new LinkedHashMap<>();
     private String query;
+    private boolean searchPending;
+    private View searchProgress;
     private SelectorAdapter selectorAdapter;
     private int listPaddingTop = AndroidUtilities.dp(56 + 64);
     private final List<TLRPC.TL_premiumGiftCodeOption> paymentOptions = new ArrayList<>();
@@ -140,8 +145,9 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
         }
     };
 
-    private int runningRequest = -1;
+    private int runningRequest = -1, searchGeneration;
     private void cancelSearch() {
+        searchGeneration++;
         if (runningRequest >= 0) {
             ConnectionsManager.getInstance(currentAccount).cancelRequest(runningRequest, true);
             runningRequest = -1;
@@ -152,9 +158,12 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
         cancelSearch();
         final TLRPC.TL_contacts_search req = new TLRPC.TL_contacts_search();
         req.q = query;
+        final int generation = searchGeneration;
         runningRequest = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+            if (isDismissed() || generation != searchGeneration || !TextUtils.equals(this.query, query)) return;
             searchResult.clear();
             runningRequest = -1;
+            searchPending = false;
             if (res instanceof TLRPC.TL_contacts_found) {
                 final TLRPC.TL_contacts_found r = (TLRPC.TL_contacts_found) res;
                 final MessagesController m = MessagesController.getInstance(currentAccount);
@@ -218,12 +227,16 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
         drawDoubleNavigationBar = false;
 
         this.type = type;
+        if (type == TYPE_CALL) callSession = UserConfig.getInstance(currentAccount).getAccountSession();
         if (type == TYPE_CALL && resourcesProvider instanceof MaterialCallStyle.CallResources themed) {
             callColors = themed.colors;
+            showShadow = false;
+            if (actionBar != null) actionBar.setVisibility(View.GONE);
         }
         this.birthdays = state;
         if (selectorAdapter != null) {
             selectorAdapter.setNeedChecks2(needChecks());
+            selectorAdapter.setCurrentAccount(currentAccount);
         }
 //        if (birthdays != null && !birthdays.today.isEmpty() && type == TYPE_PREMIUM) {
 //            for (TLRPC.User user : birthdays.today) {
@@ -242,7 +255,7 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
             @Override
             protected int getHeaderHeight() {
                 if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                    return dp(48);
+                    return dp(callColors == null ? 48 : callHeight());
                 } else {
                     return dp(callColors == null ? 54 : callHeight());
                 }
@@ -252,6 +265,7 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
         headerView.setText(getTitle());
         headerView.setCloseImageVisible(false);
         headerView.backDrawable.setRotation(0f, false);
+        if (callColors != null) headerView.configureCallHeader(callColors);
 
         createRecipientsBtnSpaceSpan();
 
@@ -261,8 +275,12 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
             @Override
             protected void onLayout(boolean changed, int l, int t, int r, int b) {
                 super.onLayout(changed, l, t, r, b);
-                listPaddingTop = getMeasuredHeight() + (callColors == null ? dp(64) : headerView.getMeasuredHeight() + dp(12));
-                selectorAdapter.notifyChangedLast();
+                if (callColors == null) {
+                    listPaddingTop = getMeasuredHeight() + dp(64);
+                    selectorAdapter.notifyChangedLast();
+                } else {
+                    scheduleCallPaddingUpdate();
+                }
                 if (isKeyboardVisible != isKeyboardVisible()) {
                     isKeyboardVisible = isKeyboardVisible();
                     if (isKeyboardVisible) {
@@ -273,13 +291,36 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
         };
         if (callColors == null) {
             ThemeBind.backgroundColor(searchField, Theme.key_dialogBackground, resourcesProvider);
+            searchHost = searchField;
         } else {
-            searchField.getEditText().setCompoundDrawablesWithIntrinsicBounds(org.telegram.messenger.R.drawable.msg_search, 0, 0, 0);
-            searchField.getEditText().setCompoundDrawablePadding(dp(8));
-            searchField.getEditText().setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(callColors.foreground()));
-            searchField.setBackground(new android.graphics.drawable.InsetDrawable(
-                    Theme.createRoundRectDrawable(dp(28), callColors.control()), dp(14), dp(2), dp(14), dp(2)));
+            // Reserve a real icon slot. EditTextBoldCursor draws its hint itself,
+            // so a compound drawable would be painted underneath the placeholder.
+            FrameLayout outerSearch = new FrameLayout(getContext());
+            outerSearch.setBackgroundColor(callColors.surface() | 0xff000000);
+            FrameLayout pill = new FrameLayout(getContext());
+            pill.setBackground(Theme.createRoundRectDrawable(dp(24), callColors.control()));
+            outerSearch.addView(pill, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP, 14, 2, 14, 4));
+            ImageView searchIcon = new ImageView(getContext());
+            searchIcon.setImageResource(R.drawable.msg_search);
+            searchIcon.setScaleType(ImageView.ScaleType.CENTER);
+            searchIcon.setColorFilter(callColors.foreground());
+            FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(dp(40), dp(48), Gravity.TOP | Gravity.START);
+            pill.addView(searchIcon, iconParams);
+            searchIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            FrameLayout.LayoutParams inputParams = new FrameLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+            inputParams.setMarginStart(dp(32));
+            pill.addView(searchField, inputParams);
+            searchField.getEditText().setTextColor(callColors.foreground());
+            searchField.getEditText().setHintColor(androidx.core.graphics.ColorUtils.blendARGB(
+                    callColors.foreground(), callColors.control(), .26f));
+            searchIcon.setOnClickListener(v -> {
+                searchField.getEditText().requestFocus();
+                AndroidUtilities.showKeyboard(searchField.getEditText());
+            });
+            outerSearch.setClickable(true);
+            searchHost = outerSearch;
         }
+        searchField.setCurrentAccount(currentAccount);
         searchField.setOnSearchTextChange(this::onSearch);
         searchField.setHintText(getString(!selectedIds.isEmpty() || type == TYPE_STARS || type == TYPE_STAR_GIFT || type == TYPE_CALL ? R.string.Search : R.string.GiftPremiumUsersSearchHint), false);
 
@@ -290,15 +331,39 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
             }
         };
 
-        containerView.addView(headerView, 0, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.FILL_HORIZONTAL, backgroundPaddingLeft, 0, backgroundPaddingLeft, 0));
-        containerView.addView(searchField, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.FILL_HORIZONTAL, backgroundPaddingLeft, 0, backgroundPaddingLeft, 0));
+        FrameLayout.LayoutParams headerParams = LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.FILL_HORIZONTAL, backgroundPaddingLeft, 0, backgroundPaddingLeft, 0);
+        if (callColors == null) containerView.addView(headerView, 0, headerParams);
+        else containerView.addView(headerView, headerParams);
+        containerView.addView(searchHost, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.FILL_HORIZONTAL, backgroundPaddingLeft, 0, backgroundPaddingLeft, 0));
         containerView.addView(sectionCell, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, 1, Gravity.TOP | Gravity.FILL_HORIZONTAL, backgroundPaddingLeft, 0, backgroundPaddingLeft, 0));
+        if (callColors != null) {
+            sectionCell.setVisibility(View.GONE);
+            // The invite action belongs to the pinned toolbar, not to scrolling
+            // contacts. Keep it present throughout expand/collapse until searching.
+            FrameLayout invite = new FrameLayout(getContext());
+            invite.setBackgroundColor(callColors.surface() | 0xff000000);
+            invite.setClickable(true);
+            TextCell link = new TextCell(getContext(), resourcesProvider);
+            link.leftPadding = 16;
+            link.imageLeft = 19;
+            link.setTextAndIcon(getString(R.string.VoipConferenceShareLink), R.drawable.msg2_link2, false);
+            link.setBackground(MaterialCallStyle.control(18, callColors.highlight(), callColors.onHighlight()));
+            link.setTextColor(callColors.onHighlight());
+            link.getImageView().setColorFilter(callColors.onHighlight(), android.graphics.PorterDuff.Mode.SRC_IN);
+            link.getTextView().setTypeface(AndroidUtilities.bold());
+            link.setOnClickListener(v -> shareCallLink());
+            invite.addView(link, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 50, Gravity.TOP, 14, 2, 14, 4));
+            callInviteHost = invite;
+            invite.setVisibility(View.GONE);
+            containerView.addView(invite, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, 56, Gravity.TOP | Gravity.FILL_HORIZONTAL, backgroundPaddingLeft, 0, backgroundPaddingLeft, 0));
+        }
 
         buttonContainer = new SelectorBtnCell(getContext(), resourcesProvider, null);
         buttonContainer.setClickable(true);
         buttonContainer.setOrientation(LinearLayout.VERTICAL);
         buttonContainer.setPadding(dp(10), dp(10), dp(10), dp(10));
         ThemeBind.backgroundColor(buttonContainer, Theme.key_dialogBackground, resourcesProvider);
+        if (callColors != null) buttonContainer.setBackgroundColor(callColors.surface() | 0xff000000);
         if (type == TYPE_CALL) {
             LinearLayout videoLayout = new LinearLayout(context);
             videoLayout.setPadding(dp(12), dp(4), dp(12), dp(4));
@@ -313,6 +378,7 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
             videoLayout.addView(videoCheckbox, LayoutHelper.createLinear(26, 26, Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
             TextView videoTextView = new TextView(context);
             ThemeBind.textColor(videoTextView, Theme.key_dialogTextBlack, resourcesProvider);
+            if (callColors != null) videoTextView.setTextColor(callColors.foreground());
             videoTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
             videoTextView.setText(LocaleController.getString(R.string.ConferenceCallWithVideo));
             videoLayout.addView(videoTextView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 9, 0, 0, 0));
@@ -349,7 +415,11 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
 
         selectorAdapter.setData(items, recyclerListView);
         int inset = backgroundPaddingLeft + (callColors == null ? 0 : dp(14));
-        recyclerListView.setPadding(inset, 0, inset, dp(type != TYPE_STARS ? BOTTOM_HEIGHT_DP : 0));
+        recyclerListView.setPadding(inset, 0, inset, dp(callColors != null ? 8 : type != TYPE_STARS ? BOTTOM_HEIGHT_DP : 0));
+        if (callColors != null) {
+            buttonContainer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> scheduleCallPaddingUpdate());
+            searchHost.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> scheduleCallPaddingUpdate());
+        }
         recyclerListView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
@@ -361,10 +431,7 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
         recyclerListView.setOnItemClickListener((view, position, x, y) -> {
             if (view instanceof TextCell) {
                 if (type == TYPE_CALL) {
-                    if (onShareCallLinkListener != null) {
-                        onShareCallLinkListener.run();
-                        dismiss();
-                    }
+                    shareCallLink();
                 } else {
                     openBirthdaySetup();
                 }
@@ -398,13 +465,14 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
                         .show();
                     return;
                 }
+                if (type == TYPE_CALL && !canInviteCallUser(id)) return;
                 if (type == TYPE_CALL && selectedIds.isEmpty()) {
-                    selectedIds.add(id);
-                    if (onUsersSelectedListener != null) {
-                        onUsersSelectedListener.run(videoCheckbox != null && videoCheckbox.isChecked(), selectedIds);
-                        onUsersSelectedListener = null;
+                    if (getLimit() == 0) {
+                        showMaximumUsersToast();
+                        return;
                     }
-                    dismiss();
+                    selectedIds.add(id);
+                    sendCallSelection(videoCheckbox != null && videoCheckbox.isChecked());
                     return;
                 }
                 final boolean wasButtonVisible = type != TYPE_CALL || !selectedIds.isEmpty();
@@ -420,7 +488,7 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
                     return;
                 }
                 final boolean isButtonVisible = type != TYPE_CALL || !selectedIds.isEmpty();
-                if (wasButtonVisible != isButtonVisible) {
+                if (callColors == null && wasButtonVisible != isButtonVisible) {
                     buttonContainer.setVisibility(View.VISIBLE);
                     buttonContainer.animate()
                         .alpha(isButtonVisible ? 1.0f : 0.0f)
@@ -445,7 +513,9 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
                 if (view instanceof SelectorUserCell) {
                     TLRPC.User user = ((SelectorUserCell) view).getUser();
                     TLRPC.Chat chat = ((SelectorUserCell) view).getChat();
+                    if (user == null && chat == null) return false;
                     long id = user != null ? user.id : -chat.id;
+                    if (!canInviteCallUser(id)) return false;
                     final boolean wasButtonVisible = type != TYPE_CALL || !selectedIds.isEmpty();
                     if (selectedIds.contains(id)) {
                         selectedIds.remove(id);
@@ -459,7 +529,7 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
                         return true;
                     }
                     final boolean isButtonVisible = type != TYPE_CALL || !selectedIds.isEmpty();
-                    if (wasButtonVisible != isButtonVisible) {
+                    if (callColors == null && wasButtonVisible != isButtonVisible) {
                         buttonContainer.setVisibility(View.VISIBLE);
                         buttonContainer.animate()
                             .alpha(isButtonVisible ? 1.0f : 0.0f)
@@ -551,22 +621,68 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
     }
 
     @Override
+    protected boolean useFloatingActionBar() {
+        return callColors == null;
+    }
+
+    private boolean callPaddingUpdatePosted;
+
+    private void scheduleCallPaddingUpdate() {
+        if (callColors == null || callPaddingUpdatePosted) return;
+        callPaddingUpdatePosted = true;
+        recyclerListView.post(() -> {
+            callPaddingUpdatePosted = false;
+            if (isDismissed()) return;
+            int searchHeight = searchHost.getMeasuredHeight();
+            int inviteHeight = callInviteHost != null && callInviteHost.getVisibility() == View.VISIBLE ? dp(56) : 0;
+            int padding = headerView.getMeasuredHeight() + searchHeight + inviteHeight + dp(12);
+            if (listPaddingTop != padding) {
+                listPaddingTop = padding;
+                recyclerListView.invalidateItemDecorations();
+            }
+            int footer = selectedIds.isEmpty() ? dp(8) : Math.max(dp(112), buttonContainer.getMeasuredHeight());
+            if (recyclerListView.getPaddingBottom() != footer) {
+                recyclerListView.setPadding(recyclerListView.getPaddingLeft(), 0, recyclerListView.getPaddingRight(), footer);
+            }
+        });
+    }
+
+    private void updateCallInviteVisibility() {
+        if (callInviteHost == null) return;
+        int visibility = onShareCallLinkListener != null && !isSearching() ? View.VISIBLE : View.GONE;
+        if (callInviteHost.getVisibility() != visibility) {
+            callInviteHost.setVisibility(visibility);
+            scheduleCallPaddingUpdate();
+        }
+    }
+
+    private void shareCallLink() {
+        if (onShareCallLinkListener == null || isDismissed()
+                || type == TYPE_CALL && !UserConfig.getInstance(currentAccount).matchesAccountSession(callSession)) return;
+        AndroidUtilities.hideKeyboard(searchField.getEditText());
+        onShareCallLinkListener.run();
+        dismiss();
+    }
+
+    @Override
     protected void onPreDraw(Canvas canvas, int top, float progressToFullView) {
         final float minTop = AndroidUtilities.statusBarHeight - dp(8);
         final float fromY = Math.max(top, minTop) + dp(8);
-        if (callColors != null) {
-            boolean portrait = getContext().getResources().getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE;
-            headerView.setCallExpanded(portrait && (progressToFullView > .85f || top <= minTop + dp(8)));
-            if (actionBar != null && portrait) {
-                actionBar.setTranslationX(-getContext().getResources().getDisplayMetrics().widthPixels);
-            } else if (actionBar != null) {
-                actionBar.setTranslationX(0);
-            }
-        }
         headerView.setTranslationY(fromY);
-        searchField.setTranslationY(headerView.getTranslationY() + headerView.getMeasuredHeight());
-        sectionCell.setTranslationY(searchField.getTranslationY() + searchField.getMeasuredHeight());
-        recyclerListView.setTranslationY(headerView.getMeasuredHeight() + searchField.getMeasuredHeight() + sectionCell.getMeasuredHeight() + (callColors == null ? -dp(8) : dp(2)));
+        if (callColors != null) {
+            // No remeasure or title mutation inside draw. The same opaque header,
+            // search and pinned link track the sheet at every scroll offset.
+            int headerHeight = headerView.getMeasuredHeight();
+            int searchHeight = searchHost.getMeasuredHeight();
+            int inviteHeight = callInviteHost.getVisibility() == View.VISIBLE ? dp(56) : 0;
+            searchHost.setTranslationY(fromY + headerHeight);
+            callInviteHost.setTranslationY(fromY + headerHeight + searchHeight);
+            recyclerListView.setTranslationY(headerHeight + searchHeight + inviteHeight + dp(2));
+        } else {
+            searchField.setTranslationY(headerView.getTranslationY() + headerView.getMeasuredHeight());
+            sectionCell.setTranslationY(searchField.getTranslationY() + searchField.getMeasuredHeight());
+            recyclerListView.setTranslationY(headerView.getMeasuredHeight() + searchField.getMeasuredHeight() + sectionCell.getMeasuredHeight() - dp(8));
+        }
     }
 
     private void next() {
@@ -584,11 +700,7 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
             return;
         }
         if (type == TYPE_CALL) {
-            if (onUsersSelectedListener != null) {
-                onUsersSelectedListener.run(videoCheckbox != null && videoCheckbox.isChecked(), selectedIds);
-                onUsersSelectedListener = null;
-            }
-            dismiss();
+            sendCallSelection(videoCheckbox != null && videoCheckbox.isChecked());
             return;
         }
         List<TLRPC.TL_premiumGiftCodeOption> options = BoostRepository.filterGiftOptions(paymentOptions, selectedUsers.size());
@@ -638,6 +750,7 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
     public void dismissInternal() {
         super.dismissInternal();
         AndroidUtilities.cancelRunOnUIThread(remoteSearchRunnable);
+        cancelSearch();
     }
 
     protected int getLimit() {
@@ -665,6 +778,15 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
         updateItems(animated, notify);
         updateCheckboxes(animated);
         updateActionButton(animated);
+        if (callColors != null) {
+            final boolean visible = !selectedIds.isEmpty();
+            buttonContainer.animate().cancel();
+            buttonContainer.setVisibility(visible ? View.VISIBLE : View.GONE);
+            buttonContainer.setAlpha(visible ? 1f : 0f);
+            buttonContainer.setTranslationY(0);
+            selectorAdapter.setCallButtonsVisible(!visible);
+            scheduleCallPaddingUpdate();
+        }
     }
 
     private void updateCheckboxes(boolean animated) {
@@ -691,9 +813,11 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
                 }
             }
         }
-        if (animated) {
-            selectorAdapter.notifyItemRangeChanged(0, visibleItemsFrom);
-            selectorAdapter.notifyItemRangeChanged(visibleItemsTo, selectorAdapter.getItemCount() - visibleItemsTo);
+        if (animated && visibleItemsFrom >= 0) {
+            int from = Math.max(0, visibleItemsFrom - 1);
+            int to = Math.min(selectorAdapter.getItemCount(), visibleItemsTo);
+            if (from > 0) selectorAdapter.notifyItemRangeChanged(0, from);
+            if (to < selectorAdapter.getItemCount()) selectorAdapter.notifyItemRangeChanged(to, selectorAdapter.getItemCount() - to);
         }
     }
 
@@ -721,7 +845,14 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
     private void onSearch(String text) {
         this.query = text;
         AndroidUtilities.cancelRunOnUIThread(remoteSearchRunnable);
-        AndroidUtilities.runOnUIThread(remoteSearchRunnable, 350);
+        cancelSearch();
+        if (callColors != null || TextUtils.isEmpty(text)) {
+            searchResult.clear();
+            searchPending = !TextUtils.isEmpty(text);
+            updateCallInviteVisibility();
+            updateList(true, true);
+        }
+        if (!TextUtils.isEmpty(text)) AndroidUtilities.runOnUIThread(remoteSearchRunnable, 350);
     }
 
     private void clearSearchAfterSelect() {
@@ -729,6 +860,10 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
             query = null;
             searchField.setText("");
             AndroidUtilities.cancelRunOnUIThread(remoteSearchRunnable);
+            cancelSearch();
+            searchResult.clear();
+            searchPending = false;
+            updateCallInviteVisibility();
             updateItems(true, true);
         }
     }
@@ -737,25 +872,48 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
         return !TextUtils.isEmpty(query);
     }
 
+    private boolean canInviteCallUser(long id) {
+        if (id <= 0 || id == userId || id == UserConfig.getInstance(currentAccount).getClientUserId()
+                || excludeUserIds.contains(id)) return false;
+        TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(id);
+        return user != null && !user.bot && !UserObject.isService(id) && !UserObject.isDeleted(user);
+    }
+
+    private void sendCallSelection(boolean video) {
+        if (isDismissed() || !UserConfig.getInstance(currentAccount).matchesAccountSession(callSession)
+                || onUsersSelectedListener == null) return;
+        HashSet<Long> users = new HashSet<>(selectedIds);
+        users.removeIf(id -> !canInviteCallUser(id));
+        if (users.isEmpty()) return;
+        if (users.size() > getLimit()) {
+            showMaximumUsersToast();
+            return;
+        }
+        Utilities.Callback2<Boolean, HashSet<Long>> listener = onUsersSelectedListener;
+        onUsersSelectedListener = null;
+        AndroidUtilities.hideKeyboard(searchField.getEditText());
+        listener.run(video, users);
+        dismiss();
+    }
+
+    private void selectDirectCall(long id, boolean video) {
+        if (!canInviteCallUser(id) || isDismissed()) return;
+        if (getLimit() == 0) {
+            showMaximumUsersToast();
+            return;
+        }
+        // Direct audio/video buttons keep their single-user action, independent
+        // of a recycled selection state.
+        if (!selectedIds.isEmpty()) return;
+        selectedIds.add(id);
+        sendCallSelection(video);
+    }
+
     private Item decorate(Item item) {
         if (type == TYPE_CALL) {
             if (item.user == null) return item;
             final long userId = item.user.id;
-            return item.withCall(v -> {
-                selectedIds.add(userId);
-                if (onUsersSelectedListener != null) {
-                    onUsersSelectedListener.run(false, selectedIds);
-                    onUsersSelectedListener = null;
-                }
-                dismiss();
-            }, v -> {
-                selectedIds.add(userId);
-                if (onUsersSelectedListener != null) {
-                    onUsersSelectedListener.run(true, selectedIds);
-                    onUsersSelectedListener = null;
-                }
-                dismiss();
-            });
+            return item.withCall(v -> selectDirectCall(userId, false), v -> selectDirectCall(userId, true));
         } else {
             return item.withOptions(openOptions(item.user));
         }
@@ -775,12 +933,12 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
             if (user.id == userId) {
                 continue;
             }
-            if (excludeUserIds.contains(user.id)) continue;
+            if (excludeUserIds.contains(user.id) || type == TYPE_CALL && !canInviteCallUser(user.id)) continue;
             if (!selectedIds.contains(user.id)) {
                 allSelected = false;
             }
             count++;
-            h += dp(56);
+            h += dp(callColors == null ? 56 : 64);
             userItems.add(decorate(Item.asUser(user, selectedIds.contains(user.id))));
         }
         if (userItems.isEmpty()) {
@@ -832,8 +990,8 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
                     final TLRPC.User user = (TLRPC.User) peer;
                     if (user.bot || UserObject.isService(user.id)) continue;
                     did = user.id;
-                    h += dp(56);
-                    if (excludeUserIds.contains(user.id)) continue;
+                    if (excludeUserIds.contains(user.id) || type == TYPE_CALL && !canInviteCallUser(did)) continue;
+                    h += dp(callColors == null ? 56 : 64);
                     items.add(decorate(Item.asUser(user, selectedIds.contains(did))));
                 }
             }
@@ -846,8 +1004,7 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
                 h += dp(50);
                 items.add(Item.asButton(1, R.drawable.menu_birthday, getString(R.string.GiftsBirthdaySetup)));
             }
-            if (onShareCallLinkListener != null && type == TYPE_CALL) {
-                if (callColors != null) h += dp(56);
+            if (onShareCallLinkListener != null && type == TYPE_CALL && callColors == null) {
                 items.add(Item.asButton(3, R.drawable.msg2_link2, getString(R.string.VoipConferenceShareLink)));
             }
             if (birthdays != null) {
@@ -876,9 +1033,9 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
                     if (birthdays != null && birthdays.contains(user.id)) {
                         continue;
                     }
-                    if (excludeUserIds.contains(user.id)) continue;
+                    if (excludeUserIds.contains(user.id) || type == TYPE_CALL && !canInviteCallUser(user.id)) continue;
                     if (selectedIds.contains(user.id)) selected.add(user.id);
-                    h += dp(56);
+                    h += dp(callColors == null ? 56 : 64);
                     userItems.add(decorate(Item.asUser(user, selectedIds.contains(user.id))));
                 }
                 if (!userItems.isEmpty()) {
@@ -890,7 +1047,9 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
             }
             for (final String contactLetter : contactsLetters) {
                 final List<Item> userItems = new ArrayList<>();
-                for (final TLRPC.TL_contact contact : contactsMap.get(contactLetter)) {
+                List<TLRPC.TL_contact> letterContacts = contactsMap.get(contactLetter);
+                if (letterContacts == null) continue;
+                for (final TLRPC.TL_contact contact : letterContacts) {
                     final long myUid = UserConfig.getInstance(currentAccount).getClientUserId();
                     if (contact.user_id == myUid || contact.user_id == userId) {
                         continue;
@@ -900,8 +1059,9 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
                     }
                     if (excludeUserIds.contains(contact.user_id)) continue;
                     final TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(contact.user_id);
-                    if (user == null || user.bot || UserObject.isService(user.id)) continue;
-                    h += dp(56);
+                    if (user == null || user.bot || UserObject.isService(user.id)
+                            || type == TYPE_CALL && !canInviteCallUser(user.id)) continue;
+                    h += dp(callColors == null ? 56 : 64);
                     if (selectedIds.contains(user.id)) selected.add(user.id);
                     userItems.add(decorate(Item.asUser(user, selectedIds.contains(user.id))));
                 }
@@ -930,8 +1090,22 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
         }
 
         if (items.isEmpty()) {
-            items.add(Item.asNoUsers());
-            h += dp(150);
+            if (callColors != null && isSearching() && searchPending) {
+                if (searchProgress == null) {
+                    FrameLayout progress = new FrameLayout(getContext());
+                    org.telegram.ui.Components.RadialProgressView spinner = new org.telegram.ui.Components.RadialProgressView(getContext());
+                    spinner.setSize(dp(32));
+                    spinner.setProgressColor(callColors.highlight());
+                    progress.addView(spinner, LayoutHelper.createFrame(32, 32, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 24, 0, 0));
+                    progress.setMinimumHeight(dp(100));
+                    searchProgress = progress;
+                }
+                items.add(Item.asCustom(searchProgress));
+                h += dp(100);
+            } else {
+                items.add(Item.asNoUsers());
+                h += dp(150);
+            }
         }
         int minHeight = (int) (AndroidUtilities.displaySize.y * 0.6f);
         items.add(Item.asPad(Math.max(0, minHeight - h)));
@@ -1009,6 +1183,7 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
     private Runnable onShareCallLinkListener;
     public UserSelectorBottomSheet setOnShareCallLinkListener(Runnable listener) {
         onShareCallLinkListener = listener;
+        updateCallInviteVisibility();
         updateItems(false, true);
         return this;
     }
@@ -1021,7 +1196,7 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
         return this;
     }
     public UserSelectorBottomSheet exceptUsers(Collection<Long> ids) {
-        excludeUserIds.addAll(ids);
+        if (ids != null) excludeUserIds.addAll(ids);
         updateItems(false, true);
         return this;
     }

@@ -172,7 +172,12 @@ public abstract class PrivateVideoPreviewDialogNew extends FrameLayout implement
         host.addView(textureView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         actionBar = new ActionBar(context);
-        actionBar.setBackButtonDrawable(new BackDrawable(false));
+        if (material == null) {
+            actionBar.setBackButtonDrawable(new BackDrawable(false));
+        } else {
+            // The group-call header uses the selected icon pack's direct back glyph.
+            actionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        }
         actionBar.setBackgroundColor(Color.TRANSPARENT);
         ThemeBind.actionBarItemsColor(actionBar, Theme.key_voipgroup_actionBarItems, false);
         actionBar.setOccupyStatusBar(true);
@@ -364,7 +369,7 @@ public abstract class PrivateVideoPreviewDialogNew extends FrameLayout implement
             MaterialCallStyle.attachBroadcastControls(this, titlesLayout, positiveButton, material);
             actionBar.getBackButton().addOnLayoutChangeListener((button, l, t, r, b, ol, ot, or, ob) -> {
                 if (r - l != or - ol || b - t != ob - ot || l != ol) {
-                    MaterialCallStyle.alignBackButton(button, material);
+                    MaterialCallStyle.alignGroupHeaderBack((ImageView) button, material);
                 }
             });
         }

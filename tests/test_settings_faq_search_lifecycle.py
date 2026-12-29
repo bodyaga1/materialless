@@ -14,7 +14,11 @@ def test_real_settings_binding_and_disposal_entrypoints():
     src = SETTINGS.read_text()
     profile = PROFILE.read_text()
     create = java_block(src, "public View createView(Context context)")
-    assert create.index("fragmentView = contentView") < create.index("searchBoundAdapter = listView.adapter") < create.rindex("search.loadFaqWebPage()")
+    assert create.index("fragmentView = contentView") < create.index("searchBoundAdapter = listView.adapter") < create.index("if (searchOnly) {", create.index("searchBoundAdapter = listView.adapter"))
+    assert "search.loadFaqWebPage()" not in create
+    expand = java_block(create, "public void onSearchExpand()")
+    assert "settingsSearchOpen = true" in expand and "loadSettingsFaqOnDemand(search, viewGeneration)" in expand
+    assert "settingsSearchOpen = false" in java_block(create, "public void onSearchCollapse()")
     assert "notifySettingsSearchChanged(this, viewGeneration)" in create
     for signature in ("public void clearViews()", "public void onFragmentDestroy()", "public View createView(Context context)"):
         assert "disposeSettingsSearchView()" in java_block(src, signature)
@@ -29,6 +33,7 @@ def test_production_faq_load_and_search_lifecycle(tmp_path):
     settings_methods = "\n".join(java_block(src, signature) for signature in (
         "private void disposeSettingsSearchView()", "private boolean isCurrentSettingsSearch(",
         "private boolean isSettingsSearchViewBound(", "private void notifySettingsSearchChanged(",
+        "private void loadSettingsFaqOnDemand(",
     ))
     adapter = profile[profile.index("    public static class SearchAdapter extends"): ]
     start = adapter.index("        private SearchResult[] searchArray;")
@@ -165,7 +170,7 @@ def test_production_faq_load_and_search_lifecycle(tmp_path):
             View searchBoundRoot;
             UniversalRecyclerView searchBoundList;
             UniversalAdapter searchBoundAdapter;
-            boolean pendingItemsUpdate,pendingItemsUpdateAnimated;
+            boolean pendingItemsUpdate,pendingItemsUpdateAnimated,settingsSearchOpen,settingsContentReady;
             // SETTINGS_METHODS
             void beginView() {
                 disposeSettingsSearchView();
@@ -178,8 +183,13 @@ def test_production_faq_load_and_search_lifecycle(tmp_path):
                 fragmentView=searchBoundRoot=new View();
                 listView=searchBoundList=new UniversalRecyclerView();
                 searchBoundAdapter=listView.adapter;
-                search.loadFaqWebPage();
             }
+            void openSearch() {
+                settingsSearchOpen=true;
+                loadSettingsFaqOnDemand(search,searchViewGeneration);
+                AndroidUtilities.flush();
+            }
+            void closeSearch(){settingsSearchOpen=false;}
             void clearView() {disposeSettingsSearchView();listView=null;fragmentView=null;}
             void resumeView() {paused=false;if(pendingItemsUpdate&&listView!=null){listView.adapter.update(pendingItemsUpdateAnimated);pendingItemsUpdate=false;}}
         }
@@ -200,36 +210,40 @@ def test_production_faq_load_and_search_lifecycle(tmp_path):
             var screen=new SettingsActivity();
             screen.beginView();
             screen.search.notifyDataSetChanged();
-            check(screen.pendingItemsUpdate,"null list safely defers valid update");
+            check(!screen.pendingItemsUpdate,"unbound ordinary settings never queues FAQ update");
             screen.bindView();
-            check(ConnectionsManager.replies.size()==1,"actual load only after binding");
+            check(ConnectionsManager.replies.isEmpty(),"creating settings must not start FAQ");
+            screen.openSearch();
+            check(ConnectionsManager.replies.size()==1,"FAQ requested only when search opens");
             var list=screen.listView;
             ConnectionsManager.reply(0,page("Downloads help"));AndroidUtilities.flush();
             check(list.adapter.updates==1&&screen.search.faqSearchArray.size()==1,"valid FAQ result rendered");
             screen.search.loadFaqWebPage();check(screen.search.faqSearchArray.size()==1,"no duplicate FAQ");
-            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();
+            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();screen.openSearch();
             screen.paused=true;ConnectionsManager.reply(0,page("Downloads public"));AndroidUtilities.flush();
             check(screen.listView.adapter.updates==0&&screen.pendingItemsUpdate,"valid paused callback deferred");
             screen.resumeView();check(screen.listView.adapter.updates==1,"deferred callback rendered on resume");
-            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();list=screen.listView;
+            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();screen.openSearch();list=screen.listView;
             var old=screen.search;screen.clearView();
             ConnectionsManager.reply(0,page("Downloads cached"));AndroidUtilities.flush();
             check(list.adapter.updates==0&&MessagesController.getInstance(0).faqWebPage!=null,"abandoned view never notified, valid FAQ cached");
             screen.beginView();screen.bindView();
-            check(screen.listView.adapter.updates==1&&screen.search.faqSearchArray.size()==1,"reopened view receives cached data");
+            check(screen.listView.adapter.updates==0&&screen.search.faqSearchArray.isEmpty()&&!screen.pendingItemsUpdate,"cached FAQ cannot redraw first settings page");
+            screen.openSearch();
+            check(screen.listView.adapter.updates==1&&screen.search.faqSearchArray.size()==1,"reopened search receives cached data");
             old.notifyDataSetChanged();check(screen.listView.adapter.updates==1,"old source cannot notify new list");
-            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();old=screen.search;list=screen.listView;
-            screen.beginView();screen.bindView();
+            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();screen.openSearch();old=screen.search;list=screen.listView;
+            screen.beginView();screen.bindView();screen.openSearch();
             ConnectionsManager.reply(0,page("First request"));AndroidUtilities.flush();
             check(screen.listView.adapter.updates==0&&list.adapter.updates==0,"old in-flight result cannot update either replaced view");
             ConnectionsManager.reply(0,page("Second request"));AndroidUtilities.flush();
             check(screen.listView.adapter.updates==1&&screen.search.faqSearchArray.size()==1,"current in-flight result uses first confirmed cache");
-            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();
+            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();screen.openSearch();
             UserConfig.getInstance(0).session=new UserConfig.AccountSession(200);
             ConnectionsManager.reply(0,page("Stale session"));AndroidUtilities.flush();
             check(screen.listView.adapter.updates==0&&MessagesController.getInstance(0).faqWebPage==null&&MessagesController.getInstance(0).entityUpdates==0,
                 "same account slot new authorization cannot consume stale response");
-            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();
+            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();screen.openSearch();
             screen.search.search("Downloads");Utilities.searchQueue.run();AndroidUtilities.flush();
             check(screen.search.searchResults.size()==1&&screen.search.faqSearchResults.isEmpty(),"query initially matches settings");
             ConnectionsManager.reply(0,page("Downloads help"));AndroidUtilities.flush();Utilities.searchQueue.run();AndroidUtilities.flush();
@@ -242,17 +256,25 @@ def test_production_faq_load_and_search_lifecycle(tmp_path):
             check(screen.listView.adapter.updates==updates,"stale A→B→A results discarded");
             Utilities.searchQueue.run();AndroidUtilities.flush();
             check(screen.search.searchResults.size()==1&&screen.listView.adapter.updates==updates+1,"latest result rendered exactly once");
-            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();
+            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();screen.openSearch();
             list=screen.listView;screen.listView=new UniversalRecyclerView();
             ConnectionsManager.reply(0,page("Replaced unbound list"));AndroidUtilities.flush();
             check(list.adapter.updates==0&&screen.listView.adapter.updates==0,"identity mismatch never updates wrong list");
-            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();
+            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();screen.openSearch();
             screen.finishing=true;ConnectionsManager.reply(0,page("Closing view"));AndroidUtilities.flush();
             check(screen.listView.adapter.updates==0,"closing settings never receives late UI update");
-            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();
+            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();screen.openSearch();
             ConnectionsManager.reply(0,null);AndroidUtilities.flush();
             check(screen.listView.adapter.updates==0&&!screen.search.loadingFaqPage,"failed request clears loading flag");
             screen.search.loadFaqWebPage();check(ConnectionsManager.replies.size()==1,"retry possible");
+            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();screen.openSearch();
+            screen.closeSearch();
+            ConnectionsManager.reply(0,page("Closed search"));AndroidUtilities.flush();
+            check(screen.listView.adapter.updates==0&&!screen.pendingItemsUpdate,"late FAQ cannot redraw ordinary settings");
+            reset();screen=new SettingsActivity();screen.beginView();screen.bindView();
+            screen.settingsSearchOpen=true;screen.loadSettingsFaqOnDemand(screen.search,screen.searchViewGeneration);
+            screen.clearView();AndroidUtilities.flush();
+            check(ConnectionsManager.replies.isEmpty(),"queued demand cannot load after view removal");
         }
     }
     """

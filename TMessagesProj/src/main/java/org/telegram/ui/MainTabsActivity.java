@@ -2073,9 +2073,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 if (usesDockPager()) {
                     int position = dockPagerKeys().indexOf(key);
                     if (position < 0 || viewPager == null || viewPager.isManualScrolling() || viewPager.isTouch()) return false;
+                    if (viewPager.getCurrentPosition() == position) return true;
                     selectTab(position, true);
-                    viewPager.scrollToPosition(position);
-                    return true;
+                    return viewPager.scrollToPosition(position);
                 }
                 final int index = dockIndex(key);
                 return index >= 0 && tabs != null && tabs[index] != null && tabs[index].performClick();

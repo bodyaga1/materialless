@@ -60,13 +60,70 @@ public final class QuickProfileSheet {
         long dialog = fragment.getDialogId();
         if (owner == 0) return false;
         final ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, fragment.getResourceProvider(), null);
-        ExpressiveStyle colors = new ExpressiveStyle(fragment.getResourceProvider());
         final boolean[] handled = {false};
         java.util.function.BooleanSupplier valid = () -> !handled[0] && !fragment.isFinished
                 && !fragment.isRemovingFromStack() && fragment.isLastFragment()
                 && fragment.getParentActivity() == context && fragment.getCurrentAccount() == account
                 && fragment.getUserConfig().getClientUserId() == owner && fragment.getDialogId() == dialog;
 
+        LinearLayout identity = createIdentity(context, fragment.getResourceProvider(), account, peer);
+        String username = username(peer);
+
+        addBadges(identity, fragment.getResourceProvider(), account, () -> valid.getAsBoolean() && !sheet.isDismissed(),
+                () -> currentPeer(fragment, peer), badge -> {
+                    if (!valid.getAsBoolean() || sheet.isDismissed()) return;
+                    TLObject latest = currentPeer(fragment, peer);
+                    if (!visibleBadges(latest).contains(badge)) return;
+                    handled[0] = true;
+                    sheet.dismiss();
+                    if (latest instanceof TLRPC.User u) {
+                        BadgesController.INSTANCE.showBadgeBulletin(fragment, badge, u, fragment.getResourceProvider(), account);
+                    } else if (latest instanceof TLRPC.Chat c) {
+                        BadgesController.INSTANCE.showBadgeBulletin(fragment, badge, c, fragment.getResourceProvider(), account);
+                    }
+                });
+        // Only show a bio already available through this account; a quick preview does not load
+        // the full profile or guess about a missing field.
+        TLRPC.UserFull userFull = user == null ? null : fragment.getMessagesController().getUserFull(user.id);
+        TLRPC.ChatFull chatFull = chat == null ? null : fragment.getMessagesController().getChatFull(chat.id);
+        String about = userFull != null ? userFull.about : chatFull != null ? chatFull.about : null;
+        addBio(identity, fragment.getResourceProvider(), about);
+        sheet.addContentView(identity);
+
+        for (AvatarPreviewer.MenuItem item : actions) {
+            Runnable run = () -> {
+                if (!valid.getAsBoolean()) return;
+                handled[0] = true;
+                callback.onMenuClick(item);
+            };
+            switch (item) {
+                case OPEN_PROFILE -> sheet.addPrimaryAction(getString(R.string.OpenProfile), R.drawable.msg_openprofile, run);
+                case SEND_MESSAGE -> sheet.addAction(getString(R.string.SendMessage), R.drawable.msg_discussion, false, run);
+                case OPEN_CHANNEL -> sheet.addAction(getString(R.string.OpenChannel2), R.drawable.msg_channel, false, run);
+                case OPEN_GROUP -> sheet.addAction(getString(R.string.OpenGroup2), R.drawable.msg_discussion, false, run);
+                case MENTION -> sheet.addAction(getString(R.string.Mention), R.drawable.msg_mention, false, run);
+                case SEARCH_MESSAGES -> sheet.addAction(getString(R.string.AvatarPreviewSearchMessages), R.drawable.msg_search, false, run);
+            }
+        }
+        if (!TextUtils.isEmpty(username)) {
+            sheet.addAction(tr("Копировать @" + username, "Copy @" + username), R.drawable.msg_copy, false, () -> {
+                if (!valid.getAsBoolean() || !username.equals(username(currentPeer(fragment, peer)))) return;
+                handled[0] = true;
+                if (AndroidUtilities.addToClipboard("@" + username)) {
+                    BulletinFactory.of(fragment).createCopyBulletin(getString(R.string.UsernameCopied)).show();
+                }
+            });
+        }
+        return fragment.showDialog(sheet) != null;
+    }
+
+
+    /** Shared read-only identity card, used by chat and call account-bound previews. */
+    public static LinearLayout createIdentity(Context context, org.telegram.ui.ActionBar.Theme.ResourcesProvider provider,
+                                               int account, TLObject peer) {
+        TLRPC.User user = peer instanceof TLRPC.User u ? u : null;
+        TLRPC.Chat chat = peer instanceof TLRPC.Chat c ? c : null;
+        ExpressiveStyle colors = new ExpressiveStyle(provider);
         LinearLayout identity = new LinearLayout(context);
         identity.setOrientation(LinearLayout.VERTICAL);
         identity.setPadding(dp(14), dp(14), dp(14), dp(14));
@@ -101,7 +158,7 @@ public final class QuickProfileSheet {
         boolean verified = user != null ? user.verified : chat.verified;
         if (scam || fake || verified) {
             labels.addView(ExpressiveStyle.label(context, getString(scam ? R.string.ScamMessage : fake ? R.string.FakeMessage : R.string.AccDescrVerified),
-                    13, scam || fake ? fragment.getThemedColor(org.telegram.ui.ActionBar.Theme.key_text_RedRegular) : colors.primary, true));
+                    13, scam || fake ? org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_text_RedRegular, provider) : colors.primary, true));
         }
         if (user != null && user.bot) {
             labels.addView(ExpressiveStyle.label(context, getString(R.string.Bot), 13, colors.secondary, false));
@@ -110,6 +167,15 @@ public final class QuickProfileSheet {
                     13, colors.secondary, false));
         }
 
+        return identity;
+    }
+
+    /** The call can render the same verified chips read-only without trying to open a bulletin behind its dialog. */
+    public static void addBadges(LinearLayout identity, org.telegram.ui.ActionBar.Theme.ResourcesProvider provider, int account,
+                                 java.util.function.BooleanSupplier valid, java.util.function.Supplier<TLObject> currentPeer,
+                                 java.util.function.Consumer<BadgeDTO> open) {
+        Context context = identity.getContext();
+        ExpressiveStyle colors = new ExpressiveStyle(provider);
         // Exactly the same badge lookup and trust-warning priority as the full profile.
         LinearLayout badges = new LinearLayout(context) {
             private final BadgesRepository.Listener listener = this::refresh;
@@ -142,7 +208,7 @@ public final class QuickProfileSheet {
                     setVisibility(View.GONE);
                     return;
                 }
-                TLObject current = currentPeer(fragment, peer);
+                TLObject current = currentPeer.get();
                 List<BadgeDTO> list = visibleBadges(current);
                 setVisibility(list.isEmpty() ? View.GONE : View.VISIBLE);
                 for (int i = 0; i < Math.min(list.size(), MultiBadgeDrawable.PROFILE_MAX); i++) {
@@ -166,18 +232,12 @@ public final class QuickProfileSheet {
                     };
                     icon.setContentDescription(TextUtils.isEmpty(badge.getText()) ? tr("Значок профиля", "Profile badge") : badge.getText());
                     icon.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(colors.surface, 24, 24), colors.text));
-                    icon.setOnClickListener(v -> {
-                        if (!valid.getAsBoolean() || sheet.isDismissed()) return;
-                        TLObject latest = currentPeer(fragment, peer);
+                    if (open != null) icon.setOnClickListener(v -> {
+                        if (!valid.getAsBoolean()) return;
+                        TLObject latest = currentPeer.get();
                         if (!visibleBadges(latest).contains(badge)) return;
-                        handled[0] = true;
                         TapFeedback.perform(v);
-                        sheet.dismiss();
-                        if (latest instanceof TLRPC.User u) {
-                            BadgesController.INSTANCE.showBadgeBulletin(fragment, badge, u, fragment.getResourceProvider(), account);
-                        } else if (latest instanceof TLRPC.Chat c) {
-                            BadgesController.INSTANCE.showBadgeBulletin(fragment, badge, c, fragment.getResourceProvider(), account);
-                        }
+                        open.accept(badge);
                     });
                     LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(48), dp(48));
                     params.setMarginEnd(dp(6));
@@ -188,46 +248,19 @@ public final class QuickProfileSheet {
         badges.setGravity(Gravity.CENTER_VERTICAL);
         badges.setVisibility(View.GONE);
         identity.addView(badges, LayoutHelper.createLinear(-1, -2, 0, 8, 0, 0));
-        // Only show a bio already available through this account; a quick preview does not load
-        // the full profile or guess about a missing field.
-        TLRPC.UserFull userFull = user == null ? null : fragment.getMessagesController().getUserFull(user.id);
-        TLRPC.ChatFull chatFull = chat == null ? null : fragment.getMessagesController().getChatFull(chat.id);
-        String about = userFull != null ? userFull.about : chatFull != null ? chatFull.about : null;
+    }
+
+    /** The caller supplies only the bio already visible through the originating account. */
+    public static void addBio(LinearLayout identity, org.telegram.ui.ActionBar.Theme.ResourcesProvider provider, String about) {
+        Context context = identity.getContext();
+        ExpressiveStyle colors = new ExpressiveStyle(provider);
         if (!TextUtils.isEmpty(about)) {
             TextView bio = ExpressiveStyle.label(context, about, 14, colors.secondary, false);
             bio.setMaxLines(3);
             bio.setEllipsize(TextUtils.TruncateAt.END);
             identity.addView(bio, LayoutHelper.createLinear(-1, -2, 0, 10, 0, 0));
         }
-        sheet.addContentView(identity);
-
-        for (AvatarPreviewer.MenuItem item : actions) {
-            Runnable run = () -> {
-                if (!valid.getAsBoolean()) return;
-                handled[0] = true;
-                callback.onMenuClick(item);
-            };
-            switch (item) {
-                case OPEN_PROFILE -> sheet.addPrimaryAction(getString(R.string.OpenProfile), R.drawable.msg_openprofile, run);
-                case SEND_MESSAGE -> sheet.addAction(getString(R.string.SendMessage), R.drawable.msg_discussion, false, run);
-                case OPEN_CHANNEL -> sheet.addAction(getString(R.string.OpenChannel2), R.drawable.msg_channel, false, run);
-                case OPEN_GROUP -> sheet.addAction(getString(R.string.OpenGroup2), R.drawable.msg_discussion, false, run);
-                case MENTION -> sheet.addAction(getString(R.string.Mention), R.drawable.msg_mention, false, run);
-                case SEARCH_MESSAGES -> sheet.addAction(getString(R.string.AvatarPreviewSearchMessages), R.drawable.msg_search, false, run);
-            }
-        }
-        if (!TextUtils.isEmpty(username)) {
-            sheet.addAction(tr("Копировать @" + username, "Copy @" + username), R.drawable.msg_copy, false, () -> {
-                if (!valid.getAsBoolean() || !username.equals(username(currentPeer(fragment, peer)))) return;
-                handled[0] = true;
-                if (AndroidUtilities.addToClipboard("@" + username)) {
-                    BulletinFactory.of(fragment).createCopyBulletin(getString(R.string.UsernameCopied)).show();
-                }
-            });
-        }
-        return fragment.showDialog(sheet) != null;
     }
-
     private static String username(TLObject peer) {
         return peer instanceof TLRPC.User u ? UserObject.getPublicUsername(u)
                 : peer instanceof TLRPC.Chat c ? ChatObject.getPublicUsername(c) : null;
@@ -244,7 +277,7 @@ public final class QuickProfileSheet {
     }
 
     private static List<BadgeDTO> visibleBadges(TLObject peer) {
-        if (peer instanceof TLRPC.User u && (u.scam || u.fake || u.verified || UserObject.isDeleted(u))
+        if (peer == null || peer instanceof TLRPC.User u && (u.scam || u.fake || u.verified || UserObject.isDeleted(u))
                 || peer instanceof TLRPC.Chat c && (c.scam || c.fake || c.verified)) return Collections.emptyList();
         return BadgesController.INSTANCE.getProfileBadges(peer);
     }

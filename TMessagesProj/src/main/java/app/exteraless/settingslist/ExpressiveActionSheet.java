@@ -177,7 +177,20 @@ public final class ExpressiveActionSheet extends BottomSheet {
         addAction(title, icon, 2, action);
     }
 
+    /** Record a choice before dismissing, so a host can execute it after the sheet has left. */
+    public void addDeferredAction(CharSequence title, int icon, boolean destructive, Runnable select) {
+        addAction(title, icon, destructive ? 1 : 0, select, true);
+    }
+
+    public void addDeferredPrimaryAction(CharSequence title, int icon, Runnable select) {
+        addAction(title, icon, 2, select, true);
+    }
+
     private void addAction(CharSequence title, int icon, int style, Runnable action) {
+        addAction(title, icon, style, action, false);
+    }
+
+    private void addAction(CharSequence title, int icon, int style, Runnable action, boolean defer) {
         TextView row = new TextView(getContext());
         row.setText(title);
         row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
@@ -195,8 +208,18 @@ public final class ExpressiveActionSheet extends BottomSheet {
             row.setCompoundDrawablesRelative(drawable, null, null, null);
         }
         row.setOnClickListener(v -> {
-            dismiss();
-            action.run();
+            if (defer) {
+                if (isDismissed() || confirmationHandled) return;
+                confirmationHandled = true;
+                try {
+                    action.run();
+                } finally {
+                    dismiss();
+                }
+            } else {
+                dismiss();
+                action.run();
+            }
         });
         actions.add(row);
         actionStyles.add(style);

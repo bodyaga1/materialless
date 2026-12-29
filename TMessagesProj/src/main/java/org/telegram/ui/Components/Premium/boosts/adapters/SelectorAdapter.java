@@ -52,6 +52,9 @@ public class SelectorAdapter extends AdapterWithDiffUtils {
 
     private final Theme.ResourcesProvider resourcesProvider;
     private final Context context;
+    private int currentAccount = -1;
+
+    public void setCurrentAccount(int account) { currentAccount = account; }
     private RecyclerListView listView;
     private final boolean sections;
     private List<Item> items;
@@ -198,6 +201,7 @@ public class SelectorAdapter extends AdapterWithDiffUtils {
         final int viewType = holder.getItemViewType();
         if (viewType == VIEW_TYPE_USER) {
             SelectorUserCell userCell = (SelectorUserCell) holder.itemView;
+            userCell.setCurrentAccount(currentAccount);
             if (item.icon != null) {
                 userCell.setCustomUser(item.icon, item.text, item.subtext);
             } else if (item.user != null) {

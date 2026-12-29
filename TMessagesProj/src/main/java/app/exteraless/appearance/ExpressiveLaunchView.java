@@ -65,7 +65,7 @@ public final class ExpressiveLaunchView extends View {
         indicator = new LoadingIndicator(new ContextThemeWrapper(context,
                 com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar));
         indicator.setIndicatorColor(accent);
-        indicator.setContainerColor(0x00000000);
+        indicator.setContainerColor(ColorUtils.setAlphaComponent(accent, 58));
         indicatorDrawable = indicator.getDrawable();
         indicatorDrawable.setVisible(false, false, false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -75,15 +75,16 @@ public final class ExpressiveLaunchView extends View {
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         if (w <= 0 || h <= 0) return;
-        // The reference's indicator spans about 23% of the portrait width.
-        // The settings sample uses the same geometry scaled to its available height.
-        final int size = Math.max(1, Math.min(AndroidUtilities.dp(112),
-                Math.round(Math.min(w * .235f, h * .46f))));
-        indicator.setIndicatorSize(size);
-        indicator.setContainerWidth(size);
-        indicator.setContainerHeight(size);
-        final int left = (w - size) / 2, top = (h - size) / 2;
-        indicatorDrawable.setBounds(left, top, left + size, top + size);
+        // Reference: a circular plate around 13.4% of portrait width, and a
+        // morph about two thirds of its diameter. Native Material draws both.
+        final int containerSize = Math.max(1, Math.min(AndroidUtilities.dp(60),
+                Math.round(Math.min(w * .134f, h * .27f))));
+        final int indicatorSize = Math.max(1, Math.round(containerSize * .68f));
+        indicator.setIndicatorSize(indicatorSize);
+        indicator.setContainerWidth(containerSize);
+        indicator.setContainerHeight(containerSize);
+        final int left = (w - containerSize) / 2, top = (h - containerSize) / 2;
+        indicatorDrawable.setBounds(left, top, left + containerSize, top + containerSize);
         glow = new RadialGradient(w / 2f, h / 2f, Math.min(w, h) * .63f,
                 new int[]{ColorUtils.setAlphaComponent(accent, 46), ColorUtils.setAlphaComponent(accent, 15), ColorUtils.setAlphaComponent(accent, 0)},
                 new float[]{0f, .42f, 1f}, Shader.TileMode.CLAMP);

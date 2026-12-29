@@ -104,12 +104,44 @@ public final class MaterialCallStyle {
         button.setColorFilter(palette.foreground());
     }
 
+    /** Same rendered circle and action-slot width as ActionBar's Saved Messages header. */
+    public static int groupHeaderSlotWidth() {
+        return dp(48) + 2 * dp(2);
+    }
+
+    public static int groupHeaderPillRadius() {
+        return dp(46) / 2;
+    }
+
+    public static int groupHeaderPillRightInset() {
+        return groupHeaderSlotWidth() - Math.round(groupHeaderSlotWidth() / 2f) - groupHeaderPillRadius();
+    }
+
+    public static int groupHeaderRightMargin() {
+        return app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() - groupHeaderPillRightInset();
+    }
+
+    public static int groupHeaderPairWidth() {
+        return groupHeaderSlotWidth() + 2 * groupHeaderPillRadius();
+    }
+
     /** The row draws the common fill; each action retains an independent ripple. */
     public static void groupHeaderAction(org.telegram.ui.ActionBar.ActionBarMenuItem item, Palette palette, boolean joined) {
         if (item == null) return;
+        int left = Math.round(groupHeaderSlotWidth() / 2f) - groupHeaderPillRadius();
+        int right = groupHeaderPillRightInset();
         item.setBackground(new android.graphics.drawable.InsetDrawable(
-                control(23, joined ? Color.TRANSPARENT : palette.surface(), palette.foreground()), 0, dp(1), 0, dp(1)));
+                control(23, joined ? Color.TRANSPARENT : palette.surface(), palette.foreground()), left, dp(1), right, dp(1)));
         item.setIconColor(palette.foreground());
+    }
+
+    /** Preserve theme ink when readable; fall back only when contrast requires it. */
+    public static int contrastControlInk(int fill, Palette palette) {
+        fill |= 0xff000000;
+        int light = palette.foreground() | 0xff000000, dark = palette.onHighlight() | 0xff000000;
+        if (ColorUtils.calculateContrast(light, fill) >= 4.5) return light;
+        if (ColorUtils.calculateContrast(dark, fill) >= 4.5) return dark;
+        return ColorUtils.calculateContrast(Color.WHITE, fill) >= ColorUtils.calculateContrast(Color.BLACK, fill) ? Color.WHITE : Color.BLACK;
     }
 
     static void attachBroadcastControls(android.widget.FrameLayout host, LinearLayout sources,

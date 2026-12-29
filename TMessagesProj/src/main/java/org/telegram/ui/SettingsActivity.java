@@ -203,9 +203,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private View searchBoundRoot;
     private UniversalRecyclerView searchBoundList;
     private UniversalAdapter searchBoundAdapter;
+    private boolean settingsSearchOpen;
+    private boolean settingsContentReady;
 
     private void disposeSettingsSearchView() {
         searchViewGeneration++;
+        settingsSearchOpen = false;
+        settingsContentReady = false;
         if (search != null) search.dispose();
         searchBoundRoot = null;
         searchBoundList = null;
@@ -224,21 +228,27 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void notifySettingsSearchChanged(ProfileActivity.SearchAdapter source, long generation) {
-        if (!isCurrentSettingsSearch(source, generation)) return;
-        if (searchBoundList == null || fragmentView == null || listView == null) {
-            // SearchAdapter already holds the data. A not-yet-bound root will render it on
-            // initial fill / resume rather than asking a nonexistent RecyclerView to update.
-            pendingItemsUpdate = true;
-            pendingItemsUpdateAnimated = true;
-            return;
-        }
-        if (!isSettingsSearchViewBound(source, generation)) return;
+        // FAQ belongs to search, not to the normal settings page. In particular a
+        // cached result must not queue an animated first-resume update in the pager.
+        if (!settingsSearchOpen || !isSettingsSearchViewBound(source, generation)) return;
         if (isPaused()) {
             pendingItemsUpdate = true;
-            pendingItemsUpdateAnimated = true;
             return;
         }
         searchBoundAdapter.update(true);
+    }
+
+    private void loadSettingsFaqOnDemand(ProfileActivity.SearchAdapter source, long generation) {
+        // A cache hit can notify synchronously. Run only on a completed, currently
+        // open search screen, outside fragment creation and the search expand callback.
+        AndroidUtilities.runOnUIThread(() -> {
+            if (!settingsSearchOpen || !isSettingsSearchViewBound(source, generation)) return;
+            try {
+                source.loadFaqWebPage();
+            } catch (RuntimeException error) {
+                FileLog.e(error);
+            }
+        });
     }
 
     private ImageUpdater imageUpdater;
@@ -445,6 +455,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             @Override
             public void onSearchCollapse() {
                 if (!isSettingsSearchViewBound(search, viewGeneration)) return;
+                settingsSearchOpen = false;
                 if (searchOnly) {
                     finishFragment();
                     return;
@@ -458,11 +469,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             @Override
             public void onSearchExpand() {
                 if (!isSettingsSearchViewBound(search, viewGeneration)) return;
+                settingsSearchOpen = true;
                 animatorSearchPageVisible.setValue(true, true);
                 updateSettingsBottomPadding();
                 search.search(query = "");
-                // Retry a previous failed FAQ load only when search is actually requested.
-                search.loadFaqWebPage();
+                loadSettingsFaqOnDemand(search, viewGeneration);
                 updateActionBarVisible();
                 if (isSettingsSearchViewBound(search, viewGeneration)) searchBoundAdapter.update(false);
             }
@@ -666,6 +677,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         setupExpressive(context);
 
         updateActionBarVisible(true, false);
+        // UniversalAdapter calls fillItems from its constructor, before listView
+        // is assigned. Only now are the list, header and profile card ready.
+        settingsContentReady = true;
         listView.adapter.update(false);
         setInfo();
         updateColors();
@@ -680,8 +694,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         searchBoundRoot = contentView;
         searchBoundList = listView;
         searchBoundAdapter = listView.adapter;
-        // Cached or asynchronous FAQ results can update only this fully bound view generation.
-        search.loadFaqWebPage();
+        // Normal settings navigation never starts an optional FAQ request.
+        // The search expand listener starts it after the view is bound.
         if (searchOnly) {
             simpleActionBar.openSearchField(false, false);
         }
@@ -853,7 +867,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void scheduleItemsUpdate(boolean animated) {
-        if (isFinished || fragmentView == null || listView == null || listView.adapter == null) {
+        if (!settingsContentReady || isFinished || fragmentView == null || listView == null || listView.adapter == null) {
             return;
         }
         if (isPaused()) {
@@ -1206,6 +1220,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        if (!settingsContentReady) return;
         if (searchItem.isSearchFieldVisible2()) {
             items.add(UItem.asSpace(ActionBar.getCurrentActionBarHeight()));
             search.fillItems(items);

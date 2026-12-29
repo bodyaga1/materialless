@@ -65,6 +65,9 @@ public class SelectorSearchCell extends ScrollView implements Theme.Colorable {
     private Runnable updateHeight;
     private boolean ignoreTextChange;
     private Utilities.Callback<String> onSearchTextChange;
+    private int currentAccount = UserConfig.selectedAccount;
+
+    public void setCurrentAccount(int account) { currentAccount = account; }
 
     public EditTextBoldCursor getEditText() {
         return editText;
@@ -184,7 +187,7 @@ public class SelectorSearchCell extends ScrollView implements Theme.Colorable {
     }
 
     public void updateSpans(boolean animated, HashSet<Long> selectedIds, Runnable afterDelete, List<TLRPC.TL_help_country> countries) {
-        final MessagesController messagesController = MessagesController.getInstance(UserConfig.selectedAccount);
+        final MessagesController messagesController = MessagesController.getInstance(currentAccount);
         final ArrayList<GroupCreateSpan> toDelete = new ArrayList<>();
         final ArrayList<GroupCreateSpan> toAdd = new ArrayList<>();
 

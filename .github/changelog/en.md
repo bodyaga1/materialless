@@ -1,3 +1,29 @@
+## 1.9.4 v18
+
+**Settings and startup**
+- Fixed opening Settings when a seal collection is already cached: the list is populated only after the RecyclerView and header are initialized. FAQ is loaded only when search opens; a dock long-press provides a separate Settings entry.
+- Reduced the Material 3 Expressive startup morph indicator and added a circular translucent theme-accent container. The soft glow, seven shapes, and animation settings remain.
+
+**Group calls**
+- Aligned the call header controls and broadcast preview back button. The call background is opaque and uniform, with improved active speaker-icon contrast.
+- Tapping a participant opens a themed bottom profile card with avatar, seals, biography, and available actions; moderation permissions and volume controls are retained.
+- Fixed the add-participant picker: stable header while expanding and scrolling, opaque search and invite-link areas, correct name and avatar spacing, selection, and up-to-date search results. Native audio and video invite actions are preserved.
+
+- Android build code 1379; Stable remains unchanged.
+
+## 1.9.4-beta.18
+
+**Settings and startup**
+- Fixed opening Settings when a seal collection is already cached: the list is populated only after the RecyclerView and header are initialized. FAQ is loaded only when search opens; a dock long-press provides a separate Settings entry.
+- Reduced the Material 3 Expressive startup morph indicator and added a circular translucent theme-accent container. The soft glow, seven shapes, and animation settings remain.
+
+**Group calls**
+- Aligned the call header controls and broadcast preview back button. The call background is opaque and uniform, with improved active speaker-icon contrast.
+- Tapping a participant opens a themed bottom profile card with avatar, seals, biography, and available actions; moderation permissions and volume controls are retained.
+- Fixed the add-participant picker: stable header while expanding and scrolling, opaque search and invite-link areas, correct name and avatar spacing, selection, and up-to-date search results. Native audio and video invite actions are preserved.
+
+- Android build code 1379; Stable remains unchanged.
+
 ## 1.9.4 v17
 
 **Fixes**
