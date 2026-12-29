@@ -44,6 +44,11 @@ def test_cold_start_admission_cleanup_and_settings():
     settings = (JAVA / "app/exteraless/settings/MateriallessSettingsActivity.java").read_text()
     assert 'link("splashStyle"' in settings and 'link("splashSpeed"' in settings
     assert 'stable.put(offset, "splashStyle")' in settings
+    renderer = (JAVA / "app/exteraless/appearance/ExpressiveLaunchView.java").read_text()
+    assert "new LoadingIndicator(new ContextThemeWrapper" in renderer
+    assert "indicator.getDrawable()" in renderer and "indicatorDrawable.draw(canvas)" in renderer
+    assert "indicator.setContainerColor(0x00000000)" in renderer
+    assert "RadialGradient" in renderer and "Math.cos" not in renderer and "drawCircle" not in renderer
     picker = (JAVA / "app/exteraless/appearance/LaunchAnimationPicker.java").read_text()
     assert "new ExpressiveLaunchView(context, provider)" in picker
     assert picker.index("setPositiveButton(") < picker.index("setInt(BuiltInFeatures.SPLASH_STYLE")
@@ -62,51 +67,84 @@ def test_expressive_launch_renderer(tmp_path):
         "android/graphics/Shader.java": "package android.graphics; public class Shader {public enum TileMode { CLAMP }}",
         "android/graphics/RadialGradient.java": "package android.graphics; public class RadialGradient extends Shader {public RadialGradient(float x,float y,float r,int[] c,float[] s,TileMode m){if(r<=0)throw new AssertionError();}}",
         "android/graphics/Paint.java": "package android.graphics; public class Paint {public static int ANTI_ALIAS_FLAG=1;public Paint(int f){}public void setShader(Shader s){}public void setAlpha(int a){}public void setColor(int c){}}",
-        "android/graphics/Path.java": """package android.graphics;
-public class Path {
- public int count; public void rewind(){count=0;}public void moveTo(float x,float y){check(x,y);}public void lineTo(float x,float y){check(x,y);}public void close(){}
- private void check(float x,float y){if(!Float.isFinite(x)||!Float.isFinite(y))throw new AssertionError();count++;}
-}""",
         "android/graphics/Canvas.java": """package android.graphics;
 public class Canvas {
- public int shapes, layers; public void drawColor(int c){}public void drawRect(float a,float b,float c,float d,Paint p){}public void drawCircle(float x,float y,float r,Paint p){}
- public void drawPath(Path p,Paint paint){if(p.count!=72)throw new AssertionError();shapes++;}public int saveLayerAlpha(float a,float b,float c,float d,int alpha){if(alpha<0||alpha>255)throw new AssertionError();layers++;return 1;}public void restoreToCount(int x){}
+ public int shapes, layers, glow; public void drawColor(int c){}public void drawRect(float a,float b,float c,float d,Paint p){glow++;}
+ public int saveLayerAlpha(float a,float b,float c,float d,int alpha){if(alpha<0||alpha>255)throw new AssertionError();layers++;return 1;}public void restoreToCount(int x){}
 }""",
+        "android/graphics/drawable/Drawable.java": """package android.graphics.drawable;
+public class Drawable {
+ public interface Callback {} public Callback callback;
+ public int l,t,r,b; public void setBounds(int l,int t,int r,int b){this.l=l;this.t=t;this.r=r;this.b=b;}
+ public void setCallback(Callback c){callback=c;}
+}""",
+        "android/view/ContextThemeWrapper.java": "package android.view;import android.content.Context;public class ContextThemeWrapper extends Context{public ContextThemeWrapper(Context c,int theme){}}",
         "android/view/View.java": """package android.view;
-import android.content.Context;import android.graphics.Canvas;import java.util.ArrayList;
-public class View {public static final int IMPORTANT_FOR_ACCESSIBILITY_NO=2,VISIBLE=0;boolean clickable;public int frames;
+import android.content.Context;import android.graphics.Canvas;import android.graphics.drawable.Drawable;import java.util.ArrayList;
+public class View implements Drawable.Callback {public static final int IMPORTANT_FOR_ACCESSIBILITY_NO=2,VISIBLE=0;boolean clickable;public int frames;
  public ArrayList<Runnable> posted=new ArrayList<>(); public View(Context c){} public void setImportantForAccessibility(int i){}public void setClickable(boolean v){clickable=v;}public boolean isClickable(){return clickable;}
  public int getWidth(){return 400;}public int getHeight(){return 800;} public boolean isShown(){return true;} public int getWindowVisibility(){return VISIBLE;}
  public void post(Runnable r){posted.add(r);}public void invalidate(){}public void postInvalidateOnAnimation(){frames++;}
- protected void onSizeChanged(int w,int h,int ow,int oh){}protected void onDraw(Canvas c){}protected void onWindowVisibilityChanged(int v){} }""",
+ protected void onSizeChanged(int w,int h,int ow,int oh){}protected void onDraw(Canvas c){}protected void onWindowVisibilityChanged(int v){}
+ protected void onAttachedToWindow(){}protected void onDetachedFromWindow(){}protected void onVisibilityChanged(View v,int x){}protected boolean verifyDrawable(Drawable d){return false;}
+}""",
+        "com/google/android/material/R.java": "package com.google.android.material; public class R {public static class style {public static int Theme_Material3_DayNight_NoActionBar=1;}}",
+        "com/google/android/material/loadingindicator/LoadingIndicator.java": """package com.google.android.material.loadingindicator;
+import android.content.Context;
+public class LoadingIndicator {
+ public static LoadingIndicator last; public int size,width,height,color,containerColor=1;
+ public LoadingIndicatorDrawable drawable=new LoadingIndicatorDrawable(); public LoadingIndicator(Context c){last=this;}
+ public void setIndicatorSize(int n){size=n;}public void setContainerWidth(int n){width=n;}public void setContainerHeight(int n){height=n;}
+ public void setIndicatorColor(int... c){color=c[0];}public void setContainerColor(int c){containerColor=c;}
+ public LoadingIndicatorDrawable getDrawable(){return drawable;}
+}""",
+        "com/google/android/material/loadingindicator/LoadingIndicatorDrawable.java": """package com.google.android.material.loadingindicator;
+import android.graphics.drawable.Drawable;import android.graphics.Canvas;
+public class LoadingIndicatorDrawable extends Drawable {
+ public boolean visible,animating; public int starts;
+ public boolean setVisible(boolean visible,boolean restart,boolean animate){this.visible=visible;animating=visible&&animate;if(animating)starts++;return true;}
+ public void draw(Canvas c){if(visible)c.shapes++;}
+}""",
         "androidx/core/graphics/ColorUtils.java": "package androidx.core.graphics; public class ColorUtils {public static double calculateLuminance(int c){return .2;}public static double calculateContrast(int a,int b){return 4;}public static int blendARGB(int a,int b,float f){return a;}public static int setAlphaComponent(int c,int a){return c;}}",
         "org/telegram/messenger/AndroidUtilities.java": "package org.telegram.messenger;public class AndroidUtilities {public static int dp(float p){return Math.round(p);}public static float getAnimatorDurationScale(){return 1;}}",
         "org/telegram/ui/ActionBar/Theme.java": "package org.telegram.ui.ActionBar; public class Theme {public static int key_windowBackgroundWhite=1,key_featuredStickers_addButton=2,key_windowBackgroundWhiteBlackText=3;public interface ResourcesProvider{}public static int getColor(int i,ResourcesProvider p){return 0xff224466;}}",
         "app/exteraless/appearance/MaterialMotion.java": "package app.exteraless.appearance; public class MaterialMotion {public static boolean motion=true;public static boolean enabled(){return motion;}public static boolean previewAllowed(){return motion;}}",
         "app/exteraless/appearance/LaunchHarness.java": """package app.exteraless.appearance;
 import android.content.Context;import android.graphics.Canvas;import android.os.SystemClock;
+import com.google.android.material.loadingindicator.LoadingIndicator;
+import com.google.android.material.loadingindicator.LoadingIndicatorDrawable;
 public class LaunchHarness {
  static boolean safe=true,ready; static int finished;
  static void expect(boolean v){if(!v)throw new AssertionError();}
- static ExpressiveLaunchView start(int duration){SystemClock.now=0;finished=0;safe=true;ready=false;MaterialMotion.motion=true;ExpressiveLaunchView v=new ExpressiveLaunchView(new Context(),null,()->safe,()->ready,()->finished++,duration);v.onSizeChanged(400,800,0,0);return v;}
+ static LoadingIndicatorDrawable drawable(){return LoadingIndicator.last.drawable;}
+ static ExpressiveLaunchView start(int duration){SystemClock.now=0;finished=0;safe=true;ready=false;MaterialMotion.motion=true;ExpressiveLaunchView v=new ExpressiveLaunchView(new Context(),null,()->safe,()->ready,()->finished++,duration);v.onSizeChanged(400,800,0,0);v.onAttachedToWindow();return v;}
  static Canvas draw(ExpressiveLaunchView v,long time){SystemClock.now=time;Canvas canvas=new Canvas();v.onDraw(canvas);if(!v.posted.isEmpty()){for(Runnable r:v.posted)r.run();v.posted.clear();}return canvas;}
  public static void main(String[] args){
   ExpressiveLaunchView v=start(260);ready=true;
-  expect(draw(v,0).shapes==1);expect(finished==0);
-  expect(draw(v,16).shapes==1);expect(draw(v,379).layers==0);expect(finished==0);
-  expect(draw(v,380).shapes==1);expect(draw(v,480).layers==1);expect(finished==0);
-  expect(draw(v,640).shapes==0 && finished==1);draw(v,700);expect(finished==1 && !v.isClickable());
-  v=start(260);ready=true;v.awaitSystemSplash();draw(v,0);draw(v,380);expect(draw(v,1200).layers==0);
+  expect(LoadingIndicator.last.size==94 && LoadingIndicator.last.width==94 && LoadingIndicator.last.height==94);
+  expect(LoadingIndicator.last.containerColor==0 && drawable().l==153 && drawable().t==353 && drawable().r==247 && drawable().b==447);
+  expect(drawable().callback==v && v.verifyDrawable(drawable()));
+  Canvas first=draw(v,0);expect(first.shapes==1 && first.glow==1 && drawable().animating && drawable().starts==1);expect(finished==0);
+  expect(draw(v,16).shapes==1);expect(draw(v,1299).layers==0);expect(finished==0 && drawable().starts==1);
+  expect(draw(v,1300).shapes==1);expect(draw(v,1400).layers==1);expect(finished==0);
+  expect(draw(v,1560).shapes==0 && finished==1 && !drawable().animating);draw(v,1700);expect(finished==1 && !v.isClickable());
+  v.onDetachedFromWindow();expect(drawable().callback==null&&!drawable().visible);
+  v=start(260);ready=true;v.awaitSystemSplash();draw(v,0);draw(v,380);expect(draw(v,1200).layers==0&&!drawable().animating);
   expect(finished==0);v.onSystemSplashReleased();
-  expect(draw(v,1201).shapes==1);expect(draw(v,1580).layers==0);expect(draw(v,1581).shapes==1);
-  expect(draw(v,1700).layers==1);expect(draw(v,1841).shapes==0 && finished==1);
-  v=start(260);ready=true;v.awaitSystemSplash();draw(v,0);expect(draw(v,1399).layers==0);draw(v,1400);
-  expect(draw(v,1500).layers==1);expect(draw(v,1660).shapes==0 && finished==1);
-  v=start(180);expect(draw(v,0).shapes==1);expect(draw(v,900).shapes==1);expect(draw(v,1400).layers==0);expect(draw(v,1480).layers==1);draw(v,1580);expect(finished==1);
-  v=start(260);draw(v,0);safe=false;expect(draw(v,16).shapes==0 && finished==1);
+  expect(draw(v,1201).shapes==1 && drawable().starts==1);expect(draw(v,2500).layers==0);expect(draw(v,2501).shapes==1);
+  expect(draw(v,2600).layers==1);expect(draw(v,2761).shapes==0 && finished==1);
+  v=start(260);ready=true;v.awaitSystemSplash();draw(v,0);expect(draw(v,1399).layers==0&&!drawable().animating);draw(v,1400);
+  expect(draw(v,1500).layers==1 && drawable().animating);expect(draw(v,1660).shapes==0 && finished==1);
+  v=start(180);expect(draw(v,0).shapes==1);expect(draw(v,1399).shapes==1);expect(draw(v,1400).layers==0);expect(draw(v,1480).layers==1);draw(v,1580);expect(finished==1);
+  v=start(260);draw(v,0);safe=false;expect(draw(v,16).shapes==0 && finished==1 && !drawable().animating);
   v=start(260);MaterialMotion.motion=false;expect(draw(v,0).shapes==0 && finished==1 && v.frames==0);
-  v=new ExpressiveLaunchView(new Context(),null);v.onSizeChanged(400,800,0,0);expect(draw(v,0).shapes==1 && !v.isClickable() && v.frames==0);
-  MaterialMotion.motion=true;for(int t=0;t<2000;t+=17)expect(draw(v,t).shapes==1);expect(v.posted.isEmpty());
+  v=new ExpressiveLaunchView(new Context(),null);v.onSizeChanged(300,120,0,0);v.onAttachedToWindow();
+  expect(LoadingIndicator.last.size==55);
+  expect(draw(v,0).shapes==1 && !v.isClickable() && v.frames==0 && !drawable().animating);
+  MaterialMotion.motion=true;for(int t=0;t<2000;t+=17)expect(draw(v,t).shapes==1);expect(v.posted.isEmpty()&&drawable().starts==1);
+  v.onWindowVisibilityChanged(8);expect(!drawable().animating&&!drawable().visible);
+  v.onWindowVisibilityChanged(0);draw(v,2010);expect(drawable().animating);
+  v.onVisibilityChanged(v,8);expect(!drawable().animating);v.onDetachedFromWindow();expect(drawable().callback==null);
  }
 }""",
     }

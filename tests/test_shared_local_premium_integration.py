@@ -318,6 +318,7 @@ public class SharedLocalPremiumIntegrationTest {
  static final List<String> calls=Collections.synchronizedList(new ArrayList<>());
  static final List<String> tokens=Collections.synchronizedList(new ArrayList<>());
  static final List<String> designBodies=Collections.synchronizedList(new ArrayList<>());
+ static final Map<Long,String> publicDesignRows=new ConcurrentHashMap<>();
  static volatile CountDownLatch designPutStarted, designPutRelease;
  static final URLStreamHandler handler = new URLStreamHandler(){
   protected URLConnection openConnection(URL url) {
@@ -354,12 +355,24 @@ public class SharedLocalPremiumIntegrationTest {
        }
        if(mode.equals("designOld")){code=404;response="{}";}
        else if(mode.equals("designOffline"))throw new IOException("offline design");
-       else response="{\\"ok\\":true,\\"profile_design_version\\":1}";
+       else {
+        long owner=getRequestProperty("Authorization").endsWith("-G")?909:808;
+        if(!mode.equals("designReadbackMismatch")) {
+         if(method.equals("PUT")) publicDesignRows.put(owner,body.toString(StandardCharsets.UTF_8));
+         else publicDesignRows.remove(owner);
+        }
+        response="{\\"ok\\":true,\\"profile_design_version\\":1}";
+       }
       } else if(path.equals("/v1/link/start")) response="{\\"code\\":\\"mock_code\\",\\"secret\\":\\"mock_secret\\"}";
       else if(path.equals("/v1/link/finish")) response="{\\"token\\":\\"new-token-A\\"}";
       else if(path.equals("/v1/profiles/4444")&&mode.equals("designMiss")){code=404;response="{}";}
       else if(path.equals("/v1/profiles/4444")) response="{\\"show_premium_icon\\":1,\\"emoji_status_id\\":5678,\\"design_style\\":64,\\"design_shape\\":2,\\"design_frame\\":167772160,\\"design_crop\\":20200,\\"design_palette\\":1,\\"design_hide_star\\":1}";
-      else if(path.startsWith("/v1/profiles/")){code=404;response="{}";}
+      else if(path.startsWith("/v1/profiles/")){
+       expect(getRequestProperty("Authorization")==null,"public GET must not send token");
+       String row=publicDesignRows.get(Long.parseLong(path.substring("/v1/profiles/".length())));
+       if(mode.equals("designReadBlocked")){code=403; response="{}";}
+       else if(row==null){code=404;response="{}";}else response=row;
+      }
       else if(path.equals("/v1/gifts/review401")){code=401;response="{}";}
       else if(path.startsWith("/v1/gifts/")) response="{\\"ok\\":true}";
       else throw new AssertionError("Unexpected path "+path);
@@ -457,9 +470,19 @@ public class SharedLocalPremiumIntegrationTest {
   ProfileDesignSync.confirm(ProfileDesignSync.review(0),ok->{completed[0]=true;result[0]=ok;});
   pump(()->completed[0]);
   expect(!result[0]&&ProfileDesignSync.enabled(F)&&ProfileDesignSync.pending(F),"old server cannot confirm write");
+  expect(ProfileDesignSync.lastFailure(F).equals("unsupported"),"specific unsupported server failure");
+  mode="designReadbackMismatch";completed[0]=false;
+  ProfileDesignSync.sync(0,F,ok->{completed[0]=true;result[0]=ok;});pump(()->completed[0]);
+  expect(!result[0]&&ProfileDesignSync.pending(F)&&ProfileDesignSync.lastFailure(F).equals("readback")&&!ProfileDesignSync.verified(F),"ack without public row remains pending");
   mode="ack";completed[0]=false;
   ProfileDesignSync.sync(0,F,ok->{completed[0]=true;result[0]=ok;});pump(()->completed[0]);
-  expect(result[0]&&!ProfileDesignSync.pending(F)&&!NekoConfig.localPremium.Bool(),"independent design opt-in acknowledged");
+  expect(result[0]&&!ProfileDesignSync.pending(F)&&!NekoConfig.localPremium.Bool()&&ProfileDesignSync.verified(F),"independent design opt-in readback verified");
+  completed[0]=false;SharedLocalPremium.loadFresh(F,()->completed[0]=true);pump(()->completed[0]);
+  expect(ProfileDesignSync.remote(F).equals(ProfileDesignSync.ownSnapshot(F)),"independent public viewer receives exact owner snapshot");
+  mode="designReadBlocked";completed[0]=false;
+  ProfileDesignSync.republish(0,F,ok->{completed[0]=true;result[0]=ok;});pump(()->completed[0]);
+  expect(!result[0]&&ProfileDesignSync.pending(F)&&ProfileDesignSync.lastFailure(F).equals("blocked")&&SharedLocalPremium.hasGiftSession(0),"blocked public GET cannot revoke gift session");
+  mode="ack";
   int before=count("PUT","/v1/me/profile-design");
   completed[0]=false;ProfileDesignSync.republish(0,F,ok->{completed[0]=true;result[0]=ok;});pump(()->completed[0]);
   expect(result[0]&&count("PUT","/v1/me/profile-design")==before+1,"explicit retry republishes exactly reviewed owner design");
@@ -492,8 +515,9 @@ public class SharedLocalPremiumIntegrationTest {
   var alternate=new TLRPC.User();alternate.id=5555;alternate.self=false;
   completed[0]=false;SharedLocalPremium.loadNameDecoration(alternate,()->completed[0]=true);pump(()->completed[0]);
   expect(count("GET","/v1/profiles/5555")==1,"foreign view of alternate logged-in account still fetches public record");
+  int priorReads=count("GET","/v1/profiles/"+F);
   SharedLocalPremium.loadNameDecoration(UserConfig.getInstance(0).getCurrentUser(),()->{throw new AssertionError("own load");});
-  expect(count("GET","/v1/profiles/"+F)==0,"own decoration does not fetch public record");
+  expect(count("GET","/v1/profiles/"+F)==priorReads,"own decoration does not fetch public record");
   UserConfig.getInstance(2).setUser(0);
   before=count("PUT","/v1/me/profile-design");
   completed[0]=false;ProfileDesignSync.republish(0,F,ok->{completed[0]=true;result[0]=ok;});

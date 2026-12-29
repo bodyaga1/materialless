@@ -1,3 +1,23 @@
+## 1.9.4 v17
+
+**Fixes**
+- Fixed a crash when opening Downloads and settings: late FAQ and search responses no longer update a missing or recreated list; valid account data is retained for the current screen.
+- Removed the checkmark and its reserved space from the selected chat folder. The active fill, unread counts, and folder switching are preserved.
+- The Material 3 Expressive startup animation now uses the genuine, larger LoadingIndicator with spring morphing between seven shapes and rotation. The themed glow is preserved, without photos. Classic splash, Off, speed, and system motion restrictions are retained.
+- Restored the previous own-profile appearance priority: avatar-derived colors no longer override the native or chosen Local Premium color. Public profile design writes are verified using the same public read other clients use, with actionable error and resync statuses. Sharing remains optional, with a separate Local Premium color and background emoji sync setting.
+
+- Android build code 1378; Stable remains unchanged.
+
+## 1.9.4-beta.17
+
+**Fixes**
+- Fixed a crash when opening Downloads and settings: late FAQ and search responses no longer update a missing or recreated list; valid account data is retained for the current screen.
+- Removed the checkmark and its reserved space from the selected chat folder. The active fill, unread counts, and folder switching are preserved.
+- The Material 3 Expressive startup animation now uses the genuine, larger LoadingIndicator with spring morphing between seven shapes and rotation. The themed glow is preserved, without photos. Classic splash, Off, speed, and system motion restrictions are retained.
+- Restored the previous own-profile appearance priority: avatar-derived colors no longer override the native or chosen Local Premium color. Public profile design writes are verified using the same public read other clients use, with actionable error and resync statuses. Sharing remains optional, with a separate Local Premium color and background emoji sync setting.
+
+- Android build code 1378; Stable remains unchanged.
+
 ## 1.9.4 v16
 
 **Profiles and collectible seals**

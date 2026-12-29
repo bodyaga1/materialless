@@ -21,7 +21,8 @@ def test_real_visible_profile_routes_refresh_and_use_design():
     assert "refreshSharedAppearance(true);" in java_block(profile, "public void onResume()")
     own_and_remote = java_block(profile, "private boolean studioAvatarPaletteEnabled()")
     assert "ProfileDesignSync.ownSnapshot(userId)" in own_and_remote and "sharedStudioDesign()" in own_and_remote
-    assert "useExplicitStudioAvatarPalette(user) ? null" in java_block(profile, "private void updateProfileData(")
+    assert "peerColor = ExpressiveProfile.userColor(currentAccount, user, shared == null ? null : shared.color);" in java_block(profile, "private void updateProfileData(")
+    assert "profileColor = ExpressiveProfile.userColor(account, user, null);" in (ROOT / "app/exteraless/settingslist/ExpressiveSettings.java").read_text()
     assert "!user.self" in java_block(shared, "public static void loadNameDecoration(")
     assert "ProfileDesignSync.republish(account, owner" in java_block(settings, "private void choosePublicProfileDesign()")
     assert "ProfileDesignSync.confirm(review" in java_block(settings, "private void choosePublicProfileDesign()")
@@ -30,32 +31,34 @@ def test_real_visible_profile_routes_refresh_and_use_design():
 @pytest.mark.skipif(not shutil.which("java"), reason="requires JDK")
 def test_palette_precedence_and_personal_photo(tmp_path):
     profile = (UI / "ProfileActivity.java").read_text()
-    method = java_block(profile, "private boolean useExplicitStudioAvatarPalette(TLRPC.User user)")
+    method = java_block(profile, "private boolean studioAvatarPaletteEnabled()")
     probe = tmp_path / "PaletteProbe.java"
     probe.write_text('''
     class PaletteProbe {
         static class TLRPC { static class User { long id; Photo photo; } static class Photo { boolean personal; } }
         record PublicProfileDesign(boolean palette) {}
         static class UserConfig { long getClientUserId(){return 10;} }
-        Object expressiveProfile = new Object();
-        boolean ownPalette;
+        static class BuiltInFeatures { static boolean palette; static boolean profileAvatarPalette(){return palette;} }
+        static class ProfileDesignSync { static PublicProfileDesign own; static PublicProfileDesign ownSnapshot(long id){return own;} }
+        long userId=10;
+        TLRPC.User user;
         PublicProfileDesign design;
         UserConfig getUserConfig(){return new UserConfig();}
+        class MessagesController { TLRPC.User getUser(long id){return user;} }
+        MessagesController getMessagesController(){return new MessagesController();}
         PublicProfileDesign sharedStudioDesign(){return design;}
-        boolean studioAvatarPaletteEnabled(){return ownPalette;}
     ''' + method + '''
         static void check(boolean b){if(!b)throw new AssertionError();}
         public static void main(String[] args) {
             PaletteProbe p=new PaletteProbe();
-            TLRPC.User u=new TLRPC.User();u.id=10;
-            check(!p.useExplicitStudioAvatarPalette(u));
-            p.ownPalette=true;check(p.useExplicitStudioAvatarPalette(u));
-            u.id=20;check(!p.useExplicitStudioAvatarPalette(u)); // viewer's own toggle cannot override foreign native colors
-            p.design=new PublicProfileDesign(false);check(!p.useExplicitStudioAvatarPalette(u));
-            p.design=new PublicProfileDesign(true);check(p.useExplicitStudioAvatarPalette(u));
-            u.photo=new TLRPC.Photo();u.photo.personal=true;check(!p.useExplicitStudioAvatarPalette(u));
-            u.photo.personal=false;check(p.useExplicitStudioAvatarPalette(u));
-            p.expressiveProfile=null;check(!p.useExplicitStudioAvatarPalette(u));
+            check(!p.studioAvatarPaletteEnabled());
+            BuiltInFeatures.palette=true;check(p.studioAvatarPaletteEnabled());
+            ProfileDesignSync.own=new PublicProfileDesign(false);check(!p.studioAvatarPaletteEnabled());
+            p.userId=20;check(!p.studioAvatarPaletteEnabled()); // own global palette never applies to another user
+            p.design=new PublicProfileDesign(false);check(!p.studioAvatarPaletteEnabled());
+            p.design=new PublicProfileDesign(true);check(p.studioAvatarPaletteEnabled());
+            p.user=new TLRPC.User();p.user.photo=new TLRPC.Photo();p.user.photo.personal=true;check(!p.studioAvatarPaletteEnabled());
+            p.user.photo.personal=false;check(p.studioAvatarPaletteEnabled());
         }
     }
     ''')

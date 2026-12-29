@@ -2847,6 +2847,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onFragmentDestroy() {
+        if (searchAdapter != null) searchAdapter.dispose();
         app.exteraless.badges.BadgesRepository.INSTANCE.removeListener(supporterBadgesChanged);
         clearProfileAvatarPalette();
         stopSharedAppearanceRefresh();
@@ -3038,6 +3039,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public View createView(Context context) {
+        if (searchAdapter != null) searchAdapter.dispose();
         Theme.createProfileResources(context);
         Theme.createChatResources(context, false);
         additionNavigationBarHeight = hasMainTabs ? dp(app.exteraless.appearance.MainTabsUiHelper.getTabsViewHeightDp()) : 0;
@@ -7145,16 +7147,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 ? AvatarPhotoCropValues.DEFAULT : AvatarPhotoCropValues.decode(shared.crop());
     }
 
-    private boolean useExplicitStudioAvatarPalette(TLRPC.User user) {
-        if (expressiveProfile == null || user == null) return false;
-        if (user.id == getUserConfig().getClientUserId()) return studioAvatarPaletteEnabled();
-        PublicProfileDesign design = sharedStudioDesign();
-        return design != null && design.palette() && (user.photo == null || !user.photo.personal);
-    }
-
     private boolean studioAvatarPaletteEnabled() {
         PublicProfileDesign design = userId > 0 && userId == getUserConfig().getClientUserId()
                 ? ProfileDesignSync.ownSnapshot(userId) : sharedStudioDesign();
+        if (userId > 0 && userId != getUserConfig().getClientUserId()) {
+            TLRPC.User user = getMessagesController().getUser(userId);
+            return design != null && design.palette() && (user == null || user.photo == null || !user.photo.personal);
+        }
         return design == null ? BuiltInFeatures.profileAvatarPalette() : design.palette();
     }
 
@@ -13742,8 +13741,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             final SharedLocalPremium.Appearance shared = user.self ? null : SharedLocalPremium.appearance(userId);
             final MessagesController.PeerColor wasPeerColor = peerColor;
-            peerColor = useExplicitStudioAvatarPalette(user) ? null
-                    : ExpressiveProfile.userColor(currentAccount, user, shared == null ? null : shared.color);
+            // Avatar-derived colors are a fallback, not an override of the owner's
+            // native or separately consented Local Premium profile color.
+            peerColor = ExpressiveProfile.userColor(currentAccount, user, shared == null ? null : shared.color);
             if (wasPeerColor != peerColor) {
                 updatedPeerColor();
             }
@@ -14286,6 +14286,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void clearViews() {
+        if (searchAdapter != null) searchAdapter.dispose();
         peerColor = null;
         super.clearViews();
     }
@@ -17098,7 +17099,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         private final BaseFragment fragment;
         private final int currentAccount;
+        private final UserConfig.AccountSession accountSession;
         private final Context mContext;
+        private boolean disposed;
+        private long searchGeneration;
 
         private ArrayList<CharSequence> resultNames = new ArrayList<>();
         private ArrayList<SearchResult> searchResults = new ArrayList<>();
@@ -17113,7 +17117,30 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         public SearchAdapter(BaseFragment fragment, Context context) {
             this.fragment = fragment;
             this.currentAccount = fragment.getCurrentAccount();
+            accountSession = UserConfig.getInstance(currentAccount).getAccountSession();
             mContext = context;
+        }
+
+        private boolean isAccountSessionCurrent() {
+            UserConfig config = UserConfig.getInstance(currentAccount);
+            return accountSession != null && accountSession.userId > 0
+                    ? config.matchesAccountSession(accountSession)
+                    : accountSession == config.getAccountSession() && config.getClientUserId() == 0;
+        }
+
+        boolean isCurrentOwner() {
+            return !disposed && !fragment.isFinished && fragment.getCurrentAccount() == currentAccount
+                    && isAccountSessionCurrent()
+                    && (!(fragment instanceof ProfileActivity profile) || profile.searchAdapter == this);
+        }
+
+        public void dispose() {
+            disposed = true;
+            searchGeneration++;
+            if (searchRunnable != null) {
+                Utilities.searchQueue.cancelRunnable(searchRunnable);
+                searchRunnable = null;
+            }
         }
 
         private void ensureSearchArray() {
@@ -17478,75 +17505,93 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         public void loadFaqWebPage() {
-            faqWebPage = MessagesController.getInstance(currentAccount).faqWebPage;
-            if (faqWebPage != null) {
-                faqSearchArray.addAll(MessagesController.getInstance(currentAccount).faqSearchArray);
-            }
-            if (faqWebPage != null || loadingFaqPage) {
+            if (!isCurrentOwner() || loadingFaqPage || faqWebPage != null) return;
+            MessagesController controller = MessagesController.getInstance(currentAccount);
+            if (controller.faqWebPage != null) {
+                applyFaqSnapshot(controller.faqWebPage, controller.faqSearchArray);
                 return;
             }
             loadingFaqPage = true;
-            final TLRPC.TL_messages_getWebPage req2 = new TLRPC.TL_messages_getWebPage();
-            req2.url = LocaleController.getString(R.string.TelegramFaqUrl);
-            req2.hash = 0;
-            ConnectionsManager.getInstance(currentAccount).sendRequest(req2, (response2, error2) -> {
-                if (response2 instanceof TLRPC.TL_messages_webPage) {
-                    TLRPC.TL_messages_webPage res = (TLRPC.TL_messages_webPage) response2;
-                    MessagesController.getInstance(currentAccount).putUsers(res.users, false);
-                    MessagesController.getInstance(currentAccount).putChats(res.chats, false);
-                    response2 = res.webpage;
-                }
-                if (response2 instanceof TLRPC.WebPage) {
-                    ArrayList<MessagesController.FaqSearchResult> arrayList = new ArrayList<>();
-                    TLRPC.WebPage page = (TLRPC.WebPage) response2;
-                    if (page.cached_page != null) {
-                        for (int a = 0, N = page.cached_page.blocks.size(); a < N; a++) {
-                            TL_iv.PageBlock block = page.cached_page.blocks.get(a);
-                            if (block instanceof TL_iv.pageBlockList) {
-                                String paragraph = null;
-                                if (a != 0) {
-                                    TL_iv.PageBlock prevBlock = page.cached_page.blocks.get(a - 1);
-                                    if (prevBlock instanceof TL_iv.pageBlockParagraph) {
-                                        TL_iv.pageBlockParagraph pageBlockParagraph = (TL_iv.pageBlockParagraph) prevBlock;
-                                        paragraph = ArticleViewer.getPlainText(pageBlockParagraph.text).toString();
-                                    }
+            final TLRPC.TL_messages_getWebPage req = new TLRPC.TL_messages_getWebPage();
+            req.url = LocaleController.getString(R.string.TelegramFaqUrl);
+            req.hash = 0;
+            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
+                final TLRPC.TL_messages_webPage entities = response instanceof TLRPC.TL_messages_webPage
+                        ? (TLRPC.TL_messages_webPage) response : null;
+                TLObject result = entities == null ? response : entities.webpage;
+                final TLRPC.WebPage page = result instanceof TLRPC.WebPage ? (TLRPC.WebPage) result : null;
+                ArrayList<MessagesController.FaqSearchResult> arrayList = new ArrayList<>();
+                if (page != null && page.cached_page != null) {
+                    for (int a = 0, N = page.cached_page.blocks.size(); a < N; a++) {
+                        TL_iv.PageBlock block = page.cached_page.blocks.get(a);
+                        if (block instanceof TL_iv.pageBlockList) {
+                            String paragraph = null;
+                            if (a != 0) {
+                                TL_iv.PageBlock prevBlock = page.cached_page.blocks.get(a - 1);
+                                if (prevBlock instanceof TL_iv.pageBlockParagraph) {
+                                    TL_iv.pageBlockParagraph pageBlockParagraph = (TL_iv.pageBlockParagraph) prevBlock;
+                                    paragraph = ArticleViewer.getPlainText(pageBlockParagraph.text).toString();
                                 }
-                                TL_iv.pageBlockList list = (TL_iv.pageBlockList) block;
-                                for (int b = 0, N2 = list.items.size(); b < N2; b++) {
-                                    TL_iv.PageListItem item = list.items.get(b);
-                                    if (item instanceof TL_iv.TL_pageListItemText) {
-                                        TL_iv.TL_pageListItemText itemText = (TL_iv.TL_pageListItemText) item;
-                                        String url = ArticleViewer.getUrl(itemText.text);
-                                        String text = ArticleViewer.getPlainText(itemText.text).toString();
-                                        if (TextUtils.isEmpty(url) || TextUtils.isEmpty(text)) {
-                                            continue;
-                                        }
-                                        String[] path;
-                                        if (paragraph != null) {
-                                            path = new String[]{LocaleController.getString(R.string.SettingsSearchFaq), paragraph};
-                                        } else {
-                                            path = new String[]{LocaleController.getString(R.string.SettingsSearchFaq)};
-                                        }
-                                        arrayList.add(new MessagesController.FaqSearchResult(text, path, url));
-                                    }
-                                }
-                            } else if (block instanceof TL_iv.pageBlockAnchor) {
-                                break;
                             }
+                            TL_iv.pageBlockList list = (TL_iv.pageBlockList) block;
+                            for (int b = 0, N2 = list.items.size(); b < N2; b++) {
+                                TL_iv.PageListItem item = list.items.get(b);
+                                if (item instanceof TL_iv.TL_pageListItemText) {
+                                    TL_iv.TL_pageListItemText itemText = (TL_iv.TL_pageListItemText) item;
+                                    String url = ArticleViewer.getUrl(itemText.text);
+                                    String text = ArticleViewer.getPlainText(itemText.text).toString();
+                                    if (TextUtils.isEmpty(url) || TextUtils.isEmpty(text)) {
+                                        continue;
+                                    }
+                                    String[] path;
+                                    if (paragraph != null) {
+                                        path = new String[]{LocaleController.getString(R.string.SettingsSearchFaq), paragraph};
+                                    } else {
+                                        path = new String[]{LocaleController.getString(R.string.SettingsSearchFaq)};
+                                    }
+                                    arrayList.add(new MessagesController.FaqSearchResult(text, path, url));
+                                }
+                            }
+                        } else if (block instanceof TL_iv.pageBlockAnchor) {
+                            break;
                         }
-                        faqWebPage = page;
                     }
-                    AndroidUtilities.runOnUIThread(() -> {
-                        faqSearchArray.addAll(arrayList);
-                        MessagesController.getInstance(currentAccount).faqSearchArray = arrayList;
-                        MessagesController.getInstance(currentAccount).faqWebPage = faqWebPage;
-                        if (!searchWas) {
-                            notifyDataSetChanged();
-                        }
-                    });
                 }
-                loadingFaqPage = false;
+                AndroidUtilities.runOnUIThread(() -> finishFaqLoad(entities, page, arrayList));
             });
+        }
+
+        private void finishFaqLoad(TLRPC.TL_messages_webPage entities, TLRPC.WebPage page,
+                                   ArrayList<MessagesController.FaqSearchResult> results) {
+            loadingFaqPage = false;
+            if (!isAccountSessionCurrent()) return;
+            MessagesController controller = MessagesController.getInstance(currentAccount);
+            if (entities != null) {
+                controller.putUsers(entities.users, false);
+                controller.putChats(entities.chats, false);
+            }
+            if (page != null && page.cached_page != null && controller.faqWebPage == null) {
+                // FAQ is an account cache, not owned by a particular Settings view. Preserve a
+                // valid late result without replacing a newer cache or notifying a disposed view.
+                controller.faqSearchArray = results;
+                controller.faqWebPage = page;
+            }
+            if (isCurrentOwner() && controller.faqWebPage != null) {
+                applyFaqSnapshot(controller.faqWebPage, controller.faqSearchArray);
+            }
+        }
+
+        private void applyFaqSnapshot(TLRPC.WebPage page, ArrayList<MessagesController.FaqSearchResult> results) {
+            if (!isCurrentOwner()) return;
+            faqWebPage = page;
+            faqSearchArray = new ArrayList<>(results);
+            if (!TextUtils.isEmpty(lastSearchString)) {
+                // A debounce may already have run before the FAQ arrived; recompute the current
+                // query with the newly available titles, never a discarded query or old view.
+                search(lastSearchString);
+            } else {
+                notifyDataSetChanged();
+            }
         }
 
         @Override
@@ -17696,7 +17741,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 recentSearches.remove(index);
             }
             recentSearches.add(0, object);
-            if (!searchWas) {
+            if (!searchWas && isCurrentOwner()) {
                 notifyDataSetChanged();
             }
             if (recentSearches.size() > 20) {
@@ -17716,6 +17761,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         public void clearRecent() {
+            if (!isCurrentOwner()) return;
             recentSearches.clear();
             MessagesController.getGlobalMainSettings().edit().remove("settingsSearchRecent2").commit();
             notifyDataSetChanged();
@@ -17731,7 +17777,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         public void search(String text) {
+            if (!isCurrentOwner()) return;
             ensureSearchArray();
+            final long generation = ++searchGeneration;
             lastSearchString = text;
             if (searchRunnable != null) {
                 Utilities.searchQueue.cancelRunnable(searchRunnable);
@@ -17751,6 +17799,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 notifyDataSetChanged();
                 return;
             }
+            final SearchResult[] settingsSnapshot = searchArray.clone();
+            final ArrayList<MessagesController.FaqSearchResult> faqSnapshot = new ArrayList<>(faqSearchArray);
+            final int matchColor = fragment.getThemedColor(Theme.key_windowBackgroundWhiteBlueText4);
             Utilities.searchQueue.postRunnable(searchRunnable = () -> {
                 ArrayList<SearchResult> results = new ArrayList<>();
                 ArrayList<MessagesController.FaqSearchResult> faqResults = new ArrayList<>();
@@ -17764,8 +17815,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                 }
 
-                for (int a = 0; a < searchArray.length; a++) {
-                    SearchResult result = searchArray[a];
+                for (int a = 0; a < settingsSnapshot.length; a++) {
+                    SearchResult result = settingsSnapshot[a];
                     if (result == null) {
                         continue;
                     }
@@ -17788,7 +17839,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 if (stringBuilder == null) {
                                     stringBuilder = new SpannableStringBuilder(result.searchTitle);
                                 }
-                                stringBuilder.setSpan(new ForegroundColorSpan(fragment.getThemedColor(Theme.key_windowBackgroundWhiteBlueText4)), spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                                stringBuilder.setSpan(new ForegroundColorSpan(matchColor), spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                             } else {
                                 break;
                             }
@@ -17811,9 +17862,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         }
                     }
                 }
-                if (faqWebPage != null) {
-                    for (int a = 0, N = faqSearchArray.size(); a < N; a++) {
-                        MessagesController.FaqSearchResult result = faqSearchArray.get(a);
+                if (!faqSnapshot.isEmpty()) {
+                    for (int a = 0, N = faqSnapshot.size(); a < N; a++) {
+                        MessagesController.FaqSearchResult result = faqSnapshot.get(a);
                         String title = " " + result.title.toLowerCase(Locale.ROOT);
                         SpannableStringBuilder stringBuilder = null;
                         for (int i = 0; i < searchArgs.length; i++) {
@@ -17832,7 +17883,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                     if (stringBuilder == null) {
                                         stringBuilder = new SpannableStringBuilder(result.title);
                                     }
-                                    stringBuilder.setSpan(new ForegroundColorSpan(fragment.getThemedColor(Theme.key_windowBackgroundWhiteBlueText4)), index, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                                    stringBuilder.setSpan(new ForegroundColorSpan(matchColor), index, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                                 } else {
                                     break;
                                 }
@@ -17846,7 +17897,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
 
                 AndroidUtilities.runOnUIThread(() -> {
-                    if (!text.equals(lastSearchString)) {
+                    if (!isCurrentOwner() || generation != searchGeneration || !text.equals(lastSearchString)) {
                         return;
                     }
                     if (!searchWas) {

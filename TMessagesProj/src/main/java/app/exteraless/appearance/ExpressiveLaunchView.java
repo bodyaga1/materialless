@@ -3,37 +3,41 @@ package app.exteraless.appearance;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.ContextThemeWrapper;
 
 import androidx.core.graphics.ColorUtils;
+
+import com.google.android.material.loadingindicator.LoadingIndicator;
+import com.google.android.material.loadingindicator.LoadingIndicatorDrawable;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.Theme;
 
 import java.util.function.BooleanSupplier;
 
-/** A theme-colored, compact expressive loading shape; no branding or load task of its own. */
+/** The reference's Material 3 LoadingIndicator with the requested soft theme glow. No media or load task of its own. */
 public final class ExpressiveLaunchView extends View {
     // Never block a slow/offline chat list indefinitely. It retains its native loading UI.
     private static final long MAX_WAIT_MS = 1400;
-    // Even an already cached chat list receives one legible morph before the reveal.
-    private static final long MIN_VISIBLE_MS = 380;
-    private static final int SAMPLES = 72;
-    private static final int[] LOBES = {8, 5, 2, 4};
-    private static final float[] AMPLITUDES = {.1f, .14f, .2f, .12f};
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path shape = new Path();
+    // Native Material advances every 650 ms. Two visible steps show the cookie,
+    // polygon and beginning of the next morph even for an already cached chat list.
+    private static final long MIN_VISIBLE_MS = 1300;
+    private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private RadialGradient glow;
+    private final LoadingIndicator indicator;
+    private final LoadingIndicatorDrawable indicatorDrawable;
     private final int background, accent;
     private final BooleanSupplier safe, ready;
     private final Runnable finished;
     private final int exitMs;
-    private RadialGradient glow;
     private long started = -1, exitStarted = -1;
     private boolean done, awaitingSystemSplash;
+    private boolean indicatorVisible, indicatorAnimating;
 
     /** The preview uses the same geometry/colors without taking over startup. */
     public ExpressiveLaunchView(Context context, Theme.ResourcesProvider provider) {
@@ -51,10 +55,19 @@ public final class ExpressiveLaunchView extends View {
         final int primary = Theme.getColor(Theme.key_featuredStickers_addButton, provider) | 0xff000000;
         final int ink = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, provider) | 0xff000000;
         final boolean dark = ColorUtils.calculateLuminance(canvas) < .45;
-        background = ColorUtils.blendARGB(canvas, primary, dark ? .07f : .035f);
-        // Theme accents can be hand-picked to match the background. Keep the small indicator legible.
-        accent = ColorUtils.calculateContrast(primary, background) >= 3
-                ? primary : ColorUtils.blendARGB(primary, ink, .72f);
+        background = ColorUtils.blendARGB(canvas, primary, dark ? .07f : .13f);
+        // Keep the solid, legible native shape separate from the soft theme glow.
+        final int contrastAccent = ColorUtils.blendARGB(primary, ink, .72f);
+        accent = ColorUtils.calculateContrast(primary, background) >= 3 ? primary
+                : ColorUtils.calculateContrast(contrastAccent, background) >= 3 ? contrastAccent : ink;
+        // Material 1.14 already implements SoftBurst → Cookie9 → Pentagon → Pill →
+        // Sunny → Cookie4 → Oval with spring morphs and continuous rotation.
+        indicator = new LoadingIndicator(new ContextThemeWrapper(context,
+                com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar));
+        indicator.setIndicatorColor(accent);
+        indicator.setContainerColor(0x00000000);
+        indicatorDrawable = indicator.getDrawable();
+        indicatorDrawable.setVisible(false, false, false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         setClickable(finished != null);
     }
@@ -62,8 +75,16 @@ public final class ExpressiveLaunchView extends View {
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         if (w <= 0 || h <= 0) return;
-        glow = new RadialGradient(w / 2f, h / 2f,
-                Math.min(w, h) * .63f,
+        // The reference's indicator spans about 23% of the portrait width.
+        // The settings sample uses the same geometry scaled to its available height.
+        final int size = Math.max(1, Math.min(AndroidUtilities.dp(112),
+                Math.round(Math.min(w * .235f, h * .46f))));
+        indicator.setIndicatorSize(size);
+        indicator.setContainerWidth(size);
+        indicator.setContainerHeight(size);
+        final int left = (w - size) / 2, top = (h - size) / 2;
+        indicatorDrawable.setBounds(left, top, left + size, top + size);
+        glow = new RadialGradient(w / 2f, h / 2f, Math.min(w, h) * .63f,
                 new int[]{ColorUtils.setAlphaComponent(accent, 46), ColorUtils.setAlphaComponent(accent, 15), ColorUtils.setAlphaComponent(accent, 0)},
                 new float[]{0f, .42f, 1f}, Shader.TileMode.CLAMP);
     }
@@ -95,38 +116,17 @@ public final class ExpressiveLaunchView extends View {
         final float ease = 1f - (1f - progress) * (1f - progress) * (1f - progress);
         final float opacity = 1f - ease;
         if (!preview && isClickable() && progress > .65f) setClickable(false);
-        final float cx = getWidth() / 2f, cy = getHeight() / 2f;
-        final float radius = Math.min(AndroidUtilities.dp(11), Math.min(cx, cy) * .4f);
-        // One compositing layer only during the exit; while loading all drawing is opaque.
+        // A single temporary compositing layer during the reveal; the library
+        // draws the exact native Material shape and animation in the center.
         int layer = progress > 0f ? canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), Math.round(opacity * 255)) : -1;
         canvas.drawColor(background);
         if (glow != null) {
-            paint.setShader(glow);
-            paint.setAlpha(255);
-            canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
-            paint.setShader(null);
+            glowPaint.setShader(glow);
+            canvas.drawRect(0, 0, getWidth(), getHeight(), glowPaint);
+            glowPaint.setShader(null);
         }
-        paint.setColor(ColorUtils.setAlphaComponent(accent, 41));
-        canvas.drawCircle(cx, cy, radius * 1.48f, paint);
-        final float elapsed = motion ? (now - started) : 0f;
-        final float phase = elapsed / 430f % LOBES.length;
-        final int before = (int) phase, after = (before + 1) % LOBES.length;
-        final float step = phase - before;
-        final float blend = step * step * (3f - 2f * step);
-        final float rotation = elapsed / 1450f;
-        shape.rewind();
-        for (int i = 0; i < SAMPLES; i++) {
-            final double angle = 2 * Math.PI * i / SAMPLES;
-            final double local = angle - rotation;
-            final float a = radiusAt(before, local), b = radiusAt(after, local);
-            final float r = radius * (.86f + a + (b - a) * blend);
-            final float x = cx + r * (float) Math.cos(angle);
-            final float y = cy + r * (float) Math.sin(angle);
-            if (i == 0) shape.moveTo(x, y); else shape.lineTo(x, y);
-        }
-        shape.close();
-        paint.setColor(accent);
-        canvas.drawPath(shape, paint);
+        updateIndicator(motion && !awaitingSystemSplash);
+        indicatorDrawable.draw(canvas);
         if (layer >= 0) canvas.restoreToCount(layer);
         if (motion && isShown() && getWindowVisibility() == VISIBLE) postInvalidateOnAnimation();
     }
@@ -139,16 +139,51 @@ public final class ExpressiveLaunchView extends View {
         if (finished == null || done) return;
         awaitingSystemSplash = false;
         started = exitStarted = -1;
+        stopIndicator();
         setClickable(true);
         invalidate();
     }
 
-    static float radiusAt(int shape, double angle) {
-        return AMPLITUDES[shape] * (float) Math.cos(LOBES[shape] * angle);
+    private void updateIndicator(boolean animate) {
+        if (!indicatorVisible || indicatorAnimating != animate) {
+            indicatorVisible = true;
+            indicatorAnimating = animate;
+            indicatorDrawable.setVisible(true, false, animate);
+        }
+    }
+
+    private void stopIndicator() {
+        if (indicatorVisible) {
+            indicatorVisible = indicatorAnimating = false;
+            indicatorDrawable.setVisible(false, false, false);
+        }
+    }
+
+    @Override protected boolean verifyDrawable(Drawable who) {
+        return who == indicatorDrawable || super.verifyDrawable(who);
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        indicatorDrawable.setCallback(this);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        stopIndicator();
+        indicatorDrawable.setCallback(null);
+        super.onDetachedFromWindow();
+    }
+
+    @Override protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (indicatorDrawable == null) return;
+        if (visibility != VISIBLE) stopIndicator();
+        else if (!done) invalidate();
     }
 
     private void complete() {
         done = true;
+        stopIndicator();
         setClickable(false);
         // Never mutate the parent hierarchy from inside its draw pass.
         if (finished != null) post(finished);
@@ -156,6 +191,8 @@ public final class ExpressiveLaunchView extends View {
 
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
-        if (visibility == VISIBLE && !done) invalidate();
+        if (indicatorDrawable == null) return;
+        if (visibility != VISIBLE) stopIndicator();
+        else if (!done) invalidate();
     }
 }

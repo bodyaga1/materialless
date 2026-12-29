@@ -32,6 +32,11 @@ public final class ProfileDesignSync {
     public static boolean enabled(long owner) { return owner > 0 && prefs().getBoolean(key(owner, "enabled"), false); }
     public static boolean pendingRemoval(long owner) { return owner > 0 && prefs().getBoolean(key(owner, "remove"), false); }
     public static boolean pending(long owner) { return owner > 0 && prefs().getBoolean(key(owner, "dirty"), false); }
+    /** Last failure category; no network response, token or private data is persisted. */
+    public static String lastFailure(long owner) { return prefs().getString(key(owner, "failure"), ""); }
+    public static boolean verified(long owner) {
+        return enabled(owner) && !pending(owner) && prefs().getLong(key(owner, "verified_revision"), -1) == revision(owner);
+    }
     public static long revision(long owner) { return prefs().getLong(key(owner, "revision"), 0); }
     public static boolean needsReview(int account, long owner) {
         if (!enabled(owner)) return false;
@@ -178,15 +183,21 @@ public final class ProfileDesignSync {
             synchronized (LOCK) {
                 return revision(owner) == attempt && pending(owner) && (remove ? pendingRemoval(owner) : enabled(owner) && !needsReview(account, owner));
             }
-        }, success -> {
+        }, (success, failure) -> {
             boolean changed;
             synchronized (LOCK) {
                 busy.remove(owner);
                 changed = revision(owner) != attempt;
-                if (success && !changed) {
-                    SharedPreferences.Editor edit = prefs().edit().putBoolean(key(owner, "dirty"), false);
-                    if (remove) edit.putBoolean(key(owner, "remove"), false);
-                    success = edit.commit();
+                if (!changed) {
+                    SharedPreferences.Editor edit = prefs().edit();
+                    if (success) {
+                        edit.remove(key(owner, "failure")).putBoolean(key(owner, "dirty"), false);
+                        if (remove) edit.putBoolean(key(owner, "remove"), false).remove(key(owner, "verified_revision"));
+                        else edit.putLong(key(owner, "verified_revision"), attempt);
+                    } else {
+                        edit.putString(key(owner, "failure"), failure);
+                    }
+                    success = edit.commit() && success;
                 }
             }
             result.done(success && !changed);

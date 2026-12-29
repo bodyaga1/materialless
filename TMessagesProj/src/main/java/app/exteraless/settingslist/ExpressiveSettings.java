@@ -551,7 +551,7 @@ public final class ExpressiveSettings {
         profileAccount = account;
         profileOwner = user == null ? 0 : user.id;
 
-        profileColor = avatarPaletteEnabled() ? null : ExpressiveProfile.userColor(account, user, null);
+        profileColor = ExpressiveProfile.userColor(account, user, null);
         studioStyle = user == null ? ProfileStudioStyle.DEFAULT : ProfileStudioSettings.read(account, user.id);
         final long pattern = UserObject.getProfileEmojiId(user);
         coverPersonalized = profileColor != null || pattern != 0 && pattern != -1;

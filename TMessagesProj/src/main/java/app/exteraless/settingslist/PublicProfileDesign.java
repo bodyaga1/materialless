@@ -23,6 +23,15 @@ public record PublicProfileDesign(int style, int shape, int frame, int crop, boo
         }
     }
 
+    /** An old/malformed public response is not a confirmed deletion. */
+    public static boolean isAbsent(JSONObject data) {
+        if (data == null) return true;
+        for (String field : new String[]{"design_style", "design_shape", "design_frame", "design_crop", "design_palette", "design_hide_star"}) {
+            if (data.opt(field) != JSONObject.NULL) return false;
+        }
+        return true;
+    }
+
     private static int readInt(JSONObject data, String field) {
         Object value = data.opt(field);
         if (!(value instanceof Integer) && !(value instanceof Long)) throw new IllegalArgumentException(field);

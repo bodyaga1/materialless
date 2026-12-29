@@ -199,6 +199,48 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private String query;
     private ProfileActivity.SearchAdapter search;
 
+    private long searchViewGeneration;
+    private View searchBoundRoot;
+    private UniversalRecyclerView searchBoundList;
+    private UniversalAdapter searchBoundAdapter;
+
+    private void disposeSettingsSearchView() {
+        searchViewGeneration++;
+        if (search != null) search.dispose();
+        searchBoundRoot = null;
+        searchBoundList = null;
+        searchBoundAdapter = null;
+    }
+
+    private boolean isCurrentSettingsSearch(ProfileActivity.SearchAdapter source, long generation) {
+        return !isFinished && !isFinishing() && generation == searchViewGeneration && source != null
+                && source == search && source.isCurrentOwner();
+    }
+
+    private boolean isSettingsSearchViewBound(ProfileActivity.SearchAdapter source, long generation) {
+        return isCurrentSettingsSearch(source, generation) && searchBoundRoot != null
+                && fragmentView == searchBoundRoot && searchBoundList != null && listView == searchBoundList
+                && searchBoundAdapter != null && searchBoundList.adapter == searchBoundAdapter;
+    }
+
+    private void notifySettingsSearchChanged(ProfileActivity.SearchAdapter source, long generation) {
+        if (!isCurrentSettingsSearch(source, generation)) return;
+        if (searchBoundList == null || fragmentView == null || listView == null) {
+            // SearchAdapter already holds the data. A not-yet-bound root will render it on
+            // initial fill / resume rather than asking a nonexistent RecyclerView to update.
+            pendingItemsUpdate = true;
+            pendingItemsUpdateAnimated = true;
+            return;
+        }
+        if (!isSettingsSearchViewBound(source, generation)) return;
+        if (isPaused()) {
+            pendingItemsUpdate = true;
+            pendingItemsUpdateAnimated = true;
+            return;
+        }
+        searchBoundAdapter.update(true);
+    }
+
     private ImageUpdater imageUpdater;
     private AnimatorSet avatarAnimation;
     private RadialProgressView avatarProgressView;
@@ -333,6 +375,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public void clearViews() {
         if (ignoreClearViews) return;
+        disposeSettingsSearchView();
         super.clearViews();
     }
 
@@ -343,6 +386,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public View createView(Context context) {
+        disposeSettingsSearchView();
+        final long viewGeneration = searchViewGeneration;
         setHasOwnBackground(true);
         additionNavigationBarHeight = hasMainTabs ? dp(app.exteraless.appearance.MainTabsUiHelper.getTabsViewHeightDp()) : 0;
 
@@ -399,6 +444,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             @Override
             public void onSearchCollapse() {
+                if (!isSettingsSearchViewBound(search, viewGeneration)) return;
                 if (searchOnly) {
                     finishFragment();
                     return;
@@ -406,20 +452,24 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 animatorSearchPageVisible.setValue(false, true);
                 updateSettingsBottomPadding();
                 updateActionBarVisible();
-                listView.adapter.update(false);
+                if (isSettingsSearchViewBound(search, viewGeneration)) searchBoundAdapter.update(false);
             }
 
             @Override
             public void onSearchExpand() {
+                if (!isSettingsSearchViewBound(search, viewGeneration)) return;
                 animatorSearchPageVisible.setValue(true, true);
                 updateSettingsBottomPadding();
                 search.search(query = "");
+                // Retry a previous failed FAQ load only when search is actually requested.
+                search.loadFaqWebPage();
                 updateActionBarVisible();
-                listView.adapter.update(false);
+                if (isSettingsSearchViewBound(search, viewGeneration)) searchBoundAdapter.update(false);
             }
 
             @Override
             public void onTextChanged(EditText editText) {
+                if (!isSettingsSearchViewBound(search, viewGeneration)) return;
                 search.search(query = editText.getText().toString());
             }
         });
@@ -432,10 +482,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         search = new ProfileActivity.SearchAdapter(this, context) {
             @Override
             public void notifyDataSetChanged() {
-                listView.adapter.update(true);
+                notifySettingsSearchChanged(this, viewGeneration);
             }
         };
-        search.loadFaqWebPage();
 
         listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, this::onLongClick) {
             @Override
@@ -628,6 +677,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         ViewCompat.setOnApplyWindowInsetsListener(contentView, this::onApplyWindowInsets);
         fragmentView = contentView;
+        searchBoundRoot = contentView;
+        searchBoundList = listView;
+        searchBoundAdapter = listView.adapter;
+        // Cached or asynchronous FAQ results can update only this fully bound view generation.
+        search.loadFaqWebPage();
         if (searchOnly) {
             simpleActionBar.openSearchField(false, false);
         }
@@ -771,6 +825,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public void onFragmentDestroy() {
+        disposeSettingsSearchView();
         app.exteraless.badges.BadgesRepository.INSTANCE.removeListener(supporterBadgesChanged);
         super.onFragmentDestroy();
         if (observersGroup != null) {
@@ -798,7 +853,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void scheduleItemsUpdate(boolean animated) {
-        if (listView == null) {
+        if (isFinished || fragmentView == null || listView == null || listView.adapter == null) {
             return;
         }
         if (isPaused()) {
@@ -1387,15 +1442,17 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
             return;
         } else if (item.instanceOf(SettingsSearchCell.Factory.class)) {
+            final ProfileActivity.SearchAdapter clickedSearch = search;
+            if (!isSettingsSearchViewBound(clickedSearch, searchViewGeneration)) return;
             if (item.object instanceof ProfileActivity.SearchAdapter.SearchResult) {
                 final ProfileActivity.SearchAdapter.SearchResult r = (ProfileActivity.SearchAdapter.SearchResult) item.object;
                 r.open(getParentLayout());
             } else if (item.object instanceof MessagesController.FaqSearchResult) {
                 final MessagesController.FaqSearchResult r = (MessagesController.FaqSearchResult) item.object;
-                NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.openArticle, search.faqWebPage, r.url);
+                NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.openArticle, clickedSearch.faqWebPage, r.url);
             }
             if (item.object != null) {
-                search.addRecent(item.object);
+                clickedSearch.addRecent(item.object);
             }
             return;
         }
@@ -1597,10 +1654,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void showClearSearchHistoryDialog() {
+        final ProfileActivity.SearchAdapter source = search;
+        final long generation = searchViewGeneration;
         AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourceProvider);
         builder.setTitle(LocaleController.getString(R.string.ClearSearchAlertTitle));
         builder.setMessage(LocaleController.getString(R.string.ClearSearchAlert));
-        builder.setPositiveButton(LocaleController.getString(R.string.ClearButton), (dialogInterface, i) -> search.clearRecent());
+        builder.setPositiveButton(LocaleController.getString(R.string.ClearButton), (dialogInterface, i) -> {
+            if (isSettingsSearchViewBound(source, generation)) source.clearRecent();
+        });
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
         AlertDialog dialog = builder.create();
         showDialog(dialog);

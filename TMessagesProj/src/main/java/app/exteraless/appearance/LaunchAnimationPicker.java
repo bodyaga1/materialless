@@ -50,7 +50,7 @@ public final class LaunchAnimationPicker {
                 View sample = new ExpressiveLaunchView(context, provider);
                 sample.setBackground(ExpressiveStyle.shape(colors.surface, 18, 18));
                 sample.setClipToOutline(true);
-                row.addView(sample, ExpressiveStyle.row(-1, dp(82), 0, 8));
+                row.addView(sample, ExpressiveStyle.row(-1, dp(120), 0, 8));
             }
             row.setFocusable(true);
             row.setOnClickListener(v -> {

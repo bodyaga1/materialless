@@ -704,14 +704,31 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 });
     }
 
+    private String publicDesignFailure(long owner) {
+        return switch (ProfileDesignSync.lastFailure(owner)) {
+            case "session" -> tr("Нужно повторно привязать аккаунт", "Account must be linked again");
+            case "blocked" -> tr("Сервер отклонил доступ", "Server denied access");
+            case "unsupported" -> tr("На сервере нет поддержки публикации", "Server does not support publication");
+            case "invalid" -> tr("Сервер отклонил данные дизайна", "Server rejected the design");
+            case "ack" -> tr("Сервер не подтвердил запись", "Server did not confirm the write");
+            case "readback" -> tr("Публичная копия не совпадает. Повторите синхронизацию.", "Public copy does not match. Resync the design.");
+            case "network" -> tr("Не удалось связаться с сервером", "Could not connect to the server");
+            case "server" -> tr("Ошибка сервера", "Server error");
+            default -> tr("Сохранено, ожидается подтверждение сервера", "Saved, awaiting server confirmation");
+        };
+    }
+
     private String publicDesignSubtitle() {
         final long owner = getUserConfig().getClientUserId();
-        if (ProfileDesignSync.pendingRemoval(owner)) return tr("Удаление не подтверждено. Нажмите для повтора.", "Removal not confirmed. Tap to retry.");
+        if (ProfileDesignSync.pendingRemoval(owner)) return tr("Удаление не подтверждено. Нажмите для повтора.", "Removal not confirmed. Tap to retry.")
+                + " " + publicDesignFailure(owner);
         if (ProfileDesignSync.needsReview(currentAccount, owner)) return tr("Требуется повторное подтверждение привязки.", "Review linking again.");
         if (ProfileDesignSync.enabled(owner)) return ProfileDesignSync.pending(owner)
-                ? tr("Сохранено, ожидается подтверждение сервера", "Saved, awaiting server confirmation")
-                : tr("Дизайн опубликован в materialless", "Design published in materialless");
-        return tr("Обложка, форма и рамка аватара, цвета и видимость звезды", "Cover, avatar shape and frame, colors and star visibility");
+                ? publicDesignFailure(owner)
+                : ProfileDesignSync.verified(owner)
+                    ? tr("Дизайн проверен в открытом доступе", "Public design verified")
+                    : tr("Ранее отправлено. Проверьте повторной синхронизацией.", "Previously sent. Resync to verify.");
+        return tr("Не опубликовано. Нажмите, чтобы поделиться дизайном.", "Not shared. Tap to publish your design.");
     }
 
     private void choosePublicProfileDesign() {
@@ -745,7 +762,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             showDialog(new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity(), getResourceProvider())
                     .setTitle(tr("Общий дизайн профиля", "Shared profile design"))
                     .setMessage(publicDesignSubtitle() + "\n\n" + tr("Можно повторно отправить текущее оформление или отключить его публикацию. Ваш дизайн на устройстве сохранится.",
-                            "You can resend your current design or stop sharing it. Your local design stays on this device."))
+                            "You can resend your current design or stop sharing it. Your local design stays on this device.")
+                            + "\n\n" + tr("Цвет и фоновые эмодзи Local Premium публикуются отдельно: Local Premium → Синхронизация materialless. Делитесь ими там, только если хотите их показать другим.",
+                            "Local Premium profile color and background emoji are shared separately: Local Premium → materialless sync. Turn it on there only if you want to share them."))
                     .setNegativeButton(org.telegram.messenger.LocaleController.getString(R.string.Cancel), null)
                     .setNeutralButton(tr("Обновить на сервере", "Resync design"), (d, w) -> {
                         if (!isFinished && currentAccount == account && getUserConfig().getClientUserId() == owner)
@@ -780,8 +799,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         if (isFinished) return;
         refreshProfileAppearanceRows();
         if (!ok && getParentActivity() != null) BulletinFactory.of(this).createErrorBulletin(
-                tr("Сервер пока не подтвердил изменение. Проверьте статус синхронизации.",
-                        "The server has not confirmed the change. Check sync status.")).show();
+                publicDesignFailure(getUserConfig().getClientUserId())).show();
     }
 
     private void chooseProfileStudio() {

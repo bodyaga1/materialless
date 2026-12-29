@@ -766,29 +766,58 @@ public final class SharedLocalPremium {
         }
     }
 
+    /** A PUT acknowledgement alone is not proof that another client can read the design. */
+    interface ProfileDesignResult {
+        void done(boolean successful, String failure);
+    }
+
     static void requestPublicProfileDesign(int account, long owner, String binding, JSONObject body,
-                                           java.util.function.BooleanSupplier stillCurrent, Result result) {
+                                           java.util.function.BooleanSupplier stillCurrent, ProfileDesignResult result) {
         String token = prefs().getString("token_" + owner, "");
         if (token.isEmpty() || !binding.equals(profileDesignSessionBinding(account, owner))) {
-            result.done(false);
+            result.done(false, "session");
             return;
         }
         writes.execute(() -> {
             boolean ok = false;
+            String failure = "session";
+            boolean writeAcked = false;
             try {
                 // Recheck identity, exact session and intent after waiting on other writes.
                 if (UserConfig.getInstance(account).getClientUserId() == owner
                         && token.equals(prefs().getString("token_" + owner, "")) && stillCurrent.getAsBoolean()) {
                     JSONObject response = request(body == null ? "DELETE" : "PUT", PROFILE_DESIGN, token, body, 0);
-                    ok = response != null && response.optBoolean("ok") && response.optInt("profile_design_version") == 1;
+                    if (response == null || !response.optBoolean("ok") || response.optInt("profile_design_version") != 1) {
+                        failure = "ack";
+                    } else {
+                        writeAcked = true;
+                        // Same unauthenticated public GET used by anyone opening the profile.
+                        // Never send a token or read a private endpoint to verify publication.
+                        JSONObject publicRow = request("GET", "/v1/profiles/" + owner, null, null, 404);
+                        PublicProfileDesign published = PublicProfileDesign.decode(publicRow);
+                        PublicProfileDesign expected = PublicProfileDesign.decode(body);
+                        ok = body == null ? PublicProfileDesign.isAbsent(publicRow)
+                                : expected != null && expected.equals(published);
+                        failure = ok ? "" : "readback";
+                    }
                 }
+            } catch (HttpError e) {
+                if (!writeAcked) clearUnauthorizedToken(owner, token, e);
+                failure = switch (e.status) {
+                    case 401 -> writeAcked ? "blocked" : "session";
+                    case 403 -> "blocked";
+                    case 404, 405 -> "unsupported";
+                    case 400 -> "invalid";
+                    default -> "server";
+                };
             } catch (Exception e) {
-                clearUnauthorizedToken(owner, token, e);
+                failure = "network";
             }
             boolean success = ok;
+            final String lastFailure = failure;
             AndroidUtilities.runOnUIThread(() -> {
                 if (success) invalidateAppearance(owner);
-                result.done(success);
+                result.done(success, lastFailure);
             });
         });
     }
