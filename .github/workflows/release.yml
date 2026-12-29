@@ -425,7 +425,7 @@ jobs:
           fi
           # Preserve preceding release tags and assets; publication never deletes history.
       - name: Publish release to Telegram
-        if: ${{ success() && steps.release.outputs.publish == 'true' && steps.publish_release.outcome == 'success' && steps.publish_release.outputs.published == 'true' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[skip publish]') }}
+        if: ${{ success() && steps.release.outputs.channel == 'stable' && steps.release.outputs.publish == 'true' && steps.publish_release.outcome == 'success' && steps.publish_release.outputs.published == 'true' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[skip publish]') }}
         # GitHub Release/OTA is already complete. An optional Telegram failure
         # must not turn a published release into a failed build or retry it.
         continue-on-error: true
@@ -434,9 +434,7 @@ jobs:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-          TG_BETA_CHAT_ID: ${{ secrets.TG_BETA_CHAT_ID }}
           TG_TOPIC_ID: ${{ secrets.TG_TOPIC_ID }}
-          TG_BETA_TOPIC_ID: ${{ secrets.TG_BETA_TOPIC_ID }}
           GH_TOKEN: ${{ github.token }}
           CHANNEL: ${{ steps.release.outputs.channel }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
@@ -451,6 +449,10 @@ jobs:
           REVISIONS_RU: ${{ steps.publish_release.outputs.revisions_path }}
         run: |
           set -euo pipefail
+          if [ "$CHANNEL" != "stable" ]; then
+            echo "Telegram delivery is enabled only for Stable releases"
+            exit 0
+          fi
           if [ -z "${TG_BOT_TOKEN:-}" ] || [ -z "${TG_API_ID:-}" ] || [ -z "${TG_API_HASH:-}" ] || [ -z "${TG_CHAT_ID:-}" ]; then
             echo "Telegram secrets not configured; delivery skipped"
             exit 0
@@ -462,8 +464,6 @@ jobs:
             exit 0
           fi
           # Recheck the exact local manifest and the pinned published release.
-          # Use its actual Russian Beta notes if the APK's revision file contains
-          # only source (stable-style) revision headings.
           SHORT=$(git rev-parse HEAD | cut -c1-7)
           python3 .github/scripts/verify_release_assets.py local \
             --manifest "$RUNNER_TEMP/verified-release-assets.json" \
@@ -472,8 +472,8 @@ jobs:
           PUBLISHED_JSON="$RUNNER_TEMP/telegram-published-release.json"
           [[ "$RELEASE_ID" =~ ^[1-9][0-9]*$ ]]
           gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > "$PUBLISHED_JSON"
-          jq -e --arg tag "$RELEASE_TAG" --arg url "$RELEASE_URL" --arg channel "$CHANNEL" --argjson id "$RELEASE_ID" \
-            '.id == $id and .draft == false and .tag_name == $tag and .html_url == $url and .prerelease == ($channel == "beta")' \
+          jq -e --arg tag "$RELEASE_TAG" --arg url "$RELEASE_URL" --argjson id "$RELEASE_ID" \
+            '.id == $id and .draft == false and .tag_name == $tag and .html_url == $url and .prerelease == false' \
             "$PUBLISHED_JSON" > /dev/null
           # An external edit between the Release step and Telegram must not
           # advertise an APK/assets set that no longer matches GitHub.
