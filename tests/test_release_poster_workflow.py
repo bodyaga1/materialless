@@ -34,8 +34,9 @@ def test_telegram_only_after_fresh_verified_publication():
                              'REVISIONS_RU': 'revisions_path', 'RELEASE_ID': 'release_id'}.items():
         assert step['env'][variable] == '${{ steps.publish_release.outputs.' + output + ' }}'
     assert step['env']['TG_BOT_TOKEN'] == '${{ secrets.TG_BOT_TOKEN || secrets.UPDATER_BOT }}'
-    for key in ('TG_API_ID', 'TG_API_HASH', 'TG_CHAT_ID',
-                'TG_TOPIC_ID'):
+    assert step['env']['TG_CHAT_ID'] == '@hackrealese'
+    assert step['env']['TG_TOPIC_ID'] == ''
+    for key in ('TG_API_ID', 'TG_API_HASH'):
         assert step['env'][key] == '${{ secrets.' + key + ' }}'
     for key in ('TG_BETA_CHAT_ID', 'TG_BETA_TOPIC_ID'):
         assert key not in step['env']
