@@ -27,7 +27,7 @@ def test_telegram_only_after_fresh_verified_publication():
     assert "steps.publish_release.outcome == 'success'" in step['if']
     assert "steps.publish_release.outputs.published == 'true'" in step['if']
     assert 'success()' in step['if']
-    assert "channel == 'stable'" not in step['if']
+    assert "steps.release.outputs.channel == 'stable'" in step['if']
     assert 'send_apk.py' not in WORKFLOW
     for variable, output in {'RELEASE_VERSION': 'version', 'RELEASE_URL': 'release_url',
                              'VERIFIED_APK': 'apk_path', 'APK_SHA256': 'apk_sha256',
@@ -35,8 +35,10 @@ def test_telegram_only_after_fresh_verified_publication():
         assert step['env'][variable] == '${{ steps.publish_release.outputs.' + output + ' }}'
     assert step['env']['TG_BOT_TOKEN'] == '${{ secrets.TG_BOT_TOKEN || secrets.UPDATER_BOT }}'
     for key in ('TG_API_ID', 'TG_API_HASH', 'TG_CHAT_ID',
-                'TG_BETA_CHAT_ID', 'TG_TOPIC_ID', 'TG_BETA_TOPIC_ID'):
+                'TG_TOPIC_ID'):
         assert step['env'][key] == '${{ secrets.' + key + ' }}'
+    for key in ('TG_BETA_CHAT_ID', 'TG_BETA_TOPIC_ID'):
+        assert key not in step['env']
     assert step['continue-on-error'] is True
     assert 'verify_release_assets.py local' in step['run']
     assert 'verify_release_assets.py check' in step['run']
@@ -53,7 +55,7 @@ def test_missing_credentials_and_skip_marker_never_open_network(tmp_path):
     git = bin_dir / 'git'
     git.write_text('#!/bin/sh\nprintf "skip message [SKIP TELEGRAM]\\n"\n')
     git.chmod(0o755)
-    env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ['PATH'])
+    env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ['PATH'], CHANNEL='stable')
     keys = ('TG_BOT_TOKEN', 'TG_API_ID', 'TG_API_HASH', 'TG_CHAT_ID')
     for key in keys:
         env.pop(key, None)
@@ -95,6 +97,10 @@ def test_telegram_step_passes_only_pinned_inputs(tmp_path):
         result = subprocess.run(['bash','-c',telegram_step()['run']], cwd=folder, env=env,
                                 text=True, capture_output=True)
         assert result.returncode == 0, result.stderr
+        if channel == 'beta':
+            assert not calls.exists(), 'Beta must not invoke even the pinned input checks'
+            assert 'only for Stable releases' in result.stdout
+            continue
         logged = calls.read_text().splitlines()
         assert len(logged) == 4
         assert logged[0].startswith('.github/scripts/verify_release_assets.py local ')
@@ -113,3 +119,4 @@ def test_telegram_step_passes_only_pinned_inputs(tmp_path):
                                     text=True, capture_output=True)
             assert result.returncode != 0
             assert 'publish_release.py' not in calls.read_text()
+
