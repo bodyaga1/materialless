@@ -50,8 +50,9 @@ public final class AvatarFramePicker {
         return getString(R.string.AvatarFrameTitle);
     }
 
-    public static String summary() {
-        int value = AvatarFrameStyle.current();
+    public static String summary() { return summary(AvatarFrameStyle.current()); }
+
+    public static String summary(int value) {
         int mode = AvatarFrameValues.mode(value);
         String style = getString(MODE_LABELS[mode]);
         return mode == AvatarFrameValues.NONE ? style
@@ -66,6 +67,7 @@ public final class AvatarFramePicker {
 
     public static AlertDialog create(Context context, Theme.ResourcesProvider provider, int account, TLRPC.User user,
                                      Runnable onApplied) {
+        final long owner = org.telegram.messenger.UserConfig.getInstance(account).getClientUserId();
         Editor editor = new Editor(context, provider, account, user);
         AlertDialog dialog = new AlertDialog.Builder(context, provider)
                 .setTitle(title())
@@ -73,7 +75,11 @@ public final class AvatarFramePicker {
                 .setView(editor.content)
                 .setNegativeButton(getString(R.string.Cancel), null)
                 .setPositiveButton(getString(R.string.ApplyTheme), (d, which) -> {
-                    if (AvatarFrameStyle.apply(editor.draft) && onApplied != null) onApplied.run();
+                    if (owner <= 0 || org.telegram.messenger.UserConfig.getInstance(account).getClientUserId() != owner
+                            || app.exteraless.premium.ProfileDesignSync.own(account).frame() == editor.draft) return;
+                    AvatarFrameStyle.apply(editor.draft);
+                    app.exteraless.premium.ProfileDesignSync.editOwn(account, owner, design -> design.withFrame(editor.draft));
+                    if (onApplied != null) onApplied.run();
                 })
                 .create();
         dialog.setTopHeight(editor.heroHeight);
@@ -93,11 +99,13 @@ public final class AvatarFramePicker {
         final ExpressiveStyle style;
         final boolean horizontal;
         final int themeAccent;
-        int draft = AvatarFrameStyle.current();
+        int draft;
         int customColor;
         boolean syncing;
 
         Editor(Context context, Theme.ResourcesProvider provider, int account, TLRPC.User user) {
+            PublicProfileDesign own = app.exteraless.premium.ProfileDesignSync.own(account);
+            draft = own.frame();
             style = new ExpressiveStyle(provider);
             themeAccent = Theme.getColor(Theme.key_featuredStickers_addButton, provider);
             Configuration config = context.getResources().getConfiguration();
@@ -111,8 +119,8 @@ public final class AvatarFramePicker {
             FrameLayout.LayoutParams plateParams = new FrameLayout.LayoutParams(-1, dp(heroHeight - 16), Gravity.TOP);
             plateParams.setMargins(dp(20), dp(8), dp(20), 0);
             hero.addView(plate, plateParams);
-            int shapeId = BuiltInFeatures.profileAvatarShape();
-            AvatarPhotoCropValues photoCrop = AvatarPhotoCrop.read();
+            int shapeId = own.shape();
+            AvatarPhotoCropValues photoCrop = AvatarPhotoCropValues.decode(own.crop());
             preview = new BackupImageView(context) {
                 private final Path mask = new Path();
 

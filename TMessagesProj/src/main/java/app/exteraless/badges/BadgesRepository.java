@@ -47,8 +47,10 @@ public final class BadgesRepository {
         void onBadgesChanged();
     }
 
-    /** Legacy badge-slot limit, also the maximum number of badges shown beside a name. */
+    /** Legacy signed catalogue and chat badge-slot limit. Never enlarge the v1 wire record. */
     public static final int MAX_BADGES = 3;
+    /** A fourth owned seal is an explicit profile choice, independent of chat badges. */
+    public static final int MAX_PROFILE_SEALS = 4;
     private static boolean isGuitar(Badge badge) {
         SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
         return seal != null && seal.kind.isGuitar();
@@ -365,7 +367,7 @@ public final class BadgesRepository {
         return Collections.unmodifiableList(result);
     }
 
-    /** Up to three profile seals, independently of the single main chat badge. */
+    /** Up to four explicitly selected profile seals; the legacy default remains three. */
     public synchronized List<SupporterBadge> profileCollectionOf(long id) {
         List<SupporterBadge> owned = collectionOf(id);
         List<SupporterBadge> selected = SealPreferences.visibleProfile(id);
@@ -373,24 +375,24 @@ public final class BadgesRepository {
         ArrayList<SupporterBadge> result = new ArrayList<>();
         for (SupporterBadge badge : selected) {
             if (owned.contains(badge) && !result.contains(badge)) result.add(badge);
-            if (result.size() == MAX_BADGES) break;
+            if (result.size() == MAX_PROFILE_SEALS) break;
         }
         return Collections.unmodifiableList(result);
     }
 
-    private static List<BadgeDTO> visibleBadges(ArrayList<BadgeDTO> badges) {
-        if (badges.size() <= MAX_BADGES) return Collections.unmodifiableList(badges);
-        ArrayList<BadgeDTO> visible = new ArrayList<>(MAX_BADGES);
+    private static List<BadgeDTO> visibleBadges(ArrayList<BadgeDTO> badges, int limit) {
+        if (badges.size() <= limit) return Collections.unmodifiableList(badges);
+        ArrayList<BadgeDTO> visible = new ArrayList<>(limit);
         // Preserve the historic order for existing combinations. Only when
-        // the expanded collection exceeds the drawable's three slots do we
+        // the expanded collection exceeds this surface's slots do we
         // reserve those slots for the user's selected collectibles first.
         for (BadgeDTO badge : badges) {
             if (SupporterBadge.isDisplayId(badge.getDocumentId())) visible.add(badge);
-            if (visible.size() == MAX_BADGES) return Collections.unmodifiableList(visible);
+            if (visible.size() == limit) return Collections.unmodifiableList(visible);
         }
         for (BadgeDTO badge : badges) {
             if (!SupporterBadge.isDisplayId(badge.getDocumentId())) visible.add(badge);
-            if (visible.size() == MAX_BADGES) break;
+            if (visible.size() == limit) break;
         }
         return Collections.unmodifiableList(visible);
     }
@@ -400,10 +402,11 @@ public final class BadgesRepository {
         for (BadgeDTO badge : badgesOf(id)) {
             if (!SupporterBadge.isDisplayId(badge.getDocumentId())) result.add(badge);
         }
-        for (SupporterBadge badge : profileCollectionOf(id)) {
+        List<SupporterBadge> selected = profileCollectionOf(id);
+        for (SupporterBadge badge : selected) {
             result.add(new BadgeDTO(badge.kind.displayId, badge.caption()));
         }
-        return visibleBadges(result);
+        return visibleBadges(result, Math.max(MAX_BADGES, selected.size()));
     }
 
     /** Keep ordinary badges; only the selected, verified collectible is shown beside a name. */
@@ -417,7 +420,7 @@ public final class BadgesRepository {
             if (!SupporterBadge.isDisplayId(badge.getDocumentId()) || badge.getDocumentId() == main.kind.displayId)
                 result.add(badge);
         }
-        return visibleBadges(result);
+        return visibleBadges(result, MAX_BADGES);
     }
 
     /** Single-slot headers prefer the authenticated choice if it is still officially owned. */

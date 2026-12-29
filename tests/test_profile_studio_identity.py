@@ -68,9 +68,10 @@ def test_actual_identity_and_premium_guard(tmp_path):
         import org.telegram.tgnet.TLRPC;import org.telegram.messenger.*;
         import xyz.nextalone.nagram.helper.LocalPremiumStatusHelper;import tw.nekomimi.nekogram.NekoConfig;
         public class SharedLocalPremium {
-            public static boolean hidden;
+            public static boolean hidden, remoteHidden;
             public static boolean hideNameDecoration(long id){return id==10 && hidden;}
-            public static class Appearance {public long emoji=777;public boolean icon=true;public long activeStatusDocumentId(){return 778;}}
+            public static class PublicDesign {boolean hideStar(){return remoteHidden;}}
+            public static class Appearance {public long emoji=777;public boolean icon=true;public PublicDesign design=new PublicDesign();public long activeStatusDocumentId(){return 778;}}
             public static Appearance appearance(long id){return id==20?new Appearance():null;}
         """ + java_block(premium, "public static TLRPC.EmojiStatus nameStatus(TLRPC.User user)")
         + java_block(premium, "public static boolean showNameStar(TLRPC.User user)") + "}")
@@ -85,7 +86,7 @@ def test_actual_identity_and_premium_guard(tmp_path):
             public static JSONObject badge(long id){return id==giftPeer?new JSONObject():null;}
             public static TLRPC.Document cachedArtwork(int account,JSONObject gift){requestedAccount=account;return cached?new TLRPC.Document(888):null;}
         }""")
-    add("app/exteraless/badges/MultiBadgeDrawable.java", "package app.exteraless.badges;public class MultiBadgeDrawable {public static final int MAX=3;}")
+    add("app/exteraless/badges/MultiBadgeDrawable.java", "package app.exteraless.badges;public class MultiBadgeDrawable {public static final int MAX=3, PROFILE_MAX=4;}")
     add("com/exteragram/messenger/api/dto/BadgeDTO.java", """package com.exteragram.messenger.api.dto;
         public class BadgeDTO {final long id;public String label;public BadgeDTO(long id,String label){this.id=id;this.label=label;}
         public long getDocumentId(){return id;}public String getText(){return label;}}""")
@@ -105,7 +106,7 @@ def test_actual_identity_and_premium_guard(tmp_path):
                 TLRPC.User own=new TLRPC.User();own.self=true;own.id=10;own.emoji_status=status(42);own.bot_verification_icon=17;
                 var id=ProfileStudioIdentity.resolve(2,own,"Actual nickname");
                 check(id.name().equals("Actual nickname")&&id.status()==42&&!id.premiumStar()&&id.pattern()==700&&id.botVerification()==17,"actual own local profile");
-                check(id.badges().size()==3&&id.badges().get(0).documentId()==111&&id.badges().get(0).label().equals("Developer"),"real badges capped");
+                check(id.badges().size()==4&&id.badges().get(3).documentId()==114&&id.badges().get(0).documentId()==111&&id.badges().get(0).label().equals("Developer"),"real badges capped");
                 BadgesController.INSTANCE.first.label="Changed";check(id.badges().get(0).label().equals("Developer"),"independent snapshot");
                 SharedLocalPremium.hidden=true;
                 id=ProfileStudioIdentity.resolve(2,own,null);
@@ -117,7 +118,7 @@ def test_actual_identity_and_premium_guard(tmp_path):
                 id=ProfileStudioIdentity.resolve(2,own,null);
                 check(id.status()==420&&!id.premiumStar(),"server status remains");
                 own.emoji_status=null;
-                check(ProfileStudioIdentity.resolve(2,own,null).premiumStar(),"server Premium star remains");
+                check(!ProfileStudioIdentity.resolve(2,own,null).premiumStar()&&own.premium,"owner can hide star without altering Premium entitlement");
                 own.premium=false;SharedLocalPremium.hidden=false;NekoConfig.localPremium.enabled=true;
                 own.verified=true;
                 int reads=BadgesController.INSTANCE.reads;
@@ -132,6 +133,11 @@ def test_actual_identity_and_premium_guard(tmp_path):
                 MateriallessGifts.cached=false;check(ProfileStudioIdentity.resolve(2,own,null).giftFallback().equals("💎"),"actual cached gift fallback");
                 TLRPC.User peer=new TLRPC.User();peer.id=20;id=ProfileStudioIdentity.resolve(1,peer,null);
                 check(id.pattern()==777&&id.status()==778,"other peer's cached shared decoration");
+                peer.premium=true;SharedLocalPremium.remoteHidden=true;
+                check(!SharedLocalPremium.showNameStar(peer)&&peer.premium,"remote owner hide applies to real premium star only");
+                peer.emoji_status=status(44);
+                check(ProfileStudioIdentity.resolve(1,peer,null).status()==44,"remote genuine server status preserved");
+                SharedLocalPremium.remoteHidden=false;peer.premium=false;
                 peer.id=999;peer.emoji_status=status(22);
                 id=ProfileStudioIdentity.resolve(1,peer,null);check(id.status()==0&&!id.premiumStar(),"support bypass unchanged");
                 TLRPC.Chat channel=new TLRPC.Chat();channel.id=9;

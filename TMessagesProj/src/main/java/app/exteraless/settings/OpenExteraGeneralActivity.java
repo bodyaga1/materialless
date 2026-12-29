@@ -67,6 +67,11 @@ import xyz.nextalone.nagram.NaConfig;
  */
 public class OpenExteraGeneralActivity extends MateriallessSectionSettingsActivity {
 
+    @Override
+    protected int[] materiallessExtraSectionTypes() {
+        return new int[]{TYPE_SLIDE};
+    }
+
     private static final int TYPE_SLIDE = 100;
     private static final int PUSH_SERVICE_IN_APP = 0;
     private static final int PUSH_SERVICE_UNIFIED = 2;

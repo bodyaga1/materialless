@@ -73,6 +73,13 @@ public class BackupPolicyHarness {
         for(int style=0;style<3;style++) yes(SettingsBackupPolicy.validCloudInt("header_style",style));
         no(SettingsBackupPolicy.validCloudInt("header_style",-1));
         no(SettingsBackupPolicy.validCloudInt("header_style",3));
+        for(boolean local : new boolean[]{true,false}) yes(SettingsBackupPolicy.allowsKey("materialless_features", "splash_style", local));
+        yes(SettingsBackupPolicy.expectedKind("materialless_features", "splash_style") == SettingsBackupPolicy.Kind.INT);
+        yes(SettingsBackupPolicy.cloudKind("materialless_features", "splash_style", false) == SettingsBackupPolicy.Kind.INT);
+        for(int style=0;style<3;style++) yes(SettingsBackupPolicy.validCloudInt("splash_style",style));
+        no(SettingsBackupPolicy.validCloudInt("splash_style",-1));
+        no(SettingsBackupPolicy.validCloudInt("splash_style",3));
+        no(SettingsBackupPolicy.allowsKey("materialless_features", "splash_style_long", false));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "composer_button_shape", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "composer_button_shape", false));
         yes(SettingsBackupPolicy.expectedKind("materialless_features", "composer_button_shape") == SettingsBackupPolicy.Kind.INT);

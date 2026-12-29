@@ -36,6 +36,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
+import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
@@ -68,39 +69,43 @@ public class MessageSeenView extends FrameLayout implements Theme.Colorable {
     boolean isVoice;
 
     FlickerLoadingView flickerLoadingView;
+    private final Theme.ResourcesProvider resourcesProvider;
+    private int titleEndInset = 62;
 
-    public MessageSeenView(@NonNull Context context, int currentAccount, MessageObject messageObject, TLRPC.Chat chat) {
+    public MessageSeenView(@NonNull Context context, int currentAccount, MessageObject messageObject, TLRPC.Chat chat, Theme.ResourcesProvider resourcesProvider) {
         super(context);
+        this.resourcesProvider = resourcesProvider;
         this.currentAccount = currentAccount;
         isVoice = (messageObject.isRoundVideo() || messageObject.isVoice());
-        flickerLoadingView = new FlickerLoadingView(context);
+        flickerLoadingView = new FlickerLoadingView(context, resourcesProvider);
         flickerLoadingView.setColors(Theme.key_actionBarDefaultSubmenuBackground, Theme.key_listSelector, -1);
         flickerLoadingView.setViewType(FlickerLoadingView.MESSAGE_SEEN_TYPE);
+        flickerLoadingView.setAlignMessageMenuColumns(true);
         flickerLoadingView.setIsSingleCell(false);
         addView(flickerLoadingView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT));
 
         titleView = new SimpleTextView(context);
         titleView.setTextSize(16);
-        titleView.setEllipsizeByGradient(true);
-        titleView.setRightPadding(AndroidUtilities.dp(62));
+        titleView.setEllipsizeByGradient(!LocaleController.isRTL);
+        titleView.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
 
-        addView(titleView, LayoutHelper.createFrame(0, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.CENTER_VERTICAL, 40, 0, 0, 0));
+        addView(titleView, LayoutHelper.createFrameRelatively(0, LayoutHelper.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL, ActionBarMenuSubItem.MENU_LABEL_INSET_DP, 0, 0, 0));
 
         avatarsImageView = new AvatarsImageView(context, false);
         avatarsImageView.setStyle(AvatarsDrawable.STYLE_MESSAGE_SEEN);
         avatarsImageView.setAvatarsTextSize(AndroidUtilities.dp(22));
-        addView(avatarsImageView, LayoutHelper.createFrame(24 + 12 + 12 + 8, LayoutHelper.MATCH_PARENT, Gravity.RIGHT | Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
+        addView(avatarsImageView, LayoutHelper.createFrameRelatively(24 + 12 + 12 + 8, LayoutHelper.MATCH_PARENT, Gravity.END | Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
 
-        ThemeBind.textColor(titleView, Theme.key_actionBarDefaultSubmenuItem);
+        ThemeBind.textColor(titleView, Theme.key_actionBarDefaultSubmenuItem, resourcesProvider);
 
         TLRPC.TL_messages_getMessageReadParticipants req = new TLRPC.TL_messages_getMessageReadParticipants();
         req.msg_id = messageObject.getId();
         req.peer = MessagesController.getInstance(currentAccount).getInputPeer(messageObject.getDialogId());
 
         iconView = new ImageView(context);
-        addView(iconView, LayoutHelper.createFrame(24, 24, Gravity.LEFT | Gravity.CENTER_VERTICAL, 11, 0, 0, 0));
+        addView(iconView, LayoutHelper.createFrameRelatively(24, 24, Gravity.START | Gravity.CENTER_VERTICAL, ActionBarMenuSubItem.MENU_ICON_INSET_DP, 0, 0, 0));
         Drawable drawable = ContextCompat.getDrawable(context, isVoice ? R.drawable.msg_played : R.drawable.msg_seen).mutate();
-        ThemeBind.drawableColorFilter(this, drawable, Theme.key_actionBarDefaultSubmenuItemIcon, PorterDuff.Mode.MULTIPLY);
+        ThemeBind.drawableColorFilter(this, drawable, Theme.key_actionBarDefaultSubmenuItemIcon, resourcesProvider, PorterDuff.Mode.MULTIPLY);
         iconView.setImageDrawable(drawable);
 
         avatarsImageView.setAlpha(0);
@@ -221,7 +226,7 @@ public class MessageSeenView extends FrameLayout implements Theme.Colorable {
                 updateView();
             }
         }));
-        setBackground(Theme.createRadSelectorDrawable(themedSelectorColor = Theme.getColor(Theme.key_dialogButtonSelector), 6, 0));
+        setBackground(Theme.createRadSelectorDrawable(themedSelectorColor = Theme.getColor(Theme.key_dialogButtonSelector, resourcesProvider), 6, 0));
         setEnabled(false);
     }
 
@@ -253,7 +258,7 @@ public class MessageSeenView extends FrameLayout implements Theme.Colorable {
             flickerLoadingView.setVisibility(View.VISIBLE);
         }
         titleView.setVisibility(View.VISIBLE);
-        titleView.getLayoutParams().width = getMeasuredWidth() - AndroidUtilities.dp(40);
+        titleView.getLayoutParams().width = Math.max(0, getMeasuredWidth() - AndroidUtilities.dp(ActionBarMenuSubItem.MENU_LABEL_INSET_DP) - AndroidUtilities.dp(titleEndInset));
         ignoreLayout = false;
 
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
@@ -269,14 +274,15 @@ public class MessageSeenView extends FrameLayout implements Theme.Colorable {
             }
         }
         if (users.size() == 1) {
-            avatarsImageView.setTranslationX(AndroidUtilities.dp(24));
+            avatarsImageView.setTranslationX(AndroidUtilities.dp(LocaleController.isRTL ? 8 : 24));
         } else if (users.size() == 2) {
-            avatarsImageView.setTranslationX(AndroidUtilities.dp(12));
+            avatarsImageView.setTranslationX(AndroidUtilities.dp(LocaleController.isRTL ? 8 : 12));
         } else {
-            avatarsImageView.setTranslationX(0);
+            avatarsImageView.setTranslationX(AndroidUtilities.dp(LocaleController.isRTL ? 8 : 0));
         }
 
-        titleView.setRightPadding(AndroidUtilities.dp(8 + 24 + Math.min(2, users.size() - 1) * 12 + 6));
+        titleEndInset = users.isEmpty() ? 18 : 8 + 24 + Math.min(2, users.size() - 1) * 12 + 6;
+        requestLayout();
 
         avatarsImageView.commitTransition(false);
         if (peerIds.size() == 1 && users.get(0) != null) {
@@ -503,7 +509,7 @@ public class MessageSeenView extends FrameLayout implements Theme.Colorable {
     @Override
     public void updateColors() {
         try {
-            final int selectorColor = Theme.getColor(Theme.key_dialogButtonSelector);
+            final int selectorColor = Theme.getColor(Theme.key_dialogButtonSelector, resourcesProvider);
             if (getBackground() != null && selectorColor != themedSelectorColor) {
                 themedSelectorColor = selectorColor;
                 Theme.setSelectorDrawableColor(getBackground(), selectorColor, true);

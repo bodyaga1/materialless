@@ -552,8 +552,9 @@ public class DrawerAccountPickerView extends FrameLayout {
             premiumStatusDrawable.setCurrentAccount(account);
 
             final int statusColor = Theme.getColor(COLOR_KEY_STATUS);
-            final long emojiStatusId = DialogObject.getEmojiStatusDocumentId(user.emoji_status);
-            final boolean premium = MessagesController.getInstance(account).isPremiumUser(user);
+            final TLRPC.EmojiStatus displayStatus = app.exteraless.premium.SharedLocalPremium.nameStatus(user);
+            final long emojiStatusId = DialogObject.getEmojiStatusDocumentId(displayStatus);
+            final boolean premium = app.exteraless.premium.SharedLocalPremium.showNameStar(user);
             Drawable rightDrawable = null;
             if (emojiStatusId != 0) {
                 premiumStatusDrawable.set(emojiStatusId, false);
@@ -565,7 +566,7 @@ public class DrawerAccountPickerView extends FrameLayout {
                 premiumStatusDrawable.set((Drawable) null, false);
             }
             premiumStatusDrawable.setColor(statusColor);
-            premiumStatusDrawable.setParticles(DialogObject.isEmojiStatusCollectible(user.emoji_status), false);
+            premiumStatusDrawable.setParticles(DialogObject.isEmojiStatusCollectible(displayStatus), false);
             nameView.setRightDrawable(rightDrawable);
 
             unreadBadge.bind(account, nameView);

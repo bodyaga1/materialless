@@ -40,12 +40,12 @@ public record ProfileStudioDraft(int style, int shape, int frame, AvatarPhotoCro
             return previous.withStyle(styleOnly);
         }
         boolean legacy = trimmed.regionMatches(true, 0, "MLP2-", 0, 5);
-        if (!trimmed.matches("(?i)(MLP2-[0-9a-f]{2}|MLP3-[0-9a-f]{3}|MLP4-[0-9a-f]{4})-[0-9a-f]{2}-[0-9a-f]{8}-[0-9a-f]{6}")) return null;
+        if (!trimmed.matches("(?i)(MLP2-[0-9a-f]{2}|MLP3-[0-9a-f]{3}|MLP4-[0-9a-f]{4}|MLP5-[0-9a-f]{6})-[0-9a-f]{2}-[0-9a-f]{8}-[0-9a-f]{6}")) return null;
         String[] fields = trimmed.split("-");
-        int style = Integer.parseInt(fields[1], 16);
-        // Validate first; never normalize a malformed imported style to DEFAULT.
-        if (!ProfileStudioStyle.valid(style)
-                || trimmed.regionMatches(true, 0, "MLP4-", 0, 5) != (ProfileStudioStyle.secondCover(style) != ProfileStudioStyle.COVER_DEFAULT)) return null;
+        // MLP2's style field used the MLP1 encoding; all later versions share
+        // the standalone validator so unknown or ambiguous layer bits are rejected.
+        int style = ProfileStudioStyle.importCode((legacy ? "MLP1" : fields[0]) + "-" + fields[1]);
+        if (style < 0) return null;
         if (legacy) {
             style = ProfileStudioStyle.withProfileCustomization(style,
                     ProfileStudioStyle.showWithProfileCustomization(previous.style()));

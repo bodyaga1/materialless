@@ -340,7 +340,7 @@ test("seal preference is authenticated, account-bound, idempotent and public", a
     assert.equal((await call("preferences?after=-1", 0, null, "seals")).status, 400);
 });
 
-test("K-ON guitar choices stay account-bound, one kind each, and max three in profile", async () => {
+test("K-ON guitar choices stay account-bound, one kind each, and max four in profile", async () => {
     const { call } = await setup();
     const prefix = "materialless Supporter #0001 · 2026-12-29 · ";
     const guitars = ["GuitarYui", "GuitarMio", "GuitarAzusa"].map(kind => prefix + kind);
@@ -348,10 +348,19 @@ test("K-ON guitar choices stay account-bound, one kind each, and max three in pr
     assert.equal((await call("me", 1, { caption: guitars[1] }, "seals")).ok, true);
     assert.equal((await call("me", 1, { profile: guitars }, "seals")).ok, true);
     assert.equal((await call("me", 1, { profile: [guitars[0], guitars[0].replace("#0001", "#0002")] }, "seals")).status, 400);
-    assert.equal((await call("me", 1, { profile: [...guitars, prefix + "Orbit"] }, "seals")).status, 400);
+    const four = [...guitars, prefix + "Orbit"];
+    assert.equal((await call("me", 1, { profile: four }, "seals")).ok, true);
+    assert.equal((await call("me", 1, { profile: [...four, prefix + "Pioneer"] }, "seals")).status, 400);
+    assert.equal((await call("me", 2, { profile: [prefix + "Pioneer"] }, "seals")).ok, true);
     assert.equal((await call("me", 1, { caption: prefix + "GuitarFake" }, "seals")).status, 400);
     const all = await call("preferences", 0, null, "seals");
-    assert.deepEqual(all.preferences.map(row => [row.telegram_user_id, row.caption, row.profile]), [[1, guitars[1], guitars]]);
+    // Legacy readers see a valid first-three prefix, new readers keep all four.
+    assert.deepEqual(all.preferences.map(row => [row.telegram_user_id, row.caption, row.profile]), [[1, guitars[1], guitars], [2, null, [prefix + "Pioneer"]]]);
+    const expanded = await call("preferences?profile_limit=4", 0, null, "seals");
+    assert.deepEqual(expanded.preferences[0].profile, four);
+    assert.equal((await call("me", 1, { caption: prefix + "Pioneer" }, "seals")).ok, true);
+    assert.deepEqual((await call("preferences?profile_limit=4", 0, null, "seals")).preferences[0],
+        { telegram_user_id: 1, caption: prefix + "Pioneer", profile: four });
 });
 
 test("Pioneer preference is authenticated and remains only a public presentation preference", async () => {
@@ -365,4 +374,35 @@ test("Pioneer preference is authenticated and remains only a public presentation
     assert.equal((await call("me", 1, { caption: pioneer, owner: 2 }, "seals")).status, 400);
     const all = await call("preferences", 0, null, "seals");
     assert.deepEqual(all.preferences.map(row => [row.telegram_user_id, row.caption, row.profile]), [[1,pioneer,[pioneer,prefix+"GuitarMio",prefix+"Orbit"]]]);
+});
+
+
+test("four longest distinct seal captions and a full page fit existing storage and client response bounds", async () => {
+    const { call, sqlite } = await setup();
+    const prefix = "materialless Supporter #999999999 · 9999-12-31 · ";
+    const four = ["NewYear2027", "GuitarAzusa", "GuitarMio", "GuitarYui"].map(kind => prefix + kind);
+    const encoded = JSON.stringify(four);
+    assert.ok(encoded.length < 400);
+    assert.equal((await call("me", 1, { profile: four }, "seals")).ok, true);
+    // Existing schema, no migration: enough room even on the maximum 150-row page.
+    const insert = sqlite.prepare("INSERT INTO ml_seal_preferences (telegram_user_id, caption, profile_captions) VALUES (?, ?, ?)");
+    for (let i = 1; i <= 150; i++) insert.run(4500000000000000 + i, four[0], encoded);
+    const page = await call("preferences?after=1&profile_limit=4", 0, null, "seals");
+    assert.equal(page.preferences.length, 150);
+    assert.ok(Buffer.byteLength(JSON.stringify({preferences: page.preferences, after: page.after}), "utf8") < 65536);
+    assert.deepEqual(page.preferences.at(-1).profile, four);
+});
+
+
+test("corrupt historical profile choices do not break a whole public page", async () => {
+    const { call, sqlite } = await setup();
+    const caption = "materialless Supporter #0001 · 2026-12-29";
+    await call("me", 1, { profile: [caption] }, "seals");
+    const insert = sqlite.prepare("INSERT INTO ml_seal_preferences (telegram_user_id, caption, profile_captions) VALUES (?, ?, ?)");
+    insert.run(2, caption, "{invalid");
+    insert.run(3, caption, "{}");
+    insert.run(4, caption, JSON.stringify([caption, caption]));
+    const {preferences} = await call("preferences?profile_limit=4", 0, null, "seals");
+    assert.deepEqual(preferences.map(row => row.profile), [[caption], null, null, null]);
+    assert.deepEqual(preferences.slice(1).map(row => row.caption), [caption, caption, caption]);
 });

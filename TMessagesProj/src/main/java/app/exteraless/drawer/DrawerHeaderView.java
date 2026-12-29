@@ -322,8 +322,9 @@ public class DrawerHeaderView extends FrameLayout {
             subtitleView.setText(PhoneFormat.getInstance().format("+" + user.phone));
         }
 
-        final long emojiStatusId = DialogObject.getEmojiStatusDocumentId(user.emoji_status);
-        final boolean premium = MessagesController.getInstance(account).isPremiumUser(user);
+        final TLRPC.EmojiStatus displayStatus = app.exteraless.premium.SharedLocalPremium.nameStatus(user);
+        final long emojiStatusId = DialogObject.getEmojiStatusDocumentId(displayStatus);
+        final boolean premium = app.exteraless.premium.SharedLocalPremium.showNameStar(user);
         final int statusColor = Theme.getColor(COLOR_KEY_STATUS);
         if (emojiStatusId != 0) {
             premiumStatusDrawable.set(emojiStatusId, true);
@@ -332,7 +333,7 @@ public class DrawerHeaderView extends FrameLayout {
         } else {
             premiumStatusDrawable.set((Drawable) null, true);
         }
-        premiumStatusDrawable.setParticles(DialogObject.isEmojiStatusCollectible(user.emoji_status), true);
+        premiumStatusDrawable.setParticles(DialogObject.isEmojiStatusCollectible(displayStatus), true);
         premiumStatusDrawable.setColor(statusColor);
         nameView.setRightDrawable(emojiStatusId != 0 || premium ? premiumStatusDrawable : null);
         supporterSeal.setCurrentAccount(account);

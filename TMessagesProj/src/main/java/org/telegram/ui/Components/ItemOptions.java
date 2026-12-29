@@ -334,7 +334,8 @@ public class ItemOptions {
     }
 
     private boolean alignsWithButton() {
-        return app.exteraless.features.BuiltInFeatures.expressiveSettings()
+        return (app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                || headerMenuAnimation && ActionBarPopupWindow.usesLiquidHeaderStyle())
                 && scrimView != null && !ignoreX && !allowMoveScrim
                 && (headerMenuAnimation || scrimView.isClickable()
                         && scrimView.getWidth() <= dp(64) && scrimView.getHeight() <= dp(64));
@@ -1663,6 +1664,11 @@ public class ItemOptions {
         if (replacesButton()) {
             actionBarPopupWindow.setRevealAnchor(scrimView);
             actionBarPopupWindow.setReplaceRevealAnchor(true);
+            // Dialogs' ordinary three-dots uses ItemOptions, not ActionBarMenuItem.toggleSubMenu.
+            // Only the explicit single-layout header menu shares the morph; context menus remain native.
+            actionBarPopupWindow.setLiquidHeaderMorph(headerMenuAnimation && layout == lastLayout
+                    && scrimView instanceof org.telegram.ui.ActionBar.ActionBarMenuItem
+                    && ActionBarPopupWindow.usesLiquidHeaderStyle());
         }
         if (allowShowingOnTopOfKeyboard) {
             actionBarPopupWindow.setInputMethodMode(ActionBarPopupWindow.INPUT_METHOD_NOT_NEEDED);

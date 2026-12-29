@@ -60,7 +60,7 @@ class AndroidUtilities {
     static Typeface regular() {return Typeface.DEFAULT;}
 }
 class BadgesRepository {
-    static final int MAX_BADGES = 3;
+    static final int MAX_BADGES = 3, MAX_PROFILE_SEALS = 4;
     static final BadgesRepository INSTANCE = new BadgesRepository();
     long version;
     long displayVersion() {return version;}

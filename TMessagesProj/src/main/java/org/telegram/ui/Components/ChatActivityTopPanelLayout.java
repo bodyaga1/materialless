@@ -47,6 +47,59 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
         return app.exteraless.appearance.ChatHeaderUiHelper.localCornerRadius(localAppearanceProvider, inherited);
     }
 
+    private View pinnedMessagePanel;
+    private View joinedVoicePanel;
+    private boolean drawingJoinedVoice;
+    private final RectF joinedVoiceRect = new RectF();
+    private final Path joinedVoiceClip = new Path();
+    private final Paint joinedVoiceDivider = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    /** The actual pin is registered separately from other self-drawn plates. */
+    public void setPinnedMessagePanel(View panel) {
+        pinnedMessagePanel = panel;
+        requestLayout();
+    }
+
+    private View voicePanel() {
+        return callFragmentContextView != null && callFragmentContextView.getParent() instanceof View
+                ? (View) callFragmentContextView.getParent() : null;
+    }
+
+    private boolean speechStyle() {
+        return materialChatSpacing && callFragmentContextView != null && callFragmentContextView.hasChatSpeechBar();
+    }
+
+    public boolean isDrawingJoinedPin(View panel) {
+        return drawingJoinedVoice && panel == pinnedMessagePanel;
+    }
+
+    public boolean isDrawingJoinedVoice(FragmentContextView player) {
+        return drawingJoinedVoice && player == callFragmentContextView;
+    }
+
+    @Override
+    public void setViewVisible(View child, boolean visible, boolean animated) {
+        // Respect reduced motion for this group without changing the existing
+        // animation policy of call, location or unrelated chat hints.
+        if (materialChatSpacing && child != null && child == pinnedMessagePanel
+                || child != null && child == voicePanel() && speechStyle()) {
+            animated &= app.exteraless.appearance.MaterialMotion.enabled();
+        }
+        super.setViewVisible(child, visible, animated);
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        View voice = voicePanel();
+        if (voice != null) {
+            // Pin has priority 1, every other normal top-panel row follows at
+            // 2 or later. Voice notes alone can occupy the slot directly below
+            // the pin. The ordinary player/call priority stays 5.
+            setPriority(voice, speechStyle() && isViewVisible(pinnedMessagePanel) ? 1.5f : 5f);
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    }
+
     private boolean materialChatSpacing;
     public void setMaterialChatSpacing(boolean value) {
         if (materialChatSpacing != value) {
@@ -60,6 +113,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
     }
 
     private boolean hasIndependentPlate(View view) {
+        if (view == pinnedMessagePanel) return materialChatSpacing;
         return independentBackgrounds.containsKey(view)
                 || materialChatSpacing && view instanceof TranslateButton && ((TranslateButton) view).drawsGlassPlate()
                 || callFragmentContextView != null && (callFragmentContextView == view || callFragmentContextView.getParent() == view)
@@ -87,6 +141,17 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed, l, t, r, b);
         checkBoundsAndClipping();
+    }
+
+    @Override
+    protected void setChildVisibilityFactor(View view, float factor) {
+        if (view == voicePanel() && speechStyle() && pinnedMessagePanel != null) {
+            view.setScaleX(1f);
+            view.setScaleY(1f);
+            view.setAlpha(factor);
+        } else {
+            super.setChildVisibilityFactor(view, factor);
+        }
     }
 
     @Override
@@ -230,8 +295,95 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
             Theme.dividerPaint.setAlpha(wasAlpha);
         }
 
-        super.dispatchDraw(canvas);
+        // A single painted surface grows out of the pinned row. Individual
+        // children still handle their own touch, gesture, and media actions.
+        drawJoinedVoicePlate(canvas);
+        try {
+            super.dispatchDraw(canvas);
+        } finally {
+            drawingJoinedVoice = false;
+            joinedVoicePanel = null;
+        }
         canvas.restore();
+    }
+
+    private void drawJoinedVoicePlate(Canvas canvas) {
+        drawingJoinedVoice = false;
+        joinedVoicePanel = null;
+        if (!speechStyle() || pinnedMessagePanel == null) return;
+        View voice = voicePanel();
+        if (voice == null) return;
+        ListAnimator.Entry<Holder> pinEntry = null, voiceEntry = null;
+        for (int i = 0; i < getEntriesCount(); i++) {
+            ListAnimator.Entry<Holder> entry = getEntry(i);
+            if (entry.getVisibility() <= 0f) continue;
+            if (entry.item.view == pinnedMessagePanel) pinEntry = entry;
+            else if (entry.item.view == voice) voiceEntry = entry;
+        }
+        if (pinEntry == null || voiceEntry == null) return;
+        final float pinTop = getPaddingTop() + pinEntry.getRectF().top;
+        final float pinBottom = pinTop + pinnedMessagePanel.getMeasuredHeight();
+        final float voiceTop = getPaddingTop() + voiceEntry.getRectF().top;
+        final float voiceBottom = voiceTop + voice.getMeasuredHeight();
+        final float inset = app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillInset();
+        // Another panel may be entering or leaving while priorities settle.
+        // Never paint a bridge over it. Join only when the two actual rows
+        // touch (within their normal animated gap).
+        final float gap = app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillGap();
+        if (voiceTop > pinBottom + gap + dp(1) || voiceTop < pinTop - dp(1)) return;
+        for (int i = 0; i < getEntriesCount(); i++) {
+            ListAnimator.Entry<Holder> entry = getEntry(i);
+            if (entry == pinEntry || entry == voiceEntry || entry.getVisibility() <= 0f) continue;
+            float top = getPaddingTop() + entry.getRectF().top;
+            if (top > pinTop + dp(1) && top < voiceTop - dp(1)) return;
+        }
+
+        final float pinAlpha = pinEntry.getVisibility(), voiceAlpha = voiceEntry.getVisibility();
+        final float top = app.exteraless.appearance.JoinedVoicePanelGeometry.top(pinTop, voiceTop) + inset;
+        final float bottom = app.exteraless.appearance.JoinedVoicePanelGeometry.bottom(pinBottom, voiceBottom, voiceAlpha) - inset;
+        final float animatedBottom = getPaddingTop() + getMetadata().getTotalHeight();
+        joinedVoiceRect.set(getPaddingLeft(), Math.max(getPaddingTop(), top),
+                getMeasuredWidth() - getPaddingRight(), Math.min(animatedBottom, bottom));
+        if (joinedVoiceRect.width() <= 0f || joinedVoiceRect.height() <= 0f) return;
+        final float radius = localRadius(Math.min(dp(23), Math.min(joinedVoiceRect.width(), joinedVoiceRect.height()) / 2f));
+        final int fill = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(localAppearanceProvider);
+        panelPaint.setColor(fill);
+        panelPaint.setAlpha(Math.round(Color.alpha(fill) * Math.max(pinAlpha, voiceAlpha)));
+        joinedVoiceClip.rewind();
+        joinedVoiceClip.addRoundRect(joinedVoiceRect, radius, radius, Path.Direction.CW);
+        canvas.drawRoundRect(joinedVoiceRect, radius, radius, panelPaint);
+        if (pinnedMessagePanel.isPressed()) {
+            int save = canvas.save();
+            canvas.clipPath(joinedVoiceClip);
+            panelPaint.setColor(androidx.core.graphics.ColorUtils.blendARGB(fill,
+                    Theme.getColor(Theme.key_chat_topPanelTitle, localAppearanceProvider), .08f));
+            panelPaint.setAlpha(Math.round(Color.alpha(fill) * pinAlpha));
+            canvas.drawRect(joinedVoiceRect.left, pinTop, joinedVoiceRect.right, pinBottom, panelPaint);
+            canvas.restoreToCount(save);
+        }
+        final float seam = (pinBottom + voiceTop) / 2f;
+        final int dividerAlpha = Math.round(32f * Math.min(pinAlpha, voiceAlpha));
+        if (dividerAlpha > 0 && seam > joinedVoiceRect.top + dp(8) && seam < joinedVoiceRect.bottom - dp(8)
+                && voiceTop >= pinBottom - dp(1)) {
+            joinedVoiceDivider.setColor(Theme.getColor(Theme.key_chat_topPanelTitle, localAppearanceProvider));
+            joinedVoiceDivider.setAlpha(dividerAlpha);
+            joinedVoiceDivider.setStrokeWidth(Math.max(1f, dp(1)));
+            canvas.drawLine(joinedVoiceRect.left + dp(13), seam, joinedVoiceRect.right - dp(13), seam, joinedVoiceDivider);
+        }
+        joinedVoicePanel = voice;
+        drawingJoinedVoice = true;
+    }
+
+    @Override
+    protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        if (drawingJoinedVoice && (child == pinnedMessagePanel || child == joinedVoicePanel)) {
+            int save = canvas.save();
+            canvas.clipPath(joinedVoiceClip);
+            boolean drawn = super.drawChild(canvas, child, drawingTime);
+            canvas.restoreToCount(save);
+            return drawn;
+        }
+        return super.drawChild(canvas, child, drawingTime);
     }
 
     private void drawSharedBackground(Canvas canvas) {

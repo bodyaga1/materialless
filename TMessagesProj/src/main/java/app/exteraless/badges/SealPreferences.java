@@ -35,7 +35,7 @@ final class SealPreferences {
     }
 
     private static List<SupporterBadge> parseProfile(JSONArray array) {
-        if (array == null || array.length() > 3) return null;
+        if (array == null || array.length() > BadgesRepository.MAX_PROFILE_SEALS) return null;
         ArrayList<SupporterBadge> parsed = new ArrayList<>();
         EnumSet<SupporterBadge.Kind> kinds = EnumSet.noneOf(SupporterBadge.Kind.class);
         for (int i = 0; i < array.length(); i++) {
@@ -104,7 +104,7 @@ final class SealPreferences {
     static void selectProfile(int account, long owner, List<SupporterBadge> selected, SharedLocalPremium.GiftResult result) {
         List<SupporterBadge> collection = BadgesRepository.INSTANCE.collectionOf(owner);
         if (!BadgesRepository.INSTANCE.transferOwnershipReady()) { result.done(null, "ownership_pending"); return; }
-        if (UserConfig.getInstance(account).getClientUserId() != owner || selected.size() > 3
+        if (UserConfig.getInstance(account).getClientUserId() != owner || selected.size() > BadgesRepository.MAX_PROFILE_SEALS
                 || !collection.containsAll(selected) || new java.util.HashSet<>(selected).size() != selected.size()) {
             result.done(null, "not_owner");
             return;

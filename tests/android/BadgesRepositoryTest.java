@@ -610,9 +610,27 @@ class BadgesRepositoryTest {
             assert repo.displayBadgesOf(15).get(0).getDocumentId() == owned.get(5).kind.displayId;
             var profileChoices = preferenceClass.getDeclaredField("profileChoices");
             profileChoices.setAccessible(true);
-            profileChoices.set(null, Map.of(15L, owned.subList(3, 6), 16L, List.of(owned.get(3))));
-            assert repo.profileCollectionOf(15).equals(owned.subList(3, 6));
+            // The first three remain the default. A verified owner can explicitly
+            // select four in any order, independently of the single main chat seal.
+            var four = List.of(owned.get(3), owned.get(0), owned.get(4), owned.get(5));
+            var parseProfile = preferenceClass.getDeclaredMethod("parseProfile", JSONArray.class);
+            parseProfile.setAccessible(true);
+            var fourJson = new JSONArray(four.stream().map(SupporterBadge::caption).toList());
+            assert four.equals(parseProfile.invoke(null, fourJson));
+            assert parseProfile.invoke(null, new JSONArray(owned.stream().map(SupporterBadge::caption).toList())) == null;
+            assert parseProfile.invoke(null, new JSONArray(List.of(four.get(0).caption(), four.get(0).caption()))) == null;
+            assert parseProfile.invoke(null, new JSONArray(List.of("fake"))) == null;
+            profileChoices.set(null, Map.of(15L, four, 16L, four));
+            assert repo.profileCollectionOf(15).equals(four);
+            assert repo.profileBadgesOf(15).stream().map(b -> b.getDocumentId()).toList()
+                .equals(four.stream().map(b -> b.kind.displayId).toList());
+            assert repo.firstCollectible(15).equals(owned.get(5));
+            assert repo.displayBadgesOf(15).size() == 1;
             assert repo.profileCollectionOf(16).isEmpty();
+            // Incorrect serial cannot appear even in a four-slot preference.
+            var wrongSerial = new SupporterBadge(owned.get(3).kind, 999999, date);
+            profileChoices.set(null, Map.of(15L, List.of(wrongSerial, owned.get(0), owned.get(4), owned.get(5))));
+            assert repo.profileCollectionOf(15).equals(four.subList(1, 4));
             assert repo.isClientAccessDenied(15);
             assert repo.list().stream().noneMatch(entry -> entry.id == overflow);
             assert repo.addBadge(12, 123, "unrelated");

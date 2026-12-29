@@ -174,6 +174,16 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     private int currentStyle = STYLE_NOT_SET;
     private String lastString;
     private boolean isMusic;
+    // Keep the last speech style through the outgoing row animation. The
+    // MediaController may already have cleared the playing message by then.
+    private boolean chatSpeech;
+    private boolean speechLayoutApplied;
+    private BackupImageView speechAvatar;
+    private AvatarDrawable speechAvatarDrawable;
+    private TextView speechTitle;
+    private TextView speechSubtitle;
+    private MessageObject speechMessage;
+    private float speechProgress;
     private boolean supportsCalls = true;
     private AvatarsImageView avatars;
 
@@ -1035,6 +1045,10 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
 
     public void updateColors() {
         capsuleBlobDrawable.updateColors();  // final field, initialized before the constructor body
+        if (speechTitle != null) {
+            speechTitle.setTextColor(getThemedColor(Theme.key_inappPlayerPerformer));
+            speechSubtitle.setTextColor(getThemedColor(Theme.key_inappPlayerClose));
+        }
         float currentPlaybackSpeed = MediaController.getInstance().getPlaybackSpeed(isMusic);
         final int color = getThemedColor(!equals(currentPlaybackSpeed, 1.0f) ? Theme.key_featuredStickers_addButtonPressed : Theme.key_inappPlayerClose);
         if (speedIcon != null) {
@@ -1211,6 +1225,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             return;
         }
         checkCreateView();
+        resetSpeechControls();
         if (currentStyle == STYLE_ACTIVE_GROUP_CALL || currentStyle == STYLE_CONNECTING_GROUP_CALL) {
             Theme.getFragmentContextViewWavesDrawable().removeParent(this);
             capsuleBlobDrawable.stop();
@@ -1685,6 +1700,112 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         return currentStyle == STYLE_INACTIVE_GROUP_CALL ? 48 : md3Music ? app.exteraless.player.PlayerBarView.HEIGHT_DP : 36;
     }
 
+    /** Only actual voice and round notes in a redesigned chat get this row;
+     * music (including the legacy mini-player), calls and other fragments keep
+     * their original controls and player behavior. */
+    public boolean hasChatSpeechBar() {
+        return chatSpeech && hasChatVoicePill();
+    }
+
+    private void ensureSpeechControls() {
+        if (speechAvatar != null) return;
+        Context context = getContext();
+        speechAvatarDrawable = new AvatarDrawable(resourcesProvider);
+        speechAvatar = new BackupImageView(context);
+        speechAvatar.setRoundRadius(dp(18));
+        speechAvatar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        addView(speechAvatar, LayoutHelper.createFrame(36, 36, Gravity.LEFT | Gravity.CENTER_VERTICAL, 7, 0, 0, 0));
+        speechTitle = new TextView(context);
+        speechTitle.setSingleLine(true);
+        speechTitle.setEllipsize(TextUtils.TruncateAt.END);
+        speechTitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        speechTitle.setTypeface(AndroidUtilities.bold());
+        speechTitle.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        ThemeBind.textColor(speechTitle, Theme.key_inappPlayerPerformer, resourcesProvider);
+        addView(speechTitle, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 20, Gravity.LEFT | Gravity.TOP, 50, 5, 120, 0));
+        speechSubtitle = new TextView(context);
+        speechSubtitle.setSingleLine(true);
+        speechSubtitle.setEllipsize(TextUtils.TruncateAt.END);
+        speechSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
+        speechSubtitle.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        ThemeBind.textColor(speechSubtitle, Theme.key_inappPlayerClose, resourcesProvider);
+        addView(speechSubtitle, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 18, Gravity.LEFT | Gravity.TOP, 50, 25, 120, 0));
+    }
+
+    private void applySpeechControls(MessageObject message) {
+        if (!hasChatSpeechBar()) {
+            resetSpeechControls();
+            return;
+        }
+        ensureSpeechControls();
+        if (!speechLayoutApplied) {
+            speechLayoutApplied = true;
+            speechAvatar.setVisibility(VISIBLE);
+            speechTitle.setVisibility(VISIBLE);
+            speechSubtitle.setVisibility(VISIBLE);
+            // Preserve the actual stock handlers, speed submenu and close action.
+            playButton.setLayoutParams(LayoutHelper.createFrame(40, 36, Gravity.TOP | Gravity.RIGHT, 0, 0, 40, 0));
+            closeButton.setLayoutParams(LayoutHelper.createFrame(36, 36, Gravity.TOP | Gravity.RIGHT, 0, 0, 4, 0));
+            playbackSpeedButton.setLayoutParams(LayoutHelper.createFrame(36, 36, Gravity.TOP | Gravity.RIGHT, 0, 0, 80, 0));
+            silentButton.setLayoutParams(LayoutHelper.createFrame(36, 36, Gravity.TOP | Gravity.RIGHT, 0, 0, 80, 0));
+        }
+        // checkMd3Bar may restore the stock title while rechecking playback.
+        titleTextView.setVisibility(INVISIBLE);
+        if (speechMessage != message) {
+            speechMessage = message;
+            speechProgress = message.audioProgress;
+            String author = message.getMusicAuthor();
+            speechTitle.setText(author);
+            speechSubtitle.setText(message.getMusicTitle());
+            long peer;
+            if (message.isOutOwner()) {
+                peer = UserConfig.getInstance(message.currentAccount).getClientUserId();
+            } else if (message.messageOwner.fwd_from != null &&
+                    (message.messageOwner.fwd_from.from_id != null || message.messageOwner.fwd_from.from_name != null)) {
+                // A hidden forward is deliberately represented by initials, not
+                // the profile photo of a different (visible) forwarding sender.
+                peer = MessageObject.getPeerId(message.messageOwner.fwd_from.from_id);
+            } else {
+                peer = message.getFromChatId();
+                if (peer == 0 && message.messageOwner.peer_id instanceof TLRPC.TL_peerChannel) {
+                    peer = -message.messageOwner.peer_id.channel_id;
+                }
+            }
+            MessagesController controller = MessagesController.getInstance(message.currentAccount);
+            speechAvatar.getImageReceiver().setCurrentAccount(message.currentAccount);
+            if (peer > 0 && controller.getUser(peer) != null) {
+                TLRPC.User user = controller.getUser(peer);
+                speechAvatarDrawable.setInfo(message.currentAccount, user);
+                speechAvatar.setForUserOrChat(user, speechAvatarDrawable);
+            } else if (peer < 0 && controller.getChat(-peer) != null) {
+                TLRPC.Chat chat = controller.getChat(-peer);
+                speechAvatarDrawable.setInfo(message.currentAccount, chat);
+                speechAvatar.setForUserOrChat(chat, speechAvatarDrawable);
+            } else {
+                speechAvatarDrawable.setInfo(peer, author, null);
+                speechAvatar.setImageDrawable(speechAvatarDrawable);
+            }
+        }
+        speechTitle.setTextColor(getThemedColor(Theme.key_inappPlayerPerformer));
+        speechSubtitle.setTextColor(getThemedColor(Theme.key_inappPlayerClose));
+    }
+
+    private void resetSpeechControls() {
+        if (!speechLayoutApplied) return;
+        speechLayoutApplied = false;
+        speechMessage = null;
+        speechAvatar.setVisibility(GONE);
+        speechTitle.setVisibility(GONE);
+        speechSubtitle.setVisibility(GONE);
+        speechAvatar.setImageDrawable(null);
+        playButton.setLayoutParams(LayoutHelper.createFrame(36, 36, Gravity.TOP | Gravity.LEFT, 3, 0, 0, 0));
+        silentButton.setLayoutParams(LayoutHelper.createFrame(36, 36, Gravity.RIGHT | Gravity.TOP, 0, 0, 36, 0));
+        if (playbackSpeedButton != null) {
+            playbackSpeedButton.setLayoutParams(LayoutHelper.createFrame(36, 36, Gravity.TOP | Gravity.RIGHT,
+                    0, 0, hasChatVoicePill() ? 40 : 36, 0));
+        }
+    }
+
     private void updateStyleLayout() {
         final boolean chatVoicePill = hasChatVoicePill();
         frameLayout.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, chatVoicePill ? 36 : getStyleHeight(),
@@ -1964,6 +2085,10 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 create = true;
             }
         }
+        if ((chatSpeech || messageObject != null && (messageObject.isVoice() || messageObject.isRoundVideo()))
+                && fragment instanceof ChatActivity && !app.exteraless.appearance.MaterialMotion.enabled()) {
+            create = true;
+        }
         boolean wasVisible = visible;
         if (messageObject == null || messageObject.getId() == 0 || messageObject.isVideo() || app.exteraless.player.Md3Player.hidesContextPlayer(fragment, messageObject)) {
             lastMessageObject = null;
@@ -1981,6 +2106,10 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                     playbackSpeedButton.toggleSubMenu();
                 }
                 visible = false;
+                // The chat wrapper uses AnimatedLinearLayout as its single
+                // visible-height clock. Start retracting now, rather than wait
+                // 200ms for its legacy internal topPadding animator first.
+                if (hasChatSpeechBar()) setVisibility(GONE);
                 if (create) {
                     if (getVisibility() != GONE) {
                         setVisibility(GONE);
@@ -2036,7 +2165,10 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 return;
             }
             int prevStyle = currentStyle;
-            updateStyle(STYLE_AUDIO_PLAYER);
+            boolean speech = messageObject.isVoice() || messageObject.isRoundVideo();
+            boolean speechChanged = chatSpeech != speech;
+            chatSpeech = speech;
+            updateStyle(STYLE_AUDIO_PLAYER, speechChanged);
             checkMd3Bar();
             if (create && topPadding == 0) {
                 setTopPadding(AndroidUtilities.dp2(getStyleHeight()));
@@ -2145,6 +2277,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 stringBuilder.setSpan(span, 0, messageObject.getMusicAuthor().length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
                 titleTextView.setText(stringBuilder, !create && wasVisible && isMusic);
             }
+            applySpeechControls(messageObject);
         }
     }
 
@@ -2835,6 +2968,9 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         }
         final boolean materialVoice = hasMaterialVoiceBar();
         final int voiceSave = materialVoice ? canvas.save() : -1;
+        final boolean speechBar = hasChatSpeechBar();
+        boolean joined = speechBar && getParent() instanceof View && getParent().getParent() instanceof ChatActivityTopPanelLayout
+                && ((ChatActivityTopPanelLayout) getParent().getParent()).isDrawingJoinedVoice(this);
         if (materialVoice) {
             int fill = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider) | 0xff000000;
             voicePlatePaint.setColor(fill);
@@ -2843,20 +2979,47 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             final int horizontalInset = hasChatVoicePill() ? 0 : dp(1);
             voicePlateRect.set(horizontalInset, verticalInset, getWidth() - horizontalInset, getHeight() - verticalInset);
             final float radius = Math.max(0, Math.min(voicePlateRect.width(), voicePlateRect.height()) / 2f);
-            voicePlateClip.rewind();
-            voicePlateClip.addRoundRect(voicePlateRect, radius, radius, Path.Direction.CW);
-            canvas.clipPath(voicePlateClip);
-            canvas.drawRoundRect(voicePlateRect, radius, radius, voicePlatePaint);
+            final float corner = speechBar ? app.exteraless.appearance.ChatHeaderUiHelper.localCornerRadius(resourcesProvider, radius) : radius;
+            if (!joined) {
+                voicePlateClip.rewind();
+                voicePlateClip.addRoundRect(voicePlateRect, corner, corner, Path.Direction.CW);
+                canvas.clipPath(voicePlateClip);
+                canvas.drawRoundRect(voicePlateRect, corner, corner, voicePlatePaint);
+            }
             int button = app.exteraless.settingslist.ExpressiveStyle.mix(fill, getThemedColor(Theme.key_inappPlayerTitle), .13f);
-            drawVoiceControlPlate(canvas, playButton, button);
-            drawVoiceControlPlate(canvas, playbackSpeedButton, button);
-            drawVoiceControlPlate(canvas, closeButton, button);
+            if (speechBar) {
+                // The playback button's own circular progress replaces the
+                // full-width progress strip without changing the click target.
+                drawVoiceControlPlate(canvas, playButton, button);
+                drawVoiceControlPlate(canvas, playbackSpeedButton, button);
+                drawVoiceControlPlate(canvas, silentButton, button);
+            } else {
+                drawVoiceControlPlate(canvas, playButton, button);
+                drawVoiceControlPlate(canvas, playbackSpeedButton, button);
+                drawVoiceControlPlate(canvas, closeButton, button);
+            }
         }
         super.dispatchDraw(canvas);
 
         if (currentStyle == STYLE_AUDIO_PLAYER && !md3Music) {
             MessageObject playingMessageObject = MediaController.getInstance().getPlayingMessageObject();
-            if (playingMessageObject != null) {
+            if (speechBar && playButton != null && playButton.getVisibility() == VISIBLE) {
+                if (playingMessageObject != null && playingMessageObject == speechMessage) speechProgress = playingMessageObject.audioProgress;
+                float fraction = Float.isFinite(speechProgress) ? Math.max(0f, Math.min(1f, speechProgress)) : 0f;
+                final float cx = playButton.getX() + playButton.getWidth() / 2f;
+                final float cy = playButton.getY() + playButton.getHeight() / 2f;
+                final float ringRadius = dpf2(14.5f);
+                voicePlateRect.set(cx - ringRadius, cy - ringRadius, cx + ringRadius, cy + ringRadius);
+                progressPaint.setStyle(Paint.Style.STROKE);
+                progressPaint.setStrokeWidth(dpf2(2.4f));
+                progressPaint.setStrokeCap(Paint.Cap.ROUND);
+                int progressColor = getThemedColor(Theme.key_inappPlayerPlayPause);
+                progressPaint.setColor(ColorUtils.setAlphaComponent(progressColor, 58));
+                canvas.drawOval(voicePlateRect, progressPaint);
+                progressPaint.setColor(progressColor);
+                if (fraction > 0f) canvas.drawArc(voicePlateRect, -90f, fraction * 360f, false, progressPaint);
+                progressPaint.setStyle(Paint.Style.FILL);
+            } else if (playingMessageObject != null) {
                 final float left = materialVoice ? dp(12) : -dpf2(1);
                 final float right = materialVoice ? getMeasuredWidth() - dp(12) : getMeasuredWidth() + dpf2(1);
                 final float p = lerp(left, right, Math.max(0f, Math.min(1f, playingMessageObject.audioProgress)));

@@ -32,6 +32,11 @@ import tw.nekomimi.nekogram.ui.cells.HeaderCell;
 /** Настройки анимаций сообщений (бывший плагин message_motion). */
 public class MessageMotionSettingsActivity extends MateriallessSectionSettingsActivity {
 
+    @Override
+    protected int[] materiallessExtraSectionTypes() {
+        return new int[]{TYPE_PREVIEW};
+    }
+
     private static final int HEADER = 0, SWITCH = 1, STYLE = 2, SPEED = 3, SHADOW = 4, PREVIEW = 5, INFO = 6;
     private static final int TYPE_PREVIEW = 100;
     private static final int DEMO_DELAY_MS = 200;

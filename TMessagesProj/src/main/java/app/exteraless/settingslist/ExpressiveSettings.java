@@ -50,6 +50,7 @@ import app.exteraless.features.BuiltInFeatures;
 import app.exteraless.gifts.MateriallessGifts;
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.premium.SharedLocalPremium;
+import app.exteraless.premium.ProfileDesignSync;
 import app.exteraless.updater.GitHubUpdater;
 
 /**
@@ -117,6 +118,8 @@ public final class ExpressiveSettings {
     private final View profilePattern;
     private final LiveCoverView liveCover;
     private int studioStyle = ProfileStudioStyle.DEFAULT;
+    private int profileAccount = -1;
+    private long profileOwner;
     private boolean coverPersonalized;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable patternEmoji;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable statusEmoji;
@@ -370,26 +373,48 @@ public final class ExpressiveSettings {
         layoutAvatar(BuiltInFeatures.profileAvatarPosition(), false);
         AvatarPositionDrag.attach(avatarView, cardSurface, avatarView::isShown,
                 () -> avatarPosition, this::avatarTargetCenterX, position -> {
+                    if (profileAccount < 0 || profileOwner <= 0 || org.telegram.messenger.UserConfig.getInstance(profileAccount).getClientUserId() != profileOwner) return;
                     BuiltInFeatures.setProfileAvatarPosition(position);
+                    ProfileDesignSync.editOwn(profileAccount, profileOwner,
+                            design -> design.withStyle(ProfileStudioStyle.withPosition(design.style(), position + 1)));
+                    studioStyle = ProfileStudioSettings.read(profileAccount, profileOwner);
                     layoutAvatar(position, true);
                 }).setOnDragFrame(profilePattern::postInvalidateOnAnimation);
         applyColors();
     }
 
     public void syncAvatarPosition() {
-        layoutAvatar(BuiltInFeatures.profileAvatarPosition(), false);
-        avatarView.selectShape(BuiltInFeatures.profileAvatarShape());
+        PublicProfileDesign own = ownDesign();
+        if (own != null) {
+            studioStyle = own.style();
+            avatarView.setDraftAppearance(own.shape(), own.frame(), AvatarPhotoCropValues.decode(own.crop()));
+            layoutAvatar(ProfileStudioStyle.effectivePosition(studioStyle, BuiltInFeatures.profileAvatarPosition()), false);
+        } else {
+            avatarView.clearDraftAppearance();
+            layoutAvatar(BuiltInFeatures.profileAvatarPosition(), false);
+            avatarView.selectShape(BuiltInFeatures.profileAvatarShape());
+        }
         syncAvatarPalette();
         applyColors();
     }
 
+    private PublicProfileDesign ownDesign() {
+        return profileAccount >= 0 && profileOwner > 0 && org.telegram.messenger.UserConfig.getInstance(profileAccount).getClientUserId() == profileOwner
+                ? ProfileDesignSync.ownSnapshot(profileOwner) : null;
+    }
+
+    private boolean avatarPaletteEnabled() {
+        PublicProfileDesign design = ownDesign();
+        return design == null ? BuiltInFeatures.profileAvatarPalette() : design.palette();
+    }
+
     private void syncAvatarPalette() {
-        avatarPalette.update(avatarView.getImageReceiver(), BuiltInFeatures.profileAvatarPalette()
+        avatarPalette.update(avatarView.getImageReceiver(), avatarPaletteEnabled()
                 && profileColor == null && avatarView.isAttachedToWindow());
     }
 
     private boolean useAvatarPalette() {
-        return BuiltInFeatures.profileAvatarPalette() && profileColor == null && avatarPaletteSeed != 0;
+        return avatarPaletteEnabled() && profileColor == null && avatarPaletteSeed != 0;
     }
 
     private float avatarTargetCenterX(int position) {
@@ -518,13 +543,14 @@ public final class ExpressiveSettings {
 
     public void setProfile(int account, TLRPC.User user, CharSequence subtitle, String version) {
         setTexts(UserObject.getUserName(user), subtitle, version);
+        profileAccount = account;
+        profileOwner = user == null ? 0 : user.id;
 
         profileColor = ExpressiveProfile.userColor(account, user, null);
         studioStyle = user == null ? ProfileStudioStyle.DEFAULT : ProfileStudioSettings.read(account, user.id);
         final long pattern = UserObject.getProfileEmojiId(user);
         coverPersonalized = profileColor != null || pattern != 0 && pattern != -1;
-        syncAvatarPalette();
-        applyColors();
+        syncAvatarPosition();
         patternEmoji.setCurrentAccount(account);
         if (pattern != 0 && pattern != -1) patternEmoji.set(pattern, false);
         else patternEmoji.set((Drawable) null, false);
@@ -593,8 +619,7 @@ public final class ExpressiveSettings {
         titleText.setTextColor(text);
 
         // карточка профиля
-        final boolean live = ProfileStudioStyle.isLive(ProfileStudioStyle.cover(studioStyle));
-        final int studioAccent = live ? ProfileStudioStyle.accentSeed(studioStyle) : 0;
+        final int studioAccent = ProfileStudioStyle.accentSeed(studioStyle);
         final int cardBg = profileColor == null
                 ? new ExpressiveStyle(bg, studioAccent != 0 ? studioAccent : useAvatarPalette() ? avatarPaletteSeed : colors.get(Theme.key_featuredStickers_addButton)).hero
                 : profileColor.getBgColor1(dark);
@@ -607,7 +632,8 @@ public final class ExpressiveSettings {
             backdrop.setGradientRadius(dp(192));
         }
         cardSurface.setBackground(backdrop);
-        liveCover.bind(studioStyle, cardBg, onCard, coverPersonalized);
+        liveCover.bind(studioStyle, cardBg, onCard, coverPersonalized, profileColor != null,
+                useAvatarPalette() ? avatarPaletteSeed : 0);
         profilePatternColor = profileColor != null && profileColor.patternColor != 0
                 ? profileColor.patternColor : PeerColorActivity.adaptProfileEmojiColor(cardBg);
         patternEmoji.setColor(profilePatternColor);
@@ -648,23 +674,33 @@ public final class ExpressiveSettings {
     /** Settings owns its existing peer gradient and emoji; live art is a separate layer beneath them. */
     private static final class LiveCoverView extends View {
         private final LiveProfileCover art = new LiveProfileCover();
+        private final ExpressiveProfile renderer;
         private final LiveProfileCover.Motion motion = new LiveProfileCover.Motion(this);
         private int style, base, ink;
-        private boolean peer, active;
+        private boolean peer, nativeColor, active;
 
         LiveCoverView(Context context) {
             super(context);
+            renderer = new ExpressiveProfile(context, null, false, (key, anchor) -> {});
             setVisibility(GONE);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
-        void bind(int style, int base, int ink, boolean peer) {
+        void bind(int style, int base, int ink, boolean peer, boolean nativeColor, int avatarSeed) {
             this.style = style;
             this.base = base;
             this.ink = ink;
             this.peer = peer;
-            boolean show = ProfileStudioStyle.isLive(ProfileStudioStyle.cover(style))
-                    && (!peer || ProfileStudioStyle.showWithProfileCustomization(style));
+            this.nativeColor = nativeColor;
+            renderer.setAvatarPaletteSeed(avatarSeed);
+            renderer.setStudioStyle(style);
+            renderer.theme(null);
+            // The original Settings card is flat even when the profile uses its
+            // default Material ornament. Preserve that default; explicit cover
+            // combinations and non-default covers use the shared renderer.
+            boolean show = ProfileStudioStyle.coverMask(style) != (1 << ProfileStudioStyle.COVER_DEFAULT)
+                    && (renderer.coverArtVisible(peer)
+                    || ProfileStudioStyle.hasCover(style, ProfileStudioStyle.COVER_AURORA));
             setVisibility(show ? VISIBLE : GONE);
             if (!show) motion.stop();
             else invalidate();
@@ -676,9 +712,14 @@ public final class ExpressiveSettings {
         }
 
         @Override protected void onDraw(Canvas canvas) {
-            motion.setEnabled(active);
-            art.drawStyle(canvas, style, getWidth(), getHeight(), base, ink, peer,
-                    motion.time(), motion.x(), motion.y());
+            boolean decorations = renderer.coverArtVisible(peer);
+            motion.setEnabled(active && decorations, ProfileStudioStyle.hasLiveCover(style));
+            renderer.drawWash(canvas, getWidth(), 0, getHeight(), nativeColor, base, ink);
+            if (decorations) {
+                art.drawStyle(canvas, style, getWidth(), getHeight(), base, ink, peer,
+                        motion.time(), motion.x(), motion.y());
+                renderer.drawOrnament(canvas, getWidth(), getHeight(), nativeColor, motion.time());
+            }
         }
 
         @Override public void onWindowFocusChanged(boolean focused) {

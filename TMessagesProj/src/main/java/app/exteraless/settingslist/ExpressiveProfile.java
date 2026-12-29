@@ -64,7 +64,7 @@ public final class ExpressiveProfile {
     private LiveProfileCover liveArt;
     private int heroColor, profileTitleColor;
     private LinearGradient wash;
-    private int washWidth;
+    private int washWidth, washBase, washInk;
     private boolean washRtl;
     private final Rect visibleActions = new Rect();
     private int actions = -1;
@@ -129,7 +129,7 @@ public final class ExpressiveProfile {
     }
 
     private int readableAvatarSurface(int background) {
-        return effectivePaletteSeed() == 0 && ProfileStudioStyle.cover(studioStyle) == ProfileStudioStyle.COVER_DEFAULT
+        return effectivePaletteSeed() == 0 && ProfileStudioStyle.coverMask(studioStyle) == 1 << ProfileStudioStyle.COVER_DEFAULT
                 ? background : AvatarPalette.contrastSurface(background, profileTitleColor);
     }
 
@@ -236,6 +236,19 @@ public final class ExpressiveProfile {
         return Math.max(0f, Math.min(1f, progress));
     }
 
+    /** Fade away the decorative pattern as the picture grows, not at a boolean pull-down boundary. */
+    public static float photoPatternAlpha(float progress) {
+        float t = 1f - photoTitleProgress(progress);
+        return t * t * (3f - 2f * t);
+    }
+
+    /** Keep the name status present at both anchors, but soften the moving/reflowing emoji. */
+    public static float photoNameEmojiAlpha(float progress) {
+        float t = photoTitleProgress(progress);
+        float moving = 4f * t * (1f - t);
+        return 1f - .72f * moving * moving;
+    }
+
     /** Reserve the counter's full space before it fades in on the right of the moving title. */
     public static float photoCounterReserve(float width, float progress) {
         return Math.max(0f, width) * Math.min(1f, photoTitleProgress(progress) * 2f);
@@ -310,18 +323,17 @@ public final class ExpressiveProfile {
         drawWash(canvas, width, barHeight, bottom, false);
         canvas.translate(0, barHeight);
         if (hasLiveCover()) drawLiveCover(canvas, width, bottom - barHeight, false, elapsed, tiltX, tiltY);
-        else drawOrnament(canvas, width, bottom - barHeight, false, elapsed);
+        drawOrnament(canvas, width, bottom - barHeight, false, elapsed);
         canvas.restore();
     }
 
     /** Personal colors and background emoji always remain intact. Only the decorative layer is optional. */
     public boolean coverArtVisible(boolean personalized) {
-        int style = ProfileStudioStyle.cover(studioStyle);
-        return (style == ProfileStudioStyle.COVER_DEFAULT || style == ProfileStudioStyle.COVER_ORBIT || ProfileStudioStyle.isLive(style))
+        return (ProfileStudioStyle.hasOrnaments(studioStyle) || ProfileStudioStyle.hasLiveCover(studioStyle))
                 && (!personalized || ProfileStudioStyle.showWithProfileCustomization(studioStyle));
     }
 
-    public boolean hasLiveCover() { return ProfileStudioStyle.isLive(ProfileStudioStyle.cover(studioStyle)); }
+    public boolean hasLiveCover() { return ProfileStudioStyle.hasLiveCover(studioStyle); }
 
     void drawLiveCover(Canvas canvas, int width, int height, boolean peer, long elapsed, float tiltX, float tiltY) {
         if (!hasLiveCover()) return;
@@ -336,24 +348,41 @@ public final class ExpressiveProfile {
 
     /** Called inside clipCard, above the optional peer gradient and below the avatar and gifts. */
     public void drawWash(Canvas canvas, int width, int barHeight, int bottom, boolean peer) {
+        drawWash(canvas, width, barHeight, bottom, peer, heroColor, profileTitleColor);
+    }
+
+    /** Settings provides its actual card and foreground colors for the same wash. */
+    void drawWash(Canvas canvas, int width, int barHeight, int bottom, boolean peer, int base, int ink) {
         if (width <= 0 || bottom <= barHeight + dp(6)) return;
-        int coverStyle = ProfileStudioStyle.cover(studioStyle);
-        if (ProfileStudioStyle.isLive(coverStyle) || coverStyle == ProfileStudioStyle.COVER_SOLID || peer && coverStyle != ProfileStudioStyle.COVER_DEFAULT) return;
+        boolean aurora = ProfileStudioStyle.hasCover(studioStyle, ProfileStudioStyle.COVER_AURORA);
+        boolean material = ProfileStudioStyle.hasCover(studioStyle, ProfileStudioStyle.COVER_DEFAULT);
+        boolean orbit = ProfileStudioStyle.hasCover(studioStyle, ProfileStudioStyle.COVER_ORBIT);
+        // Solid establishes the flat base; Aurora adds its independent wash.
+        // Material and Orbits may keep their own motifs above that base.
+        if (!aurora && (ProfileStudioStyle.hasCover(studioStyle, ProfileStudioStyle.COVER_SOLID)
+                || !material && !orbit) || peer && !material
+                && (!aurora || ProfileStudioStyle.coverMask(studioStyle) == (1 << ProfileStudioStyle.COVER_AURORA))) return;
         boolean rtl = LocaleController.isRTL;
-        if (wash == null || washWidth != width || washRtl != rtl) {
+        if (wash == null || washWidth != width || washRtl != rtl || washBase != base || washInk != ink) {
             washWidth = width;
             washRtl = rtl;
-            boolean aurora = coverStyle == ProfileStudioStyle.COVER_AURORA;
-            int left = readableAvatarSurface(ExpressiveStyle.mix(colors.hero, colors.pastel(aurora ? -70 : -32), aurora ? .55f : colors.dark ? .18f : .34f));
-            int right = readableAvatarSurface(ExpressiveStyle.mix(colors.hero, colors.pastel(aurora ? 80 : 32), aurora ? .48f : colors.dark ? .11f : .25f));
+            washBase = base;
+            washInk = ink;
+            boolean profilePalette = base == heroColor && ink == profileTitleColor;
+            int source = profilePalette ? colors.hero : base;
+            int left = ExpressiveStyle.mix(source, colors.pastel(aurora ? -70 : -32), aurora ? .55f : colors.dark ? .18f : .34f);
+            int right = ExpressiveStyle.mix(source, colors.pastel(aurora ? 80 : 32), aurora ? .48f : colors.dark ? .11f : .25f);
+            left = profilePalette ? readableAvatarSurface(left) : AvatarPalette.contrastSurface(left, ink);
+            right = profilePalette ? readableAvatarSurface(right) : AvatarPalette.contrastSurface(right, ink);
             wash = new LinearGradient(rtl ? width : 0, 0, rtl ? 0 : width, dp(142),
-                    new int[]{left, heroColor, right}, null, Shader.TileMode.CLAMP);
+                    new int[]{left, base, right}, null, Shader.TileMode.CLAMP);
         }
         art.setStyle(Paint.Style.FILL);
         art.setShader(wash);
-        art.setAlpha(peer ? 26 : 255);
+        art.setAlpha(peer ? 26 : ProfileStudioStyle.hasCover(studioStyle, ProfileStudioStyle.COVER_SOLID) ? 160 : 255);
         canvas.drawRect(0, barHeight, width, bottom, art);
         art.setShader(null);
+        art.setAlpha(255);
     }
 
     // Shared polar samples keep the four rings concentric even as petals split and merge.
@@ -393,14 +422,12 @@ public final class ExpressiveProfile {
 
     void drawOrnament(Canvas canvas, int width, int height, boolean peer, long elapsed) {
         if (width <= 0 || height <= dp(CARD_TOP_GAP) || !coverArtVisible(peer)) return;
-        int coverStyle = ProfileStudioStyle.cover(studioStyle);
-        if (ProfileStudioStyle.isLive(coverStyle)) return;
+        boolean material = ProfileStudioStyle.hasCover(studioStyle, ProfileStudioStyle.COVER_DEFAULT);
+        boolean orbits = ProfileStudioStyle.hasCover(studioStyle, ProfileStudioStyle.COVER_ORBIT);
         boolean motion = MaterialMotion.expressive();
         long time = motion ? Math.floorMod(elapsed, TURN_MS) : 0;
-        if (coverStyle == ProfileStudioStyle.COVER_ORBIT) {
-            drawStudioOrbits(canvas, width, height, peer, time);
-            return;
-        }
+        if (orbits) drawStudioOrbits(canvas, width, height, peer, time);
+        if (!material) return;
         morph(time);
         float reveal = Math.min(1f, (height - dp(6)) / (float) dp(192));
         int ink = peer ? 0xffffffff : colors.primary;
@@ -409,25 +436,30 @@ public final class ExpressiveProfile {
         if (LocaleController.isRTL) { canvas.translate(width, 0); canvas.scale(-1, 1); }
         // A large cropped contour at the trailing edge echoes the small portrait mask.
         canvas.save();
-        canvas.translate(width - dp(16), dp(24) - turn * dp(1));
+        canvas.translate(width - dp(orbits ? 6 : 16), dp(orbits ? 12 : 24) - turn * dp(1));
         canvas.rotate(12f + turn + time * (360f / TURN_MS));
+        if (orbits) canvas.scale(.78f, .78f);
         art.setColor(ink);
+        art.setShader(null);
+        art.setAlpha(255);
+        float opacity = orbits || ProfileStudioStyle.hasLiveCover(studioStyle) ? .72f : 1f;
         for (int i = 0; i < 4; i++) {
             float s = dp(52 + i * 16) / 100f;
             canvas.save();
             canvas.scale(s, s);
             art.setStyle(i == 0 ? Paint.Style.FILL : Paint.Style.STROKE);
             art.setStrokeWidth(dp(1) / s);
-            art.setAlpha(Math.round((i == 0 ? 19 : 46 - 7 * i) * reveal));
+            art.setAlpha(Math.round((i == 0 ? 19 : 46 - 7 * i) * reveal * opacity));
             canvas.drawPath(flower, art);
             canvas.restore();
         }
         canvas.restore();
         art.setStyle(Paint.Style.FILL);
-        art.setAlpha(Math.round(164 * reveal));
+        art.setAlpha(Math.round(164 * reveal * opacity));
         float shimmer = (float) Math.sin(2 * Math.PI * time / 4800);
         drawSpark(canvas, width - dp(55), dp(33), dp(7) * (1f + .08f * shimmer));
         drawSpark(canvas, width - dp(39), dp(47), dp(3) * (1f - .13f * shimmer));
+        art.setAlpha(255);
         canvas.restoreToCount(save);
     }
 
@@ -443,21 +475,25 @@ public final class ExpressiveProfile {
         canvas.scale(1f + .035f * breathe, 1f - .075f * sway);
         art.setColor(peer ? 0xffffffff : colors.primary);
         art.setShader(null);
+        art.setAlpha(255);
+        float opacity = ProfileStudioStyle.hasCover(studioStyle, ProfileStudioStyle.COVER_DEFAULT)
+                || ProfileStudioStyle.hasLiveCover(studioStyle) ? .72f : 1f;
         float reveal = Math.min(1f, height / (float) dp(120));
         art.setStyle(Paint.Style.FILL);
-        art.setAlpha(Math.round(15 * reveal));
+        art.setAlpha(Math.round(15 * reveal * opacity));
         canvas.drawOval(-dp(92), -dp(35), dp(92), dp(35), art);
         art.setStyle(Paint.Style.STROKE);
         art.setStrokeWidth(dp(1));
         for (int i = 0; i < 4; i++) {
-            art.setAlpha(Math.round((48 - i * 8) * reveal));
+            art.setAlpha(Math.round((48 - i * 8) * reveal * opacity));
             int x = dp(50 + i * 20), y = dp(22 + i * 12);
             canvas.drawOval(-x, -y, x, y, art);
         }
         art.setStyle(Paint.Style.FILL);
-        art.setAlpha(Math.round(160 * reveal));
+        art.setAlpha(Math.round(160 * reveal * opacity));
         float shimmer = (float) Math.sin(2 * Math.PI * time / 4800);
         drawSpark(canvas, -dp(66), dp(20), dp(6) * (1f + .08f * shimmer));
+        art.setAlpha(255);
         canvas.restoreToCount(save);
     }
 
@@ -513,7 +549,7 @@ public final class ExpressiveProfile {
         public void setPersonalized(boolean value) {
             if (personalized == value) return;
             personalized = value;
-            if (hasLiveCover()) invalidate();
+            invalidate();
         }
 
         public void setActive(boolean value) {
@@ -536,7 +572,7 @@ public final class ExpressiveProfile {
 
         @Override protected void onDraw(Canvas canvas) {
             if (available <= dp(CARD_TOP_GAP) || cardWidth <= dp(28) || !coverArtVisible(peer)
-                    || hasLiveCover() && !coverArtVisible(personalized)) {
+                    || !coverArtVisible(personalized)) {
                 stop();
                 return;
             }
@@ -561,7 +597,7 @@ public final class ExpressiveProfile {
             canvas.translate(-getTranslationX(), 0);
             clipCard(canvas, cardWidth, 0, available);
             if (hasLiveCover()) drawLiveCover(canvas, cardWidth, available, personalized, liveMotion.time(), liveMotion.x(), liveMotion.y());
-            else drawOrnament(canvas, cardWidth, available, peer, elapsed);
+            drawOrnament(canvas, cardWidth, available, peer, hasLiveCover() ? liveMotion.time() : elapsed);
             canvas.restore();
         }
 

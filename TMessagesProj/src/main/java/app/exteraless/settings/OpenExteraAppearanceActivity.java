@@ -71,6 +71,12 @@ import java.util.List;
  */
 public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsActivity {
 
+    @Override
+    protected int[] materiallessExtraSectionTypes() {
+        return new int[]{TYPE_AVATAR_CORNERS, TYPE_CHAT_LIST, TYPE_FOLDERS, TYPE_SECTION_SLIDER,
+                TYPE_EXPANDABLE_SWITCH, TYPE_ROUND_CHECK, TYPE_FAB_SHAPE};
+    }
+
     private static final int TYPE_AVATAR_CORNERS = 100;
     private static final int TYPE_CHAT_LIST = 101;
     private static final int TYPE_FOLDERS = 102;

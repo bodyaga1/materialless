@@ -22,6 +22,7 @@ import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.DialogInterface;
@@ -6690,6 +6691,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.currentUserPremiumStatusChanged);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.quickRepliesUpdated);
         destroyed = true;
+        dismissDiscardSelectionDialog();
         if (commentTextView != null) {
             commentTextView.onDestroy();
         }
@@ -7442,6 +7444,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
     }
 
     private boolean confirmationAlertShown = false;
+    private Dialog discardSelectionDialog;
     protected boolean allowPassConfirmationAlert = false;
 
     public void dismiss(boolean passConfirmationAlert) {
@@ -7469,37 +7472,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
             baseFragment = LaunchActivity.getLastFragment();
         }
         if (!allowPassConfirmationAlert && baseFragment != null && currentAttachLayout.getSelectedItemsCount() > 0 && !isPhotoPicker) {
-            if (confirmationAlertShown) {
-                return;
-            }
-            confirmationAlertShown = true;
-            AlertDialog dialog =
-                new AlertDialog.Builder(baseFragment.getParentActivity(), resourcesProvider)
-                    .setTitle(getString(R.string.DiscardSelectionAlertTitle))
-                    .setMessage(getString(R.string.DiscardSelectionAlertMessage))
-                    .setPositiveButton(getString(R.string.Discard), (dialogInterface, i) -> {
-                        allowPassConfirmationAlert = true;
-                        dismiss();
-                    })
-                    .setNegativeButton(getString(R.string.Cancel), null)
-                    .setOnCancelListener(di -> {
-                        if (appearSpringAnimation != null) {
-                            appearSpringAnimation.cancel();
-                        }
-                        appearSpringAnimation = new SpringAnimation(super.containerView, DynamicAnimation.TRANSLATION_Y, 0);
-                        appearSpringAnimation.getSpring().setDampingRatio(1.5f);
-                        appearSpringAnimation.getSpring().setStiffness(1500.0f);
-                        appearSpringAnimation.start();
-                    })
-                    .setOnPreDismissListener(di -> {
-                        confirmationAlertShown = false;
-                    })
-                    .create();
-            dialog.show();
-            TextView button = (TextView) dialog.getButton(DialogInterface.BUTTON_POSITIVE);
-            if (button != null) {
-                ThemeBind.textColor(button, Theme.key_text_RedBold, resourcesProvider);
-            }
+            showDiscardSelectionConfirmation(baseFragment);
             return;
         }
         for (int a = 0; a < layouts.length; a++) {
@@ -7517,7 +7490,106 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         }
         captionLimitBulletinShown = false;
         super.dismiss();
+        if (isDismissed()) dismissDiscardSelectionDialog();
         allowPassConfirmationAlert = false;
+    }
+
+    private void dismissDiscardSelectionDialog() {
+        if (discardSelectionDialog != null) {
+            discardSelectionDialog.dismiss();
+        }
+    }
+
+    private void showDiscardSelectionConfirmation(BaseFragment fragment) {
+        final Activity activity = fragment.getParentActivity();
+        if (confirmationAlertShown || activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        confirmationAlertShown = true;
+        final AttachAlertLayout reviewedLayout = currentAttachLayout;
+        final int count = reviewedLayout.getSelectedItemsCount();
+        final long owner = UserConfig.getInstance(currentAccount).getClientUserId();
+        final boolean[] handled = {false}, closed = {false};
+        Runnable confirm = () -> {
+            if (handled[0] || closed[0]) return;
+            handled[0] = true;
+            if (!isShowing() || isDismissed() || destroyed || buttonPressed || isPhotoPicker
+                    || activity != fragment.getParentActivity() || activity.isFinishing() || activity.isDestroyed()
+                    || fragment.isFinished || fragment.getCurrentAccount() != currentAccount
+                    || (this.baseFragment != null ? this.baseFragment : LaunchActivity.getLastFragment()) != fragment
+                    || owner <= 0 || UserConfig.getInstance(currentAccount).getClientUserId() != owner
+                    || currentAttachLayout != reviewedLayout || reviewedLayout.getSelectedItemsCount() != count
+                    || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter) return;
+            allowPassConfirmationAlert = true;
+            try {
+                dismiss();
+            } finally {
+                // If a layout consumes the dismissal, a subsequent attempt still
+                // needs confirmation rather than silently discarding attachments.
+                allowPassConfirmationAlert = false;
+            }
+        };
+        Runnable finish = () -> {
+            if (closed[0]) return;
+            closed[0] = true;
+            handled[0] = true;
+            confirmationAlertShown = false;
+            discardSelectionDialog = null;
+            if (!isDismissed() && !destroyed && isShowing() && currentAttachLayout == reviewedLayout) {
+                // Restore the original sheet after a cancelled swipe-to-dismiss,
+                // whether the secondary prompt was dismissed by back, tap or button.
+                if (appearSpringAnimation != null) {
+                    appearSpringAnimation.cancel();
+                }
+                appearSpringAnimation = new SpringAnimation(super.containerView, DynamicAnimation.TRANSLATION_Y, 0);
+                appearSpringAnimation.getSpring().setDampingRatio(1.5f);
+                appearSpringAnimation.getSpring().setStiffness(1500.0f);
+                appearSpringAnimation.start();
+            }
+        };
+        CharSequence title = getString(R.string.DiscardSelectionAlertTitle);
+        CharSequence message = getString(R.string.DiscardSelectionAlertMessage);
+        CharSequence cancel = getString(R.string.Cancel);
+        CharSequence discard = getString(R.string.Discard);
+        try {
+            if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+                app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                        activity, resourcesProvider, title);
+                sheet.addSubtitle(message);
+                sheet.addConfirmationButtons(cancel, discard, true, confirm);
+                sheet.setOnHideListener(di -> finish.run());
+                if (getWindow() != null && (getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
+                        && sheet.getWindow() != null) {
+                    sheet.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                }
+                discardSelectionDialog = sheet;
+                sheet.show();
+                if (!sheet.isShowing()) finish.run();
+                return;
+            }
+            AlertDialog dialog = new AlertDialog.Builder(activity, resourcesProvider)
+                    .setTitle(title)
+                    .setMessage(message)
+                    .setPositiveButton(discard, (di, index) -> confirm.run())
+                    .setNegativeButton(cancel, null)
+                    .setOnPreDismissListener(di -> finish.run())
+                    .create();
+            if (getWindow() != null && (getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
+                    && dialog.getWindow() != null) {
+                dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+            discardSelectionDialog = dialog;
+            dialog.show();
+            if (!dialog.isShowing()) {
+                finish.run();
+                return;
+            }
+            TextView button = (TextView) dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+            if (button != null) {
+                ThemeBind.textColor(button, Theme.key_text_RedBold, resourcesProvider);
+            }
+        } catch (Exception e) {
+            finish.run();
+            FileLog.e(e);
+        }
     }
 
     @Override

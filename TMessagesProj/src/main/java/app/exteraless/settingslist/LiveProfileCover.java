@@ -30,7 +30,7 @@ final class LiveProfileCover {
     private final int[] colors = new int[3];
     private int lastCover = -1, lastBase, lastInk;
     private boolean lastPeer;
-    private LiveProfileCover secondaryArt;
+    private LiveProfileCover[] layers;
     private float layerOpacity = 1f;
 
     private void palette(int cover, int base, int ink, boolean peer) {
@@ -63,15 +63,26 @@ final class LiveProfileCover {
     /** Both hosts share the same composition and one motion clock. Keep each palette cached. */
     void drawStyle(Canvas canvas, int style, float w, float h, int base, int ink,
                    boolean peer, long elapsed, float tiltX, float tiltY) {
-        int cover = ProfileStudioStyle.cover(style), secondary = ProfileStudioStyle.secondCover(style);
-        if (!ProfileStudioStyle.isLive(secondary)) {
-            draw(canvas, cover, w, h, base, ink, peer, elapsed, tiltX, tiltY);
+        int mask = ProfileStudioStyle.coverMask(style) & 0xf0;
+        int count = Integer.bitCount(mask);
+        if (count == 0) return;
+        if (count == 1) {
+            draw(canvas, Integer.numberOfTrailingZeros(mask), w, h, base, ink, peer, elapsed, tiltX, tiltY);
             return;
         }
-        // Blend the ambient layers without making the foreground text or peer gradient less readable.
-        drawLayer(canvas, cover, w, h, base, ink, peer, elapsed, tiltX, tiltY, .80f);
-        if (secondaryArt == null) secondaryArt = new LiveProfileCover();
-        secondaryArt.drawLayer(canvas, secondary, w, h, base, ink, peer, elapsed, tiltX, tiltY, .75f);
+        // Keep legacy two-live ordering; an extended set uses a deterministic
+        // order. Bound aggregate brightness when the four animated layers coexist.
+        if (layers == null) layers = new LiveProfileCover[4];
+        int primary = ProfileStudioStyle.cover(style), secondary = ProfileStudioStyle.secondCover(style);
+        for (int i = 0; i < count; i++) {
+            int cover = secondary != ProfileStudioStyle.COVER_DEFAULT
+                    ? (i == 0 ? primary : secondary) : Integer.numberOfTrailingZeros(mask);
+            mask &= ~(1 << cover);
+            int index = cover - ProfileStudioStyle.COVER_LIVE_AURORA;
+            if (layers[index] == null) layers[index] = new LiveProfileCover();
+            float opacity = count == 2 ? (i == 0 ? .80f : .75f) : 1.55f / count;
+            layers[index].drawLayer(canvas, cover, w, h, base, ink, peer, elapsed, tiltX, tiltY, opacity);
+        }
     }
 
     private void drawLayer(Canvas canvas, int cover, float w, float h, int base, int ink,
@@ -189,13 +200,19 @@ final class LiveProfileCover {
         private final Runnable frame = this::onFrame;
         private ViewTreeObserver observer;
         private SensorManager manager;
-        private boolean registered, sensorAttempted, running, pending, enabled;
+        private boolean registered, sensorAttempted, running, pending, enabled, tiltEnabled = true;
         private long elapsed, last;
         private float x, y;
 
         Motion(View host) { this.host = host; }
 
-        void setEnabled(boolean enabled) {
+        void setEnabled(boolean enabled) { setEnabled(enabled, true); }
+
+        void setEnabled(boolean enabled, boolean tiltEnabled) {
+            if (this.tiltEnabled != tiltEnabled) {
+                this.tiltEnabled = tiltEnabled;
+                suspend();
+            }
             this.enabled = enabled;
             if (!enabled) {
                 stop();
@@ -229,7 +246,7 @@ final class LiveProfileCover {
             if (!running) {
                 running = true;
                 last = SystemClock.uptimeMillis();
-                startSensor();
+                if (tiltEnabled) startSensor();
                 schedule();
                 host.invalidate();
             }

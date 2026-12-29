@@ -185,6 +185,18 @@ public final class BuiltInFeatures {
     public static int scrollAppearBounce() { return Math.max(0, Math.min(100, integer(SCROLL_APPEAR_BOUNCE, 50))); }
 
     /** Скорость исчезновения заставки: 0 быстро, 1 обычно, 2 медленно. */
+    public static final String SPLASH_STYLE = "splash_style";
+    public static final int SPLASH_CLASSIC = 0, SPLASH_EXPRESSIVE = 1, SPLASH_OFF = 2;
+
+    public static int splashStyle() {
+        try {
+            int style = integer(SPLASH_STYLE, SPLASH_CLASSIC);
+            return style >= SPLASH_CLASSIC && style <= SPLASH_OFF ? style : SPLASH_CLASSIC;
+        } catch (ClassCastException malformed) {
+            return SPLASH_CLASSIC;
+        }
+    }
+
     public static final String SPLASH_SPEED = "splash_speed";
     public static final int SPLASH_SPEED_DEFAULT = 1;
 

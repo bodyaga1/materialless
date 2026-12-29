@@ -9380,10 +9380,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     /** Круглые кнопки «назад» и «ещё» на экране входа. */
     private void applyLoginChrome() {
         final int headerStyle = ChatHeaderUiHelper.getHeaderStyle();
-        final int fill = headerStyle == 0 ? LoginTheme.containerHigh()
+        final int fill = headerStyle != 1 ? LoginTheme.containerHigh() | 0xff000000
                 : ChatHeaderUiHelper.getHeaderButtonFillColor(resourceProvider);
         final int outline = ChatHeaderUiHelper.getHeaderOutlineColor(resourceProvider);
-        if (headerStyle != 0) {
+        if (headerStyle == 1) {
             int ink = ChatHeaderUiHelper.getHeaderButtonIconColor(resourceProvider);
             backButtonFilterColor = applyColorFilter(backButtonView, ink, backButtonFilterColor, PorterDuff.Mode.SRC_ATOP);
             moreButtonView.setIconColor(ink);

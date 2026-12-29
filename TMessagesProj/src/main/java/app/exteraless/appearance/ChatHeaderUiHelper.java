@@ -190,22 +190,29 @@ public final class ChatHeaderUiHelper {
         return getEdgeMargin() + AndroidUtilities.dp(46) + getLeftGap();
     }
 
+    /** The centered chat's avatar is an independent 46dp action on the right. */
+    public static int getCenteredChatTitleWidth(int containerWidth) {
+        return Math.max(0, containerWidth - AndroidUtilities.dp(46) - getRightGap());
+    }
+
+    public static int getCenteredChatRightMargin(int visibleMenuWidth) {
+        return getEdgeMargin() + (visibleMenuWidth > 0
+                ? Math.max(0, visibleMenuWidth - 2 * AndroidUtilities.dp(3)) + getRightGap() : 0);
+    }
+
     /** Separate color roles so composer/backdrop colors do not follow header presets. */
     public static int getHeaderButtonFillColor(Theme.ResourcesProvider provider) {
         return getHeaderButtonFillColor(provider, getHeaderStyle());
     }
 
     public static int getHeaderButtonFillColor(Theme.ResourcesProvider provider, int style) {
-        final int original = getButtonFillColor(provider);
+        final int original = getButtonFillColor(provider) | 0xff000000;
         if (style == 1) {
             // Studio uses a subtly tonal theme surface rather than a fixed palette.
             return androidx.core.graphics.ColorUtils.blendARGB(original | 0xff000000,
                     Theme.getColor(Theme.key_featuredStickers_addButton, provider) | 0xff000000, .06f);
         }
-        if (style == 2) {
-            // A translucent glass-colored pill retains the surface on older devices too.
-            return (Theme.getColor(Theme.key_windowBackgroundWhite, provider) & 0x00ffffff) | 0xe3000000;
-        }
+        // Telegram is a spacing preset, not a glass/transparency preset.
         return original;
     }
 
@@ -214,7 +221,7 @@ public final class ChatHeaderUiHelper {
     }
 
     public static int getHeaderButtonIconColor(Theme.ResourcesProvider provider, int style) {
-        if (style == 0) return getButtonIconColor(provider);
+        if (style != 1) return getButtonIconColor(provider);
         final int icon = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, provider) | 0xff000000;
         final int surface = getHeaderButtonFillColor(provider, style) | 0xff000000;
         return androidx.core.graphics.ColorUtils.calculateContrast(icon, surface) >= 3.0 ? icon
@@ -240,7 +247,7 @@ public final class ChatHeaderUiHelper {
         return getHeaderOutlineColor(provider, getHeaderStyle());
     }
     public static int getHeaderOutlineColor(Theme.ResourcesProvider provider, int style) {
-        return style == 2 ? (getHeaderButtonIconColor(provider, style) & 0x00ffffff) | 0x35000000 : 0;
+        return 0;
     }
 
     /** Drawing shared with normal headers and the visual picker; reset the caller's paint. */
@@ -315,8 +322,5 @@ public final class ChatHeaderUiHelper {
 
     public static void setupGlassAvatarContainer(ChatAvatarContainer avatarContainer) {
         avatarContainer.setGlassMode();
-        if (isMaterial3ChatHeaderStyle()) {
-            avatarContainer.setAvatarSizeInDp(getChatAvatarSizeDp());
-        }
     }
 }

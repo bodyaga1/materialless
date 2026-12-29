@@ -465,27 +465,17 @@ public class GroupCallUserCell extends FrameLayout implements Theme.Colorable {
         return avatarImageView.getImageReceiver().hasNotThumb();
     }
 
-    public void setData(AccountInstance account, TLRPC.GroupCallParticipant groupCallParticipant, ChatObject.Call call, long self, TLRPC.FileLocation uploadingAvatar, boolean animated) {
-        currentCall = call;
-        accountInstance = account;
-        selfId = self;
+    private final Runnable onNameDecorationLoaded = () -> {
+        if (isAttachedToWindow() && currentUser != null) updateNameDecoration(false);
+    };
 
-        participant = groupCallParticipant;
-
-        long id = MessageObject.getPeerId(participant.peer);
-        long botVerificationIcon = 0;
-        if (id > 0) {
-            currentUser = accountInstance.getMessagesController().getUser(id);
-            currentChat = null;
-            avatarDrawable.setInfo(accountInstance.getCurrentAccount(), currentUser);
-
-            nameTextView.setText(UserObject.getUserName(currentUser));
-            botVerificationIcon = DialogObject.getBotVerificationIcon(currentUser);
+    private void updateNameDecoration(boolean animated) {
+        long statusId = DialogObject.getEmojiStatusDocumentId(app.exteraless.premium.SharedLocalPremium.nameStatus(currentUser));
             if (currentUser != null && currentUser.verified) {
                 rightDrawable.set(verifiedDrawable = (verifiedDrawable == null ? new VerifiedDrawable(getContext()) : verifiedDrawable), animated);
-            } else if (currentUser != null && DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status) != 0) {
-                rightDrawable.set(DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status), animated);
-            } else if (currentUser != null && currentUser.premium) {
+            } else if (currentUser != null && statusId != 0) {
+                rightDrawable.set(statusId, animated);
+            } else if (app.exteraless.premium.SharedLocalPremium.showNameStar(currentUser)) {
                 if (premiumDrawable == null) {
                     premiumDrawable = getContext().getResources().getDrawable(R.drawable.msg_premium_liststar).mutate();
                     premiumDrawable = new AnimatedEmojiDrawable.WrapSizeDrawable(premiumDrawable, AndroidUtilities.dp(14), AndroidUtilities.dp(14)) {
@@ -504,6 +494,27 @@ public class GroupCallUserCell extends FrameLayout implements Theme.Colorable {
             }
             rightDrawable.setColor(Theme.getColor(Theme.key_premiumGradient1));
             nameTextView.setRightDrawable(rightDrawable);
+    }
+
+    public void setData(AccountInstance account, TLRPC.GroupCallParticipant groupCallParticipant, ChatObject.Call call, long self, TLRPC.FileLocation uploadingAvatar, boolean animated) {
+        currentCall = call;
+        accountInstance = account;
+        selfId = self;
+
+        participant = groupCallParticipant;
+
+        long id = MessageObject.getPeerId(participant.peer);
+        long botVerificationIcon = 0;
+        if (id > 0) {
+            currentUser = accountInstance.getMessagesController().getUser(id);
+            currentChat = null;
+            avatarDrawable.setInfo(accountInstance.getCurrentAccount(), currentUser);
+
+            nameTextView.setText(UserObject.getUserName(currentUser));
+            botVerificationIcon = DialogObject.getBotVerificationIcon(currentUser);
+            updateNameDecoration(animated);
+            if (currentUser != null && currentUser.premium && !currentUser.verified && isAttachedToWindow())
+                app.exteraless.premium.SharedLocalPremium.loadNameDecoration(currentUser, onNameDecorationLoaded);
             avatarImageView.getImageReceiver().setCurrentAccount(account.getCurrentAccount());
             if (uploadingAvatar != null) {
                 hasAvatar = true;
@@ -558,6 +569,10 @@ public class GroupCallUserCell extends FrameLayout implements Theme.Colorable {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (currentUser != null) {
+            updateNameDecoration(false);
+            if (currentUser.premium && !currentUser.verified) app.exteraless.premium.SharedLocalPremium.loadNameDecoration(currentUser, onNameDecorationLoaded);
+        }
         applyParticipantChanges(false);
         if (rightDrawable != null) {
             rightDrawable.attach();

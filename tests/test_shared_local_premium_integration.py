@@ -68,8 +68,16 @@ public class JSONObject {
  public int optInt(String k,int d){Object x=fields.get(k);return x instanceof Number?((Number)x).intValue():d;}
  public String optString(String k,String d){Object x=fields.get(k);return x==null||x==NULL?d:String.valueOf(x);}
  public boolean optBoolean(String k){return Boolean.TRUE.equals(fields.get(k));}
+ public Object opt(String k){return fields.get(k);}
  public String getString(String k){if(!fields.containsKey(k))throw new IllegalArgumentException(k);return String.valueOf(fields.get(k));}
- public String toString(){return fields.toString();}
+ public String toString(){
+  StringJoiner j=new StringJoiner(",","{","}");
+  for(var e:fields.entrySet()){
+   Object v=e.getValue();
+   j.add("\""+e.getKey()+"\":"+(v==NULL||v==null?"null":v instanceof String?"\""+v+"\"":String.valueOf(v)));
+  }
+  return j.toString();
+ }
 }''',
 'org/telegram/messenger/AndroidUtilities.java': '''
 package org.telegram.messenger;
@@ -268,6 +276,23 @@ public class BulletinFactory {
 'app/exteraless/appearance/FloatingDockConfig.java': '''
 package app.exteraless.appearance;
 public class FloatingDockConfig {public static String tr(String ru,String en){return en;}}''',
+'app/exteraless/features/BuiltInFeatures.java': '''
+package app.exteraless.features;
+public class BuiltInFeatures {
+ public static int shape=2,position=1;public static boolean palette=false;
+ public static int profileAvatarShape(){return shape;}
+ public static int profileAvatarPosition(){return position;}
+ public static boolean profileAvatarPalette(){return palette;}
+}''',
+'app/exteraless/settingslist/AvatarFrameStyle.java': '''
+package app.exteraless.settingslist;
+public class AvatarFrameStyle {public static int current(){return AvatarFrameValues.DEFAULT;}}''',
+'app/exteraless/settingslist/AvatarPhotoCrop.java': '''
+package app.exteraless.settingslist;
+public class AvatarPhotoCrop {public static AvatarPhotoCropValues read(){return AvatarPhotoCropValues.DEFAULT;}}''',
+'app/exteraless/settingslist/ProfileStudioSettings.java': '''
+package app.exteraless.settingslist;
+public class ProfileStudioSettings {public static int read(int account,long peer){return ProfileStudioStyle.DEFAULT;}}''',
 'app/exteraless/premium/SharedLocalPremiumIntegrationTest.java': '''
 package app.exteraless.premium;
 import android.content.SharedPreferences;
@@ -292,15 +317,18 @@ public class SharedLocalPremiumIntegrationTest {
  static volatile CountDownLatch putStarted, putRelease;
  static final List<String> calls=Collections.synchronizedList(new ArrayList<>());
  static final List<String> tokens=Collections.synchronizedList(new ArrayList<>());
+ static final List<String> designBodies=Collections.synchronizedList(new ArrayList<>());
+ static volatile CountDownLatch designPutStarted, designPutRelease;
  static final URLStreamHandler handler = new URLStreamHandler(){
   protected URLConnection openConnection(URL url) {
    if (!url.getHost().equals("materialless.bonanalama.workers.dev")) throw new AssertionError("Unexpected host");
    return new HttpURLConnection(url) {
     String response="{}";int code=200;
+    ByteArrayOutputStream body=new ByteArrayOutputStream();
     public void connect(){}
     public boolean usingProxy(){return false;}
     public void disconnect(){}
-    public OutputStream getOutputStream(){return new ByteArrayOutputStream();}
+    public OutputStream getOutputStream(){return body;}
     public int getResponseCode() throws IOException{
       String path=url.getPath();String method=getRequestMethod();
       calls.add(method+" "+path);tokens.add(getRequestProperty("Authorization"));
@@ -319,8 +347,17 @@ public class SharedLocalPremiumIntegrationTest {
         else if(mode.equals("putOffline"))throw new IOException("fake PUT offline");
         else response="{\\"appearance_version\\":2}";
        } else throw new AssertionError(method);
+      } else if(path.equals("/v1/me/profile-design")){
+       if(method.equals("PUT")){
+        designBodies.add(body.toString(StandardCharsets.UTF_8));
+        if(designPutStarted!=null){designPutStarted.countDown();try{if(!designPutRelease.await(4,TimeUnit.SECONDS))throw new IOException("design latch");}catch(InterruptedException e){throw new IOException(e);}}
+       }
+       if(mode.equals("designOld")){code=404;response="{}";}
+       else if(mode.equals("designOffline"))throw new IOException("offline design");
+       else response="{\\"ok\\":true,\\"profile_design_version\\":1}";
       } else if(path.equals("/v1/link/start")) response="{\\"code\\":\\"mock_code\\",\\"secret\\":\\"mock_secret\\"}";
       else if(path.equals("/v1/link/finish")) response="{\\"token\\":\\"new-token-A\\"}";
+      else if(path.equals("/v1/profiles/4444")) response="{\\"design_style\\":64,\\"design_shape\\":2,\\"design_frame\\":167772160,\\"design_crop\\":20200,\\"design_palette\\":1,\\"design_hide_star\\":1}";
       else if(path.startsWith("/v1/profiles/")){code=404;response="{}";}
       else if(path.equals("/v1/gifts/review401")){code=401;response="{}";}
       else if(path.startsWith("/v1/gifts/")) response="{\\"ok\\":true}";
@@ -369,7 +406,7 @@ public class SharedLocalPremiumIntegrationTest {
           "refresh active account UI only");
   expect(userA.emoji_status==cached&&!userA.premium,"no mutation of Telegram state");
   userA.premium=true;
-  expect(SharedLocalPremium.nameStatus(userA)==cached&&SharedLocalPremium.showNameStar(userA),"preserve real Premium decoration");
+  expect(SharedLocalPremium.nameStatus(userA)==cached&&!SharedLocalPremium.showNameStar(userA)&&userA.premium,"hide presentation star, preserve real status and entitlement");
   userA.premium=false;
   SharedLocalPremium.setHideNameDecoration(0,false);
   expect(SharedLocalPremium.nameStatus(userA)==cached&&SharedLocalPremium.showNameStar(userA),"unhide restores decoration");
@@ -398,6 +435,50 @@ public class SharedLocalPremiumIntegrationTest {
   expect(calls.isEmpty(),"reading and toggling a non-shared appearance must not publish");
   userA.emoji_status=null;
   LocalPremiumStatusHelper.localStatuses.clear();
+ }
+ static void checkPublicDesign()throws Exception{
+  final long F=808, G=909;
+  UserConfig.getInstance(0).setUser(F); UserConfig.getInstance(1).setUser(G);
+  prefs.edit().putString("token_"+F,"design-token-F").putString("token_"+G,"design-token-G").commit();
+  NekoConfig.localPremium.setConfigBool(false);
+  mode="ack";
+  boolean[] completed={false},result={false};
+  var review=ProfileDesignSync.review(0);
+  app.exteraless.features.BuiltInFeatures.shape=3;
+  ProfileDesignSync.confirm(review,ok->{completed[0]=true;result[0]=ok;});
+  expect(completed[0]&&!result[0]&&count("PUT","/v1/me/profile-design")==0,"stale design review cannot publish");
+  review=ProfileDesignSync.review(0);
+  prefs.edit().putString("token_"+F,"changed-design-token-F").commit();
+  completed[0]=false;
+  ProfileDesignSync.confirm(review,ok->{completed[0]=true;result[0]=ok;});
+  expect(completed[0]&&!result[0]&&count("PUT","/v1/me/profile-design")==0,"review pinned session");
+  completed[0]=false;mode="designOld";
+  ProfileDesignSync.confirm(ProfileDesignSync.review(0),ok->{completed[0]=true;result[0]=ok;});
+  pump(()->completed[0]);
+  expect(!result[0]&&ProfileDesignSync.enabled(F)&&ProfileDesignSync.pending(F),"old server cannot confirm write");
+  mode="ack";completed[0]=false;
+  ProfileDesignSync.sync(0,F,ok->{completed[0]=true;result[0]=ok;});pump(()->completed[0]);
+  expect(result[0]&&!ProfileDesignSync.pending(F)&&!NekoConfig.localPremium.Bool(),"independent design opt-in acknowledged");
+  int before=count("PUT","/v1/me/profile-design");
+  app.exteraless.features.BuiltInFeatures.shape=9;
+  ProfileDesignSync.editOwn(1,F,d->d.withShape(10)); // wrong account
+  ProfileDesignSync.resume(1);
+  drainWrites(1);
+  expect(ProfileDesignSync.ownSnapshot(F).shape()==3&&count("PUT","/v1/me/profile-design")==before,"global changes or another account cannot publish F's design");
+  // In-flight opt-out: wait for old PUT and verify DELETE follows. Late PUT acknowledgement cannot restore sharing.
+  designPutStarted=new CountDownLatch(1);designPutRelease=new CountDownLatch(1);
+  ProfileDesignSync.editOwn(0,F,d->d.withShape(5));
+  expect(designPutStarted.await(3,TimeUnit.SECONDS),"design PUT is in flight");
+  ProfileDesignSync.disable(0,F,ignored->{});
+  expect(!ProfileDesignSync.enabled(F)&&ProfileDesignSync.pendingRemoval(F),"persist opt-out before request completes");
+  designPutRelease.countDown();pump(()->!ProfileDesignSync.pendingRemoval(F));
+  designPutStarted=null;designPutRelease=null;
+  expect(!ProfileDesignSync.enabled(F)&&count("DELETE","/v1/me/profile-design")>=1,"late PUT cannot re-enable public design");
+  expect(new JSONObject(designBodies.get(designBodies.size()-1)).optInt("design_shape")==5,"exact edited shape transmitted");
+  var peer=new TLRPC.User();peer.id=4444;peer.premium=true;
+  var status=new TLRPC.TL_emojiStatus();status.document_id=1234;peer.emoji_status=status;
+  completed[0]=false;SharedLocalPremium.loadNameDecoration(peer,()->completed[0]=true);pump(()->completed[0]);
+  expect(!SharedLocalPremium.showNameStar(peer)&&SharedLocalPremium.nameStatus(peer)==status&&peer.premium,"remote real Premium hide presentation only");
  }
  public static void main(String[] args)throws Exception{
   try {
@@ -642,6 +723,7 @@ public class SharedLocalPremiumIntegrationTest {
    prefs.failEpochWrite=false;NekoConfig.localPremium.setConfigBool(true);completed[0]=false;
    SharedLocalPremium.activateAfterOptIn(0,ok->{completed[0]=true;result[0]=ok;});pump(()->completed[0]);
    expect(result[0]&&SharedLocalPremium.enabled(A),"recovered durable epoch did not accept fresh explicit opt-in");
+   checkPublicDesign();
    System.out.println("SharedLocalPremium mock integration PASS");
    System.exit(0);
   } catch(Throwable t){t.printStackTrace();System.exit(1);}
@@ -687,8 +769,11 @@ class SharedLocalPremiumIntegrationTests(unittest.TestCase):
                               "import tw.nekomimi.nekogram.NekoConfig;\nclass LocalPremiumReactions {\n" + confirmation + "\n}")
             files.append(str(target))
             files.extend(str(ROOT / f) for f in (
-                "SharedLocalPremium.java", "SharedAppearanceCache.java", "AppearanceShareIntent.java"
+                "SharedLocalPremium.java", "SharedAppearanceCache.java", "AppearanceShareIntent.java", "ProfileDesignSync.java"
             ))
+            settingslist = ROOT.parent / "settingslist"
+            files.extend(str(settingslist / name) for name in ("PublicProfileDesign.java", "ProfileStudioStyle.java", "AvatarFrameValues.java", "AvatarPhotoCropValues.java"))
+            files.append(str(ROOT.parent / "features/AvatarShapeIds.java"))
             subprocess.run(
                 ["javac", "-encoding", "UTF-8", "-d", str(out), *files],
                 check=True, timeout=30,

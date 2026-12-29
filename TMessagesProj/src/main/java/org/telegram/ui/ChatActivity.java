@@ -5072,12 +5072,12 @@ public class ChatActivity extends BaseFragment implements
                         item -> avatarContainer.openProfile(false));
             });
         }
-        app.exteraless.appearance.ChatHeaderUiHelper.setupGlassAvatarContainer(avatarContainer);
         avatarContainer.allowShorterStatus = true;
         avatarContainer.premiumIconHiddable = true;
         avatarContainer.allowDrawStories = dialog_id < 0 && !isTopic;
         avatarContainer.setClipChildren(false);
         updateTopicTitleIcon();
+        app.exteraless.appearance.ChatHeaderUiHelper.setupGlassAvatarContainer(avatarContainer);
         if (inPreviewMode || inBubbleMode || isInsideContainer) {
             avatarContainer.setOccupyStatusBar(false);
         }
@@ -5149,6 +5149,11 @@ public class ChatActivity extends BaseFragment implements
         });
 
         ActionBarMenu menu = actionBar.createMenu();
+        if (avatarContainer.hasSeparatedCenteredHeader()) {
+            // The iOS layout is independently selectable from the Material 3
+            // header toggle, but uses the same opaque themed button surfaces.
+            actionBar.setSeparateGlassButtons(true);
+        }
         menu.setCenteredTitle(!useMaterialWelcomeHeader() && isTitleCentered() && chatMode != MODE_QUICK_REPLIES);
 
         if (isThreadChat() && threadMessageId != 0 && !isTopic) {
@@ -5166,7 +5171,8 @@ public class ChatActivity extends BaseFragment implements
             searchIconItem = menu.addItem(search, isSupportedTags() ? R.drawable.navbar_search_tag : R.drawable.outline_header_search);
             searchIconItem.setContentDescription(LocaleController.getString(R.string.Search));
             searchItem = menu.addItem(chat_menu_search, R.drawable.outline_header_search, themeDelegate);
-            searchItem.setSearchPaddingStart(app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() ? 23 : 7);
+            searchItem.setSearchPaddingStart(app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
+                    || avatarContainer.hasSeparatedCenteredHeader() ? 23 : 7);
             searchItem.setIsSearchField(true);
             searchItem.setActionBarMenuItemSearchListener(getSearchItemListener());
             searchItem.setSearchFieldHint(isSupportedTags() ? LocaleController.getString(R.string.SavedTagSearchHint) : LocaleController.getString(R.string.Search));
@@ -5236,7 +5242,7 @@ public class ChatActivity extends BaseFragment implements
             if (avatarContainer != null) {
                 avatarContainer.setAvatarOptionsMenuItem(headerItem);
             }
-            headerItem.setForceHidden(isTitleCentered());
+            headerItem.setForceHidden(isTitleCentered() && avatarContainer.hasVisibleAvatar());
 
             if (currentUser != null && currentUser.self && chatMode != MODE_SAVED) {
                 savedChatsItem = headerItem.lazilyAddSubItem(view_as_topics, R.drawable.msg_topics, LocaleController.getString(R.string.SavedViewAsChats));
@@ -13810,7 +13816,8 @@ public class ChatActivity extends BaseFragment implements
 
     /** One surface for the pinned text and its right-hand action. */
     private void drawPinnedTextPlate(Canvas canvas, View panel) {
-        if (!pinnedPlateStyle() || pinnedReveal <= 0f) {
+        if (!pinnedPlateStyle() || pinnedReveal <= 0f
+                || topPanelLayout != null && topPanelLayout.isDrawingJoinedPin(panel)) {
             return;
         }
         final float left = 0;
@@ -13844,7 +13851,7 @@ public class ChatActivity extends BaseFragment implements
             return;
         }
         final float to = show ? 1f : 0f;
-        if (!animated || pinnedReveal == to) {
+        if (!animated || !app.exteraless.appearance.MaterialMotion.enabled() || pinnedReveal == to) {
             pinnedReveal = to;
             invalidatePinnedReveal();
             return;
@@ -14138,6 +14145,7 @@ public class ChatActivity extends BaseFragment implements
         };
         pinnedMessageView.setTag(1);
         topPanelLayout.addView(pinnedMessageView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
+        topPanelLayout.setPinnedMessagePanel(pinnedMessageView);
         if (pinnedPlateStyle()) {
             // The entire pinned pill enters from above.
             topPanelLayout.setSelfDrawnBackground(pinnedMessageView);
@@ -26487,6 +26495,11 @@ public class ChatActivity extends BaseFragment implements
                 long prevLinkedChatId = chatInfo != null ? chatInfo.linked_chat_id : 0;
                 chatInfo = chatFull;
                 gotChatInfo();
+                if (NekoConfig.localPremium.Bool() && getDialogId() < 0) {
+                    for (MessageObject message : messages) {
+                        message.reactionsChanged = true;
+                    }
+                }
                 if (ChatObject.isBoostSupported(currentChat) && !ChatObject.isMonoForum(currentChat) /*chatMode != MODE_SUGGESTIONS*/) {
                     getMessagesController().getBoostsController().getBoostsStats(dialog_id, boostsStatus -> {
                         if (boostsStatus == null) {
@@ -35595,7 +35608,7 @@ public class ChatActivity extends BaseFragment implements
                 }
 
                 if (isReactionsViewAvailable) {
-                    ReactedHeaderView reactedView = new ReactedHeaderView(contentView.getContext(), currentAccount, primaryMessage, dialog_id);
+                    ReactedHeaderView reactedView = new ReactedHeaderView(contentView.getContext(), currentAccount, primaryMessage, dialog_id, themeDelegate);
 
                     var reactionCountResult = ReactionFilter.getReactionCountResult(currentAccount, primaryMessage.getDialogId(), primaryMessage.messageOwner.reactions);
                     int count = reactionCountResult.totalCount();
@@ -35919,7 +35932,7 @@ public class ChatActivity extends BaseFragment implements
                 }
 
                 if (showMessageSeen) {
-                    messageSeenView = new MessageSeenView(contentView.getContext(), currentAccount, message, currentChat);
+                    messageSeenView = new MessageSeenView(contentView.getContext(), currentAccount, message, currentChat, themeDelegate);
                     FrameLayout messageSeenLayout = new FrameLayout(contentView.getContext());
                     messageSeenLayout.addView(messageSeenView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
                     MessageSeenView finalMessageSeenView = messageSeenView;
@@ -37495,6 +37508,21 @@ public class ChatActivity extends BaseFragment implements
 
     private void toggleLocalPremiumReaction(MessageObject message, long emoji) {
         if (localReactionSaving || isFinished || !localReactionSyncActive || message.getDialogId() != getDialogId()) return;
+        if (message.getDialogId() < 0) {
+            if (chatMode != MODE_DEFAULT || isInsideContainer || isInPreviewMode() ||
+                    !LocalPremiumReactions.shouldHandle(currentAccount, message, emoji)) return;
+            int result = LocalPremiumReactions.toggleGroup(currentAccount, message, emoji);
+            if (result < 0) {
+                showLocalReactionError();
+                return;
+            }
+            updateMessageAnimated(message, true);
+            if (result > 0) {
+                BulletinFactory.of(this).createSimpleBulletin(R.raw.e_hand_2,
+                        getString(R.string.MateriallessGroupReactionLocalOnly)).show();
+            }
+            return;
+        }
         if (!SharedLocalPremium.hasGiftSession(currentAccount)) {
             LocalPremiumReactions.confirmLink(this, linked -> {
                 if (linked) {
@@ -37531,7 +37559,7 @@ public class ChatActivity extends BaseFragment implements
             return;
         }
         if (visibleReaction != null && visibleReaction.documentId != 0 &&
-                LocalPremiumReactions.canChoose(currentAccount, primaryMessage)) {
+                LocalPremiumReactions.shouldHandle(currentAccount, primaryMessage, visibleReaction.documentId)) {
             closeMenu();
             toggleLocalPremiumReaction(primaryMessage, visibleReaction.documentId);
             return;
@@ -53770,10 +53798,17 @@ public class ChatActivity extends BaseFragment implements
         if (parentFragment == null) {
             return false;
         }
-        if (parentFragment.isThreadChat() && !parentFragment.isTopic || parentFragment.isReport() || UserObject.isReplyUser(parentFragment.getCurrentUser())) {
+        if (parentFragment.isThreadChat() && !parentFragment.isTopic || parentFragment.isReport()
+                || parentFragment.startLoadFromDate != 0 || UserObject.isReplyUser(parentFragment.getCurrentUser())
+                || parentFragment.getCurrentUser() != null && parentFragment.getCurrentUser().id == UserObject.VERIFY) {
             return false;
         }
-        return parentFragment.getChatMode() != ChatActivity.MODE_SEARCH && parentFragment.getChatMode() != ChatActivity.MODE_SAVED;
+        // These editors do not have a real peer avatar. Keep their options in
+        // the ordinary action menu, rather than hiding them for a missing avatar.
+        return switch (parentFragment.getChatMode()) {
+            case MODE_SEARCH, MODE_SAVED, MODE_QUICK_REPLIES, MODE_WELCOME_MESSAGES, MODE_EDIT_BUSINESS_LINK -> false;
+            default -> true;
+        };
     }
 
     public MessageObject getMessageForTranslate() {

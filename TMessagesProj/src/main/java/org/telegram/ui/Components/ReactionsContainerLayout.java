@@ -618,6 +618,10 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         return type == TYPE_DEFAULT && LocalPremiumReactions.canChoose(currentAccount, messageObject);
     }
 
+    public boolean allowsLocalPremiumReaction(long emoji) {
+        return type == TYPE_DEFAULT && LocalPremiumReactions.canChoose(currentAccount, messageObject, emoji);
+    }
+
     public boolean showCustomEmojiReaction() {
         return allReactionsAvailable || showExpandableReactions;
     }
@@ -1352,11 +1356,12 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         }
         setVisibleReactionsList(visibleReactions, animated);
 
-        if (message != null && message.messageOwner.reactions != null && message.messageOwner.reactions.results != null) {
-            for (int i = 0; i < message.messageOwner.reactions.results.size(); i++) {
-                if (message.messageOwner.reactions.results.get(i).chosen) {
-                    selectedReactions.add(ReactionsLayoutInBubble.VisibleReaction.fromTL(message.messageOwner.reactions.results.get(i).reaction));
-                }
+        TLRPC.TL_messageReactions displayed = message == null ? null :
+                type == TYPE_DEFAULT && message.getDialogId() < 0 ? LocalPremiumReactions.forDisplay(currentAccount, message)
+                        : message.messageOwner.reactions;
+        if (displayed != null && displayed.results != null) {
+            for (TLRPC.ReactionCount count : displayed.results) {
+                if (count.chosen) selectedReactions.add(ReactionsLayoutInBubble.VisibleReaction.fromTL(count.reaction));
             }
         }
     }

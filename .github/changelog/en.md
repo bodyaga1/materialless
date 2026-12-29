@@ -1,3 +1,65 @@
+## 1.9.4 v15
+
+**Headers and menus**
+- Telegram-style headers use opaque theme-colored surfaces again; the outer and inner gaps follow the selected Telegram geometry.
+- The iOS chat header puts the title and status in an independent central pill, with a separate circular avatar surface matching the back button. Menu actions are preserved.
+- Reworked liquid-menu opening and closing without stretching rows or flashing backgrounds. Chat-selection overflow now participates in the animation.
+
+**Profile appearance**
+- Combine all eight Profile Studio covers, including Material and orbits alongside animated covers. Existing appearance codes remain compatible; new combinations use MLP5.
+- Added separate synchronization of the owner's public profile appearance across materialless clients: shape, frame, crop, palette, covers and Premium star visibility. The owner confirms activation; Local Premium is not required. Requires the updated server.
+- Hidden Premium stars are not displayed to other materialless users supporting the new synchronization; real Premium capabilities are unchanged.
+
+**Settings**
+- Composite switches, nested settings, sliders and previews inherit their section colors. Classic screens remain unchanged.
+**Collectible seals**
+- Select up to four seals for the profile from the showcase, with a selection counter. The main chat seal and ownership checks are unchanged. Older clients see the first three.
+
+**Launch, profiles and media**
+- A Material 3 Expressive launch animation is available with live preview, theme-colored glow and morphing shape. The classic splash and off option remain available.
+- Fixed channel profile cards shifting when action buttons and permissions load: the visible upper card retains its position, while deliberate scrolling to media is preserved.
+- Voice and round-video mini-players smoothly join the pinned-message surface and retract from it. Playback speed, play/pause and close controls remain.
+- Attachment discard and external video fallback confirmations use Material bottom sheets. Safe external access and explicit confirmation are preserved.
+
+**Reactions and profiles**
+- Group chats with custom reactions enabled support device-local visual Premium reactions. Group data is not sent to an external service; Telegram reaction restrictions and private-chat synchronization remain intact.
+- Reaction hearts, edit clocks and read checkmarks align with the ordinary context-menu columns.
+- Premium emoji appear more smoothly as the photo collapses into the avatar shape; header buttons transition between the profile and fullscreen viewer.
+- The gift shortcut beside Message is hidden by default for ordinary profiles. Add a shortcut from the overflow menu, or remove or replace it with a long press.
+
+- Android build code 1376; Stable remains unchanged.
+
+## 1.9.4-beta.15
+
+**Headers and menus**
+- Telegram-style headers use opaque theme-colored surfaces again; the outer and inner gaps follow the selected Telegram geometry.
+- The iOS chat header puts the title and status in an independent central pill, with a separate circular avatar surface matching the back button. Menu actions are preserved.
+- Reworked liquid-menu opening and closing without stretching rows or flashing backgrounds. Chat-selection overflow now participates in the animation.
+
+**Profile appearance**
+- Combine all eight Profile Studio covers, including Material and orbits alongside animated covers. Existing appearance codes remain compatible; new combinations use MLP5.
+- Added separate synchronization of the owner's public profile appearance across materialless clients: shape, frame, crop, palette, covers and Premium star visibility. The owner confirms activation; Local Premium is not required. Requires the updated server.
+- Hidden Premium stars are not displayed to other materialless users supporting the new synchronization; real Premium capabilities are unchanged.
+
+**Settings**
+- Composite switches, nested settings, sliders and previews inherit their section colors. Classic screens remain unchanged.
+**Collectible seals**
+- Select up to four seals for the profile from the showcase, with a selection counter. The main chat seal and ownership checks are unchanged. Older clients see the first three.
+
+**Launch, profiles and media**
+- A Material 3 Expressive launch animation is available with live preview, theme-colored glow and morphing shape. The classic splash and off option remain available.
+- Fixed channel profile cards shifting when action buttons and permissions load: the visible upper card retains its position, while deliberate scrolling to media is preserved.
+- Voice and round-video mini-players smoothly join the pinned-message surface and retract from it. Playback speed, play/pause and close controls remain.
+- Attachment discard and external video fallback confirmations use Material bottom sheets. Safe external access and explicit confirmation are preserved.
+
+**Reactions and profiles**
+- Group chats with custom reactions enabled support device-local visual Premium reactions. Group data is not sent to an external service; Telegram reaction restrictions and private-chat synchronization remain intact.
+- Reaction hearts, edit clocks and read checkmarks align with the ordinary context-menu columns.
+- Premium emoji appear more smoothly as the photo collapses into the avatar shape; header buttons transition between the profile and fullscreen viewer.
+- The gift shortcut beside Message is hidden by default for ordinary profiles. Add a shortcut from the overflow menu, or remove or replace it with a long press.
+
+- Android build code 1376; Stable remains unchanged.
+
 ## 1.9.4 v14
 
 **Version and changelog**

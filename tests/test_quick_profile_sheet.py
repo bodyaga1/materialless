@@ -42,7 +42,7 @@ def test_badges_obey_full_profile_visibility_and_lifecycle():
     assert "BadgesRepository.INSTANCE.removeListener(listener)" in SHEET
     assert "drawable.attach()" in SHEET and "drawable.detach()" in SHEET
     assert "visibleBadges(latest).contains(badge)" in SHEET
-    assert "Math.min(list.size(), MultiBadgeDrawable.MAX)" in SHEET
+    assert "Math.min(list.size(), MultiBadgeDrawable.PROFILE_MAX)" in SHEET
 
 
 def test_private_header_long_press_does_not_replace_single_tap():

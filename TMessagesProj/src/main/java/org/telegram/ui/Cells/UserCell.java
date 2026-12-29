@@ -391,6 +391,7 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
             storiable = false;
             currentObject = null;
             nameTextView.setText("");
+            updateNameDecoration(null);
             statusTextView.setText("");
             avatarImageView.setImageDrawable(null);
             return;
@@ -740,31 +741,9 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
             botVerification.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
             nameTextView.setLeftDrawable(botVerification);
         }
-        if (currentUser != null && MessagesController.getInstance(currentAccount).isPremiumUser(currentUser) && !MessagesController.getInstance(currentAccount).premiumFeaturesBlocked()) {
-            if (DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status) != 0) {
-                emojiStatus.set(DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status), false);
-                emojiStatus.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
-                nameTextView.setRightDrawable(emojiStatus);
-            } else {
-                if (premiumDrawable == null) {
-                    premiumDrawable = getContext().getResources().getDrawable(R.drawable.msg_premium_liststar).mutate();
-                    premiumDrawable = new AnimatedEmojiDrawable.WrapSizeDrawable(premiumDrawable, dp(14), dp(14)) {
-                        @Override
-                        public void draw(@NonNull Canvas canvas) {
-                            canvas.save();
-                            canvas.translate(0, dp(1));
-                            super.draw(canvas);
-                            canvas.restore();
-                        }
-                    };
-                    ThemeBind.drawableColorFilter(this, premiumDrawable, Theme.key_chats_verifiedBackground, resourcesProvider, PorterDuff.Mode.MULTIPLY);
-                }
-                nameTextView.setRightDrawable(premiumDrawable);
-            }
-            nameTextView.setRightDrawableTopPadding(-dp(0.5f));
-        } else {
-            nameTextView.setRightDrawable(null);
-            nameTextView.setRightDrawableTopPadding(0);
+        updateNameDecoration(currentUser);
+        if (isAttachedToWindow() && currentUser != null && currentUser.premium) {
+            app.exteraless.premium.SharedLocalPremium.loadNameDecoration(currentUser, onNameDecorationLoaded);
         }
         if (currentStatus != null) {
             statusTextView.setTextColor(statusColor);
@@ -816,6 +795,42 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
         ThemeBind.textColor(nameTextView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
         if (mutualView != null) {
             mutualView.setVisibility(currentUser != null && currentUser.mutual_contact ? VISIBLE : GONE);
+        }
+    }
+
+    private final Runnable onNameDecorationLoaded = () -> {
+        if (isAttachedToWindow() && currentObject instanceof TLRPC.User) updateNameDecoration((TLRPC.User) currentObject);
+    };
+
+    private void updateNameDecoration(TLRPC.User currentUser) {
+        if (selfAsSavedMessages && currentUser != null && UserObject.isUserSelf(currentUser)) currentUser = null;
+        final long statusId = DialogObject.getEmojiStatusDocumentId(app.exteraless.premium.SharedLocalPremium.nameStatus(currentUser));
+        final boolean star = app.exteraless.premium.SharedLocalPremium.showNameStar(currentUser);
+        if (currentUser != null && (statusId != 0 || star) && !MessagesController.getInstance(currentAccount).premiumFeaturesBlocked()) {
+            if (statusId != 0) {
+                emojiStatus.set(statusId, false);
+                emojiStatus.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
+                nameTextView.setRightDrawable(emojiStatus);
+            } else {
+                if (premiumDrawable == null) {
+                    premiumDrawable = getContext().getResources().getDrawable(R.drawable.msg_premium_liststar).mutate();
+                    premiumDrawable = new AnimatedEmojiDrawable.WrapSizeDrawable(premiumDrawable, dp(14), dp(14)) {
+                        @Override
+                        public void draw(@NonNull Canvas canvas) {
+                            canvas.save();
+                            canvas.translate(0, dp(1));
+                            super.draw(canvas);
+                            canvas.restore();
+                        }
+                    };
+                    ThemeBind.drawableColorFilter(this, premiumDrawable, Theme.key_chats_verifiedBackground, resourcesProvider, PorterDuff.Mode.MULTIPLY);
+                }
+                nameTextView.setRightDrawable(premiumDrawable);
+            }
+            nameTextView.setRightDrawableTopPadding(-dp(0.5f));
+        } else {
+            nameTextView.setRightDrawable(null);
+            nameTextView.setRightDrawableTopPadding(0);
         }
     }
 
@@ -920,6 +935,9 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.emojiLoaded) {
             nameTextView.invalidate();
+        } else if (id == NotificationCenter.updateInterfaces && args.length > 0 && args[0] instanceof Integer
+                && (((Integer) args[0]) & MessagesController.UPDATE_MASK_EMOJI_STATUS) != 0 && currentObject instanceof TLRPC.User) {
+            updateNameDecoration((TLRPC.User) currentObject);
         }
     }
 
@@ -929,12 +947,19 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
         NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.emojiLoaded);
         emojiStatus.attach();
         botVerification.attach();
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.updateInterfaces);
+        if (currentObject instanceof TLRPC.User) {
+            TLRPC.User user = (TLRPC.User) currentObject;
+            updateNameDecoration(user);
+            if (user.premium) app.exteraless.premium.SharedLocalPremium.loadNameDecoration(user, onNameDecorationLoaded);
+        }
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
+        NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.updateInterfaces);
         emojiStatus.detach();
         botVerification.detach();
         storyParams.onDetachFromWindow();

@@ -53,6 +53,19 @@ public class MessagesController {
     }
 }
 """,
+        "app/exteraless/settingslist/PublicProfileDesign.java": """
+package app.exteraless.settingslist;
+public record PublicProfileDesign(int style, int shape, int frame, int crop, boolean palette, boolean hideStar) {}
+""",
+        "app/exteraless/premium/ProfileDesignSync.java": """
+package app.exteraless.premium;
+import app.exteraless.settingslist.PublicProfileDesign;
+public class ProfileDesignSync {
+    public static PublicProfileDesign own, shared;
+    public static PublicProfileDesign ownSnapshot(long owner) { return owner==123 ? own : null; }
+    public static PublicProfileDesign remote(long peer) { return peer==777 ? shared : null; }
+}
+""",
         "StudioHarness.java": """
 import app.exteraless.settingslist.ProfileStudioStyle;
 import app.exteraless.settingslist.ProfileStudioSettings;
@@ -110,8 +123,7 @@ public class StudioHarness {
             expect(ProfileStudioStyle.withCover(value,c-4+4)==value,"live reselection");
             expect(ProfileStudioStyle.presetAppearance(value)==(value&~256),"live flag retained");
         }
-        // Every pair keeps the old fields, is portable, allows either selection to be removed,
-        // and refuses a third or an invalid duplicate/malformed encoded combination.
+        // Every old pair remains portable. A third cover upgrades to the layered format.
         for (int first=4;first<8;first++) for (int second=4;second<8;second++) if (first!=second) {
             int one=ProfileStudioStyle.pack(first,6,3,true,false);
             int pair=ProfileStudioStyle.toggleLiveCover(one,second);
@@ -123,8 +135,14 @@ public class StudioHarness {
                 ProfileStudioStyle.importCode(ProfileStudioStyle.exportCode(pair))==pair, "pair code");
             expect(ProfileStudioStyle.accent(pair)==6 && ProfileStudioStyle.position(pair)==3 &&
                 ProfileStudioStyle.list(pair) && !ProfileStudioStyle.showWithProfileCustomization(pair), "pair keeps style fields");
-            for (int third=4;third<8;third++) if (third!=first && third!=second)
-                expect(ProfileStudioStyle.toggleLiveCover(pair,third)==pair,"third denied");
+            for (int third=0;third<8;third++) if (third!=first && third!=second) {
+                int triple=ProfileStudioStyle.toggleCover(pair,third);
+                expect(ProfileStudioStyle.coverMask(triple)==((1<<first)|(1<<second)|(1<<third)),
+                    "third cover combines");
+                expect(ProfileStudioStyle.exportCode(triple).startsWith("MLP5-"),"extended code");
+                expect(ProfileStudioStyle.importCode(ProfileStudioStyle.exportCode(triple))==triple,
+                    "extended code roundtrip");
+            }
             expect(ProfileStudioStyle.toggleLiveCover(pair,second)==one,"remove second");
             int remaining=ProfileStudioStyle.toggleLiveCover(pair,first);
             expect(remaining==ProfileStudioStyle.withCover(pair,second),"remove first promotes second");
@@ -136,6 +154,28 @@ public class StudioHarness {
                 ProfileStudioStyle.secondCover(ProfileStudioStyle.withProfileCustomization(pair,true))==second,
                 "other edits preserve pair");
         }
+        // Exhaust all non-empty subsets and independent setting fields.
+        for(int mask=1;mask<256;mask++) {
+            int first=Integer.numberOfTrailingZeros(mask);
+            int style=ProfileStudioStyle.pack(first,6,3,true,false);
+            for (int c=0;c<8;c++) if(c!= first && (mask&(1<<c))!=0)
+                style=ProfileStudioStyle.toggleCover(style,c);
+            expect(ProfileStudioStyle.valid(style) && ProfileStudioStyle.coverMask(style)==mask, "all 255 masks");
+            expect(ProfileStudioStyle.hasLiveCover(style)==((mask&0xf0)!=0),"any live layer");
+            expect(ProfileStudioStyle.hasOrnaments(style)==((mask&9)!=0),"each ornament layer");
+            expect(ProfileStudioStyle.importCode(ProfileStudioStyle.exportCode(style))==style, "roundtrip");
+            expect(ProfileStudioStyle.coverMask(ProfileStudioStyle.withAccent(style,1))==mask &&
+                ProfileStudioStyle.coverMask(ProfileStudioStyle.withPosition(style,1))==mask &&
+                ProfileStudioStyle.coverMask(ProfileStudioStyle.withList(style,false))==mask &&
+                ProfileStudioStyle.coverMask(ProfileStudioStyle.withProfileCustomization(style,true))==mask,
+                "other edits preserve all masks");
+            for (int c=0;c<8;c++)
+                expect(ProfileStudioStyle.coverMask(ProfileStudioStyle.toggleCover(style,c))==
+                    ((mask^(1<<c))==0 ? 1 : mask^(1<<c)), "toggle each cover");
+        }
+        for (String code : new String[]{"MLP5-000000","MLP5-004000","MLP5-00C001",
+                                      "MLP5-00C400","MLP5-00C800","MLP5-40C000"})
+            expect(ProfileStudioStyle.importCode(code)==-1, "reject malformed layered codes");
         for (String code : new String[]{"MLP3-C04","MLP4-0800","MLP4-0C00","MLP4-2C00","MLP4-0400"})
             expect(ProfileStudioStyle.importCode(code)==-1,"reject invalid pair code");
         expect(ProfileStudioStyle.showWithProfileCustomization(ProfileStudioStyle.DEFAULT),"fresh defaults show ornaments");
@@ -185,6 +225,15 @@ public class StudioHarness {
         expect(ProfileStudioSettings.writeDraft(0,123,123,true,dualDraft),"save own dual style");
         expect(ProfileStudioSettings.read(0,123)==ProfileStudioStyle.withPosition(dualDraft.style(),0),"normalization preserves secondary");
         expect(ProfileStudioSettings.read(1,123)==ProfileStudioStyle.DEFAULT,"pair local to account");
+        var allDraft=dualDraft;
+        for(int cover=0;cover<8;cover++) if(!ProfileStudioStyle.hasCover(allDraft.style(),cover))
+            allDraft=allDraft.withStyle(ProfileStudioStyle.toggleCover(allDraft.style(),cover));
+        expect(ProfileStudioStyle.coverMask(allDraft.style())==255,"all eight");
+        expect(allDraft.exportCode().length()<=32 &&
+                ProfileStudioDraft.importCode(allDraft.exportCode(),own,true).equals(allDraft),
+                "MLP5 complete code fits editor and roundtrips");
+        expect(ProfileStudioSettings.writeDraft(0,123,123,true,allDraft),"persist all backgrounds");
+        expect(ProfileStudioStyle.coverMask(ProfileStudioSettings.read(0,123))==255,"all eight restored");
         var hidden=own.withStyle(ProfileStudioStyle.withProfileCustomization(v,false));
         expect(ProfileStudioDraft.importCode(hidden.exportCode(),own,true).equals(hidden),"MLP3 imports explicit hide");
         expect(ProfileStudioDraft.importCode(own.exportCode(),hidden,true).equals(own),"MLP3 imports explicit show");
@@ -213,6 +262,13 @@ public class StudioHarness {
         expect(ownerDraft.shape()==2 && ownerDraft.frame()==frame && ownerDraft.crop().equals(crop),"own draft reflects shared values");
         var loaded=ProfileStudioSettings.readDraft(0,777,false,2,AvatarFrameValues.DEFAULT,crop);
         expect(loaded.equals(foreign),"foreign editor loads only its own overrides");
+        // Public presentation is inherited, not persisted as a local override. Explicit local customization wins.
+        app.exteraless.premium.ProfileDesignSync.shared=new app.exteraless.settingslist.PublicProfileDesign(v, 2, AvatarFrameValues.DEFAULT, crop.encode(), true, true);
+        expect(ProfileStudioSettings.read(1,777)==w,"explicit account-local style wins over remote default");
+        expect(ProfileStudioSettings.readShape(1,777)==2 && ProfileStudioSettings.readFrame(1,777)==AvatarFrameValues.DEFAULT,"missing peer choices inherit published shape/frame");
+        expect(ProfileStudioSettings.read(0,777)==foreign.style() && ProfileStudioSettings.readShape(0,777)==foreign.shape(),"individual owner overrides win");
+        expect(ProfileStudioSettings.foreignDesign(0,-777)==null && ProfileStudioSettings.foreignDesign(0,123)==null,"no remote lookup for chats or own profile");
+        app.exteraless.premium.ProfileDesignSync.shared=null;
         UserConfig.ids[0]=789;
         expect(!ProfileStudioSettings.writeDraft(0,123,777,false,inherit),"stale draft cannot replace previous owner appearance");
         expect(ProfileStudioSettings.readShape(0,777)==-1,"new owner inherits");
@@ -306,7 +362,7 @@ def test_cover_ornament_choice_edits_draft_without_resetting_on_preset():
     assert "ProfileStudioStyle.showWithProfileCustomization(style)" in cover
     assert "ProfileStudioStyle.withProfileCustomization(style, i == 0)" in cover
     assert "ProfileStudioStyle::hasCover" in cover
-    assert "ProfileStudioStyle.toggleLiveCover(style, i)" in cover
+    assert "ProfileStudioStyle::toggleCover" in cover
     assert "selection.test(draft.style())" in editor
     assert "Цвет профиля имеет приоритет" in cover
-    assert 'code.setHint("MLP3-… / MLP4-…")' in editor
+    assert 'code.setHint("MLP3-… / MLP4-… / MLP5-…")' in editor

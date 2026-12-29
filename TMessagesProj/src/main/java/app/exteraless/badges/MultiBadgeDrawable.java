@@ -14,15 +14,16 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 
 /**
- * До трёх бейджей-эмодзи в одну строку. Рисуется как один Drawable, поэтому подходит везде,
+ * До трёх бейджей в чатах и до четырёх печатей в профиле в одну строку. Рисуется как один Drawable, поэтому подходит везде,
  * где справа от имени стоит один значок: шапка профиля и шапка чата.
  */
 public class MultiBadgeDrawable extends Drawable {
 
     public static final int MAX = BadgesRepository.MAX_BADGES;
 
-    private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable[] items =
-            new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable[MAX];
+    public static final int PROFILE_MAX = BadgesRepository.MAX_PROFILE_SEALS;
+
+    private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable[] items;
     private final View parent;
     private final int size;
     private final int gap;
@@ -66,10 +67,15 @@ public class MultiBadgeDrawable extends Drawable {
     }
 
     public MultiBadgeDrawable(View parent, int sizePx, int cacheType) {
+        this(parent, sizePx, cacheType, false);
+    }
+
+    public MultiBadgeDrawable(View parent, int sizePx, int cacheType, boolean profile) {
+        items = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable[profile ? PROFILE_MAX : MAX];
         this.parent = parent;
         this.size = sizePx;
         this.gap = AndroidUtilities.dp(1);
-        for (int i = 0; i < MAX; i++) {
+        for (int i = 0; i < items.length; i++) {
             items[i] = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(parent, sizePx, cacheType);
         }
     }
@@ -84,11 +90,11 @@ public class MultiBadgeDrawable extends Drawable {
         }
     }
 
-    /** Задаёт id эмодзи бейджей; лишние (больше трёх) отбрасываются. */
+    /** Задаёт id эмодзи бейджей; лишние отбрасываются в соответствии с лимитом поверхности. */
     public void set(long[] documentIds, boolean animated) {
         cancelTap();
-        int n = documentIds == null ? 0 : Math.min(MAX, documentIds.length);
-        for (int i = 0; i < MAX; i++) {
+        int n = documentIds == null ? 0 : Math.min(items.length, documentIds.length);
+        for (int i = 0; i < items.length; i++) {
             if (i < n) {
                 SupporterSealDrawable.set(parent, items[i], documentIds[i], animated);
                 items[i].setParticles(false, animated);

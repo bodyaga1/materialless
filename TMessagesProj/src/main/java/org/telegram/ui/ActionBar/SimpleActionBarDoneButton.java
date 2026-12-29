@@ -201,7 +201,7 @@ public class SimpleActionBarDoneButton extends View implements FactorAnimator.Ta
 
     boolean drawsGlass() {
         int preset = headerPreset();
-        if (preset != 0) return preset == 2;
+        if (preset == 1) return false;
         return materialIconStyle || style == Style.GLASS;
     }
 
@@ -269,7 +269,7 @@ public class SimpleActionBarDoneButton extends View implements FactorAnimator.Ta
             final float scale = lerp(1f, 0.6f, loading);
             canvas.save();
             canvas.scale(scale, scale, w / 2f, h / 2f);
-            final float activeAlpha = drawsGlass() && (materialIconStyle || headerPreset() == 2) && style == Style.ACCENT
+            final float activeAlpha = drawsGlass() && materialIconStyle && style == Style.ACCENT
                     ? lerp(0.45f, 1f, activeAnimator.getFloatValue()) : 1f;
             final int alpha = (int) (255 * (1f - loading) * activeAlpha);
             if (getShape() == Shape.ICON || TextUtils.isEmpty(text)) {

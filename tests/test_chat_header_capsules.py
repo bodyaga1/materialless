@@ -131,6 +131,7 @@ def test_music_player_owns_rounded_row_without_stock_or_shared_backing(tmp_path)
         }
         final HashMap<View,Integer> independentBackgrounds = new HashMap<>();
         boolean materialChatSpacing;
+        View pinnedMessagePanel;
         FragmentContextView callFragmentContextView = new FragmentContextView();
     ''' + java_block(stack,"private boolean hasIndependentPlate(View view)") + '''
         static void check(boolean b){if(!b)throw new AssertionError();}

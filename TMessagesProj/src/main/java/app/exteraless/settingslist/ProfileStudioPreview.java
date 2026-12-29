@@ -58,6 +58,7 @@ public final class ProfileStudioPreview extends ViewGroup {
     private final ProfileStudioIdentity identity;
     private final MessagesController.PeerColor nativeColor;
     private final ProfileShapeAvatarView avatar;
+    private final AvatarPhotoCropValues inheritedRemoteCrop;
     private final TextView name, subtitle;
     private final Hero hero;
     private final LinearLayout details, tiles, nameRow;
@@ -103,7 +104,10 @@ public final class ProfileStudioPreview extends ViewGroup {
 
         avatar = new ProfileShapeAvatarView(context, BuiltInFeatures.profileAvatarShape(),
                 Theme.getColor(Theme.key_featuredStickers_addButton, provider));
-        avatar.setCropEnabled(self);
+        PublicProfileDesign design = !self && user != null && (user.photo == null || !user.photo.personal)
+                ? ProfileStudioSettings.foreignDesign(account, user.id) : null;
+        inheritedRemoteCrop = design == null ? null : AvatarPhotoCropValues.decode(design.crop());
+        avatar.setCropEnabled(self || inheritedRemoteCrop != null);
         avatar.getImageReceiver().setCurrentAccount(account);
         AvatarDrawable placeholder = new AvatarDrawable();
         placeholder.setBackgroundClippedByParent(true);
@@ -210,7 +214,7 @@ public final class ProfileStudioPreview extends ViewGroup {
                     LocaleController.getString(R.string.AccDescrVerified));
         } else if (!identity.badges().isEmpty()) {
             ImageView image = new ImageView(context);
-            badges = new MultiBadgeDrawable(image, dp(24), cache);
+            badges = new MultiBadgeDrawable(image, dp(24), cache, true);
             badges.setCurrentAccount(account);
             long[] documents = new long[identity.badges().size()];
             StringBuilder description = new StringBuilder();
@@ -324,7 +328,8 @@ public final class ProfileStudioPreview extends ViewGroup {
             position = nextPosition;
             hero.requestLayout();
         }
-        avatar.setDraftAppearance(draft.effectiveShape(inheritedShape), draft.effectiveFrame(inheritedFrame), draft.crop());
+        avatar.setDraftAppearance(draft.effectiveShape(inheritedShape), draft.effectiveFrame(inheritedFrame),
+                inheritedRemoteCrop == null ? draft.crop() : inheritedRemoteCrop);
         if (renderer.setStudioStyle(draft.style())) updateActions();
         refreshDecorationColors();
         hero.invalidate();
@@ -684,7 +689,7 @@ public final class ProfileStudioPreview extends ViewGroup {
             }
             if (renderer.coverArtVisible(personalized())) {
                 if (live) renderer.drawLiveCover(canvas, w, h, personalized(), time, liveMotion.x(), liveMotion.y());
-                else renderer.drawOrnament(canvas, w, h, nativeColor != null, time);
+                renderer.drawOrnament(canvas, w, h, nativeColor != null, time);
             }
             canvas.restoreToCount(save);
         }

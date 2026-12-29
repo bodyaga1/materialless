@@ -28,6 +28,25 @@ async function userFromToken(request, env) {
   return row ? row.telegram_user_id : null;
 }
 
+// Mirror the Android public presentation codecs. Limit fields to bounded integers.
+const designFields = ["design_style", "design_shape", "design_frame", "design_crop", "design_palette", "design_hide_star"];
+function validProfileDesign(body) {
+  if (!body || Object.keys(body).length !== designFields.length ||
+      !designFields.every(key => Object.hasOwn(body, key) && Number.isSafeInteger(body[key]) && body[key] >= 0)) return false;
+  const { design_style: style, design_shape: shape, design_frame: frame, design_crop: crop,
+    design_palette: palette, design_hide_star: hide } = body;
+  if (style >= 1 << 22 || (style & 512) !== 0 || ((style >> 2) & 7) === 7) return false;
+  const secondary = (style >> 11) & 7, layers = (style >> 14) & 255;
+  if (layers !== 0) {
+    if ((layers & (layers - 1)) === 0 || (style & (3 | 1024 | (7 << 11))) !== 0) return false;
+  } else if (secondary !== 0 && (!(style & 1024) || secondary > 4 || secondary - 1 === (style & 3))) return false;
+  if (shape >= 54 || [4, 8, 11, 15, 16, 17, 18, 19, 20, 21, 22, 23, 27, 29].includes(shape)) return false;
+  if (frame > 0x7fffffff || (frame >>> 29) > 2 || ((frame >>> 25) & 15) < 2 || ((frame >>> 25) & 15) > 10) return false;
+  const color = frame & 0x1ffffff;
+  if (color > 1 && color < 0x1000000) return false;
+  return crop <= 8120600 && (crop >= 40401 || crop === 20200) && palette <= 1 && hide <= 1;
+}
+
 async function webhook(request, env) {
   if (!env.TELEGRAM_WEBHOOK_SECRET ||
       request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.TELEGRAM_WEBHOOK_SECRET) {
@@ -414,6 +433,16 @@ async function newYearClaim(request, env, url) {
   return json({ ...status, grant });
 }
 
+function readSealProfile(value, limit) {
+  if (value == null) return null;
+  try {
+    const profile = JSON.parse(value);
+    if (!Array.isArray(profile) || profile.length > 4) return null;
+    const kinds = profile.map(sealKind);
+    return kinds.includes(null) || new Set(kinds).size !== kinds.length ? null : profile.slice(0, limit);
+  } catch { return null; }
+}
+
 async function sealPreferences(request, env, url) {
   if (request.method === "GET" && url.pathname === "/v1/seals/preferences") {
     const after = Number(url.searchParams.get("after") || 0);
@@ -422,9 +451,12 @@ async function sealPreferences(request, env, url) {
       "SELECT telegram_user_id, caption, profile_captions FROM ml_seal_preferences WHERE telegram_user_id > ? ORDER BY telegram_user_id LIMIT 151"
     ).bind(after).all();
     const page = results.slice(0, 150);
+    // Installed clients parse only three slots. Return their ordered prefix,
+    // never an overlong array that would discard the entire preference.
+    const profileLimit = url.searchParams.get("profile_limit") === "4" ? 4 : 3;
     return json({
       preferences: page.map(row => ({ telegram_user_id: row.telegram_user_id, caption: row.caption,
-        profile: row.profile_captions == null ? null : JSON.parse(row.profile_captions) })),
+        profile: readSealProfile(row.profile_captions, profileLimit) })),
       after: results.length > 150 ? page.at(-1).telegram_user_id : null
     });
   }
@@ -440,7 +472,7 @@ async function sealPreferences(request, env, url) {
     ).bind(owner, body.caption).run();
     return json({ ok: true, caption: body.caption });
   }
-  if (Object.hasOwn(body, "profile") && Array.isArray(body.profile) && body.profile.length <= 3) {
+  if (Object.hasOwn(body, "profile") && Array.isArray(body.profile) && body.profile.length <= 4) {
     const kinds = body.profile.map(sealKind);
     if (kinds.includes(null) || new Set(kinds).size !== kinds.length) return json({ error: "bad_profile" }, 400);
     await env.DB.prepare(
@@ -871,6 +903,40 @@ export default {
         });
       }
 
+      if (path === "/v1/me/profile-design" && (method === "PUT" || method === "DELETE")) {
+        const id = Number(await userFromToken(request, env));
+        if (!validUserId(id)) return json({ error: "unauthorized" }, 401);
+        if (method === "DELETE") {
+          await env.DB.prepare("DELETE FROM ml_profile_designs WHERE telegram_user_id = ?").bind(id).run();
+          return json({ ok: true, profile_design_version: 1 });
+        }
+        // No ID, image, free-form text, or unrecognized fields can be submitted.
+        if (Number(request.headers.get("Content-Length")) > 1024) return json({ error: "invalid design" }, 400);
+        let body;
+        try {
+          const reader = request.body?.getReader();
+          if (!reader) return json({ error: "invalid design" }, 400);
+          let size = 0, bytes = new Uint8Array(1024);
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (size + value.length > bytes.length) {
+              await reader.cancel();
+              return json({ error: "invalid design" }, 400);
+            }
+            bytes.set(value, size);
+            size += value.length;
+          }
+          body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size)));
+        } catch { return json({ error: "invalid design" }, 400); }
+        if (!validProfileDesign(body)) return json({ error: "invalid design" }, 400);
+        await env.DB.prepare(
+          "INSERT INTO ml_profile_designs (telegram_user_id, " + designFields.join(", ") + ") VALUES (?, ?, ?, ?, ?, ?, ?) " +
+          "ON CONFLICT(telegram_user_id) DO UPDATE SET " + designFields.map(key => key + " = excluded." + key).join(", ")
+        ).bind(id, ...designFields.map(key => body[key])).run();
+        return json({ ok: true, profile_design_version: 1 });
+      }
+
       if (path === "/v1/me/appearance" && (method === "PUT" || method === "DELETE")) {
         const id = await userFromToken(request, env);
         if (!id) return json({ error: "unauthorized" }, 401);
@@ -917,13 +983,19 @@ export default {
 
       const match = path.match(/^\/v1\/profiles\/(\d+)$/);
       if (method === "GET" && match) {
+        const id = Number(match[1]);
+        if (!validUserId(id)) return json({ error: "not found" }, 404);
         const row = await env.DB.prepare(
           "SELECT p.profile_color_id, CAST(p.profile_emoji_id AS TEXT) AS profile_emoji_id, " +
-          "p.show_premium_icon, p.updated_at, s.emoji_status_id, s.emoji_status_until " +
-          "FROM profiles p LEFT JOIN profile_emoji_statuses s ON p.telegram_user_id = s.telegram_user_id " +
-          "AND (s.emoji_status_until IS NULL OR s.emoji_status_until > ?) WHERE p.telegram_user_id = ?"
-        ).bind(now(), Number(match[1])).first();
-        return row ? json(row) : json({ error: "not found" }, 404);
+          "p.show_premium_icon, p.updated_at, s.emoji_status_id, s.emoji_status_until, " +
+          designFields.map(key => "d." + key).join(", ") + " " +
+          "FROM (SELECT ? AS telegram_user_id) u LEFT JOIN profiles p ON p.telegram_user_id = u.telegram_user_id " +
+          "LEFT JOIN profile_emoji_statuses s ON p.telegram_user_id = s.telegram_user_id " +
+          "AND (s.emoji_status_until IS NULL OR s.emoji_status_until > ?) " +
+          "LEFT JOIN ml_profile_designs d ON d.telegram_user_id = u.telegram_user_id " +
+          "WHERE p.telegram_user_id IS NOT NULL OR d.telegram_user_id IS NOT NULL"
+        ).bind(id, now()).first();
+        return row ? Response.json(row, { headers: { "Cache-Control": "no-store" } }) : json({ error: "not found" }, 404);
       }
 
       return json({ error: "not found" }, 404);

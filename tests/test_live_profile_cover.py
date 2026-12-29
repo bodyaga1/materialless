@@ -15,7 +15,7 @@ def test_live_cover_hosts_reuse_renderer_and_respect_native_profile():
     expressive = (SRC / "ExpressiveProfile.java").read_text()
     cover = java_block(expressive, "public final class CoverArt extends View")
     drawing = java_block(cover, "@Override protected void onDraw(")
-    assert "hasLiveCover() && !coverArtVisible(personalized)" in drawing
+    assert "!coverArtVisible(personalized)" in drawing
     assert "liveMotion.setEnabled(active && coverArtVisible(personalized))" in drawing
     assert "drawLiveCover(canvas, cardWidth, available, personalized" in drawing
     assert "liveArt.drawStyle(canvas, studioStyle," in expressive
@@ -29,7 +29,12 @@ def test_live_cover_hosts_reuse_renderer_and_respect_native_profile():
     assert settings.index("cardSurface.addView(liveCover") < settings.index("cardSurface.addView(profilePattern")
     assert "ProfileStudioSettings.read(account, user.id)" in settings
     assert "art.drawStyle(canvas, style," in settings
-    assert "(!peer || ProfileStudioStyle.showWithProfileCustomization(style))" in settings
+    assert "renderer.coverArtVisible(peer)" in settings
+    assert "ProfileStudioStyle.coverMask(style) != (1 << ProfileStudioStyle.COVER_DEFAULT)" in settings
+    assert "renderer.drawOrnament(canvas, getWidth(), getHeight(), nativeColor, motion.time())" in settings
+    assert "renderer.drawWash(canvas, getWidth(), 0, getHeight(), nativeColor, base, ink)" in settings
+    assert "drawOrnament(canvas, cardWidth, available, peer, hasLiveCover() ? liveMotion.time()" in drawing
+    assert "renderer.drawOrnament(canvas, w, h, nativeColor != null, time)" in preview
     assert "setVisibility(show ? VISIBLE : GONE)" in settings
     activity = (JAVA / "org/telegram/ui/SettingsActivity.java").read_text()
     assert "expressive.setCoverActive(false)" in java_block(activity, "public void onPause()")
@@ -86,6 +91,20 @@ class LiveCoverProbe {
             art.drawStyle(reset,single,380,240,0xff161622,Color.WHITE,false,0,0,0);
             yes(reset.ops.toString().equals(a.ops.toString()),"single cover unchanged after pair");
         }
+        int all=ProfileStudioStyle.DEFAULT, expectedDraws=0;
+        for(int i=1;i<8;i++) all=ProfileStudioStyle.toggleCover(all,i);
+        for(int i=4;i<8;i++) {
+            Canvas layer=new Canvas();
+            art.draw(layer,i,380,240,0xff161622,Color.WHITE,false,0,0,0);
+            expectedDraws+=layer.draws;
+        }
+        Canvas combined=new Canvas(), again=new Canvas(), moving=new Canvas();
+        art.drawStyle(combined,all,380,240,0xff161622,Color.WHITE,false,0,0,0);
+        art.drawStyle(again,all,380,240,0xff161622,Color.WHITE,false,48000,0,0);
+        art.drawStyle(moving,all,380,240,0xff161622,Color.WHITE,false,12000,.4f,.3f);
+        yes(combined.draws==expectedDraws && combined.depth==0,"four independent live effects");
+        yes(combined.ops.toString().equals(again.ops.toString()) &&
+            !combined.ops.toString().equals(moving.ops.toString()),"all layers share seamless clock");
         View host=new View();
         LiveProfileCover.Motion motion=new LiveProfileCover.Motion(host);
         motion.setEnabled(true);
@@ -115,6 +134,11 @@ class LiveCoverProbe {
         host.manager.sensorAvailable=false;
         motion.setEnabled(true);
         yes(host.manager.starts==3 && host.pending!=null,"no-sensor ambient fallback");
+        motion.stop();
+        int starts=host.manager.starts;
+        host.manager.sensorAvailable=true;
+        motion.setEnabled(true,false);
+        yes(host.manager.starts==starts && host.pending!=null,"ornament-only motion needs no sensor");
         motion.stop();
         host.attached=false;
         motion.setEnabled(true);

@@ -81,12 +81,12 @@ def test_orbit_clock_runs_actual_renderer_geometry(tmp_path):
         static class Canvas {
             StringBuilder ops = new StringBuilder();
             float angle, sx, sy;
-            int ovals, saves;
+            int ovals, saves, paths;
             void log(float... values) {for(float v:values) ops.append(Float.floatToIntBits(v)).append(',');}
             int save() { return ++saves; } void restore(){} void restoreToCount(int count){}
             void translate(float x,float y){log(x,y);} void rotate(float angle){this.angle=angle; log(angle);}
             void scale(float x,float y){if(ovals==0 && angle!=0){sx=x;sy=y;} log(x,y);}
-            void drawPath(Path p,Paint paint){log(90);} void drawOval(float l,float t,float r,float b,Paint paint){ovals++;log(l,t,r,b);}
+            void drawPath(Path p,Paint paint){paths++;log(90);} void drawOval(float l,float t,float r,float b,Paint paint){ovals++;log(l,t,r,b);}
         }
     ''' + methods + '''
         static void check(boolean yes){if(!yes)throw new AssertionError();}
@@ -117,6 +117,15 @@ def test_orbit_clock_runs_actual_renderer_geometry(tmp_path):
             check(coverArtVisible(false) && !coverArtVisible(true));
             studioStyle=ProfileStudioStyle.withProfileCustomization(studioStyle,true);
             check(isCoverAnimated(true));
+            // The two ornament paths must both draw even with every live layer selected.
+            studioStyle=ProfileStudioStyle.DEFAULT;
+            for(int cover=1;cover<8;cover++) studioStyle=ProfileStudioStyle.toggleCover(studioStyle,cover);
+            MaterialMotion.enabled=true;
+            Canvas all=render(12000,false), combined=render(0,false);
+            check(all.ovals==5 && all.paths==7 && combined.paths==7);
+            check(!all.ops.toString().equals(combined.ops.toString()));
+            MaterialMotion.enabled=false;
+            check(render(12345,false).ops.toString().equals(combined.ops.toString()));
         }
         public static void main(String[] args){new OrbitProbe().run();}
     }

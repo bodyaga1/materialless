@@ -36,8 +36,9 @@ public final class AvatarPhotoCropPicker {
         return LocaleController.getString(R.string.AvatarPhotoCropTitle);
     }
 
-    public static String summary() {
-        AvatarPhotoCropValues value = AvatarPhotoCrop.read();
+    public static String summary() { return summary(AvatarPhotoCrop.read()); }
+
+    public static String summary(AvatarPhotoCropValues value) {
         if (AvatarPhotoCropValues.DEFAULT.equals(value)) {
             return LocaleController.getString(R.string.AvatarPhotoCropDefault);
         }
@@ -50,6 +51,7 @@ public final class AvatarPhotoCropPicker {
 
     public static AlertDialog create(Context context, Theme.ResourcesProvider provider, int account, TLRPC.User user,
                                      Runnable onApplied) {
+        final long owner = org.telegram.messenger.UserConfig.getInstance(account).getClientUserId();
         ExpressiveStyle colors = new ExpressiveStyle(provider);
         Editor editor = new Editor(context, account, user, colors,
                 Theme.getColor(Theme.key_featuredStickers_addButton, provider));
@@ -59,8 +61,10 @@ public final class AvatarPhotoCropPicker {
                 .setView(editor.content)
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
                 .setPositiveButton(LocaleController.getString(R.string.ApplyTheme), (d, which) -> {
-                    if (editor.original.equals(editor.value)) return;
+                    if (owner <= 0 || org.telegram.messenger.UserConfig.getInstance(account).getClientUserId() != owner
+                            || editor.original.equals(editor.value)) return;
                     AvatarPhotoCrop.save(editor.value);
+                    app.exteraless.premium.ProfileDesignSync.editOwn(account, owner, design -> design.withCrop(editor.value));
                     if (onApplied != null) onApplied.run();
                 });
         builder.setTopViewAspectRatio(editor.heroRatio);
@@ -84,7 +88,7 @@ public final class AvatarPhotoCropPicker {
     }
 
     private static final class Editor {
-        final AvatarPhotoCropValues original = AvatarPhotoCrop.read();
+        final AvatarPhotoCropValues original;
         AvatarPhotoCropValues value;
         final FrameLayout hero;
         final float heroRatio;
@@ -97,6 +101,8 @@ public final class AvatarPhotoCropPicker {
         final NumberFormat percent = percentFormat();
 
         Editor(Context context, int account, TLRPC.User user, ExpressiveStyle colors, int themeAccent) {
+            PublicProfileDesign own = app.exteraless.premium.ProfileDesignSync.own(account);
+            original = AvatarPhotoCropValues.decode(own.crop());
             ImageLocation small = user == null ? null : ImageLocation.getForUserOrChat(account, user, ImageLocation.TYPE_SMALL);
             ImageLocation large = user == null ? null : ImageLocation.getForUserOrChat(account, user, ImageLocation.TYPE_BIG);
             hasPhoto = small != null || large != null;
@@ -120,7 +126,7 @@ public final class AvatarPhotoCropPicker {
             FrameLayout.LayoutParams plate = new FrameLayout.LayoutParams(-1, avatarSize);
             plate.setMargins(dp(20), dp(12), dp(20), dp(12));
             hero.addView(backplate, plate);
-            preview = new Preview(context, this, themeAccent, BuiltInFeatures.profileAvatarShape());
+            preview = new Preview(context, this, themeAccent, own.shape(), own.frame());
             AvatarDrawable placeholder = new AvatarDrawable();
             placeholder.setBackgroundClippedByParent(true);
             if (user != null) placeholder.setInfo(account, user);
@@ -238,17 +244,18 @@ public final class AvatarPhotoCropPicker {
         final Editor editor;
         final int shapeId;
         final Path mask = new Path();
-        final int frameStyle = AvatarFrameStyle.current();
+        final int frameStyle;
         final int themeAccent;
         final ScaleGestureDetector pinch;
         AvatarPhotoCropValues dragStart, pinchStart;
         float startX, startY, pinchX, pinchY, pinchZoom;
         boolean multiTouch;
 
-        Preview(Context context, Editor editor, int themeAccent, int shapeId) {
+        Preview(Context context, Editor editor, int themeAccent, int shapeId, int frameStyle) {
             super(context);
             this.editor = editor;
             this.shapeId = shapeId;
+            this.frameStyle = frameStyle;
             this.themeAccent = themeAccent;
             setRoundRadius(0);
             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);

@@ -268,6 +268,13 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
                 check(v.actionBarContainer.surface==expectedFill && v.actionBarBackButton.background.surface==expectedFill,
                       "viewer applies selected theme surface");
                 check(v.actionBarContainer.outline==ChatHeaderUiHelper.getHeaderOutlineColor(light), "selected outline");
+                if(preset==2) {
+                    check(expectedFill==ChatHeaderUiHelper.getHeaderButtonFillColor(light,0) &&
+                          (expectedFill>>>24)==255, "Telegram geometry only, opaque materialless fill");
+                    check(ChatHeaderUiHelper.getHeaderButtonIconColor(light,2)==ChatHeaderUiHelper.getHeaderButtonIconColor(light,0),
+                          "Telegram retains materialless icon palette");
+                    check(v.actionBarContainer.outline==0, "Telegram has no separate glass rim");
+                }
                 check(v.actionBarBackButton.translation==(preset==1?11:-1), "selected physical edge");
                 check(v.menu.translation==-v.actionBarBackButton.translation, "symmetric menu edge");
             }

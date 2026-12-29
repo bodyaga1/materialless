@@ -158,7 +158,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             return;
         }
         solidButtons = value;
-        if (value && doneButton != null && app.exteraless.appearance.ChatHeaderUiHelper.getHeaderStyle() != 0) {
+        if (value && doneButton != null && app.exteraless.appearance.ChatHeaderUiHelper.getHeaderStyle() == 1) {
             doneButton.useIconShape();
         }
         if (menu != null) {
@@ -181,8 +181,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         if (alpha <= 0f || halfW <= 0f || halfH <= 0f) {
             return;
         }
-        final int color = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider)
-                | (app.exteraless.appearance.ChatHeaderUiHelper.getHeaderStyle() == 2 ? 0 : 0xff000000);
+        final int color = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider);
         solidPaint.setColor(color);
         solidPaint.setAlpha(Math.round(android.graphics.Color.alpha(color) * Math.min(1f, alpha)));
         solidRect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
@@ -293,8 +292,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
     @Override
     public int getButtonsGlassBackgroundColor() {
         if (solidButtons) {
-            return app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider)
-                    | (app.exteraless.appearance.ChatHeaderUiHelper.getHeaderStyle() == 2 ? 0 : 0xff000000);
+            return app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider);
         }
         final BlurredBackgroundColorProvider colors = buttonsGlassColorProvider != null ? buttonsGlassColorProvider : glassColorProvider;
         return colors != null ? colors.getBackgroundColor() : 0;
@@ -1130,7 +1128,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
     public SimpleActionBarDoneButton createDoneButton(int id, CharSequence text) {
         if (doneButton == null) {
             doneButton = new SimpleActionBarDoneButton(getContext(), this, id, text);
-            if (solidButtons && app.exteraless.appearance.ChatHeaderUiHelper.getHeaderStyle() != 0) doneButton.useIconShape();
+            if (solidButtons && app.exteraless.appearance.ChatHeaderUiHelper.getHeaderStyle() == 1) doneButton.useIconShape();
             addView(doneButton, indexOfChild(backButton), LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 46, Gravity.TOP | Gravity.RIGHT));
             applyFactors();
         }

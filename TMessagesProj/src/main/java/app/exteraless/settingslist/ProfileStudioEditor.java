@@ -38,6 +38,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.TLObject;
+import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -104,9 +105,13 @@ public final class ProfileStudioEditor extends BaseFragment {
         this.actionMask = actionMask;
         this.draft = initial;
         this.apply = apply;
-        inheritedPosition = BuiltInFeatures.profileAvatarPosition();
-        inheritedShape = BuiltInFeatures.profileAvatarShape();
-        inheritedFrame = AvatarFrameStyle.current();
+        PublicProfileDesign design = self && peer instanceof TLRPC.User
+                ? app.exteraless.premium.ProfileDesignSync.ownSnapshot(((TLRPC.User) peer).id)
+                : peer instanceof TLRPC.User ? ProfileStudioSettings.foreignDesign(account, ((TLRPC.User) peer).id) : null;
+        inheritedPosition = design == null ? BuiltInFeatures.profileAvatarPosition()
+                : ProfileStudioStyle.effectivePosition(design.style(), BuiltInFeatures.profileAvatarPosition());
+        inheritedShape = design == null ? BuiltInFeatures.profileAvatarShape() : design.shape();
+        inheritedFrame = design == null ? AvatarFrameStyle.current() : design.frame();
     }
 
     @Override public boolean isSupportEdgeToEdge() { return true; }
@@ -386,18 +391,11 @@ public final class ProfileStudioEditor extends BaseFragment {
         grid(new String[]{"Material", tr("Однотонная", "Solid"), tr("Аврора", "Aurora"), tr("Орбиты", "Orbit"),
                 tr("Северное сияние", "Northern lights"), tr("Звёздное небо", "Starry sky"),
                 tr("Снегопад", "Snowfall"), tr("Переливы", "Iridescent")},
-                ProfileStudioStyle::hasCover, (style, i) -> {
-                    if (!ProfileStudioStyle.isLive(i)) return ProfileStudioStyle.withCover(style, i);
-                    int next = ProfileStudioStyle.toggleLiveCover(style, i);
-                    if (next == style) Toast.makeText(context,
-                            tr("Можно выбрать две живые обложки. Снимите одну из них.", "Select up to two live covers. Deselect one first."),
-                            Toast.LENGTH_SHORT).show();
-                    return next;
-                },
+                ProfileStudioStyle::hasCover, ProfileStudioStyle::toggleCover,
                 i -> new CoverSwatch(style -> ProfileStudioStyle.withCover(style, i), false));
 
-        description(tr("Можно сочетать две живые обложки. Нажмите на выбранную ещё раз, чтобы снять её. При отключённых анимациях обе остаются статичными.",
-                "Combine up to two live covers. Tap a selected cover again to remove it. Both stay static when animations are disabled."));
+        description(tr("Сочетайте любые из восьми фонов и узоров. Нажмите на выбранный ещё раз, чтобы снять его. При отключённых анимациях узоры остаются статичными.",
+                "Combine any of the eight backgrounds and patterns. Tap a selected cover again to remove it. Patterns stay static when animations are disabled."));
         section(tr("Орнаменты на фоне Premium", "Ornaments on Premium covers"));
         description(tr("Выберите, будут ли узоры и живые обложки видны вместе с цветом и фоновыми эмодзи профиля. Сам цвет и эмодзи не меняются.",
                 "Choose whether ornaments and live covers appear alongside the profile color and background emoji. The color and emoji stay unchanged."));
@@ -462,7 +460,7 @@ public final class ProfileStudioEditor extends BaseFragment {
         code.setHintTextColor(colors.secondary);
         code.setTextSize(16);
         code.setTextDirection(View.TEXT_DIRECTION_LTR);
-        code.setHint("MLP3-… / MLP4-…");
+        code.setHint("MLP3-… / MLP4-… / MLP5-…");
         code.setContentDescription(tr("Код оформления", "Style code"));
         container.addView(code, new LinearLayout.LayoutParams(-1, -2));
         AlertDialog dialog = new AlertDialog.Builder(context, getResourceProvider())

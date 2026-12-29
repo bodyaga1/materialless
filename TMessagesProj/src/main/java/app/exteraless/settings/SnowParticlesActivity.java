@@ -54,7 +54,9 @@ public class SnowParticlesActivity extends BaseFragment {
         }, min, max, getString(title), String.valueOf(min) + suffix, String.valueOf(max) + suffix);
         bar.setValueSuffix(suffix);
         bar.setValue(value);
-        bar.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        if (!org.telegram.ui.Components.RecyclerListView.materialSettingsEnabled()) {
+            bar.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        }
         return bar;
     }
 

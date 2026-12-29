@@ -72,7 +72,8 @@ def test_scrollable_tab_strip_has_a_real_rounded_clip_and_selected_reveal():
 def test_login_and_update_chrome_follow_only_header_style():
     login = (SRC / 'org/telegram/ui/LoginActivity.java').read_text()
     chrome = java_block(login, 'private void applyLoginChrome()')
-    assert 'headerStyle == 0 ? LoginTheme.containerHigh()' in chrome
+    assert 'headerStyle != 1 ? LoginTheme.containerHigh() | 0xff000000' in chrome
+    assert 'if (headerStyle == 1)' in chrome
     assert 'ChatHeaderUiHelper.getHeaderButtonFillColor(resourceProvider)' in chrome
     assert 'ChatHeaderUiHelper.getHeaderOutlineColor(resourceProvider)' in chrome
     assert 'circle.setStroke(dp(1), outline)' in chrome

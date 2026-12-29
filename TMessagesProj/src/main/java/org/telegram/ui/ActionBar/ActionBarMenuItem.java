@@ -476,6 +476,8 @@ public class ActionBarMenuItem extends FrameLayout {
         getLocationOnScreen(location);
         final float screenX = event.getX() + location[0];
         final float screenY = event.getY() + location[1];
+        final SimpleActionBarMenuOverlay overlay = getShownSubMenuOverlay();
+        final boolean visible = overlay != null ? overlay.acceptsGestureAt(screenX, screenY) : popupLayout.acceptsGestureAt(screenX, screenY);
         selectedMenuView = null;
         for (int a = 0; a < popupLayout.getItemsCount(); a++) {
             View child = popupLayout.getItemAt(a);
@@ -483,8 +485,8 @@ public class ActionBarMenuItem extends FrameLayout {
             // the items are in a scrolled list inside the popup: relative to their own parent
             final View parent = (View) child.getParent();
             parent.getLocationOnScreen(location);
-            final float x = screenX - location[0];
-            final float y = screenY - location[1];
+            final float x = visible ? screenX - location[0] : Float.NEGATIVE_INFINITY;
+            final float y = visible ? screenY - location[1] : Float.NEGATIVE_INFINITY;
             if (child instanceof ActionRow) {
                 updateActionRowSelection((ActionRow) child, x, y);
                 continue;
@@ -982,6 +984,7 @@ public class ActionBarMenuItem extends FrameLayout {
         if (overlay == null || popupWindow != null && popupWindow.isShowing()) {
             return false;
         }
+        cancelShowMenuByLongPress();
         layoutLazyItems();
         if (!hasSubMenu() || !canOpenSubMenuOverlay()) {
             return true;
@@ -1093,14 +1096,16 @@ public class ActionBarMenuItem extends FrameLayout {
         }
 
         popupWindow = new ActionBarPopupWindow(container, LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT);
-        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+        // Only header popups use the fluid transition. Custom anchored cards and other menus keep their animation.
+        View revealButton = anchor != null ? anchor : showSubMenuFrom != null ? showSubMenuFrom : this;
+        boolean liquidHeader = container == popupLayout && ActionBarPopupWindow.usesLiquidHeaderStyle()
+                && (isHeaderMenuButton(revealButton) || isHeaderMenuButton(this) && isHeaderAnchor(revealButton));
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings() || liquidHeader) {
             popupWindow.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
             popupWindow.setReplaceRevealAnchor(true);
         }
-        popupWindow.setRevealAnchor(anchor != null ? anchor : showSubMenuFrom != null ? showSubMenuFrom : this);
-        // Only header popups use the fluid transition. Custom anchored cards and other menus keep their animation.
-        View revealButton = anchor != null ? anchor : showSubMenuFrom != null ? showSubMenuFrom : this;
-        popupWindow.setLiquidHeaderMorph(container == popupLayout && isHeaderMenuButton(revealButton));
+        popupWindow.setRevealAnchor(revealButton);
+        popupWindow.setLiquidHeaderMorph(liquidHeader);
         if (animationEnabled) {
             popupWindow.setAnimationStyle(0);
         } else {
@@ -1155,7 +1160,10 @@ public class ActionBarMenuItem extends FrameLayout {
     }
 
     private static boolean isHeaderMenuButton(View view) {
-        if (!(view instanceof ActionBarMenuItem)) return false;
+        return view instanceof ActionBarMenuItem && isHeaderAnchor(view);
+    }
+
+    private static boolean isHeaderAnchor(View view) {
         // SimpleActionBarMenuItem has no ActionBarMenu parent in its superclass.
         // Look at the actual anchor's hierarchy, not the subclass's private field.
         for (View current = view; current != null; current = current.getParent() instanceof View v ? v : null) {
@@ -2277,7 +2285,7 @@ public class ActionBarMenuItem extends FrameLayout {
             popupLayout.scrollToTop();
         }
 
-        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings() || popupWindow.usesLiquidHeaderMorph()) {
             final View button = anchor != null ? anchor : showSubMenuFrom != null ? showSubMenuFrom : this;
             final int menuWidth = popupWindow.getContentView().getMeasuredWidth();
             final int contentHeight = popupWindow.getContentView().getMeasuredHeight();

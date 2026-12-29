@@ -45,6 +45,8 @@ def test_geometry_and_preference_fallback(tmp_path):
         "public static int getEdgeMargin()", "public static int getEdgeMargin(int style)",
         "public static int getLeftGap()", "public static int getRightGap()",
         "public static int getHeaderGap(int style)", "public static int getTitleInsetWithBackButton()",
+        "public static int getCenteredChatTitleWidth(int containerWidth)",
+        "public static int getCenteredChatRightMargin(int visibleMenuWidth)",
     )).replace("app.exteraless.appearance.", "").replace("app.exteraless.features.", "")
     preference = java_block(FEATURES, "public static int headerStyle()")
     source = tmp_path / "HeaderPresetProbe.java"
@@ -78,6 +80,25 @@ class HeaderPresetProbe {
                 check(getRightGap()==(style==0?gap:AndroidUtilities.dp(6)));
                 check(getTitleInsetWithBackButton()==getEdgeMargin()+AndroidUtilities.dp(46)+getLeftGap());
                 check(isSeparateButtonsStyle()==(style!=0));
+                for(int screenDp:new int[]{240,320,360,600,1080}) {
+                    int w=AndroidUtilities.dp(screenDp), l=getTitleInsetWithBackButton();
+                    int button=AndroidUtilities.dp(46);
+                    for(int extraActions:new int[]{0,1,2}) {
+                        int menu=extraActions*(AndroidUtilities.dp(48)+2*AndroidUtilities.dp(2));
+                        int r=w-getCenteredChatRightMargin(menu);
+                        int titleWidth=getCenteredChatTitleWidth(r-l);
+                        if(r-l>=button+getRightGap()) {
+                            check(r-button-(l+titleWidth)==getRightGap());
+                            if(extraActions==0) {
+                                check(w-r==getEdgeMargin());
+                                check(l+titleWidth/2.0==w/2.0);
+                            } else {
+                                int menuCircleLeft=w-menu+2*AndroidUtilities.dp(3)-getEdgeMargin();
+                                check(menuCircleLeft-r==getRightGap());
+                            }
+                        } else check(titleWidth==0);
+                    }
+                }
             }
         }
         BuiltInFeatures.master=false;
@@ -94,3 +115,32 @@ class HeaderPresetProbe {
 """)
     subprocess.run([javac, "-d", str(tmp_path), str(source)], check=True)
     subprocess.run([java, "-cp", str(tmp_path), "HeaderPresetProbe"], check=True)
+
+
+def test_ios_header_places_avatar_and_title_in_independent_touchable_plates():
+    chat = (JAVA / "org/telegram/ui/ChatActivity.java").read_text()
+    bar = (JAVA / "org/telegram/ui/ActionBar/ActionBar.java").read_text()
+    avatar = (JAVA / "org/telegram/ui/Components/ChatAvatarContainer.java").read_text()
+    assert "if (avatarContainer.hasSeparatedCenteredHeader()) {" in chat
+    assert "headerItem.setForceHidden(isTitleCentered() && avatarContainer.hasVisibleAvatar());" in chat
+    assert "case MODE_SEARCH, MODE_SAVED, MODE_QUICK_REPLIES, MODE_WELCOME_MESSAGES, MODE_EDIT_BUSINESS_LINK -> false" in chat
+    measure = java_block(bar, "protected void measureChildWithMargins(")
+    assert "avatar.hasSeparatedCenteredHeader()" in measure
+    assert "lp.leftMargin = (int) getTitlePlateVisibleLeft();" in measure
+    assert "lp.rightMargin = app.exteraless.appearance.ChatHeaderUiHelper.getCenteredChatRightMargin(menuWidth);" in measure
+    draw = java_block(bar, "protected void dispatchDraw(", after="private Path sectionsPath;")
+    # The outer 46dp avatar plate uses exactly the same solid theme draw as
+    # the title and back plate, and is omitted only while its menu owns it.
+    assert "getCenteredChatTitleWidth(centeredAvatar.getWidth()) + p" in draw
+    assert "avatarLeft - p, t, avatarLeft + s + p, b, p, centeredAvatar.getAlpha()" in draw
+    assert "openMenuItem.getAnchor() != avatarView" in draw
+    assert "drawSolidShape(canvas, edgeMargin - p" in draw
+    measure_avatar = java_block(avatar, "protected void onMeasure(")
+    assert "splitHeader ? dp(46)" in measure_avatar
+    assert "getCenteredChatTitleWidth(width) - dp(20)" in measure_avatar
+    layout = java_block(avatar, "protected void onLayout(")
+    assert "avatarLeft = getWidth() - avatarImageView.getMeasuredWidth();" in layout
+    assert "getCenteredChatTitleWidth(getWidth()) - titleTextView.getMeasuredWidth()" in layout
+    assert "getCenteredChatTitleWidth(getWidth()) - subtitleTextView.getMeasuredWidth()" in layout
+    assert "menuItem.setAnchor(avatarImageView);" in java_block(avatar, "public void setAvatarOptionsMenuItem(")
+    assert "item.getAnchor() == avatarView" in java_block(bar, "public boolean getMenuItemGlassRect(")

@@ -3980,7 +3980,9 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                 UniversalAdapter.VIEW_TYPE_TEXT_CHECK, UniversalAdapter.VIEW_TYPE_ICON_TEXT_CHECK,
                 UniversalAdapter.VIEW_TYPE_CHECKRIPPLE, UniversalAdapter.VIEW_TYPE_RADIO,
                 UniversalAdapter.VIEW_TYPE_SWITCH, UniversalAdapter.VIEW_TYPE_EXPANDABLE_SWITCH,
-                UniversalAdapter.VIEW_TYPE_TEXT_SETTINGS, UniversalAdapter.VIEW_TYPE_RADIO_2);
+                UniversalAdapter.VIEW_TYPE_TEXT_SETTINGS, UniversalAdapter.VIEW_TYPE_RADIO_2,
+                UniversalAdapter.VIEW_TYPE_CUSTOM, UniversalAdapter.VIEW_TYPE_SLIDE,
+                UniversalAdapter.VIEW_TYPE_INTSLIDE);
     }
 
     public int getSettingsGroupSeed(View child) {

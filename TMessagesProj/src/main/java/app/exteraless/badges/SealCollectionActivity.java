@@ -134,9 +134,13 @@ public final class SealCollectionActivity extends BaseFragment {
                 + " · " + tr("Полученные печати", "Collected seals"), 15, colors.secondary, false);
         content.addView(count, ExpressiveStyle.row(-1, -2, 0, 6));
         if (own()) {
-            TextView info = ExpressiveStyle.label(context, tr("В чатах видна главная печать. В профиле можно носить до трёх одновременно. Выбор сохраняется для аккаунта.",
-                    "Your main seal appears in chats. Wear up to three in your profile. Choices are saved for your account."), 14, colors.secondary, false);
+            TextView info = ExpressiveStyle.label(context, tr("В чатах видна главная печать. В профиле можно носить до четырёх одновременно. Выбирай кнопкой «В профиле». Выбор сохраняется для аккаунта.",
+                    "Your main seal appears in chats. Wear up to four using the In profile button. Choices are saved for your account."), 14, colors.secondary, false);
             content.addView(info, ExpressiveStyle.row(-1, -2, 0, 10));
+            TextView slots = ExpressiveStyle.label(context, tr("В профиле: ", "In profile: ")
+                    + (transferReady ? profile.size() + " / " + BadgesRepository.MAX_PROFILE_SEALS
+                    : tr("проверяем…", "checking…")), 15, colors.text, true);
+            content.addView(slots, ExpressiveStyle.row(-1, -2, 0, 8));
         }
         if (SealTransferProof.configured() && peer != null) {
             if (!transferReady) {
@@ -381,10 +385,10 @@ public final class SealCollectionActivity extends BaseFragment {
             if (!transferReadyForChoice() || busy || !own() || peer() == null || !badge.equals(BadgesRepository.INSTANCE.collectibleOf(owner, badge.kind.displayId))) return;
             ArrayList<SupporterBadge> selected = new ArrayList<>(BadgesRepository.INSTANCE.profileCollectionOf(owner));
             if (!selected.remove(badge)) {
-                if (selected.size() >= 3) {
+                if (selected.size() >= BadgesRepository.MAX_PROFILE_SEALS) {
                     if (getParentActivity() == null) return;
                     ExpressiveActionSheet sheet = new ExpressiveActionSheet(getParentActivity(), getResourceProvider(),
-                            tr("В профиле уже три печати", "Three seals in your profile"));
+                            tr("В профиле уже четыре печати", "Four seals in your profile"));
                     sheet.addSubtitle(tr("Сними одну печать, чтобы добавить другую.", "Remove one seal to add another."));
                     sheet.addCenteredChoice(tr("Понятно", "Got it"), true, false, null);
                     showDialog(sheet);

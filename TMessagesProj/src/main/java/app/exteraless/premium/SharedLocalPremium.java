@@ -32,6 +32,7 @@ import java.util.function.LongConsumer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import app.exteraless.settingslist.PublicProfileDesign;
 import tw.nekomimi.nekogram.NekoConfig;
 import xyz.nextalone.nagram.helper.LocalEmojiStatusData;
 import xyz.nextalone.nagram.helper.LocalPeerColorHelper;
@@ -42,6 +43,7 @@ public final class SharedLocalPremium {
     private static final String BOT = "materiallesspremiumbot";
     private static final long BOT_ID = 9270811972L;
     private static final String APPEARANCE = "/v1/me/appearance";
+    private static final String PROFILE_DESIGN = "/v1/me/profile-design";
     private static final long CACHE_MS = 5 * 60_000L;
 
     private static final ExecutorService writes = Executors.newSingleThreadExecutor();
@@ -74,6 +76,7 @@ public final class SharedLocalPremium {
         public final Integer color;
         public final long emoji;
         public final boolean icon;
+        public final PublicProfileDesign design;
         private final long statusDocumentId;
         private final int statusUntil;
 
@@ -82,6 +85,7 @@ public final class SharedLocalPremium {
             color = value >= 0 && value <= 255 ? value : null;
             emoji = readDocumentId(data, "profile_emoji_id");
             icon = data.optInt("show_premium_icon") == 1;
+            design = PublicProfileDesign.decode(data);
             statusDocumentId = readDocumentId(data, "emoji_status_id");
             statusUntil = Math.max(0, data.optInt("emoji_status_until"));
         }
@@ -100,6 +104,7 @@ public final class SharedLocalPremium {
         if (userId <= 0) return;
         prefs().edit().putBoolean("hide_name_decoration_" + userId, hide).apply();
         appearanceChanged(account);
+        ProfileDesignSync.editOwn(account, userId, design -> design.withHideStar(hide));
         for (int i = 0; i < UserConfig.MAX_ACCOUNT_COUNT; i++) {
             if (UserConfig.getInstance(i).isClientActivated()) {
                 NotificationCenter.getInstance(i).postNotificationName(
@@ -137,12 +142,12 @@ public final class SharedLocalPremium {
 
     public static boolean showNameStar(TLRPC.User user) {
         if (user == null || MessagesController.isSupportUser(user)) return false;
+        boolean local = LocalPremiumStatusHelper.isLocalUser(user.id);
+        Appearance shared = local ? null : appearance(user.id);
+        // Presentation only; do not mutate actual premium entitlement or genuine status emoji.
+        if (local ? hideNameDecoration(user.id) : shared != null && shared.design != null && shared.design.hideStar()) return false;
         if (user.premium) return true;
-        if (LocalPremiumStatusHelper.isLocalUser(user.id)) {
-            return NekoConfig.localPremium.Bool() && !hideNameDecoration(user.id);
-        }
-        Appearance shared = appearance(user.id);
-        return shared != null && shared.icon;
+        return local ? NekoConfig.localPremium.Bool() : shared != null && shared.icon;
     }
 
     public static void loadNameDecoration(TLRPC.User user, Runnable callback) {
@@ -589,6 +594,7 @@ public final class SharedLocalPremium {
     }
 
     public static void resumeSync(int currentAccount) {
+        ProfileDesignSync.resume(currentAccount);
         if (!NekoConfig.localPremium.Bool()) {
             revokeWhenLocalPremiumDisabled();
             return;
@@ -704,6 +710,48 @@ public final class SharedLocalPremium {
         return data;
     }
 
+    /** Independent public-design authorization: only the reviewed, exact session may PUT. */
+    static String profileDesignSessionBinding(int account, long owner) {
+        if (owner <= 0 || UserConfig.getInstance(account).getClientUserId() != owner) return "";
+        String token = prefs().getString("token_" + owner, "");
+        if (token.isEmpty()) return "";
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
+            StringBuilder binding = new StringBuilder();
+            for (byte b : digest) binding.append(Character.forDigit((b & 255) >>> 4, 16)).append(Character.forDigit(b & 15, 16));
+            return binding.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static void requestPublicProfileDesign(int account, long owner, String binding, JSONObject body,
+                                           java.util.function.BooleanSupplier stillCurrent, Result result) {
+        String token = prefs().getString("token_" + owner, "");
+        if (token.isEmpty() || !binding.equals(profileDesignSessionBinding(account, owner))) {
+            result.done(false);
+            return;
+        }
+        writes.execute(() -> {
+            boolean ok = false;
+            try {
+                // Recheck identity, exact session and intent after waiting on other writes.
+                if (UserConfig.getInstance(account).getClientUserId() == owner
+                        && token.equals(prefs().getString("token_" + owner, "")) && stillCurrent.getAsBoolean()) {
+                    JSONObject response = request(body == null ? "DELETE" : "PUT", PROFILE_DESIGN, token, body, 0);
+                    ok = response != null && response.optBoolean("ok") && response.optInt("profile_design_version") == 1;
+                }
+            } catch (Exception e) {
+                clearUnauthorizedToken(owner, token, e);
+            }
+            boolean success = ok;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (success) invalidateAppearance(owner);
+                result.done(success);
+            });
+        });
+    }
+
     public static boolean hasGiftSession(int account) {
         long userId = UserConfig.getInstance(account).getClientUserId();
         return userId > 0 && !prefs().getString("token_" + userId, "").isEmpty();
@@ -758,7 +806,7 @@ public final class SharedLocalPremium {
     }
 
     public static void requestSealPreferences(int account, long after, GiftResult result) {
-        requestForAccount(account, "/v1/seals/preferences?after=" + after, null, false, result);
+        requestForAccount(account, "/v1/seals/preferences?after=" + after + "&profile_limit=4", null, false, result);
     }
 
     public static void selectSeal(int account, JSONObject body, GiftResult result) {

@@ -83,3 +83,113 @@ def test_group_surface_and_icon_use_the_same_seed_and_preserve_unrelated_lists()
     for name in ("OpenExteraAppNavigationActivity", "SnowParticlesActivity", "InlineResultsActivity", "MessageSwipeSettingsActivity"):
         source = (JAVA / f"app/exteraless/settings/{name}.java").read_text()
         assert "setUniversalSettingsGroupStyles()" in source
+
+
+@pytest.mark.skipif(not shutil.which("javac"), reason="JDK required")
+def test_appearance_composite_rows_and_preview_use_live_section_palette(tmp_path):
+    """Run the actual Appearance adapter's type dispatch and the shared seed helper."""
+    import re
+    source = (JAVA / "app/exteraless/settings/OpenExteraAppearanceActivity.java").read_text()
+    base = (JAVA / "tw/nekomimi/nekogram/settings/BaseNekoSettingsActivity.java").read_text()
+    adapter = java_block(source, "public int getItemViewType(int position)")
+    extras = java_block(source, "protected int[] materiallessExtraSectionTypes()")
+    fields = sorted(set(re.findall(r"position == (\w+)", adapter)))
+    constants = "\n".join(re.findall(r"(?:public|private) static final int TYPE_\w+ = \d+;", source + base))
+    standard_types = re.search(r"int\[\] standardTypes = \{[^}]+\};", base).group()
+    harness = tmp_path / "AppearancePaletteProbe.java"
+    harness.write_text("""
+import java.util.*;
+import app.exteraless.settingslist.SettingsSectionStyle;
+class AppearancePaletteProbe {
+""" + constants + "\n" + "\n".join(f"int {field} = -1;" for field in fields) +
+        "\n" + adapter + "\n" + extras + """
+    int seed(int position, int count) {
+        """ + standard_types + """
+        int[] custom = materiallessExtraSectionTypes();
+        int[] group = Arrays.copyOf(standardTypes, standardTypes.length + custom.length);
+        System.arraycopy(custom, 0, group, standardTypes.length, custom.length);
+        return SettingsSectionStyle.seedForRow(position,count,this::getItemViewType,TYPE_HEADER,group);
+    }
+    void verify(boolean expanded) {
+        chatListHeaderRow = 0;
+        chatListPreviewRow = 1;
+        foldersHeaderRow = 3;
+        foldersPreviewRow = 4;
+        linksHeaderRow = 6;
+        appearanceHeaderRow = 9;
+        fabShapeRow = 10;
+        md3GroupRow = 12;
+        int next = 13;
+        if (expanded) {
+            md3LoadingRow = next++;
+            md3SliderRow = next++;
+            md3SwitchRow = next++;
+        }
+        iosGroupRow = next++;
+        if (expanded) {
+            iosNavBarRow = next++;
+            iosChatHeaderRow = next++;
+        }
+        next++; // gooey avatar: default check type
+        int customThemesRow = next++;
+        appearanceDividerRow = next++;
+        sectionsHeaderRow = next++;
+        sectionRadiusRow = next++;
+        int separateHeadersRow = next++;
+        sectionsDividerRow = next++;
+        int color = seed(fabShapeRow,next);
+        expect(color >= 0);
+        // All visible rows under General Appearance, including expanded controls,
+        // are the same color. No locale/label/state dependent hash is used.
+        for(int p = fabShapeRow; p <= customThemesRow; p++) expect(seed(p,next) == color);
+        expect(seed(1,next) == seed(2,next) && seed(1,next) != color);
+        expect(seed(4,next) == seed(5,next) && seed(4,next) != color);
+        expect(seed(appearanceHeaderRow,next) == -1);
+        expect(seed(appearanceDividerRow,next) == -1);
+        expect(seed(sectionRadiusRow,next) == seed(separateHeadersRow,next));
+        expect(seed(sectionRadiusRow,next) != color);
+    }
+    static void expect(boolean b) { if(!b)throw new AssertionError(); }
+    public static void main(String[] args) {
+        new AppearancePaletteProbe().verify(false);
+        new AppearancePaletteProbe().verify(true);
+    }
+}
+""")
+    helper = JAVA / "app/exteraless/settingslist/SettingsSectionStyle.java"
+    subprocess.run(["javac", "-d", str(tmp_path), str(helper), str(harness)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "AppearancePaletteProbe"], check=True)
+
+
+def test_custom_preferences_opt_in_but_preserve_previews_and_classic_mode():
+    base = (JAVA / "tw/nekomimi/nekogram/settings/BaseNekoSettingsActivity.java").read_text()
+    setup = java_block(base, "public View createView(Context context)")
+    assert "if (usesMateriallessSectionColors())" in setup
+    assert "materiallessExtraTypes = materiallessExtraSectionTypes()" in setup
+    assert "setSettingsGroupTypes(TYPE_HEADER, groupTypes)" in setup
+    backgrounds = java_block(base, "protected void applySectionBackground(")
+    assert "if (listView.hasMaterialSettings())" in backgrounds
+    assert "for (int type : materiallessExtraTypes)" in backgrounds
+    assert "instanceof android.graphics.drawable.ColorDrawable" in backgrounds
+    assert backgrounds.index("for (int type : materiallessExtraTypes)") < backgrounds.index("int radiusDp")
+    for screen, types in (
+        ("OpenExteraAppearanceActivity", ("TYPE_FAB_SHAPE", "TYPE_EXPANDABLE_SWITCH", "TYPE_ROUND_CHECK", "TYPE_SECTION_SLIDER")),
+        ("OpenExteraChatsActivity", ("TYPE_STICKER_SIZE", "TYPE_STICKER_SHAPE", "TYPE_SET_REACTION", "TYPE_EXPANDABLE_SWITCH", "TYPE_ROUND_CHECK")),
+        ("OpenExteraAyuMomentsActivity", ("TYPE_EXPANDABLE_SWITCH", "TYPE_ROUND_CHECK")),
+        ("OpenExteraGeneralActivity", ("TYPE_SLIDE",)),
+        ("MessageMotionSettingsActivity", ("TYPE_PREVIEW",)),
+    ):
+        src = (JAVA / f"app/exteraless/settings/{screen}.java").read_text()
+        custom = java_block(src, "protected int[] materiallessExtraSectionTypes()")
+        assert all(t in custom for t in types)
+    for name in ("FabShapeCell", "ChatListPreviewCell"):
+        src = (JAVA / f"app/exteraless/appearance/{name}.java").read_text()
+        refresh = java_block(src, "public void invalidate()")
+        assert "if (!org.telegram.ui.Components.RecyclerListView.isMaterialSettingsRow(this))" in refresh
+        assert refresh.index("isMaterialSettingsRow(this)") < refresh.index("setBackgroundColor")
+        assert "isMaterialSettingsRow(this)" in java_block(src, "protected void onDraw(Canvas canvas)")
+    recycler = (JAVA / "org/telegram/ui/Components/RecyclerListView.java").read_text()
+    universal = java_block(recycler, "public void setUniversalSettingsGroupStyles()")
+    assert all(t in universal for t in ("VIEW_TYPE_CUSTOM,", "VIEW_TYPE_SLIDE,", "VIEW_TYPE_INTSLIDE"))
+    snow = (JAVA / "app/exteraless/settings/SnowParticlesActivity.java").read_text()
+    assert "if (!org.telegram.ui.Components.RecyclerListView.materialSettingsEnabled())" in snow

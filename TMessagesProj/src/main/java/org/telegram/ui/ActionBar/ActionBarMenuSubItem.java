@@ -34,6 +34,11 @@ import org.telegram.ui.Components.RLottieImageView;
 import java.util.HashSet;
 
 public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable {
+    // Shared start columns for message-menu action rows and their metadata rows.
+    public static final int MENU_ICON_INSET_DP = 18;
+    public static final int MENU_LABEL_GAP_DP = 43;
+    public static final int MENU_LABEL_INSET_DP = MENU_ICON_INSET_DP + MENU_LABEL_GAP_DP;
+
 
     public AnimatedEmojiSpan.TextViewEmojis textView;
     public TextView subtextView;
@@ -118,7 +123,7 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
         themedSelectorColor = selectorColor;
 
         updateBackground();
-        setPadding(dp(18), 0, dp(18), 0);
+        setPadding(dp(MENU_ICON_INSET_DP), 0, dp(MENU_ICON_INSET_DP), 0);
 
         imageView = new RLottieImageView(context);
         imageView.setScaleType(ImageView.ScaleType.CENTER);
@@ -305,7 +310,7 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
                 imageView.setImageResource(icon);
             }
             imageView.setVisibility(VISIBLE);
-            textView.setPadding(checkViewLeft ? (checkView != null ? dp(43) : 0) : dp(icon != 0 || iconDrawable != null ? 43 : 0), 0, checkViewLeft ? dp(icon != 0 || iconDrawable != null ? 43 : 0) : (checkView != null ? dp(43) : 0), 0);
+            textView.setPadding(checkViewLeft ? (checkView != null ? dp(MENU_LABEL_GAP_DP) : 0) : dp(icon != 0 || iconDrawable != null ? MENU_LABEL_GAP_DP : 0), 0, checkViewLeft ? dp(icon != 0 || iconDrawable != null ? MENU_LABEL_GAP_DP : 0) : (checkView != null ? dp(MENU_LABEL_GAP_DP) : 0), 0);
         } else {
             iconResId = 0;
             imageView.setVisibility(INVISIBLE);
@@ -315,7 +320,7 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
 
     public void setTextAndIcon(CharSequence text, ImageLocation imageLocation, String imageFilter, Drawable thumb, Object parentObject) {
         textView.setText(text);
-        textView.setPadding(checkViewLeft ? (checkView != null ? dp(43) : 0) : dp(43), 0, checkViewLeft ? dp(43) : (checkView != null ? dp(43) : 0), 0);
+        textView.setPadding(checkViewLeft ? (checkView != null ? dp(MENU_LABEL_GAP_DP) : 0) : dp(MENU_LABEL_GAP_DP), 0, checkViewLeft ? dp(MENU_LABEL_GAP_DP) : (checkView != null ? dp(MENU_LABEL_GAP_DP) : 0), 0);
         if (backupImageView == null) {
             backupImageView = new BackupImageView(getContext());
             backupImageView.setRoundRadius(dp(5));
@@ -471,7 +476,7 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
             ThemeBind.textColor(subtextView, Theme.key_groupcreate_sectionText, resourcesProvider);
             subtextView.setVisibility(GONE);
             subtextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-            subtextView.setPadding(LocaleController.isRTL ? 0 : dp(43), 0, LocaleController.isRTL ? dp(43) : 0, 0);
+            subtextView.setPadding(LocaleController.isRTL ? 0 : dp(MENU_LABEL_GAP_DP), 0, LocaleController.isRTL ? dp(MENU_LABEL_GAP_DP) : 0, 0);
             addView(subtextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL, 0, 10, 0, 0));
         }
         boolean visible = !TextUtils.isEmpty(text);

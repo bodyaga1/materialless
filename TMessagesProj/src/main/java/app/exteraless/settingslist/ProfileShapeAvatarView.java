@@ -44,6 +44,11 @@ public final class ProfileShapeAvatarView extends BackupImageView {
         invalidate();
     }
 
+    void clearDraftAppearance() {
+        draftFrame = -1;
+        refreshAppearance();
+    }
+
     public void refreshAppearance() {
         if (draftFrame < 0) photoCrop = AvatarPhotoCrop.read();
         invalidate();

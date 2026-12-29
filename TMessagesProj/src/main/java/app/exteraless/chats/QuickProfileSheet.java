@@ -122,6 +122,20 @@ public final class QuickProfileSheet {
                 BadgesRepository.INSTANCE.removeListener(listener);
                 super.onDetachedFromWindow();
             }
+            @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                // Four chips fit the existing wide row. In narrow split-screen,
+                // reduce their width uniformly rather than clip the final seal.
+                int count = getChildCount(), gap = dp(6);
+                if (count > 0 && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+                    int slot = Math.max(0, (MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft()
+                            - getPaddingRight() - count * gap) / count);
+                    for (int i = 0; i < count; i++) {
+                        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) getChildAt(i).getLayoutParams();
+                        lp.width = Math.min(dp(48), slot);
+                    }
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            }
             private void refresh() {
                 removeAllViews();
                 if (!valid.getAsBoolean()) {
@@ -131,7 +145,7 @@ public final class QuickProfileSheet {
                 TLObject current = currentPeer(fragment, peer);
                 List<BadgeDTO> list = visibleBadges(current);
                 setVisibility(list.isEmpty() ? View.GONE : View.VISIBLE);
-                for (int i = 0; i < Math.min(list.size(), MultiBadgeDrawable.MAX); i++) {
+                for (int i = 0; i < Math.min(list.size(), MultiBadgeDrawable.PROFILE_MAX); i++) {
                     BadgeDTO badge = list.get(i);
                     ImageView icon = new ImageView(context) {
                         private final MultiBadgeDrawable drawable = new MultiBadgeDrawable(this, dp(30));
@@ -139,7 +153,7 @@ public final class QuickProfileSheet {
                             drawable.setCurrentAccount(account);
                             drawable.set(new long[]{badge.getDocumentId()}, false);
                             setImageDrawable(drawable);
-                            setScaleType(ScaleType.CENTER);
+                            setScaleType(ScaleType.CENTER_INSIDE);
                         }
                         @Override protected void onAttachedToWindow() {
                             super.onAttachedToWindow();

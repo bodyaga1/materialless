@@ -61,6 +61,7 @@ import org.telegram.ui.Components.SizeNotifierFrameLayout;
 import org.telegram.ui.Components.URLSpanNoUnderline;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -105,6 +106,11 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
 
     /** Only materialless section screens opt into shared palette groups. */
     protected boolean usesMateriallessSectionColors() { return false; }
+
+    /** Screen-specific controls that also belong to a colored preference card. */
+    protected int[] materiallessExtraSectionTypes() { return new int[0]; }
+
+    private int[] materiallessExtraTypes = new int[0];
 
     @Override protected RecyclerListView getListViewForSimpleGlass() {
         return materialHeader ? listView : null;
@@ -178,9 +184,12 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
         // При sectionRadius == 0 — стоковый плоский вид (карточки визуально отсутствуют).
         listView.setSettingsSections(true);
         if (usesMateriallessSectionColors()) {
-            listView.setSettingsGroupTypes(TYPE_HEADER, TYPE_SETTINGS, TYPE_CHECK,
-                    TYPE_NOTIFICATION_CHECK, TYPE_DETAIL_SETTINGS, TYPE_TEXT, TYPE_CHECKBOX,
-                    TYPE_RADIO, TYPE_CHECK2, TYPE_CHECKBOX2);
+            int[] standardTypes = {TYPE_SETTINGS, TYPE_CHECK, TYPE_NOTIFICATION_CHECK,
+                    TYPE_DETAIL_SETTINGS, TYPE_TEXT, TYPE_CHECKBOX, TYPE_RADIO, TYPE_CHECK2, TYPE_CHECKBOX2};
+            materiallessExtraTypes = materiallessExtraSectionTypes();
+            int[] groupTypes = Arrays.copyOf(standardTypes, standardTypes.length + materiallessExtraTypes.length);
+            System.arraycopy(materiallessExtraTypes, 0, groupTypes, standardTypes.length, materiallessExtraTypes.length);
+            listView.setSettingsGroupTypes(TYPE_HEADER, groupTypes);
         }
         if (listView.hasMaterialSettings()) {
             fragmentView.setBackgroundColor(new app.exteraless.settingslist.ExpressiveStyle(getResourceProvider()).canvas);
@@ -580,6 +589,15 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
                 if (isSectionContent(viewType) || viewType == TYPE_HEADER || viewType == TYPE_SHADOW
                         || viewType == TYPE_INFO_PRIVACY) {
                     holder.itemView.setBackground(null);
+                } else {
+                    // The list owns the colored surface of opted-in custom controls,
+                    // not the solid background they use in the classic layout.
+                    for (int type : materiallessExtraTypes) {
+                        if (type == viewType && holder.itemView.getBackground() instanceof android.graphics.drawable.ColorDrawable) {
+                            holder.itemView.setBackground(null);
+                            break;
+                        }
+                    }
                 }
                 return;
             }

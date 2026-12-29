@@ -94,6 +94,12 @@ import xyz.nextalone.nagram.helper.DoubleTap;
  */
 public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity {
 
+    @Override
+    protected int[] materiallessExtraSectionTypes() {
+        return new int[]{TYPE_STICKER_SIZE, TYPE_STICKER_SHAPE, TYPE_DOUBLE_TAP, TYPE_SET_REACTION,
+                TYPE_EXPANDABLE_SWITCH, TYPE_ROUND_CHECK};
+    }
+
     public static final int SCREEN_CHATS = 0;
     public static final int SCREEN_MENUS = 1;
     public static final int SCREEN_MEDIA = 2;

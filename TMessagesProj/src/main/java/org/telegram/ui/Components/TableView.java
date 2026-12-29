@@ -261,8 +261,8 @@ public class TableView extends TableLayout implements Theme.Colorable {
             TLRPC.EmojiStatus emoji_status;
             if (did > 0) {
                 TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(did);
-                emoji_status = user != null ? user.emoji_status : null;
-                isPremium = user != null && user.premium;
+                emoji_status = app.exteraless.premium.SharedLocalPremium.nameStatus(user);
+                isPremium = app.exteraless.premium.SharedLocalPremium.showNameStar(user);
             } else {
                 TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-did);
                 emoji_status = chat != null ? chat.emoji_status : null;
@@ -283,7 +283,16 @@ public class TableView extends TableLayout implements Theme.Colorable {
             emojiDrawable.setColor(color);
         };
         updateStatus.run(null);
-        textView.setRightDrawable(emojiDrawable);
+        textView.addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(@NonNull View v) {
+                updateStatus.run(null);
+                TLRPC.User user = did > 0 ? MessagesController.getInstance(currentAccount).getUser(did) : null;
+                if (user != null && user.premium) app.exteraless.premium.SharedLocalPremium.loadNameDecoration(user, () -> {
+                    if (textView.isAttachedToWindow()) updateStatus.run(null);
+                });
+            }
+            @Override public void onViewDetachedFromWindow(@NonNull View v) {}
+        });
         NotificationCenter.getInstance(currentAccount).listen(textView, NotificationCenter.updateInterfaces, updateStatus);
         NotificationCenter.getInstance(currentAccount).listen(textView, NotificationCenter.userEmojiStatusUpdated, updateStatus);
         textView.setText(ssb);

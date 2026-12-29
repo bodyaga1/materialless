@@ -66,7 +66,7 @@ record ProfileStudioIdentity(String name, long pattern, long status, boolean col
                 if (badge == null || badge.getDocumentId() <= 0
                         && !app.exteraless.badges.SupporterBadge.isDisplayId(badge.getDocumentId())) continue;
                 badges.add(new Badge(badge.getDocumentId(), badge.getText()));
-                if (badges.size() == MultiBadgeDrawable.MAX) break;
+                if (badges.size() == MultiBadgeDrawable.PROFILE_MAX) break;
             }
         }
         long document = DialogObject.getEmojiStatusDocumentId(status);

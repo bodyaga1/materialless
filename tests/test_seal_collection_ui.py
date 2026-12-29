@@ -27,7 +27,11 @@ def test_main_seal_choice_and_previews():
     settings = (JAVA / "app/exteraless/settings/MateriallessSettingsActivity.java").read_text()
     assert "Badge" in screen and "collectionOf(owner)" in screen
     assert "if (own())" in screen and "toggleProfile(badge)" in screen
-    assert "selected.size() >= 3" in screen
+    assert "selected.size() >= BadgesRepository.MAX_PROFILE_SEALS" in screen
+    assert "В профиле уже четыре печати" in screen and "Four seals in your profile" in screen
+    assert 'tr("В профиле: ", "In profile: ")' in screen
+    assert "array.length() > BadgesRepository.MAX_PROFILE_SEALS" in preference
+    assert "selected.size() > BadgesRepository.MAX_PROFILE_SEALS" in preference
     assert "seal.setOnClickListener(v -> open.run())" in screen
     assert "seal.setContinuousShowcase(true)" in screen
     assert "SharedLocalPremium.linkForGifts" in screen
@@ -126,3 +130,19 @@ def test_seal_transfer_consent_and_stale_ownership():
     assert "SealTransferLedger.verify(data.optJSONObject" in ui
     assert "SharedLocalPremium.linkForGifts" in ui
     assert "transferReadyForChoice()" in screen and 'result.done(null, "ownership_pending")' in preferences
+
+
+def test_fourth_profile_seal_is_not_a_legacy_catalogue_or_chat_slot():
+    root = JAVA / "app/exteraless/badges"
+    repo = (root / "BadgesRepository.java").read_text()
+    drawable = (root / "MultiBadgeDrawable.java").read_text()
+    profile = (JAVA / "org/telegram/ui/ProfileActivity.java").read_text()
+    premium = (JAVA / "app/exteraless/premium/SharedLocalPremium.java").read_text()
+    assert "MAX_BADGES = 3" in repo and "MAX_PROFILE_SEALS = 4" in repo
+    assert "Math.min(MAX_BADGES, owned.size())" in java_block(repo, "public synchronized List<SupporterBadge> profileCollectionOf")
+    assert "owned.contains(badge)" in repo and "result.size() == MAX_PROFILE_SEALS" in repo
+    assert "visibleBadges(result, MAX_BADGES)" in java_block(repo, "public synchronized List<BadgeDTO> displayBadgesOf")
+    assert "profile ? PROFILE_MAX : MAX" in drawable
+    assert "this(parent, sizePx, cacheType, false)" in drawable
+    assert "CACHE_TYPE_KEYBOARD, true)" in java_block(profile, "private Drawable getBadgeDrawable")
+    assert '"&profile_limit=4"' in premium

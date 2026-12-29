@@ -588,7 +588,7 @@ public class TodoItemMenu extends Dialog {
 
         MessageSeenView messageSeenView;
         if (showMessageSeen) {
-            messageSeenView = new MessageSeenView(getContext(), chatActivity.getCurrentAccount(), message, chatActivity.currentChat);
+            messageSeenView = new MessageSeenView(getContext(), chatActivity.getCurrentAccount(), message, chatActivity.currentChat, resourcesProvider);
             FrameLayout messageSeenLayout = new FrameLayout(getContext());
             messageSeenLayout.addView(messageSeenView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 36));
             MessageSeenView finalMessageSeenView = messageSeenView;

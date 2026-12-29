@@ -7253,6 +7253,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         deleteItem = actionMode.addItemWithWidth(delete, R.drawable.msg_delete, dp(48), LocaleController.getString(R.string.Delete));
 
         ActionBarMenuItem otherItem = actionMode.addItemWithWidth(0, R.drawable.ic_ab_other, dp(48), LocaleController.getString(R.string.AccDescrMoreOptions));
+        // The selection overflow is an ordinary ActionBar item, not a SimpleActionBar item.
+        // Give it the same full-screen anchored morph as the chat's action-mode overflow.
+        if (ActionBarPopupWindow.usesLiquidHeaderStyle()) {
+            otherItem.setSubMenuOverlayProvider(this::getSimpleMenuOverlay);
+        }
         // Separate-button action menus already supply the trailing inset in onMeasure.
         if (!usesSeparateDialogHeaderButtons()) {
             actionMode.addView(new View(getContext()), LayoutHelper.createLinear(
@@ -7862,6 +7867,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public boolean onBackPressed(boolean invoked) {
+        if (actionBar != null && actionBar.getOpenMenuOverlay() != null) {
+            if (invoked) actionBar.closeMenuOverlay(true);
+            return false;
+        }
         // Сначала закрывается шторка.
         if (drawerContainer() != null && drawerContainer().isDrawerOpen()) {
             if (invoked) {
@@ -14366,7 +14375,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     private void showItemOptions() {
         ItemOptions io = ItemOptions.makeOptions(this, optionsItem, true);
-        final boolean animateHeaderPopup = headerPlateOn && !isArchive();
+        final boolean animateHeaderPopup = headerPlateOn && ActionBarPopupWindow.usesLiquidHeaderStyle();
         io.setColors(getThemedColor(Theme.key_actionBarDefaultTitle), getThemedColor(Theme.key_actionBarDefaultTitle));
         if (Theme.getActiveTheme().isMonet()) {
             io.setSelectorColor(getThemedColor(Theme.key_dialogButtonSelector));
@@ -14414,7 +14423,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 });
             }
             io.show();
-            io.setTranslationY(-dp(64));
+            if (!animateHeaderPopup) io.setTranslationY(-dp(64));
             return;
         }
 
@@ -14422,7 +14431,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             io.add(R.drawable.msg_customize, getString(R.string.ArchiveSettings), () -> presentFragment(new ArchiveSettingsActivity()));
             io.add(R.drawable.msg_help, getString(R.string.HowDoesItWork), this::showArchiveHelp);
             io.show();
-            io.setTranslationY(-dp(64));
+            if (!animateHeaderPopup) io.setTranslationY(-dp(64));
             return;
         }
 

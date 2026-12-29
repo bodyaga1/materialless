@@ -312,7 +312,17 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
      */
     @Override
     protected void measureChildWithMargins(View child, int parentWidthMeasureSpec, int widthUsed, int parentHeightMeasureSpec, int heightUsed) {
-        if (separateGlassButtons && child instanceof ChatAvatarContainer && chatAvatarContainer == null
+        if (separateGlassButtons && child instanceof ChatAvatarContainer avatar && avatar.hasSeparatedCenteredHeader()
+                && child.getLayoutParams() instanceof MarginLayoutParams lp) {
+            if (!isSearchActive()) {
+                lp.leftMargin = (int) getTitlePlateVisibleLeft();
+                // The container occupies the title plus avatar slot, not the
+                // back button. A real extra action, if present, keeps its slot.
+                final int menuWidth = menuHasVisibleItems() && menu != null ? menu.getMeasuredWidth() : 0;
+                lp.rightMargin = app.exteraless.appearance.ChatHeaderUiHelper.getCenteredChatRightMargin(menuWidth);
+                avatar.setTranslationX(0);
+            }
+        } else if (separateGlassButtons && child instanceof ChatAvatarContainer && chatAvatarContainer == null
                 && child.getLayoutParams() instanceof MarginLayoutParams
                 && menu != null && !isSearchActive()) {
             final MarginLayoutParams lp = (MarginLayoutParams) child.getLayoutParams();
@@ -634,6 +644,15 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     public boolean getMenuItemGlassRect(ActionBarMenuItem item, RectF out) {
         final int p = dp(6);
         final int s = dp(46);
+        final ChatAvatarContainer centeredAvatar = findGlassAvatarContainer();
+        final View avatarView = getGlassMenuAvatarView(centeredAvatar);
+        if (separateGlassButtons && centeredAvatar != null && centeredAvatar.hasSeparatedCenteredHeader()
+                && avatarView != null && item.getAnchor() == avatarView) {
+            final float cx = centeredAvatar.getX() + avatarView.getX() + avatarView.getWidth() / 2f;
+            final float cy = centeredAvatar.getY() + avatarView.getY() + avatarView.getHeight() / 2f;
+            out.set(cx - s / 2f, cy - s / 2f, cx + s / 2f, cy + s / 2f);
+            return false;
+        }
         if (item.getParent() == menu && !usesCornerMenu() && !separateGlassButtons && glassDrawableMenu != null && !doNotDrawGlassMenu && !glassOnlyBack
                 && searchFactor == 0 && getActionModeFactor() == 0 && !glassDrawableMenu.getBounds().isEmpty()) {
             out.set(glassDrawableMenu.getBounds());
@@ -644,10 +663,14 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             out.left = Math.max(out.left, out.right - s);
             return false;
         }
-        final float half = s / 2f;
         final View itemMenu = (View) item.getParent();
+        // Compact selection actions can be narrower than 46dp, and their
+        // padding includes status-bar space. Use exactly the drawn circle.
+        final boolean selection = itemMenu != null && itemMenu == actionMode;
+        final float half = (selection ? Math.min(s, item.getWidth()) : s) / 2f;
         final float cx = (itemMenu != null ? itemMenu.getX() : 0) + item.getX() + item.getWidth() / 2f;
-        final float cy = getHeight() - extraHeight - (getCurrentActionBarHeight() + s) / 2f + half;
+        final float cy = selection ? itemMenu.getY() + itemMenu.getPaddingTop() + (itemMenu.getHeight() - itemMenu.getPaddingTop()) / 2f
+                : getHeight() - extraHeight - (getCurrentActionBarHeight() + s) / 2f + half;
         out.set(cx - half, cy - half, cx + half, cy + half);
         return false;
     }
@@ -1312,6 +1335,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                         View child = getChildAt(i);
                         if (!(child instanceof ActionBarMenuItem item) || item.getIconView() == null
                                 || child.getVisibility() != VISIBLE || child.getAlpha() <= 0) continue;
+                        if (item == openMenuItem && openMenuOverlay != null && openMenuOverlay.takesAnchorSurface()) continue;
                         int radius = Math.min(size, child.getWidth()) / 2;
                         if (radius <= 0) continue;
                         int cx = Math.round(child.getX() + child.getWidth() / 2f);
@@ -2696,6 +2720,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 boolean contains = false;
                 contains |= glassDrawable != null && glassDrawable.getBounds().contains(x, y);
                 contains |= !drawGlassMiddlePill && child == chatAvatarContainer;
+                contains |= separateGlassButtons && chatAvatarContainer.hasSeparatedCenteredHeader()
+                        && glassDrawableMenu != null && glassDrawableMenu.getBounds().contains(x, y);
                 if (child != null && child != chatAvatarContainer) {
                     contains |= glassDrawableBack != null && glassDrawableBack.getBounds().contains(x, y);
                     contains |= glassDrawableMenu != null && glassDrawableMenu.getBounds().contains(x, y);
@@ -3244,7 +3270,26 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             if (right > left) drawSolidShape(canvas, left, t, right, b, p, Math.max(searchFactor, titlesContainer.getAlpha()));
         }
         if (!suppressIdlePills && !selecting && glassDrawable != null && drawGlassMiddlePill && !glassOnlyBack && drawGlassTitle && !hideGlassPills) {
-            if (centerTitleAndGlass && titleTextView[0] != null && titleTextView[0].getVisibility() == View.VISIBLE) {
+            final ChatAvatarContainer centeredAvatar = separateStyle ? findGlassAvatarContainer() : null;
+            final View avatarView = centeredAvatar != null && centeredAvatar.hasSeparatedCenteredHeader()
+                    ? getGlassMenuAvatarView(centeredAvatar) : null;
+            if (avatarView != null) {
+                // iOS: the title and the avatar are separate opaque islands.
+                // These bounds come from the same measured container as their
+                // touch targets, even when another header action is present.
+                centeredAvatar.setTranslationX(0);
+                final int left = centeredAvatar.getLeft() - p;
+                final int idleRight = centeredAvatar.getLeft()
+                        + app.exteraless.appearance.ChatHeaderUiHelper.getCenteredChatTitleWidth(centeredAvatar.getWidth()) + p;
+                final int right = Math.max(left, searchPlateRight(idleRight, getWidth() - edgeMargin + p));
+                glassDrawable.setBounds(left, t, right, b);
+                if (!doNotDrawCenterGlass) drawSolidShape(canvas, left, t, right, b, p, 1f);
+                final int avatarLeft = centeredAvatar.getLeft() + avatarView.getLeft();
+                if (glassDrawableMenu != null) glassDrawableMenu.setBounds(avatarLeft - p, t, avatarLeft + s + p, b);
+                if (openMenuItem == null || openMenuItem.getAnchor() != avatarView) {
+                    drawSolidShape(canvas, avatarLeft - p, t, avatarLeft + s + p, b, p, centeredAvatar.getAlpha());
+                }
+            } else if (centerTitleAndGlass && titleTextView[0] != null && titleTextView[0].getVisibility() == View.VISIBLE) {
                 int availableLeft = Math.max(0, stretchedLeft);
                 int availableRight = Math.max(availableLeft, Math.min(getWidth(), stretchedRight));
                 int titleWidth = Math.min(availableRight - availableLeft,

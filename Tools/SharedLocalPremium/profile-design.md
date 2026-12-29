@@ -1,0 +1,24 @@
+# Shared profile design (v1)
+
+Independent of Local Premium and seal ownership. The authenticated owner must explicitly opt in from Settings → materialless → Appearance → Share profile design. The existing bot session is reused if available; otherwise the disclosure explicitly approves a single service-bot linking command. Opt-out removes the public row; local design remains saved. Unknown servers return 404 on writes: the app shows that synchronization is not confirmed, while ordinary local appearance still works.
+
+## Deployment order
+
+1. Apply `profile-design.sql` to the **existing SharedLocalPremium D1 database** bound as `DB` by the worker (idempotent migration, no changes to older `profiles`, `sessions`, gifts or seal tables). The existing `emoji-status.sql` migration is a prerequisite already used by the current Worker.
+2. Deploy updated `worker.js` to the existing SharedLocalPremium service with all current routes/bindings/secrets unchanged. Deploy database migration **before** worker because `/v1/profiles/{id}` now joins `ml_profile_designs`. Never create a new worker or change service credentials for this feature.
+3. For an explicitly consenting test account, verify PUT/GET/DELETE, existing appearance/reactions/seal functionality, second-account viewing and existing Local Premium removal. Do not copy test fixtures or tokens to production.
+
+## API
+
+`PUT /v1/me/profile-design` uses the session's Telegram owner ID, never a caller-provided ID. The body must contain exactly six numeric presentation fields:
+
+- `design_style`: the validated current Profile Studio packed style (including all eight cover layers, accent and avatar position).
+- `design_shape`: stable selectable avatar contour ID.
+- `design_frame`: validated avatar frame style, width and palette/custom color.
+- `design_crop`: validated draw-time zoom and pan; no photo is uploaded.
+- `design_palette`: 0/1 avatar-derived palette selection.
+- `design_hide_star`: 0/1 Premium star visibility preference; it neither changes Telegram Premium entitlement nor removes genuine server emoji statuses.
+
+`DELETE /v1/me/profile-design` removes only the authenticated owner's presentation row. Both return `{ "ok": true, "profile_design_version": 1 }` only after successful DB mutation. `GET /v1/profiles/{id}` gains these six nullable columns; existing Local Premium appearance fields remain unchanged. The design is intentionally public to clients that know the user's ID; it contains no messages, photos, private device settings, other-peer customization or Telegram authorization data. No enumeration endpoint is provided.
+
+Clients before this feature ignore the new fields. New clients disable shared rendering when the row is absent or invalid; propagation is subject to the existing five-minute per-peer appearance cache and normal visible-profile refresh. Other Telegram clients cannot display this materialless-specific metadata. Existing local per-peer overrides take precedence over a remote user's shared style/shape/frame.

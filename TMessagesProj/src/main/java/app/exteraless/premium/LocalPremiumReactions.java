@@ -4,6 +4,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
 import org.telegram.messenger.MessagesController;
@@ -17,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,7 +48,60 @@ public final class LocalPremiumReactions {
     }
 
     public static boolean canChoose(int account, MessageObject message) {
-        return NekoConfig.localPremium.Bool() && !UserConfig.getInstance(account).isPremium() && key(account, message) != null;
+        return canChoose(account, message, 0);
+    }
+
+    public static boolean canChoose(int account, MessageObject message, long emoji) {
+        if (!NekoConfig.localPremium.Bool() || UserConfig.getInstance(account).isPremium()) return false;
+        if (message != null && message.getDialogId() < 0) {
+            return groupKey(account, message) != null && allowsGroupEmoji(account, message, emoji);
+        }
+        return key(account, message) != null;
+    }
+
+    public static boolean shouldHandle(int account, MessageObject message, long emoji) {
+        return canChoose(account, message, emoji) &&
+                (message.getDialogId() > 0 || !hasTelegramEmoji(message.messageOwner.reactions, emoji));
+    }
+
+    // Local visual reactions must not circumvent the group administrator's reaction policy.
+    private static boolean allowsGroupEmoji(int account, MessageObject message, long emoji) {
+        TLRPC.ChatFull full = MessagesController.getInstance(account).getChatFull(-message.getDialogId());
+        if (full == null) return false;
+        if (full.available_reactions instanceof TLRPC.TL_chatReactionsAll all) return all.allow_custom;
+        if (full.available_reactions instanceof TLRPC.TL_chatReactionsSome some) {
+            for (TLRPC.Reaction reaction : some.reactions) {
+                if (reaction instanceof TLRPC.TL_reactionCustomEmoji custom &&
+                        (emoji == 0 || custom.document_id == emoji)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static String groupKey(int account, MessageObject message) {
+        if (message == null || message.currentAccount != account ||
+                UserConfig.getInstance(account).getClientUserId() <= 0 ||
+                message.getDialogId() >= 0 || !(message.messageOwner instanceof TLRPC.TL_message) ||
+                message.getId() <= 0 || message.scheduled || !message.isReactionsAvailable() ||
+                message.isSecretMedia() || message.isSecret() || message.isAyuDeleted() ||
+                message.isForwardedChannelPost() || message.messageOwner.noforwards) return null;
+        MessagesController controller = MessagesController.getInstance(account);
+        TLRPC.Chat chat = controller.getChat(-message.getDialogId());
+        if (controller.isFrozen() || controller.isPeerNoForwards(message.getDialogId()) ||
+                !ChatObject.isInChat(chat) || ChatObject.isKickedFromChat(chat) || ChatObject.isMonoForum(chat) ||
+                !ChatObject.canUserDoAction(chat, ChatObject.ACTION_SEND_REACTIONS)) return null;
+        return groupIdentity(message);
+    }
+
+    private static String groupIdentity(MessageObject message) {
+        return message.getDialogId() + ":" + message.getId() + ":" + message.messageOwner.date;
+    }
+
+    public static int toggleGroup(int account, MessageObject message, long emoji) {
+        if (emoji <= 0 || message == null || message.getDialogId() >= 0 ||
+                !shouldHandle(account, message, emoji)) return -1;
+        String id = groupKey(account, message);
+        return id == null ? -1 : GroupVisualReactions.toggle(UserConfig.getInstance(account).getClientUserId(), id, emoji);
     }
 
     public static void confirmLink(BaseFragment fragment, SharedLocalPremium.Result result) {
@@ -113,6 +168,16 @@ public final class LocalPremiumReactions {
     }
 
     private static List<LocalReaction> entries(int account, MessageObject message) {
+        if (message == null) return null;
+        if (message.getDialogId() < 0) {
+            if (!canChoose(account, message)) return null;
+            long self = UserConfig.getInstance(account).getClientUserId();
+            String key = groupKey(account, message);
+            if (key == null) return null;
+            long emoji = GroupVisualReactions.get(self, key);
+            return emoji > 0 && allowsGroupEmoji(account, message, emoji)
+                    ? Collections.singletonList(new LocalReaction(self, emoji)) : null;
+        }
         if (reactionsByChat.isEmpty()) return null;
         Map<String, List<LocalReaction>> chat = reactionsByChat.get(new ChatKey(
                 UserConfig.getInstance(account).getClientUserId(), message.getDialogId()));
@@ -120,6 +185,10 @@ public final class LocalPremiumReactions {
     }
 
     public static void refresh(int account, long peer, Consumer<Boolean> result) {
+        if (!supportsPeer(account, peer)) {
+            result.accept(false);
+            return;
+        }
         ChatKey chat = new ChatKey(UserConfig.getInstance(account).getClientUserId(), peer);
         SharedLocalPremium.requestReactions(account, peer, null, (data, error) -> {
             if (data == null || UserConfig.getInstance(account).getClientUserId() != chat.self()) {
@@ -178,6 +247,12 @@ public final class LocalPremiumReactions {
 
     public static boolean isLocalButton(int account, MessageObject message, long emoji) {
         if (hasTelegramEmoji(message.messageOwner.reactions, emoji)) return false;
+        // A stale local bubble must never turn into a real Telegram reaction on tap
+        // if permissions or Local Premium have changed since that bubble was drawn.
+        if (message.getDialogId() < 0 && message.currentAccount == account) {
+            long owner = UserConfig.getInstance(account).getClientUserId();
+            return owner > 0 && GroupVisualReactions.get(owner, groupIdentity(message)) == emoji;
+        }
         List<LocalReaction> entries = entries(account, message);
         return entries != null && entries.stream().anyMatch(entry -> entry.emoji == emoji);
     }
@@ -199,6 +274,11 @@ public final class LocalPremiumReactions {
         if (official != null) {
             combined.results.addAll(official.results);
             combined.recent_reactions.addAll(official.recent_reactions);
+            combined.top_reactors.addAll(official.top_reactors);
+            combined.flags = official.flags;
+            combined.min = official.min;
+            combined.can_see_list = official.can_see_list;
+            combined.reactions_as_tags = official.reactions_as_tags;
         }
         Map<Long, TLRPC.ReactionCount> counters = new LinkedHashMap<>();
         for (LocalReaction entry : entries) {
