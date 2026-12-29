@@ -102,12 +102,15 @@ public final class ChatCardStyle {
     }
 
     public static int backdropColor(Theme.ResourcesProvider provider) {
-        final int background = Theme.getColor(Theme.key_windowBackgroundWhite, provider);
-        if (!hasCustomBackdrop()) return background;
+        return backdropColor(provider, hasCustomBackdrop() ? getBackdropPreset() : BACKDROP_THEME);
+    }
 
+    /** Preview a preset without changing the saved setting. */
+    public static int backdropColor(Theme.ResourcesProvider provider, int preset) {
+        final int background = Theme.getColor(Theme.key_windowBackgroundWhite, provider);
         final boolean dark = ColorUtils.calculateLuminance(background) < .5;
         final int neutral = dark ? android.graphics.Color.BLACK : android.graphics.Color.WHITE;
-        switch (getBackdropPreset()) {
+        switch (preset) {
             case BACKDROP_NEUTRAL:
                 return ColorUtils.blendARGB(background, neutral, .24f);
             case BACKDROP_TONAL:
@@ -116,7 +119,7 @@ public final class ChatCardStyle {
                 final int tinted = ColorUtils.blendARGB(background, colors.primaryContainer, .07f);
                 final double baseLightness = ColorUtils.calculateLuminance(background);
                 final double tintLightness = ColorUtils.calculateLuminance(tinted);
-                final double midpoint = (baseLightness + ColorUtils.calculateLuminance(cardColor(provider))) * .5;
+                final double midpoint = (baseLightness + ColorUtils.calculateLuminance(cardColor(provider, preset))) * .5;
                 return (dark ? tintLightness <= midpoint : tintLightness >= midpoint) ? tinted : background;
             case BACKDROP_CONTRAST:
                 return ColorUtils.blendARGB(background, neutral, .55f);
@@ -137,9 +140,12 @@ public final class ChatCardStyle {
 
     /** Цвет плитки: фон списка, чуть сдвинутый к цвету текста (светлее на тёмной теме, темнее на светлой). */
     public static int cardColor(Theme.ResourcesProvider resourcesProvider) {
+        return cardColor(resourcesProvider, getBackdropPreset());
+    }
+
+    public static int cardColor(Theme.ResourcesProvider resourcesProvider, int preset) {
         final int bg = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
         final int fg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
-        int preset = getBackdropPreset();
         float separation = preset == BACKDROP_CONTRAST ? .17f : preset == BACKDROP_THEME ? .07f : .11f;
         return ColorUtils.blendARGB(bg, fg, separation);
     }

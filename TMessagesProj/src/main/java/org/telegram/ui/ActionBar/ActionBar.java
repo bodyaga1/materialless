@@ -453,6 +453,14 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         invalidate();
     }
 
+    private boolean groupChatHeaderActions;
+
+    /** Some headers have a semantic, paired group even when other toolbar buttons are separate. */
+    public void setGroupChatHeaderActions(boolean group) {
+        groupChatHeaderActions = group;
+        invalidate();
+    }
+
     public void setAlignChatMenuToEdge(boolean align) {
         alignChatMenuToEdge = align;
         requestLayout();
@@ -1883,7 +1891,12 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
             if (glassMode && menu != null) {
                 if (separateGlassButtons) {
-                    menu.setTranslationX(dp(3) - app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin());
+                    // The edge-aligned menu is positioned from its actual action bounds
+                    // during layout, including while its old search field fades out.
+                    // Do not restore the approximate offset on the final animator frame.
+                    if (!alignChatMenuToEdge || visible) {
+                        menu.setTranslationX(dp(3) - app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin());
+                    }
                 } else {
                     menu.setTranslationX(-lerp((float) dp(10), dp(5), searchFieldVisibleAlpha));
                 }
@@ -2281,6 +2294,23 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         isMenuOffsetSuppressed = menuOffsetSuppressed;
     }
 
+    /** Right edge of the actual action pills, before their common transition offset. */
+    private int getUnshiftedMenuPillRight() {
+        int pillRight = Integer.MIN_VALUE;
+        for (int i = 0; i < menu.getChildCount(); i++) {
+            if (menu.getChildAt(i) instanceof ActionBarMenuItem item
+                    && item.getVisibility() == VISIBLE && item.getWidth() > 0) {
+                pillRight = Math.max(pillRight, Math.round(item.getLeft() + item.getWidth() / 2f) + menuPillRadius(item.getWidth()));
+            }
+        }
+        return pillRight;
+    }
+
+    /** The same right boundary in both closing layouts (full search width and wrap content). */
+    private int getMenuPillEdgeOffset(int menuLeft, int pillRight) {
+        return getMeasuredWidth() - app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() - menuLeft - pillRight;
+    }
+
     int prevWidth;
 
     @Override
@@ -2304,17 +2334,21 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         if (menu != null && menu.getVisibility() != GONE) {
             int menuLeft = menu.searchFieldVisible() ? dp(menuOccupyBack ? 0 : AndroidUtilities.isTablet() ? 74 : 66) : (getMeasuredWidth()) - menu.getMeasuredWidth();
             menu.layout(menuLeft, additionalTop, menuLeft + menu.getMeasuredWidth(), additionalTop + menu.getMeasuredHeight());
-            if (alignChatMenuToEdge && separateGlassButtons && !isSearchActive()) {
-                int pillRight = Integer.MIN_VALUE;
-                for (int i = 0; i < menu.getChildCount(); i++) {
-                    if (menu.getChildAt(i) instanceof ActionBarMenuItem item
-                            && item.getVisibility() == VISIBLE && item.getWidth() > 0) {
-                        pillRight = Math.max(pillRight, menuLeft + Math.round(item.getX())
-                                + item.getWidth() / 2 + menuPillRadius(item.getWidth()));
-                    }
-                }
+            if (alignChatMenuToEdge && separateGlassButtons && !isSearchFieldVisible) {
+                final int pillRight = getUnshiftedMenuPillRight();
                 if (pillRight != Integer.MIN_VALUE) {
-                    menu.setTranslationX(getMeasuredWidth() - app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() - pillRight);
+                    final int edgeOffset = getMenuPillEdgeOffset(menuLeft, pillRight);
+                    if (menu.searchFieldVisible() && !isMenuOffsetSuppressed) {
+                        // Closing: the invisible-to-be search field is still taking space.
+                        // Leave that field at its search position and anchor only the native
+                        // action children. Once it is gone, wrapping the menu changes neither
+                        // their on-screen location nor their shared pill.
+                        final int searchOffset = dp(3) - app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
+                        menu.setTranslationX(searchOffset);
+                        menu.translateXItems(edgeOffset - searchOffset);
+                    } else if (!menu.searchFieldVisible()) {
+                        menu.setTranslationX(edgeOffset);
+                    }
                 }
             }
         }
@@ -3371,7 +3405,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 }
             }
         }
-        final boolean groupHeaderButtons = app.exteraless.features.BuiltInFeatures.groupHeaderButtons();
+        final boolean groupHeaderButtons = groupChatHeaderActions || app.exteraless.features.BuiltInFeatures.groupHeaderButtons();
         if (groupHeaderButtons) headerButtonPills.reset();
         if (separate && !suppressIdlePills) {
             final float hasItems = animatorHasMenuItems.getFloatValue();

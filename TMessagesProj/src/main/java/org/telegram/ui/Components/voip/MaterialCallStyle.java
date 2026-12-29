@@ -88,6 +88,30 @@ public final class MaterialCallStyle {
                 control(21, palette.surface(), palette.foreground()), x, y, x, y));
     }
 
+    /** Group-call header shares the global header geometry without changing previews. */
+    public static void alignGroupHeaderBack(android.widget.ImageView button, Palette palette) {
+        if (button == null || button.getWidth() == 0 || button.getHeight() == 0) return;
+        button.setScaleX(1f);
+        button.setScaleY(1f);
+        int side = Math.min(dp(46), Math.min(button.getWidth(), button.getHeight()));
+        int x = (button.getWidth() - side) / 2;
+        int y = (button.getHeight() - side) / 2;
+        button.setTranslationX(app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() - button.getLeft() - x);
+        button.setBackground(new android.graphics.drawable.InsetDrawable(
+                control(23, palette.surface(), palette.foreground()), x, y,
+                button.getWidth() - side - x, button.getHeight() - side - y));
+        button.setPadding(0, 0, 0, 0);
+        button.setColorFilter(palette.foreground());
+    }
+
+    /** The row draws the common fill; each action retains an independent ripple. */
+    public static void groupHeaderAction(org.telegram.ui.ActionBar.ActionBarMenuItem item, Palette palette, boolean joined) {
+        if (item == null) return;
+        item.setBackground(new android.graphics.drawable.InsetDrawable(
+                control(23, joined ? Color.TRANSPARENT : palette.surface(), palette.foreground()), 0, dp(1), 0, dp(1)));
+        item.setIconColor(palette.foreground());
+    }
+
     static void attachBroadcastControls(android.widget.FrameLayout host, LinearLayout sources,
                                         TextView start, Palette palette) {
         host.removeView(sources);

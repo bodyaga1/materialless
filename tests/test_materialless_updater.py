@@ -578,7 +578,9 @@ public class SaveHeaderTest {
             rows += source[search_start:search_end]
         rows += java_block(source, "public static MateriallessSettingsActivity forRow(")
         for name in ("private static String musicPlayerStyleTitle(", "private static String[] musicPlayerStyleNames(",
-                     "private void chooseMusicPlayerStyle(", "private static String longRoundMinuteLabel("):
+                     "private void showInterfaceChoice(", "private void chooseMusicPlayerStyle(", "private void chooseCardSize(",
+                     "private void chooseScrollBlurStrength(", "private void choosePlateStyle(", "private void chooseSplashSpeed(",
+                     "private static String longRoundMinuteLabel("):
             rows += java_block(source, name)
         rows = rows.replace("getParentLayout()", "layout()")
         harness = (ROOT / "tests/updater/SettingsNavigationTest.java").read_text(encoding="utf-8")
@@ -594,10 +596,10 @@ public class SaveHeaderTest {
                 "org/telegram/messenger/NotificationCenter.java": "package org.telegram.messenger;public class NotificationCenter {public static int localFolderIconsChanged=1;public static NotificationCenter getInstance(int a){return new NotificationCenter();}public void postNotificationName(int id){}}",
                 "org/telegram/messenger/MediaDataController.java": "package org.telegram.messenger;public class MediaDataController {public static MediaDataController getInstance(int a){return new MediaDataController();}public void buildShortcuts(){}}",
                 "android/os/Build.java": 'package android.os;public class Build {public static final class VERSION {public static int SDK_INT=37;}public static String MANUFACTURER="Nothing";}',
-                "app/exteraless/settingslist/ExpressiveChoiceDialog.java": """
+                "app/exteraless/settingslist/ExpressiveChoiceSheet.java": """
 package app.exteraless.settingslist;
 import java.util.function.IntConsumer;
-public class ExpressiveChoiceDialog {
+public class ExpressiveChoiceSheet {
     public record Choice(String[] options, int selected, IntConsumer click) {}
     public static Choice create(Object context, Object provider, CharSequence title, String[] names, int selected, IntConsumer onChoice) {
         return new Choice(names, selected, onChoice);
@@ -622,6 +624,7 @@ public class AlertsCreator {
             rows = rows.replace("new app.exteraless.onboarding.MateriallessOnboardingActivity(true)", "new SetupWizard(true)")
             rows = rows.replace("app.exteraless.appearance.FloatingDockStudio", "FloatingDockStudio")
             rows = rows.replace("app.exteraless.appearance.HeaderStylePicker", "HeaderStylePicker")
+            rows = rows.replace("app.exteraless.appearance.LaunchAnimationPicker", "LaunchAnimationPicker")
             rows = rows.replace("app.exteraless.appearance.MaterialMotion", "MaterialMotion")
             rows = rows.replace("app.exteraless.camera.LongRoundConfig", "LongRoundConfig")
             rows = rows.replace("app.exteraless.badges.SupporterSheet", "SupporterSheet")

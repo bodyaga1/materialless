@@ -121,7 +121,7 @@ def test_ios_header_places_avatar_and_title_in_independent_touchable_plates():
     chat = (JAVA / "org/telegram/ui/ChatActivity.java").read_text()
     bar = (JAVA / "org/telegram/ui/ActionBar/ActionBar.java").read_text()
     avatar = (JAVA / "org/telegram/ui/Components/ChatAvatarContainer.java").read_text()
-    assert "if (avatarContainer.hasSeparatedCenteredHeader()) {" in chat
+    assert "if (avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions()) {" in chat
     assert "headerItem.setForceHidden(isTitleCentered() && avatarContainer.hasVisibleAvatar());" in chat
     assert "case MODE_SEARCH, MODE_SAVED, MODE_QUICK_REPLIES, MODE_WELCOME_MESSAGES, MODE_EDIT_BUSINESS_LINK -> false" in chat
     measure = java_block(bar, "protected void measureChildWithMargins(")

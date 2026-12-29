@@ -92,13 +92,15 @@ public class SettingsNavigationTest {
         static boolean centeredProfile(){return expressiveSettings() && avatarPosition==1;}
         static boolean scrollAppear(){return values.getOrDefault(SCROLL_APPEAR,true);}
         static boolean scrollBlur(){return values.getOrDefault(SCROLL_BLUR,true);}
-        static int scrollBlurStrength(){return 1;}
+        static int blur=1; static int scrollBlurStrength(){return blur;}
         static final String NEXT_CHAT_PREVIEW="next_chat_preview";
         static boolean nextChatPreview(){return values.getOrDefault(NEXT_CHAT_PREVIEW, true);}
         static final String EXPRESSIVE_SETTINGS="expressive",INPUT_PLATE="input",INPUT_PLATE_BLUR="blur",HEADER_PLATE="header",HIDE_SHORTCUTS="shortcuts",UNLINKED_STICKERS="unlinked",IN_APP="notifications",HIDE_UNUSED_SETTINGS="unused",HIDE_VIA_BOT="via_bot";
         static final Map<String,Boolean> values=new HashMap<>();
         static boolean bool(String k){return values.getOrDefault(k,false);}
-        static void setBool(String k,boolean v){values.put(k,v);}
+        static final String LARGE_CARDS="large_cards", SCROLL_BLUR_STRENGTH="scroll_blur_strength", PLATE_STYLE="plate_style", SPLASH_SPEED="splash_speed";
+        static void setBool(String k,boolean v){values.put(k,v);if(k.equals(LARGE_CARDS))large=v;}
+        static void setInt(String k,int v){if(k.equals(SCROLL_BLUR_STRENGTH))blur=v;else if(k.equals(PLATE_STYLE))style=v;else if(k.equals(SPLASH_SPEED))splash=v;else throw new AssertionError(k);}
         static final String HEADER_PLATE_BLUR="header_blur", CHAT_HEADER_STACK_BLUR="chat_header_stack_blur", SEPARATE_MEDIA_ACTIONS="media_actions";
         static final String HEADER_SURFACE="header_surface", BOTTOM_SURFACE="bottom_surface";
         static boolean headerSurface(){return bool(HEADER_SURFACE);}
@@ -106,7 +108,7 @@ public class SettingsNavigationTest {
         static boolean headerPlateBlur(){return bool(HEADER_PLATE_BLUR);}
         static boolean chatHeaderStackBlur(){return values.getOrDefault(CHAT_HEADER_STACK_BLUR, headerPlateBlur());}
         static boolean separateMediaActions(){return bool(SEPARATE_MEDIA_ACTIONS);}
-        static boolean expressiveSettings(){return bool(EXPRESSIVE_SETTINGS);} static boolean inputPlate(){return bool(INPUT_PLATE);} static boolean inputPlateBlur(){return bool(INPUT_PLATE_BLUR);} static boolean headerPlate(){return bool(HEADER_PLATE);} static boolean hideUnusedSettings(){return bool(HIDE_UNUSED_SETTINGS);} static boolean hideViaBot(){return bool(HIDE_VIA_BOT);} static boolean hideShortcuts(){return bool(HIDE_SHORTCUTS);} static boolean unlinkedStickers(){return bool(UNLINKED_STICKERS);} static boolean inAppEnabled(){return bool(IN_APP);} static int splashSpeed(){return 1;}
+        static boolean expressiveSettings(){return bool(EXPRESSIVE_SETTINGS);} static boolean inputPlate(){return bool(INPUT_PLATE);} static boolean inputPlateBlur(){return bool(INPUT_PLATE_BLUR);} static boolean headerPlate(){return bool(HEADER_PLATE);} static boolean hideUnusedSettings(){return bool(HIDE_UNUSED_SETTINGS);} static boolean hideViaBot(){return bool(HIDE_VIA_BOT);} static boolean hideShortcuts(){return bool(HIDE_SHORTCUTS);} static boolean unlinkedStickers(){return bool(UNLINKED_STICKERS);} static boolean inAppEnabled(){return bool(IN_APP);} static int splashStyle(){return 0;} static int splash=1; static int splashSpeed(){return splash;}
     }
     static class ProfileStudioEditor { static String title(){return "Profile studio";} }
     static class ComposerButtonShape {
@@ -120,12 +122,24 @@ public class SettingsNavigationTest {
     }
     static class AvatarFramePicker {
         static String title(){return "Avatar frame";}
-        static String summary(){return "Single";}
+        static String summary(){return "Single";} static String summary(Object frame){return summary();}
     }
     static class AvatarPhotoCropPicker {
         static String title(){return "Avatar photo crop";}
-        static String summary(){return "Default";}
+        static String summary(){return "Default";} static String summary(Object crop){return summary();}
     }
+    static class AvatarPhotoCropValues { static Object decode(Object encoded){return encoded;} }
+    static class PublicProfileDesign {
+        int style(){return 0;} int shape(){return BuiltInFeatures.profileAvatarShape();}
+        String frame(){return "";} String crop(){return "";} boolean palette(){return BuiltInFeatures.bool(BuiltInFeatures.PROFILE_AVATAR_PALETTE);}
+        PublicProfileDesign withPalette(boolean value){return this;}
+    }
+    static class ProfileDesignSync {
+        static PublicProfileDesign own(int account){return new PublicProfileDesign();}
+        static void editOwn(int account,long owner,java.util.function.UnaryOperator<PublicProfileDesign> apply){apply.apply(own(account));}
+    }
+    static class ProfileStudioStyle { static int effectivePosition(int style,int fallback){return fallback;} }
+    static class LaunchAnimationPicker {static String title(){return "Launch animation";}static String name(int n){return "Default";}}
     static class MessageMotion { static final String ENABLED="motion"; static boolean enabled(){return BuiltInFeatures.bool(ENABLED);} }
     static class QuickStickers { static final String ENABLED="stickers"; static boolean enabled(){return BuiltInFeatures.bool(ENABLED);} }
     static class Browser { static void openUrl(Object a,String u){} }
@@ -211,8 +225,10 @@ public class SettingsNavigationTest {
         void changePlate(String key,boolean value){BuiltInFeatures.setBool(key,value);}
         String[] chatBackdropNames(){return new String[]{"Theme default", "Neutral", "Tonal", "High separation"};}
         void chooseChatBackdrop(){}
+        void choosePublicProfileDesign(){} String publicDesignSubtitle(){return "Off";}
+        void chooseSplashStyle(){}
         void chooseLongRoundDuration(boolean minutes){}
-        void showRestartHint(){} void chooseSplashSpeed(){}
+        void showRestartHint(){}
         void toggleRedesigns(){BuiltInFeatures.setBool(BuiltInFeatures.MATERIALLESS_REDESIGNS,!BuiltInFeatures.redesignsEnabled());refreshDesign();}
         int avatarChoiceOpen;
         void chooseAvatarPosition(){avatarChoiceOpen++;}
@@ -220,7 +236,7 @@ public class SettingsNavigationTest {
         void chooseAvatarShape(){avatarChoiceOpen++;}
         void chooseAvatarFrame(){avatarChoiceOpen++;}
         void chooseAvatarCrop(){avatarChoiceOpen++;}
-        void refreshDesign(){updateRows();} void chooseCardSize(){} void choosePlateStyle(){} void chooseScrollBlurStrength(){}
+        void refreshDesign(){updateRows();}
         Row find(String key){for(Row row:rows)if(key.equals(row.key))return row;throw new AssertionError("Missing setting "+key+" on page "+page);}
         Fragment open(String key){opened=null;find(key).action.run();return opened;}
         void verifyRows(){Set<String> seen=new HashSet<>();for(Row row:rows){if(row.key==null)continue;if(!seen.add(row.key))throw new AssertionError("Duplicate key "+row.key);if(row.title==null||row.title.isEmpty()||row.action==null)throw new AssertionError("Unusable setting "+row.key);}}
@@ -256,23 +272,61 @@ public class SettingsNavigationTest {
         dialog.click().select(null, 0);
         expect(!AppearanceConfig.useExteraMusicPlayer() && screen.find(key).subtitle.equals("materialless"),
                 "switching back did not restore the original player");
-        // Expressive design still opens a centered single-choice dialog.
+        // Expressive design opens a bottom sheet for the setting, not the player itself.
         BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, true);
         screen.open(key);
-        var centered = (app.exteraless.settingslist.ExpressiveChoiceDialog.Choice) screen.dialog;
-        expect(Arrays.equals(centered.options(), new String[]{"materialless", "exteraGram style"}) && centered.selected() == 0,
+        var sheet = (app.exteraless.settingslist.ExpressiveChoiceSheet.Choice) screen.dialog;
+        expect(Arrays.equals(sheet.options(), new String[]{"materialless", "exteraGram style"}) && sheet.selected() == 0,
                 "material choices must show the current selection");
         expect(!AppearanceConfig.useExteraMusicPlayer(), "opening must not change style");
-        centered.click().accept(1);
+        sheet.click().accept(1);
         expect(AppearanceConfig.useExteraMusicPlayer() && screen.find(key).subtitle.equals("exteraGram style"),
                 "material choice must use the same persistent preference");
         screen.open(key);
-        centered = (app.exteraless.settingslist.ExpressiveChoiceDialog.Choice) screen.dialog;
-        expect(centered.selected() == 1, "centered dialog must restore current selection");
-        centered.click().accept(0);
-        expect(!AppearanceConfig.useExteraMusicPlayer(), "centered dialog cannot restore original style");
+        sheet = (app.exteraless.settingslist.ExpressiveChoiceSheet.Choice) screen.dialog;
+        expect(sheet.selected() == 1, "sheet must restore current selection");
+        sheet.click().accept(0);
+        expect(!AppearanceConfig.useExteraMusicPlayer(), "sheet cannot restore original style");
         BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, false);
         screen.listAdapter.notifications = refreshes; // Keep existing assertions about unrelated refreshes independent.
+        screen.activity = null;
+    }
+    static void verifyInterfaceChoices(MateriallessSettingsActivity screen) {
+        screen.activity = new Object();
+        int refreshes = screen.listAdapter.notifications;
+        for (String key : List.of("cardSize", "scrollBlurStrength", "plateStyle", "splashSpeed", "musicPlayerStyle")) {
+            for (boolean expressive : new boolean[]{false,true}) {
+                BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, expressive);
+                screen.updateRows();
+                String initial = screen.find(key).subtitle;
+                screen.open(key);
+                String[] options;
+                int original;
+                if (expressive) {
+                    var sheet = (app.exteraless.settingslist.ExpressiveChoiceSheet.Choice)screen.dialog;
+                    options=sheet.options(); original=sheet.selected();
+                } else {
+                    var dialog=(AlertsCreator.Choice)screen.dialog;
+                    options=dialog.options(); original=dialog.selected();
+                }
+                expect(options[original].equals(initial), "selection mismatch " + key);
+                expect(screen.find(key).subtitle.equals(initial), "opening changed preference " + key);
+                for (int i=0;i<options.length;i++) {
+                    screen.open(key);
+                    if (expressive) ((app.exteraless.settingslist.ExpressiveChoiceSheet.Choice)screen.dialog).click().accept(i);
+                    else ((AlertsCreator.Choice)screen.dialog).click().select(null,i);
+                    expect(screen.find(key).subtitle.equals(options[i]), "preference did not change " + key + " #" + i);
+                    screen.open(key);
+                    int selected=expressive?((app.exteraless.settingslist.ExpressiveChoiceSheet.Choice)screen.dialog).selected():((AlertsCreator.Choice)screen.dialog).selected();
+                    expect(selected==i, "selection was not restored " + key);
+                }
+                // Restore original so other regression expectations are unaffected.
+                if (expressive) ((app.exteraless.settingslist.ExpressiveChoiceSheet.Choice)screen.dialog).click().accept(original);
+                else ((AlertsCreator.Choice)screen.dialog).click().select(null,original);
+            }
+        }
+        BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, false);
+        screen.listAdapter.notifications = refreshes;
         screen.activity = null;
     }
     static void verifyLegacyAppearanceSearch(MateriallessSettingsActivity screen,
@@ -318,6 +372,8 @@ public class SettingsNavigationTest {
         }
         if (redesign) expected.put(offset++, "composerButtonShape");
         if (redesign) expected.put(offset++, "headerStyle");
+        if (redesign) expected.put(offset++, "profilePublicDesign");
+        if (redesign) expected.put(offset++, "splashStyle");
         expect(screen.getSearchRows().equals(expected), "visual grouping changed legacy search GUID offsets");
         for (String key : expected.values()) {
             expect(key.equals(screen.rows.get(screen.rowMap.get(key)).key), "deep link no longer points to visible row: " + key);
@@ -372,6 +428,7 @@ public class SettingsNavigationTest {
                                 expected.addAll(List.of("expressiveSettings", "appearance", "cardSize", "fontFamily"));
                                 if (sdk >= 31) expected.add("customAccents");
                                 if (expressive) expected.addAll(List.of("profileStudio", "centeredProfile", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette"));
+                                expected.add("profilePublicDesign");
                                 expected.addAll(List.of("@Motion and transitions", "animationStudio", "materialMotion", "springNavigation",
                                         "sectionAnimationEditor", "profileDropdownMotion", "scrollAppear", "scrollAnimationEditor"));
                                 if (sdk >= 31) expected.addAll(List.of("scrollBlur", "scrollBlurStrength"));
@@ -382,7 +439,7 @@ public class SettingsNavigationTest {
                                 expected.addAll(List.of("@Navigation and settings", "dialogsSearchLeft", "dialogsGhostButton",
                                         "floatingDock", "floatingDockSettings", "materialSettingsListSwitch", "materialSettingsList"));
                                 if (expressive) expected.add("hideUnusedSettings");
-                                expected.addAll(List.of("hideShortcuts", "@Launch and decoration", "newLoginDesign", "splashSpeed",
+                                expected.addAll(List.of("hideShortcuts", "@Launch and decoration", "newLoginDesign", "splashStyle", "splashSpeed",
                                         "newYearHat", "hatTilt", "selectionGarland"));
                                 if (AppearanceConfig.md3Player()) expected.addAll(List.of("@Music", "musicPlayerStyle"));
                             }
@@ -444,8 +501,8 @@ public class SettingsNavigationTest {
         MateriallessSettingsActivity premium = (MateriallessSettingsActivity) root.open("localPremiumMenu");
         premium.updateRows();
         premium.verifyRows();
-        expect(premium.rows.stream().noneMatch(row -> "hideLocalPremiumNameDecoration".equals(row.key)),
-                "name decoration setting is shown only when Local Premium is enabled");
+        expect(premium.rows.stream().anyMatch(row -> "hideLocalPremiumNameDecoration".equals(row.key)),
+                "signed-in account can hide the premium star independently of Local Premium");
         premium.open("localPremium");
         premium.updateRows();
         expect(premium.find("localPremium").checked.getAsBoolean(), "Local Premium switch is on its own page");
@@ -524,6 +581,7 @@ public class SettingsNavigationTest {
         expect(root.open("plugins") instanceof app.exteraless.plugins.ui.PluginsActivity,"plugin manager remains reachable");
         expect(appearance.open("appearance") instanceof OpenExteraAppearanceActivity,"original appearance settings remain reachable");
         verifyMusicPlayerSelection(appearance);
+        verifyInterfaceChoices(appearance);
         expect(appearance.open("fontFamily") instanceof MaterialFontsActivity,"font preview route");
         expect(appearance.find("cardSize").subtitle.equals("Compact"),"default card size");
         BuiltInFeatures.large=true;

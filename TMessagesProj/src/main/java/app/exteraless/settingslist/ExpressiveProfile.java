@@ -50,6 +50,7 @@ public final class ExpressiveProfile {
     private final boolean channel, topic;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final int CARD_TOP_GAP = 12;
+    public static final int CARD_GAP_DP = CARD_TOP_GAP;
     private static final int CENTERED_AVATAR_TOP = CARD_TOP_GAP + 20;
     private static final int CENTERED_AVATAR_SIZE = 120;
     private static final int CENTERED_TITLE_TOP = CENTERED_AVATAR_TOP + CENTERED_AVATAR_SIZE + 14;
@@ -767,9 +768,8 @@ public final class ExpressiveProfile {
     public void bindTiles(LinearLayout grid) {
         grid.removeAllViews();
         grid.setOrientation(LinearLayout.VERTICAL);
-        grid.setPadding(dp(14), dp(10), dp(14), dp(12));
+        grid.setPadding(dp(14), dp(tiles.isEmpty() ? 0 : CARD_GAP_DP), dp(14), dp(CARD_GAP_DP));
         boolean single = ProfileStudioStyle.list(studioStyle) || grid.getResources().getConfiguration().fontScale > 1.35f;
-        if (tiles.isEmpty()) grid.setPadding(0, 0, 0, 0);
         LinearLayout pair = null;
         for (int i = 0; i < tiles.size(); i++) {
             int key = tiles.get(i);
@@ -777,10 +777,10 @@ public final class ExpressiveProfile {
             if (single || pair == null || pair.getChildCount() == 2 || key == KEY_EDIT_INFO
                     || (key == KEY_LEAVE && !pairedWithEdit)) {
                 pair = new LinearLayout(grid.getContext());
-                grid.addView(pair, row(MATCH_PARENT, WRAP_CONTENT, 0, i == 0 ? 0 : 8));
+                grid.addView(pair, row(MATCH_PARENT, WRAP_CONTENT, 0, i == 0 ? 0 : CARD_GAP_DP));
             }
             LinearLayout.LayoutParams lp = row(0, MATCH_PARENT, 1, 0);
-            if (pair.getChildCount() > 0) lp.setMarginStart(dp(8));
+            if (pair.getChildCount() > 0) lp.setMarginStart(dp(CARD_GAP_DP));
             pair.addView(tile(grid.getContext(), key), lp);
         }
     }
@@ -867,7 +867,7 @@ public final class ExpressiveProfile {
 
     private View addAction(Context c, String text, int shift) {
         FrameLayout outer = new FrameLayout(c);
-        outer.setPadding(dp(14), dp(2), dp(14), dp(6));
+        outer.setPadding(dp(14), 0, dp(14), 0);
         LinearLayout bar = new LinearLayout(c);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(14), dp(10), dp(14), dp(10));

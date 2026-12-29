@@ -94,6 +94,16 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     private final int page;
     private final ArrayList<Row> rows = new ArrayList<>();
     private RecyclerListView listView;
+    private final app.exteraless.settings.utils.SettingsRowScroll.Route linkedRow
+            = new app.exteraless.settings.utils.SettingsRowScroll.Route(this, () -> listView, () -> inTransitionAnimation, () -> isFinished || isFinishing());
+
+    @Override public void onPause() { if (!isPaused()) linkedRow.cancel(); super.onPause(); }
+    @Override public void clearViews() { linkedRow.cancel(); super.clearViews(); }
+    @Override public void onTransitionAnimationEnd(boolean open, boolean backward) {
+        super.onTransitionAnimationEnd(open, backward);
+        if (open) linkedRow.resume();
+    }
+
     private Adapter adapter;
 
     public FloatingDockSettingsActivity() {
@@ -196,7 +206,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
         for (int i = 0; i < rows.size(); i++) {
             Row row = rows.get(i);
             if (row.type != T_SWITCH && row.type != T_VALUE) continue;
-            final int position = i;
+            final String rowKey = row.key;
             results.add(new tw.nekomimi.nekogram.helpers.SettingsSearchResult(30000 + page * 100 + i,
                     row.title, "materialless", "Floating Dock", R.drawable.msg_home, () -> {
                 var fragment = org.telegram.ui.LaunchActivity.getLastFragment();
@@ -213,9 +223,10 @@ public class FloatingDockSettingsActivity extends BaseFragment {
                     resetFragment();
                     callback.presentFragment(this);
                     AndroidUtilities.runOnUIThread(() -> {
-                        if (listView == null) return;
-                        ((LinearLayoutManager) listView.getLayoutManager()).scrollToPositionWithOffset(position, AndroidUtilities.dp(12));
-                        listView.highlightRowAfterLayout(() -> position);
+                        linkedRow.request(() -> {
+                            for (int j = 0; j < rows.size(); j++) if (rowKey != null && rowKey.equals(rows.get(j).key)) return j;
+                            return RecyclerView.NO_POSITION;
+                        }, null);
                     });
                 };
                 if (activity == null) legacy.run();
@@ -769,6 +780,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     }
 
     @Override public void onFragmentDestroy() {
+        linkedRow.cancel();
         fileGeneration++;
         super.onFragmentDestroy();
     }
@@ -1108,6 +1120,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     @Override
     public void onResume() {
         super.onResume();
+        linkedRow.resume();
         if (adapter != null) {
             refresh();
         }

@@ -20,6 +20,8 @@ import java.util.function.BooleanSupplier;
 public final class ExpressiveLaunchView extends View {
     // Never block a slow/offline chat list indefinitely. It retains its native loading UI.
     private static final long MAX_WAIT_MS = 1400;
+    // Even an already cached chat list receives one legible morph before the reveal.
+    private static final long MIN_VISIBLE_MS = 380;
     private static final int SAMPLES = 72;
     private static final int[] LOBES = {8, 5, 2, 4};
     private static final float[] AMPLITUDES = {.1f, .14f, .2f, .12f};
@@ -31,7 +33,7 @@ public final class ExpressiveLaunchView extends View {
     private final int exitMs;
     private RadialGradient glow;
     private long started = -1, exitStarted = -1;
-    private boolean done;
+    private boolean done, awaitingSystemSplash;
 
     /** The preview uses the same geometry/colors without taking over startup. */
     public ExpressiveLaunchView(Context context, Theme.ResourcesProvider provider) {
@@ -71,15 +73,18 @@ public final class ExpressiveLaunchView extends View {
         if (done) return;
         final long now = SystemClock.uptimeMillis();
         final boolean preview = finished == null;
-        final boolean motion = preview ? MaterialMotion.previewAllowed() : MaterialMotion.enabled()
-                && (android.os.Build.VERSION.SDK_INT >= 26 || AndroidUtilities.getAnimatorDurationScale() > 0);
+        final boolean motion = MaterialMotion.previewAllowed();
         if (started < 0) started = now;
         if (!preview && (!motion || !safe.getAsBoolean())) {
             complete();
             return;
         }
-        // Draw at least the first frame; on the following frame reveal the ready screen immediately.
-        if (!preview && exitStarted < 0 && now > started && (ready.getAsBoolean() || now - started >= MAX_WAIT_MS)) {
+        // Do not fade behind Android's starting window. Some OEMs never dispatch the
+        // handover callback; use the same bounded wait as the normal offline path.
+        if (awaitingSystemSplash && now - started >= MAX_WAIT_MS) awaitingSystemSplash = false;
+        // Hold only for a brief visible morph when data is already ready.
+        if (!preview && !awaitingSystemSplash && exitStarted < 0 && now - started >= MIN_VISIBLE_MS
+                && (ready.getAsBoolean() || now - started >= MAX_WAIT_MS)) {
             exitStarted = now;
         }
         final float progress = exitStarted < 0 ? 0f : Math.min(1f, (now - exitStarted) / (float) exitMs);
@@ -124,6 +129,18 @@ public final class ExpressiveLaunchView extends View {
         canvas.drawPath(shape, paint);
         if (layer >= 0) canvas.restoreToCount(layer);
         if (motion && isShown() && getWindowVisibility() == VISIBLE) postInvalidateOnAnimation();
+    }
+
+    public void awaitSystemSplash() {
+        if (finished != null && !done) awaitingSystemSplash = true;
+    }
+
+    public void onSystemSplashReleased() {
+        if (finished == null || done) return;
+        awaitingSystemSplash = false;
+        started = exitStarted = -1;
+        setClickable(true);
+        invalidate();
     }
 
     static float radiusAt(int shape, double angle) {

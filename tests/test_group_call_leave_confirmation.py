@@ -13,7 +13,7 @@ def test_group_leave_confirmation_uses_actual_entry_and_preserves_special_paths(
                    'VoipGroupLeaveAlertEndChat), "", false, false', 'VoipChannelLeaveAlertEndChat), "", false, false',
                    'VoipChannelLeaveConferenceAlertEndChat), "", false, false',
                    'TYPE_APPLICATION_OVERLAY', 'TYPE_SYSTEM_ALERT', 'FLAG_DIM_BEHIND',
-                   '!fromOverlayWindow && MaterialCallStyle.enabled()', 'new MaterialCallStyle.CallResources()',
+                   '!fromOverlayWindow && MaterialCallStyle.enabled()', 'Theme.ResourcesProvider sheetResources = null',
                    'sheet.addConfirmationOptions(linearLayout)',
                    'sheet.addConfirmationButtons(getString(R.string.Cancel), getString(R.string.VoipGroupLeave), true,',
                    'accepted[0] = true', 'discard[0] = cells[0] != null && cells[0].isChecked()',

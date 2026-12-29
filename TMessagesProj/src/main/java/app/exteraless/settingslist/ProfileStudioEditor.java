@@ -344,6 +344,20 @@ public final class ProfileStudioEditor extends BaseFragment {
         revealSelectedTab(!app.exteraless.appearance.MaterialMotion.enabled());
         switch (tab) {
             case AVATAR -> {
+                if (self && peer instanceof TLRPC.User) {
+                    long owner = ((TLRPC.User) peer).id;
+                    if (app.exteraless.premium.ProfileDesignSync.pendingRemoval(owner)) {
+                        description(tr("Удаление общего дизайна ещё не подтверждено сервером. Проверьте настройку «Показывать оформление другим».",
+                                "The server has not yet confirmed removal of the shared design. Check Share profile design in Settings."));
+                    } else if (!app.exteraless.premium.ProfileDesignSync.enabled(owner)) {
+                        description(tr("После сохранения дизайн виден только вам. Чтобы показать его другим, включите «Показывать оформление другим» в Настройки → materialless → Оформление.",
+                                "After saving, the design is private. To show it to others, enable Share profile design in Settings → materialless → Appearance."));
+                    } else if (app.exteraless.premium.ProfileDesignSync.needsReview(getCurrentAccount(), owner)
+                            || app.exteraless.premium.ProfileDesignSync.pending(owner)) {
+                        description(tr("Публикация дизайна ожидает подтверждения. Проверьте «Показывать оформление другим» в настройках materialless.",
+                                "Design publication is awaiting confirmation. Check Share profile design in materialless Settings."));
+                    }
+                }
                 description(self
                         ? tr("Зажмите и перетащите аватар в предпросмотре. Форма и рамка также изменятся в настройках.",
                              "Hold and drag the avatar in the preview. Shape and frame also update in Settings.")

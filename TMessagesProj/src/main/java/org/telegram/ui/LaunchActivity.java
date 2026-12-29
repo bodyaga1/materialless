@@ -529,12 +529,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         frameLayout.setClipToPadding(false);
         frameLayout.setClipChildren(false);
         setContentView(frameLayout);
-        if (savedInstanceState == null && !startSplashShown) {
-            startSplashShown = true;
-            // заставку ставим синхронно в onPostCreate, до первого кадра: через post() она появлялась уже после него,
-            // и на кадр между системной заставкой и нашей мелькал интерфейс под ней
-            pendingStartSplash = true;
-        }
+        // A launcher can supply OEM bookkeeping extras. The onboarding cloud route's
+        // stricter no-extras policy must not suppress the ordinary visual splash.
+        startupLauncherIntent = isStartupLauncherIntent(getIntent());
+        pendingStartSplash = startupLauncherIntent
+                && (savedInstanceState == null || !startupSplashPresentedInProcess);
         rootAnimatedInsetsListener = new WindowAnimatedInsetsProvider(frameLayout);
         PipCoordinator.getInstance().onActivityCreate(this, createActivityVisibilityController(false));
 
@@ -1243,7 +1242,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         onUserLeaveHintListeners.remove(callback);
     }
 
-    private static boolean startSplashShown;
+    private static boolean startupSplashPresentedInProcess;
+    private boolean startupLauncherIntent;
     private boolean pendingStartSplash;
     private View startupSplash;
     private Runnable startupSplashExit;
@@ -1263,15 +1263,23 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             boolean entering = !UserConfig.getInstance(currentAccount).isClientActivated()
                     || OnboardingState.boundCloudToken(this, currentAccount,
                             UserConfig.getInstance(currentAccount).getClientUserId()) != null;
-            boolean motion = app.exteraless.appearance.MaterialMotion.enabled()
-                    && (android.os.Build.VERSION.SDK_INT >= 26 || AndroidUtilities.getAnimatorDurationScale() > 0f);
+            // The explicit splash mode is independent of UI/card animation presets;
+            // honor Android reduced-motion, battery saver and Telegram animation settings.
+            boolean motion = app.exteraless.appearance.MaterialMotion.previewAllowed();
             if (!entering && motion && app.exteraless.features.BuiltInFeatures.splashStyle()
                     != app.exteraless.features.BuiltInFeatures.SPLASH_OFF) showStartSplash();
         }
     }
 
+    private static boolean isStartupLauncherIntent(Intent intent) {
+        return intent != null && Intent.ACTION_MAIN.equals(intent.getAction())
+                && intent.getData() == null && intent.getClipData() == null
+                && (intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+                    || intent.getExtras() == null || intent.getExtras().isEmpty());
+    }
+
     private boolean canContinueStartupSplash(int account, UserConfig.AccountSession session) {
-        return cloudOrdinaryIntent && account == currentAccount && account == UserConfig.selectedAccount
+        return startupLauncherIntent && account == currentAccount && account == UserConfig.selectedAccount
                 && UserConfig.getInstance(account).matchesAccountSession(session)
                 && !isFinishing() && !isDestroyed() && !switchingAccount
                 && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter && !AndroidUtilities.needShowPasscode()
@@ -1282,13 +1290,18 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 && (SharedConfig.pendingAppUpdate == null || !SharedConfig.pendingAppUpdate.can_not_skip)
                 && (passcodeDialog == null || passcodeDialog.passcodeView.getVisibility() != View.VISIBLE)
                 && !hasVisibleOverlayPasscode() && getVisibleDialog() == null && sheetFragmentsStack.isEmpty()
-                && actionBarLayout != null && actionBarLayout.getLastFragment() instanceof MainTabsActivity;
+                && app.exteraless.appearance.MaterialMotion.previewAllowed()
+                && actionBarLayout != null && startupRoot(actionBarLayout.getLastFragment());
+    }
+
+    private static boolean startupRoot(BaseFragment fragment) {
+        return fragment instanceof MainTabsActivity || fragment instanceof DialogsActivity;
     }
 
     /** The root chat tab is laid out and has data (or its native loading UI is no longer waiting). */
     private boolean startupChatReady(int account) {
-        if (!(actionBarLayout.getLastFragment() instanceof MainTabsActivity main)) return false;
-        BaseFragment tab = main.getCurrentVisibleFragment();
+        BaseFragment root = actionBarLayout.getLastFragment();
+        BaseFragment tab = root instanceof MainTabsActivity main ? main.getCurrentVisibleFragment() : root;
         if (tab == null) return false;
         if (!(tab instanceof DialogsActivity)) return true;
         View content = tab.getFragmentView();
@@ -1317,7 +1330,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
     }
 
-    /** One cold-start overlay; the system splash and all actual app loading stay untouched. */
+    /** One launcher Activity overlay; it does not restart data loading or cover authentication. */
     private void showStartSplash() {
         final int account = currentAccount;
         final UserConfig.AccountSession session = UserConfig.getInstance(account).getAccountSession();
@@ -1328,6 +1341,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     () -> canContinueStartupSplash(account, session), () -> startupChatReady(account),
                     () -> finishStartupSplash(account, session), speed == 0 ? 180 : speed == 2 ? 360 : 260);
             frameLayout.addView(startupSplash, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            startupSplashPresentedInProcess = true;
+            syncSystemStartupSplash(startupSplash);
             return;
         }
         // Classic materialless logo and its saved timing remain available.
@@ -1345,6 +1360,35 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             else splash.playExit(() -> finishStartupSplash(account, session));
         };
         AndroidUtilities.runOnUIThread(startupSplashExit, START_SPLASH_MIN_MS);
+        startupSplashPresentedInProcess = true;
+        syncSystemStartupSplash(splash);
+    }
+
+    /** Android 12+ may already be drawing our view behind the system splash. Start its
+     * visible timing at the actual handover; pre-31 and OEMs without a callback still
+     * have the normal bounded fallback timers. */
+    private void syncSystemStartupSplash(View expected) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
+        if (expected instanceof app.exteraless.appearance.ExpressiveLaunchView expressive) {
+            expressive.awaitSystemSplash();
+        }
+        try {
+            getSplashScreen().setOnExitAnimationListener(systemSplash -> {
+                systemSplash.remove();
+                if (startupSplash != expected) return;
+                if (expected instanceof app.exteraless.appearance.ExpressiveLaunchView expressive) {
+                    expressive.onSystemSplashReleased();
+                } else if (startupSplashExit != null) {
+                    AndroidUtilities.cancelRunOnUIThread(startupSplashExit);
+                    AndroidUtilities.runOnUIThread(startupSplashExit, START_SPLASH_MIN_MS);
+                }
+            });
+        } catch (RuntimeException ignored) {
+            // Some OEMs don't expose a usable system handover. Never block startup.
+            if (expected instanceof app.exteraless.appearance.ExpressiveLaunchView expressive) {
+                expressive.onSystemSplashReleased();
+            }
+        }
     }
 
     private BaseFragment getClientNotActivatedFragment() {
@@ -6979,6 +7023,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     public void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         dismissStartupSplash();
+        startupLauncherIntent = false;
         cloudOrdinaryIntent = ordinaryCloudIntent(intent);
         if (!cloudOrdinaryIntent) OnboardingState.cancelCloudRequest(this);
         // a fold / unfold in the background may already have switched isTablet() (the application gets the new
@@ -6991,6 +7036,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     public void onNewIntent(Intent intent, Browser.Progress progress) {
         super.onNewIntent(intent);
         dismissStartupSplash();
+        startupLauncherIntent = false;
         cloudOrdinaryIntent = ordinaryCloudIntent(intent);
         if (!cloudOrdinaryIntent) OnboardingState.cancelCloudRequest(this);
         invalidateTabletMode();

@@ -102,7 +102,7 @@ public class UserConfig {
  public long getClientUserId(){TLRPC.User u=user;return u==null?0:u.id;}
  public TLRPC.User getCurrentUser(){return user;}
  public boolean isClientActivated(){return user!=null;}
- public void setUser(long id){if(id==0){user=null;return;}TLRPC.User u=new TLRPC.User();u.id=id;user=u;}
+ public void setUser(long id){if(id==0){user=null;return;}TLRPC.User u=new TLRPC.User();u.id=id;u.self=true;user=u;}
 }''',
 'org/telegram/messenger/MessagesController.java': '''
 package org.telegram.messenger;
@@ -151,7 +151,7 @@ public class TLObject {public static final int FLAG_1=1,FLAG_7=128,FLAG_25=1<<25
 package org.telegram.tgnet;
 public class TLRPC {
  public static class User extends TLObject {
-  public long id;public boolean bot,premium,support,deleted;public EmojiStatus emoji_status;
+  public long id;public boolean bot,premium,support,deleted,self;public EmojiStatus emoji_status;
  }
  public static class EmojiStatus extends TLObject {public long document_id;}
  public static class TL_emojiStatus extends EmojiStatus {}
@@ -357,7 +357,8 @@ public class SharedLocalPremiumIntegrationTest {
        else response="{\\"ok\\":true,\\"profile_design_version\\":1}";
       } else if(path.equals("/v1/link/start")) response="{\\"code\\":\\"mock_code\\",\\"secret\\":\\"mock_secret\\"}";
       else if(path.equals("/v1/link/finish")) response="{\\"token\\":\\"new-token-A\\"}";
-      else if(path.equals("/v1/profiles/4444")) response="{\\"design_style\\":64,\\"design_shape\\":2,\\"design_frame\\":167772160,\\"design_crop\\":20200,\\"design_palette\\":1,\\"design_hide_star\\":1}";
+      else if(path.equals("/v1/profiles/4444")&&mode.equals("designMiss")){code=404;response="{}";}
+      else if(path.equals("/v1/profiles/4444")) response="{\\"show_premium_icon\\":1,\\"emoji_status_id\\":5678,\\"design_style\\":64,\\"design_shape\\":2,\\"design_frame\\":167772160,\\"design_crop\\":20200,\\"design_palette\\":1,\\"design_hide_star\\":1}";
       else if(path.startsWith("/v1/profiles/")){code=404;response="{}";}
       else if(path.equals("/v1/gifts/review401")){code=401;response="{}";}
       else if(path.startsWith("/v1/gifts/")) response="{\\"ok\\":true}";
@@ -460,6 +461,9 @@ public class SharedLocalPremiumIntegrationTest {
   ProfileDesignSync.sync(0,F,ok->{completed[0]=true;result[0]=ok;});pump(()->completed[0]);
   expect(result[0]&&!ProfileDesignSync.pending(F)&&!NekoConfig.localPremium.Bool(),"independent design opt-in acknowledged");
   int before=count("PUT","/v1/me/profile-design");
+  completed[0]=false;ProfileDesignSync.republish(0,F,ok->{completed[0]=true;result[0]=ok;});pump(()->completed[0]);
+  expect(result[0]&&count("PUT","/v1/me/profile-design")==before+1,"explicit retry republishes exactly reviewed owner design");
+  before=count("PUT","/v1/me/profile-design");
   app.exteraless.features.BuiltInFeatures.shape=9;
   ProfileDesignSync.editOwn(1,F,d->d.withShape(10)); // wrong account
   ProfileDesignSync.resume(1);
@@ -477,8 +481,23 @@ public class SharedLocalPremiumIntegrationTest {
   expect(new JSONObject(designBodies.get(designBodies.size()-1)).optInt("design_shape")==5,"exact edited shape transmitted");
   var peer=new TLRPC.User();peer.id=4444;peer.premium=true;
   var status=new TLRPC.TL_emojiStatus();status.document_id=1234;peer.emoji_status=status;
-  completed[0]=false;SharedLocalPremium.loadNameDecoration(peer,()->completed[0]=true);pump(()->completed[0]);
+  completed[0]=false;mode="designMiss";SharedLocalPremium.loadNameDecoration(peer,()->completed[0]=true);pump(()->completed[0]);
+  expect(SharedLocalPremium.showNameStar(peer),"confirmed missing remote design");
+  mode="ack";completed[0]=false;SharedLocalPremium.loadFresh(peer.id,()->completed[0]=true);pump(()->completed[0]);
   expect(!SharedLocalPremium.showNameStar(peer)&&SharedLocalPremium.nameStatus(peer)==status&&peer.premium,"remote real Premium hide presentation only");
+  expect(ProfileDesignSync.remote(peer.id).shape()==2&&ProfileDesignSync.remote(peer.id).palette(),"fresh profile design after miss");
+  peer.emoji_status=null;
+  expect(SharedLocalPremium.nameStatus(peer)==null,"published hide also suppresses synthetic shared status");
+  UserConfig.getInstance(2).setUser(5555);
+  var alternate=new TLRPC.User();alternate.id=5555;alternate.self=false;
+  completed[0]=false;SharedLocalPremium.loadNameDecoration(alternate,()->completed[0]=true);pump(()->completed[0]);
+  expect(count("GET","/v1/profiles/5555")==1,"foreign view of alternate logged-in account still fetches public record");
+  SharedLocalPremium.loadNameDecoration(UserConfig.getInstance(0).getCurrentUser(),()->{throw new AssertionError("own load");});
+  expect(count("GET","/v1/profiles/"+F)==0,"own decoration does not fetch public record");
+  UserConfig.getInstance(2).setUser(0);
+  before=count("PUT","/v1/me/profile-design");
+  completed[0]=false;ProfileDesignSync.republish(0,F,ok->{completed[0]=true;result[0]=ok;});
+  expect(completed[0]&&!result[0]&&count("PUT","/v1/me/profile-design")==before,"republish cannot enable revoked design");
  }
  public static void main(String[] args)throws Exception{
   try {

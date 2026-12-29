@@ -1842,6 +1842,52 @@ public class AlertsCreator {
         final String urlFinal = Browser.formatUrlForDisplay(url, punycode);
 
         final Runnable open = () -> Browser.openUrl(context, Uri.parse(url), inlineReturn == 0, tryTelegraph, progress);
+        final Runnable copy = () -> {
+            AndroidUtilities.addToClipboard(url);
+            BulletinFactory.of(LaunchActivity.getSafeLastFragment()).createCopyLinkBulletin().show();
+        };
+
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            final int account = UserConfig.selectedAccount;
+            final UserConfig.AccountSession session = UserConfig.getInstance(account).getAccountSession();
+            // The confirmation may outlive a logout/account switch or an Activity.
+            final java.util.function.BooleanSupplier valid = () -> AndroidUtilities.isContextSafe(context)
+                    && account == UserConfig.selectedAccount
+                    && (session.userId > 0 ? UserConfig.getInstance(account).matchesAccountSession(session)
+                        : UserConfig.getInstance(account).getAccountSession() == session
+                            && !UserConfig.getInstance(account).isClientActivated())
+                    && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter;
+            app.exteraless.settingslist.ExpressiveStyle colors =
+                    new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider);
+            app.exteraless.settingslist.ExpressiveActionSheet sheet =
+                    new app.exteraless.settingslist.ExpressiveActionSheet(
+                            context, resourcesProvider, getString(R.string.OpenUrlTitle));
+            // Preserve the browser's exact display string; copy and open always use the
+            // original URL. The entire address wraps and scrolls, never activates a link.
+            TextView address = app.exteraless.settingslist.ExpressiveStyle.label(
+                    context, urlFinal, 16, app.exteraless.settingslist.ExpressiveStyle.ink(colors.hero), false);
+            address.setTextDirection(View.TEXT_DIRECTION_LTR);
+            address.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            address.setHorizontallyScrolling(false);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) address.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+            address.setPadding(dp(16), dp(14), dp(16), dp(14));
+            address.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(colors.hero, 20, 20));
+            sheet.addContentView(address);
+            if (WebPagePreviewView.hasPreview(webPage)) {
+                WebPagePreviewView previewView = new WebPagePreviewView(context, resourcesProvider, account);
+                previewView.setWebPage(webPage);
+                sheet.addContentView(previewView);
+            }
+            sheet.addCenteredChoice(getString(R.string.Copy), false, false, () -> {
+                if (valid.getAsBoolean()) copy.run();
+            });
+            sheet.addConfirmationButtons(getString(R.string.Cancel), getString(R.string.Open), false, () -> {
+                if (valid.getAsBoolean()) open.run();
+            });
+            sheet.show();
+            return;
+        }
+
         final AlertDialog[] dialog = new AlertDialog[1];
 
         final AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
@@ -1884,10 +1930,7 @@ public class AlertsCreator {
         builder.setWidth(Math.min(dp(320), AndroidUtilities.displaySize.x * 85 / 100));
         builder.setPositiveButton(LocaleController.getString(R.string.Open), (dialogInterface, i) -> open.run());
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
-        builder.setNeutralButton(LocaleController.getString(R.string.Copy), (dialogInterface, i) -> {
-            AndroidUtilities.addToClipboard(url);
-            BulletinFactory.of(LaunchActivity.getSafeLastFragment()).createCopyLinkBulletin().show();
-        });
+        builder.setNeutralButton(LocaleController.getString(R.string.Copy), (dialogInterface, i) -> copy.run());
         dialog[0] = builder.show();
     }
 
@@ -9399,16 +9442,19 @@ public class AlertsCreator {
     }
 
     public static void showCallsForbidden(Context context, int currentAccount, long dialogId, Theme.ResourcesProvider resourcesProvider) {
+        final boolean expressive = app.exteraless.features.BuiltInFeatures.expressiveSettings();
+        final app.exteraless.settingslist.ExpressiveStyle colors = expressive ?
+                new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider) : null;
         BottomSheet.Builder b = new BottomSheet.Builder(context, false, resourcesProvider);
 
         LinearLayout linearLayout = new LinearLayout(context);
         linearLayout.setOrientation(LinearLayout.VERTICAL);
-        linearLayout.setPadding(dp(16), 0, dp(16), dp(8));
+        linearLayout.setPadding(expressive ? 0 : dp(16), 0, expressive ? 0 : dp(16), expressive ? 0 : dp(8));
 
         final FrameLayout topView = new FrameLayout(context);
         topView.setClipChildren(false);
         topView.setClipToPadding(false);
-        linearLayout.addView(topView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 92, Gravity.CENTER, 0, 0, 0, 0));
+        linearLayout.addView(topView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, expressive ? 64 : 92, Gravity.CENTER, 0, 0, 0, 0));
 
         final FrameLayout circle = new FrameLayout(context);
         ImageView imageView = new ImageView(context);
@@ -9418,29 +9464,49 @@ public class AlertsCreator {
         imageView.setScaleY(2f);
         circle.addView(imageView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
         ThemeBind.fillBackground(circle, Theme.createCircleDrawable(dp(80), Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider)), ThemeBind.of(Theme.key_featuredStickers_addButton), resourcesProvider);
-        topView.addView(circle, LayoutHelper.createFrame(80, 80, Gravity.CENTER_HORIZONTAL, 0, 12, 0, 0));
+        if (expressive) {
+            circle.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(colors.hero, 24, 24));
+            imageView.setColorFilter(app.exteraless.settingslist.ExpressiveStyle.ink(colors.hero));
+            imageView.setScaleX(1.45f);
+            imageView.setScaleY(1.45f);
+        }
+        topView.addView(circle, LayoutHelper.createFrame(expressive ? 64 : 80, expressive ? 64 : 80, Gravity.CENTER_HORIZONTAL, 0, expressive ? 0 : 12, 0, 0));
 
         TextView textView = new TextView(context);
         ThemeBind.textColor(textView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
-        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
+        textView.setTextSize(expressive ? TypedValue.COMPLEX_UNIT_SP : TypedValue.COMPLEX_UNIT_DIP, expressive ? 24 : 20);
+        if (expressive) textView.setTextColor(colors.text);
         textView.setTypeface(AndroidUtilities.bold());
         textView.setText(getString(R.string.CallForbiddenInviteLinkTitle));
         textView.setGravity(Gravity.CENTER);
-        linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 32, 16, 32, 8));
+        linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, expressive ? 2 : 32, expressive ? 12 : 16, expressive ? 2 : 32, 8));
 
         textView = new TextView(context);
         ThemeBind.textColor(textView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
-        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        textView.setTextSize(expressive ? TypedValue.COMPLEX_UNIT_SP : TypedValue.COMPLEX_UNIT_DIP, expressive ? 15 : 14);
+        if (expressive) textView.setTextColor(colors.secondary);
         textView.setText(replaceTags(LocaleController.formatString(R.string.CallForbiddenInviteLinkText, DialogObject.getName(currentAccount, dialogId))));
         textView.setGravity(Gravity.CENTER);
-        linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 32, 0, 32, 18));
+        linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, expressive ? 2 : 32, 0, expressive ? 2 : 32, 18));
 
         ButtonWithCounterView button = new ButtonWithCounterView(context, resourcesProvider);
         button.setText(getString(R.string.CallForbiddenInviteLinkButton), false);
-        linearLayout.addView(button, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 0, 0, 0));
+        if (expressive) {
+            button.setRoundRadius(30);
+            button.setColor(colors.primary);
+            button.setTextColor(app.exteraless.settingslist.ExpressiveStyle.ink(colors.primary));
+        }
+        linearLayout.addView(button, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, expressive ? 56 : 48, 0, 0, 0, 0));
 
-        b.setCustomView(linearLayout);
-        BottomSheet sheet = b.create();
+        final BottomSheet sheet;
+        if (expressive) {
+            app.exteraless.settingslist.ExpressiveActionSheet styled = new app.exteraless.settingslist.ExpressiveActionSheet(context, resourcesProvider, null);
+            styled.addContentView(linearLayout);
+            sheet = styled;
+        } else {
+            b.setCustomView(linearLayout);
+            sheet = b.create();
+        }
 
         button.setOnClickListener(v -> {
             final TL_phone.createConferenceCall req = new TL_phone.createConferenceCall();
@@ -9495,7 +9561,7 @@ public class AlertsCreator {
             }));
         });
 
-        sheet.fixNavigationBar();
+        if (!expressive) sheet.fixNavigationBar();
         sheet.show();
     }
 

@@ -1822,8 +1822,11 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             titleLayout.requestLayout();
         }
 
-        ((FrameLayout.LayoutParams) menuItemsContainer.getLayoutParams()).rightMargin = largeCallHeader() ? dp(11) : 0;
-        actionBar.setTitleRightMargin(dp(48) * 2);
+        ((FrameLayout.LayoutParams) menuItemsContainer.getLayoutParams()).rightMargin = materialCallPalette != null
+                ? (isLandscapeMode && !isTabletMode ? dp(90) : 0) + app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() : 0;
+        actionBar.setTitleRightMargin(materialCallPalette != null
+                ? dp(46) * 2 + app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() + app.exteraless.appearance.ChatHeaderUiHelper.getRightGap()
+                : dp(48) * 2);
     }
 
     protected void makeFocusable(BottomSheet bottomSheet, AlertDialog alertDialog, EditTextBoldCursor editText, boolean showKeyboard) {
@@ -1994,10 +1997,10 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             @Override
             protected void onLayout(boolean changed, int l, int t, int r, int b) {
                 super.onLayout(changed, l, t, r, b);
-                if (!largeCallHeader()) return;
-                if (changed || getBackButton().getScaleX() != 1f) {
-                    MaterialCallStyle.alignBackButton(getBackButton(), materialCallPalette);
+                if (materialCallPalette != null && changed) {
+                    MaterialCallStyle.alignGroupHeaderBack(getBackButton(), materialCallPalette);
                 }
+                if (!largeCallHeader()) return;
                 for (SimpleTextView label : new SimpleTextView[]{getTitleTextView(), getSubtitleTextView(), getAdditionalSubtitleTextView()}) {
                     if (label == null) continue;
                     int y = ActionBar.getCurrentActionBarHeight() + (label == getTitleTextView() ? 0 : dp(40));
@@ -2735,7 +2738,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                     layoutParams = (LayoutParams) actionBar.getLayoutParams();
                     layoutParams.rightMargin = dp(90);
                     layoutParams = (LayoutParams) menuItemsContainer.getLayoutParams();
-                    layoutParams.rightMargin = dp(90);
+                    layoutParams.rightMargin = dp(90) + (materialCallPalette != null ? app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() : 0);
                     layoutParams = (LayoutParams) actionBarBackground.getLayoutParams();
                     layoutParams.rightMargin = dp(90);
                     layoutParams = (LayoutParams) actionBarShadow.getLayoutParams();
@@ -2744,7 +2747,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                     layoutParams = (LayoutParams) actionBar.getLayoutParams();
                     layoutParams.rightMargin = 0;
                     layoutParams = (LayoutParams) menuItemsContainer.getLayoutParams();
-                    layoutParams.rightMargin = largeCallHeader() ? dp(11) : 0;
+                    layoutParams.rightMargin = materialCallPalette != null ? app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() : 0;
                     layoutParams = (LayoutParams) actionBarBackground.getLayoutParams();
                     layoutParams.rightMargin = 0;
                     layoutParams = (LayoutParams) actionBarShadow.getLayoutParams();
@@ -4770,9 +4773,11 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         radialProgressView.setProgressColor(Theme.getColor(Theme.key_voipgroup_connectingProgress));
 
         actionBar.setAlpha(0.0f);
-        actionBar.getBackButton().setScaleX(0.9f);
-        actionBar.getBackButton().setScaleY(0.9f);
-        actionBar.getBackButton().setTranslationX(-dp(14));
+        if (materialCallPalette == null) {
+            actionBar.getBackButton().setScaleX(0.9f);
+            actionBar.getBackButton().setScaleY(0.9f);
+            actionBar.getBackButton().setTranslationX(-dp(14));
+        }
 
         actionBar.getTitleTextView().setTranslationY(dp(23));
         actionBar.getSubtitleTextView().setTranslationY(dp(20));
@@ -4923,17 +4928,47 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         containerView.addView(titleLayout, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 23, 0, 48, 0));
         containerView.addView(actionBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.TOP, 0, 0, 0, 0));
 
-        menuItemsContainer = new LinearLayout(context);
+        menuItemsContainer = new LinearLayout(context) {
+            private final Paint platePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            @Override
+            protected void dispatchDraw(Canvas canvas) {
+                if (materialCallPalette != null) {
+                    // Draw one shared plate behind the actual visible actions. Keep the
+                    // original siblings and popup anchor, and omit hidden scheduled actions.
+                    float left = getWidth(), right = 0, alpha = 0;
+                    for (int i = 0; i < getChildCount(); i++) {
+                        View item = getChildAt(i);
+                        if (item == screenShareItem || item.getVisibility() != View.VISIBLE || item.getAlpha() <= 0f) continue;
+                        left = Math.min(left, item.getX());
+                        right = Math.max(right, item.getX() + item.getWidth());
+                        alpha = Math.max(alpha, item.getAlpha());
+                    }
+                    if (right > left) {
+                        float radius = Math.min(dp(46), getHeight()) / 2f;
+                        platePaint.setColor(materialCallPalette.surface());
+                        platePaint.setAlpha(Math.round(alpha * 255));
+                        canvas.drawRoundRect(left, getHeight() / 2f - radius,
+                                right, getHeight() / 2f + radius, radius, radius, platePaint);
+                    }
+                }
+                super.dispatchDraw(canvas);
+            }
+        };
         menuItemsContainer.setOrientation(LinearLayout.HORIZONTAL);
+        int actionWidth = materialCallPalette == null ? 48 : 46;
         if (materialCallPalette != null) {
-            MaterialCallStyle.topButton(actionBar.getBackButton(), materialCallPalette);
-            MaterialCallStyle.topButton(screenShareItem, materialCallPalette);
-            MaterialCallStyle.topButton(pipItem, materialCallPalette);
-            MaterialCallStyle.topButton(otherItem, materialCallPalette);
+            MaterialCallStyle.groupHeaderAction(screenShareItem, materialCallPalette, false);
+            MaterialCallStyle.groupHeaderAction(pipItem, materialCallPalette, true);
+            MaterialCallStyle.groupHeaderAction(otherItem, materialCallPalette, true);
         }
-        menuItemsContainer.addView(screenShareItem, LayoutHelper.createLinear(48, 48));
-        menuItemsContainer.addView(pipItem, LayoutHelper.createLinear(48, 48));
-        menuItemsContainer.addView(otherItem, LayoutHelper.createLinear(48, 48));
+        LinearLayout.LayoutParams screenShareLayout = LayoutHelper.createLinear(actionWidth, 48);
+        if (materialCallPalette != null) {
+            screenShareLayout.setMarginEnd(app.exteraless.appearance.ChatHeaderUiHelper.getRightGap());
+        }
+        menuItemsContainer.addView(screenShareItem, screenShareLayout);
+        menuItemsContainer.addView(pipItem, LayoutHelper.createLinear(actionWidth, 48));
+        menuItemsContainer.addView(otherItem, LayoutHelper.createLinear(actionWidth, 48));
         containerView.addView(menuItemsContainer, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 48, Gravity.TOP | Gravity.RIGHT));
 
         actionBarShadow = new View(context);
@@ -7021,7 +7056,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             }
             setUseLightStatusBar(actionBar.getTag() == null);
 
-            if (!largeCallHeader()) actionBar.getBackButton().animate()
+            if (materialCallPalette == null) actionBar.getBackButton().animate()
                     .scaleX(show ? 1.0f : 0.9f)
                     .scaleY(show ? 1.0f : 0.9f)
                     .translationX(show ? 0.0f : -dp(14))
@@ -7800,7 +7835,9 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         final long owner = UserConfig.getInstance(currentAccount).getClientUserId();
         final long callId = call == null || call.call == null ? Long.MIN_VALUE : call.call.id;
         final boolean material = !fromOverlayWindow && MaterialCallStyle.enabled();
-        final Theme.ResourcesProvider sheetResources = material ? new MaterialCallStyle.CallResources() : null;
+        // The confirmation is an app dialog, not a video overlay. Its palette
+        // follows the active app theme just like the other expressive confirmations.
+        final Theme.ResourcesProvider sheetResources = null;
 
         CheckBoxCell[] cells = new CheckBoxCell[1];
 
@@ -11065,6 +11102,13 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                 otherItem.setPopupItemsColor(Theme.getColor(Theme.key_voipgroup_actionBarItems), false);
                 otherItem.setPopupItemsColor(Theme.getColor(Theme.key_voipgroup_actionBarItems), true);
                 otherItem.setPopupItemsSelectorColor(Theme.getColor(Theme.key_voipgroup_listSelector));
+            }
+            if (materialCallPalette != null && menuItemsContainer != null) {
+                MaterialCallStyle.groupHeaderAction(screenShareItem, materialCallPalette, false);
+                MaterialCallStyle.groupHeaderAction(pipItem, materialCallPalette, true);
+                MaterialCallStyle.groupHeaderAction(otherItem, materialCallPalette, true);
+                MaterialCallStyle.alignGroupHeaderBack(actionBar.getBackButton(), materialCallPalette);
+                menuItemsContainer.invalidate();
             }
             // everyoneItem / adminItem: colors depend on the checked state (set when the menu opens), not recolored here
             final int items = Theme.getColor(Theme.key_voipgroup_actionBarItems);

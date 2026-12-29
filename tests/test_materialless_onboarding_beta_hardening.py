@@ -26,7 +26,7 @@ def test_first_run_does_not_wait_for_custom_splash():
     launch = read("org/telegram/ui/LaunchActivity.java")
     post = java_block(launch, "protected void onPostCreate(")
     assert "isClientActivated()" in post
-    assert "MaterialMotion.enabled()" in post
+    assert "MaterialMotion.previewAllowed()" in post
     assert post.index("isClientActivated()") < post.index("showStartSplash()")
 
 def test_cloud_missing_date_or_count_is_not_exception():

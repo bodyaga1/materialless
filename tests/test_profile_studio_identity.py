@@ -134,7 +134,7 @@ def test_actual_identity_and_premium_guard(tmp_path):
                 TLRPC.User peer=new TLRPC.User();peer.id=20;id=ProfileStudioIdentity.resolve(1,peer,null);
                 check(id.pattern()==777&&id.status()==778,"other peer's cached shared decoration");
                 peer.premium=true;SharedLocalPremium.remoteHidden=true;
-                check(!SharedLocalPremium.showNameStar(peer)&&peer.premium,"remote owner hide applies to real premium star only");
+                check(!SharedLocalPremium.showNameStar(peer)&&peer.premium&&SharedLocalPremium.nameStatus(peer)==null,"remote owner hide applies to premium star and synthetic shared status");
                 peer.emoji_status=status(44);
                 check(ProfileStudioIdentity.resolve(1,peer,null).status()==44,"remote genuine server status preserved");
                 SharedLocalPremium.remoteHidden=false;peer.premium=false;

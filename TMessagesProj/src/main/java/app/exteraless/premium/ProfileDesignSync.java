@@ -123,6 +123,20 @@ public final class ProfileDesignSync {
         sync(account, owner, result);
     }
 
+    /** Explicit retry for the already-reviewed snapshot. Never enables a private or revoked design. */
+    public static void republish(int account, long owner, SharedLocalPremium.Result result) {
+        synchronized (LOCK) {
+            if (owner <= 0 || UserConfig.getInstance(account).getClientUserId() != owner || !enabled(owner)
+                    || pendingRemoval(owner) || needsReview(account, owner) || ownSnapshot(owner) == null
+                    || !prefs().edit().putBoolean(key(owner, "dirty"), true)
+                            .putLong(key(owner, "revision"), revision(owner) + 1).commit()) {
+                result.done(false);
+                return;
+            }
+        }
+        sync(account, owner, result);
+    }
+
     /** Opt-out is durable before DELETE and retries only for its owner. A new review is required to publish again. */
     public static void disable(int account, long owner, SharedLocalPremium.Result result) {
         synchronized (LOCK) {

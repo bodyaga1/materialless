@@ -13,12 +13,23 @@ def test_cold_start_admission_cleanup_and_settings():
     launch = (JAVA / "org/telegram/ui/LaunchActivity.java").read_text()
     entry = java_block(launch, "protected void onPostCreate(")
     assert "pendingStartSplash" in entry and "SPLASH_OFF" in entry
-    assert "isClientActivated()" in entry and "MaterialMotion.enabled()" in entry
+    assert "isClientActivated()" in entry and "MaterialMotion.previewAllowed()" in entry
     allowed = java_block(launch, "private boolean canContinueStartupSplash(")
     for gate in ("matchesAccountSession", "SharedConfig.appLocked", "needShowPasscode()", "ClientAccess.isDenied",
                  "PasscodeHelper.isAccountHidden", "unacceptedTermsOfService", "pendingAppUpdate", "getVisibleDialog()",
-                 "instanceof MainTabsActivity", "cloudOrdinaryIntent"):
+                 "startupRoot(", "startupLauncherIntent", "MaterialMotion.previewAllowed()"):
         assert gate in allowed
+    root = java_block(launch, "private static boolean startupRoot(")
+    assert "instanceof MainTabsActivity" in root and "instanceof DialogsActivity" in root
+    launcher = java_block(launch, "private static boolean isStartupLauncherIntent(")
+    assert "Intent.CATEGORY_LAUNCHER" in launcher and "Intent.ACTION_MAIN" in launcher
+    assert "getData() == null" in launcher and "getClipData() == null" in launcher
+    assert "startupLauncherIntent = isStartupLauncherIntent(getIntent())" in launch
+    assert "savedInstanceState == null || !startupSplashPresentedInProcess" in launch
+    assert "startupSplashPresentedInProcess = true" not in entry
+    assert "cloudOrdinaryIntent" not in allowed
+    assert "onSystemSplashReleased()" in java_block(launch, "private void syncSystemStartupSplash(")
+    assert "systemSplash.remove()" in java_block(launch, "private void syncSystemStartupSplash(")
     ready = java_block(launch, "private boolean startupChatReady(")
     assert "getCurrentVisibleFragment()" in ready and "isLaidOut()" in ready
     assert "dialogsLoaded" in ready and "isLoadingDialogs(0)" in ready
@@ -82,8 +93,15 @@ public class LaunchHarness {
  public static void main(String[] args){
   ExpressiveLaunchView v=start(260);ready=true;
   expect(draw(v,0).shapes==1);expect(finished==0);
-  expect(draw(v,16).shapes==1);expect(draw(v,100).layers==1);expect(finished==0);
-  expect(draw(v,276).shapes==0 && finished==1);draw(v,400);expect(finished==1 && !v.isClickable());
+  expect(draw(v,16).shapes==1);expect(draw(v,379).layers==0);expect(finished==0);
+  expect(draw(v,380).shapes==1);expect(draw(v,480).layers==1);expect(finished==0);
+  expect(draw(v,640).shapes==0 && finished==1);draw(v,700);expect(finished==1 && !v.isClickable());
+  v=start(260);ready=true;v.awaitSystemSplash();draw(v,0);draw(v,380);expect(draw(v,1200).layers==0);
+  expect(finished==0);v.onSystemSplashReleased();
+  expect(draw(v,1201).shapes==1);expect(draw(v,1580).layers==0);expect(draw(v,1581).shapes==1);
+  expect(draw(v,1700).layers==1);expect(draw(v,1841).shapes==0 && finished==1);
+  v=start(260);ready=true;v.awaitSystemSplash();draw(v,0);expect(draw(v,1399).layers==0);draw(v,1400);
+  expect(draw(v,1500).layers==1);expect(draw(v,1660).shapes==0 && finished==1);
   v=start(180);expect(draw(v,0).shapes==1);expect(draw(v,900).shapes==1);expect(draw(v,1400).layers==0);expect(draw(v,1480).layers==1);draw(v,1580);expect(finished==1);
   v=start(260);draw(v,0);safe=false;expect(draw(v,16).shapes==0 && finished==1);
   v=start(260);MaterialMotion.motion=false;expect(draw(v,0).shapes==0 && finished==1 && v.frames==0);
@@ -100,3 +118,58 @@ public class LaunchHarness {
         files.append(str(path))
     subprocess.run(["javac", "-d", str(tmp_path), *files, str(JAVA / "app/exteraless/appearance/ExpressiveLaunchView.java")], check=True)
     subprocess.run(["java", "-ea", "-cp", str(tmp_path), "app.exteraless.appearance.LaunchHarness"], check=True)
+
+
+def test_launcher_intent_and_selected_mode_admission(tmp_path):
+    """Compile real admission/default methods, not a separately reimplemented policy."""
+    if not shutil.which("javac") or not shutil.which("java"):
+        pytest.skip("JDK required")
+    launch = (JAVA / "org/telegram/ui/LaunchActivity.java").read_text()
+    pref = (JAVA / "app/exteraless/features/BuiltInFeatures.java").read_text()
+    entry = java_block(launch, "private static boolean isStartupLauncherIntent(")
+    root = java_block(launch, "private static boolean startupRoot(")
+    style = java_block(pref, "public static int splashStyle(")
+    harness = """
+public class GateHarness {
+    static class Intent {
+        static final String ACTION_MAIN="MAIN", CATEGORY_LAUNCHER="LAUNCHER";
+        String action=ACTION_MAIN; boolean category, extras, data, clip;
+        String getAction(){return action;}
+        Object getData(){return data?new Object():null;}
+        Object getClipData(){return clip?new Object():null;}
+        boolean hasCategory(String value){return category;}
+        java.util.List<Integer> getExtras(){return extras?java.util.List.of(1):null;}
+    }
+    static class BaseFragment {}
+    static class MainTabsActivity extends BaseFragment {}
+    static class DialogsActivity extends BaseFragment {}
+    static class LoginActivity extends BaseFragment {}
+    static final String SPLASH_STYLE="splash_style";
+    static final int SPLASH_CLASSIC=0,SPLASH_EXPRESSIVE=1,SPLASH_OFF=2;
+    static Object stored;
+    static int integer(String key,int fallback){return stored==null?fallback:(Integer)stored;}
+    static void expect(boolean v){if(!v)throw new AssertionError();}
+""" + entry + root + style + """
+    public static void main(String[] args) {
+        Intent i=new Intent();
+        expect(isStartupLauncherIntent(i));
+        i.extras=true;expect(!isStartupLauncherIntent(i));
+        i.category=true;expect(isStartupLauncherIntent(i)); // OEM launcher extras
+        i.data=true;expect(!isStartupLauncherIntent(i));
+        i.data=false;i.clip=true;expect(!isStartupLauncherIntent(i));
+        i.clip=false;i.action="VIEW";expect(!isStartupLauncherIntent(i));
+        expect(!isStartupLauncherIntent(null));
+        expect(startupRoot(new MainTabsActivity()));expect(startupRoot(new DialogsActivity()));
+        expect(!startupRoot(new LoginActivity()));expect(!startupRoot(null));
+        expect(splashStyle()==SPLASH_CLASSIC);
+        stored=1;expect(splashStyle()==SPLASH_EXPRESSIVE);
+        stored=2;expect(splashStyle()==SPLASH_OFF);
+        stored=99;expect(splashStyle()==SPLASH_CLASSIC);
+        stored="malformed";expect(splashStyle()==SPLASH_CLASSIC);
+    }
+}
+"""
+    src = tmp_path / "GateHarness.java"
+    src.write_text(harness)
+    subprocess.run(["javac", "-d", str(tmp_path), str(src)], check=True)
+    subprocess.run(["java", "-ea", "-cp", str(tmp_path), "GateHarness"], check=True)

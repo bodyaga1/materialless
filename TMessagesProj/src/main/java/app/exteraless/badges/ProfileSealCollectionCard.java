@@ -13,6 +13,8 @@ import org.telegram.ui.ActionBar.Theme;
 
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.settingslist.ExpressiveStyle;
+import app.exteraless.settingslist.ExpressiveProfile;
+import app.exteraless.appearance.AppearanceConfig;
 
 import java.util.List;
 
@@ -21,32 +23,40 @@ import static app.exteraless.appearance.FloatingDockConfig.tr;
 
 /** Unanimated thumbnails in the profile; full mesh rendering is reserved for the collection. */
 public final class ProfileSealCollectionCard extends LinearLayout {
+    private static final int MAX_SHOWCASE_SEALS = 8;
+    private static final int MAX_COLUMNS = 4;
     private final LinearLayout card;
     private final SealPreview seals;
     private final TextView subtitle;
 
-    public ProfileSealCollectionCard(Context context, Theme.ResourcesProvider provider) {
+    public ProfileSealCollectionCard(Context context, Theme.ResourcesProvider provider, boolean material) {
         super(context);
         setOrientation(VERTICAL);
-        setPadding(dp(16), dp(6), dp(16), dp(6));
+        int side = dp(material ? 14 : 12);
+        // Preceding action/section row contributes the leading gap.
+        setPadding(side, 0, side, dp(ExpressiveProfile.CARD_GAP_DP));
         ExpressiveStyle colors = new ExpressiveStyle(provider);
+        int fill = material ? colors.hero : Theme.getColor(Theme.key_windowBackgroundWhite, provider);
+        int text = material ? colors.text : Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, provider);
+        int secondary = material ? colors.secondary : Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, provider);
+        int radius = material ? 28 : AppearanceConfig.sectionRadius();
         card = new LinearLayout(context);
         card.setOrientation(VERTICAL);
         card.setPadding(dp(16), dp(14), dp(16), dp(14));
-        card.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(colors.hero, 28, 28), colors.text));
+        card.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, radius, radius), text));
         addView(card, new LayoutParams(-1, -2));
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = ExpressiveStyle.label(context, SealCollectionActivity.title(), 18, colors.text, true);
+        TextView title = ExpressiveStyle.label(context, SealCollectionActivity.title(), 18, text, true);
         header.addView(title, new LayoutParams(0, -2, 1));
         ImageView arrow = new ImageView(context);
         arrow.setImageResource(org.telegram.messenger.R.drawable.msg_arrowright);
-        arrow.setColorFilter(colors.secondary);
+        arrow.setColorFilter(secondary);
         arrow.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         if (LocaleController.isRTL) arrow.setScaleX(-1);
         header.addView(arrow, new LayoutParams(dp(24), dp(24)));
         card.addView(header, new LayoutParams(-1, -2));
-        subtitle = ExpressiveStyle.label(context, "", 13, colors.secondary, false);
+        subtitle = ExpressiveStyle.label(context, "", 13, secondary, false);
         card.addView(subtitle, new LayoutParams(-1, -2));
         seals = new SealPreview(context);
         LayoutParams p = new LayoutParams(-1, -2);
@@ -63,7 +73,7 @@ public final class ProfileSealCollectionCard extends LinearLayout {
                 ? tr("Проверяем коллекцию…", "Checking collection…")
                 : collection.size() + " / " + SupporterBadge.Kind.values().length
                 + " · " + (main == null ? tr("Коллекционные печати", "Collectible seals") : SupporterSheet.kindName(main.kind)));
-        for (SupporterBadge badge : collection) {
+        for (SupporterBadge badge : collection.subList(0, Math.min(collection.size(), MAX_SHOWCASE_SEALS))) {
             ImageView image = new ImageView(getContext());
             image.setImageBitmap(SupporterSealDrawable.artwork(getContext(), badge.kind));
             image.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -75,7 +85,7 @@ public final class ProfileSealCollectionCard extends LinearLayout {
 
     /** Keep every thumbnail visible, balancing rows instead of clipping a fixed-width strip. */
     private static final class SealPreview extends ViewGroup {
-        private int rows, thumbnail;
+        private int rows, thumbnail, gap;
 
         SealPreview(Context context) {
             super(context);
@@ -83,15 +93,19 @@ public final class ProfileSealCollectionCard extends LinearLayout {
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            final int count = getChildCount(), gap = dp(8);
+            final int count = getChildCount();
+            rows = (count + MAX_COLUMNS - 1) / MAX_COLUMNS;
+            final int columns = rows == 0 ? 0 : (count + rows - 1) / rows;
+            gap = dp(8);
             final int desiredWidth = getPaddingLeft() + getPaddingRight()
-                    + count * dp(54) + Math.max(0, count - 1) * gap;
+                    + columns * dp(54) + Math.max(0, columns - 1) * gap;
             final int width = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
                     ? desiredWidth : MeasureSpec.getSize(widthMeasureSpec);
             final int available = Math.max(0, width - getPaddingLeft() - getPaddingRight());
-            thumbnail = Math.min(dp(54), available);
-            final int capacity = Math.max(1, (available + gap) / (Math.max(1, thumbnail + gap)));
-            rows = count == 0 ? 0 : (count + capacity - 1) / capacity;
+            // Keep at most four columns and two rows on every real viewport.
+            // Shrink the gap as well on unusually narrow split-screen widths.
+            gap = Math.min(gap, available / Math.max(1, columns * 2));
+            thumbnail = Math.min(dp(54), Math.max(0, (available - Math.max(0, columns - 1) * gap) / Math.max(1, columns)));
             final int spec = MeasureSpec.makeMeasureSpec(thumbnail, MeasureSpec.EXACTLY);
             for (int i = 0; i < count; i++) getChildAt(i).measure(spec, spec);
             int height = getPaddingTop() + getPaddingBottom()
@@ -102,7 +116,7 @@ public final class ProfileSealCollectionCard extends LinearLayout {
         @Override
         protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
             if (rows == 0) return;
-            final int count = getChildCount(), gap = dp(8);
+            final int count = getChildCount();
             final int available = Math.max(0, right - left - getPaddingLeft() - getPaddingRight());
             final boolean rtl = LocaleController.isRTL || getLayoutDirection() == LAYOUT_DIRECTION_RTL;
             int index = 0;

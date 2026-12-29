@@ -157,7 +157,11 @@ public final class ProfileStudioPreview extends ViewGroup {
         drag = onPositionChanged == null ? null : AvatarPositionDrag.attach(avatar, hero,
                 () -> isAttachedToWindow() && isShown() && avatar.getWidth() > 0,
                 () -> position, target -> hero.avatarLeft(target) + avatar.getWidth() / 2f, this::onDrop);
-        if (nativeColor == null && BuiltInFeatures.profileAvatarPalette()) {
+        PublicProfileDesign ownDesign = self && user != null
+                ? app.exteraless.premium.ProfileDesignSync.ownSnapshot(user.id) : null;
+        final boolean avatarColors = ownDesign != null ? ownDesign.palette()
+                : design != null ? design.palette() : BuiltInFeatures.profileAvatarPalette();
+        if (nativeColor == null && avatarColors) {
             AvatarPalette palette = new AvatarPalette(seed -> {
                 if (renderer.setAvatarPaletteSeed(seed)) updateActions();
             });

@@ -5149,11 +5149,12 @@ public class ChatActivity extends BaseFragment implements
         });
 
         ActionBarMenu menu = actionBar.createMenu();
-        if (avatarContainer.hasSeparatedCenteredHeader()) {
+        if (avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions()) {
             // The iOS layout is independently selectable from the Material 3
             // header toggle, but uses the same opaque themed button surfaces.
             actionBar.setSeparateGlassButtons(true);
         }
+        actionBar.setGroupChatHeaderActions(useSavedHeaderActions());
         menu.setCenteredTitle(!useMaterialWelcomeHeader() && isTitleCentered() && chatMode != MODE_QUICK_REPLIES);
 
         if (isThreadChat() && threadMessageId != 0 && !isTopic) {
@@ -5172,7 +5173,7 @@ public class ChatActivity extends BaseFragment implements
             searchIconItem.setContentDescription(LocaleController.getString(R.string.Search));
             searchItem = menu.addItem(chat_menu_search, R.drawable.outline_header_search, themeDelegate);
             searchItem.setSearchPaddingStart(app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
-                    || avatarContainer.hasSeparatedCenteredHeader() ? 23 : 7);
+                    || avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions() ? 23 : 7);
             searchItem.setIsSearchField(true);
             searchItem.setActionBarMenuItemSearchListener(getSearchItemListener());
             searchItem.setSearchFieldHint(isSupportedTags() ? LocaleController.getString(R.string.SavedTagSearchHint) : LocaleController.getString(R.string.Search));
@@ -21728,7 +21729,9 @@ public class ChatActivity extends BaseFragment implements
                 }*/ else {
                     showSearchAsIcon = false;
                 }
-                showSearchAsIcon = showSearchAsIcon && !isTitleCentered();
+                // Saved Messages uses its real search and view/sidebar actions even
+                // with the iOS style enabled. The title may ellipsize on narrow screens.
+                showSearchAsIcon = useSavedHeaderActions() || showSearchAsIcon && !isTitleCentered();
                 if (showSearchAsIcon || showAudioCallAsIcon || UserObject.isBotForumWithEditableTopics(currentUser)) {
                     if (avatarContainer != null && avatarContainer.getLayoutParams() != null) {
                         // a saved chat has no menu button, but may have the sidebar's button next to the search
@@ -53787,6 +53790,13 @@ public class ChatActivity extends BaseFragment implements
                 && app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
     }
 
+    /** Saved Messages is an organizer, not a peer with a right-side profile avatar. */
+    private boolean useSavedHeaderActions() {
+        return app.exteraless.appearance.AppearanceConfig.iosChatHeader()
+                && chatMode == MODE_DEFAULT && isSavedMessagesSidebar()
+                && startLoadFromDate == 0 && !isInsideContainer && !inPreviewMode && !inBubbleMode;
+    }
+
     private boolean isTitleCentered() {
         return canShowCenteredTitle(this);
     }
@@ -53796,6 +53806,9 @@ public class ChatActivity extends BaseFragment implements
             return false;
         }
         if (parentFragment == null) {
+            return false;
+        }
+        if (parentFragment.useSavedHeaderActions()) {
             return false;
         }
         if (parentFragment.isThreadChat() && !parentFragment.isTopic || parentFragment.isReport()

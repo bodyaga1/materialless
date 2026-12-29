@@ -33,6 +33,9 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.R;
+import org.telegram.messenger.UserConfig;
+
+import app.exteraless.settings.utils.SettingsRowScroll;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarLayout;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -314,25 +317,62 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
     private String pendingRowKey;
     private Runnable pendingRowUnknown;
     private int rowRequest;
+    private SettingsRowScroll rowScroll;
+    private record RowScope(int account, UserConfig.AccountSession session, int selectedAccount) {
+        boolean matches(BaseNekoSettingsActivity owner) {
+            if (account != owner.getCurrentAccount() || selectedAccount != UserConfig.selectedAccount) return false;
+            UserConfig config = owner.getUserConfig();
+            return session != null && session.userId > 0 ? config.matchesAccountSession(session)
+                    : session == config.getAccountSession() && config.getClientUserId() == 0;
+        }
+    }
+    private RowScope pendingRowScope;
+
+    private void cancelRowScroll() {
+        rowRequest++;
+        pendingRowKey = null;
+        pendingRowUnknown = null;
+        pendingRowScope = null;
+        if (rowScroll != null) {
+            rowScroll.cancel();
+            rowScroll = null;
+        }
+    }
+
+    private void resumePendingRow() {
+        if (pendingRowKey == null) return;
+        if (pendingRowScope == null || !pendingRowScope.matches(this)) { cancelRowScroll(); return; }
+        scrollToRow(pendingRowKey, pendingRowUnknown);
+    }
 
     @Override
     protected void onViewCreated(View view) {
         super.onViewCreated(view);
-        if (pendingRowKey != null) scrollToRow(pendingRowKey, pendingRowUnknown);
+        resumePendingRow();
     }
 
     @Override
     public void onTransitionAnimationEnd(boolean isOpen, boolean backward) {
         super.onTransitionAnimationEnd(isOpen, backward);
-        if (isOpen && pendingRowKey != null) scrollToRow(pendingRowKey, pendingRowUnknown);
+        if (isOpen) resumePendingRow();
     }
 
     @Override
     public void onFragmentDestroy() {
-        rowRequest++;
-        pendingRowKey = null;
-        pendingRowUnknown = null;
+        cancelRowScroll();
         super.onFragmentDestroy();
+    }
+
+    @Override
+    public void onPause() {
+        if (!isPaused()) cancelRowScroll();
+        super.onPause();
+    }
+
+    @Override
+    public void clearViews() {
+        cancelRowScroll();
+        super.clearViews();
     }
 
     protected String resolveRowKey(String key) {
@@ -345,9 +385,9 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
 
     public void scrollToRow(String key, Runnable unknown) {
         if (isFinished || isFinishing()) return;
-        int request = ++rowRequest;
-        pendingRowKey = null;
-        pendingRowUnknown = null;
+        cancelRowScroll();
+        int request = rowRequest;
+        final RowScope scope = new RowScope(getCurrentAccount(), getUserConfig().getAccountSession(), UserConfig.selectedAccount);
         if (key == null || key.isEmpty()) {
             if (unknown != null) unknown.run();
             return;
@@ -355,16 +395,18 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
         if (fragmentView == null || listView == null || layoutManager == null || listAdapter == null) {
             pendingRowKey = key;
             pendingRowUnknown = unknown;
+            pendingRowScope = scope;
             return;
         }
         final var list = listView;
         final var manager = layoutManager;
         list.post(() -> {
             if (request != rowRequest || isFinished || isFinishing() || fragmentView == null
-                    || listView != list || layoutManager != manager || listAdapter == null) return;
+                    || !scope.matches(this) || listView != list || layoutManager != manager || listAdapter == null) return;
             if (inTransitionAnimation) {
                 pendingRowKey = key;
                 pendingRowUnknown = unknown;
+                pendingRowScope = scope;
                 return;
             }
             String canonicalKey = resolveRowKey(key);
@@ -378,14 +420,11 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
                 if (unknown != null) unknown.run();
                 return;
             }
-            int offset = materialHeader ? dp(12) : dp(60);
-            manager.scrollToPositionWithOffset(position, offset);
-            list.highlightRowAfterLayout(() -> {
+            rowScroll = new SettingsRowScroll(list, manager, () -> {
                 Integer currentPosition = rowMap.get(resolvedKey);
                 if (request != rowRequest || isFinished || isFinishing() || fragmentView == null
-                        || listView != list || layoutManager != manager || currentPosition == null
+                        || !scope.matches(this) || listView != list || layoutManager != manager || currentPosition == null
                         || currentPosition < 0 || currentPosition >= rowCount) return RecyclerView.NO_POSITION;
-                if (!position.equals(currentPosition)) manager.scrollToPositionWithOffset(currentPosition, offset);
                 return currentPosition;
             });
         });

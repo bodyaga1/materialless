@@ -484,9 +484,14 @@ public final class ExpressiveSettings {
     }
 
     public void addTo(ArrayList<UItem> items) {
+        addTo(items, null);
+    }
+
+    public void addTo(ArrayList<UItem> items, View collection) {
         final int topDp = topSpacePx > 0 ? Math.max(4, Math.round(topSpacePx / AndroidUtilities.density)) : titleHeightDp;
         items.add(UItem.asCustomShadow(titleBlock, topDp));
         items.add(UItem.asCustomShadow(profileBlock, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (collection != null) items.add(UItem.asCustomShadow(collection, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // строка обновлений есть всегда: при новом релизе она заметнее и пишет версию
         final GitHubUpdater.Release release = GitHubUpdater.available();
@@ -546,7 +551,7 @@ public final class ExpressiveSettings {
         profileAccount = account;
         profileOwner = user == null ? 0 : user.id;
 
-        profileColor = ExpressiveProfile.userColor(account, user, null);
+        profileColor = avatarPaletteEnabled() ? null : ExpressiveProfile.userColor(account, user, null);
         studioStyle = user == null ? ProfileStudioStyle.DEFAULT : ProfileStudioSettings.read(account, user.id);
         final long pattern = UserObject.getProfileEmojiId(user);
         coverPersonalized = profileColor != null || pattern != 0 && pattern != -1;

@@ -117,10 +117,12 @@ public final class SharedLocalPremium {
     public static TLRPC.EmojiStatus nameStatus(TLRPC.User user) {
         if (user == null || MessagesController.isSupportUser(user)) return null;
         long serverStatus = DialogObject.getEmojiStatusDocumentId(user.emoji_status);
+        Appearance shared = appearance(user.id);
+        boolean publicHide = !user.self && shared != null && shared.design != null && shared.design.hideStar();
         long documentId;
         if (LocalPremiumStatusHelper.isLocalUser(user.id)) {
             Long local = LocalPremiumStatusHelper.getDocumentId(user);
-            boolean showLocal = local != null && !hideNameDecoration(user.id);
+            boolean showLocal = local != null && !hideNameDecoration(user.id) && !publicHide;
             Long storedLocal = local != null ? local : LocalPremiumStatusHelper.getStoredDocumentId(user);
             // The local-only status is also cached in User.emoji_status, even after
             // disabling Local Premium or expiration. Preserve genuine server statuses.
@@ -131,8 +133,7 @@ public final class SharedLocalPremium {
             documentId = showLocal ? local : 0;
         } else {
             if (serverStatus != 0) return user.emoji_status;
-            Appearance shared = appearance(user.id);
-            documentId = shared != null && shared.icon ? shared.activeStatusDocumentId() : 0;
+            documentId = shared != null && shared.icon && !publicHide ? shared.activeStatusDocumentId() : 0;
         }
         if (documentId == 0) return null;
         TLRPC.TL_emojiStatus status = new TLRPC.TL_emojiStatus();
@@ -143,16 +144,20 @@ public final class SharedLocalPremium {
     public static boolean showNameStar(TLRPC.User user) {
         if (user == null || MessagesController.isSupportUser(user)) return false;
         boolean local = LocalPremiumStatusHelper.isLocalUser(user.id);
-        Appearance shared = local ? null : appearance(user.id);
-        // Presentation only; do not mutate actual premium entitlement or genuine status emoji.
-        if (local ? hideNameDecoration(user.id) : shared != null && shared.design != null && shared.design.hideStar()) return false;
+        Appearance shared = appearance(user.id);
+        // Actual Premium entitlement and genuine server status are unchanged. A foreign account's
+        // explicitly published visibility wins even if that account also happens to be logged in here.
+        if (local && hideNameDecoration(user.id)
+                || !user.self && shared != null && shared.design != null && shared.design.hideStar()) return false;
         if (user.premium) return true;
         return local ? NekoConfig.localPremium.Bool() : shared != null && shared.icon;
     }
 
     public static void loadNameDecoration(TLRPC.User user, Runnable callback) {
         if (user != null && !user.bot && !UserObject.isDeleted(user)
-                && !MessagesController.isSupportUser(user) && !LocalPremiumStatusHelper.isLocalUser(user.id)) {
+                && !MessagesController.isSupportUser(user) && !user.self) {
+            // isLocalUser means any activated slot, not the current viewer's self user.
+            // Another signed-in account still needs this owner's public visibility record.
             load(user.id, callback);
         }
     }
@@ -337,16 +342,52 @@ public final class SharedLocalPremium {
         if (work != null) fetchAppearance(userId, work);
     }
 
+    /** Opening a visible profile is an explicit revalidation, including after switching accounts. */
+    public static void loadFresh(long userId, Runnable callback) {
+        if (userId <= 0 || userId == BOT_ID || !profiles.canRevalidate(userId)) {
+            callback.run();
+            return;
+        }
+        SharedAppearanceCache.Load work = profiles.start(userId, callback, true);
+        if (work != null) fetchAppearance(userId, work);
+    }
+
     private static void fetchAppearance(long userId, SharedAppearanceCache.Load work) {
         reads.execute(() -> {
             try {
                 JSONObject data = request("GET", "/v1/profiles/" + userId, null, null, 404);
                 Appearance appearance = data == null ? null : new Appearance(data);
-                AndroidUtilities.runOnUIThread(() -> profiles.complete(userId, work, appearance, true));
+                AndroidUtilities.runOnUIThread(() -> completeAppearance(userId, work, appearance, true));
             } catch (Exception e) {
-                AndroidUtilities.runOnUIThread(() -> profiles.complete(userId, work, null, false));
+                AndroidUtilities.runOnUIThread(() -> completeAppearance(userId, work, null, false));
             }
         });
+    }
+
+    private static boolean hidesPublishedStar(Appearance appearance) {
+        return appearance != null && appearance.design != null && appearance.design.hideStar();
+    }
+
+    private static long sharedNameStatus(Appearance appearance) {
+        return appearance != null && appearance.icon && !hidesPublishedStar(appearance) ? appearance.activeStatusDocumentId() : 0;
+    }
+
+    private static void completeAppearance(long userId, SharedAppearanceCache.Load work, Appearance value, boolean cacheable) {
+        Appearance previous = profiles.get(userId);
+        if (!profiles.complete(userId, work, value, cacheable)) return;
+        Appearance current = profiles.get(userId);
+        // A refresh launched by the profile can also change the already-bound chat and list
+        // chrome. Notify those surfaces only when an effective decoration actually changes.
+        if (hidesPublishedStar(previous) != hidesPublishedStar(current)
+                || (previous != null && previous.icon) != (current != null && current.icon)
+                || sharedNameStatus(previous) != sharedNameStatus(current)) {
+            for (int i = 0; i < UserConfig.MAX_ACCOUNT_COUNT; i++) {
+                if (UserConfig.getInstance(i).isClientActivated()) {
+                    NotificationCenter.getInstance(i).postNotificationName(
+                            NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_EMOJI_STATUS);
+                }
+            }
+        }
     }
 
     private static void invalidateAppearance(long userId) {

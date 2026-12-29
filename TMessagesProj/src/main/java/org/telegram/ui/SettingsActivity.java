@@ -215,7 +215,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private FrameLayout cameraButton;
     private FrameLayout cameraBackground;
     private ImageView cameraImageView;
-    private TextView titleView;
+    private SimpleTextView titleView;
+    private app.exteraless.badges.MultiBadgeDrawable classicNameSeals;
+    private app.exteraless.badges.ProfileSealCollectionCard sealCollectionCard;
+    private boolean sealCollectionMaterial;
+    private long knownSealCollectionOwner;
     private TextView subtitleView;
     private TextView versionView;
     /** Главный экран в стиле Material 3 Expressive; null, пока переключатель в настройках materialless выключен. */
@@ -251,7 +255,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private NotificationCenter.ObserversGroup observersGroup;
 
     private final app.exteraless.badges.BadgesRepository.Listener supporterBadgesChanged = () -> {
-        if (!isFinished && !isPaused() && fragmentView != null) setInfo();
+        if (!isFinished && !isPaused() && fragmentView != null) {
+            setInfo();
+            scheduleItemsUpdate(false);
+        }
     };
 
     @Override
@@ -304,7 +311,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 listView.adapter.update(animated);
             }
         } else if (listView != null && listView.adapter != null) {
-            if (expressive != null) setInfo();
+            setInfo();
             listView.adapter.update(false);
         }
         if (expressive != null) {
@@ -549,12 +556,26 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         cameraButton.setPivotY(0);
         contentView.addView(cameraButton, contentView.indexOfChild(avatarGooey) + 1, LayoutHelper.createFrame(34, 34, Gravity.LEFT | Gravity.TOP));
 
-        titleView = new TextView(context);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
+        if (classicNameSeals != null) classicNameSeals.detach();
+        titleView = new SimpleTextView(context) {
+            @Override
+            protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                if (this == titleView && classicNameSeals != null) classicNameSeals.attach();
+            }
+
+            @Override
+            protected void onDetachedFromWindow() {
+                if (this == titleView && classicNameSeals != null) classicNameSeals.detach();
+                super.onDetachedFromWindow();
+            }
+        };
+        classicNameSeals = new app.exteraless.badges.MultiBadgeDrawable(titleView, dp(24), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD, true);
+        titleView.setTextSize(22);
         titleView.setTypeface(AndroidUtilities.bold());
         titleView.setGravity(Gravity.CENTER);
-        titleView.setSingleLine();
-        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        titleView.setMaxLines(1);
+        titleView.setDrawablePadding(dp(5));
         topView.addView(titleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 138.333f - 12, 16, 0));
 
         subtitleView = new TextView(context);
@@ -800,6 +821,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         avatarView.getImageReceiver().setCurrentAccount(currentAccount);
         avatarView.setImage(null, null, ImageLocation.getForUserOrChat(currentAccount, user, ImageLocation.TYPE_BIG), "90_90", ImageLocation.getForUserOrChat(currentAccount, user, ImageLocation.TYPE_SMALL), "50_50", avatarDrawable, user);
         titleView.setText(UserObject.getUserName(user));
+        bindClassicNameSeals(user);
         final StringBuilder sb = new StringBuilder();
         if (!NekoConfig.hidePhone.Bool() && user != null) {
             sb.append(PhoneFormat.getInstance().format("+" + user.phone));
@@ -820,6 +842,64 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
     }
 
+
+    private void bindClassicNameSeals(TLRPC.User user) {
+        if (classicNameSeals == null || titleView == null) return;
+        final int account = currentAccount;
+        final long owner = user == null ? 0 : user.id;
+        java.util.List<app.exteraless.badges.SupporterBadge> selected =
+                owner <= 0 || getUserConfig().getClientUserId() != owner || user.scam || user.fake || user.verified || expressive != null
+                        ? java.util.Collections.emptyList()
+                        : app.exteraless.badges.BadgesRepository.INSTANCE.profileCollectionOf(owner);
+        long[] ids = new long[selected.size()];
+        for (int i = 0; i < ids.length; i++) ids[i] = selected.get(i).kind.displayId;
+        classicNameSeals.setCurrentAccount(account);
+        classicNameSeals.set(ids, false);
+        titleView.setRightDrawable2(ids.length == 0 ? null : classicNameSeals);
+        titleView.setRightDrawable2OnClick(ids.length == 0 ? null : v -> {
+            int index = classicNameSeals.indexAtX(titleView.getLastRightDrawable2TapX());
+            if (!isFinished && currentAccount == account && getUserConfig().getClientUserId() == owner
+                    && index >= 0 && index < ids.length) {
+                app.exteraless.badges.SupporterSheet.showOwned(this, ids[index]);
+            }
+        });
+    }
+
+    /** Settings owns a separate profile header in classic mode; both modes share this showcase. */
+    private app.exteraless.badges.ProfileSealCollectionCard settingsSealCollection() {
+        TLRPC.User user = getUserConfig().getCurrentUser();
+        final long owner = user == null ? 0 : user.id;
+        final int account = currentAccount;
+        if (owner <= 0 || getUserConfig().getClientUserId() != owner || user.scam || user.fake || user.verified) {
+            knownSealCollectionOwner = 0;
+            return null;
+        }
+        app.exteraless.badges.BadgesRepository badges = app.exteraless.badges.BadgesRepository.INSTANCE;
+        java.util.List<app.exteraless.badges.SupporterBadge> collection = badges.collectionOf(owner);
+        if (!collection.isEmpty()) knownSealCollectionOwner = owner;
+        else if (badges.transferOwnershipReady() || knownSealCollectionOwner != owner) {
+            knownSealCollectionOwner = 0;
+            return null;
+        }
+        boolean material = expressive != null;
+        if (sealCollectionCard == null || sealCollectionCard.getContext() != listView.getContext() || sealCollectionMaterial != material) {
+            sealCollectionCard = new app.exteraless.badges.ProfileSealCollectionCard(listView.getContext(), getResourceProvider(), material);
+            sealCollectionMaterial = material;
+            // The expressive settings hero/banner have 4dp margins of their own.
+            int gap = dp(material ? 8 : 12);
+            sealCollectionCard.setPadding(dp(12), gap, dp(12), gap);
+        }
+        sealCollectionCard.bind(collection, badges.firstCollectible(owner), () -> {
+            TLRPC.User current = getUserConfig().getCurrentUser();
+            if (!isFinished && currentAccount == account && getUserConfig().getClientUserId() == owner
+                    && current != null && current.id == owner && !current.scam && !current.fake && !current.verified
+                    && (!badges.collectionOf(owner).isEmpty()
+                        || !badges.transferOwnershipReady() && knownSealCollectionOwner == owner)) {
+                presentFragment(new app.exteraless.badges.SealCollectionActivity(owner));
+            }
+        });
+        return sealCollectionCard;
+    }
 
     private int lastNavigationBarColor;
 
@@ -1077,6 +1157,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             return;
         }
 
+        final View collection = settingsSealCollection();
         if (expressive != null) {
             // карточка профиля начинается сразу под подложкой: отступ считаем от реального отступа списка
             // список выступает за верх экрана (отрицательный верхний margin, см. setListViewParams), поэтому
@@ -1084,9 +1165,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             final ViewGroup.LayoutParams listParams = listView.getLayoutParams();
             final int listTopMargin = listParams instanceof ViewGroup.MarginLayoutParams ? ((ViewGroup.MarginLayoutParams) listParams).topMargin : 0;
             expressive.setTopSpacePx(plateBottomPx() + dp(6) - listTopMargin - listView.getPaddingTop());
-            expressive.addTo(items);
+            expressive.addTo(items, collection);
         } else {
             items.add(UItem.asCustomShadow(topView, 200 - 12));
+            if (collection != null) items.add(UItem.asCustomShadow(collection, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
         // «Лог изменений»: обычный пункт, его можно переставлять в «Списке настроек»

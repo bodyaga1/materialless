@@ -15,13 +15,24 @@ def test_profile_preview_entry_keeps_full_collection_and_card_action():
     assert "BadgesRepository.INSTANCE.collectionOf(userId)," in profile
     assert "presentFragment(new app.exteraless.badges.SealCollectionActivity(userId))" in profile
     bind = java_block(CARD, "public void bind(")
-    assert "seals.removeAllViews()" in bind and "for (SupporterBadge badge : collection)" in bind
+    assert "seals.removeAllViews()" in bind and "for (SupporterBadge badge : collection.subList(0, Math.min(collection.size(), MAX_SHOWCASE_SEALS)))" in bind
     assert "SupporterSealDrawable.artwork(getContext(), badge.kind)" in bind
     assert "ImageView.ScaleType.FIT_CENTER" in bind and "image.setContentDescription" in bind
     assert "card.setOnClickListener(v -> open.run())" in bind
     assert "MaterialMotion.pressCard(card, false)" in CARD
     assert "SupporterSealView" not in CARD
     assert "seals = new SealPreview(context)" in CARD
+    assert "MAX_SHOWCASE_SEALS = 8" in CARD
+    assert "MAX_COLUMNS = 4" in CARD
+    assert 'collection.size() + " / "' in bind
+    # The classic profile constructs and binds the card just like Expressive.
+    selector = java_block(profile, "public int getItemViewType(int position)")
+    assert selector.index("if (position == sealCollectionRow && position >= 0)") < selector.index("if (expressiveProfile != null")
+    assert "new app.exteraless.badges.ProfileSealCollectionCard(mContext, resourcesProvider, expressiveProfile != null)" in profile
+    assert "material ? colors.hero : Theme.getColor(Theme.key_windowBackgroundWhite, provider)" in CARD
+    rows = java_block(profile, "public void updateRowsIds()")
+    assignment = rows.index("sealCollectionRow = rowCount++")
+    assert "expressiveProfile" not in rows[rows.index("if (user != null && !user.scam && !user.fake && !user.verified"):assignment]
 
 
 def test_preview_grid_measures_all_thumbnails_and_reflows(tmp_path):
@@ -34,6 +45,7 @@ def test_preview_grid_measures_all_thumbnails_and_reflows(tmp_path):
 import java.util.ArrayList;
 import java.util.TreeMap;
 class GridProbe {
+    static final int MAX_COLUMNS=4;
     static double density=1;
     static int dp(int d){return (int)Math.ceil(d*density);}
     static class Context {}
@@ -85,15 +97,15 @@ class GridProbe {
             check(child.right<=width-grid.padRight && child.bottom<=grid.getMeasuredHeight()-grid.padBottom);
             check(child.right-child.left==child.measuredWidth && child.bottom-child.top==child.measuredHeight);
             if(prior!=null && child.top==prior.top){
-                check(rtl?child.right+dp(8)<=prior.left:child.left>=prior.right+dp(8));
-            }else if(prior!=null){check(child.top>=prior.bottom+dp(8));}
+                check(rtl?child.right+grid.gap<=prior.left:child.left>=prior.right+grid.gap);
+            }else if(prior!=null){check(child.top>=prior.bottom+grid.gap);}
             rowCounts.merge(child.top,1,Integer::sum);prior=child;
         }
         check(rowCounts.values().stream().mapToInt(Integer::intValue).sum()==count);
         if(count>0){
             int min=rowCounts.values().stream().mapToInt(Integer::intValue).min().getAsInt();
             int max=rowCounts.values().stream().mapToInt(Integer::intValue).max().getAsInt();
-            check(max-min<=1);
+            check(max-min<=1 && max<=4 && rowCounts.size()<=2);
         }
         return rowCounts;
     }
@@ -102,10 +114,11 @@ class GridProbe {
         for(double scale:new double[]{1,1.25,2,3.5}){
             density=scale;
             check(new ArrayList<>(layout(grid,dp(296),7,false).values()).equals(java.util.List.of(4,3)));
-            check(new ArrayList<>(layout(grid,dp(180),7,true).values()).equals(java.util.List.of(3,2,2)));
-            check(new ArrayList<>(layout(grid,dp(600),7,false).values()).equals(java.util.List.of(7)));
+            check(new ArrayList<>(layout(grid,dp(180),7,true).values()).equals(java.util.List.of(4,3)));
+            check(new ArrayList<>(layout(grid,dp(600),7,false).values()).equals(java.util.List.of(4,3)));
+            check(new ArrayList<>(layout(grid,dp(600),8,false).values()).equals(java.util.List.of(4,4)));
             for(int w:new int[]{32,100,150,180,240,296,320,500,700}){
-                for(int count=0;count<=7;count++)for(boolean rtl:new boolean[]{false,true}){
+                for(int count=0;count<=8;count++)for(boolean rtl:new boolean[]{false,true}){
                     grid.padLeft=dp(3);grid.padRight=dp(3);grid.padTop=grid.padBottom=dp(2);
                     layout(grid,dp(w),count,rtl);
                 }
@@ -156,3 +169,40 @@ public class CollectionCheck {
 ''')
     subprocess.run([javac, str(probe)], check=True, timeout=30)
     subprocess.run([java, '-cp', str(tmp_path), 'CollectionCheck'], check=True, timeout=30)
+
+
+def test_profile_card_spacing_and_settings_routes():
+    profile = (JAVA / "org/telegram/ui/ProfileActivity.java").read_text()
+    settings = (JAVA / "org/telegram/ui/SettingsActivity.java").read_text()
+    expressive = (JAVA / "app/exteraless/settingslist/ExpressiveProfile.java").read_text()
+    settings_expressive = (JAVA / "app/exteraless/settingslist/ExpressiveSettings.java").read_text()
+    music = (JAVA / "app/exteraless/components/ProfileMusicCard.java").read_text()
+    assert "private static final int CARD_TOP_GAP = 12;" in expressive
+    assert "public static final int CARD_GAP_DP = CARD_TOP_GAP;" in expressive
+    tiles = java_block(expressive, "public void bindTiles(LinearLayout grid)")
+    # A grid with no actions contributes one gap, not zero or two.
+    assert "dp(tiles.isEmpty() ? 0 : CARD_GAP_DP), dp(14), dp(CARD_GAP_DP)" in tiles
+    assert "i == 0 ? 0 : CARD_GAP_DP" in tiles and "lp.setMarginStart(dp(CARD_GAP_DP))" in tiles
+    assert "setPadding(side, 0, side, dp(ExpressiveProfile.CARD_GAP_DP))" in CARD
+    assert "setPadding(side, 0, side, 0)" in music
+    assert "new ShadowSectionCell(mContext, expressiveProfile != null ? ExpressiveProfile.CARD_GAP_DP : 12, resourcesProvider)" in profile
+    assert "cell.setFixedSize(expressiveProfile != null ? ExpressiveProfile.CARD_GAP_DP : 14)" in profile
+    # The alternate own-settings route is separate from ProfileActivity: both modes need it.
+    fill = java_block(settings, "private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter)")
+    assert "final View collection = settingsSealCollection()" in fill
+    assert "expressive.addTo(items, collection)" in fill
+    assert "if (collection != null) items.add(UItem.asCustomShadow(collection, ViewGroup.LayoutParams.WRAP_CONTENT))" in fill
+    expressive_fill = java_block(settings_expressive, "public void addTo(ArrayList<UItem> items, View collection)")
+    assert expressive_fill.index("asCustomShadow(profileBlock") < expressive_fill.index("asCustomShadow(collection") < expressive_fill.index("asCustomShadow(bannerBlock")
+    assert expressive_fill.count("asCustomShadow(collection") == 1
+    assert fill.count("asCustomShadow(collection") == 1
+    settings_card = java_block(settings, "private app.exteraless.badges.ProfileSealCollectionCard settingsSealCollection()")
+    assert "BadgesRepository.INSTANCE" in settings_card and "badges.collectionOf(owner)" in settings_card
+    assert "knownSealCollectionOwner != owner" in settings_card and "badges.transferOwnershipReady()" in settings_card
+    assert "currentAccount == account && getUserConfig().getClientUserId() == owner" in settings_card
+    assert "new app.exteraless.badges.SealCollectionActivity(owner)" in settings_card
+    classic_name = java_block(settings, "private void bindClassicNameSeals(TLRPC.User user)")
+    assert "profileCollectionOf(owner)" in classic_name and "collectionOf(owner)" not in classic_name
+    assert "titleView.setRightDrawable2(" in classic_name
+    assert "currentAccount == account && getUserConfig().getClientUserId() == owner" in classic_name
+    assert "SupporterSheet.showOwned(this, ids[index])" in classic_name

@@ -85,6 +85,18 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
     private static final int DIVIDER_ID_BASE = MainMenuReorder.DIVIDER_ID_BASE;
 
     private UniversalRecyclerView listView;
+    private final app.exteraless.settings.utils.SettingsRowScroll.Route linkedRow
+            = new app.exteraless.settings.utils.SettingsRowScroll.Route(this, () -> listView, () -> inTransitionAnimation, () -> isFinished || isFinishing());
+
+    @Override public void onResume() { super.onResume(); linkedRow.resume(); }
+    @Override public void onPause() { if (!isPaused()) linkedRow.cancel(); super.onPause(); }
+    @Override public void clearViews() { linkedRow.cancel(); super.clearViews(); }
+    @Override public void onFragmentDestroy() { linkedRow.cancel(); super.onFragmentDestroy(); }
+    @Override public void onTransitionAnimationEnd(boolean open, boolean backward) {
+        super.onTransitionAnimationEnd(open, backward);
+        if (open) linkedRow.resume();
+    }
+
     private ActionBarMenuItem resetItem;
 
     private final ArrayList<Integer> stableDividerIds = new ArrayList<>();
@@ -424,18 +436,9 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
     }
 
     public void scrollToRow(String key, Runnable unknown) {
-        final int id = linkId(key);
-        final int position = id == 0 || listView == null ? -1 : listView.findPositionByItemId(id);
-        if (position < 0) {
-            if (unknown != null) {
-                unknown.run();
-            }
-            return;
-        }
-        listView.highlightRow(() -> {
-            listView.layoutManager.scrollToPositionWithOffset(position, dp(60));
-            return position;
-        });
+        final int id = key == null ? 0 : linkId(key);
+        linkedRow.request(() -> id == 0 || listView == null ? RecyclerView.NO_POSITION
+                : listView.findPositionByItemId(id), unknown);
     }
 
     private void onItemClick(UItem item, View view, int position, float x, float y) {

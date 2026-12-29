@@ -1254,6 +1254,48 @@
 
 - Android build code 1376; Stable remains unchanged.
 
+**Profiles and collectible seals**
+- Standardized Material 3 Expressive profile-card spacing to 12 dp, including action tiles, collection, music, channel, and information.
+- The collection showcase is available in classic styling, including the owner's profile and settings. It displays up to eight seals in two rows, while preserving the full ownership count and the choice of up to four seals beside the name.
+- Public profile designs are revalidated when opening a profile, including after switching accounts. Fixed selected palette priority and hiding the synthetic Premium star and Local Premium emoji in other users' profiles, chats, and lists. Genuine Telegram statuses and Premium entitlements are unchanged.
+- The Share profile design setting now supports explicitly resyncing an already approved design. Private designs are never published automatically.
+
+**Headers, menus, and calls**
+- In the iOS Saved Messages header, search and view switching replace the right-side avatar and share one background; native actions are preserved.
+- The chat-list background picker now uses Material 3 Expressive with four themed previews and a selection indicator.
+- Group-call header button sizing and spacing are aligned, and the right actions share one background. The leave dialog uses the current theme.
+- Group-call join and invitation-link dialogs now use themed Material bottom sheets. Access checks, microphone settings, and original actions are preserved.
+- Removed the duplicate Hide via @bot signature item from the plugins overflow menu; the setting itself remains available.
+- Card size, motion blur strength, surface style, startup speed, and music player selectors, plus the open-link confirmation, now use themed Material bottom sheets with their original actions.
+- Fixed the right header pill jumping at the end of title collapse. Settings deep links scroll smoothly and center the target card.
+
+**Startup**
+- Restored the regular launcher animation: Material 3 Expressive begins after Android's system splash hands over, shows a visible shape morph, then smoothly reveals the ready chats. Classic splash, Off, and speed settings remain available; lock and system reduced-motion policies are respected.
+
+- Android build code 1377; Stable remains unchanged.
+
+## 1.9.4-beta.16
+
+**Profiles and collectible seals**
+- Standardized Material 3 Expressive profile-card spacing to 12 dp, including action tiles, collection, music, channel, and information.
+- The collection showcase is available in classic styling, including the owner's profile and settings. It displays up to eight seals in two rows, while preserving the full ownership count and the choice of up to four seals beside the name.
+- Public profile designs are revalidated when opening a profile, including after switching accounts. Fixed selected palette priority and hiding the synthetic Premium star and Local Premium emoji in other users' profiles, chats, and lists. Genuine Telegram statuses and Premium entitlements are unchanged.
+- The Share profile design setting now supports explicitly resyncing an already approved design. Private designs are never published automatically.
+
+**Headers, menus, and calls**
+- In the iOS Saved Messages header, search and view switching replace the right-side avatar and share one background; native actions are preserved.
+- The chat-list background picker now uses Material 3 Expressive with four themed previews and a selection indicator.
+- Group-call header button sizing and spacing are aligned, and the right actions share one background. The leave dialog uses the current theme.
+- Group-call join and invitation-link dialogs now use themed Material bottom sheets. Access checks, microphone settings, and original actions are preserved.
+- Removed the duplicate Hide via @bot signature item from the plugins overflow menu; the setting itself remains available.
+- Card size, motion blur strength, surface style, startup speed, and music player selectors, plus the open-link confirmation, now use themed Material bottom sheets with their original actions.
+- Fixed the right header pill jumping at the end of title collapse. Settings deep links scroll smoothly and center the target card.
+
+**Startup**
+- Restored the regular launcher animation: Material 3 Expressive begins after Android's system splash hands over, shows a visible shape morph, then smoothly reveals the ready chats. Classic splash, Off, and speed settings remain available; lock and system reduced-motion policies are respected.
+
+- Android build code 1377; Stable remains unchanged.
+
 ## 1.9.4-beta.15
 
 **Headers and menus**

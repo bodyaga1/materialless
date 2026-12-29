@@ -7145,6 +7145,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 ? AvatarPhotoCropValues.DEFAULT : AvatarPhotoCropValues.decode(shared.crop());
     }
 
+    private boolean useExplicitStudioAvatarPalette(TLRPC.User user) {
+        if (expressiveProfile == null || user == null) return false;
+        if (user.id == getUserConfig().getClientUserId()) return studioAvatarPaletteEnabled();
+        PublicProfileDesign design = sharedStudioDesign();
+        return design != null && design.palette() && (user.photo == null || !user.photo.personal);
+    }
+
     private boolean studioAvatarPaletteEnabled() {
         PublicProfileDesign design = userId > 0 && userId == getUserConfig().getClientUserId()
                 ? ProfileDesignSync.ownSnapshot(userId) : sharedStudioDesign();
@@ -11383,12 +11390,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void refreshSharedAppearance() {
+        refreshSharedAppearance(false);
+    }
+
+    private void refreshSharedAppearance(boolean openedProfile) {
         AndroidUtilities.cancelRunOnUIThread(sharedAppearanceRefresh);
         if (!sharedAppearanceVisible || sharedAppearanceWaiting || isFinished ||
                 userId <= 0 || userId == getUserConfig().getClientUserId()) return;
         long delay = SharedLocalPremium.appearanceRefreshDelay(userId);
         if (delay < 0) return;
-        if (delay > 0) {
+        if (delay > 0 && !openedProfile) {
             AndroidUtilities.runOnUIThread(sharedAppearanceRefresh, delay);
             return;
         }
@@ -11399,7 +11410,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         syncProfileAvatarShape();
         updateProfileData(false);
         if (generation != sharedAppearanceGeneration || !sharedAppearanceVisible || isFinished) return;
-        SharedLocalPremium.load(peer, () -> {
+        final Runnable update = () -> {
             if (generation != sharedAppearanceGeneration || peer != userId || !sharedAppearanceVisible || isFinished) return;
             sharedAppearanceWaiting = false;
             if (fragmentView != null) {
@@ -11408,7 +11419,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 syncProfileAvatarShape();
             }
             refreshSharedAppearance();
-        });
+        };
+        if (openedProfile) SharedLocalPremium.loadFresh(peer, update);
+        else SharedLocalPremium.load(peer, update);
     }
 
     private void syncProfileAvatarShape() {
@@ -11465,17 +11478,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         super.onResume();
         refreshStudioAppearance();
         syncProfileAvatarShape();
-        if (userId > 0 && fragmentView != null && (sealCollectionRow >= 0
-                || shouldShowSealCollection())) {
-            updateProfileData(false);
-            updateListAnimated(false);
+        if (userId > 0 && fragmentView != null) {
+            final boolean refreshSeals = sealCollectionRow >= 0 || shouldShowSealCollection();
+            if (refreshSeals || expressiveProfile != null && userId == getUserConfig().getClientUserId()) {
+                updateProfileData(false);
+            }
+            if (refreshSeals) updateListAnimated(false);
         }
         sharedAppearanceVisible = true;
-        if (fragmentView != null && userId > 0 && userId != getUserConfig().getClientUserId()
-                && SharedLocalPremium.appearanceRefreshDelay(userId) > 0) {
-            updateProfileData(false);
-        }
-        refreshSharedAppearance();
+        refreshSharedAppearance(true);
         if (userId > 0) {
             MateriallessGifts.loadBadge(currentAccount, userId, () -> {
                 if (!isFinished && fragmentView != null) updateProfileData(false);
@@ -13731,7 +13742,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             final SharedLocalPremium.Appearance shared = user.self ? null : SharedLocalPremium.appearance(userId);
             final MessagesController.PeerColor wasPeerColor = peerColor;
-            peerColor = ExpressiveProfile.userColor(currentAccount, user, shared == null ? null : shared.color);
+            peerColor = useExplicitStudioAvatarPalette(user) ? null
+                    : ExpressiveProfile.userColor(currentAccount, user, shared == null ? null : shared.color);
             if (wasPeerColor != peerColor) {
                 updatedPeerColor();
             }
@@ -15641,7 +15653,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     break;
                 }
                 case VIEW_TYPE_SHADOW: {
-                    view = new ShadowSectionCell(mContext, resourcesProvider);
+                    view = new ShadowSectionCell(mContext, expressiveProfile != null ? ExpressiveProfile.CARD_GAP_DP : 12, resourcesProvider);
                     break;
                 }
                 case VIEW_TYPE_SHADOW_TEXT: {
@@ -15657,7 +15669,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     break;
                 }
                 case VIEW_TYPE_SEAL_COLLECTION: {
-                    view = new app.exteraless.badges.ProfileSealCollectionCard(mContext, resourcesProvider);
+                    view = new app.exteraless.badges.ProfileSealCollectionCard(mContext, resourcesProvider, expressiveProfile != null);
                     view.setTag(RecyclerListView.TAG_NOT_SECTION);
                     break;
                 }
@@ -15671,7 +15683,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
                 case VIEW_TYPE_EMPTY:
                 case VIEW_TYPE_EMPTY2: {
-                    final int height = viewType == VIEW_TYPE_EMPTY2 ? dp(12) : dp(6);
+                    final int height = dp(ExpressiveProfile.CARD_GAP_DP);
                     view = new View(mContext) {
                         @Override
                         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
@@ -15893,6 +15905,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     break;
                 case VIEW_TYPE_EXPRESSIVE_ADD:
                 case VIEW_TYPE_EXPRESSIVE_CONTACT:
+                    holder.itemView.setPadding(dp(14), 0, dp(14),
+                            position + 1 == membersStartRow ? dp(ExpressiveProfile.CARD_GAP_DP) : 0);
                     break;
                 case VIEW_TYPE_HEADER:
                     HeaderCell headerCell = (HeaderCell) holder.itemView;
@@ -16615,7 +16629,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             cell.setLinkTextRippleColor(Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundWhiteGrayText4), 0.2f));
                             cell.setText(sb);
                         } else {
-                            cell.setFixedSize(14);
+                            cell.setFixedSize(expressiveProfile != null ? ExpressiveProfile.CARD_GAP_DP : 14);
                             cell.setText(null);
                         }
                     } else if (position == infoAffiliateRow) {
@@ -16922,6 +16936,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         public int getItemViewType(int position) {
+            // Collections are owned collectibles, not an expressive profile decoration.
+            if (position == sealCollectionRow && position >= 0) return VIEW_TYPE_SEAL_COLLECTION;
             if (expressiveProfile != null && position >= 0) {
                 if (position == emptyRow || position == emptyRow2) return VIEW_TYPE_EXPRESSIVE_ACTIONS;
                 if (position == addMemberRow) return VIEW_TYPE_EXPRESSIVE_ADD;
@@ -16967,8 +16983,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 return VIEW_TYPE_SHADOW;
             } else if (position >= membersStartRow && position < membersEndRow) {
                 return VIEW_TYPE_USER;
-            } else if (position == sealCollectionRow) {
-                return VIEW_TYPE_SEAL_COLLECTION;
             } else if (position == musicCardRow) {
                 return VIEW_TYPE_MUSIC;
             } else if (position == emptyRow) {

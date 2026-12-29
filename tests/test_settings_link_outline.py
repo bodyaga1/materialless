@@ -94,7 +94,7 @@ class ExpressivePreference extends View {
     String settingKey,lastBoundSettingKey; int top=26,bottom=6,style;
     static final int GONE=8,VISIBLE=0;
     Label title=new Label(), detail=new Label(), badge=new Label(); Switch toggle=new Switch();
-    boolean attached=true; boolean isAttachedToWindow(){return attached;} void setContentDescription(String c){} void updateColors(){}
+    boolean attached=true; boolean isAttachedToWindow(){return attached;} void setContentDescription(String c){} void updateColors(){} void refreshPressMotion(){}
     View body=new View(){ @Override int getLeft(){return 0;} @Override int getTop(){return 2;} @Override int getRight(){return 300;} @Override int getBottom(){return 60;} };
     static int dp(int v){return v;}
     // PREF_METHODS
