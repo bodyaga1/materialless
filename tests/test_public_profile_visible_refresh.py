@@ -27,6 +27,23 @@ def test_real_visible_profile_routes_refresh_and_use_design():
     assert "ProfileDesignSync.republish(account, owner" in java_block(settings, "private void choosePublicProfileDesign()")
     assert "ProfileDesignSync.confirm(review" in java_block(settings, "private void choosePublicProfileDesign()")
 
+    # Both Studio entrypoints commit the exact draft through the automatic publication method.
+    studio = (ROOT / "app/exteraless/settingslist/ProfileStudioEditor.java").read_text()
+    for entry in (java_block(settings, "private void chooseProfileStudio()"),
+                  java_block(profile, "private void showProfileStudio()")):
+        assert "ProfileStudioSettings.writeDraft(" in entry
+        assert "ProfileDesignSync.saveStudio(account, owner" in entry
+        assert entry.index("ProfileStudioSettings.writeDraft(") < entry.index("ProfileDesignSync.saveStudio(account, owner")
+    header = java_block(studio, "private void createHeader()")
+    assert "Saving publishes your cover" in header and "Photos and chats are not shared" in header
+    assert header.index("apply.accept(draft)") < header.index("!SharedLocalPremium.hasGiftSession")
+    assert "offerDesignLink(ProfileDesignSync.review" in header
+    publication = java_block(settings, "private void choosePublicProfileDesign()")
+    assert publication.index("if (!review.needsLink())") < publication.index("ProfileDesignSync.confirm(review")
+    assert "ProfileDesignSync.disable(" not in publication
+    assert "Stop sharing" not in publication
+
+
 
 @pytest.mark.skipif(not shutil.which("java"), reason="requires JDK")
 def test_palette_precedence_and_personal_photo(tmp_path):

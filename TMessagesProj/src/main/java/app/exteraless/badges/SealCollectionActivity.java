@@ -18,6 +18,9 @@ import org.telegram.ui.Components.SectionsScrollView;
 import app.exteraless.premium.SharedLocalPremium;
 import app.exteraless.settingslist.ExpressiveStyle;
 import app.exteraless.settingslist.ExpressiveActionSheet;
+import app.exteraless.settingslist.ExpressiveChoiceSheet;
+import app.exteraless.features.BuiltInFeatures;
+import org.telegram.ui.Components.AlertsCreator;
 import app.exteraless.appearance.MaterialMotion;
 
 import java.time.format.DateTimeFormatter;
@@ -36,6 +39,7 @@ public final class SealCollectionActivity extends BaseFragment {
     private ExpressiveStyle colors;
     private boolean busy;
     private boolean shownTransferReady;
+    private boolean shownCompactShowcase;
     private SealTransferUi transferUi;
     private NewYearClaims.State shownCampaignState;
     private List<SupporterBadge> shown = java.util.Collections.emptyList();
@@ -117,7 +121,9 @@ public final class SealCollectionActivity extends BaseFragment {
         NewYearClaims.State campaignState = NewYearClaims.state();
         boolean transferReady = BadgesRepository.INSTANCE.transferOwnershipReady();
         if (!force && collection.equals(shown) && Objects.equals(main, shownMain) && profile.equals(shownProfile)
-                && campaignState == shownCampaignState && transferReady == shownTransferReady) return;
+                && campaignState == shownCampaignState && transferReady == shownTransferReady
+                && shownCompactShowcase == BuiltInFeatures.compactSealShowcase()) return;
+        shownCompactShowcase = BuiltInFeatures.compactSealShowcase();
         shownCampaignState = campaignState;
         shownTransferReady = transferReady;
         shown = collection;
@@ -141,6 +147,10 @@ public final class SealCollectionActivity extends BaseFragment {
                     + (transferReady ? profile.size() + " / " + BadgesRepository.MAX_PROFILE_SEALS
                     : tr("проверяем…", "checking…")), 15, colors.text, true);
             content.addView(slots, ExpressiveStyle.row(-1, -2, 0, 8));
+            TextView showcase = button(context, tr("Витрина профилей", "Profile showcases") + " · "
+                    + (shownCompactShowcase ? tr("1 ряд", "1 row") : tr("2 ряда", "2 rows")), false);
+            showcase.setOnClickListener(v -> chooseShowcaseRows());
+            content.addView(showcase, ExpressiveStyle.row(-1, -2, 0, 8));
         }
         if (SealTransferProof.configured() && peer != null) {
             if (!transferReady) {
@@ -197,6 +207,26 @@ public final class SealCollectionActivity extends BaseFragment {
             TextView catalog = button(context, tr("Все печати materialless", "Browse all materialless seals"), false);
             catalog.setOnClickListener(v -> SupporterSheet.showCollection(this));
             content.addView(catalog, ExpressiveStyle.row(-1, -2, 0, 16));
+        }
+    }
+
+    private void chooseShowcaseRows() {
+        if (isFinished || !own() || getParentActivity() == null) return;
+        String title = tr("Витрина профилей", "Profile showcases");
+        String[] names = {tr("1 ряд · до 4 печатей", "1 row · up to 4 seals"),
+                tr("2 ряда · до 8 печатей", "2 rows · up to 8 seals")};
+        int selected = BuiltInFeatures.compactSealShowcase() ? 0 : 1;
+        final int account = currentAccount;
+        java.util.function.IntConsumer choose = index -> {
+            if (isFinished || currentAccount != account || !own() || index < 0 || index >= names.length) return;
+            BuiltInFeatures.setBool(BuiltInFeatures.COMPACT_SEAL_SHOWCASE, index == 0);
+            render(false);
+        };
+        if (BuiltInFeatures.expressiveSettings()) {
+            showDialog(ExpressiveChoiceSheet.create(getParentActivity(), getResourceProvider(), title, names, selected, choose));
+        } else {
+            showDialog(AlertsCreator.createSingleChoiceDialog(getParentActivity(), names, title, selected,
+                    (dialog, index) -> choose.accept(index)));
         }
     }
 

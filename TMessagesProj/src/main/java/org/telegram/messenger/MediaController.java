@@ -2724,7 +2724,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     if ((lastFile.isVoice() || lastFile.isRoundVideo()) && lastFile.getId() != 0) {
                         startRecordingIfFromSpeaker();
                     }
-                    NotificationCenter.getInstance(lastFile.currentAccount).postNotificationName(NotificationCenter.messagePlayingDidReset, lastFile.getId(), stopService);
+                    NotificationCenter.getInstance(lastFile.currentAccount).postNotificationName(NotificationCenter.messagePlayingDidReset, lastFile.getId(), stopService, byVoiceEnd);
                     pipSwitchingState = 0;
                     if (pipRoundVideoView != null) {
                         pipRoundVideoView.close(true);

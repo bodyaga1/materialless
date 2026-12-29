@@ -229,7 +229,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         }
 
         if (getUserConfig().getCurrentUser() != null) {
-            link("profilePublicDesign", tr("Показывать оформление другим", "Share profile design"),
+            link("profilePublicDesign", tr("Публикация оформления", "Profile design publication"),
                     publicDesignSubtitle(), R.drawable.msg_openprofile, this::choosePublicProfileDesign);
         }
 
@@ -305,6 +305,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         header("Навигация и настройки", "Navigation and settings");
         toggle("dialogsSearchLeft", tr("Лупа слева при прокрутке", "Collapse search to the left"), R.drawable.outline_header_search,
                 BuiltInFeatures::searchLeft, () -> BuiltInFeatures.setBool(BuiltInFeatures.SEARCH_LEFT, !BuiltInFeatures.searchLeft()));
+        toggle("dialogsDockSearchOnly", tr("Скрывать поиск сверху, если он есть в доке", "Hide top search when dock search is available"),
+                R.drawable.outline_header_search, BuiltInFeatures::dockSearchOnly,
+                () -> BuiltInFeatures.setBool(BuiltInFeatures.DOCK_SEARCH_ONLY, !BuiltInFeatures.dockSearchOnly()));
         toggle("dialogsGhostButton", tr("Кнопка «Призрак» в свободном углу", "Ghost button in the free corner"), R.drawable.ayu_ghost,
                 BuiltInFeatures::ghostButton, () -> BuiltInFeatures.setBool(BuiltInFeatures.GHOST_BUTTON, !BuiltInFeatures.ghostButton()));
         toggle("floatingDock", tr("Плавающая панель навигации", "Floating navigation dock"), R.drawable.msg_home,
@@ -720,15 +723,19 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
 
     private String publicDesignSubtitle() {
         final long owner = getUserConfig().getClientUserId();
-        if (ProfileDesignSync.pendingRemoval(owner)) return tr("Удаление не подтверждено. Нажмите для повтора.", "Removal not confirmed. Tap to retry.")
+        final String status;
+        if (ProfileDesignSync.pendingRemoval(owner)) status = tr("Удаление не подтверждено. Нажмите для повтора.", "Removal not confirmed. Tap to retry.")
                 + " " + publicDesignFailure(owner);
-        if (ProfileDesignSync.needsReview(currentAccount, owner)) return tr("Требуется повторное подтверждение привязки.", "Review linking again.");
-        if (ProfileDesignSync.enabled(owner)) return ProfileDesignSync.pending(owner)
+        else if (ProfileDesignSync.needsReview(currentAccount, owner)) status = tr("Нужна актуальная привязка. Нажмите для проверки.", "An active link is required. Tap to check.");
+        else if (ProfileDesignSync.enabled(owner)) status = ProfileDesignSync.pending(owner)
                 ? publicDesignFailure(owner)
                 : ProfileDesignSync.verified(owner)
                     ? tr("Дизайн проверен в открытом доступе", "Public design verified")
                     : tr("Ранее отправлено. Проверьте повторной синхронизацией.", "Previously sent. Resync to verify.");
-        return tr("Не опубликовано. Нажмите, чтобы поделиться дизайном.", "Not shared. Tap to publish your design.");
+        else status = tr("Сохранение в Студии профиля автоматически публикует дизайн по Telegram ID. Нажмите, чтобы опубликовать текущее оформление.",
+                "Saving in Profile Studio publishes your design by Telegram ID automatically. Tap to publish the current design.");
+        return status + "\n" + tr("Цвет и фоновые эмодзи Local Premium синхронизируются отдельно.",
+                "Local Premium profile color and background emoji sync separately.");
     }
 
     private void choosePublicProfileDesign() {
@@ -758,41 +765,27 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             }
             return;
         }
-        if (ProfileDesignSync.enabled(owner) && !ProfileDesignSync.needsReview(account, owner)) {
-            showDialog(new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity(), getResourceProvider())
-                    .setTitle(tr("Общий дизайн профиля", "Shared profile design"))
-                    .setMessage(publicDesignSubtitle() + "\n\n" + tr("Можно повторно отправить текущее оформление или отключить его публикацию. Ваш дизайн на устройстве сохранится.",
-                            "You can resend your current design or stop sharing it. Your local design stays on this device.")
-                            + "\n\n" + tr("Цвет и фоновые эмодзи Local Premium публикуются отдельно: Local Premium → Синхронизация materialless. Делитесь ими там, только если хотите их показать другим.",
-                            "Local Premium profile color and background emoji are shared separately: Local Premium → materialless sync. Turn it on there only if you want to share them."))
-                    .setNegativeButton(org.telegram.messenger.LocaleController.getString(R.string.Cancel), null)
-                    .setNeutralButton(tr("Обновить на сервере", "Resync design"), (d, w) -> {
-                        if (!isFinished && currentAccount == account && getUserConfig().getClientUserId() == owner)
-                            ProfileDesignSync.republish(account, owner, this::onPublicDesignSynced);
-                    })
-                    .setPositiveButton(tr("Отключить", "Stop sharing"), (d, w) -> {
-                        if (!isFinished && currentAccount == account && getUserConfig().getClientUserId() == owner)
-                            ProfileDesignSync.disable(account, owner, this::onPublicDesignSynced);
-                    }).create());
+        ProfileDesignSync.Review review = ProfileDesignSync.review(account);
+        if (!review.needsLink()) {
+            if (ProfileDesignSync.enabled(owner) && !ProfileDesignSync.needsReview(account, owner)) {
+                if (ProfileDesignSync.pending(owner)) ProfileDesignSync.sync(account, owner, this::onPublicDesignSynced);
+                else ProfileDesignSync.republish(account, owner, this::onPublicDesignSynced);
+            } else {
+                // A tap on the disclosed publication row is an explicit action.
+                // The verified existing account link requires no second confirmation.
+                ProfileDesignSync.confirm(review, this::onPublicDesignSynced);
+            }
             return;
         }
-        ProfileDesignSync.Review review = ProfileDesignSync.review(account);
-        var builder = new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity(), getResourceProvider())
-                .setTitle(tr("Открыть дизайн профиля другим?", "Share your profile design?"))
-                .setMessage(tr("materialless сохранит по вашему Telegram ID выбранные обложки, палитру, форму и рамку аватара, кадрирование и видимость Premium-звезды. Эти настройки будут публично доступны другим пользователям materialless. Фото, переписка и ваши настройки чужих профилей не передаются. Последующие изменения вашего дизайна будут синхронизироваться до отключения.",
-                        "materialless will store your selected covers, palette, avatar shape and frame, crop and Premium-star visibility by your Telegram ID. Other materialless users can read these public settings. Photos, chats and your customizations of other profiles are not shared. Your future design changes will sync until you stop sharing.")
-                        + "\n\n" + tr("Цвет и фоновые эмодзи Local Premium синхронизируются отдельно: Local Premium → Синхронизация materialless.", "Local Premium profile color and background emoji sync separately: Local Premium → materialless sync.")
-                        + (review.needsLink() ? "\n\n" + tr("Для первой привязки будет отправлена одна команда служебному боту.", "Linking sends one command to the service bot.") : ""))
+        showDialog(new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(tr("Привязать аккаунт?", "Link your account?"))
+                .setMessage(tr("Для публикации оформления materialless отправит одну команду служебному боту. Публично доступны только выбранные обложки, палитра, форма и рамка аватара, кадрирование и видимость Premium-звезды по Telegram ID. Фото, переписка и настройки чужих профилей не передаются. Local Premium и реакции синхронизируются отдельно.",
+                        "To publish your design, materialless will send one command to the service bot. Only selected covers, palette, avatar shape and frame, crop and Premium-star visibility are public by Telegram ID. Photos, chats and your customizations of other profiles are not shared. Local Premium and reactions sync separately."))
                 .setNegativeButton(org.telegram.messenger.LocaleController.getString(R.string.Cancel), null)
-                .setPositiveButton(tr("Поделиться", "Share"), (d, w) -> {
+                .setPositiveButton(tr("Привязать", "Link"), (d, w) -> {
                     if (!isFinished && currentAccount == account && getUserConfig().getClientUserId() == owner)
                         ProfileDesignSync.confirm(review, this::onPublicDesignSynced);
-                });
-        if (ProfileDesignSync.enabled(owner)) builder.setNeutralButton(tr("Отключить", "Stop sharing"), (d, w) -> {
-            if (!isFinished && currentAccount == account && getUserConfig().getClientUserId() == owner)
-                ProfileDesignSync.disable(account, owner, this::onPublicDesignSynced);
-        });
-        showDialog(builder.create());
+                }).create());
     }
 
     private void onPublicDesignSynced(boolean ok) {
@@ -824,9 +817,15 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             if (ProfileStudioStyle.position(draft.style()) != 0) {
                 BuiltInFeatures.setProfileAvatarPosition(ProfileStudioStyle.position(draft.style()) - 1);
             }
-            ProfileDesignSync.editOwn(account, owner, design -> new PublicProfileDesign(
+            PublicProfileDesign design = ProfileDesignSync.own(account);
+            ProfileDesignSync.saveStudio(account, owner, new PublicProfileDesign(
                     ProfileStudioStyle.withPosition(draft.style(), BuiltInFeatures.profileAvatarPosition() + 1),
-                    draft.shape(), draft.frame(), draft.crop().encode(), design.palette(), design.hideStar()));
+                    draft.shape(), draft.frame(), draft.crop().encode(), design.palette(), design.hideStar()), ok -> {
+                        if (!isFinished && currentAccount == account && getUserConfig().getClientUserId() == owner
+                                && SharedLocalPremium.hasGiftSession(account)) {
+                            onPublicDesignSynced(ok);
+                        }
+                    });
             refreshProfileAppearanceRows();
         }));
     }
@@ -1190,6 +1189,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         boolean headerStylePresent = remaining.remove("headerStyle");
         boolean publicDesignPresent = remaining.remove("profilePublicDesign");
         boolean splashStylePresent = remaining.remove("splashStyle");
+        boolean dockSearchOnlyPresent = remaining.remove("dialogsDockSearchOnly");
         if (!remaining.isEmpty()) {
             ArrayList<Integer> positions = new ArrayList<>(actual.keySet());
             Collections.sort(positions);
@@ -1202,7 +1202,11 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         if (composerShapePresent) stable.put(offset++, "composerButtonShape");
         if (headerStylePresent) stable.put(offset++, "headerStyle");
         if (publicDesignPresent) stable.put(offset++, "profilePublicDesign");
-        if (splashStylePresent) stable.put(offset, "splashStyle");
+        if (splashStylePresent) {
+            stable.put(offset, "splashStyle");
+            offset++;
+        }
+        if (dockSearchOnlyPresent) stable.put(offset, "dialogsDockSearchOnly");
         return stable;
     }
 

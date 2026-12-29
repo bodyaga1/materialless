@@ -22,7 +22,8 @@ def test_actual_conference_picker_pins_m3_controls_and_preserves_invitation_entr
     assert "return callColors == null;" in java_block(PICKER, "protected boolean useFloatingActionBar(")
     assert "if (useFloatingActionBar())" in (ROOT / "Components/BottomSheetWithRecyclerListView.java").read_text()
     assert "setCallExpanded" not in PICKER
-    assert "return 56;" in java_block(HEADER, "public int callHeight(")
+    assert "dp(46) + 2 * app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin()" in java_block(HEADER, "public int callHeaderHeightPx(")
+    assert "ExpressiveStyle.shape(callColors.surface() | 0xff000000, 28, 0)" in PICKER
     configure = java_block(HEADER, "public void configureCallHeader(")
     for marker in ("ic_ab_back", "ChatHeaderUiHelper.getEdgeMargin()", "ChatHeaderUiHelper.getLeftGap()", "dp(46)", "setSingleLine(true)", "palette.surface() | 0xff000000"):
         assert marker in configure
@@ -52,10 +53,12 @@ def test_pinned_header_geometry_across_recorded_expand_collapse_and_search(tmp_p
     if not shutil.which("javac") or not shutil.which("java"):
         pytest.skip("JDK required")
     method = java_block(PICKER, "protected void onPreDraw(Canvas canvas, int top, float progressToFullView)")
+    height = java_block(HEADER,"public int callHeaderHeightPx(").replace("app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin()", "edge")
     src = tmp_path / "CallPickerGeometry.java"
     src.write_text("""
 class CallPickerGeometry {
  static double density;
+ static int edge;
  static int dp(int d){return (int)Math.ceil(d*density);}
  static class AndroidUtilities {static int statusBarHeight;}
  static class Canvas {}
@@ -66,30 +69,35 @@ class CallPickerGeometry {
  }
  Object callColors=new Object();
  View headerView,searchHost,callInviteHost,recyclerListView,searchField,sectionCell;
- """ + method + """
+ """ + method + height + """
  static void check(boolean b){if(!b)throw new AssertionError();}
  public static void main(String[] args) {
   for(double d : new double[]{.75,1,1.25,2,2.625,4}) {
    density=d;AndroidUtilities.statusBarHeight=dp(24);
    CallPickerGeometry p=new CallPickerGeometry();
-   p.headerView=new View(dp(56));p.searchHost=new View(dp(54));p.callInviteHost=new View(dp(56));
+   p.searchHost=new View(dp(54));p.callInviteHost=new View(dp(56));
+   for (int e : new int[]{dp(21)/2,dp(16),dp(4)}) {
+   edge=e;
+   int headerHeight=p.callHeaderHeightPx();p.headerView=new View(headerHeight);
+   check((headerHeight-dp(46))/2==edge);
    p.searchField=new View(dp(48));p.sectionCell=new View(dp(1));p.recyclerListView=new View(1000);
    for (int chipHeight : new int[]{54,88,120}) {
     p.searchHost.h=dp(chipHeight);
     for(boolean search : new boolean[]{false,true}) {
      p.callInviteHost.vis=search?View.GONE:View.VISIBLE;
-     int reserve=dp(56)+dp(chipHeight)+(search?0:dp(56))+dp(2);
+     int reserve=headerHeight+dp(chipHeight)+(search?0:dp(56))+dp(2);
      for(int topDp : new int[]{420,300,180,60,24,16,0,-16,0,24,60,180,300,420}) {
       int top=dp(topDp);
       p.onPreDraw(new Canvas(),top,topDp<=24?1f:0f);
-      float y=Math.max(top,AndroidUtilities.statusBarHeight-dp(8))+dp(8);
+      float y=Math.max(top,AndroidUtilities.statusBarHeight);
       check(p.headerView.y==y);
-      check(p.searchHost.y==y+dp(56));
-      check(p.callInviteHost.y==y+dp(56)+dp(chipHeight));
+      check(p.searchHost.y==y+headerHeight);
+      check(p.callInviteHost.y==y+headerHeight+dp(chipHeight));
       check(p.recyclerListView.y==reserve);
-      check(p.headerView.h==dp(56));
+      check(p.headerView.h==headerHeight);
      }
     }
+   }
    }
   }
  }

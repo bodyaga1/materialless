@@ -2543,6 +2543,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         containerView = sizeNotifierFrameLayout = new SizeNotifierFrameLayout(context) {
             private boolean ignoreLayout = false;
             private RectF rect = new RectF();
+            private final Paint opaqueGroupBackgroundPaint = new Paint();
             private int lastSize;
             private boolean updateRenderers;
 
@@ -2979,7 +2980,11 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                     // Fill the complete sheet, including the status-bar region and
                     // its rounded top corners. Moving/dismissing the sheet still
                     // uses its original translation instead of exposing chat ghosts.
-                    canvas.drawColor(materialCallPalette.background() | 0xff000000);
+                    // drawColor ignores the view's translation when its parent is
+                    // not clipping children. Draw the actual sheet bounds, so a
+                    // nested downward drag reveals the chat continuously.
+                    opaqueGroupBackgroundPaint.setColor(materialCallPalette.background() | 0xff000000);
+                    canvas.drawRect(0, 0, getMeasuredWidth(), getMeasuredHeight(), opaqueGroupBackgroundPaint);
                 } else if (renderersContainer.progressToFullscreenMode != 1f) {
                     shadowDrawable.setBounds(0, (int) top, getMeasuredWidth(), height);
                     shadowDrawable.draw(canvas);

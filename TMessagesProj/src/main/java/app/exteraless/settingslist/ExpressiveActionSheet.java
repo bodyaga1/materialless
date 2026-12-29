@@ -12,6 +12,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -67,6 +68,40 @@ public final class ExpressiveActionSheet extends BottomSheet {
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(card);
         setCustomView(scroll);
+    }
+
+    /** A themed, accessible confirmation with the same equal-width actions as the other sheets. */
+    public static ExpressiveActionSheet createIconConfirmation(Context context, Theme.ResourcesProvider provider,
+                                                               CharSequence title, int icon, CharSequence message,
+                                                               CharSequence cancel, CharSequence confirm, Runnable action) {
+        ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, provider, null);
+        final ImageView badge = new ImageView(context);
+        final int fill = sheet.colors.primary;
+        badge.setBackground(ExpressiveStyle.settingsBadge(4, fill));
+        badge.setImageDrawable(sheet.iconResources.getDrawable(icon).mutate());
+        badge.setColorFilter(ExpressiveStyle.ink(fill));
+        badge.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        badge.setPadding(dp(13), dp(13), dp(13), dp(13));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if (title == null || title.length() == 0) {
+            sheet.card.addView(badge, LayoutHelper.createLinear(56, 56, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 12));
+        } else {
+            LinearLayout header = new LinearLayout(context);
+            header.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setLayoutDirection(org.telegram.messenger.LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(dp(56), dp(56));
+            badgeParams.setMarginEnd(dp(12));
+            header.addView(badge, badgeParams);
+            TextView heading = ExpressiveStyle.label(context, title, 24, sheet.colors.text, true);
+            header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1f));
+            sheet.card.addView(header, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 12));
+        }
+        TextView body = ExpressiveStyle.label(context, message, 16, sheet.colors.text, false);
+        body.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        sheet.addContentView(body);
+        sheet.addConfirmationButtons(cancel, confirm, false, action);
+        return sheet;
     }
 
     @Override public int getLeftInset() { return 0; }

@@ -38,7 +38,7 @@ def test_native_back_geometry_multiple_densities_and_header_presets(tmp_path):
     javac, java = shutil.which("javac"), shutil.which("java")
     if not javac or not java:
         pytest.skip("JDK required")
-    method = java_block(STYLE, "public static void alignGroupHeaderBack(")
+    method = java_block(STYLE, "public static void alignGroupHeaderBack(") + "\n" + java_block(STYLE, "private static void alignHeaderBack(")
     method = method.replace("android.widget.ImageView", "Button").replace("new android.graphics.drawable.InsetDrawable", "new Inset")
     method = method.replace("app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin()", "edge")
     src = tmp_path / "CallHeaderProbe.java"
@@ -86,7 +86,9 @@ class CallHeaderProbe {
 def test_group_backdrop_and_actual_speaker_glyph_use_readable_surface():
     draw = java_block(CALL, "protected void onDraw(Canvas canvas)", after="containerView = sizeNotifierFrameLayout")
     assert "usesOpaqueGroupBackdrop()" in draw
-    assert "canvas.drawColor(materialCallPalette.background() | 0xff000000)" in draw
+    assert "opaqueGroupBackgroundPaint.setColor(materialCallPalette.background() | 0xff000000)" in draw
+    assert "canvas.drawRect(0, 0, getMeasuredWidth(), getMeasuredHeight(), opaqueGroupBackgroundPaint)" in draw
+    assert "canvas.drawColor(" not in draw
     assert "} else if (renderersContainer.progressToFullscreenMode != 1f)" in draw
     assert "if (renderersContainer.progressToFullscreenMode != 0)" in draw
     progress = java_block(CALL, "private void setColorProgress(")
@@ -158,3 +160,14 @@ class GroupCallSurfaceProbe {
 """)
     subprocess.run([javac,"-d",str(tmp_path),str(src)],check=True)
     subprocess.run([java,"-cp",str(tmp_path),"GroupCallSurfaceProbe"],check=True)
+
+def test_nested_swipe_collapse_only_moves_bounded_sheet_not_hangup():
+    bottom = (ROOT / "ActionBar/BottomSheet.java").read_text()
+    nested = java_block(bottom, "public void onNestedScroll(")
+    assert "containerView.setTranslationY(currentTranslation)" in nested
+    assert "checkDismiss(0, 0)" in java_block(bottom, "public void onStopNestedScroll(")
+    dismiss = java_block(bottom, "private void checkDismiss(")
+    assert "dismiss();" in dismiss and 'ObjectAnimator.ofFloat(containerView, "translationY", 0)' in dismiss
+    group_dismiss = java_block(CALL, "public void dismiss()")
+    assert "super.dismiss();" in group_dismiss
+    assert "hangUp" not in group_dismiss and "processOnLeave" not in group_dismiss

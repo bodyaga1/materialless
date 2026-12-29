@@ -1087,6 +1087,31 @@ public class FloatingDockView extends LinearLayout {
     }
 
     // ---------------------------------------------------------------- отдельная кнопка поиска
+    /**
+     * Only the real, laid-out dock may replace the native search controls.
+     * A separate search button can become unavailable during its visibility
+     * animation; the capsule slot remains available when the scroller can reveal it.
+     */
+    public boolean hasUsableSearch() {
+        if (!attached || building || thumbnail != null || host instanceof PreviewHost
+                || FloatingDockConfig.num("search_placement") == 2
+                || !isAttachedToWindow() || !isShown() || !isEnabled()
+                || getWindowVisibility() != VISIBLE || getVisibility() != VISIBLE
+                || getWidth() <= 0 || getHeight() <= 0 || getAlpha() <= .5f) return false;
+        View stock = host.getStockView();
+        if (stock == null || stock.getVisibility() != VISIBLE || stock.getAlpha() <= .5f) return false;
+        if (search != null && Boolean.TRUE.equals(searchInteractive) && searchTarget > .5f
+                && searchProgress >= .98f && usableSearchView(search)) return true;
+        int index = keys.indexOf("search");
+        return index >= 0 && index < slots.size() && usableSearchView(slots.get(index).slot);
+    }
+
+    private static boolean usableSearchView(View view) {
+        return view != null && view.isAttachedToWindow() && view.isShown()
+                && view.getVisibility() == VISIBLE && view.isEnabled() && view.isClickable()
+                && view.getWidth() > 0 && view.getHeight() > 0 && view.getAlpha() > .5f;
+    }
+
     private void syncSearchInteraction() {
         if (search == null) {
             return;

@@ -90,6 +90,17 @@ public final class MaterialCallStyle {
 
     /** Group-call header shares the global header geometry without changing previews. */
     public static void alignGroupHeaderBack(android.widget.ImageView button, Palette palette) {
+        alignHeaderBack(button, palette.surface(), palette.foreground());
+    }
+
+    /** Source chooser uses the app's selected global header appearance, not the call's forced dark palette. */
+    public static void alignBroadcastHeaderBack(android.widget.ImageView button) {
+        alignHeaderBack(button,
+                app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(null),
+                app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonIconColor(null));
+    }
+
+    private static void alignHeaderBack(android.widget.ImageView button, int fill, int ink) {
         if (button == null || button.getWidth() == 0 || button.getHeight() == 0) return;
         button.setScaleX(1f);
         button.setScaleY(1f);
@@ -98,10 +109,10 @@ public final class MaterialCallStyle {
         int y = (button.getHeight() - side) / 2;
         button.setTranslationX(app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() - button.getLeft() - x);
         button.setBackground(new android.graphics.drawable.InsetDrawable(
-                control(23, palette.surface(), palette.foreground()), x, y,
+                control(23, fill, ink), x, y,
                 button.getWidth() - side - x, button.getHeight() - side - y));
         button.setPadding(0, 0, 0, 0);
-        button.setColorFilter(palette.foreground());
+        button.setColorFilter(ink);
     }
 
     /** Same rendered circle and action-slot width as ActionBar's Saved Messages header. */

@@ -15,6 +15,7 @@ import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.settingslist.ExpressiveStyle;
 import app.exteraless.settingslist.ExpressiveProfile;
 import app.exteraless.appearance.AppearanceConfig;
+import app.exteraless.features.BuiltInFeatures;
 
 import java.util.List;
 
@@ -23,7 +24,6 @@ import static app.exteraless.appearance.FloatingDockConfig.tr;
 
 /** Unanimated thumbnails in the profile; full mesh rendering is reserved for the collection. */
 public final class ProfileSealCollectionCard extends LinearLayout {
-    private static final int MAX_SHOWCASE_SEALS = 8;
     private static final int MAX_COLUMNS = 4;
     private final LinearLayout card;
     private final SealPreview seals;
@@ -73,7 +73,8 @@ public final class ProfileSealCollectionCard extends LinearLayout {
                 ? tr("Проверяем коллекцию…", "Checking collection…")
                 : collection.size() + " / " + SupporterBadge.Kind.values().length
                 + " · " + (main == null ? tr("Коллекционные печати", "Collectible seals") : SupporterSheet.kindName(main.kind)));
-        for (SupporterBadge badge : collection.subList(0, Math.min(collection.size(), MAX_SHOWCASE_SEALS))) {
+        final int limit = MAX_COLUMNS * (BuiltInFeatures.compactSealShowcase() ? 1 : 2);
+        for (SupporterBadge badge : collection.subList(0, Math.min(collection.size(), limit))) {
             ImageView image = new ImageView(getContext());
             image.setImageBitmap(SupporterSealDrawable.artwork(getContext(), badge.kind));
             image.setScaleType(ImageView.ScaleType.FIT_CENTER);

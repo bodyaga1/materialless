@@ -100,8 +100,8 @@ public class SelectorHeaderCell extends FrameLayout implements Theme.Colorable {
     private boolean callHeader;
 
     /** Keep one header geometry while the sheet expands, scrolls and collapses. */
-    public int callHeight() {
-        return 56;
+    public int callHeaderHeightPx() {
+        return dp(46) + 2 * app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
     }
 
     public void configureCallHeader(MaterialCallStyle.Palette palette) {
@@ -130,7 +130,7 @@ public class SelectorHeaderCell extends FrameLayout implements Theme.Colorable {
         textView.setTextColor(palette.foreground());
         textView.setPadding(dp(8), 0, dp(8), 0);
         textView.setBackground(Theme.createRoundRectDrawable(dp(23), palette.control()));
-        setBackgroundColor(palette.surface() | 0xff000000);
+        setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(palette.surface() | 0xff000000, 28, 0));
         setClickable(true);
     }
 

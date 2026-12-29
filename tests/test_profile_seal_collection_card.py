@@ -15,14 +15,14 @@ def test_profile_preview_entry_keeps_full_collection_and_card_action():
     assert "BadgesRepository.INSTANCE.collectionOf(userId)," in profile
     assert "presentFragment(new app.exteraless.badges.SealCollectionActivity(userId))" in profile
     bind = java_block(CARD, "public void bind(")
-    assert "seals.removeAllViews()" in bind and "for (SupporterBadge badge : collection.subList(0, Math.min(collection.size(), MAX_SHOWCASE_SEALS)))" in bind
+    assert "seals.removeAllViews()" in bind and "for (SupporterBadge badge : collection.subList(0, Math.min(collection.size(), limit)))" in bind
     assert "SupporterSealDrawable.artwork(getContext(), badge.kind)" in bind
     assert "ImageView.ScaleType.FIT_CENTER" in bind and "image.setContentDescription" in bind
     assert "card.setOnClickListener(v -> open.run())" in bind
     assert "MaterialMotion.pressCard(card, false)" in CARD
     assert "SupporterSealView" not in CARD
     assert "seals = new SealPreview(context)" in CARD
-    assert "MAX_SHOWCASE_SEALS = 8" in CARD
+    assert "MAX_COLUMNS * (BuiltInFeatures.compactSealShowcase() ? 1 : 2)" in bind
     assert "MAX_COLUMNS = 4" in CARD
     assert 'collection.size() + " / "' in bind
     # The classic profile constructs and binds the card just like Expressive.
@@ -187,22 +187,105 @@ def test_profile_card_spacing_and_settings_routes():
     assert "setPadding(side, 0, side, 0)" in music
     assert "new ShadowSectionCell(mContext, expressiveProfile != null ? ExpressiveProfile.CARD_GAP_DP : 12, resourcesProvider)" in profile
     assert "cell.setFixedSize(expressiveProfile != null ? ExpressiveProfile.CARD_GAP_DP : 14)" in profile
-    # The alternate own-settings route is separate from ProfileActivity: both modes need it.
+    # The settings header and collection entry remain, but the thumbnail showcase
+    # lives exclusively in ProfileActivity in both modes.
     fill = java_block(settings, "private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter)")
-    assert "final View collection = settingsSealCollection()" in fill
-    assert "expressive.addTo(items, collection)" in fill
-    assert "if (collection != null) items.add(UItem.asCustomShadow(collection, ViewGroup.LayoutParams.WRAP_CONTENT))" in fill
-    expressive_fill = java_block(settings_expressive, "public void addTo(ArrayList<UItem> items, View collection)")
-    assert expressive_fill.index("asCustomShadow(profileBlock") < expressive_fill.index("asCustomShadow(collection") < expressive_fill.index("asCustomShadow(bannerBlock")
-    assert expressive_fill.count("asCustomShadow(collection") == 1
-    assert fill.count("asCustomShadow(collection") == 1
-    settings_card = java_block(settings, "private app.exteraless.badges.ProfileSealCollectionCard settingsSealCollection()")
-    assert "BadgesRepository.INSTANCE" in settings_card and "badges.collectionOf(owner)" in settings_card
-    assert "knownSealCollectionOwner != owner" in settings_card and "badges.transferOwnershipReady()" in settings_card
-    assert "currentAccount == account && getUserConfig().getClientUserId() == owner" in settings_card
-    assert "new app.exteraless.badges.SealCollectionActivity(owner)" in settings_card
+    assert "expressive.addTo(items);" in fill
+    assert "asCustomShadow(topView, 200 - 12)" in fill
+    assert "ProfileSealCollectionCard" not in settings
+    expressive_fill = java_block(settings_expressive, "public void addTo(ArrayList<UItem> items)")
+    assert expressive_fill.index("asCustomShadow(profileBlock") < expressive_fill.index("asCustomShadow(bannerBlock")
+    assert "asCustomShadow(collection" not in expressive_fill
+    menu = (JAVA / "app/exteraless/settings/MateriallessSettingsActivity.java").read_text()
+    assert "new app.exteraless.badges.SealCollectionActivity(getUserConfig().getClientUserId())" in menu
+    resume = java_block(profile, "public void onResume()")
+    assert "if (refreshSeals) updateListAnimated(false);" in resume
+    diff = java_block(profile, "public boolean areContentsTheSame(int oldItemPosition, int newItemPosition)")
+    assert "if (newItemPosition == sealCollectionRow) return false;" in diff
     classic_name = java_block(settings, "private void bindClassicNameSeals(TLRPC.User user)")
     assert "profileCollectionOf(owner)" in classic_name and "collectionOf(owner)" not in classic_name
     assert "titleView.setRightDrawable2(" in classic_name
     assert "currentAccount == account && getUserConfig().getClientUserId() == owner" in classic_name
     assert "SupporterSheet.showOwned(this, ids[index])" in classic_name
+
+
+def test_showcase_choice_executes_real_callbacks_and_preview_limit(tmp_path):
+    screen = (JAVA / "app/exteraless/badges/SealCollectionActivity.java").read_text()
+    features = (JAVA / "app/exteraless/features/BuiltInFeatures.java").read_text()
+    backup = (JAVA / "tw/nekomimi/nekogram/helpers/SettingsBackupPolicy.java").read_text()
+    chooser = java_block(screen, "private void chooseShowcaseRows()")
+    getter = java_block(features, "public static boolean compactSealShowcase()")
+    bind = java_block(CARD, "public void bind(")
+    assert 'showcase.setOnClickListener(v -> chooseShowcaseRows())' in screen
+    assert '&& shownCompactShowcase == BuiltInFeatures.compactSealShowcase()' in screen
+    assert '"compact_seal_showcase"' in backup[backup.index("CLOUD_FEATURE_BOOL"):backup.index("CLOUD_FEATURE_INT")]
+    assert '"compact_seal_showcase"' in backup[backup.index("Set<String> FEATURES"):backup.index("Set<String> MAIN_BOOL")]
+    assert "collection.size()" in bind and "limit" in bind
+    limit = bind[bind.index("final int limit"):bind.index("for (SupporterBadge")]
+    assert 'Math.min(collection.size(), limit)' in bind
+    javac, java = shutil.which("javac"), shutil.which("java")
+    if not javac or not java:
+        pytest.skip("JDK required")
+    probe = tmp_path / "ShowcaseChoice.java"
+    probe.write_text('''
+import java.util.function.IntConsumer;
+class ShowcaseChoice {
+    static final int MAX_COLUMNS=4;
+    static String tr(String ru,String en){return ru;}
+    static class ApplicationLoader {static Object applicationContext=new Object();}
+    static class BuiltInFeatures {
+        static final String COMPACT_SEAL_SHOWCASE="compact_seal_showcase";
+        static Object setting=null; static int writes; static boolean material;
+        static boolean expressiveSettings(){return material;}
+        static boolean bool(String key,boolean def){return setting==null?def:(Boolean)setting;}
+        static void setBool(String key,boolean v){setting=v;writes++;}
+    ''' + getter + '''
+    }
+    static class ExpressiveChoiceSheet {
+        static Object create(Object a,Object b,String title,String[] names,int selected,IntConsumer action){
+            check(BuiltInFeatures.material); return new Choice(names,selected,action);
+        }
+    }
+    interface NativeClick {void click(Object d,int value);}
+    static class AlertsCreator {
+        static Object createSingleChoiceDialog(Object a,String[] names,String title,int selected,NativeClick click){
+            check(!BuiltInFeatures.material);return new Choice(names,selected,i->click.click(null,i));
+        }
+    }
+    record Choice(String[] names,int selected,IntConsumer callback){}
+    Choice shown;
+    int currentAccount=1,renders;
+    boolean isFinished,own=true;
+    boolean own(){return own;}
+    Object getParentActivity(){return new Object();}
+    Object getResourceProvider(){return new Object();}
+    void showDialog(Object dialog){shown=(Choice)dialog;}
+    void render(boolean force){renders++;}
+    '''+chooser+'''
+    int previewCount(int owned){'''+limit+''' return Math.min(owned,limit);}
+    static void check(boolean yes){if(!yes)throw new AssertionError();}
+    public static void main(String[] args){
+        ShowcaseChoice p=new ShowcaseChoice();
+        for(boolean m:new boolean[]{false,true}){
+            BuiltInFeatures.material=m; BuiltInFeatures.setting=null;
+            p.chooseShowcaseRows(); check(p.shown.selected()==1); check(p.shown.names().length==2);
+            check(p.previewCount(7)==7 && p.previewCount(9)==8);
+            int writes=BuiltInFeatures.writes, renders=p.renders;
+            // cancel: chooser opened, no preference written.
+            check(BuiltInFeatures.writes==writes);
+            p.shown.callback().accept(0);
+            check(BuiltInFeatures.writes==writes+1 && p.renders==renders+1);
+            check(p.previewCount(3)==3 && p.previewCount(7)==4);
+            p.chooseShowcaseRows(); check(p.shown.selected()==0);
+            p.currentAccount++; p.shown.callback().accept(1); check(p.previewCount(7)==4);
+            p.chooseShowcaseRows(); p.own=false; p.shown.callback().accept(1); check(p.previewCount(7)==4);
+            p.own=true; p.chooseShowcaseRows(); p.isFinished=true; p.shown.callback().accept(1); check(p.previewCount(7)==4);
+            p.isFinished=false; p.chooseShowcaseRows(); p.shown.callback().accept(1);
+            check(p.previewCount(7)==7 && p.previewCount(0)==0);
+        }
+        BuiltInFeatures.setting="malformed";check(p.previewCount(9)==8);
+    }
+}
+''')
+    subprocess.run([javac, str(probe)], check=True, timeout=30)
+    subprocess.run([java, "-cp", str(tmp_path), "ShowcaseChoice"], check=True, timeout=30)

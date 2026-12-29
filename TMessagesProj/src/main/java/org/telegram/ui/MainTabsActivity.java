@@ -1569,6 +1569,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private final ViewTreeObserver.OnPreDrawListener miniPlayerAnchorListener = () -> {
+        if (dialogsActivity != null) dialogsActivity.refreshDockSearchVisibility();
         updateMiniPlayerTopAnchor();
         return true;
     };
@@ -1707,6 +1708,16 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         @Override
         public void setTabsVisible(boolean visible) {
             animatorTabsVisible.setValue(visible, true);
+        }
+
+        @Override
+        public boolean hasUsableDockSearch(DialogsActivity activity) {
+            return activity != null && activity == dialogsActivity
+                    && activity.getCurrentAccount() == currentAccount
+                    && currentAccount == UserConfig.selectedAccount
+                    && getCurrentVisibleFragment() == activity
+                    && MainTabsUiHelper.isFloatingDock()
+                    && dockView != null && dockView.hasUsableSearch();
         }
     }
 

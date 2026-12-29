@@ -269,9 +269,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private ImageView cameraImageView;
     private SimpleTextView titleView;
     private app.exteraless.badges.MultiBadgeDrawable classicNameSeals;
-    private app.exteraless.badges.ProfileSealCollectionCard sealCollectionCard;
-    private boolean sealCollectionMaterial;
-    private long knownSealCollectionOwner;
     private TextView subtitleView;
     private TextView versionView;
     /** Главный экран в стиле Material 3 Expressive; null, пока переключатель в настройках materialless выключен. */
@@ -934,42 +931,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         });
     }
 
-    /** Settings owns a separate profile header in classic mode; both modes share this showcase. */
-    private app.exteraless.badges.ProfileSealCollectionCard settingsSealCollection() {
-        TLRPC.User user = getUserConfig().getCurrentUser();
-        final long owner = user == null ? 0 : user.id;
-        final int account = currentAccount;
-        if (owner <= 0 || getUserConfig().getClientUserId() != owner || user.scam || user.fake || user.verified) {
-            knownSealCollectionOwner = 0;
-            return null;
-        }
-        app.exteraless.badges.BadgesRepository badges = app.exteraless.badges.BadgesRepository.INSTANCE;
-        java.util.List<app.exteraless.badges.SupporterBadge> collection = badges.collectionOf(owner);
-        if (!collection.isEmpty()) knownSealCollectionOwner = owner;
-        else if (badges.transferOwnershipReady() || knownSealCollectionOwner != owner) {
-            knownSealCollectionOwner = 0;
-            return null;
-        }
-        boolean material = expressive != null;
-        if (sealCollectionCard == null || sealCollectionCard.getContext() != listView.getContext() || sealCollectionMaterial != material) {
-            sealCollectionCard = new app.exteraless.badges.ProfileSealCollectionCard(listView.getContext(), getResourceProvider(), material);
-            sealCollectionMaterial = material;
-            // The expressive settings hero/banner have 4dp margins of their own.
-            int gap = dp(material ? 8 : 12);
-            sealCollectionCard.setPadding(dp(12), gap, dp(12), gap);
-        }
-        sealCollectionCard.bind(collection, badges.firstCollectible(owner), () -> {
-            TLRPC.User current = getUserConfig().getCurrentUser();
-            if (!isFinished && currentAccount == account && getUserConfig().getClientUserId() == owner
-                    && current != null && current.id == owner && !current.scam && !current.fake && !current.verified
-                    && (!badges.collectionOf(owner).isEmpty()
-                        || !badges.transferOwnershipReady() && knownSealCollectionOwner == owner)) {
-                presentFragment(new app.exteraless.badges.SealCollectionActivity(owner));
-            }
-        });
-        return sealCollectionCard;
-    }
-
     private int lastNavigationBarColor;
 
     public void updateColors() {
@@ -1227,7 +1188,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             return;
         }
 
-        final View collection = settingsSealCollection();
         if (expressive != null) {
             // карточка профиля начинается сразу под подложкой: отступ считаем от реального отступа списка
             // список выступает за верх экрана (отрицательный верхний margin, см. setListViewParams), поэтому
@@ -1235,10 +1195,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             final ViewGroup.LayoutParams listParams = listView.getLayoutParams();
             final int listTopMargin = listParams instanceof ViewGroup.MarginLayoutParams ? ((ViewGroup.MarginLayoutParams) listParams).topMargin : 0;
             expressive.setTopSpacePx(plateBottomPx() + dp(6) - listTopMargin - listView.getPaddingTop());
-            expressive.addTo(items, collection);
+            expressive.addTo(items);
         } else {
             items.add(UItem.asCustomShadow(topView, 200 - 12));
-            if (collection != null) items.add(UItem.asCustomShadow(collection, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
         // «Лог изменений»: обычный пункт, его можно переставлять в «Списке настроек»

@@ -59,7 +59,7 @@ class SettingsDockProbe {
     subprocess.run(['java','-cp',str(tmp_path),'SettingsDockProbe'],check=True)
 
 
-def test_settings_constructor_never_fills_seal_card_before_list_assignment(tmp_path):
+def test_settings_constructor_never_fills_items_before_list_assignment(tmp_path):
     settings=(ROOT/'org/telegram/ui/SettingsActivity.java').read_text()
     recycler=(ROOT/'org/telegram/ui/Components/UniversalRecyclerView.java').read_text()
     adapter=(ROOT/'org/telegram/ui/Components/UniversalAdapter.java').read_text()
@@ -70,18 +70,18 @@ def test_settings_constructor_never_fills_seal_card_before_list_assignment(tmp_p
     assert create.index('disposeSettingsSearchView()') < create.index('listView = new UniversalRecyclerView') < create.index('setupExpressive(context)') < create.index('settingsContentReady = true;') < create.index('listView.adapter.update(false);')
     assert 'setAdapter(adapter = new UniversalAdapter' in recycler
     assert 'this.fillItems = fillItems;' in adapter and 'update(false);' in adapter
-    assert fill.index('if (!settingsContentReady) return;') < fill.index('settingsSealCollection()')
-    assert 'listView.getContext()' in java_block(settings,'private app.exteraless.badges.ProfileSealCollectionCard settingsSealCollection()')
+    assert fill.index('if (!settingsContentReady) return;') < fill.index('listView.getLayoutParams()')
+    assert 'settingsSealCollection()' not in settings
     if not shutil.which('java') or not shutil.which('javac'):
         pytest.skip('JDK required')
     # Exercise the production early-return during the same synchronous constructor
-    # callback, including an already-cached collection and recreation.
+    # callback, including recreation.
     guard=fill[fill.index('if (!settingsContentReady)'):fill.index('if (searchItem.isSearchFieldVisible2())')]
     src=tmp_path/'SettingsCreateProbe.java'
     src.write_text('''class SettingsCreateProbe {
  boolean settingsContentReady; Object listView; int fills;
  class Adapter {Adapter(){fillItems();}}
- void fillItems(){'''+guard+''' if(listView==null)throw new NullPointerException("cached seal card");fills++;}
+ void fillItems(){'''+guard+''' if(listView==null)throw new NullPointerException("settings row");fills++;}
  void create(){settingsContentReady=false; listView=null; new Adapter(); listView=new Object(); settingsContentReady=true;fillItems();}
  public static void main(String[] args){SettingsCreateProbe p=new SettingsCreateProbe();p.create();p.create();if(p.fills!=2)throw new AssertionError();}
 }''')

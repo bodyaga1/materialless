@@ -229,7 +229,7 @@ public class R { public static class string {
  public static final int MateriallessLocalReactionLinkTitle=1,MateriallessLocalReactionLinkText=2,
  MateriallessLocalReactionLinkAction=3,Cancel=4,MateriallessLocalPremiumLinkText=5,
  MateriallessLocalPremiumExistingLinkText=6,MateriallessLocalPremiumLinkChanged=7;
-}}''',
+} public static class drawable {public static int msg_link=1;}}''',
 'org/telegram/messenger/LocaleController.java': '''
 package org.telegram.messenger;
 public class LocaleController {public static String getString(int id){return switch(id){
@@ -253,8 +253,9 @@ public class BaseFragment {
 package org.telegram.ui.ActionBar;
 public class AlertDialog {
  public interface Click{void onClick(AlertDialog d,int which);}
- public String message;Click positive;
- public void confirm(){positive.onClick(this,1);}
+ public String message;public Click positive;boolean dismissed;
+ public void confirm(){if(!dismissed){dismissed=true;positive.onClick(this,1);}}
+ public void cancel(){dismissed=true;}
  public static class Builder {
   AlertDialog d=new AlertDialog();
   public Builder(Object a,Object p){}
@@ -283,6 +284,16 @@ public class BuiltInFeatures {
  public static int profileAvatarShape(){return shape;}
  public static int profileAvatarPosition(){return position;}
  public static boolean profileAvatarPalette(){return palette;}
+ public static boolean expressive=true;
+ public static boolean expressiveSettings(){return expressive;}
+}''',
+'app/exteraless/settingslist/ExpressiveActionSheet.java': '''
+package app.exteraless.settingslist;
+import org.telegram.ui.ActionBar.AlertDialog;
+public class ExpressiveActionSheet extends AlertDialog {
+ public static ExpressiveActionSheet createIconConfirmation(Object a,Object p,String title,int icon,String message,String cancel,String confirm,Runnable action){
+  ExpressiveActionSheet sheet=new ExpressiveActionSheet();sheet.message=message;sheet.positive=(d,i)->action.run();return sheet;
+ }
 }''',
 'app/exteraless/settingslist/AvatarFrameStyle.java': '''
 package app.exteraless.settingslist;
@@ -498,6 +509,10 @@ public class SharedLocalPremiumIntegrationTest {
   expect(designPutStarted.await(3,TimeUnit.SECONDS),"design PUT is in flight");
   ProfileDesignSync.disable(0,F,ignored->{});
   expect(!ProfileDesignSync.enabled(F)&&ProfileDesignSync.pendingRemoval(F),"persist opt-out before request completes");
+  long deleteRevision=ProfileDesignSync.revision(F);
+  ProfileDesignSync.saveStudio(0,F,ProfileDesignSync.own(0).withShape(6),ok->{expect(!ok,"pending legacy removal wins");});
+  expect(ProfileDesignSync.pendingRemoval(F)&&ProfileDesignSync.revision(F)==deleteRevision
+    &&ProfileDesignSync.ownSnapshot(F).shape()==6,"Studio Save preserves deletion intent while keeping new local design");
   designPutRelease.countDown();pump(()->!ProfileDesignSync.pendingRemoval(F));
   designPutStarted=null;designPutRelease=null;
   expect(!ProfileDesignSync.enabled(F)&&count("DELETE","/v1/me/profile-design")>=1,"late PUT cannot re-enable public design");
@@ -522,6 +537,45 @@ public class SharedLocalPremiumIntegrationTest {
   before=count("PUT","/v1/me/profile-design");
   completed[0]=false;ProfileDesignSync.republish(0,F,ok->{completed[0]=true;result[0]=ok;});
   expect(completed[0]&&!result[0]&&count("PUT","/v1/me/profile-design")==before,"republish cannot enable revoked design");
+  ProfileDesignSync.resume(0);drainWrites(1);
+  expect(!ProfileDesignSync.enabled(F)&&count("PUT","/v1/me/profile-design")==before,"old opt-out never auto-publishes on resume");
+  int botRequests=count("POST","/v1/link/start");
+  var saved=ProfileDesignSync.own(0).withShape(7);
+  completed[0]=false;
+  ProfileDesignSync.saveStudio(1,F,saved,ok->{completed[0]=true;result[0]=ok;});
+  expect(completed[0]&&!result[0],"wrong owner cannot save Studio design");
+  completed[0]=false;
+  ProfileDesignSync.saveStudio(0,F,saved,ok->{completed[0]=true;result[0]=ok;});pump(()->completed[0]);
+  expect(result[0]&&ProfileDesignSync.enabled(F)&&ProfileDesignSync.verified(F)
+      &&ProfileDesignSync.ownSnapshot(F).equals(saved),"explicit Studio Save enables verified sharing");
+  expect(count("POST","/v1/link/start")==botRequests&&!NekoConfig.localPremium.Bool(),"linked Studio Save has no bot command or Local Premium enable");
+  expect(count("PUT","/v1/me/profile-design")==before+1,"Studio Save sends exactly one design");
+  // A queued, older revision must not mark the new save verified or restore old preferences.
+  designPutStarted=new CountDownLatch(1);designPutRelease=new CountDownLatch(1);
+  ProfileDesignSync.saveStudio(0,F,saved.withShape(10),ok->{expect(!ok,"older save not current");});
+  expect(designPutStarted.await(3,TimeUnit.SECONDS),"automatic Studio PUT in flight");
+  ProfileDesignSync.saveStudio(0,F,saved.withShape(9),ignored->{});
+  expect(!ProfileDesignSync.verified(F)&&ProfileDesignSync.ownSnapshot(F).shape()==9,"new Studio revision is pending");
+  designPutRelease.countDown();
+  pump(()->ProfileDesignSync.verified(F));
+  designPutStarted=null;designPutRelease=null;
+  expect(new JSONObject(designBodies.get(designBodies.size()-1)).optInt("design_shape")==9,"new save wins over old");
+  // Unlinked Studio saves locally without sending a bot command or publication.
+  prefs.edit().remove("token_"+G).commit();
+  var unlinked=ProfileDesignSync.own(1).withShape(3);
+  before=count("PUT","/v1/me/profile-design");
+  completed[0]=false;
+  ProfileDesignSync.saveStudio(1,G,unlinked,ok->{completed[0]=true;result[0]=ok;});
+  expect(completed[0]&&!result[0]&&!ProfileDesignSync.enabled(G)&&ProfileDesignSync.ownSnapshot(G).equals(unlinked),
+          "unlinked saves locally, no implicit enable");
+  ProfileDesignSync.resume(1);drainWrites(0);
+  expect(count("PUT","/v1/me/profile-design")==before&&count("POST","/v1/link/start")==botRequests,
+          "unlinked design never sends bot command on save/resume");
+  var pendingReview=ProfileDesignSync.review(1);
+  ProfileDesignSync.saveStudio(1,G,unlinked.withShape(5),ignored->{});
+  completed[0]=false;
+  ProfileDesignSync.confirm(pendingReview,ok->{completed[0]=true;result[0]=ok;});
+  expect(completed[0]&&!result[0]&&count("POST","/v1/link/start")==botRequests,"obsolete link prompt cannot authorize new revision");
  }
  public static void main(String[] args)throws Exception{
   try {
@@ -598,6 +652,16 @@ public class SharedLocalPremiumIntegrationTest {
    completed[0]=false;result[0]=true;
    LocalPremiumReactions.confirmLink(fragment,ok->{completed[0]=true;result[0]=ok;});
    expect(fragment.dialog.message.contains("No new bot command is needed"),"existing-session disclosure");
+   expect(fragment.dialog instanceof app.exteraless.settingslist.ExpressiveActionSheet,"Expressive link review uses sheet");
+   fragment.dialog.cancel();fragment.dialog.confirm();
+   expect(!completed[0]&&!SharedLocalPremium.busy(A),"cancelled sheet cannot publish");
+   app.exteraless.features.BuiltInFeatures.expressive=false;
+   LocalPremiumReactions.confirmLink(fragment,ok->{completed[0]=true;result[0]=ok;});
+   expect(!(fragment.dialog instanceof app.exteraless.settingslist.ExpressiveActionSheet),"classic link review still uses dialog");
+   fragment.dialog.cancel();fragment.dialog.confirm();
+   expect(!completed[0]&&!SharedLocalPremium.busy(A),"cancelled classic dialog cannot publish");
+   app.exteraless.features.BuiltInFeatures.expressive=true;
+   LocalPremiumReactions.confirmLink(fragment,ok->{completed[0]=true;result[0]=ok;});
    long beforeGeneration=prefs.getLong("share_generation_"+A,0);
    int beforeStarts=count("POST","/v1/link/start"),beforeCommands=ConnectionsManager.commands;
    // Clear the reviewed token only after the positive click and before its worker executes.

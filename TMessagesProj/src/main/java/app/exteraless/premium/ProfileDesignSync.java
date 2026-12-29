@@ -81,6 +81,36 @@ public final class ProfileDesignSync {
         sync(account, owner, ignored -> {});
     }
 
+    /** The Studio Save action explicitly discloses publication. No migration or resume enables it.
+     * Without a link, save locally first and leave linking to the visible Studio flow. */
+    public static void saveStudio(int account, long owner, PublicProfileDesign design, SharedLocalPremium.Result result) {
+        final String binding;
+        synchronized (LOCK) {
+            if (owner <= 0 || UserConfig.getInstance(account).getClientUserId() != owner || design == null) {
+                result.done(false); return;
+            }
+            SharedPreferences.Editor edit = prefs().edit().putString(key(owner, "local"), design.encode().toString());
+            if (pendingRemoval(owner)) {
+                // Never cancel an outstanding deletion or its generation.
+                edit.commit();
+                result.done(false); return;
+            }
+            binding = SharedLocalPremium.profileDesignSessionBinding(account, owner);
+            edit.putLong(key(owner, "revision"), revision(owner) + 1);
+            if (!binding.isEmpty()) {
+                // Intent and the exact six-field snapshot are durable before the verified PUT.
+                edit.putBoolean(key(owner, "enabled"), true).putBoolean(key(owner, "dirty"), true)
+                        .putString(key(owner, "session"), binding);
+            } else if (enabled(owner)) {
+                // The old public copy may still exist. Do not silently link or change authority.
+                edit.putBoolean(key(owner, "dirty"), true);
+            }
+            if (!edit.commit()) { result.done(false); return; }
+        }
+        if (binding.isEmpty()) { result.done(false); return; }
+        sync(account, owner, result);
+    }
+
     /** Exact displayed design, owner, session and revision, pinned before the confirmation. */
     public record Review(int account, long owner, long revision, PublicProfileDesign design, String binding) {
         public boolean needsLink() { return binding.isEmpty(); }

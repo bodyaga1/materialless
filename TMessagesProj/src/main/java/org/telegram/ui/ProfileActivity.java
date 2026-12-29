@@ -7225,9 +7225,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (ProfileStudioStyle.position(draft.style()) != 0) {
                     BuiltInFeatures.setProfileAvatarPosition(ProfileStudioStyle.position(draft.style()) - 1);
                 }
-                ProfileDesignSync.editOwn(account, owner, design -> new PublicProfileDesign(
+                PublicProfileDesign design = ProfileDesignSync.own(account);
+                ProfileDesignSync.saveStudio(account, owner, new PublicProfileDesign(
                         ProfileStudioStyle.withPosition(draft.style(), BuiltInFeatures.profileAvatarPosition() + 1),
-                        draft.shape(), draft.frame(), draft.crop().encode(), design.palette(), design.hideStar()));
+                        draft.shape(), draft.frame(), draft.crop().encode(), design.palette(), design.hideStar()), ignored -> {});
             }
             refreshStudioAppearance();
             syncProfileAvatarShape();

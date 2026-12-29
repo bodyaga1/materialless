@@ -110,6 +110,17 @@ public final class BuiltInFeatures {
     public static final String PROFILE_AVATAR_POSITION = "profile_avatar_position";
     public static final String PROFILE_AVATAR_SHAPE = "profile_avatar_shape";
     public static final String PROFILE_AVATAR_PALETTE = "profile_avatar_palette";
+    /** Local density of the owned-seal thumbnails (independent of equipped seals). */
+    public static final String COMPACT_SEAL_SHOWCASE = "compact_seal_showcase";
+
+    public static boolean compactSealShowcase() {
+        if (ApplicationLoader.applicationContext == null) return false;
+        try {
+            return bool(COMPACT_SEAL_SHOWCASE, false);
+        } catch (ClassCastException malformed) {
+            return false;
+        }
+    }
 
     public static boolean profileAvatarPalette() {
         return expressiveSettings() && bool(PROFILE_AVATAR_PALETTE, false);
@@ -126,6 +137,7 @@ public final class BuiltInFeatures {
     public static final String LARGE_CARDS = "large_settings_cards";
     public static final String GARLAND = "selection_garland";
     public static final String SEARCH_LEFT = "dialogs_search_left";
+    public static final String DOCK_SEARCH_ONLY = "dialogs_dock_search_only";
     public static final String GHOST_BUTTON = "dialogs_ghost_button";
     public static final String PLATE_STYLE = "plate_style";
 
@@ -141,6 +153,13 @@ public final class BuiltInFeatures {
     public static boolean garland() { return redesignsEnabled() && bool(GARLAND, true); }
 
     public static boolean searchLeft() { return redesignsEnabled() && bool(SEARCH_LEFT, true); }
+    public static boolean dockSearchOnly() {
+        try {
+            return redesignsEnabled() && bool(DOCK_SEARCH_ONLY, false);
+        } catch (ClassCastException malformed) {
+            return false;
+        }
+    }
 
     public static boolean ghostButton() { return redesignsEnabled() && bool(GHOST_BUTTON, false); }
 

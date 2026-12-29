@@ -70,6 +70,9 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 
+import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.settingslist.ExpressiveActionSheet;
+
 import tw.nekomimi.nekogram.NekoConfig;
 
 public class VoIPHelper {
@@ -112,13 +115,22 @@ public class VoIPHelper {
         }
 
         if (!confirmed && NekoConfig.askBeforeCall.Bool()) {
-            new AlertDialog.Builder(activity)
-                    .setTitle(LocaleController.getString(R.string.ConfirmCall))
-                    .setMessage(AndroidUtilities.replaceTags(LocaleController.formatString("CallTo", R.string.CallTo,
-                            ContactsController.formatName(user.first_name, user.last_name))))
-                    .setPositiveButton(LocaleController.getString(R.string.OK), (dialog, which) -> startCall(user, videoCall, canVideoCall, activity, userFull, accountInstance, true))
-                    .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
-                    .show();
+            final String title = LocaleController.getString(R.string.ConfirmCall);
+            final CharSequence message = AndroidUtilities.replaceTags(LocaleController.formatString("CallTo", R.string.CallTo,
+                    ContactsController.formatName(user.first_name, user.last_name)));
+            final Runnable confirm = () -> startCall(user, videoCall, canVideoCall, activity, userFull, accountInstance, true);
+            if (BuiltInFeatures.expressiveSettings()) {
+                ExpressiveActionSheet.createIconConfirmation(activity, null, title,
+                        videoCall ? R.drawable.msg_videocall : R.drawable.msg_calls,
+                        message, LocaleController.getString(R.string.Cancel),
+                        LocaleController.getString(R.string.OK), confirm).show();
+            } else {
+                new AlertDialog.Builder(activity)
+                        .setTitle(title).setMessage(message)
+                        .setPositiveButton(LocaleController.getString(R.string.OK), (dialog, which) -> confirm.run())
+                        .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                        .show();
+            }
             return;
         }
 
@@ -439,22 +451,36 @@ public class VoIPHelper {
     public static void permissionDenied(final Activity activity, final Runnable onFinish, int code) {
         boolean mergedRequest = code == 102;
 		if (!activity.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) || mergedRequest && !activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
-			AlertDialog.Builder dlg = new AlertDialog.Builder(activity)
-					.setMessage(AndroidUtilities.replaceTags(mergedRequest ? LocaleController.getString(R.string.VoipNeedMicCameraPermissionWithHint) : LocaleController.getString(R.string.VoipNeedMicPermissionWithHint)))
-					.setPositiveButton(LocaleController.getString(R.string.Settings), (dialog, which) -> {
-						Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-						Uri uri = Uri.fromParts("package", activity.getPackageName(), null);
-						intent.setData(uri);
-						activity.startActivity(intent);
-					})
-					.setNegativeButton(LocaleController.getString(R.string.ContactsPermissionAlertNotNow), null)
-					.setOnDismissListener(dialog -> {
-						if (onFinish != null)
-							onFinish.run();
-					})
-					.setTopAnimation(mergedRequest ? R.raw.permission_request_camera : R.raw.permission_request_microphone, AlertsCreator.PERMISSIONS_REQUEST_TOP_ICON_SIZE, false, Theme.getColor(Theme.key_dialogTopBackground)).setTopBackgroundColorKey(Theme.key_dialogTopBackground, null);
-
-			dlg.show();
+            final CharSequence message = AndroidUtilities.replaceTags(mergedRequest
+                    ? LocaleController.getString(R.string.VoipNeedMicCameraPermissionWithHint)
+                    : LocaleController.getString(R.string.VoipNeedMicPermissionWithHint));
+            final Runnable openSettings = () -> {
+                Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                Uri uri = Uri.fromParts("package", activity.getPackageName(), null);
+                intent.setData(uri);
+                activity.startActivity(intent);
+            };
+            final String cancel = LocaleController.getString(R.string.ContactsPermissionAlertNotNow);
+            final String confirm = LocaleController.getString(R.string.Settings);
+            if (BuiltInFeatures.expressiveSettings()) {
+                ExpressiveActionSheet sheet = ExpressiveActionSheet.createIconConfirmation(activity, null, null,
+                        mergedRequest ? R.drawable.msg_videocall : R.drawable.input_mic,
+                        message, cancel, confirm, openSettings);
+                sheet.setOnDismissListener(dialog -> {
+                    if (onFinish != null) onFinish.run();
+                });
+                sheet.show();
+            } else {
+                AlertDialog.Builder dlg = new AlertDialog.Builder(activity)
+                        .setMessage(message)
+                        .setPositiveButton(confirm, (dialog, which) -> openSettings.run())
+                        .setNegativeButton(cancel, null)
+                        .setOnDismissListener(dialog -> {
+                            if (onFinish != null) onFinish.run();
+                        })
+                        .setTopAnimation(mergedRequest ? R.raw.permission_request_camera : R.raw.permission_request_microphone, AlertsCreator.PERMISSIONS_REQUEST_TOP_ICON_SIZE, false, Theme.getColor(Theme.key_dialogTopBackground)).setTopBackgroundColorKey(Theme.key_dialogTopBackground, null);
+                dlg.show();
+            }
         }
     }
 

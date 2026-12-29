@@ -33,6 +33,9 @@ import java.util.function.IntUnaryOperator;
 import java.util.function.IntPredicate;
 
 import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.premium.ProfileDesignSync;
+import app.exteraless.premium.SharedLocalPremium;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
@@ -257,11 +260,70 @@ public final class ProfileStudioEditor extends BaseFragment {
             if (!committed) {
                 preview.finishPlacementForApply();
                 committed = true;
+                long owner = self && peer instanceof TLRPC.User ? ((TLRPC.User) peer).id : 0;
+                long revision = owner > 0 ? ProfileDesignSync.revision(owner) : 0;
                 apply.accept(draft);
-                finishFragment();
+                // The host has saved the owner's displayed draft. Link only with explicit
+                // permission for the one bot command; a linked account needs no dialog.
+                if (owner > 0 && UserConfig.getInstance(getCurrentAccount()).getClientUserId() == owner
+                        && ProfileDesignSync.revision(owner) != revision
+                        && ProfileDesignSync.ownSnapshot(owner) != null
+                        && !ProfileDesignSync.pendingRemoval(owner)
+                        && !SharedLocalPremium.hasGiftSession(getCurrentAccount())) {
+                    offerDesignLink(ProfileDesignSync.review(getCurrentAccount()));
+                } else finishFragment();
             }
         });
         header.addView(done, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        if (self && peer instanceof TLRPC.User user) {
+            String disclosure = ProfileDesignSync.pendingRemoval(user.id)
+                    ? tr("Дизайн сохранится на устройстве до подтверждения прежнего удаления.",
+                         "The design is saved locally until the previous removal is confirmed.")
+                    : tr("Сохранение делает дизайн публичным по Telegram ID: обложка, палитра, форма, рамка, кадрирование и звезда. Фото и чаты не передаются.",
+                         "Saving publishes your cover, palette, shape, frame, crop and star visibility by Telegram ID. Photos and chats are not shared.");
+            if (!SharedLocalPremium.hasGiftSession(getCurrentAccount()) && !ProfileDesignSync.pendingRemoval(user.id)) {
+                disclosure += " " + tr("Для публикации нужна разовая привязка.", "Publishing requires one-time linking.");
+            }
+            TextView note = ExpressiveStyle.label(context, disclosure, 12, colors.text, false);
+            note.setPaddingRelative(dp(GUTTER), 0, dp(GUTTER), dp(7));
+            note.setMaxLines(3);
+            note.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            note.setContentDescription(disclosure);
+            final String details = disclosure;
+            // Keep the stage usable in short landscape/large font configurations.
+            // Full disclosure is always available without making it a Save confirmation.
+            note.setOnClickListener(v -> showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                    .setTitle(tr("Публикация оформления", "Profile design publication"))
+                    .setMessage(details)
+                    .setPositiveButton(LocaleController.getString(R.string.OK), null).create()));
+            screen.addView(note, new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+
+    private void offerDesignLink(ProfileDesignSync.Review review) {
+        if (isFinished || getParentActivity() == null || !review.needsLink()) { finishFragment(); return; }
+        final boolean[] linking = {false};
+        AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(tr("Привязать аккаунт?", "Link your account?"))
+                .setMessage(tr("Дизайн сохранён на устройстве. Для его публикации materialless отправит одну команду служебному боту. Привязка не включает Local Premium или отправку реакций; обычные возможности связанного аккаунта сохраняются.",
+                        "Your design is saved on this device. To publish it, materialless will send one command to the service bot. Linking does not turn on Local Premium or reaction sending; existing linked-account capabilities remain available."))
+                .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                .setPositiveButton(tr("Привязать", "Link"), (d, w) -> {
+                    if (!isFinished && UserConfig.getInstance(review.account()).getClientUserId() == review.owner()) {
+                        linking[0] = true;
+                        ProfileDesignSync.confirm(review, ok -> {
+                            if (!isFinished && getParentActivity() != null) {
+                                if (!ok) Toast.makeText(getParentActivity(), tr("Дизайн сохранён. Публикация пока не подтверждена.",
+                                        "Design saved. Publication is not yet confirmed."), Toast.LENGTH_LONG).show();
+                                finishFragment();
+                            }
+                        });
+                    }
+                }).create();
+        if (showDialog(dialog, d -> {
+            // Cancel via system Back/outside also closes the already-saved Studio.
+            if (!isFinished && !linking[0]) finishFragment();
+        }) == null) finishFragment();
     }
 
     private static Drawable studioHeaderPlate(int surface, int ink, int outline, boolean clickable) {
@@ -344,20 +406,6 @@ public final class ProfileStudioEditor extends BaseFragment {
         revealSelectedTab(!app.exteraless.appearance.MaterialMotion.enabled());
         switch (tab) {
             case AVATAR -> {
-                if (self && peer instanceof TLRPC.User) {
-                    long owner = ((TLRPC.User) peer).id;
-                    if (app.exteraless.premium.ProfileDesignSync.pendingRemoval(owner)) {
-                        description(tr("Удаление общего дизайна ещё не подтверждено сервером. Проверьте настройку «Показывать оформление другим».",
-                                "The server has not yet confirmed removal of the shared design. Check Share profile design in Settings."));
-                    } else if (!app.exteraless.premium.ProfileDesignSync.enabled(owner)) {
-                        description(tr("После сохранения дизайн виден только вам. Чтобы показать его другим, включите «Показывать оформление другим» в Настройки → materialless → Оформление.",
-                                "After saving, the design is private. To show it to others, enable Share profile design in Settings → materialless → Appearance."));
-                    } else if (app.exteraless.premium.ProfileDesignSync.needsReview(getCurrentAccount(), owner)
-                            || app.exteraless.premium.ProfileDesignSync.pending(owner)) {
-                        description(tr("Публикация дизайна ожидает подтверждения. Проверьте «Показывать оформление другим» в настройках materialless.",
-                                "Design publication is awaiting confirmation. Check Share profile design in materialless Settings."));
-                    }
-                }
                 description(self
                         ? tr("Зажмите и перетащите аватар в предпросмотре. Форма и рамка также изменятся в настройках.",
                              "Hold and drag the avatar in the preview. Shape and frame also update in Settings.")

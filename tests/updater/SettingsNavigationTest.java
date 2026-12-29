@@ -73,7 +73,8 @@ public class SettingsNavigationTest {
         static boolean groupHeaderButtons(){return redesignsEnabled() && bool(GROUP_HEADER_BUTTONS);}
         static final String MATERIALLESS_REDESIGNS="materialless_redesigns";
         static boolean redesignsEnabled(){return values.getOrDefault(MATERIALLESS_REDESIGNS,true);}
-        static final String SEARCH_LEFT="dialogs_search_left", GHOST_BUTTON="dialogs_ghost_button";
+        static final String SEARCH_LEFT="dialogs_search_left", GHOST_BUTTON="dialogs_ghost_button", DOCK_SEARCH_ONLY="dialogs_dock_search_only";
+        static boolean dockSearchOnly(){return redesignsEnabled() && bool(DOCK_SEARCH_ONLY);}
         static boolean searchLeft(){return bool(SEARCH_LEFT);} static boolean ghostButton(){return bool(GHOST_BUTTON);}
         static boolean largeCards(){return large;} static boolean large;
         static int plateStyle(){return style;} static int style;
@@ -374,6 +375,7 @@ public class SettingsNavigationTest {
         if (redesign) expected.put(offset++, "headerStyle");
         if (redesign) expected.put(offset++, "profilePublicDesign");
         if (redesign) expected.put(offset++, "splashStyle");
+        if (redesign) expected.put(offset++, "dialogsDockSearchOnly");
         expect(screen.getSearchRows().equals(expected), "visual grouping changed legacy search GUID offsets");
         for (String key : expected.values()) {
             expect(key.equals(screen.rows.get(screen.rowMap.get(key)).key), "deep link no longer points to visible row: " + key);
@@ -436,7 +438,7 @@ public class SettingsNavigationTest {
                                         "headerPlateBlur", "chatHeaderStackBlur", "groupHeaderButtons", "bottomSurface", "inputPlate", "composerButtonShape", "inputPlateBlur",
                                         "separateMediaActions", "chatCards"));
                                 if (cards) expected.add("chatBackdrop");
-                                expected.addAll(List.of("@Navigation and settings", "dialogsSearchLeft", "dialogsGhostButton",
+                                expected.addAll(List.of("@Navigation and settings", "dialogsSearchLeft", "dialogsDockSearchOnly", "dialogsGhostButton",
                                         "floatingDock", "floatingDockSettings", "materialSettingsListSwitch", "materialSettingsList"));
                                 if (expressive) expected.add("hideUnusedSettings");
                                 expected.addAll(List.of("hideShortcuts", "@Launch and decoration", "newLoginDesign", "splashStyle", "splashSpeed",
@@ -447,7 +449,7 @@ public class SettingsNavigationTest {
                                     + ", expressive=" + expressive + ", cards=" + cards + ": " + actual);
                             // Direct case-insensitive links must resolve before presentation, but never invent a gated row.
                             for (String key : List.of("inputPlate", "customAccents", "centeredProfile", "chatBackdrop",
-                                    "scrollBlur", "hideUnusedSettings", "musicPlayerStyle", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette", "profileStudio")) {
+                                    "scrollBlur", "hideUnusedSettings", "musicPlayerStyle", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette", "profileStudio", "dialogsDockSearchOnly")) {
                                 boolean available = screen.rowMap.containsKey(key);
                                 MateriallessSettingsActivity destination =
                                         MateriallessSettingsActivity.forRow(key.toUpperCase(Locale.ROOT));
@@ -591,7 +593,7 @@ public class SettingsNavigationTest {
             expect(appearance.find("cardSize").subtitle.equals("Large"),"restored card size");
             BuiltInFeatures.style = (BuiltInFeatures.style + 1) % 3;
         }
-        for(String key:new String[]{"headerSurface","bottomSurface","materialMotion","selectionGarland","newYearHat","hatTilt","dialogsSearchLeft","dialogsGhostButton","groupHeaderButtons"}) {
+        for(String key:new String[]{"headerSurface","bottomSurface","materialMotion","selectionGarland","newYearHat","hatTilt","dialogsSearchLeft","dialogsDockSearchOnly","dialogsGhostButton","groupHeaderButtons"}) {
             appearance.open(key); appearance.updateRows();
             expect(appearance.find(key).checked.getAsBoolean(),key+" enabled");
             appearance.open(key); expect(!appearance.find(key).checked.getAsBoolean(),key+" disabled");

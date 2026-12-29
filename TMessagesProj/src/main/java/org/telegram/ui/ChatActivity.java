@@ -11333,6 +11333,7 @@ public class ChatActivity extends BaseFragment implements
         translateButton.applyGlassMenuStyle();
         topPanelLayout.addView(translateButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
                 ? app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelRowHeightDp() : 36, Gravity.LEFT | Gravity.BOTTOM));
+        topPanelLayout.setTranslationPanel(translateButton);
         topPanelLayout.setPriority(translateButton, 12);
         topPanelLayout.setDebugName(translateButton, "translate button");
     }

@@ -117,6 +117,12 @@ public class BackupPolicyHarness {
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "profile_avatar_palette", false));
         yes(SettingsBackupPolicy.cloudKind("materialless_features", "profile_avatar_palette", false)==SettingsBackupPolicy.Kind.BOOL);
 
+        for(boolean cloud : new boolean[]{true,false}) {
+            yes(SettingsBackupPolicy.allowsKey("materialless_features", "compact_seal_showcase", cloud));
+            no(SettingsBackupPolicy.allowsKey("materialless_features", "compact_seal_showcase_long", cloud));
+        }
+        yes(SettingsBackupPolicy.expectedKind("materialless_features", "compact_seal_showcase")==SettingsBackupPolicy.Kind.BOOL);
+        yes(SettingsBackupPolicy.cloudKind("materialless_features", "compact_seal_showcase", false)==SettingsBackupPolicy.Kind.BOOL);
         no(SettingsBackupPolicy.allowsKey("materialless_features", "other", true));
         no(SettingsBackupPolicy.allowsKey("materialless_fonts", "local_face", true));
         no(SettingsBackupPolicy.portableFont(-1, 5, 7, 18));

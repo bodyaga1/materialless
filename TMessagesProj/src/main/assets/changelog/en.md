@@ -1293,6 +1293,40 @@
 
 - Android build code 1379; Stable remains unchanged.
 
+**Chat list and navigation**
+- Pinned chats use a tonal theme color and a shaped M3 Expressive pin badge on the avatar. Previews and timestamps are calmer without changing card sizes.
+- Default dock colors match header buttons; custom colors are preserved. The top search can be hidden while a working search is available in the dock.
+
+**Chats and calls**
+- The voice and round-video mini-player has a wavy progress ring around pause that settles smoothly on pause and completion; the extra speed-button background is removed.
+- Pinned messages and translation share one surface, including when the speech mini-player is present.
+- Fixed swipe-down group-call collapse: the background moves with the screen instead of covering the chat. The broadcast preview back button matches the selected header style; the add-participant sheet has a rounded top and aligned spacing.
+- Call confirmation, microphone permission guidance, and Local Premium linking use themed M3 Expressive bottom sheets; original actions and permission checks are preserved.
+
+**Profiles and seals**
+- The seal showcase is removed from the main Settings screen and retained in profiles. The collection settings offer one row of up to 4 or two rows of up to 8 seals.
+- Saving in Profile Studio automatically publishes the selected cover, shape, frame, palette, crop and star visibility for a linked account. The separate off switch is removed; an unlinked account requires one approved link. Previously private settings are not published until an explicit save. Local Premium synchronization remains separate.
+
+- Android build code 1380; Stable remains unchanged.
+
+## 1.9.4-beta.19
+
+**Chat list and navigation**
+- Pinned chats use a tonal theme color and a shaped M3 Expressive pin badge on the avatar. Previews and timestamps are calmer without changing card sizes.
+- Default dock colors match header buttons; custom colors are preserved. The top search can be hidden while a working search is available in the dock.
+
+**Chats and calls**
+- The voice and round-video mini-player has a wavy progress ring around pause that settles smoothly on pause and completion; the extra speed-button background is removed.
+- Pinned messages and translation share one surface, including when the speech mini-player is present.
+- Fixed swipe-down group-call collapse: the background moves with the screen instead of covering the chat. The broadcast preview back button matches the selected header style; the add-participant sheet has a rounded top and aligned spacing.
+- Call confirmation, microphone permission guidance, and Local Premium linking use themed M3 Expressive bottom sheets; original actions and permission checks are preserved.
+
+**Profiles and seals**
+- The seal showcase is removed from the main Settings screen and retained in profiles. The collection settings offer one row of up to 4 or two rows of up to 8 seals.
+- Saving in Profile Studio automatically publishes the selected cover, shape, frame, palette, crop and star visibility for a linked account. The separate off switch is removed; an unlinked account requires one approved link. Previously private settings are not published until an explicit save. Local Premium synchronization remains separate.
+
+- Android build code 1380; Stable remains unchanged.
+
 ## 1.9.4-beta.18
 
 **Settings and startup**

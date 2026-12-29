@@ -231,6 +231,11 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
         if (type == TYPE_CALL && resourcesProvider instanceof MaterialCallStyle.CallResources themed) {
             callColors = themed.colors;
             showShadow = false;
+            // Keep the entire contact-sheet top rounded rather than only the toolbar,
+            // without altering the generic premium/gift picker or its scroll bounds.
+            shadowDrawable = new android.graphics.drawable.InsetDrawable(
+                    app.exteraless.settingslist.ExpressiveStyle.shape(callColors.surface() | 0xff000000, 28, 0),
+                    backgroundPaddingLeft, 0, backgroundPaddingLeft, 0);
             if (actionBar != null) actionBar.setVisibility(View.GONE);
         }
         this.birthdays = state;
@@ -255,9 +260,9 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
             @Override
             protected int getHeaderHeight() {
                 if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                    return dp(callColors == null ? 48 : callHeight());
+                    return callColors == null ? dp(48) : callHeaderHeightPx();
                 } else {
-                    return dp(callColors == null ? 54 : callHeight());
+                    return callColors == null ? dp(54) : callHeaderHeightPx();
                 }
             }
         };
@@ -667,7 +672,8 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
     @Override
     protected void onPreDraw(Canvas canvas, int top, float progressToFullView) {
         final float minTop = AndroidUtilities.statusBarHeight - dp(8);
-        final float fromY = Math.max(top, minTop) + dp(8);
+        final float fromY = callColors == null ? Math.max(top, minTop) + dp(8)
+                : Math.max(top, AndroidUtilities.statusBarHeight);
         headerView.setTranslationY(fromY);
         if (callColors != null) {
             // No remeasure or title mutation inside draw. The same opaque header,

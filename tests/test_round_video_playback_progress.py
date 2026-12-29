@@ -246,6 +246,63 @@ public class RoundProbe {
         MaterialMotion.on=false;c.reset();
         ring.drawRecording(c,bounds,.22f,1f,accent,host,true);
         check(c.marks.get(c.marks.size()-1).type().equals("arc")&&host.redraws==settled);
+
+        // Header mini-player: theme ink without rim, only the elapsed segment waves.
+        MaterialMotion.on=true;
+        for(float d:new float[]{1f, 2.625f, 3.5f}){
+            density=d; bounds.set(85.5f*d,85.5f*d,114.5f*d,114.5f*d);
+            c.cx=c.cy=100*d;c.r=14.5f*d;
+            ring.resetMotion();
+            for(int i=0;i<20;i++){
+                SystemClock.now+=16;c.reset();
+                ring.drawCompact(c,bounds,.55f+i*.001f,1f,accent,host,true);
+            }
+            check(c.marks.size()==2&&c.waves.size()==1);
+            check(c.marks.get(0).type().equals("arc")&&c.marks.get(0).alpha()==59);
+            check(c.marks.get(1).type().equals("wave")&&c.marks.get(1).color()==accent);
+            check(Math.abs(c.marks.get(1).stroke()-2.2f*d)<.001f);
+            Canvas.Mark compactTrack=c.marks.get(0);
+            ArrayList<float[]> compactFill=c.waves.get(0);
+            SystemClock.now+=48;c.reset();
+            ring.drawCompact(c,bounds,.55f+19*.001f,1f,accent,host,true);
+            check(c.marks.get(0).equals(compactTrack));
+            checkTravelingWave(compactFill,c.waves.get(0),c);
+            SystemClock.now+=16;c.reset();
+            ring.drawCompact(c,bounds,1f,1f,accent,host,false);
+            check(c.marks.size()==1&&c.waves.size()==1);
+            int lobes=0;boolean previous=radiusAt(c.waves.get(0),0,c)>c.r;
+            for(int k=1;k<c.waves.get(0).size();k++){
+                boolean positive=radiusAt(c.waves.get(0),k,c)>c.r;
+                if(positive&&!previous)lobes++;
+                previous=positive;
+            }
+            check(lobes>=7&&lobes<=8);
+            for(int i=0;i<20;i++){
+                SystemClock.now+=16;c.reset();
+                ring.drawCompact(c,bounds,1f,1f,accent,host,false);
+            }
+            check(c.marks.size()==1&&c.marks.get(0).type().equals("circle")&&c.marks.get(0).alpha()==255);
+            settled=host.redraws;
+            SystemClock.now+=16;ring.drawCompact(c,bounds,1f,1f,accent,host,false);
+            check(host.redraws==settled);
+            for(int i=0;i<20;i++){
+                SystemClock.now+=16;c.reset();
+                ring.drawCompact(c,bounds,.35f+i*.001f,1f,accent,host,true);
+            }
+            SystemClock.now+=16;c.reset();
+            ring.drawCompact(c,bounds,.369f,1f,accent,host,false);
+            check(c.waves.size()==1); // pause does not snap flat
+            for(int i=0;i<20;i++){
+                SystemClock.now+=16;c.reset();ring.drawCompact(c,bounds,.369f,1f,accent,host,false);
+            }
+            check(c.marks.size()==2&&c.waves.isEmpty());
+            settled=host.redraws;host.shown=false;
+            SystemClock.now+=16;ring.drawCompact(c,bounds,.4f,1f,accent,host,true);
+            check(host.redraws==settled);host.shown=true;
+            MaterialMotion.on=false;c.reset();
+            ring.drawCompact(c,bounds,.4f,1f,accent,host,true);
+            check(host.redraws==settled&&c.waves.isEmpty());MaterialMotion.on=true;
+        }
     }
 }
 '''

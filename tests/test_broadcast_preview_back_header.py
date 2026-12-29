@@ -33,7 +33,8 @@ def test_broadcast_header_actual_group_and_private_entrypoints():
         assert "if (material == null) {\n            actionBar.setBackButtonDrawable(new BackDrawable(false));" in constructor
         assert "actionBar.setBackButtonImage(R.drawable.ic_ab_back)" in constructor
         assert "actionBar.getBackButton().addOnLayoutChangeListener" in constructor
-        assert "MaterialCallStyle.alignGroupHeaderBack((ImageView) button, material)" in constructor
+        assert "MaterialCallStyle.alignBroadcastHeaderBack((ImageView) button)" in constructor
+        assert "ChatHeaderUiHelper.getHeaderButtonIconColor(null)" in constructor
         assert "MaterialCallStyle.alignBackButton(button, material)" not in constructor
         back = java_block(src, "public void onItemClick(int id)", after="actionBar.setActionBarMenuOnItemClick")
         assert "if (id == -1)" in back and "dismiss(false, false)" in back
@@ -46,7 +47,10 @@ def test_broadcast_header_actual_group_and_private_entrypoints():
         assert "onDismiss(screencast, apply)" in java_block(src, "public void dismiss(boolean screencast, boolean apply)")
     # Geometry is the same real function, tested across presets/densities by
     # test_group_call_header_style.py; no separate preview offsets or glyph sizes.
-    style = java_block(STYLE, "public static void alignGroupHeaderBack(")
+    style = java_block(STYLE, "private static void alignHeaderBack(")
     assert "Math.min(dp(46)" in style
     assert "ChatHeaderUiHelper.getEdgeMargin()" in style
-    assert "palette.surface()" in style and "palette.foreground()" in style
+    broadcast = java_block(STYLE, "public static void alignBroadcastHeaderBack(")
+    assert "ChatHeaderUiHelper.getHeaderButtonFillColor(null)" in broadcast
+    assert "ChatHeaderUiHelper.getHeaderButtonIconColor(null)" in broadcast
+    assert "alignHeaderBack(button," in broadcast

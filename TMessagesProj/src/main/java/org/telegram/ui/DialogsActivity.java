@@ -2943,6 +2943,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private MainTabsActivityController mainTabsActivityController;
+    private boolean dockSearchReplacesHeader;
 
     public void setMainTabsActivityController(MainTabsActivityController controller) {
         mainTabsActivityController = controller;
@@ -3712,6 +3713,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         searchItem.setContentDescription(getString(R.string.Search));
         cornerButton = null;
         cornerSpace = 0;
+        dockSearchReplacesHeader = false;
         if (!onlySelect && initialDialogsType == DIALOGS_TYPE_DEFAULT && folderId == 0 && communityId == 0 && searchString == null) {
             cornerButton = new CornerButton(context);
             cornerButton.setOnClickListener(v -> {
@@ -15123,8 +15125,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         final float factor = factor0 * factor1 * factor2 * factor3;
         boolean free = cornerButton != null && !inPreviewMode && !shouldUseDrawerActionBarLayout()
                 && (actionBar.getBackButton() == null || actionBar.getBackButton().getDrawable() == null);
-        boolean left = free && BuiltInFeatures.searchLeft();
-        final float menuSearchFactor = left ? 0f : factor;
+        boolean left = free && BuiltInFeatures.searchLeft() && !dockSearchReplacesHeader;
+        final float menuSearchFactor = left || dockSearchReplacesHeader ? 0f : factor;
         FragmentFloatingButton.setAnimatedVisibility(searchItem, menuSearchFactor);
         if (searchItem != null && actionBar.menu != null && headerPlateOn
                 && !onlySelect && initialDialogsType == DIALOGS_TYPE_DEFAULT && folderId == 0
@@ -15502,8 +15504,39 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    /** MainTabs calls this on its existing pre-draw observer; no work when the policy is unchanged. */
+    public void refreshDockSearchVisibility() {
+        if (isFinished || fragmentView == null || actionBar == null || fragmentSearchField == null) return;
+        // Search and multi-select have independent native geometry/animations. Freeze
+        // the idle decision until they finish, then recheck the actual dock.
+        if (searching || searchAnimator != null || animatorSearchVisible.getValue()
+                || searchAnimationProgress > 0f || animatorSearchVisible.getFloatValue() > 0f
+                || actionBar.isActionModeShowed() || actionBarColorAnimator != null) return;
+        final boolean hide = BuiltInFeatures.dockSearchOnly() && hasMainTabs
+                && !onlySelect && !inPreviewMode && initialDialogsType == DIALOGS_TYPE_DEFAULT
+                && folderId == 0 && communityId == 0 && searchString == null
+                && !mainTabsHiddenByScroll && getRightSlidingProgress() <= 0f && isSupportSearch()
+                && mainTabsActivityController != null
+                && mainTabsActivityController.hasUsableDockSearch(this);
+        if (dockSearchReplacesHeader == hide) return;
+        dockSearchReplacesHeader = hide;
+        // When the idle row is removed, an already collapsed header must not
+        // retain its extra negative scroll offset.
+        if (viewPages != null && viewPages[0] != null && viewPages[0].listView != null) {
+            setScrollY(Math.max(scrollYOffset, -getMaxScrollYOffset()));
+            for (ViewPage page : viewPages) {
+                if (page != null && page.listView != null) page.listView.requestLayout();
+            }
+        }
+        checkUi_searchFieldVisibility();
+        checkUi_itemSearchVisibility();
+        invalidateScrollY = true;
+        fragmentView.requestLayout();
+        fragmentView.invalidate();
+    }
+
     private boolean shouldShowIdleSearchField() {
-        return !NaConfig.INSTANCE.getHideDialogsSearchField().Bool();
+        return !NaConfig.INSTANCE.getHideDialogsSearchField().Bool() && !dockSearchReplacesHeader;
     }
 
     private int dialogsSearchFieldHeight() {

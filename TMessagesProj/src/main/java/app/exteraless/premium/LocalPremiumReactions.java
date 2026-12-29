@@ -110,31 +110,38 @@ public final class LocalPremiumReactions {
         final long userId = UserConfig.getInstance(account).getClientUserId();
         final boolean premium = NekoConfig.localPremium.Bool() && !SharedLocalPremium.pendingRevocation(userId);
         final SharedLocalPremium.AppearanceLinkReview review = premium ? SharedLocalPremium.reviewAppearanceLink(account) : null;
-        fragment.showDialog(new AlertDialog.Builder(fragment.getParentActivity(), fragment.getResourceProvider())
-                .setTitle(LocaleController.getString(R.string.MateriallessLocalReactionLinkTitle))
-                .setMessage(premium ? (!review.needsLink()
-                        ? LocaleController.getString(R.string.MateriallessLocalPremiumExistingLinkText)
-                        : LocaleController.getString(R.string.MateriallessLocalPremiumLinkText))
-                        : LocaleController.getString(R.string.MateriallessLocalReactionLinkText))
-                .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
-                .setPositiveButton(LocaleController.getString(R.string.MateriallessLocalReactionLinkAction),
-                        (dialog, which) -> {
-                            if (fragment.isFinished || fragment.getCurrentAccount() != account || UserConfig.getInstance(account).getClientUserId() != userId) {
-                                result.done(false);
-                            } else if (premium) {
-                                SharedLocalPremium.activateReviewed(review, ok -> {
-                                    result.done(ok);
-                                    if (!ok && !review.needsLink() && SharedLocalPremium.appearanceLinkChanged(review)
-                                            && !fragment.isFinished && !fragment.isPaused() && fragment.getParentActivity() != null
-                                            && fragment.getCurrentAccount() == account
-                                            && UserConfig.getInstance(account).getClientUserId() == userId) {
-                                        BulletinFactory.of(fragment).createErrorBulletin(LocaleController.getString(
-                                                R.string.MateriallessLocalPremiumLinkChanged)).show();
-                                    }
-                                });
-                            } else SharedLocalPremium.linkForGifts(account, result);
-                        })
-                .create());
+        final String title = LocaleController.getString(R.string.MateriallessLocalReactionLinkTitle);
+        final String message = premium ? (!review.needsLink()
+                ? LocaleController.getString(R.string.MateriallessLocalPremiumExistingLinkText)
+                : LocaleController.getString(R.string.MateriallessLocalPremiumLinkText))
+                : LocaleController.getString(R.string.MateriallessLocalReactionLinkText);
+        final String cancel = LocaleController.getString(R.string.Cancel);
+        final String confirm = LocaleController.getString(R.string.MateriallessLocalReactionLinkAction);
+        final Runnable consent = () -> {
+            if (fragment.isFinished || fragment.getCurrentAccount() != account || UserConfig.getInstance(account).getClientUserId() != userId) {
+                result.done(false);
+            } else if (premium) {
+                SharedLocalPremium.activateReviewed(review, ok -> {
+                    result.done(ok);
+                    if (!ok && !review.needsLink() && SharedLocalPremium.appearanceLinkChanged(review)
+                            && !fragment.isFinished && !fragment.isPaused() && fragment.getParentActivity() != null
+                            && fragment.getCurrentAccount() == account
+                            && UserConfig.getInstance(account).getClientUserId() == userId) {
+                        BulletinFactory.of(fragment).createErrorBulletin(LocaleController.getString(
+                                R.string.MateriallessLocalPremiumLinkChanged)).show();
+                    }
+                });
+            } else SharedLocalPremium.linkForGifts(account, result);
+        };
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            fragment.showDialog(app.exteraless.settingslist.ExpressiveActionSheet.createIconConfirmation(
+                    fragment.getParentActivity(), fragment.getResourceProvider(), title, R.drawable.msg_link,
+                    message, cancel, confirm, consent));
+        } else {
+            fragment.showDialog(new AlertDialog.Builder(fragment.getParentActivity(), fragment.getResourceProvider())
+                    .setTitle(title).setMessage(message).setNegativeButton(cancel, null)
+                    .setPositiveButton(confirm, (dialog, which) -> consent.run()).create());
+        }
     }
 
     private static String key(int account, MessageObject message) {

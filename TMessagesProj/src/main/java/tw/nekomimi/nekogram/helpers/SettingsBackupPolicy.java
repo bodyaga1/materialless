@@ -55,8 +55,8 @@ final class SettingsBackupPolicy {
             "materialless_redesigns", "expressive_settings", "material_motion", "large_settings_cards",
             "spring_navigation", "profile_dropdown_motion", "centered_profile", "scroll_appear", "scroll_blur",
             "header_surface", "bottom_surface", "input_plate", "input_plate_blur", "header_plate_blur", "chat_header_stack_blur",
-            "separate_media_actions", "group_header_buttons", "header_plate", "dialogs_search_left",
-            "selection_garland", "next_chat_preview", PROFILE_AVATAR_PALETTE);
+            "separate_media_actions", "group_header_buttons", "header_plate", "dialogs_search_left", "dialogs_dock_search_only",
+            "selection_garland", "next_chat_preview", PROFILE_AVATAR_PALETTE, "compact_seal_showcase");
     private static final Set<String> CLOUD_FEATURE_INT = keys(
             "plate_style", "scroll_blur_strength", "splash_speed", "scroll_appear_speed",
             "scroll_appear_distance", "scroll_appear_scale", "scroll_appear_bounce", "profile_avatar_position", PROFILE_AVATAR_SHAPE, PROFILE_AVATAR_FRAME, PROFILE_AVATAR_CROP, COMPOSER_BUTTON_SHAPE, HEADER_STYLE, SPLASH_STYLE);
@@ -110,7 +110,7 @@ final class SettingsBackupPolicy {
         return value.length() <= 256 && value.matches("[A-Za-z0-9_-]+");
     }
 
-    private static final Set<String> FEATURES = keys("materialless_redesigns", "expressive_settings", "material_motion", "large_settings_cards", PROFILE_AVATAR_PALETTE);
+    private static final Set<String> FEATURES = keys("materialless_redesigns", "expressive_settings", "material_motion", "large_settings_cards", PROFILE_AVATAR_PALETTE, "dialogs_dock_search_only", "compact_seal_showcase");
     private static final Set<String> MAIN_BOOL = keys("saveToGallery", "autoplayGifs", "autoplayVideo", "raiseToSpeak", "customTabs", "directShare",
             "shuffleMusic", "playOrderReversed", "inappCamera", "allowBigEmoji", "streamMedia", "saveStreamMedia", "smoothKeyboard",
             "pauseMusicOnRecord", "streamAllVideo", "streamMkv", "sortContactsByName", "sortFilesByName", "noSoundHintShowed",

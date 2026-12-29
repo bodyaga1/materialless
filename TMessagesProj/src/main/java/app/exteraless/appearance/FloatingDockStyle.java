@@ -23,7 +23,7 @@ public final class FloatingDockStyle {
     }
 
     public static final class Colors {
-        public int bar, barEnd, indicator, sel, unsel, border, badge, badgeText;
+        public int bar, barEnd, indicator, sel, unsel, border, badge, badgeText, searchAccent;
 
         @Override
         public boolean equals(Object o) {
@@ -32,12 +32,12 @@ public final class FloatingDockStyle {
             }
             Colors c = (Colors) o;
             return bar == c.bar && barEnd == c.barEnd && indicator == c.indicator && sel == c.sel && unsel == c.unsel
-                    && border == c.border && badge == c.badge && badgeText == c.badgeText;
+                    && border == c.border && badge == c.badge && badgeText == c.badgeText && searchAccent == c.searchAccent;
         }
 
         @Override
         public int hashCode() {
-            return java.util.Objects.hash(bar, barEnd, indicator, sel, unsel, border, badge, badgeText);
+            return java.util.Objects.hash(bar, barEnd, indicator, sel, unsel, border, badge, badgeText, searchAccent);
         }
     }
 
@@ -135,25 +135,41 @@ public final class FloatingDockStyle {
         boolean dark = isDark(rp);
         int surface = theme(Theme.key_windowBackgroundWhite, rp, dark ? rgb(17, 21, 19) : rgb(255, 255, 255));
         int onSurface = theme(Theme.key_windowBackgroundWhiteBlackText, rp, dark ? rgb(225, 227, 224) : rgb(34, 36, 35));
-        int blue = theme(Theme.key_windowBackgroundWhiteBlueText, rp, rgb(51, 144, 236));
+        int blue = theme(Theme.key_windowBackgroundWhiteBlueText, rp, onSurface);
 
         Integer accentOv = FloatingDockConfig.parseHex(FloatingDockConfig.str("accent_color"));
         Integer barOv = FloatingDockConfig.parseHex(FloatingDockConfig.str("bar_color"));
         float tint = Math.max(0, Math.min(60, FloatingDockConfig.num("tint"))) / 100f;
 
-        // фон панели: у стока он стеклянный (не опознаётся как непрозрачный) — цвет окна темы
-        int container = surface;
+        // The default dock belongs to the same family as the header controls, not
+        // the page background or the unrelated translucent stock tab bar.
+        int headerStyle = ChatHeaderUiHelper.getHeaderStyle();
+        int headerSurface = opaque(ChatHeaderUiHelper.getHeaderButtonFillColor(rp, headerStyle));
+        int headerInk = androidx.core.graphics.ColorUtils.compositeColors(
+                ChatHeaderUiHelper.getHeaderButtonIconColor(rp, headerStyle), headerSurface);
+        int positiveFill = opaque(ChatHeaderUiHelper.getHeaderPositiveFillColor(rp, headerStyle));
+        int positiveInk = androidx.core.graphics.ColorUtils.compositeColors(
+                ChatHeaderUiHelper.getHeaderPositiveIconColor(rp, headerStyle), positiveFill);
+        int themeAccent = theme(Theme.key_glass_tabSelectedText, rp, blue);
+        boolean hasPositive = positiveFill != headerSurface;
+        boolean customBase = barOv != null || accentOv != null || tint > 0;
+        boolean filledIndicator = FloatingDockConfig.num("indicator_style") == 0;
+        int container = barOv != null ? barOv : headerSurface;
+        int sel = accentOv != null ? accentOv
+                : customBase ? themeAccent
+                : hasPositive ? filledIndicator ? positiveInk : positiveFill : onSurface;
+        int unsel = barOv != null ? theme(Theme.key_glass_tabUnselected, rp, mix(onSurface, surface, .18f))
+                : headerInk;
+        if (barOv == null && tint > 0) container = mix(container, sel, tint);
 
-        int sel = accentOv != null ? accentOv : theme(Theme.key_glass_tabSelectedText, rp, blue);
-        int unsel = theme(Theme.key_glass_tabUnselected, rp, mix(onSurface, surface, 0.18f));
-
-        if (barOv != null) {
-            container = barOv;
-        } else if (tint > 0) {
-            container = mix(container, sel, tint);
-        }
-        int indBase = accentOv != null ? sel : theme(Theme.key_glass_tabSelected, rp, sel);
-        int indicator = mix(container, indBase, dark ? 0.23f : 0.14f);
+        // Accent-bearing Studio controls supply their exact positive fill. The
+        // other header styles use a related tonal surface for the selected tab.
+        // An explicitly customized bar or accent keeps its original color logic.
+        int indBase = customBase
+                ? accentOv != null ? sel : theme(Theme.key_glass_tabSelected, rp, sel)
+                : headerInk;
+        int indicator = !customBase && hasPositive && filledIndicator
+                ? positiveFill : mix(container, indBase, dark ? .23f : .14f);
         Integer indOv = FloatingDockConfig.parseHex(FloatingDockConfig.str("indicator_color"));
         if (indOv != null) {
             indicator = indOv;
@@ -197,6 +213,8 @@ public final class FloatingDockStyle {
         c.border = border;
         c.badge = badge;
         c.badgeText = readable(badgeText, badge);
+        // Accent mode means a colored search button, not the ink on a positive button.
+        c.searchAccent = customBase ? sel : hasPositive ? positiveFill : themeAccent;
         return c;
     }
 
@@ -230,7 +248,7 @@ public final class FloatingDockStyle {
         }
         int background, foreground;
         if (mode == 1) {
-            background = colors.sel;
+            background = colors.searchAccent;
             foreground = rgb(255, 255, 255);
         } else {
             Integer bg = FloatingDockConfig.parseHex(FloatingDockConfig.str("search_background"));

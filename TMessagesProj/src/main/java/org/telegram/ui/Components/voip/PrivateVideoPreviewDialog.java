@@ -156,7 +156,7 @@ public abstract class PrivateVideoPreviewDialog extends FrameLayout implements V
             actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         }
         actionBar.setBackgroundColor(Color.TRANSPARENT);
-        ThemeBind.actionBarItemsColor(actionBar, Theme.key_voipgroup_actionBarItems, false);
+        if (material == null) ThemeBind.actionBarItemsColor(actionBar, Theme.key_voipgroup_actionBarItems, false);
         actionBar.setOccupyStatusBar(true);
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
@@ -168,8 +168,7 @@ public abstract class PrivateVideoPreviewDialog extends FrameLayout implements V
         });
         addView(actionBar);
         if (material != null) {
-            actionBar.setItemsColor(material.foreground(), false);
-            MaterialCallStyle.topButton(actionBar.getBackButton(), material);
+            actionBar.setItemsColor(app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonIconColor(null), false);
             materialHeader = new MaterialCallStyle.BroadcastHeader(context, material);
             addView(materialHeader, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP,
                     12, 62 + AndroidUtilities.statusBarHeight / AndroidUtilities.density, 12, 0));
@@ -299,7 +298,7 @@ public abstract class PrivateVideoPreviewDialog extends FrameLayout implements V
             MaterialCallStyle.attachBroadcastControls(this, titlesLayout, positiveButton, material);
             actionBar.getBackButton().addOnLayoutChangeListener((button, l, t, r, b, ol, ot, or, ob) -> {
                 if (r - l != or - ol || b - t != ob - ot || l != ol) {
-                    MaterialCallStyle.alignGroupHeaderBack((ImageView) button, material);
+                    MaterialCallStyle.alignBroadcastHeaderBack((ImageView) button);
                 }
             });
         }

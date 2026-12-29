@@ -184,6 +184,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     private TextView speechSubtitle;
     private MessageObject speechMessage;
     private float speechProgress;
+    private final app.exteraless.player.RoundVideoPlaybackProgress speechPlaybackProgress =
+            new app.exteraless.player.RoundVideoPlaybackProgress();
     private boolean supportsCalls = true;
     private AvatarsImageView avatars;
 
@@ -1458,6 +1460,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        speechPlaybackProgress.resetMotion();
         if (animatorSet != null) {
             animatorSet.cancel();
             animatorSet = null;
@@ -1615,6 +1618,11 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 }
             }
         } else if (id == NotificationCenter.messagePlayingDidStart || id == NotificationCenter.messagePlayingPlayStateChanged || id == NotificationCenter.messagePlayingDidReset || id == NotificationCenter.didEndCall) {
+            if (id == NotificationCenter.messagePlayingDidReset && hasChatSpeechBar()
+                    && matchesSpeechNotification(account, args) && args.length > 2 && Boolean.TRUE.equals(args[2])) {
+                speechProgress = 1f;
+                invalidate();
+            }
             if (currentStyle == STYLE_CONNECTING_GROUP_CALL || currentStyle == STYLE_ACTIVE_GROUP_CALL || currentStyle == STYLE_INACTIVE_GROUP_CALL) {
                 checkCall(false);
             }
@@ -1687,6 +1695,11 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             avatars.invalidate();
         } else if (id == NotificationCenter.messagePlayingProgressDidChanged) {
             if (currentStyle == STYLE_AUDIO_PLAYER) {
+                if (hasChatSpeechBar() && matchesSpeechNotification(account, args)) {
+                    // Cleanup posts a zero progress after releasing the native player. Keep
+                    // the final sampled position for the joined panel's removal animation.
+                    refreshSpeechProgress(MediaController.getInstance());
+                }
                 invalidate();
             }
         }
@@ -1705,6 +1718,20 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
      * their original controls and player behavior. */
     public boolean hasChatSpeechBar() {
         return chatSpeech && hasChatVoicePill();
+    }
+
+    private boolean matchesSpeechNotification(int account, Object... args) {
+        return speechMessage != null && account == speechMessage.currentAccount && args.length > 0
+                && args[0] instanceof Integer && (Integer) args[0] == speechMessage.getId();
+    }
+
+    private void refreshSpeechProgress(MediaController controller) {
+        MessageObject message = controller.getPlayingMessageObject();
+        if (message != null && message == speechMessage
+                && (controller.isPlayingMessage(message) || controller.isDownloadingCurrentMessage()
+                        || message.audioProgress >= 1f)) {
+            speechProgress = message.audioProgress;
+        }
     }
 
     private void ensureSpeechControls() {
@@ -1753,6 +1780,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         titleTextView.setVisibility(INVISIBLE);
         if (speechMessage != message) {
             speechMessage = message;
+            speechPlaybackProgress.bind(message.currentAccount, message.getDialogId(), message.getId());
             speechProgress = message.audioProgress;
             String author = message.getMusicAuthor();
             speechTitle.setText(author);
@@ -1793,6 +1821,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     private void resetSpeechControls() {
         if (!speechLayoutApplied) return;
         speechLayoutApplied = false;
+        speechPlaybackProgress.resetMotion();
         speechMessage = null;
         speechAvatar.setVisibility(GONE);
         speechTitle.setVisibility(GONE);
@@ -2277,6 +2306,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 stringBuilder.setSpan(span, 0, messageObject.getMusicAuthor().length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
                 titleTextView.setText(stringBuilder, !create && wasVisible && isMusic);
             }
+            if (!wasVisible && speech) speechPlaybackProgress.resetMotion();
             applySpeechControls(messageObject);
         }
     }
@@ -2991,7 +3021,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 // The playback button's own circular progress replaces the
                 // full-width progress strip without changing the click target.
                 drawVoiceControlPlate(canvas, playButton, button);
-                drawVoiceControlPlate(canvas, playbackSpeedButton, button);
+                // The outlined speed glyph already has its own visual shape, no extra plate.
                 drawVoiceControlPlate(canvas, silentButton, button);
             } else {
                 drawVoiceControlPlate(canvas, playButton, button);
@@ -3004,21 +3034,17 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         if (currentStyle == STYLE_AUDIO_PLAYER && !md3Music) {
             MessageObject playingMessageObject = MediaController.getInstance().getPlayingMessageObject();
             if (speechBar && playButton != null && playButton.getVisibility() == VISIBLE) {
-                if (playingMessageObject != null && playingMessageObject == speechMessage) speechProgress = playingMessageObject.audioProgress;
+                final MediaController controller = MediaController.getInstance();
+                refreshSpeechProgress(controller);
                 float fraction = Float.isFinite(speechProgress) ? Math.max(0f, Math.min(1f, speechProgress)) : 0f;
                 final float cx = playButton.getX() + playButton.getWidth() / 2f;
                 final float cy = playButton.getY() + playButton.getHeight() / 2f;
                 final float ringRadius = dpf2(14.5f);
                 voicePlateRect.set(cx - ringRadius, cy - ringRadius, cx + ringRadius, cy + ringRadius);
-                progressPaint.setStyle(Paint.Style.STROKE);
-                progressPaint.setStrokeWidth(dpf2(2.4f));
-                progressPaint.setStrokeCap(Paint.Cap.ROUND);
-                int progressColor = getThemedColor(Theme.key_inappPlayerPlayPause);
-                progressPaint.setColor(ColorUtils.setAlphaComponent(progressColor, 58));
-                canvas.drawOval(voicePlateRect, progressPaint);
-                progressPaint.setColor(progressColor);
-                if (fraction > 0f) canvas.drawArc(voicePlateRect, -90f, fraction * 360f, false, progressPaint);
-                progressPaint.setStyle(Paint.Style.FILL);
+                final boolean playing = visible && playingMessageObject == speechMessage
+                        && controller.isPlayingMessage(speechMessage) && !controller.isMessagePaused();
+                speechPlaybackProgress.drawCompact(canvas, voicePlateRect, fraction, playButton.getAlpha(),
+                        getThemedColor(Theme.key_inappPlayerPlayPause), this, playing);
             } else if (playingMessageObject != null) {
                 final float left = materialVoice ? dp(12) : -dpf2(1);
                 final float right = materialVoice ? getMeasuredWidth() - dp(12) : getMeasuredWidth() + dpf2(1);
