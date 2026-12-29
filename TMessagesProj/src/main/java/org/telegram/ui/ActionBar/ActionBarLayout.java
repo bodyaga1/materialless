@@ -788,6 +788,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     private boolean materialRoute;
     private boolean horizontalChatRoute;
     private SectionMotion.Options sectionMotion;
+    private float materialChatRouteDuration;
+    private android.view.animation.Interpolator materialChatRouteEasing;
     private long lastFrameTime;
 
     private String titleOverlayText;
@@ -2641,6 +2643,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             materialRoute = !preview && !predictiveBackInProgress && MaterialMotion.navigationTransitions();
             horizontalChatRoute = (open ? newFragment : oldFragment) instanceof ChatActivity;
             sectionMotion = materialRoute && !horizontalChatRoute ? SectionMotion.current() : null;
+            // Keep the separately configured screen transition editor authoritative.
+            // Only the programmatic horizontal Materialless chat route uses this preset.
+            if (materialRoute && horizontalChatRoute) {
+                materialChatRouteDuration = Math.max(1, MaterialMotion.duration(open ? 310 : 240));
+                materialChatRouteEasing = MaterialMotion.easing(MaterialMotion.ROUTE_EASING);
+            }
             if (sectionMotion != null && sectionMotion.style() == SectionMotion.INSTANT) {
                 onAnimationEndCheck(false);
                 return;
@@ -2782,7 +2790,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 }
                 lastFrameTime = newTime;
                 float duration = materialRoute
-                        ? (sectionMotion == null ? (open ? 310f : 240f) : sectionMotion.duration() * (open ? 1f : .77f))
+                        ? (sectionMotion == null ? materialChatRouteDuration : sectionMotion.duration() * (open ? 1f : .77f))
                         : preview && open ? 190f : 150f;
                 animationProgress += dt / duration;
                 if (animationProgress > 1.0f) {
@@ -2819,7 +2827,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     newFragment.setNavigationBarColor(color);
                 }
                 if (materialRoute) {
-                    float progress = MaterialMotion.ROUTE_EASING.getInterpolation(animationProgress);
+                    float progress = (horizontalChatRoute ? materialChatRouteEasing : MaterialMotion.ROUTE_EASING).getInterpolation(animationProgress);
                     float visible = open ? progress : 1f - progress;
                     View foreground = open ? containerView : containerViewBack;
                     View background = open ? containerViewBack : containerView;

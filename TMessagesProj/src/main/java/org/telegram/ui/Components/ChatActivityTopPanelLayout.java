@@ -35,6 +35,18 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
     BlurredBackgroundDrawable backgroundDrawable;
     private final HashMap<View, IntSupplier> independentBackgrounds = new HashMap<>();
     private final Paint panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private Theme.ResourcesProvider localAppearanceProvider;
+
+    public void setLocalAppearanceProvider(Theme.ResourcesProvider provider) {
+        localAppearanceProvider = provider;
+        checkBoundsAndClipping();
+        invalidate();
+    }
+
+    private float localRadius(float inherited) {
+        return app.exteraless.appearance.ChatHeaderUiHelper.localCornerRadius(localAppearanceProvider, inherited);
+    }
+
     private boolean materialChatSpacing;
     public void setMaterialChatSpacing(boolean value) {
         if (materialChatSpacing != value) {
@@ -108,18 +120,19 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
         final float topOverflow = hideBackground ? dp(60) : 0;
         clipRectF.set(getPaddingLeft(), getPaddingTop() - topOverflow, getMeasuredWidth() - getPaddingRight(), getPaddingTop() + bgHeight);
 
-        final float r = Math.min(dp(18), Math.min(clipRectF.width(), bgHeight) / 2f);
+        final float r = localRadius(Math.min(dp(18), Math.min(clipRectF.width(), bgHeight) / 2f));
         clipPath.rewind();
         clipPath.addRoundRect(clipRectF, r, r, Path.Direction.CW);
 
         if (backgroundDrawable != null) {
             backgroundDrawable.setAlpha((int) (bgAlpha * 255));
             backgroundDrawable.setBounds(getPaddingLeft() - dp(7), 0, getMeasuredWidth() - getPaddingRight() + dp(7), getPaddingTop() + getPaddingBottom() + (int) bgHeight);
-            backgroundDrawable.setRadius(Math.min(dp(18), bgHeight / 2));
+            backgroundDrawable.setRadius(localRadius(Math.min(dp(18), bgHeight / 2)));
         }
     }
 
     public void updateColors() {
+        checkBoundsAndClipping();
         if (backgroundDrawable != null) {
             backgroundDrawable.updateColors();
         }
@@ -193,7 +206,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
                 panelPaint.setColor(panelColor.getAsInt());
                 panelPaint.setAlpha(Math.round(255 * entry.getVisibility()));
                 canvas.drawRoundRect(getPaddingLeft(), top + dp(1), getWidth() - getPaddingRight(),
-                        top + view.getMeasuredHeight() - dp(1), dp(24), dp(24), panelPaint);
+                        top + view.getMeasuredHeight() - dp(1), localRadius(dp(24)), localRadius(dp(24)), panelPaint);
                 continue;
             }
 

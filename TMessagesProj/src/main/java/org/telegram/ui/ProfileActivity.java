@@ -7215,8 +7215,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         profileAvatarLayoutProgress = 0f;
         ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
         profileAvatarLayoutAnimator = animator;
-        animator.setDuration(MaterialMotion.ENTER);
-        animator.setInterpolator(MaterialMotion.ROUTE_EASING);
+        animator.setDuration(MaterialMotion.duration(MaterialMotion.ENTER));
+        animator.setInterpolator(MaterialMotion.easing(MaterialMotion.ROUTE_EASING));
         animator.addUpdateListener(value -> {
             profileAvatarLayoutProgress = (float) value.getAnimatedValue();
             updateProfileAvatarPlacement();

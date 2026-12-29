@@ -143,6 +143,17 @@ public class SettingsNavigationTest {
     static class MessageMotionSettingsActivity extends Fragment {}
     static class ScrollAnimationSettingsActivity extends Fragment {}
     static class SectionAnimationSettingsActivity extends Fragment {}
+    static class MaterialMotion { static int preset(){ return 0; } }
+    static class AnimationStudioActivity extends Fragment {
+        static String title(){return "Animation studio";} static String name(int preset){return "Springy";}
+    }
+    static class LongRoundConfig {
+        static final String ENABLED="long_round_enabled", RING="long_round_ring", PROGRESS="long_round_progress";
+        static boolean enabled(){return BuiltInFeatures.bool(ENABLED);}
+        static boolean ring(){return BuiltInFeatures.values.getOrDefault(RING,true);}
+        static boolean progress(){return BuiltInFeatures.values.getOrDefault(PROGRESS,true);}
+        static int minutes(){return 5;} static int seconds(){return 59;}
+    }
     static class QuickStickersSettingsActivity extends Fragment {}
     static class InAppNotificationsSettingsActivity extends Fragment {}
     static class OpenExteraGeneralActivity extends Fragment { String row;void scrollToRow(String k,Object o){row=k;} }
@@ -198,6 +209,7 @@ public class SettingsNavigationTest {
         void changePlate(String key,boolean value){BuiltInFeatures.setBool(key,value);}
         String[] chatBackdropNames(){return new String[]{"Theme default", "Neutral", "Tonal", "High separation"};}
         void chooseChatBackdrop(){}
+        void chooseLongRoundDuration(boolean minutes){}
         void showRestartHint(){} void chooseSplashSpeed(){}
         void toggleRedesigns(){BuiltInFeatures.setBool(BuiltInFeatures.MATERIALLESS_REDESIGNS,!BuiltInFeatures.redesignsEnabled());refreshDesign();}
         int avatarChoiceOpen;
@@ -296,6 +308,7 @@ public class SettingsNavigationTest {
             }
         }
         // The new chat-only blur row is appended to the stable search IDs, rather than shifting any old result.
+        if (redesign) expected.put(offset++, "animationStudio");
         if (redesign) expected.put(offset++, "chatHeaderStackBlur");
         if (redesign && AppearanceConfig.md3Player()) expected.put(offset++, "musicPlayerStyle");
         if (redesign && expressive) {
@@ -356,7 +369,7 @@ public class SettingsNavigationTest {
                                 expected.addAll(List.of("expressiveSettings", "appearance", "cardSize", "fontFamily"));
                                 if (sdk >= 31) expected.add("customAccents");
                                 if (expressive) expected.addAll(List.of("profileStudio", "centeredProfile", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette"));
-                                expected.addAll(List.of("@Motion and transitions", "materialMotion", "springNavigation",
+                                expected.addAll(List.of("@Motion and transitions", "animationStudio", "materialMotion", "springNavigation",
                                         "sectionAnimationEditor", "profileDropdownMotion", "scrollAppear", "scrollAnimationEditor"));
                                 if (sdk >= 31) expected.addAll(List.of("scrollBlur", "scrollBlurStrength"));
                                 expected.addAll(List.of("@Surfaces and chats", "plateStyle", "headerSurface", "headerPlate",
@@ -391,6 +404,7 @@ public class SettingsNavigationTest {
                                 expect(screen.open("appearance") instanceof OpenExteraAppearanceActivity, "theme and components route");
                                 expect(screen.open("fontFamily") instanceof MaterialFontsActivity, "font route");
                                 if (sdk >= 31) expect(screen.open("customAccents") instanceof MaterialAccentActivity, "accents route");
+                                expect(screen.open("animationStudio") instanceof AnimationStudioActivity, "animation studio route");
                                 expect(screen.open("sectionAnimationEditor") instanceof SectionAnimationSettingsActivity, "screen transition route");
                                 expect(screen.open("scrollAnimationEditor") instanceof ScrollAnimationSettingsActivity, "list motion route");
                                 expect(screen.open("floatingDockSettings") instanceof FloatingDockSettingsActivity, "dock fallback route");

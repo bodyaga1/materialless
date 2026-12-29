@@ -199,6 +199,13 @@ public final class ChatHeaderUiHelper {
         return Math.max(0f, getEdgeMargin() - gapNow);
     }
 
+    /** Change only the shape, never header button bounds/touch targets or layout. */
+    public static float localCornerRadius(Theme.ResourcesProvider provider, float inherited) {
+        int header = Theme.getLocalChatAppearance(provider).header();
+        if (header == 0) return inherited;
+        return Math.min(inherited, AndroidUtilities.dp(Theme.getLocalChatAppearance(provider).headerRadius(23)));
+    }
+
     public static int getButtonFillColor(org.telegram.ui.ActionBar.Theme.ResourcesProvider provider) {
         return org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_chat_messagePanelBackground, provider);
     }

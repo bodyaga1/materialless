@@ -128,6 +128,62 @@ public class ConfigItem {
         }
     }
 
+    /** Synchronous counterpart for an explicit onboarding save, preserving the live cache on partial failure. */
+    public boolean setConfigIntChecked(int v) {
+        synchronized (NekoConfig.sync) {
+            if (type != configTypeInt) return false;
+            SharedPreferences preferences;
+            try {
+                preferences = NekoConfig.getPreferences();
+            } catch (RuntimeException error) {
+                FileLog.e(error);
+                return false;
+            }
+            boolean committed = false;
+            try {
+                committed = preferences.edit().putInt(key, v).commit();
+            } catch (RuntimeException error) {
+                FileLog.e(error);
+            }
+            try {
+                int observed = preferences.getInt(key, (int) defaultValue);
+                value = observed;
+                return committed && preferences.contains(key) && observed == v;
+            } catch (RuntimeException error) {
+                FileLog.e(error);
+                return false;
+            }
+        }
+    }
+
+    /** Checked synchronous write for an explicitly applied, ordered string setting. */
+    public boolean setConfigStringChecked(String v) {
+        synchronized (NekoConfig.sync) {
+            if (type != configTypeString || v == null) return false;
+            SharedPreferences preferences;
+            try {
+                preferences = NekoConfig.getPreferences();
+            } catch (RuntimeException error) {
+                FileLog.e(error);
+                return false;
+            }
+            boolean committed = false;
+            try {
+                committed = preferences.edit().putString(key, v).commit();
+            } catch (RuntimeException error) {
+                FileLog.e(error);
+            }
+            try {
+                String observed = preferences.getString(key, (String) defaultValue);
+                value = observed;
+                return committed && preferences.contains(key) && v.equals(observed);
+            } catch (RuntimeException error) {
+                FileLog.e(error);
+                return false;
+            }
+        }
+    }
+
     public void setConfigInt(int v) {
         value = v;
         saveConfig();

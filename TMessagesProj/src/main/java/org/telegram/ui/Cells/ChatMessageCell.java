@@ -2085,6 +2085,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     public void setResourcesProvider(Theme.ResourcesProvider resourcesProvider) {
+        if (this.resourcesProvider != resourcesProvider) widgetBubbles = null;
         this.resourcesProvider = resourcesProvider;
         if (radialProgress != null) {
             radialProgress.setResourcesProvider(resourcesProvider);
@@ -2100,6 +2101,15 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public Theme.ResourcesProvider getResourcesProvider() {
         return resourcesProvider;
     }
+
+    /** Geometry and drawable use the same provider-owned radius. */
+    public int getBubbleRadius() {
+        return Theme.getChatBubbleRadius(resourcesProvider);
+    }
+
+    private int lastBoundBubbleRadius = -1;
+    private int lastBoundLocalAppearance = -1;
+
 
     private void createCommentUI() {
         if (commentAvatarImages != null) {
@@ -5982,7 +5992,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     public int getChecksX() {
-        return layoutWidth - dp(SharedConfig.bubbleRadius >= 10 ? 27.3f : 25.3f);
+        return layoutWidth - dp(getBubbleRadius() >= 10 ? 27.3f : 25.3f);
     }
 
     public int getChecksY() {
@@ -6471,7 +6481,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         mediaSpoilerRevealProgress = 0f;
         TLRPC.Message newReply = messageObject.hasValidReplyMessageObject() ? messageObject.replyMessageObject.messageOwner : null;
         boolean messageIdChanged = currentMessageObject == null || currentMessageObject.getId() != messageObject.getId();
-        boolean messageChanged = currentMessageObject != messageObject || messageObject.forceUpdate || (isRoundVideo && isPlayingRound != (MediaController.getInstance().isPlayingMessage(currentMessageObject) && delegate != null && !delegate.keyboardIsOpened()));
+        final int localAppearance = Theme.getLocalChatAppearance(resourcesProvider).encode();
+        final int bubbleRadius = getBubbleRadius();
+        final boolean appearanceChanged = lastBoundBubbleRadius != bubbleRadius || lastBoundLocalAppearance != localAppearance;
+        lastBoundBubbleRadius = bubbleRadius;
+        lastBoundLocalAppearance = localAppearance;
+        boolean messageChanged = appearanceChanged || currentMessageObject != messageObject || messageObject.forceUpdate || (isRoundVideo && isPlayingRound != (MediaController.getInstance().isPlayingMessage(currentMessageObject) && delegate != null && !delegate.keyboardIsOpened()));
         boolean dataChanged = currentMessageObject != null && currentMessageObject.getId() == messageObject.getId() && lastSendState == MessageObject.MESSAGE_SEND_STATE_EDITING && messageObject.isSent() ||
                 currentMessageObject == messageObject && (isUserDataChanged() || photoNotSet) ||
                 lastPostAuthor != messageObject.messageOwner.post_author ||
@@ -8758,7 +8773,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     backgroundWidth = totalCommentWidth + dp(28);
                     groupMedia.setOverrideWidth(backgroundWidth - dp(8 + 9));
                 }
-                int timeWidthTotal = timeWidth + dp((SharedConfig.bubbleRadius >= 10 ? 22 : 18) + (messageObject.isOutOwner() ? 20 : 0) + 20);
+                int timeWidthTotal = timeWidth + dp((getBubbleRadius() >= 10 ? 22 : 18) + (messageObject.isOutOwner() ? 20 : 0) + 20);
                 if (timeWidthTotal > backgroundWidth) {
                     backgroundWidth = timeWidthTotal;
                     groupMedia.setOverrideWidth(backgroundWidth - dp(8 + 9));
@@ -9642,7 +9657,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         availableTimeWidth = (int) (AndroidUtilities.roundMessageSize - Math.ceil(Theme.chat_audioTimePaint.measureText("00:00")) - dp(46));
                     }
                     measureTime(messageObject);
-                    int timeWidthTotal = timeWidth + dp((SharedConfig.bubbleRadius >= 10 ? 22 : 18) + (messageObject.isOutOwner() ? 20 : 0));
+                    int timeWidthTotal = timeWidth + dp((getBubbleRadius() >= 10 ? 22 : 18) + (messageObject.isOutOwner() ? 20 : 0));
                     if (w < timeWidthTotal) {
                         w = timeWidthTotal;
                     }
@@ -10539,10 +10554,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 int tl, tr, bl, br;
                 int minRad = dp(4);
                 int rad;
-                if (SharedConfig.bubbleRadius > 2) {
-                    rad = dp(SharedConfig.bubbleRadius - 2);
+                if (getBubbleRadius() > 2) {
+                    rad = dp(getBubbleRadius() - 2);
                 } else {
-                    rad = dp(SharedConfig.bubbleRadius);
+                    rad = dp(getBubbleRadius());
                 }
                 int nearRad = Math.min(dp(3), rad);
                 tl = tr = bl = br = rad;
@@ -12364,16 +12379,16 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         for (int a = 0; a < 4; a++) {
                             if (!instantTextNewLine) {
                                 if (a == (out ? 3 : 2)) {
-                                    radii[a * 2] = radii[a * 2 + 1] = dp(SharedConfig.bubbleRadius);
+                                    radii[a * 2] = radii[a * 2 + 1] = dp(getBubbleRadius());
                                     continue;
                                 }
                                 if ((mediaBackground && currentPosition == null || pinnedBottom) && (a == 2 || a == 3)) {
-                                    radii[a * 2] = radii[a * 2 + 1] = dp(pinnedBottom ? Math.min(5, SharedConfig.bubbleRadius) : SharedConfig.bubbleRadius);
+                                    radii[a * 2] = radii[a * 2 + 1] = dp(pinnedBottom ? Math.min(5, getBubbleRadius()) : getBubbleRadius());
                                     continue;
                                 }
                                 // openExtera: без хвостика скругляем и «хвостовой» угол
                                 if (oeRemoveMessageTail() && a == (out ? 2 : 3)) {
-                                    radii[a * 2] = radii[a * 2 + 1] = dp(SharedConfig.bubbleRadius);
+                                    radii[a * 2] = radii[a * 2 + 1] = dp(getBubbleRadius());
                                     continue;
                                 }
                             }
@@ -12715,9 +12730,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 //        if (currentMessageObject != null && currentMessageObject.type == MessageObject.TYPE_ARTICLE) {
 //            pad += dp(4);
 //        }
-        if (SharedConfig.bubbleRadius >= 15) {
+        if (getBubbleRadius() >= 15) {
             pad += dp(2);
-        } else if (SharedConfig.bubbleRadius >= 11) {
+        } else if (getBubbleRadius() >= 11) {
             pad += dp(1);
         }
         return pad;
@@ -12728,8 +12743,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             // no bubble corner to clear: the time keeps the same 16dp edge as the text
             return 0;
         }
-        if (!currentMessageObject.isOutOwner() && (!mediaBackground || captionLayout != null) && SharedConfig.bubbleRadius > 11) {
-            return dp((SharedConfig.bubbleRadius - 11) / 1.5f);
+        if (!currentMessageObject.isOutOwner() && (!mediaBackground || captionLayout != null) && getBubbleRadius() > 11) {
+            return dp((getBubbleRadius() - 11) / 1.5f);
         }
         if (!currentMessageObject.isOutOwner() && isPlayingRound && isAvatarVisible && currentMessageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
             return (int) ((AndroidUtilities.roundPlayingMessageSize(isSideMenued, isCompactMode()) - AndroidUtilities.roundMessageSize) * 0.7f);
@@ -12785,7 +12800,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         timeX += dp(4);
                     }
                 }
-                if (SharedConfig.bubbleRadius >= 10 && captionLayout == null && documentAttachType != DOCUMENT_ATTACH_TYPE_ROUND && documentAttachType != DOCUMENT_ATTACH_TYPE_STICKER && !(isCompactIn())) {
+                if (getBubbleRadius() >= 10 && captionLayout == null && documentAttachType != DOCUMENT_ATTACH_TYPE_ROUND && documentAttachType != DOCUMENT_ATTACH_TYPE_STICKER && !(isCompactIn())) {
                     timeX -= dp(2);
                 }
             } else {
@@ -14330,8 +14345,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     textY += dp(namesOffset <= 0 ? -3 : 2);
                 }
             } else {
-                if (currentMessageObject.hasCodeAtTop && SharedConfig.bubbleRadius > 10) {
-                    textY += dp(SharedConfig.bubbleRadius < 15 ? 1 : 2);
+                if (currentMessageObject.hasCodeAtTop && getBubbleRadius() > 10) {
+                    textY += dp(getBubbleRadius() < 15 ? 1 : 2);
                 }
                 if (currentMessageObject.hasCodeAtTop && namesOffset > 0) {
                     textY += dp(5);
@@ -14736,8 +14751,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         if (block.hasCodeCopyButton) {
                             AndroidUtilities.rectTmp.bottom += dp(38);
                         }
-                        final float rightRad = block.first && namesOffset <= 0 && !caption ? ((!currentMessageObject.isOutOwner() || !pinnedTop) ? SharedConfig.bubbleRadius / 3f * 2f : Math.min(6, SharedConfig.bubbleRadius)) : Math.min(5, SharedConfig.bubbleRadius);;
-                        quoteLine.drawBackground(canvas, AndroidUtilities.rectTmp, 5, rightRad, Math.min(5, SharedConfig.bubbleRadius), alpha);
+                        final float rightRad = block.first && namesOffset <= 0 && !caption ? ((!currentMessageObject.isOutOwner() || !pinnedTop) ? getBubbleRadius() / 3f * 2f : Math.min(6, getBubbleRadius())) : Math.min(5, getBubbleRadius());;
+                        quoteLine.drawBackground(canvas, AndroidUtilities.rectTmp, 5, rightRad, Math.min(5, getBubbleRadius()), alpha);
                         if (block.languageHeight > 0) {
                             float wasBottom = AndroidUtilities.rectTmp.bottom;
                             AndroidUtilities.rectTmp.bottom = AndroidUtilities.rectTmp.top + block.languageHeight;
@@ -18541,18 +18556,18 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
             if (currentPosition != null) {
                 if ((currentPosition.flags & MessageObject.POSITION_FLAG_RIGHT) == 0) {
-                    backgroundDrawableRight += dp(SharedConfig.bubbleRadius + 2);
+                    backgroundDrawableRight += dp(getBubbleRadius() + 2);
                 }
                 if ((currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) == 0) {
-                    backgroundLeft -= dp(SharedConfig.bubbleRadius + 2);
-                    backgroundDrawableRight += dp(SharedConfig.bubbleRadius + 2);
+                    backgroundLeft -= dp(getBubbleRadius() + 2);
+                    backgroundDrawableRight += dp(getBubbleRadius() + 2);
                 }
                 if ((currentPosition.flags & MessageObject.POSITION_FLAG_TOP) == 0) {
-                    additionalTop -= dp(SharedConfig.bubbleRadius + 3);
-                    additionalBottom += dp(SharedConfig.bubbleRadius + 3);
+                    additionalTop -= dp(getBubbleRadius() + 3);
+                    additionalBottom += dp(getBubbleRadius() + 3);
                 }
                 if ((currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) == 0) {
-                    additionalBottom += dp(SharedConfig.bubbleRadius + 3);
+                    additionalBottom += dp(getBubbleRadius() + 3);
                 }
             }
             int offsetBottom;
@@ -18624,18 +18639,18 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
             if (currentPosition != null) {
                 if ((currentPosition.flags & MessageObject.POSITION_FLAG_RIGHT) == 0) {
-                    backgroundDrawableRight += dp(SharedConfig.bubbleRadius + 2);
+                    backgroundDrawableRight += dp(getBubbleRadius() + 2);
                 }
                 if ((currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) == 0) {
-                    backgroundDrawableLeft -= dp(SharedConfig.bubbleRadius + 2);
-                    backgroundDrawableRight += dp(SharedConfig.bubbleRadius + 2);
+                    backgroundDrawableLeft -= dp(getBubbleRadius() + 2);
+                    backgroundDrawableRight += dp(getBubbleRadius() + 2);
                 }
                 if ((currentPosition.flags & MessageObject.POSITION_FLAG_TOP) == 0) {
-                    additionalTop -= dp(SharedConfig.bubbleRadius + 3);
-                    additionalBottom += dp(SharedConfig.bubbleRadius + 3);
+                    additionalTop -= dp(getBubbleRadius() + 3);
+                    additionalBottom += dp(getBubbleRadius() + 3);
                 }
                 if ((currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) == 0) {
-                    additionalBottom += dp(SharedConfig.bubbleRadius + 4);
+                    additionalBottom += dp(getBubbleRadius() + 4);
                 }
             }
             int offsetBottom;
@@ -21006,7 +21021,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     restoreToCount = canvas.saveLayerAlpha(AndroidUtilities.rectTmp, (int) (0xFF * _alpha), Canvas.ALL_SAVE_FLAG);
                 }
 
-                float leftRad, rightRad, bottomRad = Math.min(4f, SharedConfig.bubbleRadius);
+                float leftRad, rightRad, bottomRad = Math.min(4f, getBubbleRadius());
                 if (currentMessageObject.shouldDrawWithoutBackground()) {
                     rightRad = bottomRad = needDrawReplyBackground ? 6 : 4;
                     replySelectorRect.set(
@@ -21022,9 +21037,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     if (drawTopic || drawNameLayout || (drawForwardedName && forwardedNameLayout[0] != null)) {
                         rightRad = bottomRad;
                     } else if (!currentMessageObject.isOutOwner() || !drawPinnedTop) {
-                        rightRad = SharedConfig.bubbleRadius * .6f;
+                        rightRad = getBubbleRadius() * .6f;
                     } else {
-                        rightRad = SharedConfig.bubbleRadius / 3f;
+                        rightRad = getBubbleRadius() / 3f;
                     }
                     float right;
                     if (currentMessagesGroup == null || currentPosition == null || (currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0 && (currentPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0) {
@@ -21285,7 +21300,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 final int textColor = summaryLine.check(currentMessageObject, currentUser, currentChat, resourcesProvider, ReplyMessageLine.TYPE_REPLY);
                 final int rippleColor = Theme.multAlpha(textColor, 0.15f);
 
-                final float rad = Math.min(4f, SharedConfig.bubbleRadius);
+                final float rad = Math.min(4f, getBubbleRadius());
                 summaryLine.drawBackground(canvas, summarySelectorRect, rad, rad, rad, alpha * summaryAlpha, isReplyQuote, currentMessageObject.shouldDrawWithoutBackground());
 
                 if (summaryReplySelector == null) {
@@ -22633,8 +22648,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             int r;
             if (widgetTimeOver()) {
                 // The widget's bottom corner under the time follows the bubble's (RichWidgetBlock#cornerRadii).
-                r = Math.min(dp(8), SharedConfig.bubbleRadius > 2 ? dp(SharedConfig.bubbleRadius - 2) : dp(SharedConfig.bubbleRadius));
-                bigRadius = SharedConfig.bubbleRadius >= 10;
+                r = Math.min(dp(8), getBubbleRadius() > 2 ? dp(getBubbleRadius() - 2) : dp(getBubbleRadius()));
+                bigRadius = getBubbleRadius() >= 10;
             // Форма стикера «как сообщение»: плашка времени берёт радиус у самой
             // картинки, иначе она остаётся круглой на скруглённом по-пузырю
             // стикере.
@@ -22642,7 +22657,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     || (documentAttachType == DOCUMENT_ATTACH_TYPE_STICKER && app.exteraless.chats.ChatsConfig.stickerShape() == 2)) {
                 int[] rad = photoImage.getRoundRadius();
                 r = Math.min(dp(8), Math.max(rad[2], rad[3]));
-                bigRadius = SharedConfig.bubbleRadius >= 10;
+                bigRadius = getBubbleRadius() >= 10;
             } else {
                 r = dp(4) + (currentMessageObject != null && currentMessageObject.isAnyKindOfSticker() ? dp(8) : 0);
             }
@@ -22945,11 +22960,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
             if (videoInfoLayout != null && photoImage.getVisible() && imageBackgroundSideColor == 0) {
                 float rad;
-                if (SharedConfig.bubbleRadius > 2) {
-                    rad = dp(SharedConfig.bubbleRadius - 2);
-                    bigRadius = SharedConfig.bubbleRadius >= 10;
+                if (getBubbleRadius() > 2) {
+                    rad = dp(getBubbleRadius() - 2);
+                    bigRadius = getBubbleRadius() >= 10;
                 } else {
-                    rad = dp(SharedConfig.bubbleRadius);
+                    rad = dp(getBubbleRadius());
                 }
 
                 int x = (int) (photoImage.getImageX() + dp(9));
@@ -23668,7 +23683,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         if (loadingProgressAlpha > 0) {
                             boolean bigRadius = false;
                             if (documentAttachType != DOCUMENT_ATTACH_TYPE_ROUND && documentAttachType != DOCUMENT_ATTACH_TYPE_STICKER && currentMessageObject.type != MessageObject.TYPE_EMOJIS) {
-                                bigRadius = SharedConfig.bubbleRadius >= 10;
+                                bigRadius = getBubbleRadius() >= 10;
                             }
                             Theme.chat_infoPaint.setColor(getThemedColor(Theme.key_chat_mediaInfoText));
                             int x1 = (int) (photoImage.getImageX() + dp(4));
@@ -25142,7 +25157,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         compactScrimPaint.setColor(getThemedColor(Theme.key_chat_compact_background));
         // follows the dim, so the card fades with the menu instead of popping
         compactScrimPaint.setAlpha((int) (compactScrimPaint.getAlpha() * alpha));
-        final float radius = dp(SharedConfig.bubbleRadius);
+        final float radius = dp(getBubbleRadius());
         canvas.drawRoundRect(AndroidUtilities.rectTmp, radius, radius, compactScrimPaint);
     }
 

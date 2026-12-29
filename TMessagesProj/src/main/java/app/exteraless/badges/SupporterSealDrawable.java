@@ -56,6 +56,7 @@ public final class SupporterSealDrawable extends Drawable {
                 case GUITAR_YUI -> back ? R.drawable.materialless_badge_guitar_yui_back : R.drawable.materialless_badge_guitar_yui;
                 case GUITAR_MIO -> back ? R.drawable.materialless_badge_guitar_mio_back : R.drawable.materialless_badge_guitar_mio;
                 case GUITAR_AZUSA -> back ? R.drawable.materialless_badge_guitar_azusa_back : R.drawable.materialless_badge_guitar_azusa;
+                case PIONEER -> back ? R.drawable.materialless_badge_pioneer_back : R.drawable.materialless_badge_pioneer;
                 default -> back ? R.drawable.materialless_supporter_seal_back : R.drawable.materialless_supporter_seal;
             };
             cache[index] = BitmapFactory.decodeResource(context.getResources(), resource, options);
@@ -123,6 +124,7 @@ public final class SupporterSealDrawable extends Drawable {
                 case GUITAR_YUI -> 0xffffcf86;
                 case GUITAR_MIO -> 0xffc0d8f6;
                 case GUITAR_AZUSA -> 0xffffa7ba;
+                case PIONEER -> 0xffffd78d;
                 default -> Theme.getColor(Theme.key_profile_verifiedBackground);
             };
             particles.draw(canvas, particleColor, paint.getAlpha() / 255f);

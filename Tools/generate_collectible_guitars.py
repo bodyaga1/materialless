@@ -16,7 +16,7 @@ from pathlib import Path
 import math
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy.ndimage import distance_transform_edt, gaussian_filter, label
+from scipy.ndimage import distance_transform_edt, gaussian_filter, gaussian_filter1d, label
 from svgpathtools import parse_path
 import contourpy
 
@@ -84,8 +84,45 @@ def metal(im,b,r):
     c=color(t,[(0,(75,74,72)),(.13,(250,244,227)),(.32,(183,187,190)),(.47,(246,248,255)),(.64,(121,128,134)),(1,(57,60,65))])
     return paint(im,shape(b,r),c,1.1)
 
+def sampled_curve(curve, count):
+    if not np.allclose(curve[0],curve[-1]):
+        curve=np.vstack([curve,curve[0]])
+    # Drop duplicates before interpolation; all samples remain periodic.
+    keep=np.r_[True,np.linalg.norm(np.diff(curve,axis=0),axis=1)>1e-8]
+    curve=curve[keep]
+    s=np.r_[0,np.cumsum(np.linalg.norm(np.diff(curve,axis=0),axis=1))]
+    return np.column_stack([np.interp(np.linspace(0,s[-1],count,endpoint=False),s,curve[:,i]) for i in range(2)])
+
+def smooth_trace(trace):
+    # The original low-resolution black perimeter was pixel-staircased.
+    # Filter a uniform arclength curve, not the uneven raster trace vertices.
+    points=sampled_curve(trace,4096)
+    spacing=np.mean(np.linalg.norm(np.roll(points,-1,axis=0)-points,axis=1))
+    fine=gaussian_filter1d(points,.50/spacing,axis=0,mode='wrap')
+    soft=gaussian_filter1d(points,1.05/spacing,axis=0,mode='wrap')
+    # Preserve the intentionally scalloped tuning pegs at the headstock;
+    # remove accidental small steps from the long neck and rounded body.
+    blend=np.clip((points[:,1]-48)/24,0,1)[:,None]
+    return fine*(1-blend)+soft*blend
+
+def fit_alpha(im, alpha):
+    # Keep existing hardware/art. Extend the nearest opaque color into a
+    # subpixel change at the shared contour instead of exposing dark holes.
+    rgba=np.array(im)
+    mask=rgba[:,:,3]>=128
+    outside=(~mask)&(np.asarray(alpha)>0)
+    if np.any(outside):
+        nearest=distance_transform_edt(~mask,return_distances=False,return_indices=True)
+        rgba[outside,:3]=rgba[nearest[0][outside],nearest[1][outside],:3]
+    rgba[:,:,3]=np.asarray(alpha)
+    return Image.fromarray(rgba,'RGBA')
+
 def build(name,c):
-    outer=polygon([tuple(map(float,s.split(','))) for s in TRACES[name].split()])
+    trace=np.array([tuple(map(float,s.split(','))) for s in TRACES[name].split()])
+    raw=Image.fromarray(polygon(trace).astype(np.uint8)*255)
+    # Preserve the approval-time framing and proportions while smoothing.
+    box=raw.rotate(45,resample=Image.Resampling.BICUBIC,expand=True).getbbox()
+    outer=polygon(smooth_trace(trace))
     d=distance_transform_edt(outer)/SS
     alpha=Image.fromarray(outer.astype(np.uint8)*255)
     blank=Image.new('RGBA',(W*SS,H*SS))
@@ -270,23 +307,30 @@ def build(name,c):
     front=front.rotate(45,resample=Image.Resampling.BICUBIC,expand=True)
     back=back.rotate(45,resample=Image.Resampling.BICUBIC,expand=True)
     marker=marker.rotate(45,resample=Image.Resampling.BICUBIC,expand=True)
-    box=front.getchannel('A').getbbox()
     scale=466/max(box[2]-box[0],box[3]-box[1]);sz=(round((box[2]-box[0])*scale),round((box[3]-box[1])*scale));offset=((512-sz[0])//2,(512-sz[1])//2)
     def finish(im):
         a=Image.new(im.mode,(SIZE,SIZE));a.paste(im.crop(box).resize(sz,Image.Resampling.LANCZOS),offset);return a
     front=finish(front);back=finish(back).transpose(Image.Transpose.FLIP_LEFT_RIGHT);marker=finish(marker).transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-    back.putalpha(front.getchannel('A').transpose(Image.Transpose.FLIP_LEFT_RIGHT))
     iy,ix=np.nonzero(np.asarray(marker)>127); engraving=[np.mean(ix)/512,np.mean(iy)/512,.205,.048]
-    base='materialless_badge_guitar_'+name
-    front.save(OUT/(base+'.png'),optimize=True);back.save(OUT/(base+'_back.png'),optimize=True)
-    assert np.array_equal(np.asarray(front.getchannel('A'))[:,::-1],np.asarray(back.getchannel('A')))
     al=np.asarray(front.getchannel('A'),float)/255
     assert label(al>.5)[1]==1, name+' silhouette disconnected'
     curve=max(contourpy.contour_generator(z=al).lines(.5),key=len)
     if not np.allclose(curve[0],curve[-1]):curve=np.vstack([curve,curve[0]])
     if np.sum(curve[:-1,0]*curve[1:,1]-curve[1:,0]*curve[:-1,1])<0:curve=curve[::-1]
-    s=np.r_[0,np.cumsum(np.linalg.norm(np.diff(curve,axis=0),axis=1))]
-    points=np.column_stack([np.interp(np.linspace(0,s[-1],320,endpoint=False),s,curve[:,i]) for i in range(2)])
+    dense=sampled_curve(curve,4096)
+    spacing=np.mean(np.linalg.norm(np.roll(dense,-1,axis=0)-dense,axis=1))
+    dense=gaussian_filter1d(dense,1.0/spacing,axis=0,mode='wrap')
+    points=sampled_curve(dense,320)
+    # One physical boundary for the face bitmap and projected wall, including
+    # the tiniest tuner corner. 4x rasterization anti-aliases that same curve.
+    exact_alpha=Image.new('L',(SIZE*4,SIZE*4))
+    ImageDraw.Draw(exact_alpha).polygon([(round(x*4),round(y*4)) for x,y in points],fill=255)
+    exact_alpha=exact_alpha.resize((SIZE,SIZE),Image.Resampling.LANCZOS)
+    front=fit_alpha(front,exact_alpha)
+    back=fit_alpha(back,exact_alpha.transpose(Image.Transpose.FLIP_LEFT_RIGHT))
+    base='materialless_badge_guitar_'+name
+    front.save(OUT/(base+'.png'),optimize=True);back.save(OUT/(base+'_back.png'),optimize=True)
+    assert np.array_equal(np.asarray(front.getchannel('A'))[:,::-1],np.asarray(back.getchannel('A')))
     print(name,'engraving',engraving,'bounds',front.getchannel('A').getbbox())
     return (points-256)/256,engraving
 

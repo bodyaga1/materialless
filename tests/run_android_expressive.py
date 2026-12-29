@@ -53,7 +53,7 @@ def generate(out):
                  'settingslist/ExpressivePreference', 'components/ProfileAudioBadge', 'components/ProfileMusicCard', 'pillstack/AppTime', 'ActionBar/BackDrawable', 'ActionBar/MenuDrawable', 'features/MessageMotion',
                  'settingslist/ExpressiveSettings', 'settingslist/ProfileAvatarShape', 'settingslist/MaterialAvatarContours', 'features/AvatarShapeIds', 'settingslist/ProfileShapeAvatarView',
                  'settingslist/AvatarFrameStyle', 'settingslist/AvatarFrameValues', 'settingslist/AvatarPhotoCrop', 'settingslist/AvatarPhotoCropValues', 'settingslist/AvatarPalette', 'appearance/InterfaceFonts', 'appearance/SelectionGarland',
-                 'appearance/MaterialMotion', 'appearance/ScrollMotion', 'appearance/M3CircularProgress', 'appearance/PlateStyle', 'appearance/HeaderButtonPills',
+                 'appearance/MaterialMotion', 'appearance/MotionPreset', 'appearance/ScrollMotion', 'appearance/M3CircularProgress', 'appearance/PlateStyle', 'appearance/HeaderButtonPills',
                  'appearance/Material3SwitchHelper', 'player/WavySeekBar', 'player/PlayerStyleEditor', 'player/PlayerStyle',
                  'player/PlayerIcon', 'player/MorphButton', 'player/Spring', 'settings/MaterialFontsActivity',
                  'Components/SlideChooseView', 'Components/Switch', 'Components/AnimatedFloat', 'Components/ScrollSlidingTextTabStrip', 'Components/CubicBezierInterpolator',
@@ -269,7 +269,7 @@ abstract class IntSeekBarAccessibilityDelegate extends SeekBarAccessibilityDeleg
     abstract int getProgress(); abstract int getMaxValue(); abstract void setProgress(int i);
     abstract CharSequence getContentDescription(View host);
 }
-class ScaleStateListAnimator {static void apply(View v,float... args) {}}
+class ScaleStateListAnimator {static void apply(View v,float... args) {} static void apply(View v,float d,long p,long r,android.animation.TimeInterpolator i) {} static void reset(View v) {}}
 class LayoutHelper {
     static android.widget.FrameLayout.LayoutParams createFrame(int w,int h){return createFrame(w,h,0,0,0,0,0);}
     static android.widget.LinearLayout.LayoutParams createLinear(int w,int h,float weight,int gravity){var p=createLinear(w,h,weight);p.gravity=gravity;return p;}

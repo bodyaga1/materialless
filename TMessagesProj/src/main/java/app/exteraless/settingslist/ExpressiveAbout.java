@@ -22,12 +22,12 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.LayoutHelper;
 
 import java.util.ArrayList;
 
+import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.appearance.FloatingDockConfig;
 
 /**
@@ -367,7 +367,7 @@ public final class ExpressiveAbout {
         if (url != null) {
             row.surface.setOnClickListener(v -> actions.openUrl(url));
         }
-        ScaleStateListAnimator.apply(row.surface);
+        MaterialMotion.applyPress(row.surface, .1f, 1.5f);
 
         rows.add(row);
         add(block, LayoutHelper.WRAP_CONTENT);
@@ -400,7 +400,7 @@ public final class ExpressiveAbout {
         if (url != null) {
             tile.surface.setOnClickListener(v -> actions.openUrl(url));
         }
-        ScaleStateListAnimator.apply(tile.surface);
+        MaterialMotion.applyPress(tile.surface, .1f, 1.5f);
 
         tiles.add(tile);
         return tile;

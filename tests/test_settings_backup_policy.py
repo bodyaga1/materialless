@@ -52,7 +52,8 @@ public class BackupPolicyHarness {
         // Profile Studio preferences are keyed by both owner and signed peer, not global
         // settings. Portable MLP3 codes move appearance only without disclosing these IDs.
         for (String key : new String[]{"materialless_profile_studio_v1_123_777",
-                "materialless_profile_studio_v1_123_-777_shape", "materialless_profile_studio_v1_123_777_frame"}) {
+                "materialless_profile_studio_v1_123_-777_shape", "materialless_profile_studio_v1_123_777_frame",
+                "materialless_chat_appearance_v1_123_-777", "materialless_chat_appearance_v1_123_8589934592"}) {
             no(SettingsBackupPolicy.allowsKey("mainconfig", key, true));
             no(SettingsBackupPolicy.allowsKey("mainconfig", key, false));
         }

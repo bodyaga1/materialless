@@ -32,9 +32,7 @@ class UpdateCardPress {
   void addOnAttachStateChangeListener(OnAttachStateChangeListener a){attachment=a;}
   boolean event(int a,float x,float y){return touch.onTouch(this,new MotionEvent(a,x,y));}
  }
- static class ScaleStateListAnimator {
-  static void apply(View v,float depth,float tension){if(depth!=.06f||tension!=.9f)throw new AssertionError("Unequal depth");v.animated=true;}
- }
+ static void applyPress(View v,float depth,float tension){if(depth!=.06f||tension!=.9f)throw new AssertionError("Unequal depth");v.animated=motion;}
  static void check(boolean b){if(!b)throw new AssertionError();}
  public static void main(String[] args) {
   View v=new View();pressCard(v,true);check(v.animated);
@@ -45,7 +43,7 @@ class UpdateCardPress {
   check(v.event(0,20,20)&&v.pressed);v.attachment.onViewDetachedFromWindow(v);check(!v.pressed&&v.jumped);
   View interactive=new View();pressCard(interactive,false);check(interactive.animated&&interactive.touch==null);
   motion=false;View reduced=new View();pressCard(reduced,true);check(!reduced.animated&&reduced.touch==null);
-  check(!v.event(0,20,20)&&!v.pressed);
+  check(!v.event(0,20,20)&&!v.pressed&&!v.animated);
  }
 }
 '''.replace('METHOD', method)

@@ -613,13 +613,17 @@ public class ReplyMessageLine {
         lastLoadingTTime = now;
     }
 
+    private int bubbleRadius() {
+        return parentView instanceof org.telegram.ui.Cells.ChatMessageCell cell ? cell.getBubbleRadius() : SharedConfig.bubbleRadius;
+    }
+
     public void drawLine(Canvas canvas, RectF rect) {
         drawLine(canvas, rect, 1f);
     }
 
     public void drawLine(Canvas canvas, RectF rect, float alpha) {
         checkThemedDefault();
-        final int rad = (int) Math.floor(SharedConfig.bubbleRadius / (sponsored ? 2f : 3f));
+        final int rad = (int) Math.floor(bubbleRadius() / (sponsored ? 2f : 3f));
         final float lineRight = rect.left + Math.max(dp(3), dp(2 * rad));
 
         final int c1 = color1Animated.set(color1);
@@ -697,10 +701,10 @@ public class ReplyMessageLine {
     }
 
     public void drawBackground(Canvas canvas, RectF rect, float leftRad, float rightRad, float bottomRad, float alpha, boolean hasQuote, boolean emojiOnly) {
-        radii[0] = radii[1] = Math.max(AndroidUtilities.dp((int) Math.floor(SharedConfig.bubbleRadius / 3f)), AndroidUtilities.dp(leftRad));
+        radii[0] = radii[1] = Math.max(AndroidUtilities.dp((int) Math.floor(bubbleRadius() / 3f)), AndroidUtilities.dp(leftRad));
         radii[2] = radii[3] = AndroidUtilities.dp(rightRad);
         radii[4] = radii[5] = AndroidUtilities.dp(bottomRad);
-        radii[6] = radii[7] = Math.max(AndroidUtilities.dp((int) Math.floor(SharedConfig.bubbleRadius / 3f)), AndroidUtilities.dp(bottomRad));
+        radii[6] = radii[7] = Math.max(AndroidUtilities.dp((int) Math.floor(bubbleRadius() / 3f)), AndroidUtilities.dp(bottomRad));
         drawBackground(canvas, rect, alpha, hasQuote, emojiOnly);
     }
 
@@ -812,10 +816,10 @@ public class ReplyMessageLine {
     }
 
     public void drawLoadingBackground(Canvas canvas, RectF rect, float leftRad, float rightRad, float bottomRad, float alpha) {
-        radii[0] = radii[1] = Math.max(AndroidUtilities.dp((int) Math.floor(SharedConfig.bubbleRadius / 3f)), AndroidUtilities.dp(leftRad));
+        radii[0] = radii[1] = Math.max(AndroidUtilities.dp((int) Math.floor(bubbleRadius() / 3f)), AndroidUtilities.dp(leftRad));
         radii[2] = radii[3] = AndroidUtilities.dp(rightRad);
         radii[4] = radii[5] = AndroidUtilities.dp(bottomRad);
-        radii[6] = radii[7] = Math.max(AndroidUtilities.dp((int) Math.floor(SharedConfig.bubbleRadius / 3f)), AndroidUtilities.dp(bottomRad));
+        radii[6] = radii[7] = Math.max(AndroidUtilities.dp((int) Math.floor(bubbleRadius() / 3f)), AndroidUtilities.dp(bottomRad));
 
         if (loading || backgroundLoadingDrawable != null && backgroundLoadingDrawable.isDisappearing()) {
             if (backgroundLoadingDrawable == null) {

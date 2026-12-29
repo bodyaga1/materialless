@@ -103,6 +103,22 @@ public class AvatarPreferenceHarness {
         expect(!BuiltInFeatures.centeredProfile() && BuiltInFeatures.profileAvatarPosition()==2, "not reset by disabling theme");
         BuiltInFeatures.setInt(BuiltInFeatures.PROFILE_AVATAR_POSITION, 17);
         expect(BuiltInFeatures.profileAvatarPosition()==0, "invalid saved index falls back to legacy");
+        expect(BuiltInFeatures.commitOnboardingShapes(13,26,2), "checked wizard batch");
+        expect(BuiltInFeatures.profileAvatarShape()==13 && BuiltInFeatures.composerButtonShape()==26
+                && BuiltInFeatures.profileAvatarPosition()==2, "all three explicitly selected values persist");
+        expect(!BuiltInFeatures.bool(BuiltInFeatures.CENTERED_PROFILE,true), "position retains downgrade mirror");
+        expect(!BuiltInFeatures.commitOnboardingShapes(4,0,1), "retired avatar rejects whole batch");
+        expect(BuiltInFeatures.composerButtonShape()==26 && BuiltInFeatures.profileAvatarPosition()==2, "invalid input has no side effect");
+        expect(BuiltInFeatures.commitOnboardingShapes(null,null,1), "position-only batch");
+        expect(BuiltInFeatures.profileAvatarShape()==13 && BuiltInFeatures.composerButtonShape()==26, "unspecified values preserved");
+        expect(BuiltInFeatures.bool(BuiltInFeatures.CENTERED_PROFILE,false), "center mirror saved");
+        expect(!BuiltInFeatures.commitOnboardingShapes(2,9,null), "unsupported composer ID rejected");
+        expect(BuiltInFeatures.profileAvatarShape()==13, "invalid composer does not overwrite avatar");
+        java.util.Map<String,Integer> motion = java.util.Map.of("mm_in_style",3,"mm_scroll_speed",2,BuiltInFeatures.SCROLL_APPEAR,0);
+        expect(BuiltInFeatures.commitOnboardingMotion(motion), "actual checked animation keys are saved");
+        expect(BuiltInFeatures.integer("mm_in_style",0)==3 && BuiltInFeatures.integer("mm_scroll_speed",0)==2 && !BuiltInFeatures.bool(BuiltInFeatures.SCROLL_APPEAR,true), "correct existing animation prefs");
+        expect(!BuiltInFeatures.commitOnboardingMotion(java.util.Map.of("mm_in_style",99,"mm_scroll_speed",0)), "invalid style rejects whole batch");
+        expect(BuiltInFeatures.integer("mm_scroll_speed",0)==2, "invalid style has no collateral change");
     }
 }
 """,

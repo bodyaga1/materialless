@@ -1,3 +1,45 @@
+## 1.9.4 v12
+
+**First-run setup**
+- Expanded setup wizard with chat list, conversation, profile and settings previews, 40 avatar shapes, 16 send/record button shapes, three avatar positions and additional fonts. Colors follow the theme.
+- Animation studio with 20 settings and five local demonstrations: typing, incoming and outgoing message effects, chat opening wave, message scrolling, list entrance and route transitions.
+- Music player selector with visual comparison of materialless and exteraGram; the standard Telegram player remains available.
+- Configure ordinary or grouped message menus, 24 optional actions and nine swipe actions with ordering, looping, reversal and interactive preview. Changes apply only after explicit setup confirmation.
+
+**Appearance and chats**
+- Per-chat local appearance: palettes, bubble radii, composer shapes and header contours.
+- Animation Studio with four presets and a live sample.
+- Quick profile on avatar long press: photo, name, available information, badges and quick actions.
+
+**Collectible seals**
+- New numbered Pioneer seal for early contributors.
+- Transfer Orbit and the three guitars to another user after recipient acceptance; the serial and issue date stay unchanged. Both participants need an updated client. Older versions can display the previous owner.
+- More colorful New Year tree and smoother guitar edges while rotating.
+
+**Build**
+- Beta 12 includes prior betas; Android build code 1373. Stable is unchanged.
+
+## 1.9.4-beta.12
+
+**First-run setup**
+- Expanded setup wizard with chat list, conversation, profile and settings previews, 40 avatar shapes, 16 send/record button shapes, three avatar positions and additional fonts. Colors follow the theme.
+- Animation studio with 20 settings and five local demonstrations: typing, incoming and outgoing message effects, chat opening wave, message scrolling, list entrance and route transitions.
+- Music player selector with visual comparison of materialless and exteraGram; the standard Telegram player remains available.
+- Configure ordinary or grouped message menus, 24 optional actions and nine swipe actions with ordering, looping, reversal and interactive preview. Changes apply only after explicit setup confirmation.
+
+**Appearance and chats**
+- Per-chat local appearance: palettes, bubble radii, composer shapes and header contours.
+- Animation Studio with four presets and a live sample.
+- Quick profile on avatar long press: photo, name, available information, badges and quick actions.
+
+**Collectible seals**
+- New numbered Pioneer seal for early contributors.
+- Transfer Orbit and the three guitars to another user after recipient acceptance; the serial and issue date stay unchanged. Both participants need an updated client. Older versions can display the previous owner.
+- More colorful New Year tree and smoother guitar edges while rotating.
+
+**Build**
+- Beta 12 includes prior betas; Android build code 1373. Stable is unchanged.
+
 ## 1.9.4 v11
 
 **Collectible seals**

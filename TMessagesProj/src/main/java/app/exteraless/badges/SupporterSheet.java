@@ -57,6 +57,7 @@ public final class SupporterSheet extends BottomSheet {
             case GUITAR_YUI -> tr("Гитара Юи", "Yui's guitar");
             case GUITAR_MIO -> tr("Бас Мио", "Mio's bass");
             case GUITAR_AZUSA -> tr("Гитара Адзусы", "Azusa's guitar");
+            case PIONEER -> tr("Первопроходец", "Pioneer");
             default -> tr("Печать materialless", "materialless seal");
         };
     }
@@ -87,6 +88,7 @@ public final class SupporterSheet extends BottomSheet {
             labels.addView(ExpressiveStyle.label(context, kindName(kind), 17, colors.text, true));
             labels.addView(ExpressiveStyle.label(context, kind == SupporterBadge.Kind.TREE
                     ? tr("Новогодняя серия", "New Year collection")
+                    : kind == SupporterBadge.Kind.PIONEER ? tr("За раннее участие", "Early participation")
                     : kind.isGuitar() ? tr("Коллекция K-ON!", "K-ON! collection")
                     : kind == SupporterBadge.Kind.ORBIT ? tr("Печать сообщества", "Community collectible")
                     : tr("Печать поддержки", "Supporter seal"), 14, colors.secondary, false));
@@ -216,6 +218,7 @@ public final class SupporterSheet extends BottomSheet {
         }
         TextView subtitle = centered(context, supporter ? tr("Значок поддержки проекта", "A badge of support") :
                 kind == SupporterBadge.Kind.TREE ? tr("Новогодняя серия 2027", "New Year 2027 collection") :
+                        kind == SupporterBadge.Kind.PIONEER ? tr("За раннее участие", "Early participation") :
                         kind.isGuitar() ? tr("Коллекция K-ON!", "K-ON! collection") : tr("Печать сообщества", "Community collectible"), 17, style.text, true);
         content.addView(subtitle, LayoutHelper.createLinear(-1, -2, 0, 4, 0, 12));
         perk(content, R.drawable.msg_emoji_gem, tr("Номерная печать", "Numbered seal"),
@@ -232,6 +235,8 @@ public final class SupporterSheet extends BottomSheet {
                                 ? tr("Бесплатная памятная печать. Выдача с 31 декабря по 7 января (UTC), владение навсегда.",
                                     "A free commemorative seal. Claim from December 31 to January 7 (UTC), keep it forever.")
                                 : tr("Памятная печать к Новому году. Выдаётся командой проекта.", "A New Year commemorative seal, issued by the project team."))
+                            : kind == SupporterBadge.Kind.PIONEER
+                                ? tr("Персональная непередаваемая печать. Команда выдаёт её вручную после проверки датированного доказательства участия именно этого аккаунта в ранних версиях materialless по условиям проекта. Анонимная статистика и самоотчёт не подтверждают право на печать.", "A personal nontransferable seal. The team grants it manually after reviewing dated evidence of this account's participation in early materialless versions under the project's eligibility rules. Anonymous statistics and self-reports do not establish eligibility.")
                             : kind.isGuitar()
                                 ? tr("Музыкальная коллекция, вдохновлённая K-ON! Выдаётся командой проекта.", "A musical collection inspired by K-ON!, issued by the project team.")
                                 : tr("Печать для тестировщиков и участников сообщества, выдаётся командой проекта.", "A seal for testers and community contributors, issued by the project team."), false, true);

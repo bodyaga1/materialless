@@ -11,6 +11,8 @@ import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
@@ -40,9 +42,16 @@ import java.util.function.IntSupplier;
 
 import app.exteraless.appearance.AppearanceConfig;
 import app.exteraless.appearance.ChatCardStyle;
+import app.exteraless.appearance.ComposerButtonShape;
 import app.exteraless.appearance.InterfaceFonts;
 import app.exteraless.appearance.MainTabsUiHelper;
+import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.features.AvatarShapeIds;
+import app.exteraless.player.PlayerColors;
+import app.exteraless.settingslist.AvatarShapePicker;
+import app.exteraless.settingslist.ProfileAvatarShape;
+import org.telegram.ui.ActionBar.BaseFragment;
 import app.exteraless.settingslist.ExpressiveStyle;
 
 /**
@@ -51,7 +60,7 @@ import app.exteraless.settingslist.ExpressiveStyle;
  * UI state can be reconstructed after layout or configuration changes with snapshot().
  */
 public final class OnboardingPersonalization {
-    private static final int PREVIEW_CHATS = 0, PREVIEW_SETTINGS = 1;
+    private static final int PREVIEW_CHATS = 0, PREVIEW_SETTINGS = 1, PREVIEW_CONVERSATION = 2, PREVIEW_PROFILE = 3;
     private static final int PREVIEW_INLINE_DP = 216, PREVIEW_PINNED_DP = 166, PREVIEW_COMPACT_DP = 160;
 
     public static final class Draft {
@@ -62,7 +71,7 @@ public final class OnboardingPersonalization {
         private Draft(OnboardingPreferenceDraft value, boolean advancedExpanded, int previewTab) {
             this.value = value.copy();
             this.advancedExpanded = advancedExpanded;
-            this.previewTab = previewTab == PREVIEW_SETTINGS ? PREVIEW_SETTINGS : PREVIEW_CHATS;
+            this.previewTab = previewTab >= PREVIEW_CHATS && previewTab <= PREVIEW_PROFILE ? previewTab : PREVIEW_CHATS;
         }
 
         public boolean hasChanges() { return value.hasChanges(); }
@@ -87,6 +96,12 @@ public final class OnboardingPersonalization {
             if ((mask & CHANGE_FONT) != 0) changes.add(formatString(R.string.OBReviewFont, fontName(value.font)));
             if ((mask & CHANGE_MOTION) != 0) changes.add(formatString(R.string.OBReviewMotion, onOff(value.motion)));
             if ((mask & CHANGE_LARGE) != 0) changes.add(formatString(R.string.OBReviewDensity, getString(value.large ? R.string.OBSettingsCardsLarge : R.string.OBSettingsCardsStandard)));
+            if ((mask & CHANGE_AVATAR_SHAPE) != 0) changes.add(AvatarShapePicker.title() + ": " + AvatarShapePicker.name(value.avatarShape));
+            if ((mask & CHANGE_COMPOSER_SHAPE) != 0) changes.add(ComposerButtonShape.title() + ": " + ComposerButtonShape.name(value.composerShape));
+            if ((mask & CHANGE_AVATAR_POSITION) != 0) changes.add(getString(R.string.OBStudioAvatarPosition) + ": " + positionName(value.avatarPosition));
+            if ((mask & CHANGE_ANIMATIONS) != 0) changes.add(OnboardingMotionPanel.describe(value.animations));
+            if ((mask & CHANGE_PLAYER) != 0) changes.add(getString(R.string.OBStudioPlayerReview) + ": " + OnboardingPlayerPanel.name(value.playerStyle));
+            if ((mask & CHANGE_ACTIONS) != 0) changes.add(OnboardingMessageActionsPanel.describe(value.messageActions));
             if ((mask & CHANGE_STYLE) != 0 && value.style == STYLE_CLASSIC) {
                 changes.add(getString(R.string.OBHiddenRedesignPreferencesAreKept));
             } else if (value.initialStyle == STYLE_CLASSIC && value.appearanceOptionsEnabled()) {
@@ -125,6 +140,19 @@ public final class OnboardingPersonalization {
             b.putBoolean("initialCards", value.initialCards);
             b.putBoolean("initialMotion", value.initialMotion);
             b.putBoolean("initialLarge", value.initialLarge);
+            b.putInt("initialAvatarShape", value.initialAvatarShape);
+            b.putInt("initialComposerShape", value.initialComposerShape);
+            b.putInt("initialAvatarPosition", value.initialAvatarPosition);
+            b.putInt("avatarShape", value.avatarShape);
+            b.putInt("composerShape", value.composerShape);
+            b.putInt("avatarPosition", value.avatarPosition);
+            b.putIntArray("initialAnimations", value.animations.initial());
+            b.putIntArray("animations", value.animations.values());
+            b.putBoolean("motionExpanded", value.animations.expanded);
+            b.putInt("initialPlayerStyle", value.initialPlayerStyle);
+            b.putInt("playerStyle", value.playerStyle);
+            b.putString("initialMessageActions", value.initialMessageActions);
+            b.putString("messageActions", value.messageActions);
             b.putInt("style", value.style);
             b.putInt("theme", value.theme);
             b.putInt("font", value.font);
@@ -141,10 +169,31 @@ public final class OnboardingPersonalization {
 
         public static Draft fromBundle(Bundle b) {
             if (b == null || !b.containsKey("initialStyle")) return null;
+            int avatar = b.getInt("initialAvatarShape", -1);
+            int composer = b.getInt("initialComposerShape", -1);
+            int position = b.getInt("initialAvatarPosition", -1);
             OnboardingPreferenceDraft d = new OnboardingPreferenceDraft(
                     validStyle(b.getInt("initialStyle")), b.getBoolean("initialDock"),
                     b.getBoolean("initialCards", true), b.getBoolean("initialMotion", true),
-                    b.getBoolean("initialLarge"), validFont(b.getInt("initialFont"), InterfaceFonts.DEFAULT));
+                    b.getBoolean("initialLarge"), validFont(b.getInt("initialFont"), InterfaceFonts.DEFAULT),
+                    app.exteraless.features.AvatarShapeIds.available(avatar) ? avatar : -1,
+                    app.exteraless.features.AvatarShapeIds.composerAvailable(composer) ? composer : -1,
+                    position >= 0 && position <= 2 ? position : -1);
+            avatar = b.getInt("avatarShape", d.initialAvatarShape);
+            composer = b.getInt("composerShape", d.initialComposerShape);
+            position = b.getInt("avatarPosition", d.initialAvatarPosition);
+            d.avatarShape = app.exteraless.features.AvatarShapeIds.available(avatar) ? avatar : d.initialAvatarShape;
+            d.composerShape = app.exteraless.features.AvatarShapeIds.composerAvailable(composer) ? composer : d.initialComposerShape;
+            d.avatarPosition = position >= 0 && position <= 2 ? position : d.initialAvatarPosition;
+            d.animations.restore(b.getIntArray("initialAnimations"), b.getIntArray("animations"), b.getBoolean("motionExpanded", false));
+            int player = b.getInt("initialPlayerStyle", -1);
+            d.initialPlayerStyle = player >= 0 && player <= 2 ? player : -1;
+            player = b.getInt("playerStyle", d.initialPlayerStyle);
+            d.playerStyle = player >= 0 && player <= 2 ? player : d.initialPlayerStyle;
+            String baselineActions = b.getString("initialMessageActions");
+            String actions = b.getString("messageActions");
+            d.initialMessageActions = OnboardingMessageActionsPanel.valid(baselineActions) ? baselineActions : null;
+            d.messageActions = OnboardingMessageActionsPanel.valid(actions) ? actions : d.initialMessageActions;
             d.style = validStyle(b.getInt("style", d.initialStyle));
             d.theme = validTheme(b.getInt("theme", THEME_KEEP));
             d.font = validFont(b.getInt("font", FONT_KEEP), FONT_KEEP);
@@ -158,6 +207,12 @@ public final class OnboardingPersonalization {
     }
 
     private final Context context;
+    private final BaseFragment host;
+    private final LinearLayout shapeOptions;
+    private final TextView avatarChoice, composerChoice;
+    private final OnboardingMotionPanel motionPanel;
+    private final OnboardingPlayerPanel playerPanel;
+    private final OnboardingMessageActionsPanel actionsPanel;
     private final ExpressiveStyle colors;
     private final Theme.ResourcesProvider provider;
     private final OnboardingPreferenceDraft draft;
@@ -177,14 +232,24 @@ public final class OnboardingPersonalization {
     private Runnable onDraftChanged;
 
     public OnboardingPersonalization(Context context, Theme.ResourcesProvider provider) {
-        this(context, provider, null);
+        this(context, provider, null, null);
     }
 
     public OnboardingPersonalization(Context context, Theme.ResourcesProvider provider, Draft restored) {
+        this(context, provider, restored, null);
+    }
+
+    public OnboardingPersonalization(Context context, Theme.ResourcesProvider provider, Draft restored, BaseFragment host) {
         this.context = context;
+        this.host = host;
         this.provider = provider;
         this.colors = new ExpressiveStyle(provider);
         this.draft = restored == null ? readInitial(context) : restored.value.copy();
+        this.draft.animations.fillMissing(OnboardingMotionPanel.capture());
+        if (!OnboardingPlayerPanel.valid(draft.initialPlayerStyle)) draft.initialPlayerStyle = OnboardingPlayerPanel.current();
+        if (!OnboardingPlayerPanel.valid(draft.playerStyle)) draft.playerStyle = draft.initialPlayerStyle;
+        if (!OnboardingMessageActionsPanel.valid(draft.initialMessageActions)) draft.initialMessageActions = OnboardingMessageActionsPanel.capture();
+        if (!OnboardingMessageActionsPanel.valid(draft.messageActions)) draft.messageActions = draft.initialMessageActions;
         this.advancedExpanded = restored != null && restored.advancedExpanded;
         this.previewTab = restored == null ? PREVIEW_CHATS : restored.previewTab;
         root = column(context);
@@ -200,6 +265,11 @@ public final class OnboardingPersonalization {
         chip(previewTabs, getString(R.string.OBChats), PREVIEW_CHATS,
                 () -> previewTab, v -> previewTab = v, true, false);
         chip(previewTabs, getString(R.string.OBSettings), PREVIEW_SETTINGS,
+                () -> previewTab, v -> previewTab = v, true, false);
+        LinearLayout morePreviewTabs = row(previewPanel, 4);
+        chip(morePreviewTabs, getString(R.string.OBStudioConversation), PREVIEW_CONVERSATION,
+                () -> previewTab, v -> previewTab = v, true, false);
+        chip(morePreviewTabs, getString(R.string.OBProfile), PREVIEW_PROFILE,
                 () -> previewTab, v -> previewTab = v, true, false);
         preview = new MiniPreview(context);
         previewPanel.addView(preview, ExpressiveStyle.row(-1, dp(PREVIEW_COMPACT_DP), 0, 8));
@@ -230,6 +300,36 @@ public final class OnboardingPersonalization {
         chip(row, getString(R.string.OBLight2), THEME_LIGHT, () -> draft.theme, v -> draft.theme = v, true);
         chip(row, getString(R.string.OBDark2), THEME_DARK, () -> draft.theme, v -> draft.theme = v, true);
 
+        shapeOptions = column(context);
+        root.addView(shapeOptions, new LinearLayout.LayoutParams(-1, -2));
+        heading(shapeOptions, getString(R.string.OBStudioPersonalDetails));
+        avatarChoice = shapeChoice(shapeOptions, true);
+        composerChoice = shapeChoice(shapeOptions, false);
+        heading(shapeOptions, getString(R.string.OBStudioAvatarPosition));
+        row = row(shapeOptions, 6);
+        for (int position = 0; position < 3; position++) {
+            chip(row, positionName(position), position, this::selectedAvatarPosition,
+                    v -> { draft.avatarPosition = v; previewTab = PREVIEW_PROFILE; }, true);
+        }
+
+        motionPanel = new OnboardingMotionPanel(context, host, colors, draft, () -> {
+            readingInteraction();
+            refresh(true);
+        });
+        root.addView(motionPanel, new LinearLayout.LayoutParams(-1, -2));
+        playerPanel = new OnboardingPlayerPanel(context, provider, () -> draft.playerStyle, selected -> {
+            readingInteraction();
+            draft.playerStyle = selected;
+            refresh(true);
+        });
+        root.addView(playerPanel, ExpressiveStyle.row(-1, -2, 0, 12));
+        actionsPanel = new OnboardingMessageActionsPanel(context, provider, () -> draft.messageActions, selected -> {
+            readingInteraction();
+            draft.messageActions = selected;
+            refresh(true);
+        });
+        root.addView(actionsPanel, ExpressiveStyle.row(-1, -2, 0, 12));
+
         quickPreviewLink = previewReturn(root);
         advancedToggle = label("", 15, colors.text, true);
         advancedToggle.setGravity(Gravity.CENTER);
@@ -243,6 +343,7 @@ public final class OnboardingPersonalization {
                 info.setClassName("android.widget.Button");
             }
         });
+        MaterialMotion.pressCard(advancedToggle, false);
         advancedToggle.setOnClickListener(v -> {
             readingInteraction();
             advancedExpanded = !advancedExpanded;
@@ -268,9 +369,6 @@ public final class OnboardingPersonalization {
         toggle(appearanceOptions, getString(R.string.OBChatCards),
                 getString(R.string.OBSeparateRoundedChatRows),
                 () -> draft.cards, v -> { draft.cards = v; previewTab = PREVIEW_CHATS; });
-        toggle(appearanceOptions, getString(R.string.OBMaterialAnimations),
-                getString(R.string.OBSmoothTransitionsAndDecorativeMotion),
-                () -> draft.motion, v -> draft.motion = v);
         toggle(appearanceOptions, getString(R.string.OBLargeSettingsCards),
                 getString(R.string.OBMoreSpaceInSettingsNot),
                 () -> draft.large, v -> { draft.large = v; previewTab = PREVIEW_SETTINGS; });
@@ -286,6 +384,12 @@ public final class OnboardingPersonalization {
         row = row(appearanceOptions, 6);
         chip(row, "Manrope", InterfaceFonts.BundledFont.MANROPE.id(), () -> draft.font, v -> draft.font = v, true);
         chip(row, "Golos Text", InterfaceFonts.BundledFont.GOLOS_TEXT.id(), () -> draft.font, v -> draft.font = v, true);
+        row = row(appearanceOptions, 6);
+        chip(row, "Roboto", InterfaceFonts.ROBOTO, () -> draft.font, v -> draft.font = v, true);
+        chip(row, "Roboto Condensed", InterfaceFonts.CONDENSED, () -> draft.font, v -> draft.font = v, true);
+        row = row(appearanceOptions, 6);
+        chip(row, getString(R.string.OBSerif), InterfaceFonts.SERIF, () -> draft.font, v -> draft.font = v, true);
+        chip(row, getString(R.string.OBSystem), InterfaceFonts.SYSTEM, () -> draft.font, v -> draft.font = v, true);
         fontSample = label(getString(R.string.OBFontSampleMaterialless123), 17, colors.text, false);
         fontSample.setPadding(dp(14), dp(12), dp(14), dp(12));
         fontSample.setBackground(ExpressiveStyle.shape(colors.surface, 18, 18));
@@ -304,7 +408,7 @@ public final class OnboardingPersonalization {
     private void collectReadingAnchors(LinearLayout container, List<View> anchors) {
         for (int i = 0; i < container.getChildCount(); i++) {
             View row = container.getChildAt(i);
-            if (row == advancedOptions || row == appearanceOptions) {
+            if (row == advancedOptions || row == appearanceOptions || row == shapeOptions) {
                 collectReadingAnchors((LinearLayout) row, anchors);
             } else {
                 anchors.add(row);
@@ -351,7 +455,9 @@ public final class OnboardingPersonalization {
                 MessagesController.getGlobalMainSettings().getBoolean("exteraless_chat_cards", true),
                 BuiltInFeatures.bool(BuiltInFeatures.MATERIAL_MOTION, true),
                 BuiltInFeatures.bool(BuiltInFeatures.LARGE_CARDS, false),
-                Math.max(InterfaceFonts.DEFAULT, validFont(font, InterfaceFonts.DEFAULT)));
+                Math.max(InterfaceFonts.DEFAULT, validFont(font, InterfaceFonts.DEFAULT)),
+                BuiltInFeatures.profileAvatarShape(), BuiltInFeatures.composerButtonShape(),
+                BuiltInFeatures.profileAvatarPosition());
     }
 
     public View getView() { return root; }
@@ -479,6 +585,21 @@ public final class OnboardingPersonalization {
         if ((changes & CHANGE_CARDS) != 0) {
             checkedBooleanWrite(() -> ChatCardStyle.setEnabledChecked(draft.cards));
         }
+        if ((changes & (CHANGE_AVATAR_SHAPE | CHANGE_COMPOSER_SHAPE | CHANGE_AVATAR_POSITION)) != 0) {
+            checkedBooleanWrite(() -> BuiltInFeatures.commitOnboardingShapes(
+                    (changes & CHANGE_AVATAR_SHAPE) != 0 ? draft.avatarShape : null,
+                    (changes & CHANGE_COMPOSER_SHAPE) != 0 ? draft.composerShape : null,
+                    (changes & CHANGE_AVATAR_POSITION) != 0 ? draft.avatarPosition : null));
+        }
+        if ((changes & CHANGE_ANIMATIONS) != 0) {
+            checkedBooleanWrite(() -> OnboardingMotionPanel.save(draft.animations));
+        }
+        if ((changes & CHANGE_PLAYER) != 0) {
+            checkedBooleanWrite(() -> OnboardingPlayerPanel.save(draft.playerStyle));
+        }
+        if ((changes & CHANGE_ACTIONS) != 0) {
+            checkedBooleanWrite(() -> OnboardingMessageActionsPanel.save(draft.initialMessageActions, draft.messageActions));
+        }
         if (styleChanged) {
             AndroidUtilities.clearTypefaceCache();
             Theme.refreshInterfaceFonts();
@@ -553,6 +674,15 @@ public final class OnboardingPersonalization {
             if (!android.text.TextUtils.equals(advancedToggle.getStateDescription(), state)) advancedToggle.setStateDescription(state);
         }
         appearanceOptions.setVisibility(draft.appearanceOptionsEnabled() ? View.VISIBLE : View.GONE);
+        shapeOptions.setVisibility(draft.appearanceOptionsEnabled() ? View.VISIBLE : View.GONE);
+        motionPanel.setVisibility(draft.appearanceOptionsEnabled() ? View.VISIBLE : View.GONE);
+        motionPanel.refresh();
+        playerPanel.setVisibility(draft.appearanceOptionsEnabled() ? View.VISIBLE : View.GONE);
+        actionsPanel.setVisibility(draft.appearanceOptionsEnabled() ? View.VISIBLE : View.GONE);
+        playerPanel.refresh();
+        actionsPanel.refresh();
+        setTextIfChanged(avatarChoice, AvatarShapePicker.title() + "\n" + AvatarShapePicker.name(selectedAvatarShape()));
+        setTextIfChanged(composerChoice, ComposerButtonShape.title() + "\n" + ComposerButtonShape.name(selectedComposerShape()));
         setTextIfChanged(layoutHint, getString(draft.selectedLayoutPreset() == PRESET_CUSTOM
                 ? R.string.OBCustomPresetHint : R.string.OBPresetsOnlyChangeStyleList));
         boolean material = draft.appearanceOptionsEnabled();
@@ -564,14 +694,77 @@ public final class OnboardingPersonalization {
                 : draft.style == STYLE_MATERIAL ? "Material" : getString(R.string.OBStudioClassic);
         String density = getString(!material ? R.string.OBStudioClassicSpacing
                 : draft.large ? R.string.OBSettingsCardsLarge : R.string.OBStudioCompact);
-        setTextIfChanged(previewLabel, previewTab == PREVIEW_SETTINGS
-                ? formatString(R.string.OBStudioSettingsCaption, style, density)
-                : formatString(R.string.OBStudioChatsCaption, layout, navigation));
+        setTextIfChanged(previewLabel, switch (previewTab) {
+            case PREVIEW_SETTINGS -> formatString(R.string.OBStudioSettingsCaption, style, density);
+            case PREVIEW_CONVERSATION -> formatString(R.string.OBStudioConversationCaption,
+                    ComposerButtonShape.name(material ? selectedComposerShape() : 0));
+            case PREVIEW_PROFILE -> formatString(R.string.OBStudioProfileCaption,
+                    AvatarShapePicker.name(material ? selectedAvatarShape() : 0),
+                    positionName(material ? selectedAvatarPosition() : 1));
+            default -> formatString(R.string.OBStudioChatsCaption, layout, navigation);
+        });
         restartHint.setVisibility(draft.dockChanges() ? View.VISIBLE : View.GONE);
         preview.updateFont();
         if (fontSample.getTypeface() != preview.regular) fontSample.setTypeface(preview.regular);
         preview.refreshDrawing();
         if (animate && onDraftChanged != null) onDraftChanged.run();
+    }
+
+    private static String positionName(int position) {
+        return getString(position == 0 ? R.string.OBStudioPositionLeft
+                : position == 2 ? R.string.OBStudioPositionRight : R.string.OBStudioPositionCenter);
+    }
+
+    private int selectedAvatarShape() {
+        return AvatarShapeIds.available(draft.avatarShape) ? draft.avatarShape : BuiltInFeatures.profileAvatarShape();
+    }
+
+    private int selectedComposerShape() {
+        return AvatarShapeIds.composerAvailable(draft.composerShape) ? draft.composerShape : BuiltInFeatures.composerButtonShape();
+    }
+
+    private int selectedAvatarPosition() {
+        return draft.avatarPosition >= 0 && draft.avatarPosition <= 2
+                ? draft.avatarPosition : BuiltInFeatures.profileAvatarPosition();
+    }
+
+    private TextView shapeChoice(LinearLayout parent, boolean avatar) {
+        TextView choice = label("", 16, colors.text, true);
+        choice.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        choice.setMinHeight(dp(64));
+        choice.setPaddingRelative(dp(16), dp(10), dp(16), dp(10));
+        choice.setBackground(ExpressiveStyle.button(colors.surface, 22, colors.outline));
+        choice.setFocusable(true);
+        choice.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View view, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(view, info);
+                info.setClassName("android.widget.Button");
+            }
+        });
+        MaterialMotion.pressCard(choice, false);
+        choice.setOnClickListener(v -> {
+            if (host == null || host.isFinished || !host.isLastFragment() || !root.isAttachedToWindow()
+                    || !draft.appearanceOptionsEnabled()) return;
+            readingInteraction();
+            java.util.function.IntConsumer stage = shape -> {
+                if (host.isFinished || !host.isLastFragment() || !root.isAttachedToWindow()
+                        || !draft.appearanceOptionsEnabled()) return;
+                if (avatar) {
+                    draft.avatarShape = shape;
+                    previewTab = PREVIEW_PROFILE;
+                } else {
+                    draft.composerShape = shape;
+                    previewTab = PREVIEW_CONVERSATION;
+                }
+                refresh(true);
+            };
+            host.showDialog(avatar
+                    ? AvatarShapePicker.createStaged(context, provider, host.getCurrentAccount(), null,
+                            selectedAvatarShape(), stage)
+                    : ComposerButtonShape.createStaged(context, provider, selectedComposerShape(), stage));
+        });
+        add(parent, choice, 6);
+        return choice;
     }
 
     private TextView label(CharSequence text, int sp, int color, boolean bold) {
@@ -591,7 +784,7 @@ public final class OnboardingPersonalization {
     private LinearLayout row(LinearLayout parent, int marginTop) {
         LinearLayout result = new LinearLayout(context) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                if (getChildCount() == 2) {
+                if (getChildCount() >= 2) {
                     boolean stack = MeasureSpec.getSize(widthSpec) < dp(288)
                             || getResources().getConfiguration().fontScale > 1.3f;
                     int direction = stack ? VERTICAL : HORIZONTAL;
@@ -601,8 +794,8 @@ public final class OnboardingPersonalization {
                             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) getChildAt(i).getLayoutParams();
                             lp.width = stack ? -1 : 0;
                             lp.weight = stack ? 0f : 1f;
-                            lp.setMarginStart(i == 1 && !stack ? dp(6) : 0);
-                            lp.topMargin = i == 1 && stack ? dp(6) : 0;
+                            lp.setMarginStart(i > 0 && !stack ? dp(6) : 0);
+                            lp.topMargin = i > 0 && stack ? dp(6) : 0;
                         }
                     }
                 }
@@ -640,13 +833,14 @@ public final class OnboardingPersonalization {
                 info.setChecked(host.isSelected());
             }
         });
-        card.addView(new LayoutSwatch(context, preset), ExpressiveStyle.row(-1, dp(40), 0, 0));
+        card.addView(new LayoutSwatch(context, preset), ExpressiveStyle.row(-1, dp(58), 0, 0));
         TextView name = label(title, 14, colors.text, true);
         name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         add(card, name, 8);
         TextView description = label(detail, 12, colors.secondary, false);
         description.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         add(card, description, 4);
+        MaterialMotion.pressCard(card, false);
         card.setOnClickListener(v -> {
             readingInteraction();
             draft.chooseLayoutPreset(preset);
@@ -705,20 +899,22 @@ public final class OnboardingPersonalization {
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             if (getWidth() <= 0 || getHeight() <= 0) return;
-            float scale = Math.min(getWidth() / 120f, getHeight() / 46f);
+            float scale = Math.min(getWidth() / 120f, getHeight() / 62f);
             canvas.save();
-            canvas.translate((getWidth() - 120 * scale) / 2f, (getHeight() - 46 * scale) / 2f);
+            canvas.translate((getWidth() - 120 * scale) / 2f, (getHeight() - 62 * scale) / 2f);
             canvas.scale(scale, scale);
             if (getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
                 canvas.translate(120, 0);
                 canvas.scale(-1, 1);
             }
             p.setColor(colors.canvas);
-            canvas.drawRoundRect(0, 0, 120, 46, 9, 9, p);
+            canvas.drawRoundRect(0, 0, 120, 62, 10, 10, p);
             p.setColor(colors.primary);
-            canvas.drawRoundRect(8, 5, 39, 8, 1.5f, 1.5f, p);
-            for (int i = 0; i < 2; i++) {
-                float y = 12 + i * 11;
+            canvas.drawRoundRect(8, 5, expressive ? 50 : 39, 9, 2f, 2f, p);
+            p.setColor(colors.surface);
+            canvas.drawCircle(108, 7, 4, p);
+            for (int i = 0; i < 3; i++) {
+                float y = 13 + i * 12;
                 if (cards) {
                     p.setColor(expressive ? colors.hero : colors.surface);
                     canvas.drawRoundRect(5, y, 115, y + 10, 4, 4, p);
@@ -726,16 +922,22 @@ public final class OnboardingPersonalization {
                     p.setColor(colors.outline);
                     canvas.drawRect(20, y + 10, 113, y + 11, p);
                 }
-                p.setColor(colors.primary);
-                canvas.drawCircle(13, y + 5, 3.2f, p);
+                p.setColor(i == 0 ? colors.primary : colors.pastel(i * 52));
+                canvas.drawCircle(13, y + 5, 3.7f, p);
                 p.setColor(colors.secondary);
-                canvas.drawRoundRect(20, y + 3, 73 - i * 10, y + 6, 1.5f, 1.5f, p);
+                canvas.drawRoundRect(21, y + 2, 79 - i * 10, y + 5, 1.5f, 1.5f, p);
+                p.setColor(colors.outline);
+                canvas.drawRoundRect(21, y + 7, 64 - i * 7, y + 8.5f, 1, 1, p);
             }
             p.setColor(colors.surface);
-            canvas.drawRoundRect(dock ? 20 : 2, 36, dock ? 100 : 118, 44, dock ? 4 : 0, dock ? 4 : 0, p);
+            canvas.drawRoundRect(dock ? 17 : 2, 50, dock ? 103 : 118, 60, dock ? 5 : 0, dock ? 5 : 0, p);
             if (dock) {
                 p.setColor(colors.primary);
-                canvas.drawRoundRect(24, 37, 46, 43, 3, 3, p);
+                canvas.drawRoundRect(21, 51, 46, 59, 4, 4, p);
+            }
+            p.setColor(dock ? colors.secondary : colors.primary);
+            for (int i = dock ? 1 : 0; i < 3; i++) {
+                canvas.drawCircle(31 + i * 29, 55, 2.2f, p);
             }
             canvas.restore();
         }
@@ -792,6 +994,7 @@ public final class OnboardingPersonalization {
             }
         });
         text.setFocusable(true);
+        MaterialMotion.pressCard(text, false);
         text.setOnClickListener(v -> {
             readingInteraction();
             selection.accept(value);
@@ -850,6 +1053,7 @@ public final class OnboardingPersonalization {
             setter.accept(checked);
             refresh(true);
         });
+        MaterialMotion.pressCard(item, false);
         item.setOnClickListener(v -> toggle.toggle());
         item.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         add(parent, item, 6);
@@ -870,6 +1074,8 @@ public final class OnboardingPersonalization {
         private static final float DESIGN_WIDTH = 320, DESIGN_HEIGHT = 210;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint measureText = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final Path shapePath = new Path();
+        private final RectF shapeBounds = new RectF();
         private Typeface regular = Typeface.DEFAULT, bold = Typeface.DEFAULT_BOLD;
         private int cachedFont = Integer.MIN_VALUE, cachedWeight = Integer.MIN_VALUE;
         private final String[] names = new String[3], messages = new String[3], tabs = new String[3];
@@ -878,6 +1084,7 @@ public final class OnboardingPersonalization {
         private String settingsTitle, chatsTitle, searchTitle;
         private int neutral, panel, primary, ink, muted, divider;
         private boolean navigationHidden, rtl;
+        private int previewAvatarShape, previewComposerShape, previewAvatarPosition;
 
         MiniPreview(Context context) {
             super(context);
@@ -911,6 +1118,9 @@ public final class OnboardingPersonalization {
         /** Cache localized illustration data and palette outside the draw pass. */
         void refreshDrawing() {
             navigationHidden = org.telegram.ui.MainTabsLayout.isBottomNavigationHidden();
+            previewAvatarShape = draft.appearanceOptionsEnabled() ? selectedAvatarShape() : 0;
+            previewComposerShape = draft.appearanceOptionsEnabled() ? selectedComposerShape() : 0;
+            previewAvatarPosition = draft.appearanceOptionsEnabled() ? selectedAvatarPosition() : 1;
             rtl = org.telegram.messenger.LocaleController.isRTL;
             settingsTitle = fit(getString(R.string.OBSettings), 170, 18, true);
             chatsTitle = fit(getString(R.string.OBChats), 176, 18, true);
@@ -918,8 +1128,8 @@ public final class OnboardingPersonalization {
             names[0] = fit(getString(R.string.OBSavedMessages), 188, 13, true);
             names[1] = fit(getString(R.string.OBFriends), 188, 13, true);
             names[2] = fit(getString(R.string.OBStudioWork), 188, 13, true);
-            messages[0] = fit(getString(R.string.OBYourOwnLook), 204, 11, false);
-            messages[1] = fit(getString(R.string.OBANewLook), 204, 11, false);
+            messages[0] = fit(getString(R.string.OBYourOwnLook), 184, 11, false);
+            messages[1] = fit(getString(R.string.OBANewLook), 184, 11, false);
             messages[2] = fit(getString(R.string.OBStudioMeetLater), 204, 11, false);
             tabs[0] = fit(getString(R.string.OBChats), 82, 10, true);
             tabs[1] = fit(getString(R.string.OBContacts), 82, 10, false);
@@ -930,18 +1140,23 @@ public final class OnboardingPersonalization {
             settingsRows[3] = fit(getString(R.string.OBStudioNavigation), 218, 13, true);
             ExpressiveStyle currentColors = new ExpressiveStyle(provider);
             boolean dark = previewDark(currentColors);
-            neutral = dark ? 0xff16171b : 0xfff9f8ff;
-            panel = ColorUtils.blendARGB(dark ? 0xff24262d : 0xffebeaf5, currentColors.primary, .09f) | 0xff000000;
-            primary = ColorUtils.blendARGB(dark ? 0xffd0d5ff : 0xff33458a, currentColors.primary, .45f) | 0xff000000;
-            if (ColorUtils.calculateContrast(primary, neutral) < 3) primary = dark ? 0xffb8c5ff : 0xff33458a;
-            ink = ExpressiveStyle.ink(neutral);
-            muted = ColorUtils.blendARGB(ink, neutral, .27f);
-            if (ColorUtils.calculateContrast(muted, panel) < 4.5f) muted = ink;
-            divider = ColorUtils.blendARGB(ink, neutral, .88f);
-            shifts[0] = currentColors.pastel(15);
-            shifts[1] = currentColors.pastel(110);
-            shifts[2] = currentColors.pastel(215);
-            shifts[3] = currentColors.pastel(290);
+            PlayerColors current = PlayerColors.fromTheme(provider);
+            PlayerColors sample = dark == current.dark ? current
+                    : PlayerColors.fromSeed(PlayerColors.noCoverSeed(provider), dark);
+            neutral = sample.surface | 0xff000000;
+            panel = sample.surfaceHigh | 0xff000000;
+            primary = sample.primary | 0xff000000;
+            ink = sample.onSurface | 0xff000000;
+            if (ColorUtils.calculateContrast(ink, neutral) < 4.5f
+                    || ColorUtils.calculateContrast(ink, panel) < 4.5f) ink = ExpressiveStyle.ink(panel);
+            muted = sample.onSurfaceVariant | 0xff000000;
+            if (ColorUtils.calculateContrast(muted, panel) < 4.5f
+                    || ColorUtils.calculateContrast(muted, neutral) < 4.5f) muted = ink;
+            divider = sample.outlineVariant | 0xff000000;
+            shifts[0] = sample.primaryContainer;
+            shifts[1] = sample.secondaryContainer;
+            shifts[2] = ColorUtils.blendARGB(sample.primaryContainer, sample.secondaryContainer, .5f) | 0xff000000;
+            shifts[3] = sample.surfaceContainer;
             for (int i = 0; i < shifts.length; i++) {
                 shiftInk[i] = ExpressiveStyle.ink(shifts[i]);
                 surfaces[i] = ExpressiveStyle.actionSurface(panel, shifts[i], ink);
@@ -1074,6 +1289,46 @@ public final class OnboardingPersonalization {
             }
         }
 
+        private void drawConversation(Canvas c, boolean material) {
+            box(c, 8, 8, 312, 44, material ? 18 : 0, panel);
+            circle(c, 30, 26, 13, shifts[0]);
+            words(c, names[1], 52, 31, 14, ink, true);
+            box(c, 12, 58, 232, 99, material ? 15 : 8, panel);
+            words(c, messages[0], 24, 83, 11, ink, false);
+            box(c, 92, 113, 308, 153, material ? 15 : 8, shifts[0]);
+            words(c, messages[1], 104, 138, 11, shiftInk[0], false);
+            box(c, 10, 170, 265, 204, 17, panel);
+            box(c, 24, 185, 140, 190, 3, muted);
+            float cx = x(289);
+            shapeBounds.set(cx - 17, 170, cx + 17, 204);
+            p.setColor(primary);
+            ComposerButtonShape.draw(c, shapePath, previewComposerShape, shapeBounds, 17, p);
+            int onAccent = ExpressiveStyle.ink(primary);
+            line(c, 281, 183, 296, 187, onAccent);
+            line(c, 296, 187, 281, 192, onAccent);
+            line(c, 284, 187, 281, 192, onAccent);
+        }
+
+        private void drawProfile(Canvas c, boolean material) {
+            box(c, 10, 10, 310, 156, material ? 24 : 10, shifts[0]);
+            int position = previewAvatarPosition;
+            // Position is a physical left/center/right setting, not a writing direction.
+            float physicalX = position == 0 ? 72 : position == 2 ? 248 : 160;
+            ProfileAvatarShape.write(shapePath, previewAvatarShape,
+                    physicalX - 37, 22, 74, 74, 0f, 0f);
+            p.setColor(panel);
+            c.drawPath(shapePath, p);
+            float logicalX = rtl ? DESIGN_WIDTH - physicalX : physicalX;
+            circle(c, logicalX, 49, 11, ink);
+            box(c, logicalX - 19, 62, logicalX + 19, 82, 10, ink);
+            centerWords(c, names[1], 160, 119, 17, shiftInk[0], true);
+            box(c, 95, 131, 225, 146, 8, panel);
+            box(c, 10, 166, 157, 202, 17, panel);
+            box(c, 163, 166, 310, 202, 17, panel);
+            centerWords(c, tabs[0], 83, 188, 12, ink, true);
+            centerWords(c, tabs[1], 237, 188, 12, ink, true);
+        }
+
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             if (getWidth() <= 0 || getHeight() <= 0) return;
@@ -1085,6 +1340,8 @@ public final class OnboardingPersonalization {
             box(canvas, 0, 0, DESIGN_WIDTH, DESIGN_HEIGHT, 22, neutral);
             boolean material = draft.appearanceOptionsEnabled();
             if (previewTab == PREVIEW_SETTINGS) drawSettings(canvas, material);
+            else if (previewTab == PREVIEW_CONVERSATION) drawConversation(canvas, material);
+            else if (previewTab == PREVIEW_PROFILE) drawProfile(canvas, material);
             else drawChats(canvas, material);
             canvas.restore();
         }

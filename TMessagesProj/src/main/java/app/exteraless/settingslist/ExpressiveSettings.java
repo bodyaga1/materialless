@@ -41,7 +41,6 @@ import org.telegram.ui.PeerColorActivity;
 import org.telegram.ui.Stars.StarGiftPatterns;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.Components.AvatarDrawable;
-import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.Components.UItem;
 
 import java.util.ArrayList;
@@ -450,7 +449,7 @@ public final class ExpressiveSettings {
     }
 
     private static void press(View v) {
-        if (MaterialMotion.enabled()) ScaleStateListAnimator.apply(v);
+        MaterialMotion.applyPress(v, .1f, 1.5f);
     }
 
     // ---------------------------------------------------------------- элементы списка

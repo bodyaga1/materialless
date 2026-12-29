@@ -360,7 +360,7 @@ public final class InputPlate {
         State st = existing(view);
         if (st != null) {
             if (st.plateGlass != null) st.plateGlass.updateColors();
-            st.plateArgb = (st.plateArgb & 0xff000000) | (plateColor() & 0xffffff);
+            st.plateArgb = (st.plateArgb & 0xff000000) | (plateColor(view.getPlateResourcesProvider()) & 0xffffff);
             st.attFilter = null;
             st.emoFilter = null;
             try {
@@ -516,10 +516,14 @@ public final class InputPlate {
         return Math.max(lo, Math.min(v, hi));
     }
 
-    private static int plateColor() {
+    private static int plateColor() { return plateColor(null); }
+
+    private static int plateColor(Theme.ResourcesProvider provider) {
         int c;
         try {
-            c = Theme.getColor(Theme.key_chat_messagePanelBackground);
+            c = Theme.getLocalChatAppearance(provider).palette() == 0
+                    ? Theme.getColor(Theme.key_chat_messagePanelBackground)
+                    : Theme.getColor(Theme.key_chat_messagePanelBackground, provider);
         } catch (Throwable e) {
             c = 0xFF1C1C1E;
         }
@@ -666,7 +670,7 @@ public final class InputPlate {
             }
         }
 
-        int color = plateColor();
+        int color = plateColor(view.getPlateResourcesProvider());
         int plateArgb = color;
         if (TRANSLUCENT) {
             int a = (int) (clamp(OPACITY, 10f, 100f) * 2.55f);
@@ -703,7 +707,7 @@ public final class InputPlate {
             view.setWillNotDraw(false);
         } else {
             st.plateInDraw = false;
-            st.plateView = new PlateDrawable(d, topInset, extra);
+            st.plateView = new PlateDrawable(d, topInset, extra, view.getPlateResourcesProvider());
             view.setBackground(st.plateView);
         }
         view.setPadding(0, 0, 0, 0);
@@ -1009,7 +1013,10 @@ public final class InputPlate {
         int top;
         final int bottom;
 
-        PlateDrawable(GradientDrawable base, int top, int bottom) {
+        private final Theme.ResourcesProvider resourcesProvider;
+
+        PlateDrawable(GradientDrawable base, int top, int bottom, Theme.ResourcesProvider resourcesProvider) {
+            this.resourcesProvider = resourcesProvider;
             this.base = base;
             this.top = top;
             this.bottom = bottom;
@@ -1027,7 +1034,7 @@ public final class InputPlate {
             Rect b = getBounds();
             // подложка плотная и всегда в цвет текущей темы: цвет берём заново при каждой отрисовке,
             // а внешняя альфа (анимации записи, затухание родителя) её не просвечивает
-            base.setColor(0xFF000000 | plateColor());
+            base.setColor(0xFF000000 | plateColor(resourcesProvider));
             base.setAlpha(255);
             base.setBounds(b.left, b.top + top, b.right, b.bottom + bottom);
             base.draw(canvas);

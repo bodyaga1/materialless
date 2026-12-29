@@ -62,6 +62,8 @@ public final class BadgeGrant {
                     () -> promptSupporter(f, id, SupporterBadge.Kind.GUITAR_MIO));
             sheet.addAction(tr("Выдать гитару Адзусы", "Issue Azusa's guitar"), R.drawable.msg_gift_premium, false,
                     () -> promptSupporter(f, id, SupporterBadge.Kind.GUITAR_AZUSA));
+            sheet.addAction(tr("Выдать «Первопроходца»", "Issue Pioneer seal"), R.drawable.msg_emoji_gem, false,
+                    () -> confirmPioneer(f, id));
             f.showDialog(sheet);
             return;
         }
@@ -75,25 +77,50 @@ public final class BadgeGrant {
         else showEntryMenu(f, e);
     }
 
+    private static void confirmPioneer(BaseFragment f, long id) {
+        if (!ready(f) || !BadgesConfig.canPublishClientAccess() || !BadgesRepository.validClientUserId(id)) return;
+        final int account = f.getCurrentAccount();
+        f.showDialog(new AlertDialog.Builder(f.getParentActivity(), f.getResourceProvider())
+                .setTitle(tr("Подтвердить раннее участие", "Verify early participation"))
+                .setMessage(tr("Получатель: " + title(f, id) + " (ID " + id + "). Выдавай печать только после личной проверки датированного доказательства участия именно этого аккаунта в ранних версиях materialless по условиям проекта. Например, старое сообщение о тестировании ранней сборки с этого аккаунта. Одиночный скрин, самоотчёт, текущая версия приложения и анонимный счётчик установок сами по себе не являются доказательством. Печать персональная, её нельзя передать.",
+                        "Recipient: " + title(f, id) + " (ID " + id + "). Only issue this seal after personally reviewing dated evidence that this account participated in early materialless versions under the project's eligibility rules. For example, an old test report about an early build from this account. A single screenshot, self-report, current app version and anonymous installation count alone are not evidence. The seal is personal and nontransferable."))
+                .setPositiveButton(tr("Доказательство проверено", "Evidence verified"), (dialog, which) -> {
+                    if (f.getCurrentAccount() == account && ready(f) && BadgesConfig.canPublishClientAccess()) {
+                        promptSupporter(f, id, SupporterBadge.Kind.PIONEER, true);
+                    }
+                })
+                .setNegativeButton(tr("Отмена", "Cancel"), null)
+                .create());
+    }
+
     private static void promptSupporter(BaseFragment f, long id, SupporterBadge.Kind kind) {
-        if (!ready(f) || !BadgesConfig.canPublishClientAccess()) return;
+        promptSupporter(f, id, kind, false);
+    }
+
+    private static void promptSupporter(BaseFragment f, long id, SupporterBadge.Kind kind, boolean evidenceVerified) {
+        if (!ready(f) || !BadgesConfig.canPublishClientAccess() || kind == SupporterBadge.Kind.PIONEER && !evidenceVerified) return;
+        final int account = f.getCurrentAccount();
         String heading = switch (kind) {
             case TREE -> tr("Номер ёлочки 2027", "New Year tree 2027 number");
             case ORBIT -> tr("Номер «Орбиты»", "Orbit number");
             case GUITAR_YUI -> tr("Номер гитары Юи", "Yui's guitar number");
             case GUITAR_MIO -> tr("Номер баса Мио", "Mio's bass number");
             case GUITAR_AZUSA -> tr("Номер гитары Адзусы", "Azusa's guitar number");
+            case PIONEER -> tr("Номер «Первопроходца»", "Pioneer seal number");
             default -> tr("Номер печати поддержки", "Supporter seal number");
         };
         prompt(f, heading, "", input -> {
-            if (!ready(f) || !BadgesConfig.canPublishClientAccess()) return;
+            if (f.getCurrentAccount() != account || !ready(f) || !BadgesConfig.canPublishClientAccess()) return;
             try {
                 String digits = input.trim();
                 if (digits.startsWith("#")) digits = digits.substring(1);
                 if (!digits.matches("[0-9]{1,9}")) throw new IllegalArgumentException();
                 SupporterBadge supporter = new SupporterBadge(kind, Integer.parseInt(digits),
                         java.time.LocalDate.now(java.time.ZoneOffset.UTC));
-                if (!BadgesRepository.INSTANCE.grantSupporter(id, supporter)) {
+                boolean granted = kind == SupporterBadge.Kind.PIONEER
+                        ? evidenceVerified && BadgesRepository.INSTANCE.grantPioneerAfterVerification(id, supporter)
+                        : BadgesRepository.INSTANCE.grantSupporter(id, supporter);
+                if (!granted) {
                     toast(f, false, tr("Номер занят, печать уже выдана или нет свободного места.", "Number in use, seal already issued, or no free badge slot."));
                     return;
                 }

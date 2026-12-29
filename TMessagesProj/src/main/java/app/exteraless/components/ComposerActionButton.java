@@ -132,8 +132,8 @@ public final class ComposerActionButton extends View {
             return;
         }
         resize = ValueAnimator.ofInt(displayedWidth, targetWidth);
-        resize.setDuration(230);
-        resize.setInterpolator(new PathInterpolator(.2f, 0f, .2f, 1f));
+        resize.setDuration(MaterialMotion.duration(230));
+        resize.setInterpolator(MaterialMotion.easing(new PathInterpolator(.2f, 0f, .2f, 1f)));
         resize.addUpdateListener(a -> {
             int width = (int) a.getAnimatedValue();
             if (width == displayedWidth) return;

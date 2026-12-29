@@ -327,7 +327,7 @@ async function gifts(request, env, url) {
 
 // Only a Telegram-linked account can set its own presentation preference.
 // Clients must still verify the selected caption against the signed ownership catalogue.
-const sealCaption = /^materialless Supporter #[0-9]{4,9} · [0-9]{4}-[0-9]{2}-[0-9]{2}(?: · (NewYear2027|Orbit|GuitarYui|GuitarMio|GuitarAzusa))?$/;
+const sealCaption = /^materialless Supporter #[0-9]{4,9} · [0-9]{4}-[0-9]{2}-[0-9]{2}(?: · (NewYear2027|Orbit|GuitarYui|GuitarMio|GuitarAzusa|Pioneer))?$/;
 function sealKind(caption) {
   if (typeof caption !== "string") return null;
   const match = sealCaption.exec(caption);
@@ -452,6 +452,326 @@ async function sealPreferences(request, env, url) {
   return json({ error: "bad_caption" }, 400);
 }
 
+// Owner-catalogue-backed collectible transfers. This authority is separate
+// from the New Year issuer and never receives the offline catalogue signing key.
+const transferCatalogueKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEercGP/xx4zF2BIZuZh+GhRvWyUGrYItLkSjvxa23QhQ7NQ0+Ydy8VeeUiIcfTDL9NkeW+n50RcmHILyJGkELDQ==";
+const transferCatalogueUrl = "https://raw.githubusercontent.com/bodyaga1/materialless-badges/main/badges.json";
+const transferOfferId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const transferCaption = /^materialless Supporter #([0-9]{4,9}) · ([0-9]{4}-[0-9]{2}-[0-9]{2}) · (Orbit|GuitarYui|GuitarMio|GuitarAzusa)$/;
+const transferCache = new WeakMap(); // separate D1 bindings, bounded per isolate
+const transferMaxAssets = 300;       // fits the Android 64 KiB response limit
+const transferMaxOrigins = 2000;
+const transferProofLifetime = 90_000;
+const transferOfferLifetime = 24 * 60 * 60_000;
+const transferBase64 = bytes => btoa(String.fromCharCode(...bytes));
+const transferBytes = text => Uint8Array.from(atob(text), ch => ch.charCodeAt(0));
+function transferSeal(caption) {
+  const match = typeof caption === "string" && transferCaption.exec(caption);
+  if (!match || match[0] !== caption) return null;
+  const serial = Number(match[1]);
+  const date = new Date(match[2] + "T00:00:00Z");
+  if (serial < 1 || String(serial).padStart(4, "0") !== match[1] ||
+      !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== match[2] || date.getUTCFullYear() < 2000) return null;
+  return { kind: match[3], serial };
+}
+function signedLong(value) {
+  if (typeof value !== "string" || !/^-?(0|[1-9][0-9]*)$/.test(value)) throw new Error("bad_catalogue");
+  const x = BigInt(value);
+  if (x < -(1n << 63n) || x >= 1n << 63n) throw new Error("bad_catalogue");
+  return x;
+}
+function cleanBadgeText(value) {
+  if (value == null) return "";
+  if (typeof value !== "string") throw new Error("bad_catalogue");
+  return value.replace(/[\n\r|]/g, " ").replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "");
+}
+function transferDerToRaw(signature) {
+  const b = transferBytes(signature);
+  if (b.length < 8 || b.length > 72 || b[0] !== 0x30 || b[1] !== b.length - 2) throw new Error("bad_catalogue_signature");
+  let p = 2;
+  const raw = new Uint8Array(64);
+  for (let part = 0; part < 2; part++) {
+    if (b[p++] !== 2) throw new Error("bad_catalogue_signature");
+    let n = b[p++];
+    if (!n || n > 33 || p + n > b.length || b[p] & 0x80) throw new Error("bad_catalogue_signature");
+    if (n > 1 && b[p] === 0) {
+      if (!(b[p + 1] & 0x80)) throw new Error("bad_catalogue_signature");
+      p++; n--;
+    }
+    if (n > 32) throw new Error("bad_catalogue_signature");
+    raw.set(b.slice(p, p + n), part * 32 + 32 - n);
+    p += n;
+  }
+  if (p !== b.length) throw new Error("bad_catalogue_signature");
+  return raw;
+}
+function transferRawToDer(raw) {
+  if (raw.length !== 64) throw new Error("bad_transfer_signature");
+  const integer = bytes => {
+    let first = 0;
+    while (first < bytes.length - 1 && bytes[first] === 0) first++;
+    const value = [...bytes.slice(first)];
+    if (value[0] & 0x80) value.unshift(0);
+    return [2, value.length, ...value];
+  };
+  const pair = [...integer(raw.slice(0, 32)), ...integer(raw.slice(32))];
+  return transferBase64(Uint8Array.from([0x30, pair.length, ...pair]));
+}
+async function transferIssuer(env) {
+  try {
+    if (typeof env.SEAL_TRANSFER_ISSUER_PKCS8 !== "string" || !env.SEAL_TRANSFER_ISSUER_PKCS8) return null;
+    // Explicitly refuse accidentally provisioning the existing campaign secret.
+    if (env.SEAL_TRANSFER_ISSUER_PKCS8 === env.NEW_YEAR_ISSUER_PKCS8) return null;
+    return await crypto.subtle.importKey("pkcs8", transferBytes(env.SEAL_TRANSFER_ISSUER_PKCS8),
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  } catch { return null; }
+}
+async function boundedCatalogue(response) {
+  if (!response.ok || !response.body || Number(response.headers.get("content-length")) > 524288) throw new Error("catalogue_unavailable");
+  const reader = response.body.getReader(), decoder = new TextDecoder("utf-8", { fatal: true });
+  let size = 0, text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 524288) throw new Error("catalogue_too_large");
+      text += decoder.decode(value, { stream: true });
+    }
+    return text + decoder.decode();
+  } finally { await reader.cancel().catch(() => {}); }
+}
+async function verifyTransferCatalogue(text) {
+  // JSON.parse loses Long.MIN_VALUE-derived guitar extension IDs. Preserve
+  // integer lexemes as strings BEFORE parsing; quoted strings are untouched.
+  const data = JSON.parse(text.replace(/("(?:[^"\\]|\\.)*")|(-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)/g,
+    (match, quoted, number) => quoted ?? JSON.stringify(number)));
+  const revision = Number(signedLong(data.updated));
+  if (!Number.isSafeInteger(revision) || revision <= 0 || !Array.isArray(data.users) || data.users.length > 5000
+      || typeof data.sig !== "string" || data.sig.length > 104) throw new Error("bad_catalogue");
+  const wire = [], ids = new Set();
+  for (const user of data.users) {
+    const id = signedLong(user.id);
+    if (ids.has(id)) throw new Error("bad_catalogue");
+    ids.add(id);
+    const raw = Array.isArray(user.badges) && user.badges.length ? user.badges : [user];
+    if (raw.length > 3) throw new Error("bad_catalogue");
+    wire.push({ id, badges: raw.map(b => ({ doc: signedLong(b.doc), text: cleanBadgeText(b.text) })) });
+  }
+  wire.sort((a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const message = "materialless-badges-v1\n" + revision + "\n" + wire.map(row =>
+    row.id + row.badges.map(b => "|" + b.doc + "|" + b.text).join("") + "\n").join("");
+  const key = await crypto.subtle.importKey("spki", transferBytes(transferCatalogueKey), { name:"ECDSA", namedCurve:"P-256" }, false, ["verify"]);
+  if (!await crypto.subtle.verify({ name:"ECDSA", hash:"SHA-256" }, key, transferDerToRaw(data.sig), new TextEncoder().encode(message)))
+    throw new Error("bad_catalogue_signature");
+  const limit = 1n << 52n, overflow = -(1n << 63n) + 2n * limit;
+  const candidates = [], bySerial = new Map(), byOwner = new Map();
+  for (const row of wire) {
+    const guitarExtension = row.id > overflow && row.id < overflow + limit;
+    const owner = Number(guitarExtension ? row.id - overflow : row.id);
+    if (!validUserId(owner) || !guitarExtension && (row.id <= 0n || row.id >= limit)) continue;
+    for (const b of row.badges) {
+      const seal = b.doc === 0n && transferSeal(b.text);
+      if (!seal || guitarExtension !== seal.kind.startsWith("Guitar")) continue;
+      const item = { asset: owner + "|" + b.text, origin: owner, caption: b.text, ...seal };
+      candidates.push(item);
+      const serial = seal.kind + "|" + seal.serial, slot = owner + "|" + seal.kind;
+      bySerial.set(serial, (bySerial.get(serial) || 0) + 1);
+      byOwner.set(slot, (byOwner.get(slot) || 0) + 1);
+    }
+  }
+  const origins = candidates.filter(o => bySerial.get(o.kind + "|" + o.serial) === 1 && byOwner.get(o.origin + "|" + o.kind) === 1);
+  if (origins.length > transferMaxOrigins) throw new Error("catalogue_too_large");
+  return { revision, digest: await hash(message), origins };
+}
+function transferStateCache(db) {
+  let cache = transferCache.get(db);
+  if (!cache) { cache = {}; transferCache.set(db, cache); }
+  return cache;
+}
+async function transferHead(db) {
+  return db.prepare("SELECT revision, digest, version FROM ml_seal_transfer_head WHERE singleton = 1").first();
+}
+async function syncTransferCatalogue(db, fresh) {
+  const cache = transferStateCache(db), started = Date.now();
+  let catalogue = !fresh && cache.catalogue && started - cache.catalogueFetched < 30_000 ? cache.catalogue : null;
+  if (!catalogue) {
+    // Every mutation verifies a fresh owner signature; a signed but older
+    // catalogue cannot replace a newer observed revision (rollback fence).
+    const response = await fetch(transferCatalogueUrl + "?ml_transfer=" + started,
+      { headers: { "Cache-Control":"no-cache" }, redirect:"manual", cf:{cacheTtl:0, cacheEverything:false} });
+    catalogue = await verifyTransferCatalogue(await boundedCatalogue(response));
+    cache.catalogue = catalogue;
+    cache.catalogueFetched = started;
+  }
+  const { revision, digest, origins } = catalogue;
+  let head = await transferHead(db);
+  if (head?.revision === revision && head.digest === digest) return catalogue;
+  if (head && head.revision >= revision) throw new Error("stale_catalogue");
+  // Atomic head fence: an overlapping request fetching an older snapshot
+  // does not mutate origins, invalidate assets, or cancel offers.
+  const fence = "EXISTS (SELECT 1 FROM ml_seal_transfer_head WHERE singleton=1 AND revision=? AND digest=?)";
+  await db.batch([
+    db.prepare("INSERT INTO ml_seal_transfer_head(singleton,revision,digest,version) VALUES(1,?,?,1) " +
+      "ON CONFLICT(singleton) DO UPDATE SET revision=excluded.revision,digest=excluded.digest,version=ml_seal_transfer_head.version+1 " +
+      "WHERE excluded.revision>ml_seal_transfer_head.revision").bind(revision,digest),
+    db.prepare("DELETE FROM ml_seal_transfer_origins WHERE " + fence).bind(revision,digest),
+    db.prepare("INSERT INTO ml_seal_transfer_origins(asset,origin,caption,kind,serial) " +
+      "SELECT json_extract(value,'$.asset'),json_extract(value,'$.origin'),json_extract(value,'$.caption'),json_extract(value,'$.kind'),json_extract(value,'$.serial') " +
+      "FROM json_each(?) WHERE " + fence).bind(JSON.stringify(origins),revision,digest),
+    // Revocation or reassignment of the root grant permanently disables the
+    // overlay; an old proof cannot resurrect if the exact root is re-added.
+    db.prepare("UPDATE ml_seal_transfer_ledger SET invalidated=1 WHERE invalidated=0 AND " + fence +
+      " AND NOT EXISTS (SELECT 1 FROM ml_seal_transfer_origins o WHERE o.asset=ml_seal_transfer_ledger.asset)").bind(revision,digest),
+    // A subsequently issued official same-kind seal has priority; never
+    // display two or let a conflicting overlay move to another recipient.
+    db.prepare("UPDATE ml_seal_transfer_ledger AS l SET invalidated=1 WHERE invalidated=0 AND " + fence +
+      " AND EXISTS (SELECT 1 FROM ml_seal_transfer_effective e WHERE e.holder=l.holder AND e.kind=l.kind AND e.asset<>l.asset)").bind(revision,digest),
+    db.prepare("UPDATE ml_seal_transfer_offers AS f SET state='cancelled',decided_at=? WHERE state='pending' AND " + fence +
+      " AND NOT EXISTS (SELECT 1 FROM ml_seal_transfer_effective e WHERE e.asset=f.asset AND e.holder=f.sender AND e.sequence=f.sequence)")
+      .bind(Date.now(),revision,digest)
+  ]);
+  head = await transferHead(db);
+  if (head?.revision !== revision || head.digest !== digest) throw new Error("stale_catalogue");
+  cache.proof = null;
+  return catalogue;
+}
+async function transferProof(db, key, catalogue, fresh = false) {
+  const cache = transferStateCache(db);
+  if (!fresh && cache.proof && Date.now() - cache.proof.issued < 15_000 &&
+      cache.proof.catalogue === catalogue.digest) return cache.proof;
+  const [headResult, rowsResult] = await db.batch([
+    db.prepare("SELECT revision,digest,version FROM ml_seal_transfer_head WHERE singleton=1"),
+    db.prepare("SELECT origin,caption,holder,sequence,invalidated FROM ml_seal_transfer_ledger ORDER BY asset LIMIT 301")
+  ]);
+  const head = headResult.results[0], rows = rowsResult.results;
+  if (!head || head.revision !== catalogue.revision || head.digest !== catalogue.digest || rows.length > transferMaxAssets)
+    throw new Error("stale_catalogue");
+  const issued = Date.now(), expires = issued + transferProofLifetime;
+  const proof = { revision: head.revision, catalogue: head.digest, version: head.version, issued, expires, rows };
+  const canonical = "materialless-seal-transfer-v1\n" +
+    [proof.revision, proof.catalogue, proof.version, issued, expires].join("\n") + "\n" +
+    rows.map(r => [r.origin, r.caption, r.holder, r.sequence, r.invalidated].join("|") + "\n").join("");
+  proof.signature = transferRawToDer(new Uint8Array(await crypto.subtle.sign({ name:"ECDSA", hash:"SHA-256" }, key, new TextEncoder().encode(canonical))));
+  cache.proof = proof;
+  return proof;
+}
+async function transferRate(db, actor) {
+  const minute = Math.floor(Date.now() / 60_000);
+  return Boolean(await db.prepare("INSERT INTO ml_seal_transfer_rate(actor,minute,attempts) VALUES(?,?,1) " +
+    "ON CONFLICT(actor) DO UPDATE SET minute=excluded.minute,attempts=CASE WHEN excluded.minute>ml_seal_transfer_rate.minute THEN 1 ELSE attempts+1 END " +
+    "WHERE excluded.minute>ml_seal_transfer_rate.minute OR attempts<20 RETURNING actor").bind(actor,minute).first());
+}
+async function transferBody(request) {
+  if (!request.body || Number(request.headers.get("content-length")) > 2048) return null;
+  const reader = request.body.getReader(), decoder = new TextDecoder("utf-8", {fatal:true});
+  let bytes = 0, text = "";
+  try {
+    while (true) {
+      const {done,value} = await reader.read();
+      if (done) return JSON.parse(text + decoder.decode());
+      bytes += value.byteLength;
+      if (bytes > 2048) return null;
+      text += decoder.decode(value,{stream:true});
+    }
+  } catch { return null; }
+  finally { await reader.cancel().catch(() => {}); }
+}
+async function sealTransfers(request, env, url) {
+  const db = env.DB, path = url.pathname.substring("/v1/seals/transfers/".length), method = request.method;
+  const key = await transferIssuer(env);
+  if (!key) return json({error:"transfer_unavailable"},503);
+  try {
+    if (path === "proof" && method === "GET") {
+      const cached = transferStateCache(db).proof;
+      if (cached && Date.now() - cached.issued < 15_000)
+        return Response.json(cached, { headers: {"Cache-Control":"no-store"} });
+      const catalogue = await syncTransferCatalogue(db, false);
+      return Response.json(await transferProof(db,key,catalogue), { headers: {"Cache-Control":"no-store"} });
+    }
+    if (!(path === "inbox" && method === "GET") && !(["offer","accept","decline","cancel"].includes(path) && method === "POST"))
+      return json({error:"not_found"},404);
+    const actor = Number(await userFromToken(request,env));
+    if (!validUserId(actor)) return json({error:"unauthorized"},401);
+    const sessionHash = await hash((request.headers.get("Authorization") || "").replace("Bearer ", ""));
+    const linked = "EXISTS (SELECT 1 FROM sessions WHERE token_hash=? AND telegram_user_id=?)";
+    if (!await transferRate(db,actor)) return json({error:"rate_limited"},429);
+    const time = Date.now();
+    const offerFields = "id,caption,sender,recipient,state,expires_at,created_at";
+    const byId = id => db.prepare("SELECT " + offerFields + " FROM ml_seal_transfer_offers WHERE id=? AND (sender=? OR recipient=?)").bind(id,actor,actor).first();
+    if (path === "inbox") {
+      // Only the two authenticated participants see pending or rejected offers.
+      const {results} = await db.prepare("SELECT " + offerFields +
+        " FROM ml_seal_transfer_offers WHERE (sender=? OR recipient=?) ORDER BY CASE WHEN state='pending' AND expires_at>? THEN 0 ELSE 1 END,created_at DESC LIMIT 50").bind(actor,actor,time).all();
+      return Response.json({offers:results.map(r => ({...r,state:r.state==="pending" && r.expires_at<=time?"expired":r.state}))},
+        {headers:{"Cache-Control":"no-store"}});
+    }
+    const body = await transferBody(request);
+    if (!body || Array.isArray(body) || typeof body !== "object" || typeof body.id !== "string" || !transferOfferId.test(body.id))
+      return json({error:"bad_request"},400);
+    if (path === "offer") {
+      const recipient = body.recipient, seal = transferSeal(body.caption);
+      if (Object.keys(body).length !== 3 || !validUserId(recipient) || recipient===actor || !seal)
+        return json({error:"bad_recipient_or_seal"},400);
+      // Idempotent request ID; changing recipient or caption under it is rejected.
+      const existing = await byId(body.id);
+      if (existing) return existing.sender===actor && existing.recipient===recipient && existing.caption===body.caption
+        ? json({offer:existing}) : json({error:"offer_unavailable"},409);
+      if (!await db.prepare("SELECT 1 FROM sessions WHERE telegram_user_id=? LIMIT 1").bind(recipient).first())
+        return json({error:"recipient_unlinked"},409);
+      const catalogue = await syncTransferCatalogue(db,true);
+      const fence = "EXISTS (SELECT 1 FROM ml_seal_transfer_head WHERE singleton=1 AND revision=? AND digest=?)";
+      await db.batch([
+        db.prepare("UPDATE ml_seal_transfer_offers SET state='expired',decided_at=? WHERE state='pending' AND sender=? AND expires_at<=?").bind(time,actor,time),
+        db.prepare("INSERT INTO ml_seal_transfer_offers(id,asset,caption,sender,sender_session,recipient,sequence,created_at,expires_at) " +
+          "SELECT ?,e.asset,e.caption,?,?,?,e.sequence,?,? FROM ml_seal_transfer_effective e WHERE e.holder=? AND e.caption=? AND " + fence +
+          " AND " + linked + " AND EXISTS (SELECT 1 FROM sessions WHERE telegram_user_id=?) " +
+          " AND NOT EXISTS (SELECT 1 FROM ml_seal_transfer_effective owned WHERE owned.holder=? AND owned.kind=e.kind) " +
+          " AND (SELECT COUNT(*) FROM ml_seal_transfer_offers WHERE recipient=? AND state='pending' AND expires_at>?)<20 " +
+          " AND (SELECT COUNT(*) FROM ml_seal_transfer_offers)<10000 ON CONFLICT DO NOTHING")
+          .bind(body.id,actor,sessionHash,recipient,time,time+transferOfferLifetime,actor,body.caption,catalogue.revision,catalogue.digest,sessionHash,actor,recipient,recipient,recipient,time)
+      ]);
+      const offer = await byId(body.id);
+      if (!offer || offer.sender!==actor || offer.recipient!==recipient || offer.caption!==body.caption) return json({error:"offer_unavailable"},409);
+      return json({offer});
+    }
+    if (Object.keys(body).length !== 1) return json({error:"bad_request"},400);
+    let offer = await byId(body.id);
+    if (!offer || (path === "cancel" ? offer.sender !== actor : offer.recipient !== actor)) return json({error:"not_found"},404);
+    if (path === "decline" || path === "cancel") {
+      const state = path === "decline" ? "declined" : "cancelled";
+      await db.prepare("UPDATE ml_seal_transfer_offers SET state=?,decided_at=? WHERE id=? AND state='pending' AND " +
+        (path === "decline" ? "recipient=?" : "sender=?") + " AND " + linked).bind(state,time,body.id,actor,sessionHash,actor).run();
+      return json({offer:await byId(body.id)});
+    }
+    const catalogue = await syncTransferCatalogue(db,true);
+    if (offer.state === "pending") {
+      // Recheck the actor session after fresh catalogue fetch; stale/revoked
+      // sessions cannot finish an acceptance.
+      if (Number(await userFromToken(request,env)) !== actor) return json({error:"unauthorized"},401);
+      const decided = Date.now();
+      try {
+        await db.prepare("UPDATE ml_seal_transfer_offers SET state='accepted',decided_at=? WHERE id=? AND recipient=? AND state='pending' AND expires_at>? " +
+          "AND EXISTS (SELECT 1 FROM ml_seal_transfer_head WHERE singleton=1 AND revision=? AND digest=?) AND " + linked)
+          .bind(decided,body.id,actor,decided,catalogue.revision,catalogue.digest,sessionHash,actor).run();
+      } catch (e) {
+        if (String(e).includes("seal_transfer_unavailable") || String(e).includes("UNIQUE constraint")) return json({error:"offer_unavailable"},409);
+        throw e;
+      }
+    }
+    offer = await byId(body.id);
+    if (offer?.state !== "accepted") return json({error:"offer_unavailable"},409);
+    transferStateCache(db).proof = null;
+    // A lost response is recoverable: the same accepted offer never moves the
+    // asset twice, and returns a fresh signed authoritative snapshot.
+    return json({offer,proof:await transferProof(db,key,catalogue,true)});
+  } catch (e) {
+    const failure = String(e);
+    if (/catalogue|fetch failed|network|HTTP/.test(failure)) return json({error:"catalogue_unavailable"},503);
+    throw e;
+  }
+}
+
 async function reactions(request, env, path) {
   const match = /^\/v1\/reactions\/([1-9][0-9]*)$/.exec(path);
   if (!match || !["GET", "POST"].includes(request.method)) return json({ error: "not_found" }, 404);
@@ -497,6 +817,7 @@ export default {
       if (path.startsWith("/v1/reactions/")) return await reactions(request, env, path);
       if (path.startsWith("/v1/gifts/")) return await gifts(request, env, url);
       if (path === "/v1/seals/new-year" || path === "/v1/seals/new-year/claim") return await newYearClaim(request, env, url);
+      if (path.startsWith("/v1/seals/transfers/")) return await sealTransfers(request, env, url);
       if (path.startsWith("/v1/seals/")) return await sealPreferences(request, env, url);
 
       // Разовая установка вебхука

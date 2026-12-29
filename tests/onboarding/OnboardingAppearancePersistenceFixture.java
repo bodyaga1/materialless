@@ -260,3 +260,8 @@ class ApplyHost{
 class Toast{static final int LENGTH_LONG=1;static final List<String> messages=new ArrayList<>();final String text;Toast(String value){text=value;}static Toast makeText(Object ignored,String text,int duration){return new Toast(text);}void show(){messages.add(text);}}
 class R{static class string{//RESOURCES
 }}
+
+class OnboardingMotionPanel { static boolean save(OnboardingPreferenceDraft.MotionChoices choices) { throw new AssertionError("old draft wrote animation choices"); } }
+
+class OnboardingPlayerPanel { static boolean save(int selected) { throw new AssertionError("old draft wrote player style"); } }
+class OnboardingMessageActionsPanel { static boolean save(String initial,String selected) { throw new AssertionError("old draft wrote menu options"); } }

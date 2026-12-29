@@ -16,7 +16,8 @@ public final class SupporterBadge {
         ORBIT(Long.MIN_VALUE + 196, " · Orbit"),
         GUITAR_YUI(Long.MIN_VALUE + 197, " · GuitarYui"),
         GUITAR_MIO(Long.MIN_VALUE + 198, " · GuitarMio"),
-        GUITAR_AZUSA(Long.MIN_VALUE + 199, " · GuitarAzusa");
+        GUITAR_AZUSA(Long.MIN_VALUE + 199, " · GuitarAzusa"),
+        PIONEER(Long.MIN_VALUE + 200, " · Pioneer");
 
         public final long displayId;
         private final String suffix;
@@ -37,7 +38,7 @@ public final class SupporterBadge {
     }
 
     private static final String PREFIX = "materialless Supporter #";
-    private static final Pattern CAPTION = Pattern.compile("^materialless Supporter #([0-9]{4,9}) · ([0-9]{4}-[0-9]{2}-[0-9]{2})(?: · (NewYear2027|Orbit|GuitarYui|GuitarMio|GuitarAzusa))?$");
+    private static final Pattern CAPTION = Pattern.compile("^materialless Supporter #([0-9]{4,9}) · ([0-9]{4}-[0-9]{2}-[0-9]{2})(?: · (NewYear2027|Orbit|GuitarYui|GuitarMio|GuitarAzusa|Pioneer))?$");
     public final Kind kind;
     public final int number;
     public final LocalDate since;

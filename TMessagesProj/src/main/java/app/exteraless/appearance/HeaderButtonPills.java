@@ -51,7 +51,8 @@ public final class HeaderButtonPills {
             }
             int drawAlpha = Math.round(Color.alpha(color) * opacity * alpha);
             fill.setAlpha(drawAlpha);
-            canvas.drawRoundRect(left, centerY - radius, right, centerY + radius, radius, radius, fill);
+            float corner = ChatHeaderUiHelper.localCornerRadius(provider, radius);
+            canvas.drawRoundRect(left, centerY - radius, right, centerY + radius, corner, corner, fill);
             first = next;
         }
     }

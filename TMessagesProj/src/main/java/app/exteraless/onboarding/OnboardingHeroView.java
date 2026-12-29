@@ -251,30 +251,62 @@ public final class OnboardingHeroView extends View {
         c.restoreToCount(save);
     }
 
+    /** A soft scalloped medallion. The authentic mark is drawn over it, never tinted or mirrored. */
+    private void seal(Canvas c, float cx, float cy, float radius, int color) {
+        path.reset();
+        for (int i = 0; i <= 96; i++) {
+            double angle = Math.PI * 2 * i / 96 - Math.PI / 2;
+            float r = radius * (1f + .065f * (float) Math.cos(8 * angle));
+            float x = cx + r * (float) Math.cos(angle), y = cy + r * (float) Math.sin(angle);
+            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+        }
+        path.close();
+        solid(color);
+        c.drawPath(path, p);
+    }
+
+    private void sparkle(Canvas c, float x, float y, float size, int color) {
+        path.reset();
+        path.moveTo(x, y - size);
+        path.quadTo(x + 1, y - 1, x + size, y);
+        path.quadTo(x + 1, y + 1, x, y + size);
+        path.quadTo(x - 1, y + 1, x - size, y);
+        path.quadTo(x - 1, y - 1, x, y - size);
+        path.close();
+        solid(color);
+        c.drawPath(path, p);
+    }
+
     private void drawWelcome(Canvas c) {
-        // One composition, three objects: the blossom, and a conversation on soft
-        // Material surfaces. The logo remains the focal point even at 132dp height.
+        // A layered, theme-coloured seal and two recognizable conversation cards,
+        // with the original cream flower/plane as the focal point.
         boolean rtl = rtl();
         int save = beginLayout(c, rtl);
-        bloomShape(c, 12, 12, 194, 187, 66, 27,
-                mix(palette.primaryContainer, palette.secondaryContainer, .26f));
-        bloomShape(c, 26, 26, 176, 176, 48, 30, brandTile());
+        bloomShape(c, 9, 8, 201, 188, 58, 24,
+                mix(palette.primaryContainer, palette.secondaryContainer, .35f));
+        seal(c, 98, 102, 80, mix(palette.primary, brandTile(), .34f));
+        seal(c, 98, 96, 80, palette.primary);
+        seal(c, 98, 96, 70, brandTile());
 
         // Large, contrasting incoming and outgoing bubbles. No miniature phone
         // controls or navigation dock are assumed on the welcome screen.
-        bubble(c, 162, 28, 319, 89, false, palette.surfaceHigh);
-        rail(c, 180, 45, 99, 5, palette.onSurface);
-        rail(c, 180, 59, 61, 4, palette.onSurfaceVariant);
+        bubble(c, 166, 25, 333, 89, false, palette.surfaceHigh);
+        circle(c, 183, 47, 8, palette.secondaryContainer);
+        rail(c, 196, 41, 101, 5, palette.onSurface);
+        rail(c, 196, 55, 62, 4, palette.onSurfaceVariant);
+        rail(c, 181, 70, 43, 4, palette.outlineVariant);
 
-        bubble(c, 187, 108, 333, 168, true, palette.primaryContainer);
-        rail(c, 205, 124, 92, 5, palette.onPrimaryContainer);
-        rail(c, 205, 138, 50, 4, palette.onPrimaryContainer);
+        bubble(c, 183, 108, 338, 172, true, palette.primaryContainer);
+        rail(c, 200, 125, 108, 5, palette.onPrimaryContainer);
+        rail(c, 200, 139, 66, 4, palette.onPrimaryContainer);
+        sparkle(c, 191, 11, 6, palette.primary);
+        sparkle(c, 165, 177, 7, palette.primary);
         c.restoreToCount(save);
 
-        flower(c, logicalStart(45, 112, rtl), 45, 112);
+        flower(c, logicalStart(39, 118, rtl), 37, 118);
         // Read receipt belongs only to the abstract conversation; the glyph is
         // not mirrored or reused as an import/setup success indication.
-        check(c, rtl ? WIDTH - 311 : 311, 151, .67f, palette.onPrimaryContainer);
+        check(c, rtl ? WIDTH - 313 : 313, 155, .67f, palette.onPrimaryContainer);
     }
 
     private void drawAppearance(Canvas c) {

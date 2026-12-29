@@ -404,7 +404,7 @@ public class SaveHeaderTest {
         harness = (ROOT / "tests/updater/MessageMotionLayersTest.java").read_text(encoding="utf-8")
         self.run_java("MessageMotionLayersTest", harness.replace("// PRODUCTION_INVALIDATE", invalidate))
         self.assertIn("invalidateMessageLayers(view);", java_block(source, "private static void settle("))
-        self.assertIn("a.addUpdateListener(animation -> invalidateMessageLayers(view))", java_block(source, "public static void play("))
+        self.assertIn("a.addUpdateListener(animation -> invalidateMessageLayers(view))", java_block(source, "private static void play("))
 
     def test_motion_blur_frame_lifecycle(self):
         source = (JAVA / "app/exteraless/appearance/ScrollBlur.java").read_text(encoding="utf-8")
@@ -578,7 +578,7 @@ public class SaveHeaderTest {
             rows += source[search_start:search_end]
         rows += java_block(source, "public static MateriallessSettingsActivity forRow(")
         for name in ("private static String musicPlayerStyleTitle(", "private static String[] musicPlayerStyleNames(",
-                     "private void chooseMusicPlayerStyle("):
+                     "private void chooseMusicPlayerStyle(", "private static String longRoundMinuteLabel("):
             rows += java_block(source, name)
         rows = rows.replace("getParentLayout()", "layout()")
         harness = (ROOT / "tests/updater/SettingsNavigationTest.java").read_text(encoding="utf-8")
@@ -621,6 +621,8 @@ public class AlertsCreator {
             rows = rows.replace("new app.exteraless.plugins.ui.PluginsActivity()", "new PluginManager()")
             rows = rows.replace("new app.exteraless.onboarding.MateriallessOnboardingActivity(true)", "new SetupWizard(true)")
             rows = rows.replace("app.exteraless.appearance.FloatingDockStudio", "FloatingDockStudio")
+            rows = rows.replace("app.exteraless.appearance.MaterialMotion", "MaterialMotion")
+            rows = rows.replace("app.exteraless.camera.LongRoundConfig", "LongRoundConfig")
             rows = rows.replace("app.exteraless.badges.SupporterSheet", "SupporterSheet")
             rows = rows.replace("app.exteraless.badges.SealCollectionActivity", "SealCollectionActivity")
             harness = harness.replace("static class Fragment {", "static class PluginManager extends Fragment {}\n    static class Fragment {")

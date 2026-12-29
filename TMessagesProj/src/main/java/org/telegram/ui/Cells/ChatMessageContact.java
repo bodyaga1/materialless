@@ -215,7 +215,7 @@ class ChatMessageContact {
             }
             cell.selectorDrawable[0].draw(canvas);
         }
-        float radF = (float) Math.floor(SharedConfig.bubbleRadius / 3f);
+        float radF = (float) Math.floor(cell.getBubbleRadius() / 3f);
         int rad = (int) radF;
         cell.contactLine.drawBackground(canvas, cell.contactRect, radF, radF, radF, 1f);
         cell.contactLine.drawLine(canvas, cell.contactRect, 1f);

@@ -17,4 +17,13 @@
     <string name="OBStudioNavigation">Navigation</string>
     <string name="OBStudioWork">Work</string>
     <string name="OBStudioMeetLater">See you later</string>
+    <string name="OBStudioConversation">Chat</string>
+    <string name="OBStudioPersonalDetails">Make it yours</string>
+    <string name="OBStudioAvatarPosition">Profile avatar position</string>
+    <string name="OBStudioPositionLeft">Left</string>
+    <string name="OBStudioPositionCenter">Center</string>
+    <string name="OBStudioPositionRight">Right</string>
+    <string name="OBStudioConversationCaption">Send button: %1$s\nExample only · changes not saved yet</string>
+    <string name="OBStudioProfileCaption">%1$s · %2$s\nExample only · changes not saved yet</string>
+    <string name="OBStudioPlayerReview">Music player</string>
 </resources>

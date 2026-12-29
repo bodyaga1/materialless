@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Generate the original Pioneer compass medallion and matching extrusion outline."""
+from math import cos, sin, pi
+from pathlib import Path
+import numpy as np
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "TMessagesProj/src/main/res/drawable-nodpi"
+JAVA = ROOT / "TMessagesProj/src/main/java/app/exteraless/badges/CollectiblePioneerOutline.java"
+SIZE = 640
+SCALE = 2
+N = SIZE * SCALE
+Y, X = np.mgrid[:N, :N].astype(np.float32)
+X, Y = (X+.5)/N*2-1, (Y+.5)/N*2-1
+C = N/2
+def point(radius, angle):
+    return np.array([radius*cos(angle), radius*sin(angle)])
+corners = [point(.943,-pi/2+i*pi/4) for i in range(8)]
+outline = []
+for i,v in enumerate(corners):
+    a = v*.85+corners[i-1]*.15
+    b = v*.85+corners[(i+1)%8]*.15
+    for t in np.linspace(0,1,7):
+        outline.append((1-t)**2*a+2*t*(1-t)*v+t*t*b)
+outline=np.asarray(outline)
+def pixel(p): return tuple((np.asarray(p)+1)*C)
+def poly_mask(points):
+    im=Image.new("L",(N,N))
+    ImageDraw.Draw(im).polygon([pixel(p) for p in points],fill=255)
+    return im
+def radial_mask(radius):
+    return Image.fromarray((np.hypot(X,Y)<=radius).astype(np.uint8)*255)
+def gradient(stops, coordinate):
+    return np.stack([np.interp(coordinate,[p for p,c in stops],[c[i] for p,c in stops]) for i in range(3)],axis=-1).astype(np.uint8)
+def layer(im,mask,colors):
+    if isinstance(colors,np.ndarray):
+        rgba=Image.fromarray(colors,"RGB").convert("RGBA")
+    else:
+        rgba=Image.new("RGBA",(N,N),colors)
+    rgba.putalpha(mask)
+    im.alpha_composite(rgba)
+def polygon(im,points,fill):
+    ImageDraw.Draw(im).polygon([pixel(p) for p in points],fill=fill)
+def disk(im,radius,fill):
+    layer(im,radial_mask(radius),fill)
+def ring(im,r1,r2,fill):
+    m=np.asarray(radial_mask(r2)) & ~np.asarray(radial_mask(r1))
+    layer(im,Image.fromarray(m),fill)
+
+# Directional anisotropic gold banding, deliberately limited contrast.
+gold=gradient([(0,(116,69,32)),(.13,(242,202,121)),(.27,(165,104,48)),(.43,(247,218,156)),
+               (.58,(178,116,54)),(.76,(235,188,104)),(1,(102,60,31))],
+              (X*.42+Y*.58+1)*.5)
+dark_gold=gradient([(0,(190,143,76)),(.45,(119,73,33)),(1,(227,173,92))],(X+Y+2)*.25)
+r=np.hypot(X,Y)
+teal=gradient([(0,(44,103,103)),(.48,(26,70,75)),(.85,(13,42,49)),(1.0,(9,30,39))],np.clip(r/.78,0,1))
+back_teal=gradient([(0,(41,81,80)),(.65,(22,52,55)),(1,(9,29,34))], np.clip(r/.77,0,1))
+for rear in (False,True):
+    im=Image.new("RGBA",(N,N))
+    layer(im,poly_mask(outline),dark_gold)
+    layer(im,poly_mask(outline*.977),gold)
+    layer(im,poly_mask(outline*.874),dark_gold)
+    layer(im,poly_mask(outline*.845),gold)
+    layer(im,poly_mask(outline*.818),back_teal if rear else teal)
+    # Narrow double-inset circular bezel, large enough to keep the silhouette distinct.
+    ring(im,.685,.704,dark_gold)
+    ring(im,.655,.673,gold)
+    ring(im,.629,.635,(101,144,139,255))
+    if rear:
+        # A recessed, empty center to receive the dynamic engraved serial.
+        ring(im,.401,.413,gold)
+        disk(im,.392,(25,52,50,255))
+        # Six unobtrusive radial notches suggest instrument craftsmanship.
+        for i in range(8):
+            a=i*pi/4
+            p1=point(.455,a); p2=point(.583,a); side=point(.013,a+pi/2)
+            polygon(im,[p1-side,p2-side,p2+side,p1+side],(140,126,79,255))
+    else:
+        # Thirty-two direction ticks and prominent cardinal diamond indices.
+        for i in range(32):
+            a=i*pi/16
+            tip=point(.61,a)
+            bottom=point(.535 if i%4==0 else .578,a)
+            width=.009 if i%4==0 else .004
+            side=point(width,a+pi/2)
+            polygon(im,[bottom-side,tip-side,tip+side,bottom+side],(224,195,137,255))
+        # Four longer compass points, four shorter diagonal points, each with two metal facets.
+        for i in range(8):
+            a=-pi/2+i*pi/4
+            long=i%2==0
+            tip=point(.52 if long else .36,a)
+            left=point(.142,a-pi/4); right=point(.142,a+pi/4)
+            # offset drop edge establishes the raised star relief without a graphic outline.
+            shadow=np.array([.008,.015])
+            polygon(im,[np.array([0,0])+shadow,left+shadow,tip+shadow,right+shadow],(4,23,28,255))
+            dark=(165,112,54,255) if long else (113,146,139,255)
+            light=(250,215,146,255) if long else (204,226,217,255)
+            if i in (0,7,6,5): light,dark=dark,light
+            polygon(im,[(0,0),left,tip],light)
+            polygon(im,[(0,0),tip,right],dark)
+        disk(im,.092,dark_gold)
+        disk(im,.07,gold)
+        disk(im,.042,(30,86,86,255))
+    im=im.resize((SIZE,SIZE),Image.Resampling.LANCZOS)
+    im.save(OUT/("materialless_badge_pioneer_back.png" if rear else "materialless_badge_pioneer.png"),optimize=True)
+
+values=",\n        ".join(", ".join(f"{value:.5f}f" for value in row.ravel()) for row in np.array_split(outline,14))
+JAVA.write_text("""package app.exteraless.badges;
+
+/** Generated by Tools/generate_collectible_pioneer.py; matches the actual face alpha. */
+final class CollectiblePioneerOutline {
+    private CollectiblePioneerOutline() {}
+    static final float[] OUTLINE = {
+        """+values+"""
+    };
+}
+""",encoding="utf-8")

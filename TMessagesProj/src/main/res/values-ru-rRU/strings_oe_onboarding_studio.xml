@@ -17,4 +17,13 @@
     <string name="OBStudioNavigation">Навигация</string>
     <string name="OBStudioWork">Работа</string>
     <string name="OBStudioMeetLater">До встречи!</string>
+    <string name="OBStudioConversation">Чат</string>
+    <string name="OBStudioPersonalDetails">Твои детали</string>
+    <string name="OBStudioAvatarPosition">Положение аватара в профиле</string>
+    <string name="OBStudioPositionLeft">Слева</string>
+    <string name="OBStudioPositionCenter">По центру</string>
+    <string name="OBStudioPositionRight">Справа</string>
+    <string name="OBStudioConversationCaption">Кнопка отправки: %1$s\nПример · изменения ещё не сохранены</string>
+    <string name="OBStudioProfileCaption">%1$s · %2$s\nПример · изменения ещё не сохранены</string>
+    <string name="OBStudioPlayerReview">Музыкальный плеер</string>
 </resources>

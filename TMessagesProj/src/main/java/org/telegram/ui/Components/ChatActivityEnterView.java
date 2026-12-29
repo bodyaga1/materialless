@@ -3260,7 +3260,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             if ((usesNormalRecordingButton() || (isSendButtonVisible() || isInVideoMode()) && !dictHold())
                     && (transformToSeekbar == 0f || isInVideoMode() && usesNormalRecordingButton())) {
                 recordingShapeBounds.set(x - radius, y - radius, x + radius, y + radius);
-                if (ComposerButtonShape.write(recordingShapePath, ComposerButtonShape.active(), recordingShapeBounds,
+                if (ComposerButtonShape.write(recordingShapePath, ComposerButtonShape.active(resourcesProvider), recordingShapeBounds,
                         0f)) {
                     canvas.drawPath(recordingShapePath, paint);
                     return;
@@ -5029,7 +5029,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
                     canvas.save();
                     canvas.scale(s, s, backgroundRect.centerX(), backgroundRect.centerY());
-                    ComposerButtonShape.draw(canvas, composerShapePath, ComposerButtonShape.active(), backgroundRect, r, paint);
+                    ComposerButtonShape.draw(canvas, composerShapePath, ComposerButtonShape.active(resourcesProvider), backgroundRect, r, paint);
                     canvas.restore();
                 }
                 super.dispatchDraw(canvas);
@@ -21686,7 +21686,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         private final Path composerShapePath = new Path();
 
         private int composerShape() {
-            return composerShapeEnabled && starsPrice <= 0 ? ComposerButtonShape.active() : 0;
+            return composerShapeEnabled && starsPrice <= 0 ? ComposerButtonShape.active(resourcesProvider) : 0;
         }
 
         public SendButton(Context context, int resId, Theme.ResourcesProvider resourcesProvider, boolean isNewDesignSendButton) {

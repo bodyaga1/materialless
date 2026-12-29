@@ -90,6 +90,35 @@ public class OnboardingPreferenceDraftTest {
                 "Changing a recreated draft must not mutate old instance");
     }
 
+    private static void expandedStudio() {
+        OnboardingPreferenceDraft d = new OnboardingPreferenceDraft(STYLE_EXPRESSIVE, false, true, true, false, 1, 2, 0, 1);
+        check(!d.hasChanges(), "reading shape preferences never stages writes");
+        d.avatarShape = 13; d.composerShape = 26; d.avatarPosition = 2;
+        check(d.changeMask() == (CHANGE_AVATAR_SHAPE | CHANGE_COMPOSER_SHAPE | CHANGE_AVATAR_POSITION), "three staged appearance deltas");
+        OnboardingPreferenceDraft copy = d.copy(); check(copy.changeMask()==d.changeMask(), "snapshot retains new choices");
+        copy.style=STYLE_CLASSIC;
+        check(copy.changeMask()==CHANGE_STYLE, "classic preserves dormant shapes");
+        copy.style=STYLE_EXPRESSIVE; copy.avatarShape=2; copy.composerShape=0; copy.avatarPosition=1;
+        check(!copy.hasChanges(), "return to initial choices does not write");
+        int[] baseline={1,300,1,1,1,1,0,1,1,1,1,1,2,1,1,0,1,100,0,1};
+        copy.animations.fillMissing(baseline);
+        check(!copy.hasChanges(), "reading old animation preferences is not an edit");
+        copy.animations.set(OnboardingPreferenceDraft.MotionChoices.TYPE_SPEED,450);
+        copy.animations.set(OnboardingPreferenceDraft.MotionChoices.WAVE,0);
+        copy.animations.set(OnboardingPreferenceDraft.MotionChoices.TYPE_PARTICLES,99);
+        check(copy.changeMask()==CHANGE_ANIMATIONS && copy.animations.get(OnboardingPreferenceDraft.MotionChoices.TYPE_PARTICLES)==0, "valid staged animation changes only");
+        OnboardingPreferenceDraft motionCopy=copy.copy();
+        check(motionCopy.animations.changed(OnboardingPreferenceDraft.MotionChoices.TYPE_SPEED), "motion snapshot preserves pending changes");
+        motionCopy.style=STYLE_CLASSIC;
+        check(motionCopy.changeMask()==CHANGE_STYLE, "classic does not write dormant animation options");
+        copy.initialPlayerStyle=0; copy.playerStyle=1;
+        copy.initialMessageActions="1:0:"; copy.messageActions="1:1:";
+        check(copy.changeMask()==(CHANGE_ANIMATIONS|CHANGE_PLAYER|CHANGE_ACTIONS), "player and message choices are staged");
+        OnboardingPreferenceDraft extra=copy.copy();
+        check(extra.playerStyle==1 && "1:1:".equals(extra.messageActions), "snapshot preserves extra choices");
+        extra.style=STYLE_CLASSIC; check(extra.changeMask()==CHANGE_STYLE, "classic leaves extras dormant");
+    }
+
     private static void themeAndFont() {
         OnboardingPreferenceDraft d = new OnboardingPreferenceDraft(STYLE_CLASSIC, true, true, true, false, 2);
         d.font = 3;
@@ -114,6 +143,7 @@ public class OnboardingPreferenceDraftTest {
     public static void main(String[] args) {
         switch (args[0]) {
             case "unchanged": unchanged(); break;
+            case "expanded": expandedStudio(); break;
             case "revert": changeAndRevert(); break;
             case "classic": classicPreservesOptions(); break;
             case "effective-dock": effectiveDock(); break;
@@ -137,6 +167,6 @@ def draft_classes(tmp_path_factory):
     return out
 
 
-@pytest.mark.parametrize("scenario", ["unchanged", "revert", "classic", "effective-dock", "copy", "theme-font"])
+@pytest.mark.parametrize("scenario", ["unchanged", "expanded", "revert", "classic", "effective-dock", "copy", "theme-font"])
 def test_welcome_draft_preserves_existing_choices(draft_classes, scenario):
     subprocess.run(["java", "-ea", "-cp", str(draft_classes), "OnboardingPreferenceDraftTest", scenario], check=True)

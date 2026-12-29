@@ -132,7 +132,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         separatePaint.setColor(color);
         separatePaint.setAlpha(Math.round(android.graphics.Color.alpha(color) * Math.min(1f, alpha)));
         separateRect.set(left + inset, top + inset, right - inset, bottom - inset);
-        final float r = separateRect.height() / 2f;
+        final float r = app.exteraless.appearance.ChatHeaderUiHelper.localCornerRadius(
+                resourcesProvider, separateRect.height() / 2f);
         canvas.drawRoundRect(separateRect, r, r, separatePaint);
     }
     private INavigationLayout.BackButtonState backButtonState = INavigationLayout.BackButtonState.BACK;
@@ -1814,8 +1815,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
     void configureSearchAnimation(AnimatorSet animation) {
         if (separateGlassButtons) {
-            animation.setInterpolator(useCommentSearchTransition() ? CubicBezierInterpolator.EASE_BOTH : CubicBezierInterpolator.EASE_OUT_QUINT);
-            animation.setDuration(useSearchMotion() ? app.exteraless.appearance.MaterialMotion.EMPHASIS : 0);
+            animation.setInterpolator(app.exteraless.appearance.MaterialMotion.easing(useCommentSearchTransition() ? CubicBezierInterpolator.EASE_BOTH : CubicBezierInterpolator.EASE_OUT_QUINT));
+            animation.setDuration(useSearchMotion() ? app.exteraless.appearance.MaterialMotion.duration(app.exteraless.appearance.MaterialMotion.EMPHASIS) : 0);
         } else {
             animation.setDuration(150);
         }

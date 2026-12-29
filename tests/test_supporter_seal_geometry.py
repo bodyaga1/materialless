@@ -259,7 +259,7 @@ public class EngravingProbe {
     }
     final Paint paint = new Paint();
     final Path engraving = new Path(), engravingShadow = new Path(), engravingHighlight = new Path();
-    static final class SupporterBadge { enum Kind { SUPPORTER, TREE, ORBIT, GUITAR_YUI, GUITAR_MIO, GUITAR_AZUSA } }
+    static final class SupporterBadge { enum Kind { SUPPORTER, TREE, ORBIT, GUITAR_YUI, GUITAR_MIO, GUITAR_AZUSA, PIONEER } }
     SupporterBadge.Kind kind = SupporterBadge.Kind.SUPPORTER;
     String number;
 ''' + guitar + prepare + r'''

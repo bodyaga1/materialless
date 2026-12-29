@@ -103,6 +103,7 @@ final class SealPreferences {
 
     static void selectProfile(int account, long owner, List<SupporterBadge> selected, SharedLocalPremium.GiftResult result) {
         List<SupporterBadge> collection = BadgesRepository.INSTANCE.collectionOf(owner);
+        if (!BadgesRepository.INSTANCE.transferOwnershipReady()) { result.done(null, "ownership_pending"); return; }
         if (UserConfig.getInstance(account).getClientUserId() != owner || selected.size() > 3
                 || !collection.containsAll(selected) || new java.util.HashSet<>(selected).size() != selected.size()) {
             result.done(null, "not_owner");
@@ -138,6 +139,7 @@ final class SealPreferences {
     }
 
     static void select(int account, long owner, SupporterBadge badge, SharedLocalPremium.GiftResult result) {
+        if (!BadgesRepository.INSTANCE.transferOwnershipReady()) { result.done(null, "ownership_pending"); return; }
         if (UserConfig.getInstance(account).getClientUserId() != owner ||
                 !badge.equals(BadgesRepository.INSTANCE.collectibleOf(owner, badge.kind.displayId))) {
             result.done(null, "not_owner");

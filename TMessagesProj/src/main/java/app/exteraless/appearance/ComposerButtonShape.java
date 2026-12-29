@@ -33,6 +33,11 @@ public final class ComposerButtonShape {
         return BuiltInFeatures.redesignsEnabled() ? BuiltInFeatures.composerButtonShape() : 0;
     }
 
+    public static int active(Theme.ResourcesProvider provider) {
+        return BuiltInFeatures.redesignsEnabled()
+                ? Theme.getLocalChatAppearance(provider).composerShape(BuiltInFeatures.composerButtonShape()) : 0;
+    }
+
     public static String title() {
         return LocaleController.getString(R.string.ComposerButtonShape);
     }
@@ -57,8 +62,17 @@ public final class ComposerButtonShape {
     }
 
     public static AlertDialog create(Context context, Theme.ResourcesProvider provider, Runnable onApplied) {
+        return createStaged(context, provider, BuiltInFeatures.composerButtonShape(), shape -> {
+            if (BuiltInFeatures.composerButtonShape() == shape) return;
+            BuiltInFeatures.setComposerButtonShape(shape);
+            onApplied.run();
+        });
+    }
+
+    public static AlertDialog createStaged(Context context, Theme.ResourcesProvider provider,
+                                           int initial, java.util.function.IntConsumer onSelected) {
         ExpressiveStyle colors = new ExpressiveStyle(provider);
-        int[] selected = {BuiltInFeatures.composerButtonShape()};
+        int[] selected = {AvatarShapeIds.composerAvailable(initial) ? initial : 0};
         int[] ids = AvatarShapeIds.composerSelectable();
         ShapePreview[] choices = new ShapePreview[AvatarShapeIds.SLOTS];
         LinearLayout grid = new LinearLayout(context);
@@ -160,9 +174,7 @@ public final class ComposerButtonShape {
                 .setView(grid)
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
                 .setPositiveButton(LocaleController.getString(R.string.ApplyTheme), (d, which) -> {
-                    if (BuiltInFeatures.composerButtonShape() == selected[0]) return;
-                    BuiltInFeatures.setComposerButtonShape(selected[0]);
-                    onApplied.run();
+                    onSelected.accept(selected[0]);
                 }).create();
     }
 }

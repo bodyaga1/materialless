@@ -210,6 +210,61 @@ public final class BuiltInFeatures {
                 && (large == null || preferences.getBoolean(LARGE_CARDS, !large) == large);
     }
 
+    /** Checked first-run customization. Null preserves the existing raw preference. */
+    public static boolean commitOnboardingShapes(Integer avatar, Integer composer, Integer position) {
+        if (avatar != null && !AvatarShapeIds.available(avatar)
+                || composer != null && !AvatarShapeIds.composerAvailable(composer)
+                || position != null && (position < AVATAR_LEFT || position > AVATAR_RIGHT)) return false;
+        if (avatar == null && composer == null && position == null) return true;
+        SharedPreferences preferences = prefs();
+        SharedPreferences.Editor editor = preferences.edit();
+        if (avatar != null) editor.putInt(PROFILE_AVATAR_SHAPE, avatar);
+        if (composer != null) editor.putInt(COMPOSER_BUTTON_SHAPE, composer);
+        if (position != null) editor.putInt(PROFILE_AVATAR_POSITION, position)
+                .putBoolean(CENTERED_PROFILE, position == AVATAR_CENTER);
+        if (!editor.commit()) return false;
+        return (avatar == null || preferences.getInt(PROFILE_AVATAR_SHAPE, -1) == avatar)
+                && (composer == null || preferences.getInt(COMPOSER_BUTTON_SHAPE, -1) == composer)
+                && (position == null || preferences.getInt(PROFILE_AVATAR_POSITION, -1) == position
+                    && preferences.getBoolean(CENTERED_PROFILE, position != AVATAR_CENTER) == (position == AVATAR_CENTER));
+    }
+
+    /** Checked first-run motion batch. Only the exact existing animation keys are accepted. */
+    public static boolean commitOnboardingMotion(java.util.Map<String, Integer> changes) {
+        if (changes.isEmpty()) return true;
+        for (java.util.Map.Entry<String, Integer> entry : changes.entrySet()) {
+            int value = entry.getValue();
+            boolean valid = switch (entry.getKey()) {
+                case SPRING_NAVIGATION, SCROLL_APPEAR, "message_motion", "mm_cascade" -> value == 0 || value == 1;
+                case SCROLL_APPEAR_SPEED -> value >= 50 && value <= 150;
+                case "material_motion_preset" -> value >= 0 && value <= 3;
+                case "mm_in_style", "mm_out_style", "mm_scroll_style" -> value >= 0 && value <= 4;
+                case "mm_in_speed", "mm_out_speed", "mm_scroll_speed" -> value >= 0 && value <= 2;
+                default -> false;
+            };
+            if (!valid) return false;
+        }
+        SharedPreferences preferences = prefs();
+        SharedPreferences.Editor editor = preferences.edit();
+        for (java.util.Map.Entry<String, Integer> entry : changes.entrySet()) {
+            String key = entry.getKey();
+            int value = entry.getValue();
+            if (key.equals(SPRING_NAVIGATION) || key.equals(SCROLL_APPEAR)
+                    || key.equals("message_motion") || key.equals("mm_cascade")) editor.putBoolean(key, value != 0);
+            else editor.putInt(key, value);
+        }
+        if (!editor.commit()) return false;
+        for (java.util.Map.Entry<String, Integer> entry : changes.entrySet()) {
+            String key = entry.getKey();
+            int value = entry.getValue();
+            if (key.equals(SPRING_NAVIGATION) || key.equals(SCROLL_APPEAR)
+                    || key.equals("message_motion") || key.equals("mm_cascade")) {
+                if (preferences.getBoolean(key, value == 0) != (value != 0)) return false;
+            } else if (preferences.getInt(key, -1) != value) return false;
+        }
+        return true;
+    }
+
     public static int integer(String key, int def) {
         return prefs().getInt(key, def);
     }

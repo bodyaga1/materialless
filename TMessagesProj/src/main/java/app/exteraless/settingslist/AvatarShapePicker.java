@@ -59,8 +59,17 @@ public final class AvatarShapePicker {
 
     public static AlertDialog create(Context context, Theme.ResourcesProvider provider, int account, TLRPC.User user,
                                      Runnable onApplied) {
+        return createStaged(context, provider, account, user, BuiltInFeatures.profileAvatarShape(), shape -> {
+            if (BuiltInFeatures.profileAvatarShape() == shape) return;
+            BuiltInFeatures.setProfileAvatarShape(shape);
+            onApplied.run();
+        });
+    }
+
+    public static AlertDialog createStaged(Context context, Theme.ResourcesProvider provider, int account,
+                                           TLRPC.User user, int initial, java.util.function.IntConsumer onSelected) {
         ExpressiveStyle colors = new ExpressiveStyle(provider);
-        final int[] selected = {BuiltInFeatures.profileAvatarShape()};
+        final int[] selected = {AvatarShapeIds.resolve(initial)};
         boolean shortScreen = context.getResources().getConfiguration().screenHeightDp < 420;
         int heroHeight = shortScreen ? 78 : 110;
         int avatarSize = dp(heroHeight - 24);
@@ -142,9 +151,7 @@ public final class AvatarShapePicker {
                 .setView(grid)
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
                 .setPositiveButton(LocaleController.getString(R.string.ApplyTheme), (d, which) -> {
-                    if (BuiltInFeatures.profileAvatarShape() == selected[0]) return;
-                    BuiltInFeatures.setProfileAvatarShape(selected[0]);
-                    onApplied.run();
+                    onSelected.accept(selected[0]);
                 })
                 .create();
         dialog.setTopHeight(heroHeight);

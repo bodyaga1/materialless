@@ -87,3 +87,24 @@ def test_new_year_gift_claim_uses_verified_session_and_reveal():
     assert "if (claimed) seal.setCelebration();" in sheet
     assert "if (celebration) drawCelebration(canvas, extent)" in view
     assert "LiteMode.isEnabled(LiteMode.FLAG_PARTICLES)" in java_block(view, "private void drawCelebration(")
+
+
+def test_seal_transfer_consent_and_stale_ownership():
+    root = JAVA / "app/exteraless/badges"
+    ui = (root / "SealTransferUi.java").read_text()
+    screen = (root / "SealCollectionActivity.java").read_text()
+    proof = (root / "SealTransferProof.java").read_text()
+    repository = (root / "BadgesRepository.java").read_text()
+    preferences = (root / "SealPreferences.java").read_text()
+    assert "kind == SupporterBadge.Kind.ORBIT || kind != null && kind.isGuitar()" in proof
+    assert "materialless-seal-transfer-v1" in proof and "BadgesCrypto.verify(pin" in proof
+    assert "SealTransferProof.configured() && SealTransferProof.transferable(kind)" in repository
+    assert "if (proof == null) return null;" in repository
+    assert "SealTransferLedger.current(officialCatalogueFingerprint, officialCatalogueRevision)" in repository
+    assert "compatibilityNotice()" in ui and "Older versions can show the previous owner" in ui
+    assert "Номер" in screen or "номер" in screen
+    assert "The seal remains yours until" in ui and "sender loses ownership" in ui
+    assert 'setPositiveButton(tr("Принять", "Accept")' in ui
+    assert "SealTransferLedger.verify(data.optJSONObject" in ui
+    assert "SharedLocalPremium.linkForGifts" in ui
+    assert "transferReadyForChoice()" in screen and 'result.done(null, "ownership_pending")' in preferences

@@ -219,6 +219,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         }
 
         header("Анимации и переходы", "Motion and transitions");
+        link("animationStudio", AnimationStudioActivity.title(),
+                AnimationStudioActivity.name(app.exteraless.appearance.MaterialMotion.preset()), R.drawable.msg_speed,
+                () -> presentFragment(new AnimationStudioActivity()));
         toggle("materialMotion", tr("Анимации Material", "Material animations"), R.drawable.msg_autodelete,
                 BuiltInFeatures::materialMotion, () -> BuiltInFeatures.setBool(BuiltInFeatures.MATERIAL_MOTION, !BuiltInFeatures.materialMotion()));
         toggle("springNavigation", tr("Плавные переходы экранов", "Smooth screen transitions"), R.drawable.msg_speed,

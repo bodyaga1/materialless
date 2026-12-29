@@ -73,15 +73,18 @@ def shade(mask, palette, vertical=(0,0), relief=7, grain=False):
         rgb += tex[...,None]
     return np.clip(rgb,0,255).astype(np.uint8),d
 
-front_rgb, d = shade(outer,[(0,(104,49,21)),(2,(132,67,31)),(5,(168,91,42)),
-                           (10,(207,133,67)),(15,(236,167,90)),(20,(186,101,43)),
-                           (24,(196,115,53)),(35,(204,126,60))],vertical=(10,-12),relief=8,grain=True)
+front_rgb, d = shade(outer,[(0,(109,49,19)),(2,(157,76,26)),(5,(194,107,39)),
+                           (10,(230,157,63)),(15,(244,183,91)),(20,(202,111,40)),
+                           (24,(215,129,49)),(35,(224,151,66))],vertical=(8,-10),relief=8,grain=True)
 
 # Deliberately green frosting, leaving a continuous thick baked border and trunk.
 icing = (distance(tree)>18)&(y<425)
-icing_rgb, _ = shade(icing, [(0,(14,63,38)),(2,(15,83,45)),(5,(51,149,79)),
-                             (9,(59,174,90)),(14,(21,114,64)),(27,(24,116,66)),
-                             (45,(28,125,72))],vertical=(20,-14),relief=9)
+icing_rgb, _ = shade(icing, [(0,(8,65,41)),(2,(6,108,56)),(5,(35,175,82)),
+                             (9,(57,201,101)),(14,(9,143,69)),(27,(12,153,76)),
+                             (45,(17,161,83))],vertical=(12,-8),relief=9)
+# Broad, warm upper-left glaze reflection with a soft emerald falloff.
+glaze = np.exp(-((x-201)/190)**2-((y-176)/235)**2)
+icing_rgb = np.clip(icing_rgb.astype(np.float32) + glaze[...,None]*np.array([9,17,5]),0,255).astype(np.uint8)
 front_rgb[icing]=icing_rgb[icing]
 
 def image_from_rgb(rgb,mask=outer):
@@ -101,9 +104,9 @@ def curve(d, color, width, offset_y=0):
     for px,py in (pts[0],pts[-1]):
         dr.ellipse((px-radius,py-radius,px+radius,py+radius),fill=color)
 for d in ["M202,185 Q256,216 310,185", "M148,290 Q255,337 363,290", "M107,403 Q253,456 405,403"]:
-    curve(d,(15,75,43,255),10,3)
-    curve(d,(235,182,89,255),7)
-    curve(d,(255,225,160,255),2,-2)
+    curve(d,(10,89,43,255),10,3)
+    curve(d,(249,192,60,255),7)
+    curve(d,(255,236,163,255),2,-2)
 # Keep all decorative paint strictly on icing so it cannot change the silhouette.
 def ornament(cx,cy,r,col):
     # Offset dark ambient shadow; glossy candy highlight at upper-left.
@@ -114,30 +117,33 @@ def ornament(cx,cy,r,col):
     rad=dx*dx+dy*dy
     mask=rad<=1
     nz=np.sqrt(np.clip(1-rad,0,1))
-    diffuse=np.clip(.54+.43*(-.48*dx-.55*dy+.68*nz),.42,1.05)
-    spec=np.exp(-((dx+.34)**2+(dy+.37)**2)/.085)*.42
-    colors=np.stack([np.clip(diffuse*c+spec*(255-c*.17),0,255) for c in col],axis=-1).astype(np.uint8)
+    diffuse=np.clip(.51+.49*(-.48*dx-.55*dy+.68*nz),.37,1.0)
+    broad=np.exp(-((dx+.32)**2+(dy+.34)**2)/.16)*.15
+    sharp=np.exp(-((dx+.37)**2+(dy+.40)**2)/.028)*.35
+    spec=broad+sharp
+    # Coloured lacquer stays saturated beneath a compact white highlight.
+    colors=np.stack([np.clip(diffuse*c+spec*(255-c*.42),0,255) for c in col],axis=-1).astype(np.uint8)
     arr=np.array(front)
     arr[mask,:3]=colors[mask]
     arr[mask,3]=255
     return Image.fromarray(arr,'RGBA')
-for p in [(246,142,15,(240,80,74)),(216,236,16,(255,204,89)),(296,252,17,(244,125,135)),
-          (173,355,18,(238,75,79)),(254,365,19,(253,208,99)),(334,354,18,(187,218,237))]:
+for p in [(246,142,15,(246,47,58)),(216,236,16,(255,199,47)),(296,252,17,(242,80,153)),
+          (173,355,18,(179,83,244)),(254,365,19,(255,156,46)),(334,354,18,(71,174,250))]:
     front=ornament(*p)
 # Star embossed as gold candy, with the cookie silhouette remaining underneath.
 gold=distance(star)>6
-gold_rgb,_=shade(gold,[(0,(137,67,22)),(2,(201,127,33)),(5,(255,215,100)),
-                       (8,(248,181,54)),(16,(255,205,76)),(25,(255,216,98))],
-                  vertical=(14,-5),relief=7)
+gold_rgb,_=shade(gold,[(0,(149,75,20)),(2,(220,144,31)),(5,(255,220,105)),
+                       (8,(250,179,40)),(16,(255,209,64)),(25,(255,224,102))],
+                  vertical=(9,-5),relief=7)
 front_arr=np.array(front)
 front_arr[gold,:3]=gold_rgb[gold]
 front_arr[:,:,3]=outer.astype(np.uint8)*255
 front=Image.fromarray(front_arr,'RGBA').resize((SIZE,SIZE),Image.Resampling.LANCZOS)
 front.save(OUT/'materialless_badge_tree.png', optimize=True)
 # Back: baked chocolate centre with a broad uninterrupted engraving surface.
-back_rgb,_=shade(outer,[(0,(101,48,21)),(2,(132,66,33)),(5,(174,96,44)),
-                        (10,(194,121,63)),(14,(151,83,40)),(21,(115,56,30)),
-                        (25,(132,70,37)),(40,(106,49,27)),(54,(97,43,24))],
+back_rgb,_=shade(outer,[(0,(108,48,18)),(2,(148,69,26)),(5,(188,103,42)),
+                        (10,(220,141,65)),(14,(174,91,40)),(21,(128,62,29)),
+                        (25,(146,78,36)),(40,(121,55,26)),(54,(111,48,24))],
                  vertical=(8,-10),relief=8,grain=True)
 back=image_from_rgb(back_rgb).resize((SIZE,SIZE),Image.Resampling.LANCZOS).transpose(Image.Transpose.FLIP_LEFT_RIGHT)
 # Ensure the mirror's alpha exactly matches front (including the outer antialias).

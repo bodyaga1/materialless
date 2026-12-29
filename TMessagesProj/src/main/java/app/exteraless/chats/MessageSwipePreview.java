@@ -61,9 +61,14 @@ public final class MessageSwipePreview extends LinearLayout {
     }
 
     public void refresh() {
-        actions = MessageSwipeAction.enabled();
-        loop = MessageSwipeAction.loop();
-        reversed = MessageSwipeAction.reversed();
+        refresh(MessageSwipeAction.enabled(), MessageSwipeAction.loop(), MessageSwipeAction.reversed());
+    }
+
+    /** Preview a staged configuration without applying it to the real swipe gesture. */
+    public void refresh(List<MessageSwipeAction> stagedActions, boolean stagedLoop, boolean stagedReversed) {
+        actions = List.copyOf(stagedActions);
+        loop = stagedLoop;
+        reversed = stagedReversed;
         demo.cancel();
         displayedSelection = null;
         boolean enabled = !actions.isEmpty();

@@ -8,6 +8,11 @@
 
 package org.telegram.ui;
 
+import app.exteraless.chats.LocalChatAppearance;
+import app.exteraless.chats.LocalChatAppearanceStore;
+import app.exteraless.chats.LocalChatAppearanceColors;
+import app.exteraless.chats.LocalChatAppearanceSheet;
+
 import app.exteraless.chats.MessageSwipeAction;
 import app.exteraless.chats.MessageSwipeActionsHelper;
 import app.exteraless.chats.DeletedReplyQuote;
@@ -2172,6 +2177,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int save_to = 25;
     private final static int auto_delete_timer = 26;
     private final static int change_colors = 27;
+    private final static int local_chat_appearance = 76;
     private final static int tag_message = 28;
     private final static int boost_group = 29;
 
@@ -4885,6 +4891,8 @@ public class ChatActivity extends BaseFragment implements
                     if (currentUser != null && getParentActivity() != null) {
                         VoIPHelper.startCall(currentUser, id == video_call, userInfo != null && userInfo.video_calls_available, getParentActivity(), getMessagesController().getUserFull(currentUser.id), getAccountInstance());
                     }
+                } else if (id == local_chat_appearance) {
+                    showLocalChatAppearance();
                 } else if (id == change_colors) {
                     showChatThemeBottomSheet();
                 } else if (id == topic_close) {
@@ -4992,6 +5000,7 @@ public class ChatActivity extends BaseFragment implements
         });
 
         topPanelLayout = new ChatActivityTopPanelLayout(context);
+        topPanelLayout.setLocalAppearanceProvider(themeDelegate);
         topPanelLayout.setMaterialChatSpacing(app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle());
         topPanelLayout.setOnAnimatedHeightChangedListener(() -> {
             invalidateChatListViewTopPadding();
@@ -5050,6 +5059,19 @@ public class ChatActivity extends BaseFragment implements
                 return isInPreviewMode();
             }
         };
+        // The conventional private-chat avatar has no competing story/menu long press.
+        // Leave the centered avatar menu, channel stories, secret chats and Saved Messages untouched.
+        if (chatMode == MODE_DEFAULT && currentUser != null && currentEncryptedChat == null
+                && currentChat == null && !isTitleCentered() && !UserObject.isUserSelf(currentUser)
+                && !UserObject.isReplyUser(currentUser) && currentUser.id != UserObject.VERIFY) {
+            avatarContainer.getAvatarImageView().setOnLongClickListener(v -> {
+                if (isTitleCentered() || isInPreviewMode() || isReport() || actionBar.isActionModeShowed()
+                        || currentUser == null || currentChat != null || isSecretChat()) return false;
+                return app.exteraless.chats.QuickProfileSheet.show(ChatActivity.this, currentUser,
+                        new AvatarPreviewer.MenuItem[]{AvatarPreviewer.MenuItem.OPEN_PROFILE},
+                        item -> avatarContainer.openProfile(false));
+            });
+        }
         app.exteraless.appearance.ChatHeaderUiHelper.setupGlassAvatarContainer(avatarContainer);
         avatarContainer.allowShorterStatus = true;
         avatarContainer.premiumIconHiddable = true;
@@ -5531,6 +5553,10 @@ public class ChatActivity extends BaseFragment implements
 
         if (BuildConfig.DEBUG && headerItem != null) {
             headerItem.lazilyAddSubItem(888, R.drawable.menu_download_round, "Dump Canvas");
+        }
+
+        if (headerItem != null && canCustomizeLocalChatAppearance()) {
+            headerItem.lazilyAddSubItem(local_chat_appearance, R.drawable.msg_customize, LocalChatAppearanceSheet.title());
         }
 
         // exteraless plugins: подменю CHAT_ACTION_MENU в конце меню «⋮».
@@ -13790,7 +13816,8 @@ public class ChatActivity extends BaseFragment implements
         pinnedPlatePaint.setColor(color);
         final int inset = app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillInset();
         pinnedPlateRect.set(left, inset, right, panel.getHeight() - inset);
-        canvas.drawRoundRect(pinnedPlateRect, dp(23), dp(23), pinnedPlatePaint);
+        final float corner = app.exteraless.appearance.ChatHeaderUiHelper.localCornerRadius(themeDelegate, dp(23));
+        canvas.drawRoundRect(pinnedPlateRect, corner, corner, pinnedPlatePaint);
     }
 
     private void invalidatePinnedReveal() {
@@ -34037,6 +34064,7 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onResume() {
         super.onResume();
+        refreshLocalChatAppearance();
         localReactionSyncActive = true;
         refreshLocalPremiumReactions();
         refreshMateriallessGiftHistory();
@@ -45824,6 +45852,23 @@ public class ChatActivity extends BaseFragment implements
                 if (enableSearchMessages) {
                     menuItems[a++] = AvatarPreviewer.MenuItem.SEARCH_MESSAGES;
                 }
+                // Keep the existing action permissions and navigation paths; only the Material
+                // avatar preview changes. Sponsored messages and selection never open the card.
+                if (app.exteraless.appearance.ChatHeaderUiHelper.isMaterial3ChatHeaderStyle()
+                        && !actionBar.isActionModeShowed() && !isReport() && !isInPreviewMode()
+                        && !isSecretChat() && cell != null && cell.currentAccount == currentAccount
+                        && cell.getMessageObject() != null && !cell.getMessageObject().isSponsored()) {
+                    final MessageObject source = cell.getMessageObject();
+                    if (app.exteraless.chats.QuickProfileSheet.show(ChatActivity.this, previewUser, menuItems, item -> {
+                        if (cell.currentAccount != currentAccount || cell.getMessageObject() != source) return;
+                        switch (item) {
+                            case SEND_MESSAGE -> openDialog(cell, previewUser);
+                            case OPEN_PROFILE -> openProfile(previewUser);
+                            case MENTION -> appendMention(previewUser);
+                            case SEARCH_MESSAGES -> openSearchWithUser(previewUser);
+                        }
+                    })) return true;
+                }
                 final TLRPC.UserFull userFull = getMessagesController().getUserFull(previewUser.id);
                 AvatarPreviewer.Data data;
                 if (userFull != null) {
@@ -45959,6 +46004,21 @@ public class ChatActivity extends BaseFragment implements
                 }
                 if (enableSearchMessages) {
                     menuItems[a++] = AvatarPreviewer.MenuItem.SEARCH_MESSAGES;
+                }
+                if (app.exteraless.appearance.ChatHeaderUiHelper.isMaterial3ChatHeaderStyle()
+                        && !actionBar.isActionModeShowed() && !isReport() && !isInPreviewMode()
+                        && !isSecretChat() && cell != null && cell.currentAccount == currentAccount
+                        && cell.getMessageObject() != null && !cell.getMessageObject().isSponsored()) {
+                    final MessageObject source = cell.getMessageObject();
+                    if (app.exteraless.chats.QuickProfileSheet.show(ChatActivity.this, chat, menuItems, item -> {
+                        if (cell.currentAccount != currentAccount || cell.getMessageObject() != source) return;
+                        switch (item) {
+                            case OPEN_PROFILE -> openProfile(chat);
+                            case MENTION -> appendMention(chat);
+                            case SEARCH_MESSAGES -> openSearchWithChat(chat);
+                            case OPEN_GROUP, OPEN_CHANNEL -> openChat(cell, chat, 0, false);
+                        }
+                    })) return true;
                 }
                 final TLRPC.ChatFull chatFull = getMessagesController().getChatFull(chat.id);
                 final AvatarPreviewer.Data data;
@@ -49252,6 +49312,34 @@ public class ChatActivity extends BaseFragment implements
         chatListView.invalidate();
     }
 
+    private boolean canCustomizeLocalChatAppearance() {
+        return dialog_id != 0 && currentAccount >= 0 && getUserConfig().getClientUserId() > 0
+                && chatMode == MODE_DEFAULT && !inPreviewMode && !isInsideContainer && !isReport()
+                && parentThemeDelegate == null;
+    }
+
+    private void showLocalChatAppearance() {
+        if (!canCustomizeLocalChatAppearance() || getParentActivity() == null || themeDelegate == null) return;
+        final int account = currentAccount;
+        final long owner = getUserConfig().getClientUserId(), dialog = dialog_id;
+        showDialog(LocalChatAppearanceSheet.create(getParentActivity(), themeDelegate, themeDelegate::getBaseColor, account, owner, dialog, this::refreshLocalChatAppearance));
+    }
+
+    /** Rebind only this screen, never apply a global theme or send a Telegram theme request. */
+    private void refreshLocalChatAppearance() {
+        if (themeDelegate == null || parentThemeDelegate != null || !themeDelegate.reloadLocalAppearance()) return;
+        if (contentView != null) {
+            ThemeBind.updateTree(contentView, false);
+            onThemeColorsChanged();
+            updateVisibleRows();
+            if (chatListView != null) {
+                chatListView.requestLayout();
+                chatListView.invalidate();
+            }
+            if (actionBar != null) actionBar.invalidate();
+        }
+    }
+
     private void showChatThemeBottomSheet() {
         if (currentChat != null) {
             if (ChatObject.isMegagroup(currentChat)) {
@@ -49357,6 +49445,49 @@ public class ChatActivity extends BaseFragment implements
     public class ThemeDelegate implements Theme.ResourcesProvider, ChatActionCell.ThemeDelegate, MessagePreviewView.ResourcesDelegate {
 
         private final HashMap<String, Drawable> currentDrawables = new HashMap<>();
+        private final HashMap<String, Drawable> localMessageDrawables = new HashMap<>();
+        private long localAppearanceOwner;
+        private LocalChatAppearance localAppearance = LocalChatAppearance.DEFAULT;
+
+        @Override public LocalChatAppearance localChatAppearance() {
+            return localAppearanceOwner > 0 && localAppearanceOwner == getUserConfig().getClientUserId()
+                    ? localAppearance : LocalChatAppearance.DEFAULT;
+        }
+
+        private boolean reloadLocalAppearance() {
+            long owner = getUserConfig().getClientUserId();
+            // The search containers already inherit the parent's provider. Never read a
+            // different peer's settings into it. Other modes with the same dialog (e.g.
+            // scheduled or pinned messages) retain the ordinary chat's appearance.
+            LocalChatAppearance value = dialog_id != 0 && (chatMode == MODE_DEFAULT
+                    || chatMode == MODE_SCHEDULED || chatMode == MODE_PINNED)
+                    ? LocalChatAppearanceStore.read(currentAccount, dialog_id) : LocalChatAppearance.DEFAULT;
+            if (localAppearanceOwner == owner && localAppearance.equals(value)) return false;
+            localAppearanceOwner = owner;
+            localAppearance = value;
+            if (!value.customBubbles()) localMessageDrawables.clear();
+            return true;
+        }
+
+        private Drawable localMessageDrawable(String key) {
+            if (!localChatAppearance().customBubbles()) return null;
+            Drawable existing = localMessageDrawables.get(key);
+            if (existing != null) return existing;
+            MessageDrawable created = switch (key) {
+                case Theme.key_drawable_msgIn -> new MessageDrawable(MessageDrawable.TYPE_TEXT, false, false, this);
+                case Theme.key_drawable_msgInSelected -> new MessageDrawable(MessageDrawable.TYPE_TEXT, false, true, this);
+                case Theme.key_drawable_msgInMedia -> new MessageDrawable(MessageDrawable.TYPE_MEDIA, false, false, this);
+                case Theme.key_drawable_msgInMediaSelected -> new MessageDrawable(MessageDrawable.TYPE_MEDIA, false, true, this);
+                case Theme.key_drawable_msgOut -> new MessageDrawable(MessageDrawable.TYPE_TEXT, true, false, this);
+                case Theme.key_drawable_msgOutSelected -> new MessageDrawable(MessageDrawable.TYPE_TEXT, true, true, this);
+                case Theme.key_drawable_msgOutMedia -> new MessageDrawable(MessageDrawable.TYPE_MEDIA, true, false, this);
+                case Theme.key_drawable_msgOutMediaSelected -> new MessageDrawable(MessageDrawable.TYPE_MEDIA, true, true, this);
+                default -> null;
+            };
+            if (created != null) localMessageDrawables.put(key, created);
+            return created;
+        }
+
         private final HashMap<String, Paint> currentPaints = new HashMap<>();
         private final Matrix actionMatrix = new Matrix();
 
@@ -49416,6 +49547,7 @@ public class ChatActivity extends BaseFragment implements
         MessageDrawable animatingMessageMediaDrawable;
 
         ThemeDelegate() {
+            reloadLocalAppearance();
             isDark = Theme.getActiveTheme().isDark();
             boolean setup = false;
             if (isThemeChangeAvailable(false)) {
@@ -49438,6 +49570,19 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public int getColor(int key) {
+            LocalChatAppearance value = localChatAppearance();
+            // The theme animator interpolates already-resolved provider colors.
+            // Retinting its result would apply the per-chat palette a second time.
+            if (value.palette() != 0 && animatingColors != null) {
+                int index = animatingColors.indexOfKey(key);
+                if (index >= 0) return animatingColors.valueAt(index);
+            }
+            return value.palette() == 0 ? getBaseColor(key)
+                    : LocalChatAppearanceColors.resolve(value, key, this::getBaseColor, isCompactMode());
+        }
+
+        /** Native peer theme (including its animated values) remains the unmodified base. */
+        private int getBaseColor(int key) {
             if (animatingColors != null) {
                 int index = animatingColors.indexOfKey(key);
                 if (index >= 0) {
@@ -49474,6 +49619,16 @@ public class ChatActivity extends BaseFragment implements
         }
 
         public int getCurrentColor(int key, boolean ignoreAnimation) {
+            LocalChatAppearance value = localChatAppearance();
+            if (value.palette() != 0 && !ignoreAnimation && animatingColors != null) {
+                int index = animatingColors.indexOfKey(key);
+                if (index >= 0) return animatingColors.valueAt(index);
+            }
+            return value.palette() == 0 ? getBaseCurrentColor(key, ignoreAnimation)
+                    : LocalChatAppearanceColors.resolve(value, key, k -> getBaseCurrentColor(k, ignoreAnimation), isCompactMode());
+        }
+
+        private int getBaseCurrentColor(int key, boolean ignoreAnimation) {
             if (chatTheme == null && backgroundDrawable == null) {
                 return Theme.getColor(key);
             }
@@ -49530,7 +49685,8 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public Drawable getDrawable(String drawableKey) {
-            return !currentDrawables.isEmpty() ? currentDrawables.get(drawableKey) : null;
+            Drawable nativeDrawable = currentDrawables.get(drawableKey);
+            return nativeDrawable != null ? nativeDrawable : localMessageDrawable(drawableKey);
         }
 
         @Override
@@ -54120,8 +54276,8 @@ public class ChatActivity extends BaseFragment implements
     private final BoolAnimator animatorSearchResultAsListVisibility = new BoolAnimator(ANIMATOR_ID_SEARCH_RESULT_LIST_VISIBILITY, this, CubicBezierInterpolator.EASE_OUT_QUINT, 320);
     private void configureSearchExpansion() {
         boolean material = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
-        searchExpandAnimator.setDuration(!actionBar.useSearchMotion() ? 0 : material ? app.exteraless.appearance.MaterialMotion.EMPHASIS : 250);
-        searchExpandAnimator.setInterpolator(material ? CubicBezierInterpolator.EASE_OUT_QUINT : ChatListItemAnimator.DEFAULT_INTERPOLATOR);
+        searchExpandAnimator.setDuration(!actionBar.useSearchMotion() ? 0 : material ? app.exteraless.appearance.MaterialMotion.duration(app.exteraless.appearance.MaterialMotion.EMPHASIS) : 250);
+        searchExpandAnimator.setInterpolator(material ? app.exteraless.appearance.MaterialMotion.easing(CubicBezierInterpolator.EASE_OUT_QUINT) : ChatListItemAnimator.DEFAULT_INTERPOLATOR);
     }
 
     private final BoolAnimator animatorSearchFieldVisibility = new BoolAnimator(ANIMATOR_ID_SEARCH_FIELD_VISIBILITY, this, CubicBezierInterpolator.EASE_OUT_QUINT, app.exteraless.appearance.MaterialMotion.EMPHASIS);

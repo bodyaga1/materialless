@@ -353,3 +353,16 @@ test("K-ON guitar choices stay account-bound, one kind each, and max three in pr
     const all = await call("preferences", 0, null, "seals");
     assert.deepEqual(all.preferences.map(row => [row.telegram_user_id, row.caption, row.profile]), [[1, guitars[1], guitars]]);
 });
+
+test("Pioneer preference is authenticated and remains only a public presentation preference", async () => {
+    const { call } = await setup();
+    const prefix = "materialless Supporter #0001 · 2026-12-29 · ";
+    const pioneer = prefix + "Pioneer";
+    assert.equal((await call("me", 0, { caption: pioneer }, "seals")).status, 401);
+    assert.equal((await call("me", 1, { caption: pioneer }, "seals")).ok, true);
+    assert.equal((await call("me", 1, { profile: [pioneer, prefix + "GuitarMio", prefix + "Orbit"] }, "seals")).ok, true);
+    assert.equal((await call("me", 1, { profile: [pioneer, pioneer.replace("#0001", "#0002")] }, "seals")).status, 400);
+    assert.equal((await call("me", 1, { caption: pioneer, owner: 2 }, "seals")).status, 400);
+    const all = await call("preferences", 0, null, "seals");
+    assert.deepEqual(all.preferences.map(row => [row.telegram_user_id, row.caption, row.profile]), [[1,pioneer,[pioneer,prefix+"GuitarMio",prefix+"Orbit"]]]);
+});

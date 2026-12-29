@@ -34,6 +34,8 @@ public final class SealCollectionActivity extends BaseFragment {
     private LinearLayout content;
     private ExpressiveStyle colors;
     private boolean busy;
+    private boolean shownTransferReady;
+    private SealTransferUi transferUi;
     private NewYearClaims.State shownCampaignState;
     private List<SupporterBadge> shown = java.util.Collections.emptyList();
     private SupporterBadge shownMain;
@@ -57,6 +59,8 @@ public final class SealCollectionActivity extends BaseFragment {
         BadgesRepository.INSTANCE.addListener(listener);
         SealPreferences.refresh();
         NewYearClaims.refresh();
+        SealTransferLedger.refresh();
+        transferUi = new SealTransferUi(this, owner);
         return true;
     }
 
@@ -99,6 +103,7 @@ public final class SealCollectionActivity extends BaseFragment {
     @Override public void onResume() {
         super.onResume();
         NewYearClaims.refresh();
+        SealTransferLedger.refresh();
         render(false);
     }
 
@@ -109,9 +114,11 @@ public final class SealCollectionActivity extends BaseFragment {
         SupporterBadge main = peer == null ? null : BadgesRepository.INSTANCE.firstCollectible(owner);
         List<SupporterBadge> profile = peer == null ? java.util.Collections.emptyList() : BadgesRepository.INSTANCE.profileCollectionOf(owner);
         NewYearClaims.State campaignState = NewYearClaims.state();
+        boolean transferReady = BadgesRepository.INSTANCE.transferOwnershipReady();
         if (!force && collection.equals(shown) && Objects.equals(main, shownMain) && profile.equals(shownProfile)
-                && campaignState == shownCampaignState) return;
+                && campaignState == shownCampaignState && transferReady == shownTransferReady) return;
         shownCampaignState = campaignState;
+        shownTransferReady = transferReady;
         shown = collection;
         shownMain = main;
         shownProfile = profile;
@@ -127,6 +134,21 @@ public final class SealCollectionActivity extends BaseFragment {
             TextView info = ExpressiveStyle.label(context, tr("В чатах видна главная печать. В профиле можно носить до трёх одновременно. Выбор сохраняется для аккаунта.",
                     "Your main seal appears in chats. Wear up to three in your profile. Choices are saved for your account."), 14, colors.secondary, false);
             content.addView(info, ExpressiveStyle.row(-1, -2, 0, 10));
+        }
+        if (SealTransferProof.configured() && peer != null) {
+            if (!transferReady) {
+                content.addView(ExpressiveStyle.label(context, tr("Проверяем актуальное владение передаваемыми печатями. Они временно скрыты; сохранённый выбор не изменён.",
+                        "Verifying current ownership of transferable seals. They are temporarily hidden; saved choices have not changed."), 14, colors.secondary, false),
+                        ExpressiveStyle.row(-1, -2, 0, 10));
+                TextView retry = button(context, tr("Повторить проверку", "Retry ownership check"), false);
+                retry.setOnClickListener(v -> SealTransferLedger.refresh(true));
+                content.addView(retry, ExpressiveStyle.row(-1, -2, 0, 8));
+            }
+            if (own() && transferUi != null) {
+                TextView gifts = button(context, tr("Подарки печатей", "Seal gifts"), false);
+                gifts.setOnClickListener(v -> transferUi.openInbox());
+                content.addView(gifts, ExpressiveStyle.row(-1, -2, 0, 12));
+            }
         }
         if (own() && peer != null && NewYearClaims.configured()
                 && collection.stream().noneMatch(badge -> badge.kind == SupporterBadge.Kind.TREE)) {
@@ -303,6 +325,11 @@ public final class SealCollectionActivity extends BaseFragment {
                     tr("Добавить в профиль", "Add to profile"));
             profile.setOnClickListener(v -> toggleProfile(badge));
             tile.addView(profile, ExpressiveStyle.row(-1, -2, 0, 6));
+            if (SealTransferProof.configured() && SealTransferProof.transferable(badge.kind) && transferUi != null) {
+                TextView gift = button(context, tr("Подарить", "Gift"), false);
+                gift.setOnClickListener(v -> transferUi.beginOffer(badge));
+                tile.addView(gift, ExpressiveStyle.row(-1, -2, 0, 6));
+            }
         } else if (shownProfile.contains(badge)) {
             TextView worn = ExpressiveStyle.label(context, tr("В профиле", "In profile"), 13, colors.primary, true);
             worn.setGravity(Gravity.CENTER);
@@ -322,15 +349,27 @@ public final class SealCollectionActivity extends BaseFragment {
         return text;
     }
 
+    private boolean transferReadyForChoice() {
+        if (BadgesRepository.INSTANCE.transferOwnershipReady()) return true;
+        SealTransferLedger.refresh(true);
+        if (getParentActivity() != null) showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(tr("Проверка владения", "Checking ownership"))
+                .setMessage(tr("Подожди подтверждения владения печатями. Твой выбор сохранён.", "Wait for seal ownership verification. Your choices are preserved."))
+                .setPositiveButton("OK", null).create());
+        return false;
+    }
+
     private void choose(SupporterBadge badge) {
+        if (!transferReadyForChoice()) return;
         if (busy || !own() || peer() == null || !badge.equals(BadgesRepository.INSTANCE.collectibleOf(owner, badge.kind.displayId))) return;
         withSession(() -> publish(badge));
     }
 
     private void toggleProfile(SupporterBadge badge) {
+        if (!transferReadyForChoice()) return;
         if (busy || !own() || peer() == null || !badge.equals(BadgesRepository.INSTANCE.collectibleOf(owner, badge.kind.displayId))) return;
         withSession(() -> {
-            if (busy || !own() || peer() == null || !badge.equals(BadgesRepository.INSTANCE.collectibleOf(owner, badge.kind.displayId))) return;
+            if (!transferReadyForChoice() || busy || !own() || peer() == null || !badge.equals(BadgesRepository.INSTANCE.collectibleOf(owner, badge.kind.displayId))) return;
             ArrayList<SupporterBadge> selected = new ArrayList<>(BadgesRepository.INSTANCE.profileCollectionOf(owner));
             if (!selected.remove(badge)) {
                 if (selected.size() >= 3) {
@@ -382,6 +421,7 @@ public final class SealCollectionActivity extends BaseFragment {
     }
 
     private void publish(SupporterBadge badge) {
+        if (!transferReadyForChoice()) return;
         if (busy || !own() || peer() == null) return;
         busy = true;
         SealPreferences.select(currentAccount, owner, badge, (data, error) -> {

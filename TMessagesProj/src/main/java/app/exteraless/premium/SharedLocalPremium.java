@@ -770,6 +770,13 @@ public final class SharedLocalPremium {
         requestForAccount(account, "/v1/seals/new-year/claim", new JSONObject(), true, result);
     }
 
+    public static void requestSealTransfers(int account, String action, JSONObject body, GiftResult result) {
+        if (!(("proof".equals(action) || "inbox".equals(action)) && body == null)
+                && !(("offer".equals(action) || "accept".equals(action) || "decline".equals(action) || "cancel".equals(action)) && body != null))
+            throw new IllegalArgumentException("Invalid seal transfer operation");
+        requestForAccount(account, "/v1/seals/transfers/" + action, body, !"proof".equals(action), result);
+    }
+
     static void requestReactions(int account, long peer, JSONObject body, GiftResult result) {
         requestForAccount(account, "/v1/reactions/" + peer, body, true, result);
     }

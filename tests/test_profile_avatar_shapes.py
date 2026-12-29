@@ -211,7 +211,9 @@ def test_shape_picker_and_both_headers_share_the_localized_contours():
     for retired in ("Oval","Drop","FourPetals","Triangle","InvertedTriangle","Shield","Arch","Pill","VerticalPill","Leaf","Pebble","Cloud","Sparkle","Trapezoid"):
         assert "ProfileAvatarShape"+retired not in labels
     assert "preview.selectShape(id)" in picker and "setPositiveButton" in picker
-    assert "BuiltInFeatures.setProfileAvatarShape(selected[0]);" in picker
+    native, staged = picker.split("public static AlertDialog createStaged(", 1)
+    assert "BuiltInFeatures.setProfileAvatarShape(shape);" in native
+    assert "onSelected.accept(selected[0]);" in staged and "BuiltInFeatures.setProfileAvatarShape" not in staged
     profile = (MAIN / "java/org/telegram/ui/ProfileActivity.java").read_text()
     assert "new ProfileAvatarShape.Morph(effectiveStudioShape()" in profile
     assert "profileStudioShape == ProfileStudioDraft.INHERIT ? BuiltInFeatures.profileAvatarShape() : profileStudioShape" in profile

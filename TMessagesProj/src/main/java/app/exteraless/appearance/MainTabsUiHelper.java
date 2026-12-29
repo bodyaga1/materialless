@@ -220,7 +220,7 @@ public final class MainTabsUiHelper {
     }
 
     public static void applyMaterial3MainTabStyle(TextView textView, BoolAnimator animator) {
-        animator.setDuration(MaterialMotion.EMPHASIS);
+        animator.setDuration(MaterialMotion.duration(MaterialMotion.EMPHASIS));
         animator.setInterpolator(CubicBezierInterpolator.Emphasized);
         textView.setIncludeFontPadding(false);
         textView.setLetterSpacing(0.012f);
@@ -229,9 +229,11 @@ public final class MainTabsUiHelper {
 
     public static void setMaterial3MainTabSelected(BoolAnimator selected, BoolAnimator background, boolean value, boolean animated) {
         animated &= MaterialMotion.enabled();
+        selected.setDuration(MaterialMotion.duration(MaterialMotion.EMPHASIS));
+        selected.setInterpolator(MaterialMotion.easing(CubicBezierInterpolator.Emphasized));
+        background.setDuration(MaterialMotion.duration(value ? MaterialMotion.ENTER : MaterialMotion.EXIT));
+        background.setInterpolator(MaterialMotion.easing(value ? CubicBezierInterpolator.Emphasized : CubicBezierInterpolator.EmphasizedAccelerate));
         selected.setValue(value, animated);
-        background.setDuration(value ? MaterialMotion.ENTER : MaterialMotion.EXIT);
-        background.setInterpolator(value ? CubicBezierInterpolator.Emphasized : CubicBezierInterpolator.EmphasizedAccelerate);
         background.setValue(value, animated);
     }
 

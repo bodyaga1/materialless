@@ -29,6 +29,7 @@ def test_add_action_uses_shared_press_motion_without_intercepting_list_taps():
     assert 'v.setPressed(false)' in detached and 'bar.jumpDrawablesToCurrentState()' in detached
     shared = java_block(motion, "public static void pressCard(View view, boolean passive)")
     assert 'if (!enabled()) return;' in shared
-    assert 'ScaleStateListAnimator.apply(view, .06f, .9f)' in shared
+    assert 'applyPress(view, .06f, .9f)' in shared
+    assert 'ScaleStateListAnimator.reset(view)' in java_block(motion, 'public static void applyPress(')
     assert 'if (!passive) return;' in shared
     assert 'expressiveProfile.addMember(mContext) : expressiveProfile.addContact(mContext)' in profile

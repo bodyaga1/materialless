@@ -16,6 +16,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -47,8 +48,10 @@ final class SupporterSealView extends View {
     private static final int RINGS = 4;
     private static final float[] Z = {SupporterSealGeometry.HALF_DEPTH, .065f, -.065f, -SupporterSealGeometry.HALF_DEPTH};
     private static final float[] RADIUS = {1f, 1.018f, 1.018f, 1f};
-    // A thinner bevel suits the elongated wood-and-metal instruments.
-    private static final float[] GUITAR_Z = {.064f, .054f, -.054f, -.064f};
+    private final GuitarEdgeGeometry guitarEdge;
+    private final float[] guitarVertices;
+    private final int[] guitarColors;
+    private final short[] guitarTriangles;
     private final SupporterSealGeometry geometry = new SupporterSealGeometry();
     private final float[][] rings;
     private final float[] corners = new float[12], destination = new float[8], source = new float[8];
@@ -110,7 +113,7 @@ final class SupporterSealView extends View {
         this.kind = kind;
         guitar = kind == SupporterBadge.Kind.GUITAR_YUI || kind == SupporterBadge.Kind.GUITAR_MIO
                 || kind == SupporterBadge.Kind.GUITAR_AZUSA;
-        meshDepth = guitar ? GUITAR_Z : Z;
+        meshDepth = guitar ? GuitarEdgeGeometry.Z : Z;
         this.resourcesProvider = resourcesProvider;
         outline = switch (kind) {
             case TREE -> CollectibleTreeOutline.OUTLINE;
@@ -118,9 +121,14 @@ final class SupporterSealView extends View {
             case GUITAR_YUI -> CollectibleGuitarOutline.YUI;
             case GUITAR_MIO -> CollectibleGuitarOutline.MIO;
             case GUITAR_AZUSA -> CollectibleGuitarOutline.AZUSA;
+            case PIONEER -> CollectiblePioneerOutline.OUTLINE;
             default -> SupporterSealGeometry.OUTLINE;
         };
         N = outline.length / 2;
+        guitarEdge = guitar ? new GuitarEdgeGeometry(outline) : null;
+        guitarVertices = guitar ? new float[RINGS * N * 2] : null;
+        guitarColors = guitar ? new int[RINGS * N] : null;
+        guitarTriangles = guitar ? new short[(RINGS - 1) * N * 6] : null;
         rings = new float[RINGS][N * 3];
         sideOrder = new int[N * (RINGS - 1)];
         depth = new float[sideOrder.length];
@@ -440,8 +448,15 @@ final class SupporterSealView extends View {
         }
         for (int ring = 0; ring < RINGS; ring++) {
             for (int i = 0; i < N; i++) {
-                geometry.project(outline[i * 2] * RADIUS[ring],
-                        outline[i * 2 + 1] * RADIUS[ring], meshDepth[ring], rings[ring], 3 * i);
+                float x = guitar ? guitarEdge.x(ring, i) : outline[i * 2] * RADIUS[ring];
+                float y = guitar ? guitarEdge.y(ring, i) : outline[i * 2 + 1] * RADIUS[ring];
+                geometry.project(x, y, meshDepth[ring], rings[ring], 3 * i);
+                if (guitar) {
+                    int vertex = ring * N + i;
+                    guitarVertices[vertex * 2] = rings[ring][i * 3];
+                    guitarVertices[vertex * 2 + 1] = rings[ring][i * 3 + 1];
+                    guitarColors[vertex] = mixShade(guitarEdgeColor(ring), guitarEdge.light(geometry, ring, i));
+                }
             }
         }
         // Cull back-facing quads, then paint the visible bevels and rim far to near.
@@ -455,18 +470,18 @@ final class SupporterSealView extends View {
                 if (cross <= 0) continue;
                 int id = ring * N + i;
                 depth[id] = (a[p + 2] + a[q + 2] + b[p + 2] + b[q + 2]) * .25f;
-                int next = (i + 1) % N;
-                float x = outline[2 * i], y = outline[2 * i + 1];
-                float light = geometry.edgeLight(outline[2 * next] - x, outline[2 * next + 1] - y,
-                        RADIUS[ring + 1] - RADIUS[ring], meshDepth[ring + 1] - meshDepth[ring], x, y);
-                int base = switch (kind) {
-                    case ORBIT -> ring == 1 ? 0xff44336c : 0xff8873b8;
-                    case GUITAR_YUI -> ring == 1 ? 0xff562622 : 0xffbd8051;
-                    case GUITAR_MIO -> ring == 1 ? 0xff32251f : 0xff806050;
-                    case GUITAR_AZUSA -> ring == 1 ? 0xff4c1229 : 0xffb16478;
-                    default -> ring == 1 ? 0xff794724 : 0xffb77d4b;
-                };
-                shade[id] = mixShade(base, light);
+                if (!guitar) {
+                    int next = (i + 1) % N;
+                    float x = outline[2 * i], y = outline[2 * i + 1];
+                    float light = geometry.edgeLight(outline[2 * next] - x, outline[2 * next + 1] - y,
+                            RADIUS[ring + 1] - RADIUS[ring], meshDepth[ring + 1] - meshDepth[ring], x, y);
+                    int base = switch (kind) {
+                        case ORBIT -> ring == 1 ? 0xff44336c : 0xff8873b8;
+                        case PIONEER -> ring == 1 ? 0xff795022 : 0xffd9a95e;
+                        default -> ring == 1 ? 0xff794724 : 0xffb77d4b;
+                    };
+                    shade[id] = mixShade(base, light);
+                }
                 int at = visible++;
                 while (at > 0 && depth[sideOrder[at - 1]] > depth[id]) {
                     sideOrder[at] = sideOrder[at - 1]; at--;
@@ -474,23 +489,71 @@ final class SupporterSealView extends View {
                 sideOrder[at] = id;
             }
         }
-        for (int j = 0; j < visible; j++) {
-            int id = sideOrder[j], ring = id / N, i = id % N;
-            int p = i * 3, q = ((i + 1) % N) * 3;
-            float[] a = rings[ring], b = rings[ring + 1];
-            path.rewind();
-            path.moveTo(a[p], a[p + 1]); path.lineTo(b[p], b[p + 1]);
-            path.lineTo(b[q], b[q + 1]); path.lineTo(a[q], a[q + 1]); path.close();
-            paint.setColor(shade[id]);
-            paint.setStyle(Paint.Style.FILL_AND_STROKE);
-            paint.setStrokeWidth(.003f); // seal subpixel gaps between adjoining faces
-            canvas.drawPath(path, paint);
+        if (guitar && (!canvas.isHardwareAccelerated() || Build.VERSION.SDK_INT >= 29)) {
+            // A single, depth-ordered, shared-vertex mesh gives continuous
+            // interpolated lighting. Independent stroked quads used to leave
+            // vertical stripes along the neck and body during rotation.
+            for (int j = 0; j < visible; j++) {
+                int id = sideOrder[j];
+                GuitarEdgeGeometry.quad(guitarTriangles, j * 6, id / N, id % N, N);
+            }
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.WHITE);
+            if (visible > 0) canvas.drawVertices(Canvas.VertexMode.TRIANGLES, guitarVertices.length, guitarVertices, 0,
+                    null, 0, guitarColors, 0, guitarTriangles, 0, visible * 6, paint);
+        } else {
+            for (int j = 0; j < visible; j++) {
+                int id = sideOrder[j], ring = id / N, i = id % N;
+                int p = i * 3, q = ((i + 1) % N) * 3;
+                float[] a = rings[ring], b = rings[ring + 1];
+                path.rewind();
+                path.moveTo(a[p], a[p + 1]); path.lineTo(b[p], b[p + 1]);
+                path.lineTo(b[q], b[q + 1]); path.lineTo(a[q], a[q + 1]); path.close();
+                if (guitar) {
+                    int next = (i + 1) % N;
+                    int near = ColorUtils.blendARGB(guitarColors[ring * N + i], guitarColors[ring * N + next], .5f);
+                    int far = ColorUtils.blendARGB(guitarColors[(ring + 1) * N + i], guitarColors[(ring + 1) * N + next], .5f);
+                    paint.setColor(ColorUtils.blendARGB(near, far, .5f));
+                } else paint.setColor(shade[id]);
+                paint.setStyle(Paint.Style.FILL_AND_STROKE);
+                paint.setStrokeWidth(.003f); // seal subpixel gaps between adjoining faces
+                canvas.drawPath(path, paint);
+            }
         }
         paint.setStyle(Paint.Style.FILL);
         float facing = geometry.frontFacing();
-        if (Math.abs(facing) > .003f) drawFace(canvas, facing > 0);
+        if (Math.abs(facing) > .003f) {
+            if (guitar) drawGuitarFaceUnderlay(canvas, facing > 0);
+            drawFace(canvas, facing > 0);
+        }
         if (kind == SupporterBadge.Kind.ORBIT) drawOrbit(canvas, orbitNear, true);
         canvas.restore();
+    }
+
+    /** Seal the shared face/side boundary beneath the transparent bitmap
+     * fringe. One AA path, not separately stroked wall polygons. */
+    private void drawGuitarFaceUnderlay(Canvas canvas, boolean front) {
+        float[] rim = rings[front ? 0 : RINGS - 1];
+        path.rewind();
+        path.moveTo(rim[0], rim[1]);
+        for (int i = 1; i < N; i++) path.lineTo(rim[i * 3], rim[i * 3 + 1]);
+        path.close();
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(mixShade(guitarEdgeColor(front ? 0 : RINGS - 1),
+                geometry.normalLight(0f, 0f, front ? 1f : -1f)));
+        canvas.drawPath(path, paint);
+    }
+
+    /** Wood/lacquer transitions smoothly from the rounded face lip to the
+     * body wall; neighbouring bevel and wall vertices use the same colors. */
+    private int guitarEdgeColor(int ring) {
+        boolean lip = ring == 0 || ring == RINGS - 1;
+        return switch (kind) {
+            case GUITAR_YUI -> lip ? 0xff9a5637 : 0xff562622;
+            case GUITAR_MIO -> lip ? 0xff594133 : 0xff32251f;
+            case GUITAR_AZUSA -> lip ? 0xff85374b : 0xff4c1229;
+            default -> 0xff794724;
+        };
     }
 
     private void drawFace(Canvas canvas, boolean front) {
@@ -514,7 +577,8 @@ final class SupporterSealView extends View {
         float specular = kind == SupporterBadge.Kind.SUPPORTER ? 0f
                 : geometry.normalSpecular(0f, 0f, normalZ, kind == SupporterBadge.Kind.TREE ? 8f : guitar ? 26f : 20f);
         // Clear-coated guitar lacquer receives a stronger, tighter moving highlight.
-        int lighting = Math.round(32f * (guitar ? .76f * diffuse + .24f * specular : .90f * diffuse + .10f * specular));
+        boolean polished = guitar || kind == SupporterBadge.Kind.PIONEER;
+        int lighting = Math.round(32f * (polished ? .76f * diffuse + .24f * specular : .90f * diffuse + .10f * specular));
         lighting = Math.max(0, Math.min(faceLighting.length - 1, lighting));
         if (faceLighting[lighting] == null) {
             // Warm bounced light on baked dough, gentle cool glaze on the tree
@@ -534,6 +598,8 @@ final class SupporterSealView extends View {
                         Color.rgb(Math.round(21f * highlight), Math.round(24f * highlight), Math.round(28f * highlight)));
                 case GUITAR_AZUSA -> new LightingColorFilter(Color.rgb(lacquerMultiply + 3, lacquerMultiply - 2, lacquerMultiply),
                         Color.rgb(Math.round(26f * highlight), Math.round(20f * highlight), Math.round(24f * highlight)));
+                case PIONEER -> new LightingColorFilter(Color.rgb(lacquerMultiply + 3, lacquerMultiply, lacquerMultiply - 1),
+                        Color.rgb(Math.round(28f * highlight), Math.round(24f * highlight), Math.round(15f * highlight)));
                 default -> new LightingColorFilter(Color.rgb(multiply + 5, multiply, multiply - 5),
                         Color.rgb(Math.round(11f * highlight), Math.round(7f * highlight), Math.round(3f * highlight)));
             };
@@ -544,15 +610,16 @@ final class SupporterSealView extends View {
             canvas.save();
             canvas.concat(matrix);
             // The dark well and both inset bevel walls are projected with the rear face.
-            paint.setColor(guitar ? 0xff201219 : kind == SupporterBadge.Kind.ORBIT ? 0xff1a1033 : 0xff22120b);
+            paint.setColor(guitar ? 0xff201219 : kind == SupporterBadge.Kind.ORBIT ? 0xff1a1033 : kind == SupporterBadge.Kind.PIONEER ? 0xff061d21 : 0xff22120b);
             canvas.drawPath(engraving, paint);
-            paint.setColor(guitar ? 0xff100a0d : kind == SupporterBadge.Kind.ORBIT ? 0xff0b071a : 0xff0f0704);
+            paint.setColor(guitar ? 0xff100a0d : kind == SupporterBadge.Kind.ORBIT ? 0xff0b071a : kind == SupporterBadge.Kind.PIONEER ? 0xff031014 : 0xff0f0704);
             canvas.drawPath(engravingShadow, paint);
             paint.setColor(switch (kind) {
                 case ORBIT -> 0xffac99de;
                 case GUITAR_YUI -> 0xffd6a063;
                 case GUITAR_MIO -> 0xffb5a090;
                 case GUITAR_AZUSA -> 0xffd58f9e;
+                case PIONEER -> 0xffd5b77c;
                 default -> 0xff9a663e;
             });
             canvas.drawPath(engravingHighlight, paint);
@@ -575,6 +642,8 @@ final class SupporterSealView extends View {
                 default -> CollectibleGuitarOutline.AZUSA_ENGRAVING;
             };
             appendGlyphAt(number, w * anchor[0], h * anchor[1], h * anchor[3], w * anchor[2]);
+        } else if (kind == SupporterBadge.Kind.PIONEER) {
+            appendGlyph(number, w, h * .5f, h * .10f, w * .33f);
         } else {
             appendGlyph(number, w, h * .5f, h * .115f, w * .41f);
         }
@@ -787,6 +856,8 @@ final class SupporterSealView extends View {
                 default -> 0xffff9caf;
             };
             color = ColorUtils.blendARGB(color, instrumentColor, .68f);
+        } else if (kind == SupporterBadge.Kind.PIONEER) {
+            color = ColorUtils.blendARGB(color, 0xffffd78d, .72f);
         }
         ambientPaint.setStyle(Paint.Style.FILL);
         for (SupporterSealGeometry.StarField.Star star : stars.stars) {

@@ -494,7 +494,8 @@ class Build{static class VERSION{static final int SDK_INT=28;}}
 class TextUtils{static boolean equals(CharSequence a,CharSequence b){return Objects.equals(a,b);}}
 class OnboardingPersonalization{
     static class Draft{}
-    final LinearLayout root=new LinearLayout(),previewPanel=new LinearLayout(),advancedOptions=new LinearLayout(),appearanceOptions=new LinearLayout();final View preview=new View();final TextView previewLabel=new TextView(24),quickPreviewLink,advancedPreviewLink;final Context context;final ExpressiveStyle colors=new ExpressiveStyle();final List<View> rows=new ArrayList<>(),readingAnchors;Runnable readingInteractionCallback,onDraftChanged;java.util.function.Consumer<View> previewReturnCallback;
+    final LinearLayout root=new LinearLayout(),previewPanel=new LinearLayout(),advancedOptions=new LinearLayout(),appearanceOptions=new LinearLayout(),shapeOptions=new LinearLayout();final View preview=new View();final TextView previewLabel=new TextView(24),quickPreviewLink,advancedPreviewLink;final Context context;final ExpressiveStyle colors=new ExpressiveStyle();final List<View> rows=new ArrayList<>(),readingAnchors;Runnable readingInteractionCallback,onDraftChanged;java.util.function.Consumer<View> previewReturnCallback;
+    OnboardingPersonalization(Context context,Object provider,Draft draft,Object host){this(context,provider,draft);}
     OnboardingPersonalization(Context context,Object provider,Draft draft){
         this.context=context;previewPanel.addView(preview,new LinearLayout.LayoutParams(-1,PREVIEW_COMPACT_DP));
         previewPanel.addView(previewLabel,new LinearLayout.LayoutParams(-1,-2));root.addView(previewPanel);

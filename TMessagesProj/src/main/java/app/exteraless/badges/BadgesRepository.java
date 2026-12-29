@@ -19,6 +19,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -53,11 +54,16 @@ public final class BadgesRepository {
         return seal != null && seal.kind.isGuitar();
     }
 
-    /** Legacy ordinary/collectible slots remain independent from the guitar set. */
+    private static boolean isPioneer(Badge badge) {
+        SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
+        return seal != null && seal.kind == SupporterBadge.Kind.PIONEER;
+    }
+
+    /** Legacy ordinary/collectible slots remain independent from dedicated seal records. */
     public static int legacyBadgeCount(Entry entry) {
         if (entry == null) return 0;
         int count = 0;
-        for (Badge badge : entry.badges) if (!isGuitar(badge)) count++;
+        for (Badge badge : entry.badges) if (!isGuitar(badge) && !isPioneer(badge)) count++;
         return count;
     }
 
@@ -103,13 +109,22 @@ public final class BadgesRepository {
     // Keep each signed v1 wire record at three badges so installed v1 clients
     // verify the same canonical bytes. A disjoint range holds guitar seals.
     private static final long OVERFLOW_BASE = Long.MIN_VALUE + 2 * CLIENT_USER_ID_LIMIT;
+    private static final long PIONEER_BASE = Long.MIN_VALUE + 3 * CLIENT_USER_ID_LIMIT;
 
-    private static boolean isOverflowRecord(long id) {
+    private static boolean isGuitarRecord(long id) {
         return id >= OVERFLOW_BASE && id < OVERFLOW_BASE + CLIENT_USER_ID_LIMIT;
     }
 
+    private static boolean isPioneerRecord(long id) {
+        return id >= PIONEER_BASE && id < PIONEER_BASE + CLIENT_USER_ID_LIMIT;
+    }
+
+    private static boolean isOverflowRecord(long id) {
+        return isGuitarRecord(id) || isPioneerRecord(id);
+    }
+
     private static long overflowOwner(long id) {
-        return id - OVERFLOW_BASE;
+        return id - (isPioneerRecord(id) ? PIONEER_BASE : OVERFLOW_BASE);
     }
 
     private static boolean isInternalRecord(long id) {
@@ -119,6 +134,10 @@ public final class BadgesRepository {
 
     private final HashSet<Long> deniedClientUsers = new HashSet<>();
     private final HashMap<Long, EnumMap<SupporterBadge.Kind, SupporterBadge>> officialSupporters = new HashMap<>();
+    private String officialCatalogueFingerprint = "";
+    private long officialCatalogueRevision;
+    private SealTransferProof cachedTransferProof;
+    private final HashMap<Long, EnumMap<SupporterBadge.Kind, SupporterBadge>> transferOwners = new HashMap<>();
     private final TreeMap<Long, Entry> entries = new TreeMap<>();
     private final ArrayDeque<Publication> publications = new ArrayDeque<>();
     private Download download;
@@ -142,6 +161,7 @@ public final class BadgesRepository {
             }
             SealPreferences.refresh();
             NewYearClaims.refresh();
+            SealTransferLedger.refresh();
             AndroidUtilities.runOnUIThread(this, 30_000);
         }
     };
@@ -165,6 +185,7 @@ public final class BadgesRepository {
         refresh(null);
         SealPreferences.refresh();
         NewYearClaims.refresh();
+        SealTransferLedger.refresh();
         AndroidUtilities.runOnUIThread(autoTick, 30_000);
     }
 
@@ -211,7 +232,8 @@ public final class BadgesRepository {
         for (Badge b : e == null ? Collections.<Badge>emptyList() : e.badges) {
             if (SupporterBadge.reserved(b.documentId, b.text)) {
                 SupporterBadge supporter = SupporterBadge.parse(b.documentId, b.text);
-                if (supporter != null && supporter.equals(verifiedSupporter(id, supporter.kind))) {
+                if (supporter != null && supporter.equals(verifiedSupporter(id, supporter.kind))
+                        && !(SealTransferProof.configured() && SealTransferProof.transferable(supporter.kind))) {
                     result.add(new BadgeDTO(supporter.kind.displayId, supporter.caption()));
                     hasTree |= supporter.kind == SupporterBadge.Kind.TREE;
                 }
@@ -222,6 +244,11 @@ public final class BadgesRepository {
         if (!hasTree) {
             SupporterBadge tree = campaignTree(id);
             if (tree != null) result.add(new BadgeDTO(tree.kind.displayId, tree.caption()));
+        }
+        if (SealTransferProof.configured()) for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
+            if (!SealTransferProof.transferable(kind)) continue;
+            SupporterBadge seal = transferredCollectible(id, kind);
+            if (seal != null) result.add(new BadgeDTO(seal.kind.displayId, seal.caption()));
         }
         return Collections.unmodifiableList(result);
     }
@@ -242,6 +269,7 @@ public final class BadgesRepository {
         initialize();
         SupporterBadge.Kind kind = SupporterBadge.Kind.fromDisplayId(displayId);
         if (kind == null) return null;
+        if (SealTransferProof.configured() && SealTransferProof.transferable(kind)) return transferredCollectible(id, kind);
         SupporterBadge verified = verifiedSupporter(id, kind);
         Entry current = entries.get(id);
         if (verified != null && current != null) {
@@ -250,6 +278,49 @@ public final class BadgesRepository {
             }
         }
         return kind == SupporterBadge.Kind.TREE ? campaignTree(id) : null;
+    }
+
+    synchronized boolean transferOwnershipReady() {
+        return !SealTransferProof.configured() || SealTransferLedger.current(officialCatalogueFingerprint, officialCatalogueRevision) != null;
+    }
+
+    private SupporterBadge transferredCollectible(long id, SupporterBadge.Kind kind) {
+        SealTransferProof proof = SealTransferLedger.current(officialCatalogueFingerprint, officialCatalogueRevision);
+        // An expired, incomplete or mismatched overlay never shows an original
+        // source and a new holder from different snapshots.
+        if (proof == null) return null;
+        if (cachedTransferProof != proof) {
+            cachedTransferProof = proof;
+            transferOwners.clear();
+            HashSet<String> duplicates = new HashSet<>();
+            for (var origin : officialSupporters.entrySet()) {
+                Entry source = entries.get(origin.getKey());
+                if (source == null) continue;
+                for (SupporterBadge seal : origin.getValue().values()) {
+                    if (!SealTransferProof.transferable(seal.kind)) continue;
+                    boolean stillPresent = false;
+                    for (Badge badge : source.badges) if (seal.equals(SupporterBadge.parse(badge.documentId, badge.text))) {
+                        stillPresent = true;
+                        break;
+                    }
+                    if (!stillPresent) continue;
+                    long holder = proof.holder(origin.getKey(), seal);
+                    if (!validClientUserId(holder)) continue;
+                    String slot = holder + "|" + seal.kind;
+                    EnumMap<SupporterBadge.Kind, SupporterBadge> owned = transferOwners.computeIfAbsent(holder,
+                            ignored -> new EnumMap<>(SupporterBadge.Kind.class));
+                    // Even a conflicting signed overlay never displays two
+                    // same-kind seals for the recipient.
+                    if (duplicates.contains(slot)) continue;
+                    if (owned.put(seal.kind, seal) != null) {
+                        owned.remove(seal.kind);
+                        duplicates.add(slot);
+                    }
+                }
+            }
+        }
+        EnumMap<SupporterBadge.Kind, SupporterBadge> owned = transferOwners.get(id);
+        return owned == null ? null : owned.get(kind);
     }
 
     private SupporterBadge campaignTree(long id) {
@@ -351,11 +422,25 @@ public final class BadgesRepository {
 
     /** Manual issuance through the existing owner's signed publication workflow. */
     public synchronized boolean grantSupporter(long id, SupporterBadge supporter) {
+        if (supporter == null || supporter.kind == SupporterBadge.Kind.PIONEER) return false;
+        return grantVerifiedSeal(id, supporter);
+    }
+
+    /**
+     * Only the catalogue signing owner can issue this distinction after personally
+     * reviewing dated evidence of the account's early participation. No telemetry,
+     * installation token, self-report or local flag is treated as proof.
+     */
+    public synchronized boolean grantPioneerAfterVerification(long id, SupporterBadge pioneer) {
+        return pioneer != null && pioneer.kind == SupporterBadge.Kind.PIONEER && grantVerifiedSeal(id, pioneer);
+    }
+
+    private boolean grantVerifiedSeal(long id, SupporterBadge supporter) {
         initialize();
         if (!BadgesConfig.canPublishClientAccess() || !validClientUserId(id) || supporter == null) return false;
         if (NewYearClaims.configured() && supporter.kind == SupporterBadge.Kind.TREE) return false;
         Entry old = entries.get(id);
-        if (!supporter.kind.isGuitar() && legacyBadgeCount(old) >= MAX_BADGES) return false;
+        if (!supporter.kind.isGuitar() && supporter.kind != SupporterBadge.Kind.PIONEER && legacyBadgeCount(old) >= MAX_BADGES) return false;
         for (Entry entry : entries.values()) {
             for (Badge badge : entry.badges) {
                 SupporterBadge existing = SupporterBadge.parse(badge.documentId, badge.text);
@@ -587,6 +672,7 @@ public final class BadgesRepository {
     }
 
     private void edited() {
+        cachedTransferProof = null;
         revision++;
         dirty = true;
         apply();
@@ -630,6 +716,7 @@ public final class BadgesRepository {
         final int minutes;
         final boolean authoritative;
         final TreeMap<Long, Entry> entries;
+        String fingerprint = "";
 
         Snapshot(String json, long updated, int minutes, boolean authoritative, TreeMap<Long, Entry> entries) {
             this.json = json;
@@ -678,7 +765,7 @@ public final class BadgesRepository {
         for (Entry entry : parsed.values()) {
             if (isInternalRecord(entry.id)) continue;
             ArrayList<Badge> legacy = new ArrayList<>(entry.badges);
-            legacy.removeIf(BadgesRepository::isGuitar);
+            legacy.removeIf(badge -> isGuitar(badge) || isPioneer(badge));
             if (legacy.isEmpty()) merged.remove(entry.id);
             else if (legacy.size() != entry.badges.size()) merged.put(entry.id, new Entry(entry.id, legacy));
         }
@@ -689,15 +776,32 @@ public final class BadgesRepository {
             if (!validClientUserId(owner)) continue;
             Entry base = merged.get(owner);
             ArrayList<Badge> list = base == null ? new ArrayList<>() : new ArrayList<>(base.badges);
+            boolean pioneerRecord = isPioneerRecord(entry.id);
+            if (pioneerRecord && entry.badges.size() != 1) continue;
             for (Badge badge : entry.badges) {
-                if (isGuitar(badge)) list.add(badge);
+                if (pioneerRecord ? isPioneer(badge) : isGuitar(badge)) list.add(badge);
             }
             if (!list.isEmpty()) merged.put(owner, new Entry(owner, list));
         }
-        return new Snapshot(json, updated, root.optInt("refresh", -1), authoritative, merged);
+        Snapshot snapshot = new Snapshot(json, updated, root.optInt("refresh", -1), authoritative, merged);
+        if (authoritative) snapshot.fingerprint = catalogueFingerprint(message);
+        return snapshot;
+    }
+
+    private static String catalogueFingerprint(String message) throws Exception {
+        byte[] bytes = MessageDigest.getInstance("SHA-256").digest(message.getBytes(StandardCharsets.UTF_8));
+        StringBuilder hex = new StringBuilder(64);
+        for (byte value : bytes) hex.append(Character.forDigit((value & 0xff) >>> 4, 16))
+                .append(Character.forDigit(value & 15, 16));
+        return hex.toString();
     }
 
     private void install(Snapshot snapshot) {
+        String fingerprint = snapshot.authoritative ? snapshot.fingerprint : "";
+        boolean catalogueChanged = !officialCatalogueFingerprint.equals(fingerprint) || officialCatalogueRevision != snapshot.updated;
+        officialCatalogueFingerprint = fingerprint;
+        officialCatalogueRevision = snapshot.updated;
+        cachedTransferProof = null;
         boolean changed = !canonical(0, entries.values()).equals(canonical(0, snapshot.entries.values()));
         updated = snapshot.updated;
         verifiedJson = snapshot.json;
@@ -706,7 +810,7 @@ public final class BadgesRepository {
         entries.putAll(snapshot.entries);
         apply();
         boolean supporterChanged = updateSupporters(snapshot);
-        if (updateClientAccess(snapshot) || changed || supporterChanged) notifyChanged();
+        if (updateClientAccess(snapshot) || changed || supporterChanged || SealTransferProof.configured() && catalogueChanged) notifyChanged();
     }
 
     private static String buildSigned(Publication publication, long updated) throws Exception {
@@ -718,13 +822,18 @@ public final class BadgesRepository {
         for (Entry entry : publication.entries.values()) {
             ArrayList<Badge> legacy = new ArrayList<>();
             ArrayList<Badge> guitars = new ArrayList<>();
-            for (Badge badge : entry.badges) (isGuitar(badge) ? guitars : legacy).add(badge);
-            if (legacy.size() > MAX_BADGES || guitars.size() > MAX_BADGES
-                    || !guitars.isEmpty() && !validClientUserId(entry.id)) throw new IOException("invalid badge capacity");
+            ArrayList<Badge> pioneers = new ArrayList<>();
+            for (Badge badge : entry.badges) (isPioneer(badge) ? pioneers : isGuitar(badge) ? guitars : legacy).add(badge);
+            if (legacy.size() > MAX_BADGES || guitars.size() > MAX_BADGES || pioneers.size() > 1
+                    || (!guitars.isEmpty() || !pioneers.isEmpty()) && !validClientUserId(entry.id)) throw new IOException("invalid badge capacity");
             if (!legacy.isEmpty()) wire.put(entry.id, new Entry(entry.id, legacy));
             if (!guitars.isEmpty()) {
                 long recordId = OVERFLOW_BASE + entry.id;
                 wire.put(recordId, new Entry(recordId, guitars));
+            }
+            if (!pioneers.isEmpty()) {
+                long recordId = PIONEER_BASE + entry.id;
+                wire.put(recordId, new Entry(recordId, pioneers));
             }
         }
         JSONArray users = new JSONArray();

@@ -396,6 +396,10 @@ class InterfaceFonts{
     static Preview previewForTest(String filename){try{File f=new File(directory(),filename);return new Preview(f,load(f),fontDigest(f));}catch(IOException e){return null;}}
 }
 class BuiltInFeatures{
+    static int profileAvatarShape(){return 2;} static int composerButtonShape(){return 0;}
+    static int profileAvatarPosition(){return 1;}
+    static boolean commitOnboardingShapes(Integer a,Integer c,Integer p){throw new AssertionError("old draft wrote new settings");}
+
     static boolean redesign=true;
     static boolean redesignsEnabled(){return redesign;}
     static boolean commitAppearanceBooleans(Boolean a,Boolean b,Boolean c,Boolean d){if(a!=null)redesign=a;return true;}
@@ -430,3 +434,8 @@ class ApplyHost{
 class Toast{static final int LENGTH_LONG=1;static final List<String> messages=new ArrayList<>();final String text;Toast(String value){text=value;}static Toast makeText(Object ignored,String text,int duration){return new Toast(text);}void show(){messages.add(text);}}
 class R{static class string{//RESOURCES
 }}
+
+class OnboardingMotionPanel { static boolean save(OnboardingPreferenceDraft.MotionChoices choices) { throw new AssertionError("old draft wrote animation choices"); } }
+
+class OnboardingPlayerPanel { static boolean save(int selected) { throw new AssertionError("old draft wrote player style"); } }
+class OnboardingMessageActionsPanel { static boolean save(String initial,String selected) { throw new AssertionError("old draft wrote menu options"); } }
