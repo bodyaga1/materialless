@@ -12,6 +12,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.find;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.util.Log;
 import android.view.MotionEvent;
@@ -778,6 +779,40 @@ public class ActionBarMenu extends LinearLayout {
             }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    }
+
+    void setCommentSearchContentAlpha(float alpha) {
+        for (int i = 0, count = getChildCount(); i < count; i++) {
+            if (getChildAt(i) instanceof ActionBarMenuItem item && item.isSearchField()
+                    && item.getSearchContainer() != null) {
+                item.getSearchContainer().setAlpha(alpha);
+            }
+        }
+    }
+
+    private boolean isSearchContent(View child) {
+        for (int i = 0, count = getChildCount(); i < count; i++) {
+            if (!(getChildAt(i) instanceof ActionBarMenuItem item) || !item.isSearchField()) continue;
+            View root = item.getSearchContainer();
+            while (root != null && root.getParent() != this) {
+                root = root.getParent() instanceof View ? (View) root.getParent() : null;
+            }
+            if (root == child) return true;
+        }
+        return false;
+    }
+
+    @Override
+    protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        if (parentActionBar != null && parentActionBar.isCommentSearchClipping() && isSearchContent(child)) {
+            canvas.save();
+            canvas.clipRect(Math.max(0f, parentActionBar.getTitlePlateVisibleLeft() - getX()), 0,
+                    Math.min(getWidth(), parentActionBar.getCommentSearchClipRight() - getX()), getHeight());
+            boolean drawn = super.drawChild(canvas, child, drawingTime);
+            canvas.restore();
+            return drawn;
+        }
+        return super.drawChild(canvas, child, drawingTime);
     }
 
     // Width the search field still occupies while it fades out after closing.

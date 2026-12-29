@@ -93,7 +93,7 @@ def test_actual_identity_and_premium_guard(tmp_path):
         import org.telegram.tgnet.TLObject;import com.exteragram.messenger.api.dto.BadgeDTO;import java.util.*;
         public class BadgesController {public static final BadgesController INSTANCE=new BadgesController();
         public final BadgeDTO first=new BadgeDTO(111,"Developer");public int reads;
-        public List<BadgeDTO> getBadges(TLObject obj){reads++;return List.of(first,new BadgeDTO(112,"Second"),new BadgeDTO(113,"Third"),new BadgeDTO(114,"Extra"));}}""")
+        public List<BadgeDTO> getProfileBadges(TLObject obj){reads++;return List.of(first,new BadgeDTO(112,"Second"),new BadgeDTO(113,"Third"),new BadgeDTO(114,"Extra"));}}""")
     add("app/exteraless/settingslist/IdentityProbe.java", """package app.exteraless.settingslist;
         import org.telegram.tgnet.TLRPC;
         import app.exteraless.premium.SharedLocalPremium;import app.exteraless.gifts.MateriallessGifts;

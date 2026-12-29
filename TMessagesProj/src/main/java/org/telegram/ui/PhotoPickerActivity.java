@@ -218,6 +218,7 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
 
     private PhotoPickerActivityDelegate delegate;
     private PhotoPickerActivitySearchDelegate searchDelegate;
+    private Runnable pendingAvatarTap;
 
     private final int dialogBackgroundKey;
     private final int textKey;
@@ -313,6 +314,13 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
                     break;
                 }
             }
+        }
+
+        @Override
+        public void onClose() {
+            Runnable tap = pendingAvatarTap;
+            pendingAvatarTap = null;
+            if (tap != null) AndroidUtilities.runOnUIThread(tap);
         }
 
         @Override
@@ -487,6 +495,7 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
 
     @Override
     public void onFragmentDestroy() {
+        pendingAvatarTap = null;
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.closeChats);
         if (imageReqId != 0) {
             ConnectionsManager.getInstance(currentAccount).cancelRequest(imageReqId, true);
@@ -785,7 +794,14 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
         ThemeBind.backgroundColor(sizeNotifierFrameLayout, dialogBackgroundKey);
         fragmentView = sizeNotifierFrameLayout;
 
-        listView = new RecyclerListView(context);
+        listView = new RecyclerListView(context) {
+            @Override
+            protected boolean allowSelectChildAtPosition(View child) {
+                // Let Android dispatch one complete touch stream to the clickable
+                // thumbnail. RecyclerView still intercepts vertical drags to scroll.
+                return !(child instanceof AvatarPickerCell) && super.allowSelectChildAtPosition(child);
+            }
+        };
         listView.setPadding(dp(ChatAttachAlertPhotoLayout.PADDING), AndroidUtilities.dp(ChatAttachAlertPhotoLayout.PADDING), dp(ChatAttachAlertPhotoLayout.PADDING), AndroidUtilities.dp(50));
         listView.setClipToPadding(false);
         listView.setHorizontalScrollBarEnabled(false);
@@ -853,28 +869,7 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
             if (position < 0 || position >= arrayList.size()) {
                 return;
             }
-            if (searchItem != null) {
-                AndroidUtilities.hideKeyboard(searchItem.getSearchField());
-            }
-            if (listSort) {
-                onListItemClick(view, arrayList.get(position));
-            } else {
-                int type;
-                if (selectPhotoType == PhotoAlbumPickerActivity.SELECT_TYPE_AVATAR || selectPhotoType == PhotoAlbumPickerActivity.SELECT_TYPE_AVATAR_VIDEO) {
-                    type = PhotoViewer.SELECT_TYPE_AVATAR;
-                } else if (selectPhotoType == PhotoAlbumPickerActivity.SELECT_TYPE_WALLPAPER) {
-                    type = PhotoViewer.SELECT_TYPE_WALLPAPER;
-                } else if (selectPhotoType == PhotoAlbumPickerActivity.SELECT_TYPE_QR) {
-                    type = PhotoViewer.SELECT_TYPE_QR;
-                } else if (chatActivity == null) {
-                    type = 4;
-                } else {
-                    type = 0;
-                }
-                PhotoViewer.getInstance().setParentActivity(PhotoPickerActivity.this);
-                PhotoViewer.getInstance().setMaxSelectedPhotos(maxSelectedPhotos, allowOrder);
-                PhotoViewer.getInstance().openPhotoForSelect(arrayList, position, type, isDocumentsPicker, provider, chatActivity);
-            }
+            openPickerPhoto(view, arrayList, position);
         });
         if (maxSelectedPhotos != 1) {
             listView.setOnItemLongClickListener((view, position) -> {
@@ -1332,6 +1327,110 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
         }
     }
 
+    private boolean isAvatarPicker() {
+        return selectPhotoType == PhotoAlbumPickerActivity.SELECT_TYPE_AVATAR
+                || selectPhotoType == PhotoAlbumPickerActivity.SELECT_TYPE_AVATAR_VIDEO;
+    }
+
+    /** Avatar thumbnails are native click targets, not delayed synthetic recycler row taps.
+     * Hold the actual displayed entry across DOWN/UP and reject a recycled binding. */
+    private class AvatarPickerCell extends PhotoAttachPhotoCell {
+        private Object boundEntry;
+        private Object downEntry;
+        private boolean touchPending;
+
+        AvatarPickerCell(Context context) {
+            super(context, null);
+            setOnClickListener(view -> openAvatarPhoto(this));
+        }
+
+        void bindEntry(Object entry) {
+            if (boundEntry != entry) {
+                cancelPendingInputEvents();
+                setPressed(false);
+            }
+            boundEntry = entry;
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downEntry = boundEntry;
+                    touchPending = true;
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    downEntry = null;
+                    touchPending = false;
+                    break;
+            }
+            return super.onTouchEvent(event);
+        }
+
+        @Override public boolean performClick() {
+            boolean valid = boundEntry != null && (!touchPending || downEntry == boundEntry);
+            touchPending = false;
+            downEntry = null;
+            return valid && super.performClick();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void openAvatarPhoto(AvatarPickerCell cell) {
+        if (!isAvatarPicker() || cell.getParent() != listView || !cell.isAttachedToWindow()
+                || isFinished || isRemovingFromStack() || getParentActivity() == null) return;
+        PhotoViewer viewer = PhotoViewer.getInstance();
+        if (viewer.isClosingAvatarPicker(provider)) {
+            // The grid may already receive touches during the last frame of the
+            // old preview. Preserve this explicit tap until its close completes.
+            Object entry = cell.boundEntry;
+            pendingAvatarTap = () -> {
+                if (cell.boundEntry == entry) openAvatarPhoto(cell);
+            };
+            return;
+        }
+        pendingAvatarTap = null;
+        if (viewer.isVisibleOrAnimating()) return;
+        ArrayList<Object> photos = selectedAlbum != null ? (ArrayList) selectedAlbum.photos : (ArrayList) searchResult;
+        // A pending adapter update may move a row. Open the actual visible photo,
+        // never the item that happens to inherit its old numeric position.
+        int index = cell.getTag() instanceof Integer ? (Integer) cell.getTag() : -1;
+        if (index < 0 || index >= photos.size() || photos.get(index) != cell.boundEntry) {
+            index = -1;
+            for (int i = 0; i < photos.size(); i++) {
+                if (photos.get(i) == cell.boundEntry) {
+                    index = i;
+                    break;
+                }
+            }
+        }
+        if (index >= 0) openPickerPhoto(cell, photos, index);
+    }
+
+    private void openPickerPhoto(View view, ArrayList<Object> arrayList, int position) {
+        if (searchItem != null) {
+            AndroidUtilities.hideKeyboard(searchItem.getSearchField());
+        }
+        if (listSort) {
+            onListItemClick(view, arrayList.get(position));
+        } else {
+            int type;
+            if (selectPhotoType == PhotoAlbumPickerActivity.SELECT_TYPE_AVATAR || selectPhotoType == PhotoAlbumPickerActivity.SELECT_TYPE_AVATAR_VIDEO) {
+                type = PhotoViewer.SELECT_TYPE_AVATAR;
+            } else if (selectPhotoType == PhotoAlbumPickerActivity.SELECT_TYPE_WALLPAPER) {
+                type = PhotoViewer.SELECT_TYPE_WALLPAPER;
+            } else if (selectPhotoType == PhotoAlbumPickerActivity.SELECT_TYPE_QR) {
+                type = PhotoViewer.SELECT_TYPE_QR;
+            } else if (chatActivity == null) {
+                type = 4;
+            } else {
+                type = 0;
+            }
+            PhotoViewer.getInstance().setParentActivity(PhotoPickerActivity.this);
+            PhotoViewer.getInstance().setMaxSelectedPhotos(maxSelectedPhotos, allowOrder);
+            PhotoViewer.getInstance().openPhotoForSelect(arrayList, position, type, isDocumentsPicker, provider, chatActivity);
+        }
+    }
+
     private void onListItemClick(View view, Object item) {
         boolean add;
         if (addToSelectedPhotos(item, -1) == -1) {
@@ -1573,6 +1672,13 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
             View view = listView.getChildAt(a);
             if (view instanceof PhotoAttachPhotoCell) {
                 PhotoAttachPhotoCell cell = (PhotoAttachPhotoCell) view;
+                if (cell instanceof AvatarPickerCell avatar) {
+                    Object entry = selectedAlbum != null
+                            ? (index >= 0 && index < selectedAlbum.photos.size() ? selectedAlbum.photos.get(index) : null)
+                            : (index >= 0 && index < searchResult.size() ? searchResult.get(index) : null);
+                    if (entry != null && avatar.boundEntry == entry) return cell;
+                    continue;
+                }
                 int num = (Integer) cell.getTag();
                 if (selectedAlbum != null) {
                     if (num < 0 || num >= selectedAlbum.photos.size()) {
@@ -1907,7 +2013,8 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
             View view;
             switch (viewType) {
                 case 0:
-                    PhotoAttachPhotoCell cell = new PhotoAttachPhotoCell(mContext, null);
+                    PhotoAttachPhotoCell cell = isAvatarPicker() ? new AvatarPickerCell(mContext)
+                            : new PhotoAttachPhotoCell(mContext, null);
                     cell.setDelegate(new PhotoAttachPhotoCell.PhotoAttachPhotoCellDelegate() {
 
                         private void checkSlowMode() {
@@ -2003,11 +2110,13 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
 
                     if (selectedAlbum != null) {
                         MediaController.PhotoEntry photoEntry = selectedAlbum.photos.get(position);
+                        if (cell instanceof AvatarPickerCell avatar) avatar.bindEntry(photoEntry);
                         cell.setPhotoEntry(photoEntry, selectedPhotosOrder.size() > 1, true, false, false);
                         cell.setChecked(allowIndices ? selectedPhotosOrder.indexOf(photoEntry.imageId) : -1, selectedPhotos.containsKey(photoEntry.imageId), false);
                         showing = PhotoViewer.isShowingImage(photoEntry.path);
                     } else {
                         MediaController.SearchImage photoEntry = searchResult.get(position);
+                        if (cell instanceof AvatarPickerCell avatar) avatar.bindEntry(photoEntry);
                         cell.setPhotoEntry(photoEntry, true, false);
                         cell.getVideoInfoContainer().setVisibility(View.INVISIBLE);
                         cell.setChecked(allowIndices ? selectedPhotosOrder.indexOf(photoEntry.id) : -1, selectedPhotos.containsKey(photoEntry.id), false);

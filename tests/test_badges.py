@@ -85,6 +85,23 @@ public class AndroidUtilities {
     public static void runOnUIThread(Runnable r, long delay) {delayed.add(r);}
 }
 ''',
+        'org/telegram/messenger/UserConfig.java': '''
+package org.telegram.messenger;
+public class UserConfig {
+    public static int selectedAccount = 0;
+    public static UserConfig getInstance(int account) { return new UserConfig(); }
+    public long getClientUserId() { return 1; }
+}
+''',
+        'app/exteraless/premium/SharedLocalPremium.java': '''
+package app.exteraless.premium;
+import org.json.JSONObject;
+public class SharedLocalPremium {
+    public interface GiftResult { void done(JSONObject data, String error); }
+    public static void requestSealPreferences(int account, long after, GiftResult result) { result.done(null, "offline"); }
+    public static void selectSeal(int account, JSONObject body, GiftResult result) { result.done(null, "offline"); }
+}
+''',
         'com/exteragram/messenger/badges/BadgesController.java': '''
 package com.exteragram.messenger.badges;
 import com.exteragram.messenger.badges.source.ApiBadgeSource;
@@ -122,7 +139,7 @@ public class BadgesController {
         encoding='utf-8',
     )
     sources = [JAVA / 'app/exteraless/badges' / f'{name}.java'
-               for name in ('BadgesConfig', 'BadgesCrypto', 'BadgesRepository', 'SupporterBadge')]
+               for name in ('BadgesConfig', 'BadgesCrypto', 'BadgesRepository', 'SupporterBadge', 'SealPreferences')]
     sources.extend(JAVA / 'com/exteragram/messenger' / f'{name}.java' for name in (
         'api/dto/BadgeDTO', 'api/model/ProfileStatus', 'badges/source/BadgeInfo', 'badges/source/ApiBadgeSource'))
     subprocess.run(['javac', '-encoding', 'UTF-8', '-cp', jars[-1], '-d', out, *out.rglob('*.java'),

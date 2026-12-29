@@ -621,6 +621,8 @@ public class AlertsCreator {
             rows = rows.replace("new app.exteraless.plugins.ui.PluginsActivity()", "new PluginManager()")
             rows = rows.replace("new app.exteraless.onboarding.MateriallessOnboardingActivity(true)", "new SetupWizard(true)")
             rows = rows.replace("app.exteraless.appearance.FloatingDockStudio", "FloatingDockStudio")
+            rows = rows.replace("app.exteraless.badges.SupporterSheet", "SupporterSheet")
+            rows = rows.replace("app.exteraless.badges.SealCollectionActivity", "SealCollectionActivity")
             harness = harness.replace("static class Fragment {", "static class PluginManager extends Fragment {}\n    static class Fragment {")
             harness = harness.replace("instanceof app.exteraless.plugins.ui.PluginsActivity", "instanceof PluginManager")
             rows = rows.replace("R.drawable", "org.telegram.messenger.R.drawable").replace("NotificationCenter.", "org.telegram.messenger.NotificationCenter.")
@@ -633,14 +635,16 @@ public class AlertsCreator {
             self.run_java("SettingsNavigationTest", harness.replace("// PRODUCTION_ROWS", rows), *files)
 
     def test_about_identity_and_layout_follow_expressive_setting(self):
+        from java_source import java_block
         source = (JAVA / "app/exteraless/settings/MateriallessAboutActivity.java").read_text(encoding="utf-8")
         start = source.index("        if (BuiltInFeatures.expressiveSettings())")
         end = source.index("        listView =", start)
-        items_start = source.index("    private void fillItems(")
-        items_end = source.index("    private void refreshVersions(", items_start)
+        methods = "\n".join(java_block(source, signature) for signature in (
+            "private void fillItems(", "private FrameLayout createStatsCard(", "private void refreshStatsCard("
+        ))
         harness = (ROOT / "tests/updater/AboutModeTest.java").read_text(encoding="utf-8")
         self.run_java("AboutModeTest", harness.replace("// PRODUCTION_MODE", source[start:end])
-                      .replace("// PRODUCTION_ITEMS", source[items_start:items_end]))
+                      .replace("// PRODUCTION_ITEMS", methods))
 
 
 if __name__ == "__main__":

@@ -72,14 +72,21 @@ final class SupporterSealGeometry {
     }
 
     static final int TURN = 0, BACKTRACK = 1, ROCK = 2, SWEEP = 3, DOUBLE_TURN = 4;
-    static final int SHOWCASE_COUNT = 5;
+    static final int FLIP = 5, FEINT = 6, PENDULUM = 7, WALTZ = 8, TUMBLE = 9;
+    static final int CLASSIC_SHOWCASE_COUNT = 5, SHOWCASE_COUNT = 10;
 
-    /** Five different, smoothly resting motions; only the full turns expose the reverse seal. */
+    /** Distinct motions return to the same front-facing orientation with eased ends. */
     static float showcaseYaw(int style, float t, float direction) {
         float progress = showcaseProgress(t);
         if (style == ROCK) return direction * 54f * rocking(t);
         if (style == BACKTRACK) return direction * 360f * (progress > .5f ? 1f - progress : progress);
         if (style == DOUBLE_TURN) return direction * 720f * smooth(t);
+        if (style == FLIP) return direction * 45f * rocking(t);
+        if (style == FEINT) return direction * (t < .38f
+                ? 105f * (float) Math.pow(Math.sin(Math.PI * t / .38f), 2)
+                : -360f * smooth((t - .38f) / .62f));
+        if (style == PENDULUM) return direction * 89f * oscillation(t, 2);
+        if (style == WALTZ || style == TUMBLE) return direction * 360f * smooth(t);
         return direction * 360f * progress;
     }
 
@@ -88,7 +95,18 @@ final class SupporterSealGeometry {
         if (style == ROCK) return tilt * (float) Math.pow(Math.sin(Math.PI * t), 2);
         if (style == SWEEP) return tilt * 2.2f * rocking(t);
         if (style == DOUBLE_TURN) return tilt * (float) Math.sin(2 * Math.PI * smooth(t));
+        if (style == FLIP) return Math.copySign(360f, tilt) * showcaseProgress(t);
+        if (style == FEINT) return tilt * 1.4f * (float) Math.pow(Math.sin(Math.PI * t), 2);
+        if (style == PENDULUM) return tilt * 2.0f * rocking(t);
+        if (style == WALTZ) return tilt * 2.2f * oscillation(t, 2);
+        if (style == TUMBLE) return Math.copySign(360f, tilt) * smooth(t);
         return tilt * (float) Math.sin(Math.PI * showcaseProgress(t));
+    }
+
+    private static float oscillation(float t, int cycles) {
+        if (t <= 0f || t >= 1f) return 0f;
+        double envelope = Math.sin(Math.PI * t);
+        return (float) (Math.sin(2 * Math.PI * cycles * t) * envelope * envelope);
     }
 
     private static float smooth(float t) {
@@ -97,9 +115,7 @@ final class SupporterSealGeometry {
     }
 
     private static float rocking(float t) {
-        if (t <= 0f || t >= 1f) return 0f;
-        double envelope = Math.sin(Math.PI * t);
-        return (float) (Math.sin(2 * Math.PI * t) * envelope * envelope);
+        return oscillation(t, 1);
     }
 
     // A fixed soft key above and to the left of the viewer, independent of the model.
@@ -114,6 +130,15 @@ final class SupporterSealGeometry {
         return .28f + .61f * diffuse + .11f * fill;
     }
 
+    /** Blinn half-vector for the fixed key and camera, with material-dependent falloff. */
+    float normalSpecular(float x, float y, float z, float exponent) {
+        float tx = cy * x + sy * z;
+        float tz = -sy * x + cy * z;
+        float ty = cx * y - sx * tz;
+        tz = sx * y + cx * tz;
+        return (float) Math.pow(Math.max(0f, -.214f * tx - .278f * ty + .936f * tz), exponent);
+    }
+
     /** Light an extruded edge/bevel using its true model-space normal. */
     float edgeLight(float dx, float dy, float radialChange, float zChange, float x, float y) {
         float nx = dy * -zChange, ny = dx * zChange;
@@ -126,6 +151,106 @@ final class SupporterSealGeometry {
     static float nearestRest(float angle) {
         angle = wrap(angle);
         return angle > 180f ? 360f : angle < -180f ? -360f : 0f;
+    }
+
+    /** Small CPU star field; a bounded pool, independent of the model's automatic turns. */
+    static final class StarField {
+        static final int OUTWARD = 0, CLOCKWISE = 1, COUNTERCLOCKWISE = 2, SWAY = 3;
+        static final float INTRO_MS = 1800f;
+        final Star[] stars;
+        final int steadyCount;
+        private final java.util.Random random = new java.util.Random();
+        private final float[] projected = new float[3];
+        float elapsed;
+
+        static final class Star {
+            final int index;
+            float age, lifetime, startAngle, originRadius, travel, twist, phase, size, alpha;
+            int flow;
+            boolean born, finished;
+
+            Star(int index) { this.index = index; }
+
+            float angle() {
+                float angle = startAngle;
+                switch (flow) {
+                    case CLOCKWISE -> angle += twist * age;
+                    case COUNTERCLOCKWISE -> angle -= twist * age;
+                    case SWAY -> angle += twist * (float) Math.sin(age * Math.PI * 2);
+                    default -> angle += twist * .12f * age;
+                }
+                return angle;
+            }
+
+            float radius() { return originRadius + travel * age; }
+            float opacity() {
+                if (!born || finished || age < 0f || age >= 1f) return 0f;
+                float fade = Math.min(1f, age / .10f) * Math.min(1f, (1f - age) / .35f);
+                return alpha * fade * (.80f + .20f * (float) Math.sin(age * 11f + phase));
+            }
+        }
+
+        StarField(int steadyCount, int burstCount) {
+            this.steadyCount = steadyCount;
+            stars = new Star[steadyCount + burstCount];
+            for (int i = 0; i < stars.length; i++) stars[i] = new Star(i);
+            reset(0);
+        }
+
+        void reset(long seed) {
+            random.setSeed(seed);
+            elapsed = 0f;
+            for (Star star : stars) {
+                star.finished = false;
+                star.born = false;
+                // Stagger the opening over a few hundred milliseconds; it
+                // remains visible during the bottom sheet entry animation.
+                star.age = -.11f * random.nextFloat();
+                star.lifetime = star.index < steadyCount ? 3100f + 1500f * random.nextFloat()
+                        : 2100f + 650f * random.nextFloat();
+            }
+        }
+
+        private void birth(Star star, SupporterSealGeometry geometry, float[] outline) {
+            int point = 2 * random.nextInt(outline.length / 2);
+            geometry.project(outline[point] * .98f, outline[point + 1] * .98f,
+                    geometry.frontFacing() > 0 ? HALF_DEPTH : -HALF_DEPTH, projected, 0);
+            float x = projected[0], y = projected[1];
+            // Near edge-on poses may project a contour point onto the axis.
+            // Keep the new particle's direction varied, not fixed at x=0.
+            star.startAngle = Math.abs(x) + Math.abs(y) < .05f
+                    ? random.nextFloat() * (float) (Math.PI * 2) : (float) Math.atan2(y, x);
+            star.originRadius = .012f + .37f * (float) Math.hypot(x, y);
+            star.travel = .18f + .14f * random.nextFloat();
+            star.flow = (star.index + random.nextInt(4)) % 4;
+            star.twist = .38f + .95f * random.nextFloat();
+            star.phase = random.nextFloat() * 6.283185f;
+            star.size = .80f + 1.55f * random.nextFloat();
+            star.alpha = .32f + .44f * random.nextFloat();
+            star.born = true;
+        }
+
+        void advance(float dt, float speed, SupporterSealGeometry geometry, float[] outline) {
+            elapsed += dt;
+            float intro = Math.max(0f, 1f - elapsed / INTRO_MS);
+            // Fast opening, then a soft deceleration. Dragging scales both
+            // the burst and ordinary motion, without rotating live particles.
+            float step = dt * speed * (1f + 3f * intro * intro);
+            for (Star star : stars) {
+                if (star.finished) continue;
+                star.age += step / star.lifetime;
+                if (star.age >= 1f) {
+                    if (star.index >= steadyCount) {
+                        star.finished = true; // one-shot extra density
+                        continue;
+                    }
+                    star.age %= 1f;
+                    star.born = false;
+                    star.lifetime = 3100f + 1500f * random.nextFloat();
+                }
+                if (!star.born && star.age >= 0f) birth(star, geometry, outline);
+            }
+        }
     }
 
 }

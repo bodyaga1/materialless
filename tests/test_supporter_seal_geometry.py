@@ -96,6 +96,15 @@ public class SealGeometryProbe {
         g.rotate(180, 0);
         require(Math.abs(g.normalLight(0, 0, -1) - nearLight) < .001f);
         require(g.edgeLight(0, -.1f, 0, -.1f, -1, 0) < g.edgeLight(0, .1f, 0, -.1f, 1, 0));
+        // Both material highlights respond to angle; the glaze has a broader lobe than metal.
+        g.rotate(0, 0);
+        float treeSpec = g.normalSpecular(0,0,1,8);
+        float orbitSpec = g.normalSpecular(0,0,1,20);
+        require(treeSpec > orbitSpec && orbitSpec > .1f && treeSpec <= 1f);
+        g.rotate(90, 0);
+        require(g.normalSpecular(0,0,1,8) < orbitSpec);
+        g.rotate(180, 0);
+        require(Math.abs(g.normalSpecular(0,0,-1,8) - treeSpec) < .001f);
         // Pixel-exact mirror of the asymmetric mask: the same world silhouette
         // is used by front and reverse projection. An unmirrored back used to
         // leave visible rim polygons outside the image.
@@ -138,8 +147,8 @@ def test_supporter_particles_and_lifecycle_routes():
     from java_source import java_block
     view = (BASE / "SupporterSealView.java").read_text()
     assert "Bitmap face = front ? bitmap : backside" in view
-    assert "StarParticlesView.Drawable" in view
-    assert "particles.speedScale" in view and "? .20f : 1f" in view
+    assert "SupporterSealGeometry.StarField" in view
+    assert "stars.advance(dt, ambientSpeed, geometry, outline)" in view and "? .20f : 1f" in view
     assert "postDelayed(returnToFront, RETURN_DELAY_MS)" in view
     assert "removeCallbacks(returnToFront)" in java_block(view, "protected void onDetachedFromWindow()")
     touch = java_block(view, "public boolean onTouchEvent(MotionEvent event)")
@@ -179,6 +188,9 @@ def test_idle_seal_rotations_respect_interaction_and_visibility():
     assert "showcaseYaw(style, t, direction)" in spin and "showcasePitch(style, t, tilt)" in spin
     assert "if (intro)" in spin and "SupporterSealGeometry.TURN" in spin
     assert "pick >= lastShowcase ? pick + 1 : pick" in spin
+    assert "SupporterSealGeometry.CLASSIC_SHOWCASE_COUNT : SupporterSealGeometry.SHOWCASE_COUNT" in spin
+    assert "random.nextInt(styleCount - 1)" in spin
+    assert "automaticMotion = true" in spin
     assert "if (!canAutoRotate())" in spin and "stopMotion()" in spin
     visible = java_block(view, "private boolean canAutoRotate()")
     for guard in ("isAttachedToWindow()", "isShown()", "getWindowVisibility() == VISIBLE",
@@ -384,3 +396,195 @@ def test_tree_snow_emerges_from_projected_outline_and_lighting_is_dynamic():
     assert "geometry.normalLight" in face and "paint.setColorFilter(null)" in face
     orbit = java_block(view, "private void drawOrbit(Canvas canvas, Path segment, boolean front)")
     assert "nearRingLight : farRingLight" in orbit and "setShader(null)" in orbit
+
+
+def test_tree_snow_clock_runs_at_rest_and_flakes_leave_the_mesh(tmp_path):
+    """Exercise the actual frame clock and snow draw code, including idle frames."""
+    from java_source import java_block
+    view = (BASE / "SupporterSealView.java").read_text()
+    methods = "\n".join(java_block(view, signature) for signature in (
+        "private void resetAmbient()", "private void updateAmbient()", "private void drawSnowflakes(Canvas canvas, float extent)"
+    ))
+    probe = tmp_path / "SnowClockProbe.java"
+    probe.write_text(r'''
+package app.exteraless.badges;
+import java.util.Arrays;
+import java.util.concurrent.ThreadLocalRandom;
+import java.awt.geom.Path2D;
+
+public class SnowClockProbe {
+    static final class android { static final class os { static final class SystemClock {
+        static long now = 100;
+        static long elapsedRealtime() { return now; }
+    }}}
+    static final class LiteMode {
+        static final int FLAG_PARTICLES = 1;
+        static boolean on = true;
+        static boolean isEnabled(int ignored) { return on; }
+    }
+    static final class SupporterBadge { enum Kind { SUPPORTER, TREE, ORBIT } }
+    static final class Paint {
+        enum Style { STROKE, FILL }
+        enum Cap { ROUND }
+        int alpha;
+        void setStyle(Style ignored) {}
+        void setStrokeCap(Cap ignored) {}
+        void setStrokeWidth(float ignored) {}
+        void setColor(int ignored) {}
+        void setAlpha(int value) { alpha = value; }
+    }
+    static final class Canvas {
+        final Path2D.Float contour;
+        int visible;
+        float firstX, firstY;
+        boolean first = true;
+        Canvas(Path2D.Float contour) { this.contour = contour; }
+        void point(float x, float y, Paint paint) {
+            if (first) { first = false; firstX = x; firstY = y; }
+            if (paint.alpha >= 80 && !contour.contains(x, y)) visible++;
+        }
+        void drawCircle(float x,float y,float r,Paint paint) { point(x,y,paint); }
+        void drawLine(float x,float y,float ex,float ey,Paint paint) { point((x+ex)/2,(y+ey)/2,paint); }
+    }
+    static final class Motion { boolean isRunning() { return true; } }
+    final SupporterBadge.Kind kind = SupporterBadge.Kind.TREE;
+    final float[] outline = CollectibleTreeOutline.OUTLINE;
+    final int N = outline.length/2, snowCount = 44;
+    final float[] snowOrigins = new float[snowCount*3], snowAge = new float[snowCount];
+    final float[] Z = {SupporterSealGeometry.HALF_DEPTH,.065f,-.065f,-SupporterSealGeometry.HALF_DEPTH};
+    final SupporterSealGeometry geometry = new SupporterSealGeometry();
+    final SupporterSealGeometry.StarField stars = null;
+    boolean automaticMotion;
+    final Paint ambientPaint = new Paint();
+    long ambientTime;
+    float ambientPhase, ambientSpeed = 1f;
+    boolean visible = true;
+    Object velocity;
+    Motion motion;
+    int requests;
+    boolean ambientVisible() { return visible; }
+    void postInvalidateOnAnimation() { requests++; }
+    float dp(float value) { return value; }
+    int getWidth() { return 240; }
+    int getHeight() { return 240; }
+''' + methods + r'''
+    static void require(boolean value,String why) { if(!value) throw new AssertionError(why); }
+    Canvas frame(Path2D.Float contour) {
+        android.os.SystemClock.now += 16;
+        updateAmbient();
+        Canvas canvas = new Canvas(contour);
+        drawSnowflakes(canvas,240);
+        return canvas;
+    }
+    public static void main(String[] args) {
+        SnowClockProbe p = new SnowClockProbe();
+        p.resetAmbient();
+        p.geometry.rotate(0,0);
+        Path2D.Float path = new Path2D.Float();
+        float[] point = new float[3];
+        for (int i=0;i<p.N;i++) {
+            p.geometry.project(p.outline[i*2],p.outline[i*2+1],p.Z[0],point,0);
+            float x=120+240*.37f*point[0], y=120+240*.37f*point[1];
+            if (i==0) path.moveTo(x,y); else path.lineTo(x,y);
+        }
+        path.closePath();
+        Canvas first = p.frame(path);
+        Canvas second = p.frame(path);
+        require(first.visible > 20 && second.visible > 20,"flakes covered by still front face");
+        require(p.requests==2 && p.ambientPhase>0,"idle clock stops requesting frames");
+        require(first.firstX!=second.firstX || first.firstY!=second.firstY,"idle flakes do not move");
+        float oldOrigin = p.snowOrigins[0];
+        p.velocity = new Object();
+        p.geometry.rotate(60,0);
+        for(int i=0;i<60;i++) p.frame(path);
+        require(p.snowOrigins[0]==oldOrigin,"live flakes rotate with tree");
+        require(p.ambientSpeed<.25f && p.ambientSpeed>=.20f,"interaction did not slow");
+        p.velocity = null;
+        for(int i=0;i<60;i++) p.frame(path);
+        require(p.ambientSpeed>.95f,"idle speed did not resume");
+        p.visible=false;
+        int previous=p.requests;
+        Canvas offscreen = p.frame(path);
+        require(p.ambientTime==0 && p.requests==previous && offscreen.first,"hidden snow keeps running");
+        p.visible=true;
+        LiteMode.on=false;
+        p.frame(path);
+        require(p.ambientTime==0 && p.requests==previous,"Lite Mode ignored");
+    }
+}
+''')
+    subprocess.run(["javac", "-d", str(tmp_path), str(BASE / "SupporterSealGeometry.java"),
+                    str(BASE / "CollectibleTreeOutline.java"), str(probe)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "app.exteraless.badges.SnowClockProbe"], check=True)
+
+
+def test_star_field_opening_burst_directions_and_slowdown(tmp_path):
+    """Run the exact production particle simulation without Android/Canvas."""
+    probe = tmp_path / "StarFieldProbe.java"
+    probe.write_text(r'''
+package app.exteraless.badges;
+import java.util.ArrayList;
+import java.util.HashSet;
+public class StarFieldProbe {
+    static void require(boolean value,String why) { if(!value) throw new AssertionError(why); }
+    static int visible(SupporterSealGeometry.StarField field) {
+        int count=0;
+        for(var star:field.stars) if(star.opacity()>.10f)count++;
+        return count;
+    }
+    static void step(SupporterSealGeometry.StarField field, SupporterSealGeometry geometry, int ms, float speed) {
+        for(int i=0;i<ms;i+=16)field.advance(Math.min(16,ms-i),speed,geometry,SupporterSealGeometry.OUTLINE);
+    }
+    public static void main(String[] args) {
+        SupporterSealGeometry geometry=new SupporterSealGeometry();
+        geometry.rotate(0,0);
+        for(int[] counts : new int[][]{{20,24},{34,46},{48,72}}) {
+            var field=new SupporterSealGeometry.StarField(counts[0],counts[1]);
+            field.reset(2398);
+            step(field,geometry,320,1f);
+            int intro=visible(field);
+            require(intro>counts[0]*1.3f,"opening not dense enough on visible sheet: "+intro);
+            var active=new HashSet<Integer>();
+            for(var star:field.stars)if(star.opacity()>.10f){
+                active.add(star.flow);
+                require(Float.isFinite(star.radius())&&Float.isFinite(star.angle()),"invalid motion");
+                float before=star.startAngle, after=star.angle();
+                if(star.flow==SupporterSealGeometry.StarField.CLOCKWISE)require(after>before,"clockwise wrong");
+                if(star.flow==SupporterSealGeometry.StarField.COUNTERCLOCKWISE)require(after<before,"counterclockwise wrong");
+                require(star.radius()>star.originRadius,"star doesn't travel outward");
+            }
+            require(active.size()==4,"missing variation");
+            var slower=new SupporterSealGeometry.StarField(counts[0],counts[1]);
+            slower.reset(2398);
+            step(slower,geometry,320,1f);
+            float oldAge=slower.stars[0].age, beforeAge=field.stars[0].age;
+            float origin=field.stars[0].originRadius, direction=field.stars[0].startAngle;
+            geometry.rotate(60,20);
+            step(slower,geometry,80,.20f);
+            step(field,geometry,80,1f);
+            require(field.stars[0].age-beforeAge > 4f*(slower.stars[0].age-oldAge),"manual speed does not affect particles");
+            require(field.stars[0].originRadius==origin&&field.stars[0].startAngle==direction,"already emitted stars move with model");
+            step(field,geometry,2500,1f);
+            int steady=visible(field);
+            require(steady>0 && steady<=counts[0] && steady<intro,"opening failed to settle to calm field");
+            for(int i=counts[0];i<field.stars.length;i++)require(field.stars[i].finished,"burst particle respawned");
+            step(field,geometry,12000,1f);
+            require(visible(field)>0&&visible(field)<=counts[0],"steady count not bounded/live");
+            field.reset(2398);
+            step(field,geometry,320,1f);
+            require(visible(field)>counts[0]*1.3f,"opening burst missing after reopening");
+        }
+    }
+}
+''')
+    subprocess.run(["javac", "-d", str(tmp_path), str(BASE / "SupporterSealGeometry.java"), str(probe)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "app.exteraless.badges.StarFieldProbe"], check=True)
+    from java_source import java_block
+    view = (BASE / "SupporterSealView.java").read_text()
+    update = java_block(view, "private void updateAmbient()")
+    assert "ambientVisible()" in update and "LiteMode.FLAG_PARTICLES" in update
+    assert "(kind == SupporterBadge.Kind.TREE || !automaticMotion)" in update
+    assert "postInvalidateOnAnimation()" in update
+    draw = java_block(view, "private void drawParticles(Canvas canvas)")
+    assert "star.opacity()" in draw and "star.radius()" in draw and "star.angle()" in draw
+    assert "starGlyph" in draw and "setAlpha(255)" in draw

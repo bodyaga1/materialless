@@ -1,3 +1,39 @@
+## 1.9.4 v9
+
+**Collectible seals**
+- New collection showcase with interactive 3D previews of the supporter seal, Orbit and tree.
+- Display up to three owned seals on a profile; choose a separate main badge for chats. Preferences synchronize through the verified account without changing the signed ownership catalogue.
+- Ten randomized motions for the supporter seal and Orbit, an opening starburst and varied particle directions with smooth slowdown during interaction.
+- Snow continuously radiates from the tree, even when it is stationary.
+
+**Interface and fixes**
+- Avatar selection opens the preview on the first tap, including repeated gallery entry.
+- Tapping avatar viewer edges uses the same paging animation as swiping.
+- Haptic feedback when opening avatar menus and tapping profile badges.
+- Only the selected Updates card reacts to a press, not the whole screen.
+- Comment search expands and collapses smoothly without jumping or overlapping header text.
+
+**Build**
+- Beta 9 includes the previous beta changes. Android build code 1370; Stable is unchanged.
+
+## 1.9.4-beta.9
+
+**Collectible seals**
+- New collection showcase with interactive 3D previews of the supporter seal, Orbit and tree.
+- Display up to three owned seals on a profile; choose a separate main badge for chats. Preferences synchronize through the verified account without changing the signed ownership catalogue.
+- Ten randomized motions for the supporter seal and Orbit, an opening starburst and varied particle directions with smooth slowdown during interaction.
+- Snow continuously radiates from the tree, even when it is stationary.
+
+**Interface and fixes**
+- Avatar selection opens the preview on the first tap, including repeated gallery entry.
+- Tapping avatar viewer edges uses the same paging animation as swiping.
+- Haptic feedback when opening avatar menus and tapping profile badges.
+- Only the selected Updates card reacts to a press, not the whole screen.
+- Comment search expands and collapses smoothly without jumping or overlapping header text.
+
+**Build**
+- Beta 9 includes the previous beta changes. Android build code 1370; Stable is unchanged.
+
 ## 1.9.4 v8
 
 **Collectible seals**

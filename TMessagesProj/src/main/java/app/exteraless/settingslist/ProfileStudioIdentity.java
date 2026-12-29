@@ -62,7 +62,7 @@ record ProfileStudioIdentity(String name, long pattern, long status, boolean col
         // Scam/fake and Telegram verification always take precedence over local badges, as in ProfileActivity.
         ArrayList<Badge> badges = new ArrayList<>();
         if (peer != null && warning < 0 && !verified) {
-            for (BadgeDTO badge : BadgesController.INSTANCE.getBadges(peer)) {
+            for (BadgeDTO badge : BadgesController.INSTANCE.getProfileBadges(peer)) {
                 if (badge == null || badge.getDocumentId() <= 0
                         && !app.exteraless.badges.SupporterBadge.isDisplayId(badge.getDocumentId())) continue;
                 badges.add(new Badge(badge.getDocumentId(), badge.getText()));

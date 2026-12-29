@@ -15,6 +15,9 @@ function database() {
     sqlite.exec("CREATE TABLE sessions (token_hash TEXT, telegram_user_id INTEGER)");
     sqlite.exec(schema);
     sqlite.exec(schema);
+    const sealSchema = readFileSync(new URL("./seal-preferences.sql", import.meta.url), "utf8");
+    sqlite.exec(sealSchema);
+    sqlite.exec(sealSchema);
     sqlite.exec(chatSchema);
     sqlite.exec(chatSchema);
     const reactionsSchema = readFileSync(new URL("./reactions.sql", import.meta.url), "utf8");
@@ -306,4 +309,33 @@ test("badge administration is advertised only to the authenticated owner", async
     const owner = await capabilities("two", { BADGE_ADMIN_TELEGRAM_ID: "2" });
     assert.equal(owner.headers.get("Cache-Control"), "no-store");
     assert.deepEqual(await owner.json(), { badge_admin: true });
+});
+
+
+test("seal preference is authenticated, account-bound, idempotent and public", async () => {
+    const { call } = await setup();
+    const cookie = "materialless Supporter #0001 · 2026-12-28";
+    const tree = cookie + " · NewYear2027";
+    assert.equal((await call("me", 0, { caption: tree }, "seals")).status, 401);
+    assert.equal((await call("me", 1, { caption: tree, owner: 2 }, "seals")).status, 400);
+    assert.equal((await call("me", 1, { caption: "fake" }, "seals")).status, 400);
+    assert.equal((await call("me", 1, { caption: cookie }, "seals")).ok, true);
+    assert.equal((await call("me", 1, { caption: tree }, "seals")).ok, true);
+    assert.equal((await call("me", 1, { caption: tree }, "seals")).ok, true);
+    assert.equal((await call("me", 2, { caption: cookie }, "seals")).ok, true);
+    const orbit = cookie + " · Orbit";
+    assert.equal((await call("me", 0, { profile: [cookie, tree, orbit] }, "seals")).status, 401);
+    assert.equal((await call("me", 1, { profile: [cookie, tree, orbit, tree] }, "seals")).status, 400);
+    assert.equal((await call("me", 1, { profile: [tree, tree] }, "seals")).status, 400);
+    assert.equal((await call("me", 1, { profile: [cookie, tree, orbit] }, "seals")).ok, true);
+    assert.equal((await call("me", 2, { profile: [] }, "seals")).ok, true);
+    const all = await call("preferences", 0, null, "seals");
+    assert.deepEqual(all.preferences.map(row => [row.telegram_user_id, row.caption]), [[1, tree], [2, cookie]]);
+    assert.deepEqual(all.preferences.map(row => row.profile), [[cookie, tree, orbit], []]);
+    assert.equal(all.after, null);
+    assert.equal((await call("me", 1, { caption: orbit }, "seals")).ok, true);
+    assert.deepEqual((await call("preferences", 0, null, "seals")).preferences[0].profile, [cookie, tree, orbit]);
+    const next = await call("preferences?after=1", 0, null, "seals");
+    assert.deepEqual(next.preferences.map(row => row.telegram_user_id), [2]);
+    assert.equal((await call("preferences?after=-1", 0, null, "seals")).status, 400);
 });

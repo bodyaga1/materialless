@@ -261,6 +261,35 @@ class BadgesRepositoryTest {
             assert repo.collectibleOf(12, 12) == null;
             assert repo.badgesOf(12).stream().map(b -> b.getDocumentId()).toList()
                     .equals(List.of(support.kind.displayId, tree.kind.displayId, orbit.kind.displayId));
+            assert repo.collectionOf(12).equals(List.of(support, tree, orbit));
+            assert repo.firstCollectible(12).equals(support);
+            assert repo.displayBadgesOf(12).size() == 1;
+            var preferenceClass = Class.forName("app.exteraless.badges.SealPreferences");
+            var choices = preferenceClass.getDeclaredField("choices");
+            choices.setAccessible(true);
+            // Presentation data is not an issuer, even if a service response contains
+            // a real badge belonging to someone else or an incorrect serial.
+            choices.set(null, Map.of(12L, tree, 13L, orbit));
+            assert repo.firstCollectible(12).equals(tree);
+            assert repo.displayBadgesOf(12).get(0).getDocumentId() == tree.kind.displayId;
+            assert repo.profileCollectionOf(12).equals(List.of(support, tree, orbit));
+            assert repo.profileBadgesOf(12).size() == 3;
+            var profileChoices = preferenceClass.getDeclaredField("profileChoices");
+            profileChoices.setAccessible(true);
+            profileChoices.set(null, Map.of(12L, List.of(orbit, support), 13L, List.of(tree)));
+            assert repo.profileCollectionOf(12).equals(List.of(orbit, support));
+            assert repo.profileBadgesOf(12).stream().map(b -> b.getDocumentId()).toList()
+                    .equals(List.of(orbit.kind.displayId, support.kind.displayId));
+            assert repo.firstCollectible(12).equals(tree);
+            assert repo.profileCollectionOf(13).isEmpty();
+            profileChoices.set(null, Map.of(12L, List.of()));
+            assert repo.profileBadgesOf(12).isEmpty() && repo.displayBadgesOf(12).size() == 1;
+            profileChoices.set(null, Map.of(12L, List.of(support, tree, orbit)));
+            assert repo.collectionOf(12).size() == 3;
+            assert repo.firstCollectible(13) == null && repo.collectionOf(13).isEmpty();
+            choices.set(null, Map.of(12L, new SupporterBadge(SupporterBadge.Kind.ORBIT, 99, date)));
+            assert repo.firstCollectible(12).equals(support);
+            choices.set(null, Map.of(12L, tree));
             assert BadgesController.INSTANCE.getApiBadgeSource().getBadge(12, true) == null;
             assert !repo.setBadge(repo.get(12), 1, 123, "fake edit");
 
@@ -269,6 +298,8 @@ class BadgesRepositoryTest {
             entries.put(13L, new BadgesRepository.Entry(13, 0, tree.caption()));
             install.invoke(repo, ctor.newInstance(catalog, 202L, 15, true, entries));
             assert repo.collectibleOf(12, tree.kind.displayId) == null && repo.collectibleOf(13, tree.kind.displayId) == null;
+            assert repo.firstCollectible(12).equals(support); // invalidated selection falls back
+            assert repo.profileCollectionOf(12).equals(List.of(support, orbit));
             assert support.equals(repo.supporterOf(12));
             assert orbit.equals(repo.collectibleOf(12, orbit.kind.displayId));
             assert repo.badgesOf(12).size() == 2 && repo.badgesOf(13).isEmpty();

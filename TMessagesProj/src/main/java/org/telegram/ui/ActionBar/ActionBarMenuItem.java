@@ -1206,6 +1206,9 @@ public class ActionBarMenuItem extends FrameLayout {
                 return true;
             }
         }
+        final boolean commentMotion = parentMenu.parentActionBar != null
+                && parentMenu.parentActionBar.useCommentSearchTransition();
+        if (commentMotion) searchContainer.setAlpha(parentMenu.parentActionBar.getCommentSearchContentAlpha());
         ArrayList<View> menuIcons = new ArrayList<>();
         for (int i = 0; i < parentMenu.getChildCount(); i++) {
             View view = parentMenu.getChildAt(i);
@@ -1224,16 +1227,17 @@ public class ActionBarMenuItem extends FrameLayout {
                 searchContainerAnimator.cancel();
             }
             searchContainerAnimator = new AnimatorSet();
-            searchContainerAnimator.playTogether(ObjectAnimator.ofFloat(searchContainer, View.ALPHA, searchContainer.getAlpha(), 0f));
+            if (!commentMotion) searchContainerAnimator.playTogether(ObjectAnimator.ofFloat(searchContainer, View.ALPHA, searchContainer.getAlpha(), 0f));
             for (int i = 0; i < menuIcons.size(); i++) {
                 searchContainerAnimator.playTogether(ObjectAnimator.ofFloat(menuIcons.get(i), View.ALPHA, menuIcons.get(i).getAlpha(), 1f));
             }
+            if (commentMotion && menuIcons.isEmpty()) searchContainerAnimator.playTogether(ValueAnimator.ofFloat(0f, 1f));
             if (parentMenu.parentActionBar != null) parentMenu.parentActionBar.configureSearchAnimation(searchContainerAnimator);
             else searchContainerAnimator.setDuration(150);
             searchContainerAnimator.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {
-                    searchContainer.setAlpha(0);
+                    if (!commentMotion) searchContainer.setAlpha(0);
                     for (int i = 0; i < menuIcons.size(); i++) {
                         menuIcons.get(i).setAlpha(1f);
                     }
@@ -1264,23 +1268,24 @@ public class ActionBarMenuItem extends FrameLayout {
             requestLayout();
             return false;
         } else {
-            if (searchContainer.getVisibility() != VISIBLE) searchContainer.setAlpha(0f);
+            if (!commentMotion && searchContainer.getVisibility() != VISIBLE) searchContainer.setAlpha(0f);
             searchContainer.setVisibility(VISIBLE);
             if (searchContainerAnimator != null) {
                 searchContainerAnimator.removeAllListeners();
                 searchContainerAnimator.cancel();
             }
             searchContainerAnimator = new AnimatorSet();
-            searchContainerAnimator.playTogether(ObjectAnimator.ofFloat(searchContainer, View.ALPHA, searchContainer.getAlpha(), 1f));
+            if (!commentMotion) searchContainerAnimator.playTogether(ObjectAnimator.ofFloat(searchContainer, View.ALPHA, searchContainer.getAlpha(), 1f));
             for (int i = 0; i < menuIcons.size(); i++) {
                 searchContainerAnimator.playTogether(ObjectAnimator.ofFloat(menuIcons.get(i), View.ALPHA, menuIcons.get(i).getAlpha(), 0f));
             }
+            if (commentMotion && menuIcons.isEmpty()) searchContainerAnimator.playTogether(ValueAnimator.ofFloat(0f, 1f));
             if (parentMenu.parentActionBar != null) parentMenu.parentActionBar.configureSearchAnimation(searchContainerAnimator);
             else searchContainerAnimator.setDuration(150);
             searchContainerAnimator.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {
-                    searchContainer.setAlpha(1f);
+                    if (!commentMotion) searchContainer.setAlpha(1f);
                     for (int i = 0; i < menuIcons.size(); i++) {
                         menuIcons.get(i).setAlpha(0f);
                     }

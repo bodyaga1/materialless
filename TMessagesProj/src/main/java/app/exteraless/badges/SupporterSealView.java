@@ -21,6 +21,7 @@ import android.view.ViewConfiguration;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 
+import java.util.Arrays;
 import java.util.concurrent.ThreadLocalRandom;
 
 import app.exteraless.appearance.MaterialMotion;
@@ -28,7 +29,7 @@ import app.exteraless.appearance.FloatingDockConfig;
 import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Components.Premium.StarParticlesView;
+import androidx.core.graphics.ColorUtils;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
@@ -57,16 +58,20 @@ final class SupporterSealView extends View {
     private final Paint ambientPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final LightingColorFilter[] faceLighting = new LightingColorFilter[33];
     private final LinearGradient farRingLight = new LinearGradient(-1, -1, 1, 1,
-            new int[]{0xffd9d3f0, 0xffb6a9dc, 0xff766a99}, null, Shader.TileMode.CLAMP);
+            new int[]{0xffe6e9f4, 0xffa6adc8, 0xff666b87}, null, Shader.TileMode.CLAMP);
     private final LinearGradient nearRingLight = new LinearGradient(-1, -1, 1, 1,
-            new int[]{0xfffaf7ff, 0xffdbd4f5, 0xff9f90ca}, null, Shader.TileMode.CLAMP);
-    private final float[] snowOrigin = new float[3];
+            new int[]{0xfffafcff, 0xffcbd3e6, 0xff8a91b2}, null, Shader.TileMode.CLAMP);
+    private final float[] snowOrigins, snowAge;
     private final int snowCount;
+    private float ambientSpeed = 1f;
     private int lastShowcase = -1;
     private float ambientPhase;
     private long ambientTime;
     private final String number;
-    private final StarParticlesView.Drawable particles;
+    private final SupporterSealGeometry.StarField stars;
+    private final Path starGlyph = new Path();
+    private final Theme.ResourcesProvider resourcesProvider;
+    private boolean automaticMotion;
     private static final long RETURN_DELAY_MS = 1400;
     private boolean returnPending, idlePending, opening = true;
     private final Rect visibleRect = new Rect();
@@ -88,6 +93,7 @@ final class SupporterSealView extends View {
     SupporterSealView(Context context, SupporterBadge badge, SupporterBadge.Kind kind, Theme.ResourcesProvider resourcesProvider) {
         super(context);
         this.kind = kind;
+        this.resourcesProvider = resourcesProvider;
         outline = switch (kind) {
             case TREE -> CollectibleTreeOutline.OUTLINE;
             case ORBIT -> CollectibleOrbitOutline.OUTLINE;
@@ -101,26 +107,28 @@ final class SupporterSealView extends View {
         bitmap = SupporterSealDrawable.artwork(context, kind);
         backside = SupporterSealDrawable.backside(context, kind);
         number = badge == null ? null : badge.label();
-        // Reuse the same Telegram star renderer configured by exteraGram's
-        // SupporterArrowView, without importing its branded arrow or GL model.
+        // A bounded reusable field: small twinkles, not a second animated GL object.
         int count = switch (SharedConfig.getDevicePerformanceClass()) {
             case SharedConfig.PERFORMANCE_CLASS_HIGH -> 90;
             case SharedConfig.PERFORMANCE_CLASS_AVERAGE -> 50;
             default -> 25;
         };
         snowCount = count >= 90 ? 44 : count >= 50 ? 32 : 22;
-        particles = new StarParticlesView.Drawable(count);
-        particles.type = 100;
-        particles.roundEffect = true;
-        particles.useGradient = false;
-        particles.useBlur = false;
-        particles.forceMaxAlpha = true;
-        particles.checkBounds = true;
-        particles.size1 = 4;
-        particles.k1 = particles.k2 = particles.k3 = .98f;
-        particles.colorKey = Theme.key_featuredStickers_addButton;
-        particles.resourcesProvider = resourcesProvider;
-        particles.init();
+        snowOrigins = new float[snowCount * 3];
+        snowAge = new float[snowCount];
+        Arrays.fill(snowAge, -1f);
+        stars = kind == SupporterBadge.Kind.TREE ? null : new SupporterSealGeometry.StarField(
+                count >= 90 ? 48 : count >= 50 ? 34 : 20, count >= 90 ? 72 : count >= 50 ? 46 : 24);
+        // Thin, tapered four-point stars like the existing status sparkles.
+        starGlyph.moveTo(0f, -1f);
+        starGlyph.lineTo(.18f, -.18f);
+        starGlyph.lineTo(1f, 0f);
+        starGlyph.lineTo(.18f, .18f);
+        starGlyph.lineTo(0f, 1f);
+        starGlyph.lineTo(-.18f, .18f);
+        starGlyph.lineTo(-1f, 0f);
+        starGlyph.lineTo(-.18f, -.18f);
+        starGlyph.close();
         if (bitmap != null) {
             source[2] = source[4] = bitmap.getWidth();
             source[5] = source[7] = bitmap.getHeight();
@@ -137,6 +145,7 @@ final class SupporterSealView extends View {
         opening = true;
         lastShowcase = -1;
         yaw = pitch = 0;
+        resetAmbient();
         invalidate();
     }
 
@@ -146,16 +155,8 @@ final class SupporterSealView extends View {
         cancelIdleTurn();
         stopMotion();
         finishTouch();
+        resetAmbient();
         super.onDetachedFromWindow();
-    }
-
-    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        float extent = Math.min(w, h);
-        particles.rect.set(w / 2f - extent * .40f, h / 2f - extent * .37f,
-                w / 2f + extent * .40f, h / 2f + extent * .37f);
-        particles.rect2.set(0, 0, w, h);
-        particles.resetPositions();
     }
 
     private void scheduleReturn() {
@@ -190,20 +191,24 @@ final class SupporterSealView extends View {
         float direction = random.nextBoolean() ? 1f : -1f;
         // Every collectible (including the tree) starts with a full turn.
         // On idle, choose a different motion rather than looping one animation.
+        int styleCount = kind == SupporterBadge.Kind.TREE
+                ? SupporterSealGeometry.CLASSIC_SHOWCASE_COUNT : SupporterSealGeometry.SHOWCASE_COUNT;
         int style;
         if (intro) {
             style = SupporterSealGeometry.TURN;
         } else if (lastShowcase < 0) {
-            style = random.nextInt(SupporterSealGeometry.SHOWCASE_COUNT);
+            style = random.nextInt(styleCount);
         } else {
-            int pick = random.nextInt(SupporterSealGeometry.SHOWCASE_COUNT - 1);
+            int pick = random.nextInt(styleCount - 1);
             style = pick >= lastShowcase ? pick + 1 : pick;
         }
         lastShowcase = style;
         float tilt = (8f + random.nextFloat() * 9f) * (random.nextBoolean() ? 1f : -1f);
         stopMotion();
+        automaticMotion = true;
         motion = ValueAnimator.ofFloat(0f, 1f);
         motion.setDuration(intro ? 2100 : style == SupporterSealGeometry.DOUBLE_TURN
+                || style == SupporterSealGeometry.FEINT || style == SupporterSealGeometry.TUMBLE
                 ? random.nextLong(3400, 4201) : random.nextLong(2400, 3401));
         motion.setInterpolator(new LinearInterpolator());
         motion.addUpdateListener(a -> {
@@ -230,6 +235,7 @@ final class SupporterSealView extends View {
             stopMotion();
             finishTouch();
             yaw = pitch = 0;
+            resetAmbient();
         } else {
             invalidate();
         }
@@ -248,6 +254,7 @@ final class SupporterSealView extends View {
     }
 
     private void stopMotion() {
+        automaticMotion = false;
         if (motion != null) {
             motion.cancel();
             motion = null;
@@ -357,8 +364,8 @@ final class SupporterSealView extends View {
         float extent = Math.min(getWidth(), getHeight());
         if (bitmap == null || extent <= 0) return;
         maybeScheduleIdleTurn();
-        updateAmbient();
         geometry.rotate(yaw, pitch);
+        updateAmbient();
         if (kind == SupporterBadge.Kind.TREE) drawSnowflakes(canvas, extent);
         else drawParticles(canvas);
         canvas.save();
@@ -435,14 +442,26 @@ final class SupporterSealView extends View {
         if (face == null) return;
         // Retain the artwork's baked detail but illuminate it from the same
         // world-space key that lights the exposed metal/cookie bevels.
-        int lighting = Math.round(32f * geometry.normalLight(0f, 0f, front ? 1f : -1f));
+        float normalZ = front ? 1f : -1f;
+        float diffuse = geometry.normalLight(0f, 0f, normalZ);
+        float specular = kind == SupporterBadge.Kind.SUPPORTER ? 0f
+                : geometry.normalSpecular(0f, 0f, normalZ, kind == SupporterBadge.Kind.TREE ? 8f : 20f);
+        int lighting = Math.round(32f * (.90f * diffuse + .10f * specular));
         lighting = Math.max(0, Math.min(faceLighting.length - 1, lighting));
         if (faceLighting[lighting] == null) {
+            // Warm bounced light on baked dough, gentle cool glaze on the tree
+            // and cool silver on Orbit. Preserve existing texture contrast.
             float strength = lighting / 32f;
-            int multiply = Math.round(200f + 48f * strength);
-            int highlight = Math.round(17f * strength * strength);
-            faceLighting[lighting] = new LightingColorFilter(Color.rgb(multiply, multiply, multiply),
-                    Color.rgb(highlight, highlight, highlight));
+            int multiply = Math.round(208f + 39f * strength);
+            float highlight = strength * strength;
+            faceLighting[lighting] = switch (kind) {
+                case TREE -> new LightingColorFilter(Color.rgb(multiply - 3, multiply, multiply + 2),
+                        Color.rgb(Math.round(9f * highlight), Math.round(13f * highlight), Math.round(12f * highlight)));
+                case ORBIT -> new LightingColorFilter(Color.rgb(multiply - 7, multiply - 2, multiply + 4),
+                        Color.rgb(Math.round(11f * highlight), Math.round(14f * highlight), Math.round(17f * highlight)));
+                default -> new LightingColorFilter(Color.rgb(multiply + 5, multiply, multiply - 5),
+                        Color.rgb(Math.round(11f * highlight), Math.round(7f * highlight), Math.round(3f * highlight)));
+            };
         }
         paint.setColorFilter(faceLighting[lighting]);
         canvas.drawBitmap(face, matrix, paint);
@@ -492,20 +511,37 @@ final class SupporterSealView extends View {
         engraving.addPath(glyph);
     }
 
+    private void resetAmbient() {
+        ambientTime = 0;
+        ambientSpeed = 1f;
+        if (snowAge != null) Arrays.fill(snowAge, -1f);
+        if (stars != null) stars.reset(ThreadLocalRandom.current().nextLong());
+    }
+
+    private boolean ambientVisible() {
+        return isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE
+                && MaterialMotion.enabled() && getLocalVisibleRect(visibleRect);
+    }
+
     private void updateAmbient() {
-        if (kind == SupporterBadge.Kind.SUPPORTER) return;
-        boolean visible = isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE
-                && getLocalVisibleRect(visibleRect) && MaterialMotion.enabled()
-                && (kind != SupporterBadge.Kind.TREE || LiteMode.isEnabled(LiteMode.FLAG_PARTICLES));
-        long now = android.os.SystemClock.elapsedRealtime();
-        if (visible) {
-            float speed = velocity != null || motion != null && motion.isRunning() ? .30f : 1f;
-            if (ambientTime != 0) ambientPhase = (ambientPhase + Math.min(40, now - ambientTime) * speed / 4500f) % 1f;
-            ambientTime = now;
-            postInvalidateOnAnimation();
-        } else {
-            ambientTime = 0;
+        boolean particlesEnabled = LiteMode.isEnabled(LiteMode.FLAG_PARTICLES);
+        if (!ambientVisible() || kind != SupporterBadge.Kind.ORBIT && !particlesEnabled) {
+            if (ambientTime != 0) resetAmbient();
+            return;
         }
+        // Independent, clamped frame clock. Manual rotation/inertia eases
+        // particles down; the fast opening burst is not cancelled by auto-turn.
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (ambientTime != 0) {
+            float dt = Math.min(40, Math.max(0, now - ambientTime));
+            float targetSpeed = velocity != null || motion != null && motion.isRunning()
+                    && (kind == SupporterBadge.Kind.TREE || !automaticMotion) ? .20f : 1f;
+            ambientSpeed += (targetSpeed - ambientSpeed) * Math.min(1f, dt / 110f);
+            ambientPhase = (ambientPhase + dt * ambientSpeed / 4500f) % 1f;
+            if (stars != null && particlesEnabled) stars.advance(dt, ambientSpeed, geometry, outline);
+        }
+        ambientTime = now;
+        postInvalidateOnAnimation();
     }
 
     private void drawSnowflakes(Canvas canvas, float extent) {
@@ -514,24 +550,28 @@ final class SupporterSealView extends View {
         ambientPaint.setStrokeCap(Paint.Cap.ROUND);
         ambientPaint.setStrokeWidth(dp(.7f));
         for (int i = 0; i < snowCount; i++) {
-            // Birth points are distributed over the tree's actual extruded
-            // silhouette, not along the top of the screen. The mesh hides
-            // flakes until they drift out beyond the branches.
-            int point = (i * 53) % N;
+            // Emit from a visible contour on birth, then drift independently of
+            // the rotating tree. Existing flakes must not rotate with the mesh.
+            int point = (i * 53) % N, p = i * 3;
             float t = (ambientPhase + i * .381966f) % 1f;
-            geometry.project(outline[point * 2] * .96f, outline[point * 2 + 1] * .96f,
-                    0f, snowOrigin, 0);
-            float nx = snowOrigin[0], ny = snowOrigin[1];
+            if (snowAge[i] < 0f || t < snowAge[i]) {
+                geometry.project(outline[point * 2] * 1.025f, outline[point * 2 + 1] * 1.025f,
+                        geometry.frontFacing() > 0 ? Z[0] : Z[3], snowOrigins, p);
+            }
+            snowAge[i] = t;
+            float nx = snowOrigins[p], ny = snowOrigins[p + 1];
             float radius = Math.max(.10f, (float) Math.hypot(nx, ny));
-            float drift = extent * (.13f + .035f * (i % 4)) * t;
+            float drift = extent * (.025f + (.18f + .035f * (i % 4)) * t);
             float flutter = extent * .018f * t * (float) Math.sin((t + i * .618f) * Math.PI * 4);
             float x = getWidth() * .5f + extent * .37f * nx
                     + drift * nx / radius - flutter * ny / radius;
             float y = getHeight() * .5f + extent * .37f * ny
-                    + drift * ny / radius + flutter * nx / radius + extent * .085f * t * t;
+                    + drift * ny / radius + flutter * nx / radius + extent * .055f * t * t;
             float r = dp(1.25f + i % 4 * .42f);
             ambientPaint.setColor(i % 5 == 0 ? 0xfff8fbff : 0xffd8edff);
-            ambientPaint.setAlpha(Math.round((i % 4 == 0 ? 235 : 180) * (float) Math.sin(t * Math.PI)));
+            // Quick fade-in lets snowfall read even on a stationary front face.
+            float fade = Math.min(1f, t / .12f) * Math.min(1f, (1f - t) / .32f);
+            ambientPaint.setAlpha(Math.round((i % 4 == 0 ? 235 : 180) * fade));
             if (i % 3 == 0) {
                 ambientPaint.setStyle(Paint.Style.FILL);
                 canvas.drawCircle(x, y, r * .60f, ambientPaint);
@@ -592,19 +632,48 @@ final class SupporterSealView extends View {
     }
 
     private void drawParticles(Canvas canvas) {
-        if (!isAttachedToWindow() || !isShown() || getWindowVisibility() != VISIBLE
-                || !MaterialMotion.enabled() || !LiteMode.isEnabled(LiteMode.FLAG_PARTICLES)) return;
-        // Moving the seal slows the radial particles; settle smoothly to the
-        // normal idle speed when the finger and the inertial animation stop.
-        float targetSpeed = velocity != null || motion != null && motion.isRunning() ? .20f : 1f;
-        particles.speedScale += (targetSpeed - particles.speedScale) * .14f;
-        particles.onDraw(canvas);
-        postInvalidateOnAnimation();
+        if (ambientTime == 0 || stars == null || !LiteMode.isEnabled(LiteMode.FLAG_PARTICLES)) return;
+        float width = getWidth(), height = getHeight(), extent = Math.min(width, height);
+        float spreadX = Math.min(1.40f, width / extent);
+        int color = ColorUtils.blendARGB(
+                Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider),
+                Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), .38f);
+        ambientPaint.setStyle(Paint.Style.FILL);
+        for (SupporterSealGeometry.StarField.Star star : stars.stars) {
+            float opacity = star.opacity();
+            if (opacity <= .01f) continue;
+            float angle = star.angle(), radius = star.radius() * extent;
+            float horizontalRadius = (star.originRadius + (star.radius() - star.originRadius) * spreadX) * extent;
+            float x = width * .5f + horizontalRadius * (float) Math.cos(angle);
+            float y = height * .5f + radius * (float) Math.sin(angle);
+            // Conceal only at the view boundary; no hard circular clipping,
+            // bloom or bright orbital trails behind the object.
+            float edge = Math.min(Math.min(x, width - x), Math.min(y, height - y));
+            opacity *= Math.max(0f, Math.min(1f, edge / dp(12f)));
+            if (opacity <= .01f) continue;
+            ambientPaint.setColor(color);
+            ambientPaint.setAlpha(Math.round(255f * opacity));
+            float size = dp(star.size) * (.80f + .20f * (float) Math.sin(star.age * 8f + star.phase));
+            if (star.index % 5 == 0) {
+                canvas.drawCircle(x, y, size * .42f, ambientPaint);
+            } else {
+                canvas.save();
+                canvas.translate(x, y);
+                canvas.rotate((float) Math.toDegrees(star.phase) * .06f);
+                canvas.scale(size, size * 1.16f);
+                canvas.drawPath(starGlyph, ambientPaint);
+                canvas.restore();
+            }
+        }
+        ambientPaint.setAlpha(255);
     }
 
-    private static int mixShade(int base, float light) {
-        float f = .55f + light * .77f;
-        return Color.rgb(Math.min(255, Math.round(Color.red(base) * f)),
-                Math.min(255, Math.round(Color.green(base) * f)), Math.min(255, Math.round(Color.blue(base) * f)));
+    private int mixShade(int base, float light) {
+        float f = .60f + light * .70f;
+        // A little colored reflection in the bevel, not uniform neon glow.
+        float shine = light * light;
+        return Color.rgb(Math.min(255, Math.round(Color.red(base) * f + shine * (kind == SupporterBadge.Kind.ORBIT ? 8 : 13))),
+                Math.min(255, Math.round(Color.green(base) * f + shine * (kind == SupporterBadge.Kind.TREE ? 12 : 7))),
+                Math.min(255, Math.round(Color.blue(base) * f + shine * (kind == SupporterBadge.Kind.ORBIT ? 16 : 3))));
     }
 }

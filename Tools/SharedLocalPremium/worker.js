@@ -325,6 +325,53 @@ async function gifts(request, env, url) {
   return json({ ok: true });
 }
 
+// Only a Telegram-linked account can set its own presentation preference.
+// Clients must still verify the selected caption against the signed ownership catalogue.
+const sealCaption = /^materialless Supporter #[0-9]{4,9} · [0-9]{4}-[0-9]{2}-[0-9]{2}(?: · (NewYear2027|Orbit))?$/;
+function sealKind(caption) {
+  if (typeof caption !== "string") return null;
+  const match = sealCaption.exec(caption);
+  return match && match[0] === caption ? match[1] || "Supporter" : null;
+}
+
+async function sealPreferences(request, env, url) {
+  if (request.method === "GET" && url.pathname === "/v1/seals/preferences") {
+    const after = Number(url.searchParams.get("after") || 0);
+    if (after !== 0 && !validUserId(after)) return json({ error: "bad_cursor" }, 400);
+    const { results } = await env.DB.prepare(
+      "SELECT telegram_user_id, caption, profile_captions FROM ml_seal_preferences WHERE telegram_user_id > ? ORDER BY telegram_user_id LIMIT 151"
+    ).bind(after).all();
+    const page = results.slice(0, 150);
+    return json({
+      preferences: page.map(row => ({ telegram_user_id: row.telegram_user_id, caption: row.caption,
+        profile: row.profile_captions == null ? null : JSON.parse(row.profile_captions) })),
+      after: results.length > 150 ? page.at(-1).telegram_user_id : null
+    });
+  }
+  if (request.method !== "POST" || url.pathname !== "/v1/seals/me") return json({ error: "not_found" }, 404);
+  const owner = Number(await userFromToken(request, env));
+  if (!validUserId(owner)) return json({ error: "unauthorized" }, 401);
+  const body = await request.json();
+  if (!body || Object.keys(body).length !== 1) return json({ error: "bad_caption" }, 400);
+  if (Object.hasOwn(body, "caption") && sealKind(body.caption)) {
+    await env.DB.prepare(
+      "INSERT INTO ml_seal_preferences (telegram_user_id, caption) VALUES (?, ?) " +
+      "ON CONFLICT(telegram_user_id) DO UPDATE SET caption = excluded.caption"
+    ).bind(owner, body.caption).run();
+    return json({ ok: true, caption: body.caption });
+  }
+  if (Object.hasOwn(body, "profile") && Array.isArray(body.profile) && body.profile.length <= 3) {
+    const kinds = body.profile.map(sealKind);
+    if (kinds.includes(null) || new Set(kinds).size !== kinds.length) return json({ error: "bad_profile" }, 400);
+    await env.DB.prepare(
+      "INSERT INTO ml_seal_preferences (telegram_user_id, profile_captions) VALUES (?, ?) " +
+      "ON CONFLICT(telegram_user_id) DO UPDATE SET profile_captions = excluded.profile_captions"
+    ).bind(owner, JSON.stringify(body.profile)).run();
+    return json({ ok: true, profile: body.profile });
+  }
+  return json({ error: "bad_caption" }, 400);
+}
+
 async function reactions(request, env, path) {
   const match = /^\/v1\/reactions\/([1-9][0-9]*)$/.exec(path);
   if (!match || !["GET", "POST"].includes(request.method)) return json({ error: "not_found" }, 404);
@@ -369,6 +416,7 @@ export default {
     try {
       if (path.startsWith("/v1/reactions/")) return await reactions(request, env, path);
       if (path.startsWith("/v1/gifts/")) return await gifts(request, env, url);
+      if (path.startsWith("/v1/seals/")) return await sealPreferences(request, env, url);
 
       // Разовая установка вебхука
       if (method === "POST" && path === "/telegram/setup") {

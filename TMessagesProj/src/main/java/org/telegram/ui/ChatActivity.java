@@ -5590,6 +5590,9 @@ public class ChatActivity extends BaseFragment implements
             BlurredBackgroundProviderImpl.topPanelChatActivity(themeDelegate),
             ChatObject.isForum(currentChat));
         app.exteraless.appearance.ChatHeaderUiHelper.applyChatHeaderGlassStyle(actionBar);
+        actionBar.setCommentSearchTransition(isComments);
+        animatorSearchFieldVisibility.setInterpolator(actionBar.useCommentSearchTransition()
+                ? CubicBezierInterpolator.EASE_BOTH : CubicBezierInterpolator.EASE_OUT_QUINT);
         actionBar.setAlignChatMenuToEdge(getDialogId() == getUserConfig().getClientUserId());
         //actionBar.setChatAvatarContainer(avatarContainer);
         //avatarContainer.setActionBar(actionBar);
@@ -21669,7 +21672,7 @@ public class ChatActivity extends BaseFragment implements
             }
             if (lastWidth != widthSize) {
                 globalIgnoreLayout = false;
-                lastWidth = widthMeasureSpec;
+                lastWidth = widthSize;
                 if (!inPreviewMode && currentUser != null && currentUser.self) {
                     SimpleTextView textView = avatarContainer.getTitleTextView();
                     int textWidth = (int) textView.getPaint().measureText(textView.getText(), 0, textView.getText().length());
@@ -53913,13 +53916,18 @@ public class ChatActivity extends BaseFragment implements
     private void checkUi_avatarContainerVisibility() {
         if (avatarContainer != null) {
             final float factor1 = 1f - actionBar.getActionModeFactor();
-            final float factor2 = 1f - animatorSearchFieldVisibility.getFloatValue();
+            final boolean commentMotion = actionBar.useCommentSearchTransition();
+            final float searchProgress = animatorSearchFieldVisibility.getFloatValue();
+            final float factor2 = commentMotion ? ActionBar.commentTitleAlpha(searchProgress) : 1f - searchProgress;
             final float factor = factor1 * factor2;
-            final float scale = lerp(0.95f, 1f, factor);
+            final float scale = lerp(0.95f, 1f, commentMotion ? factor1 : factor);
             avatarContainer.setScaleX(scale);
             avatarContainer.setScaleY(scale);
             avatarContainer.setAlpha(factor);
-            avatarContainer.setVisibility(factor > 0 ? View.VISIBLE : View.GONE);
+            // Keep the laid-out title during search so a keyboard resize cannot
+            // make a new copy of the label jump into the shrinking pill.
+            avatarContainer.setVisibility(factor > 0 ? View.VISIBLE :
+                    commentMotion && factor1 > 0 ? View.INVISIBLE : View.GONE);
         }
     }
 

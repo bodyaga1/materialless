@@ -156,6 +156,14 @@ public class SettingsNavigationTest {
     }
     static class MateriallessUpdateActivity extends Fragment {}
     static class MateriallessAboutActivity extends Fragment {}
+    static class MateriallessStatsActivity extends Fragment {}
+    static class SupporterSheet {
+        static void showSelf(MateriallessSettingsActivity screen) { screen.supporterShown = true; }
+    }
+    static class SealCollectionActivity extends Fragment {
+        final long owner;
+        SealCollectionActivity(long owner) { this.owner = owner; }
+    }
     static class SetupWizard extends Fragment {
         final boolean fromSettings;
         SetupWizard(boolean fromSettings) { this.fromSettings = fromSettings; }
@@ -181,7 +189,7 @@ public class SettingsNavigationTest {
     }
     static class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         int currentAccount;
-        boolean linkRequested;
+        boolean linkRequested, supporterShown;
         void toggleLocalPremium() { NekoConfig.localPremium.toggleConfigBool(); }
         org.telegram.messenger.UserConfig getUserConfig() { return org.telegram.messenger.UserConfig.getInstance(currentAccount); }
         void linkLocalPremiumReactions() { linkRequested = true; }
@@ -484,6 +492,18 @@ public class SettingsNavigationTest {
         MateriallessSettingsActivity notifications=(MateriallessSettingsActivity)root.open("notifications");notifications.updateRows();notifications.verifyRows();
         expect(root.open("privacy") instanceof OpenExteraAyuMomentsActivity,"Ayu privacy features remain reachable");
         expect(root.open("general") instanceof OpenExteraGeneralActivity,"exteraless general features remain reachable");
+        expect(root.open("activeInstallStats") instanceof MateriallessStatsActivity,"voluntary usage statistics remain reachable");
+        root.open("supporter");
+        expect(root.supporterShown, "support still opens the native seal sheet");
+        Fragment collection = root.open("collectibleSeals");
+        expect(collection instanceof SealCollectionActivity
+                && ((SealCollectionActivity) collection).owner == root.getUserConfig().getClientUserId(),
+                "collectible settings must open the current account's own collection");
+        for (String key : List.of("activeInstallStats","supporter","collectibleSeals")) {
+            MateriallessSettingsActivity target = MateriallessSettingsActivity.forRow(key.toUpperCase(Locale.ROOT));
+            expect(target.page == MateriallessSettingsActivity.PAGE_MAIN && key.equals(target.resolveRowKey(key.toUpperCase(Locale.ROOT))),
+                    "new setting must resolve case-insensitively: " + key);
+        }
         expect(root.open("plugins") instanceof app.exteraless.plugins.ui.PluginsActivity,"plugin manager remains reachable");
         expect(appearance.open("appearance") instanceof OpenExteraAppearanceActivity,"original appearance settings remain reachable");
         verifyMusicPlayerSelection(appearance);

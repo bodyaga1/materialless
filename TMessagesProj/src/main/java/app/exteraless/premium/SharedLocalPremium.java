@@ -754,6 +754,14 @@ public final class SharedLocalPremium {
         requestForAccount(account, path, body, authenticated, result);
     }
 
+    public static void requestSealPreferences(int account, long after, GiftResult result) {
+        requestForAccount(account, "/v1/seals/preferences?after=" + after, null, false, result);
+    }
+
+    public static void selectSeal(int account, JSONObject body, GiftResult result) {
+        requestForAccount(account, "/v1/seals/me", body, true, result);
+    }
+
     static void requestReactions(int account, long peer, JSONObject body, GiftResult result) {
         requestForAccount(account, "/v1/reactions/" + peer, body, true, result);
     }

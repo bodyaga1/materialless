@@ -449,6 +449,26 @@ public class ProfileGalleryView extends CircularViewPager implements Notificatio
         }
     }
 
+    /** A tap uses the same native pager scroll as a swipe, including its
+     * adjacent wraparound copy. Never animate across unrelated album pages. */
+    private void animateEdgeTap(int step) {
+        final int count = getRealCount();
+        final int current = getCurrentItem();
+        if (count <= 1 || current < 0 || current >= adapter.getCount()) {
+            return;
+        }
+        final int real = Math.floorMod(adapter.getRealPosition(current) + step, count);
+        final int adjacent = current + step;
+        if (adjacent >= 0 && adjacent < adapter.getCount()
+                && adapter.getRealPosition(adjacent) == real) {
+            setCurrentItem(adjacent, true);
+        } else {
+            // The archive can have more adapter items than loaded photos.
+            // Keep the tap's original wrap target instead of scrolling past it.
+            setCurrentItem(adapter.getExtraCount() + real, false);
+        }
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
         if (adapter == null) {
@@ -463,6 +483,7 @@ public class ProfileGalleryView extends CircularViewPager implements Notificatio
             return false;
         }
         final int action = ev.getAction();
+        int animatedTapStep = 0;
 
         if (pinchToZoomHelper != null && getCurrentItemView() != null) {
             if (action != MotionEvent.ACTION_DOWN && isDownReleased && !pinchToZoomHelper.isInOverlayMode()) {
@@ -496,21 +517,25 @@ public class ProfileGalleryView extends CircularViewPager implements Notificatio
                     int itemsCount = getRealCount();
                     int currentItem = getCurrentItem();
                     if (itemsCount > 1) {
-                        if (ev.getX() > getWidth() / 3f) {
-                            final int extraCount = adapter.getExtraCount();
-                            if (++currentItem >= itemsCount + extraCount) {
-                                currentItem = extraCount;
-                            }
-                        } else {
-                            final int extraCount = adapter.getExtraCount();
-                            if (--currentItem < extraCount) {
-                                currentItem = itemsCount + extraCount - 1;
-                            }
-                        }
+                        final boolean forward = ev.getX() > getWidth() / 3f;
                         if (callback != null) {
                             callback.onRelease();
                         }
-                        setCurrentItem(currentItem, false);
+                        if (isProfileFragment && app.exteraless.appearance.MaterialMotion.enabled()) {
+                            // Finish ViewPager's native ACTION_UP before starting the
+                            // smooth scroll; its own gesture cleanup must not cancel it.
+                            animatedTapStep = forward ? 1 : -1;
+                        } else {
+                            final int extraCount = adapter.getExtraCount();
+                            if (forward) {
+                                if (++currentItem >= itemsCount + extraCount) {
+                                    currentItem = extraCount;
+                                }
+                            } else if (--currentItem < extraCount) {
+                                currentItem = itemsCount + extraCount - 1;
+                            }
+                            setCurrentItem(currentItem, false);
+                        }
                     }
                 }
             }
@@ -562,6 +587,9 @@ public class ProfileGalleryView extends CircularViewPager implements Notificatio
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             isScrollingListView = false;
             isSwipingViewPager = false;
+        }
+        if (animatedTapStep != 0) {
+            animateEdgeTap(animatedTapStep);
         }
 
         return result;

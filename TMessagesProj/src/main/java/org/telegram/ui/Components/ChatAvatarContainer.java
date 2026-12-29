@@ -116,6 +116,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     StatusDrawable currentTypingDrawable;
 
     private int lastWidth = -1;
+    private boolean commentSearchLayoutActive;
     private int largerWidth = -1;
 
 
@@ -925,15 +926,35 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
             starFgItem.measure(MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
         }
         setMeasuredDimension(width, MeasureSpec.getSize(heightMeasureSpec));
-        if (lastWidth != -1 && lastWidth != width && lastWidth > width) {
+        final boolean searchLayout = actionBar != null && actionBar.useCommentSearchTransition() && actionBar.isSearchActive();
+        if (searchLayout || commentSearchLayoutActive) {
+            // Search already cross-fades the whole title. A second width-copy
+            // animation makes two different ellipsized labels overlap.
+            clearWidthCopies();
+        } else if (lastWidth != -1 && lastWidth != width && lastWidth > width) {
             fadeOutToLessWidth(lastWidth);
         }
+        commentSearchLayoutActive = searchLayout;
         SimpleTextView titleTextLargerCopyView = this.titleTextLargerCopyView.get();
         if (titleTextLargerCopyView != null) {
             int largerAvailableWidth = largerWidth - dp((avatarImageView.getVisibility() == VISIBLE ? avatarSizeInDp + 12 : 0) + 16);
             titleTextLargerCopyView.measure(MeasureSpec.makeMeasureSpec(largerAvailableWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(24), MeasureSpec.AT_MOST));
         }
         lastWidth = width;
+    }
+
+    private void clearWidthCopies() {
+        SimpleTextView oldTitle = titleTextLargerCopyView.getAndSet(null);
+        SimpleTextView oldSubtitle = subtitleTextLargerCopyView.getAndSet(null);
+        if (oldTitle != null) {
+            oldTitle.animate().withEndAction(null).cancel();
+            removeView(oldTitle);
+        }
+        if (oldSubtitle != null) {
+            oldSubtitle.animate().withEndAction(null).cancel();
+            removeView(oldSubtitle);
+        }
+        if ((oldTitle != null || oldSubtitle != null) && !allowDrawStories) setClipChildren(true);
     }
 
     private void fadeOutToLessWidth(int largerWidth) {

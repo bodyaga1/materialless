@@ -92,3 +92,184 @@ class AvatarGalleryTap {
     file.write_text(java)
     subprocess.run(["javac", str(file)], check=True)
     subprocess.run(["java", "-cp", str(tmp_path), "AvatarGalleryTap"], check=True)
+
+
+def test_avatar_picker_native_touch_route_uses_the_visible_photo_on_first_tap(tmp_path):
+    picker = Path("TMessagesProj/src/main/java/org/telegram/ui/PhotoPickerActivity.java").read_text()
+    cell = java_block(picker, "private class AvatarPickerCell extends PhotoAttachPhotoCell")
+    open_avatar = java_block(picker, "private void openAvatarPhoto(AvatarPickerCell cell)")
+    is_avatar = java_block(picker, "private boolean isAvatarPicker()")
+    routing = java_block(picker, "protected boolean allowSelectChildAtPosition(View child)")
+    java = """
+import java.util.ArrayList;
+import java.util.function.Consumer;
+class AvatarFirstTap {
+    static class Context {}
+    static class MotionEvent {
+        static final int ACTION_DOWN = 0, ACTION_UP = 1, ACTION_CANCEL = 3;
+        final int action;
+        MotionEvent(int action) { this.action = action; }
+        int getActionMasked() { return action; }
+    }
+    static class PhotoAlbumPickerActivity {
+        static final int SELECT_TYPE_AVATAR = 1, SELECT_TYPE_AVATAR_VIDEO = 3;
+    }
+    static class View {
+        Object parent;
+        boolean attached = true;
+        Object tag;
+        Object getParent() { return parent; }
+        boolean isAttachedToWindow() { return attached; }
+        Object getTag() { return tag; }
+    }
+    static class PhotoAttachPhotoCell extends View {
+        Consumer<View> click;
+        void cancelPendingInputEvents() {}
+        void setPressed(boolean pressed) {}
+        PhotoAttachPhotoCell(Context context, Object provider) {}
+        void setOnClickListener(Consumer<View> c) { click = c; }
+        public boolean onTouchEvent(MotionEvent event) { return true; }
+        public boolean performClick() {
+            if (click == null) return false;
+            click.accept(this);
+            return true;
+        }
+    }
+    static class Album { ArrayList<Object> photos = new ArrayList<>(); }
+    static class RecyclerListView {
+        protected boolean allowSelectChildAtPosition(View child) { return true; }
+    }
+    RecyclerListView listView = new RecyclerListView() { ROUTING };
+    static class PhotoViewer {
+        static final PhotoViewer INSTANCE = new PhotoViewer();
+        boolean closing, visible;
+        static PhotoViewer getInstance() { return INSTANCE; }
+        boolean isClosingAvatarPicker(Object provider) { return closing; }
+        boolean isVisibleOrAnimating() { return visible; }
+    }
+    Object provider = new Object();
+    Runnable pendingAvatarTap;
+    int selectPhotoType = PhotoAlbumPickerActivity.SELECT_TYPE_AVATAR;
+    boolean isFinished;
+    boolean isRemovingFromStack() { return false; }
+    Object getParentActivity() { return new Object(); }
+    Album selectedAlbum = new Album();
+    ArrayList<Object> searchResult = new ArrayList<>();
+    Object opened;
+    int calls;
+    void openPickerPhoto(View view, ArrayList<Object> photos, int position) {
+        opened = photos.get(position);
+        calls++;
+    }
+    IS_AVATAR
+    CELL
+    OPEN_AVATAR
+    void tap(AvatarPickerCell cell) {
+        cell.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN));
+        cell.onTouchEvent(new MotionEvent(MotionEvent.ACTION_UP));
+        cell.performClick(); // the platform's posted native click
+    }
+    void verify() {
+        Object a = new Object(), b = new Object(), c = new Object();
+        selectedAlbum.photos.add(a);
+        selectedAlbum.photos.add(b);
+        AvatarPickerCell item = new AvatarPickerCell(new Context());
+        item.parent = listView;
+        item.tag = 0;
+        item.bindEntry(a);
+        if (listView.allowSelectChildAtPosition(item)) throw new AssertionError("synthetic recycler tap competes with native click");
+        if (!listView.allowSelectChildAtPosition(new PhotoAttachPhotoCell(new Context(), null)))
+            throw new AssertionError("ordinary media picker lost its native recycler route");
+
+        tap(item);
+        if (calls != 1 || opened != a) throw new AssertionError("first tap not delivered");
+        // Close preview, tap again without an interposed scroll/hold.
+        tap(item);
+        if (calls != 2 || opened != a) throw new AssertionError("first tap after closing did not open");
+
+        item.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN));
+        selectedAlbum.photos.add(0, c); // pending dataset update; old visual still displays a.
+        item.onTouchEvent(new MotionEvent(MotionEvent.ACTION_UP));
+        item.performClick();
+        if (calls != 3 || opened != a) throw new AssertionError("pending reorder lost tap or opened wrong image");
+
+        item.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN));
+        item.bindEntry(b); // a holder rebound to another photo during a gesture
+        item.onTouchEvent(new MotionEvent(MotionEvent.ACTION_UP));
+        item.performClick();
+        if (calls != 3) throw new AssertionError("recycled cell performed stale tap");
+
+        item.bindEntry(b);
+        item.tag = 2;
+        item.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN));
+        item.onTouchEvent(new MotionEvent(MotionEvent.ACTION_CANCEL));
+        if (calls != 3) throw new AssertionError("cancelled scroll opened preview");
+        tap(item);
+        if (calls != 4 || opened != b) throw new AssertionError("tap after scrolling failed");
+
+        selectedAlbum.photos.remove(b);
+        tap(item);
+        if (calls != 4) throw new AssertionError("removed thumbnail opened wrong item");
+
+        // Native accessibility/programmatic click can also open a valid bound photo.
+        item.bindEntry(c);
+        item.tag = 0;
+        item.performClick();
+        if (calls != 5 || opened != c) throw new AssertionError("accessibility click failed");
+
+        selectPhotoType = PhotoAlbumPickerActivity.SELECT_TYPE_AVATAR_VIDEO;
+        tap(item);
+        if (calls != 6 || opened != c) throw new AssertionError("video avatar path failed");
+
+        selectedAlbum = null;
+        searchResult.add(a);
+        item.bindEntry(a);
+        item.tag = 0;
+        tap(item);
+        if (calls != 7 || opened != a) throw new AssertionError("avatar search path failed");
+
+        // Tap arrives as the previous preview is still finishing its close.
+        PhotoViewer.INSTANCE.closing = true;
+        PhotoViewer.INSTANCE.visible = true;
+        tap(item);
+        if (calls != 7 || pendingAvatarTap == null) throw new AssertionError("tap during close was lost");
+        PhotoViewer.INSTANCE.closing = false;
+        PhotoViewer.INSTANCE.visible = false;
+        Runnable pending = pendingAvatarTap;
+        pendingAvatarTap = null;
+        pending.run();
+        if (calls != 8 || opened != a) throw new AssertionError("queued tap failed after close");
+
+        PhotoViewer.INSTANCE.closing = true;
+        PhotoViewer.INSTANCE.visible = true;
+        tap(item);
+        pending = pendingAvatarTap;
+        pendingAvatarTap = null;
+        item.bindEntry(b);
+        PhotoViewer.INSTANCE.closing = false;
+        PhotoViewer.INSTANCE.visible = false;
+        pending.run();
+        if (calls != 8) throw new AssertionError("deferred click opened recycled thumbnail");
+    }
+    public static void main(String[] args) { new AvatarFirstTap().verify(); }
+}
+""".replace("ROUTING", routing).replace("IS_AVATAR", is_avatar).replace("CELL", cell).replace("OPEN_AVATAR", open_avatar)
+    path = tmp_path / "AvatarFirstTap.java"
+    path.write_text(java)
+    subprocess.run(["javac", str(path)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "AvatarFirstTap"], check=True)
+
+
+def test_close_cleanup_does_not_remove_immediately_reopened_avatar_viewer():
+    viewer = Path("TMessagesProj/src/main/java/org/telegram/ui/PhotoViewer.java").read_text()
+    closed = java_block(viewer, "private void onPhotoClosed(PlaceProviderObject object)")
+    cleanup = closed.index("containerView.post(() -> {")
+    guard = closed.index("if (isVisible || isVisibleOrAnimating) return;", cleanup)
+    assert guard < closed.index("animatingImageView.setImageBitmap(null)", cleanup)
+    assert guard < closed.index("wm.removeView(windowView)", cleanup)
+    closing = java_block(viewer, "boolean isClosingAvatarPicker(PhotoViewerProvider provider)")
+    assert "placeProvider == provider" in closing and "sendPhotoType == SELECT_TYPE_AVATAR" in closing
+    assert "animationInProgress == 2 || animationInProgress == 3" in closing
+    picker = Path("TMessagesProj/src/main/java/org/telegram/ui/PhotoPickerActivity.java").read_text()
+    callback = java_block(picker, "public void onClose()")
+    assert "pendingAvatarTap = null" in callback and "runOnUIThread(tap)" in callback

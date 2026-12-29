@@ -64,11 +64,11 @@ public final class SupporterSheet extends BottomSheet {
                 || fragment.getParentActivity() == null) return;
         ExpressiveActionSheet sheet = new ExpressiveActionSheet(fragment.getParentActivity(),
                 fragment.getResourceProvider(), tr("Коллекционные печати", "Collectible seals"));
-        sheet.addSubtitle(tr("Две особые печати materialless", "Two special materialless seals"));
+        sheet.addSubtitle(tr("Фирменные коллекционные печати materialless", "Signature materialless collectible seals"));
         Context context = fragment.getParentActivity();
         ExpressiveStyle colors = new ExpressiveStyle(fragment.getResourceProvider());
         final int account = fragment.getCurrentAccount();
-        for (SupporterBadge.Kind kind : new SupporterBadge.Kind[]{SupporterBadge.Kind.TREE, SupporterBadge.Kind.ORBIT}) {
+        for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
             LinearLayout row = new LinearLayout(context);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPaddingRelative(dp(12), dp(10), dp(12), dp(10));
@@ -84,7 +84,8 @@ public final class SupporterSheet extends BottomSheet {
             labels.addView(ExpressiveStyle.label(context, kindName(kind), 17, colors.text, true));
             labels.addView(ExpressiveStyle.label(context, kind == SupporterBadge.Kind.TREE
                     ? tr("Новогодняя серия", "New Year collection")
-                    : tr("Печать сообщества", "Community collectible"), 14, colors.secondary, false));
+                    : kind == SupporterBadge.Kind.ORBIT ? tr("Печать сообщества", "Community collectible")
+                    : tr("Печать поддержки", "Supporter seal"), 14, colors.secondary, false));
             row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
             row.setOnClickListener(v -> {
                 sheet.dismiss();

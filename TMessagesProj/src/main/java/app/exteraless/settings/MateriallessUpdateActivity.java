@@ -178,8 +178,15 @@ public class MateriallessUpdateActivity extends BaseFragment {
         page.setClipChildren(false);
         contentView.addView(page, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
-        listView = new UniversalRecyclerView(this, this::fillItems, (item, view, position, x, y) -> {
-        }, (item, view, position, x, y) -> false);
+        listView = new UniversalRecyclerView(this, this::fillItems, null, null) {
+            @Override
+            protected boolean allowSelectChildAtPosition(View child) {
+                // All cards share a single recycler host for the glass header.
+                // Pressing that host propagates pressed state to every passive
+                // descendant. Let only the touched card/control own the press.
+                return false;
+            }
+        };
         listView.setCaptureSectionsDecoratorAllowed(true);
         listView.adapter.setApplyBackground(false);
         listView.setSections();

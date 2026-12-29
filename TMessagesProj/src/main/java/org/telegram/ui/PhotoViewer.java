@@ -6349,6 +6349,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             if (currentMessageObject != null && currentMessageObject.isSponsored()) {
                 openAdsMenu();
             } else if (actionBar.actionBarMenuOnItemClick.canOpenMenu()) {
+                if (avatarsDialogId != 0) app.exteraless.appearance.TapFeedback.perform(v);
                 menuItem.toggleSubMenu();
             }
         });
@@ -6447,6 +6448,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         menuItem.setSubMenuDelegate(new ActionBarMenuItem.ActionBarSubMenuItemDelegate() {
             @Override
             public void onShowSubMenu() {
+                // Both ordinary clicks and ActionBarMenuItem hold-to-open reach here.
+                // The shared feedback helper deduplicates the click and open callbacks.
+                if (avatarsDialogId != 0) app.exteraless.appearance.TapFeedback.perform(menuItem);
                 if (parentFragment == null || parentFragment.getParentLayout() == null) {
                     menuItem.hideSubItem(gallery_menu_set_photo);
                 }
@@ -20288,6 +20292,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         rightImage.setImageBitmap((Bitmap) null);
         rightBlur.destroy();
         containerView.post(() -> {
+            // A thumbnail can be tapped again before this posted close cleanup
+            // runs. openPhoto owns the new window and its animating image now.
+            if (isVisible || isVisibleOrAnimating) return;
             animatingImageView.setImageBitmap(null);
             if (object != null && !AndroidUtilities.isTablet() && object.animatingImageView != null) {
                 object.animatingImageView.setImageBitmap(null);
@@ -20411,6 +20418,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
     public boolean isVisible() {
         return isVisible && placeProvider != null;
+    }
+
+    /** Only the picker that owns the closing avatar preview may defer a new tap. */
+    boolean isClosingAvatarPicker(PhotoViewerProvider provider) {
+        return placeProvider == provider && sendPhotoType == SELECT_TYPE_AVATAR
+                && (animationInProgress == 2 || animationInProgress == 3);
     }
 
     private int profileMediaSize(int width, int height) {
@@ -22479,6 +22492,27 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         return false;
     }
 
+    /** Avatar edge taps follow the very same move/settle path as horizontal swipes.
+     * Other media, editor selections and reduced motion retain their old tap behavior. */
+    private void switchByEdgeTap(int add) {
+        if (avatarsDialogId != 0 && !editing && currentEditMode == EDIT_MODE_NONE
+                && sendPhotoType != SELECT_TYPE_AVATAR && sendPhotoType != SELECT_TYPE_STICKER
+                && app.exteraless.appearance.MaterialMotion.enabled()) {
+            if (!isVisible() || animationInProgress != 0 || animationStartTime != 0
+                    || imageMoveAnimation != null || switchImageAfterAnimation != 0) {
+                return;
+            }
+            updateMinMax(scale);
+            if (add < 0) {
+                goToPrev();
+            } else {
+                goToNext();
+            }
+        } else {
+            switchToNextIndex(add, true);
+        }
+    }
+
     @Override
     public boolean onSingleTapConfirmed(MotionEvent e) {
         if (discardTap) {
@@ -22491,12 +22525,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 int side = Math.min(135, containerView.getMeasuredWidth() / 8);
                 if (x < side) {
                     if (leftImage.hasImageSet()) {
-                        switchToNextIndex(-1, true);
+                        switchByEdgeTap(-1);
                         return true;
                     }
                 } else if (x > containerView.getMeasuredWidth() - side) {
                     if (rightImage.hasImageSet()) {
-                        switchToNextIndex(1, true);
+                        switchByEdgeTap(1);
                         return true;
                     }
                 }

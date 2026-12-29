@@ -1,0 +1,4 @@
+# Collection presentation preferences
+Apply `seal-preferences.sql` once to the existing **SharedLocalPremium** D1 database (not the anonymous usage statistics database), then deploy its worker before releasing the collection client.
+
+The authenticated POST `/v1/seals/me` derives the account ID from the existing bot-linked session; the body contains either the canonical main badge caption or an ordered list of up to three canonical profile captions; updating one does not overwrite the other. The public, paginated GET `/v1/seals/preferences?after=0` returns the choices. A preference is not a badge grant: all display and selection code independently checks the exact caption against the local verified signed catalogue. Revocation, duplicate serials and invalid signatures cannot confer ownership or display the selection. No signing key is stored on the service.

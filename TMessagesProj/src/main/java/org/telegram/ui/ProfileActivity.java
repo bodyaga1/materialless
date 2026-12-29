@@ -449,7 +449,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable botVerificationDrawable;
     private app.exteraless.badges.MultiBadgeDrawable badgeDrawable;
     private final app.exteraless.badges.BadgesRepository.Listener supporterBadgesChanged = () -> {
-        if (!isFinished && !isPaused() && fragmentView != null) updateProfileData(false);
+        if (!isFinished && !isPaused() && fragmentView != null) {
+            updateProfileData(false);
+            updateListAnimated(false);
+        }
     };
     private Drawable verifiedCheckDrawable;
     private CrossfadeDrawable verifiedCrossfadeDrawable;
@@ -874,6 +877,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int versionRow;
     private int emptyRow;
     private int emptyRow2;
+    private int sealCollectionRow = -1;
     private int musicCardRow;
     private int musicCardSectionRow;
     private int bottomPaddingRow;
@@ -4449,6 +4453,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         otherItem.setSubMenuDelegate(new ActionBarMenuItem.ActionBarSubMenuItemDelegate() {
             @Override
             public void onShowSubMenu() {
+                if (isPulledDown) app.exteraless.appearance.TapFeedback.perform(otherItem);
                 updateScrimSourceBitmap();
             }
 
@@ -11324,6 +11329,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         super.onResume();
         refreshStudioAppearance();
         syncProfileAvatarShape();
+        if (userId > 0 && fragmentView != null && (sealCollectionRow >= 0
+                || !app.exteraless.badges.BadgesRepository.INSTANCE.collectionOf(userId).isEmpty())) {
+            updateProfileData(false);
+            updateListAnimated(false);
+        }
         sharedAppearanceVisible = true;
         if (fragmentView != null && userId > 0 && userId != getUserConfig().getClientUserId()
                 && SharedLocalPremium.appearanceRefreshDelay(userId) > 0) {
@@ -12542,6 +12552,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         addToContactsRow = -1;
         emptyRow = -1;
         emptyRow2 = -1;
+        sealCollectionRow = -1;
         musicCardRow = -1;
         musicCardSectionRow = -1;
         infoHeaderRow = -1;
@@ -12654,6 +12665,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 } else {
                     emptyRow = rowCount++;
                 }
+            }
+
+            if (user != null && !user.scam && !user.fake && !user.verified
+                    && !app.exteraless.badges.BadgesRepository.INSTANCE.collectionOf(userId).isEmpty()) {
+                sealCollectionRow = rowCount++;
             }
 
             if (hasMusicCard) {
@@ -13370,6 +13386,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         return index >= 0 && index < displayedBadges.size() ? displayedBadges.get(index) : null;
     }
 
+    private BadgeDTO tappedBadgeWithFeedback(View view) {
+        BadgeDTO badge = tappedBadge();
+        if (badge != null) app.exteraless.appearance.TapFeedback.perform(view);
+        return badge;
+    }
+
     private Drawable getBadgeDrawable(List<BadgeDTO> badges, boolean animated) {
         if (badgeDrawable == null) {
             badgeDrawable = new app.exteraless.badges.MultiBadgeDrawable(nameTextView, AndroidUtilities.dp(24), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD);
@@ -13391,7 +13413,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     private List<BadgeDTO> profileBadges(TLObject owner, boolean hidden) {
         nameTextView.setRightDrawable2OnClick(null);
-        List<BadgeDTO> badges = hidden ? Collections.emptyList() : BadgesController.INSTANCE.getBadges(owner);
+        List<BadgeDTO> badges = hidden ? Collections.emptyList() : BadgesController.INSTANCE.getProfileBadges(owner);
         if (badges.isEmpty() && !displayedBadges.isEmpty()) {
             displayedBadges = Collections.emptyList();
             badgeDrawable.set(null, false);
@@ -13689,7 +13711,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     nameTextViewRightDrawable2ContentDescription = LocaleController.getString(R.string.AccDescrVerified);
                 } else if (!userBadges.isEmpty()) {
                     nameTextView.setRightDrawable2(getBadgeDrawable(userBadges, true));
-                    nameTextView.setRightDrawable2OnClick(v -> BadgesController.INSTANCE.showBadgeBulletin(this, tappedBadge(), user, resourcesProvider, currentAccount));
+                    nameTextView.setRightDrawable2OnClick(v -> BadgesController.INSTANCE.showBadgeBulletin(this, tappedBadgeWithFeedback(v), user, resourcesProvider, currentAccount));
                     nameTextViewRightDrawable2ContentDescription = userBadges.get(0).getText();
                 } else {
                     nameTextView.setRightDrawable2(null);
@@ -13969,7 +13991,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 } else if (!chatBadges.isEmpty()) {
                     nameTextView.setRightDrawable2(getBadgeDrawable(chatBadges, true));
                     final TLRPC.Chat badgeChat = chat;
-                    nameTextView.setRightDrawable2OnClick(v -> BadgesController.INSTANCE.showBadgeBulletin(this, tappedBadge(), badgeChat, resourcesProvider, currentAccount));
+                    nameTextView.setRightDrawable2OnClick(v -> BadgesController.INSTANCE.showBadgeBulletin(this, tappedBadgeWithFeedback(v), badgeChat, resourcesProvider, currentAccount));
                     nameTextViewRightDrawable2ContentDescription = chatBadges.get(0).getText();
                 } else {
                     nameTextView.setRightDrawable2(null);
@@ -15359,7 +15381,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 VIEW_TYPE_LINKED_COMMUNITY = 33,
                 VIEW_TYPE_EXPRESSIVE_ACTIONS = 34,
                 VIEW_TYPE_EXPRESSIVE_ADD = 35,
-                VIEW_TYPE_EXPRESSIVE_CONTACT = 36;
+                VIEW_TYPE_EXPRESSIVE_CONTACT = 36,
+                VIEW_TYPE_SEAL_COLLECTION = 37;
 
         private Context mContext;
 
@@ -15474,6 +15497,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
                 case VIEW_TYPE_USER: {
                     view = new UserCell(mContext, addMemberRow == -1 ? 9 : 6, 0, true, resourcesProvider);
+                    break;
+                }
+                case VIEW_TYPE_SEAL_COLLECTION: {
+                    view = new app.exteraless.badges.ProfileSealCollectionCard(mContext, resourcesProvider);
+                    view.setTag(RecyclerListView.TAG_NOT_SECTION);
                     break;
                 }
                 case VIEW_TYPE_MUSIC: {
@@ -16575,6 +16603,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     break;
                 case VIEW_TYPE_BOT_APP:
                     break;
+                case VIEW_TYPE_SEAL_COLLECTION:
+                    ((app.exteraless.badges.ProfileSealCollectionCard) holder.itemView).bind(
+                            app.exteraless.badges.BadgesRepository.INSTANCE.collectionOf(userId),
+                            app.exteraless.badges.BadgesRepository.INSTANCE.firstCollectible(userId),
+                            () -> {
+                                TLRPC.User owner = getMessagesController().getUser(userId);
+                                if (owner != null && !owner.scam && !owner.fake && !owner.verified
+                                        && !app.exteraless.badges.BadgesRepository.INSTANCE.collectionOf(userId).isEmpty())
+                                    presentFragment(new app.exteraless.badges.SealCollectionActivity(userId));
+                            });
+                    break;
                 case VIEW_TYPE_MUSIC:
                     if (userInfo != null && userInfo.saved_music != null) {
                         TLRPC.User musicUser = getMessagesController().getUser(userId);
@@ -16716,7 +16755,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (type == VIEW_TYPE_EXPRESSIVE_ACTIONS) return false;
             return type != VIEW_TYPE_HEADER && type != VIEW_TYPE_DIVIDER && type != VIEW_TYPE_SHADOW &&
                     type != VIEW_TYPE_EMPTY && type != VIEW_TYPE_EMPTY2 && type != VIEW_TYPE_HEADER_EMPTY && type != VIEW_TYPE_BOTTOM_PADDING && type != VIEW_TYPE_SHARED_MEDIA &&
-                    type != 9 && type != 10 && type != VIEW_TYPE_BOT_APP && type != VIEW_TYPE_TEXT2 && type != VIEW_TYPE_MUSIC; // These are legacy ones, left for compatibility
+                    type != 9 && type != 10 && type != VIEW_TYPE_BOT_APP && type != VIEW_TYPE_TEXT2 && type != VIEW_TYPE_MUSIC && type != VIEW_TYPE_SEAL_COLLECTION; // These are legacy ones, left for compatibility
         }
 
         @Override
@@ -16771,6 +16810,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 return VIEW_TYPE_SHADOW;
             } else if (position >= membersStartRow && position < membersEndRow) {
                 return VIEW_TYPE_USER;
+            } else if (position == sealCollectionRow) {
+                return VIEW_TYPE_SEAL_COLLECTION;
             } else if (position == musicCardRow) {
                 return VIEW_TYPE_MUSIC;
             } else if (position == emptyRow) {
@@ -18240,6 +18281,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         public boolean areContentsTheSame(int oldItemPosition, int newItemPosition) {
+            if (newItemPosition == sealCollectionRow) return false;
             return areItemsTheSame(oldItemPosition, newItemPosition);
         }
 
@@ -18288,6 +18330,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             put(++pointer, clearLogsRow, sparseIntArray);
             put(++pointer, switchBackendRow, sparseIntArray);
             put(++pointer, versionRow, sparseIntArray);
+            put(++pointer, sealCollectionRow, sparseIntArray);
             put(++pointer, musicCardRow, sparseIntArray);
             put(++pointer, musicCardSectionRow, sparseIntArray);
             put(++pointer, emptyRow, sparseIntArray);

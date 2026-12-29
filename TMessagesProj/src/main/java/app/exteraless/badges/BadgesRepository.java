@@ -113,6 +113,7 @@ public final class BadgesRepository {
                     refresh(null);
                 }
             }
+            SealPreferences.refresh();
             AndroidUtilities.runOnUIThread(this, 30_000);
         }
     };
@@ -134,6 +135,7 @@ public final class BadgesRepository {
             // Only a verified cache can be used with a conditional request.
         }
         refresh(null);
+        SealPreferences.refresh();
         AndroidUtilities.runOnUIThread(autoTick, 30_000);
     }
 
@@ -215,8 +217,61 @@ public final class BadgesRepository {
         return null;
     }
 
-    /** Single-slot headers keep the original seal first, then show an owned collectible. */
+    synchronized void presentationChanged() {
+        notifyChanged();
+    }
+
+    public synchronized List<SupporterBadge> collectionOf(long id) {
+        ArrayList<SupporterBadge> result = new ArrayList<>();
+        for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
+            SupporterBadge badge = collectibleOf(id, kind.displayId);
+            if (badge != null) result.add(badge);
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    /** Up to three profile seals, independently of the single main chat badge. */
+    public synchronized List<SupporterBadge> profileCollectionOf(long id) {
+        List<SupporterBadge> owned = collectionOf(id);
+        List<SupporterBadge> selected = SealPreferences.visibleProfile(id);
+        if (selected == null) return owned;
+        ArrayList<SupporterBadge> result = new ArrayList<>();
+        for (SupporterBadge badge : selected) {
+            if (owned.contains(badge) && !result.contains(badge)) result.add(badge);
+            if (result.size() == MAX_BADGES) break;
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    public synchronized List<BadgeDTO> profileBadgesOf(long id) {
+        ArrayList<BadgeDTO> result = new ArrayList<>();
+        for (BadgeDTO badge : badgesOf(id)) {
+            if (!SupporterBadge.isDisplayId(badge.getDocumentId())) result.add(badge);
+        }
+        for (SupporterBadge badge : profileCollectionOf(id)) {
+            result.add(new BadgeDTO(badge.kind.displayId, badge.caption()));
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    /** Keep ordinary badges; only the selected, verified collectible is shown beside a name. */
+    public synchronized List<BadgeDTO> displayBadgesOf(long id) {
+        List<BadgeDTO> all = badgesOf(id);
+        if (all.isEmpty()) return all;
+        SupporterBadge main = firstCollectible(id);
+        if (main == null) return all;
+        ArrayList<BadgeDTO> result = new ArrayList<>();
+        for (BadgeDTO badge : all) {
+            if (!SupporterBadge.isDisplayId(badge.getDocumentId()) || badge.getDocumentId() == main.kind.displayId)
+                result.add(badge);
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    /** Single-slot headers prefer the authenticated choice if it is still officially owned. */
     public synchronized SupporterBadge firstCollectible(long id) {
+        SupporterBadge choice = SealPreferences.preferred(id);
+        if (choice != null && choice.equals(collectibleOf(id, choice.kind.displayId))) return choice;
         for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
             SupporterBadge badge = collectibleOf(id, kind.displayId);
             if (badge != null) return badge;

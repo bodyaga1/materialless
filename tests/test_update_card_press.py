@@ -63,3 +63,51 @@ def test_update_screen_and_release_notes_apply_same_feedback():
     for target in ('chip', 'heading', 'more'):
         assert f'MaterialMotion.pressCard({target}, false)' in notes
     assert 'LinkMovementMethod.getInstance()' in notes
+
+
+def test_update_host_cannot_forward_pressed_state_to_other_cards(tmp_path):
+    """The composite recycler item must not become a touch-selection target."""
+    updates = (JAVA / 'app/exteraless/settings/MateriallessUpdateActivity.java').read_text()
+    recycler = (JAVA / 'org/telegram/ui/Components/RecyclerListView.java').read_text()
+    assert 'new UniversalRecyclerView(this, this::fillItems, null, null)' in updates
+    assert 'if (v != null && allowSelectChildAtPosition(v))' in recycler
+    # The outer selection code used to setPressed(true) on the composite item.
+    # Android ViewGroup propagates that to non-clickable descendants, including
+    # the independent passive cards added in Beta 8. Prevent selection before
+    # it can synthesize a click/press, and let normal child dispatch work.
+    press = java_block(recycler, 'protected void onChildPressed(View child, float x, float y, boolean pressed)')
+    assert 'child.setPressed(pressed)' in press
+    override = java_block(updates, 'protected boolean allowSelectChildAtPosition(View child)')
+    code = '''
+class UpdateHostPress {
+ static class View {
+  boolean pressed, clickable;
+  View[] children = {};
+  void setPressed(boolean state) {
+   pressed=state;
+   for(View child:children) if(!state || !child.clickable) child.setPressed(state);
+  }
+ }
+ OVERRIDE
+ static void check(boolean b){if(!b)throw new AssertionError();}
+ public static void main(String[] args) {
+  UpdateHostPress screen=new UpdateHostPress();
+  View first=new View(), second=new View(), third=new View();
+  View content=new View();content.children=new View[]{first,second,third};
+  View wrapper=new View();wrapper.children=new View[]{content};
+  // Legacy path: selecting the wrapper would shrink every card.
+  wrapper.setPressed(true);
+  check(first.pressed&&second.pressed&&third.pressed);
+  wrapper.setPressed(false);
+  // Current path: pressing the first card selects no outer recycler item.
+  if(screen.allowSelectChildAtPosition(wrapper)) wrapper.setPressed(true);
+  first.setPressed(true);
+  check(first.pressed&&!second.pressed&&!third.pressed&&!content.pressed&&!wrapper.pressed);
+  first.setPressed(false);
+  second.setPressed(true);
+  check(!first.pressed&&second.pressed&&!third.pressed);
+  second.setPressed(false);
+ }
+}
+'''.replace('OVERRIDE', override)
+    run(tmp_path, 'UpdateHostPress', code)

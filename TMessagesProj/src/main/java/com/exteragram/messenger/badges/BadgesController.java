@@ -76,7 +76,7 @@ public final class BadgesController {
         if (id == 0) {
             return java.util.Collections.emptyList();
         }
-        java.util.List<BadgeDTO> all = app.exteraless.badges.BadgesRepository.INSTANCE.badgesOf(id);
+        java.util.List<BadgeDTO> all = app.exteraless.badges.BadgesRepository.INSTANCE.displayBadgesOf(id);
         if (!all.isEmpty()) {
             return all;
         }
@@ -84,6 +84,14 @@ public final class BadgesController {
         BadgeDTO single = getBadge(object);
         return single == null || app.exteraless.badges.SupporterBadge.isDisplayId(single.getDocumentId())
                 ? java.util.Collections.<BadgeDTO>emptyList() : java.util.Collections.singletonList(single);
+    }
+
+    public java.util.List<BadgeDTO> getProfileBadges(TLObject object) {
+        if (object instanceof TLRPC.User user &&
+                !app.exteraless.badges.BadgesRepository.INSTANCE.collectionOf(user.id).isEmpty()) {
+            return app.exteraless.badges.BadgesRepository.INSTANCE.profileBadgesOf(user.id);
+        }
+        return getBadges(object);
     }
 
     public ApiBadgeSource getApiBadgeSource() {
