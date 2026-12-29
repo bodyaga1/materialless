@@ -2,6 +2,7 @@ package org.telegram.ui;
 
 import org.telegram.messenger.FileLog;
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
@@ -15,10 +16,12 @@ import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -37,6 +40,7 @@ import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
+import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
@@ -50,6 +54,7 @@ import org.telegram.ui.Components.HideViewAfterAnimation;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.MessageSeenCheckDrawable;
 import org.telegram.ui.Components.RecyclerListView;
+import org.telegram.ui.Components.PopupSwipeBackLayout;
 import org.telegram.ui.Components.StatusBadgeComponent;
 
 import java.util.ArrayList;
@@ -301,6 +306,28 @@ public class MessageSeenView extends FrameLayout implements Theme.Colorable {
         if (listView != null && listView.getAdapter() != null) {
 //            listView.getAdapter().notifyDataSetChanged();
         }
+    }
+
+    /** Same read-list page for ordinary, poll and todo message menus. */
+    public LinearLayout createMenuPage(View backContainer) {
+        final Context context = getContext();
+        final boolean expressive = app.exteraless.features.BuiltInFeatures.expressiveSettings();
+        final LinearLayout page = expressive ? new PopupSwipeBackLayout.ExpressiveListPage(context) : new LinearLayout(context);
+        page.setOrientation(LinearLayout.VERTICAL);
+        if (!expressive) {
+            ThemeBind.backgroundColor(page, Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider);
+        }
+        page.addView(backContainer);
+        if (expressive) {
+            View divider = new View(context);
+            divider.setBackgroundColor(ColorUtils.blendARGB(
+                    ActionBarPopupWindow.expressiveSurfaceColor(resourcesProvider), Color.BLACK, .24f));
+            page.addView(divider, new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, 1));
+        } else {
+            page.addView(new ActionBarPopupWindow.GapView(context, resourcesProvider),
+                    LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 8));
+        }
+        return page;
     }
 
     private RecyclerListView listView;

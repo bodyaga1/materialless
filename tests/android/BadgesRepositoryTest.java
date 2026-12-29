@@ -146,7 +146,7 @@ class BadgesRepositoryTest {
         Object initial = snapshotCtor.newInstance(base,200L,15,true,entries);
         fingerprint.set(initial,digest);
         install.invoke(repo,initial);
-        assert !repo.transferOwnershipReady() && repo.collectionOf(10).size() == 3;
+        assert !repo.transferOwnershipReady() && repo.collectionOf(10).size() == 6;
         waitFor(() -> !queue.isEmpty());
 
         try {
@@ -156,7 +156,7 @@ class BadgesRepositoryTest {
             JSONObject first = signedTransfer(key,200,digest,1,issued,new JSONArray());
             queue.remove().done(first,null);
             waitFor(() -> repo.transferOwnershipReady());
-            assert repo.collectionOf(10).size()==7;
+            assert repo.collectionOf(10).size()==10;
             long oldDeadline = deadline.getLong(current.get(null));
             long next = due.getLong(null);
             assert oldDeadline - next >= 39_000 : "no early renewal margin";
@@ -168,7 +168,7 @@ class BadgesRepositoryTest {
             refresh.invoke(null,false);
             waitFor(() -> !queue.isEmpty());
             queue.remove().done(null,"network");
-            assert repo.transferOwnershipReady() && repo.collectionOf(10).size()==7;
+            assert repo.transferOwnershipReady() && repo.collectionOf(10).size()==10;
             assert deadline.getLong(current.get(null))==oldDeadline;
             assert due.getLong(null)-SystemClock.now <= 5_000;
             long display = repo.displayVersion();
@@ -179,7 +179,7 @@ class BadgesRepositoryTest {
             waitFor(() -> {
                 try {return !loading.getBoolean(null);} catch (Exception e) {throw new RuntimeException(e);}
             });
-            assert repo.transferOwnershipReady() && repo.collectionOf(10).size()==7;
+            assert repo.transferOwnershipReady() && repo.collectionOf(10).size()==10;
             assert repo.displayVersion()==display && deadline.getLong(current.get(null))==oldDeadline;
 
             // A genuine same-state renewal avoids reconstructing the profile.
@@ -205,7 +205,7 @@ class BadgesRepositoryTest {
                 try {return !loading.getBoolean(null);} catch (Exception e) {throw new RuntimeException(e);}
             });
             assert deadline.getLong(current.get(null))==renewedDeadline;
-            assert repo.collectionOf(10).size()==7 && repo.collectionOf(11).isEmpty();
+            assert repo.collectionOf(10).size()==10 && repo.collectionOf(11).isEmpty();
 
             // Verified later ownership replaces, never mixes with, the old one.
             SupporterBadge orbit=new SupporterBadge(SupporterBadge.Kind.ORBIT,1,date);
@@ -215,14 +215,14 @@ class BadgesRepositoryTest {
             refresh.invoke(null,true);
             waitFor(() -> !queue.isEmpty()); queue.remove().done(moveProof,null);
             waitFor(() -> repo.collectionOf(11).contains(orbit));
-            assert repo.collectionOf(10).size()==6;
+            assert repo.collectionOf(10).size()==9;
             // A replay of version 1 cannot restore the original owner.
             refresh.invoke(null,true);
             waitFor(() -> !queue.isEmpty()); queue.remove().done(renewed,null);
             waitFor(() -> {
                 try {return !loading.getBoolean(null);} catch (Exception e) {throw new RuntimeException(e);}
             });
-            assert repo.collectionOf(11).contains(orbit) && repo.collectionOf(10).size()==6;
+            assert repo.collectionOf(11).contains(orbit) && repo.collectionOf(10).size()==9;
             // Even a signed conflicting version 2 state is inadmissible.
             JSONObject conflicting=signedTransfer(key,200,digest,2,newerIssued+2,
                     new JSONArray().put(new JSONObject(moved.toString()).put("holder",12)));
@@ -240,7 +240,7 @@ class BadgesRepositoryTest {
             refresh.invoke(null,true);
             waitFor(() -> !queue.isEmpty()); queue.remove().done(newer,null);
             waitFor(() -> !repo.transferOwnershipReady());
-            assert repo.collectionOf(10).size()==3 && repo.collectionOf(11).isEmpty();
+            assert repo.collectionOf(10).size()==6 && repo.collectionOf(11).isEmpty();
             Connection catalogueRead=request("GET");
             catalogueRead.respond(503,"offline");
             catalogueRead.worker.join(2000);
@@ -249,10 +249,10 @@ class BadgesRepositoryTest {
             // seal remains absent and no former owner is restored.
             Object matching=snapshotCtor.newInstance(base,201L,15,true,entries);
             fingerprint.set(matching,nextDigest); install.invoke(repo,matching);
-            assert repo.transferOwnershipReady() && repo.collectionOf(10).size()==6 && repo.collectionOf(11).isEmpty();
+            assert repo.transferOwnershipReady() && repo.collectionOf(10).size()==9 && repo.collectionOf(11).isEmpty();
             long last=deadline.getLong(current.get(null));
             SystemClock.now=last+1;
-            assert !repo.transferOwnershipReady() && repo.collectionOf(10).size()==3;
+            assert !repo.transferOwnershipReady() && repo.collectionOf(10).size()==6;
             refresh.invoke(null,true);
             waitFor(() -> !queue.isEmpty()); queue.remove().done(newer,null);
             waitFor(() -> {
@@ -525,7 +525,7 @@ class BadgesRepositoryTest {
         }
         if (scenario.equals("guitar-catalogue")) {
             var date = java.time.LocalDate.parse("2026-12-29");
-            var owned = Arrays.stream(SupporterBadge.Kind.values()).filter(kind -> kind != SupporterBadge.Kind.PIONEER).map(kind -> new SupporterBadge(kind, 42, date)).toList();
+            var owned = Arrays.stream(SupporterBadge.Kind.values()).filter(kind -> kind != SupporterBadge.Kind.PIONEER && !kind.isSupporterTier()).map(kind -> new SupporterBadge(kind, 42, date)).toList();
             assert owned.size() == 6;
             for (SupporterBadge badge : owned) {
                 assert badge.equals(SupporterBadge.parse(0, badge.caption()));
@@ -688,8 +688,8 @@ class BadgesRepositoryTest {
         }
         if (scenario.equals("pioneer-catalogue")) {
             var date = java.time.LocalDate.parse("2026-12-29");
-            SupporterBadge pioneer = new SupporterBadge(SupporterBadge.Kind.PIONEER, 71, date);
-            assert pioneer.caption().equals("materialless Supporter #0071 · 2026-12-29 · Pioneer");
+            SupporterBadge pioneer = new SupporterBadge(SupporterBadge.Kind.PIONEER, 0, date);
+            assert pioneer.caption().equals("materialless Supporter #0000 · 2026-12-29 · Pioneer");
             assert pioneer.equals(SupporterBadge.parse(0, pioneer.caption()));
             assert SupporterBadge.Kind.fromDisplayId(Long.MIN_VALUE + 200) == SupporterBadge.Kind.PIONEER;
             assert !repo.grantSupporter(15, pioneer);
@@ -700,16 +700,36 @@ class BadgesRepositoryTest {
             owner.setAccessible(true);
             owner.set(null, true);
             BadgesConfig.setRepo("bodyaga1/materialless-badges");
-            var all = Arrays.stream(SupporterBadge.Kind.values()).map(kind -> new SupporterBadge(kind, 71, date)).toList();
-            assert all.size() == 7;
-            for (SupporterBadge badge : all.subList(0, 6)) assert repo.grantSupporter(15, badge);
+            var all = Arrays.stream(SupporterBadge.Kind.values()).map(kind -> new SupporterBadge(kind, 0, date)).toList();
+            assert all.size() == 10;
+            assert SupporterBadge.Kind.fromDisplayId(Long.MIN_VALUE + 203) == SupporterBadge.Kind.SUPPORTER_SILVER;
+            org.telegram.messenger.UserConfig.clientUserId = 15;
+            for (SupporterBadge badge : all.subList(0, 6)) {
+                assert !repo.grantSupporter(15, badge);
+                assert !repo.grantSupporter(16, badge, 0);
+                assert repo.grantSupporter(15, badge, 0);
+            }
             assert !repo.grantSupporter(15, pioneer); // generic grant cannot bypass reviewed route
             assert !repo.grantPioneerAfterVerification(15, all.get(0));
             assert !repo.grantPioneerAfterVerification(-15, pioneer);
-            assert repo.grantPioneerAfterVerification(15, pioneer);
+            assert !repo.grantPioneerAfterVerification(15, pioneer);
+            assert repo.grantPioneerAfterVerification(15, pioneer, 0);
             assert !repo.grantPioneerAfterVerification(15, new SupporterBadge(pioneer.kind, 72, date));
             assert !repo.grantPioneerAfterVerification(16, pioneer);
-            assert repo.get(15).badges.size() == 7;
+            for (SupporterBadge badge : all.subList(7, 10)) {
+                assert badge.label().equals("#0000");
+                assert badge.equals(SupporterBadge.parse(0, badge.caption()));
+                assert !repo.addBadge(16, 0, badge.caption());
+                assert repo.grantSupporter(15, badge, 0);
+                assert !repo.grantSupporter(16, badge);
+                assert !repo.grantSupporter(15, new SupporterBadge(badge.kind, 1, date));
+            }
+            SupporterBadge silverOne = new SupporterBadge(SupporterBadge.Kind.SUPPORTER_SILVER, 1, date);
+            assert repo.grantSupporter(16, silverOne, 0);
+            assert !repo.grantSupporter(17, silverOne, 0);
+            assert !repo.grantSupporter(16, all.get(9), 0);
+            assert repo.removeBadge(repo.get(16), 0);
+            assert repo.get(15).badges.size() == 10;
             assert BadgesRepository.legacyBadgeCount(repo.get(15)) == 3;
             assert repo.collectionOf(15).isEmpty(); // unpublished draft is not proof
             repo.setClientAccessDenied(15, true);
@@ -724,9 +744,10 @@ class BadgesRepositoryTest {
             JSONObject root = new JSONObject(json);
             JSONArray rows = root.getJSONArray("users");
             long pioneerRow = Long.MIN_VALUE + 3 * (1L << 52) + 15;
+            long tierRow = Long.MIN_VALUE + 4 * (1L << 52) + 15;
             long guitarRow = Long.MIN_VALUE + 2 * (1L << 52) + 15;
             StringBuilder legacy = new StringBuilder("materialless-badges-v1\n200\n");
-            boolean foundPioneer = false, foundGuitar = false;
+            boolean foundPioneer = false, foundGuitar = false, foundTier = false;
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.getJSONObject(i);
                 long id = row.getLong("id");
@@ -742,12 +763,19 @@ class BadgesRepositoryTest {
                     foundPioneer = true;
                     assert badges.length() == 1 && badges.getJSONObject(0).getString("text").equals(pioneer.caption());
                 }
+                if (id == tierRow) {
+                    foundTier = true;
+                    assert badges.length() == 3;
+                    assert badges.getJSONObject(0).getString("text").endsWith("SupporterGold");
+                    assert badges.getJSONObject(1).getString("text").endsWith("SupporterDiamond");
+                    assert badges.getJSONObject(2).getString("text").endsWith("SupporterSilver");
+                }
                 if (id == guitarRow) {
                     foundGuitar = true;
                     assert badges.length() == 3;
                 }
             }
-            assert foundPioneer && foundGuitar;
+            assert foundPioneer && foundGuitar && foundTier;
             assert BadgesCrypto.verify(keys[0], legacy.toString(), root.getString("sig"));
             assert repo.get(pioneerRow) == null && !repo.addBadge(pioneerRow, 123, "fake");
             var parse = BadgesRepository.class.getDeclaredMethod("parse", String.class);
@@ -757,7 +785,7 @@ class BadgesRepositoryTest {
             var parsedEntries = clazz.getDeclaredField("entries");
             parsedEntries.setAccessible(true);
             var merged = (TreeMap<Long, BadgesRepository.Entry>) parsedEntries.get(snapshot);
-            assert merged.get(15L).badges.size() == 7 && !merged.containsKey(pioneerRow) && !merged.containsKey(guitarRow);
+            assert merged.get(15L).badges.size() == 10 && !merged.containsKey(tierRow) && !merged.containsKey(pioneerRow) && !merged.containsKey(guitarRow);
             var ctor = clazz.getDeclaredConstructor(String.class, long.class, int.class, boolean.class, TreeMap.class);
             ctor.setAccessible(true);
             var install = BadgesRepository.class.getDeclaredMethod("install", clazz);
@@ -780,13 +808,15 @@ class BadgesRepositoryTest {
             profileChoices.setAccessible(true);
             profileChoices.set(null, Map.of(15L, List.of(pioneer, all.get(4), all.get(5)), 16L, List.of(pioneer)));
             assert repo.profileCollectionOf(15).equals(List.of(pioneer, all.get(4), all.get(5)));
+            profileChoices.set(null, Map.of(15L, List.of(pioneer, all.get(7), all.get(8), all.get(9))));
+            assert repo.profileCollectionOf(15).equals(List.of(pioneer, all.get(7), all.get(8), all.get(9)));
             assert repo.profileCollectionOf(16).isEmpty();
             assert !repo.setBadge(repo.get(15), 6, 123, "fake edit");
             assert repo.addBadge(12, 123, "unrelated");
             String republished = (String) buildSigned.invoke(null, publicationCtor.newInstance(entriesField.get(repo), 2L, null), 201L);
             Object republishedSnapshot = parse.invoke(null, republished);
             var roundTrip = (TreeMap<Long, BadgesRepository.Entry>) parsedEntries.get(republishedSnapshot);
-            assert roundTrip.get(15L).badges.size() == 7;
+            assert roundTrip.get(15L).badges.size() == 10;
             assert roundTrip.containsKey(Long.MIN_VALUE + 15);
             // Wrong typed rows must not confer a Pioneer award.
             long malformedRow = Long.MIN_VALUE + 3 * (1L << 52) + 99;
@@ -817,6 +847,11 @@ class BadgesRepositoryTest {
             assert repo.removeBadge(repo.get(15), idx);
             assert repo.collectibleOf(15, pioneer.kind.displayId) == null;
             assert !repo.grantPioneerAfterVerification(16, pioneer);
+            assert !repo.grantPioneerAfterVerification(15, pioneer, 0);
+            TreeMap<Long, BadgesRepository.Entry> revokedEntries = new TreeMap<>(merged);
+            revokedEntries.put(15L, repo.get(15));
+            install.invoke(repo, ctor.newInstance(json, 204L, 15, true, revokedEntries));
+            assert repo.grantPioneerAfterVerification(15, pioneer, 0);
             return;
         }
         if (scenario.equals("new-year-grants")) {
@@ -957,11 +992,18 @@ class BadgesRepositoryTest {
             ArrayList<BadgesRepository.Badge> source=new ArrayList<>();
             for(SupporterBadge seal:List.of(orbit,guitar,tree,supporter))source.add(new BadgesRepository.Badge(0, seal.caption()));
             entries.put(10L,new BadgesRepository.Entry(10,source));
+            SupporterBadge reserved=new SupporterBadge(SupporterBadge.Kind.ORBIT,0,date);
+            SupporterBadge gold=new SupporterBadge(SupporterBadge.Kind.SUPPORTER_GOLD,0,date);
+            entries.put(14L,new BadgesRepository.Entry(14,0,reserved.caption()));
+            source.add(new BadgesRepository.Badge(0,gold.caption()));
+            entries.put(10L,new BadgesRepository.Entry(10,source));
             Object snap=snapshotCtor.newInstance(base,catalogueRevision,15,true,entries);
             fingerprint.set(snap,digest);install.invoke(repo,snap);
             // Cold start with a configured issuer never trusts the origin alone.
             assert repo.collectibleOf(10,orbit.kind.displayId)==null && repo.collectibleOf(10,guitar.kind.displayId)==null;
             assert repo.collectibleOf(10,tree.kind.displayId).equals(tree) && repo.supporterOf(10).equals(supporter);
+            assert repo.collectibleOf(14,reserved.kind.displayId).equals(reserved) && repo.collectibleOf(10,gold.kind.displayId).equals(gold);
+            assert repo.badgesOf(14).get(0).getDocumentId()==reserved.kind.displayId;
 
             String prefix="materialless-seal-transfer-v1\n"+catalogueRevision+"\n"+digest+"\n";
             JSONObject empty=new JSONObject().put("revision",catalogueRevision).put("catalogue",digest).put("version",1)
@@ -996,6 +1038,11 @@ class BadgesRepositoryTest {
             wrong.put("rows",new JSONArray().put(new JSONObject(movedOrbit.toString()).put("caption",pioneer)))
                     .put("signature",BadgesCrypto.sign(privateKey,prefix+"2\n"+issued+"\n"+expires+"\n10|"+pioneer+"|11|1|0\n"));
             assert verify.invoke(null,wrong,pin,issued)==null;
+            for (String caption: List.of(reserved.caption(),gold.caption(),new SupporterBadge(SupporterBadge.Kind.SUPPORTER_DIAMOND,0,date).caption(),new SupporterBadge(SupporterBadge.Kind.SUPPORTER_SILVER,0,date).caption())) {
+                wrong.put("rows",new JSONArray().put(new JSONObject(movedOrbit.toString()).put("caption",caption)))
+                    .put("signature",BadgesCrypto.sign(privateKey,prefix+"2\n"+issued+"\n"+expires+"\n10|"+caption+"|11|1|0\n"));
+                assert verify.invoke(null,wrong,pin,issued)==null;
+            }
             String anotherOrbit=new SupporterBadge(SupporterBadge.Kind.ORBIT,2,date).caption();
             JSONObject conflict=new JSONObject(movedOrbit.toString()).put("origin",14).put("caption",anotherOrbit);
             JSONObject duplicates=new JSONObject(moved.toString()).put("rows",new JSONArray().put(movedOrbit).put(conflict))

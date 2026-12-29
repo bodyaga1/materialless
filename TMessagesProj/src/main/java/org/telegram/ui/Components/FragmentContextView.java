@@ -184,8 +184,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     private TextView speechSubtitle;
     private MessageObject speechMessage;
     private float speechProgress;
-    private final app.exteraless.player.RoundVideoPlaybackProgress speechPlaybackProgress =
-            new app.exteraless.player.RoundVideoPlaybackProgress();
+    private final app.exteraless.player.ExteraMiniPlayerProgress speechPlaybackProgress =
+            new app.exteraless.player.ExteraMiniPlayerProgress(this);
     private boolean supportsCalls = true;
     private AvatarsImageView avatars;
 
@@ -1529,7 +1529,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                     .add(NotificationCenter.groupCallTypingsUpdated)
                     .add(NotificationCenter.historyImportProgressChanged)
                     .add(NotificationCenter.liveStoryUpdated)
-                    .add(NotificationCenter.messagePlayingProgressDidChanged);
+                    .add(NotificationCenter.messagePlayingProgressDidChanged)
+                    .add(NotificationCenter.messagePlayingDidSeek);
                 GroupCallMessagesController.getInstance(a).subscribeToCallMessages(0, this);
             }
 
@@ -1693,7 +1694,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 capsuleBlobDrawable.setAmplitude(Math.max(speakerAmplitude, micAmplitude));
             }
             avatars.invalidate();
-        } else if (id == NotificationCenter.messagePlayingProgressDidChanged) {
+        } else if (id == NotificationCenter.messagePlayingProgressDidChanged || id == NotificationCenter.messagePlayingDidSeek) {
             if (currentStyle == STYLE_AUDIO_PLAYER) {
                 if (hasChatSpeechBar() && matchesSpeechNotification(account, args)) {
                     // Cleanup posts a zero progress after releasing the native player. Keep
@@ -1780,7 +1781,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         titleTextView.setVisibility(INVISIBLE);
         if (speechMessage != message) {
             speechMessage = message;
-            speechPlaybackProgress.bind(message.currentAccount, message.getDialogId(), message.getId());
+            speechPlaybackProgress.bind(message.currentAccount, message.getDialogId());
             speechProgress = message.audioProgress;
             String author = message.getMusicAuthor();
             speechTitle.setText(author);
@@ -3018,10 +3019,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             }
             int button = app.exteraless.settingslist.ExpressiveStyle.mix(fill, getThemedColor(Theme.key_inappPlayerTitle), .13f);
             if (speechBar) {
-                // The playback button's own circular progress replaces the
-                // full-width progress strip without changing the click target.
-                drawVoiceControlPlate(canvas, playButton, button);
-                // The outlined speed glyph already has its own visual shape, no extra plate.
+                // As in exteraGram, the pause ring and outlined speed glyph sit on
+                // the shared panel without a separate filled circle.
                 drawVoiceControlPlate(canvas, silentButton, button);
             } else {
                 drawVoiceControlPlate(canvas, playButton, button);
@@ -3037,14 +3036,10 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 final MediaController controller = MediaController.getInstance();
                 refreshSpeechProgress(controller);
                 float fraction = Float.isFinite(speechProgress) ? Math.max(0f, Math.min(1f, speechProgress)) : 0f;
-                final float cx = playButton.getX() + playButton.getWidth() / 2f;
-                final float cy = playButton.getY() + playButton.getHeight() / 2f;
-                final float ringRadius = dpf2(14.5f);
-                voicePlateRect.set(cx - ringRadius, cy - ringRadius, cx + ringRadius, cy + ringRadius);
                 final boolean playing = visible && playingMessageObject == speechMessage
                         && controller.isPlayingMessage(speechMessage) && !controller.isMessagePaused();
-                speechPlaybackProgress.drawCompact(canvas, voicePlateRect, fraction, playButton.getAlpha(),
-                        getThemedColor(Theme.key_inappPlayerPlayPause), this, playing);
+                speechPlaybackProgress.drawProgress(canvas, playButton, fraction,
+                        getThemedColor(Theme.key_inappPlayerPlayPause), playing);
             } else if (playingMessageObject != null) {
                 final float left = materialVoice ? dp(12) : -dpf2(1);
                 final float right = materialVoice ? getMeasuredWidth() - dp(12) : getMeasuredWidth() + dpf2(1);

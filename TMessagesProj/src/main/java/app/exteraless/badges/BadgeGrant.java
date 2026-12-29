@@ -64,7 +64,13 @@ public final class BadgeGrant {
             });
             sheet.addAction(tr("Выдать печать поддержки", "Issue supporter seal"), R.drawable.msg_gift_premium, false,
                     () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.SUPPORTER));
-            if (!NewYearClaims.configured()) sheet.addAction(tr("Выдать ёлочку 2027", "Issue New Year tree 2027"), R.drawable.msg_gift_premium, false,
+            sheet.addAction(tr("Выдать серебряную печать поддержки", "Issue silver supporter seal"), R.drawable.msg_gift_premium, false,
+                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.SUPPORTER_SILVER));
+            sheet.addAction(tr("Выдать золотую печать поддержки", "Issue gold supporter seal"), R.drawable.msg_gift_premium, false,
+                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.SUPPORTER_GOLD));
+            sheet.addAction(tr("Выдать алмазную печать поддержки", "Issue diamond supporter seal"), R.drawable.msg_gift_premium, false,
+                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.SUPPORTER_DIAMOND));
+            if (!NewYearClaims.configured() || operator == id) sheet.addAction(tr("Выдать ёлочку 2027", "Issue New Year tree 2027"), R.drawable.msg_gift_premium, false,
                     () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.TREE));
             sheet.addAction(tr("Выдать «Орбиту»", "Issue Orbit"), R.drawable.msg_emoji_gem, false,
                     () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.ORBIT));
@@ -180,7 +186,6 @@ public final class BadgeGrant {
         if (digits.startsWith("#")) digits = digits.substring(1);
         if (!digits.matches("[0-9]{1,9}")) throw new IllegalArgumentException();
         int number = Integer.parseInt(digits);
-        if (number <= 0) throw new IllegalArgumentException();
         return number;
     }
 
@@ -197,13 +202,21 @@ public final class BadgeGrant {
             case GUITAR_MIO -> tr("Номер баса Мио", "Mio's bass number");
             case GUITAR_AZUSA -> tr("Номер гитары Адзусы", "Azusa's guitar number");
             case PIONEER -> tr("Номер «Первопроходца»", "Pioneer seal number");
+            case SUPPORTER_SILVER -> tr("Номер серебряной печати", "Silver supporter seal number");
+            case SUPPORTER_GOLD -> tr("Номер золотой печати", "Gold supporter seal number");
+            case SUPPORTER_DIAMOND -> tr("Номер алмазной печати", "Diamond supporter seal number");
             default -> tr("Номер печати поддержки", "Supporter seal number");
         };
         ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, f.getResourceProvider(), heading, true);
         ExpressiveStyle colors = new ExpressiveStyle(f.getResourceProvider());
         TextView serial = sealPreview(sheet, colors, f, id, kind, true);
         EditTextBoldCursor edit = grantField(sheet, colors, tr("Номер печати", "Seal number"), "", true);
-        String numberHint = tr("Введи номер от 1 до 999999999", "Enter a number from 1 to 999999999");
+        boolean campaignTree = kind == SupporterBadge.Kind.TREE && NewYearClaims.configured();
+        boolean ownGrant = operator == id;
+        String numberHint = campaignTree
+                ? tr("Вручную доступен только номер #0000; остальные номера зарезервированы кампанией.", "Only #0000 can be issued manually; other numbers are reserved for the campaign.")
+                : ownGrant ? tr("Введи номер от 0 до 999999999", "Enter a number from 0 to 999999999")
+                : tr("Введи номер от 1 до 999999999", "Enter a number from 1 to 999999999");
         TextView hint = ExpressiveStyle.label(context, numberHint, 14, colors.secondary, false);
         hint.setPadding(dp(4), 0, dp(4), dp(4));
         sheet.addContentView(hint);
@@ -213,11 +226,12 @@ public final class BadgeGrant {
             try {
                 SupporterBadge supporter = new SupporterBadge(kind, sealNumber(edit.getText().toString()),
                         java.time.LocalDate.now(java.time.ZoneOffset.UTC));
+                if (supporter.number == 0 && !ownGrant) throw new IllegalArgumentException();
                 boolean granted = kind == SupporterBadge.Kind.PIONEER
-                        ? evidenceVerified && BadgesRepository.INSTANCE.grantPioneerAfterVerification(id, supporter)
-                        : BadgesRepository.INSTANCE.grantSupporter(id, supporter);
+                        ? evidenceVerified && BadgesRepository.INSTANCE.grantPioneerAfterVerification(id, supporter, account)
+                        : BadgesRepository.INSTANCE.grantSupporter(id, supporter, account);
                 if (!granted) {
-                    toast(f, false, tr("Номер занят, печать уже выдана или нет свободного места.", "Number in use, seal already issued, or no free badge slot."));
+                    toast(f, false, tr("Номер занят, печать этого вида уже выдана или нет свободного места. Чтобы сменить номер существующей печати, сначала явно отзови её и опубликуй отзыв.", "The number is in use, this kind is already issued, or no badge slot is free. To change an existing serial, explicitly revoke the seal and publish the revocation first."));
                     return;
                 }
                 AndroidUtilities.hideKeyboard(edit);
@@ -229,8 +243,8 @@ public final class BadgeGrant {
         Runnable update = () -> {
             int number;
             try { number = sealNumber(edit.getText().toString()); }
-            catch (IllegalArgumentException ignored) { number = 0; }
-            boolean valid = number > 0;
+            catch (IllegalArgumentException ignored) { number = -1; }
+            boolean valid = (number > 0 || number == 0 && ownGrant) && (!campaignTree || number == 0);
             serial.setText(valid ? String.format(java.util.Locale.ROOT, "#%04d", number) : "#—");
             confirm.setEnabled(valid);
             confirm.setAlpha(valid ? 1f : .45f);

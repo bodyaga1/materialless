@@ -346,11 +346,16 @@ async function gifts(request, env, url) {
 
 // Only a Telegram-linked account can set its own presentation preference.
 // Clients must still verify the selected caption against the signed ownership catalogue.
-const sealCaption = /^materialless Supporter #[0-9]{4,9} · [0-9]{4}-[0-9]{2}-[0-9]{2}(?: · (NewYear2027|Orbit|GuitarYui|GuitarMio|GuitarAzusa|Pioneer))?$/;
+const sealCaption = /^materialless Supporter #([0-9]{4,9}) · ([0-9]{4}-[0-9]{2}-[0-9]{2})(?: · (NewYear2027|Orbit|GuitarYui|GuitarMio|GuitarAzusa|Pioneer|SupporterGold|SupporterDiamond|SupporterSilver))?$/;
 function sealKind(caption) {
   if (typeof caption !== "string") return null;
   const match = sealCaption.exec(caption);
-  return match && match[0] === caption ? match[1] || "Supporter" : null;
+  if (!match || match[0] !== caption) return null;
+  const serial = Number(match[1]);
+  const date = new Date(match[2] + "T00:00:00Z");
+  if (String(serial).padStart(4, "0") !== match[1] ||
+      !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== match[2] || date.getUTCFullYear() < 2000) return null;
+  return match[3] || "Supporter";
 }
 
 // A separate campaign-only P-256 issuer; never use the offline catalogue key.
@@ -497,12 +502,12 @@ const transferProofLifetime = 90_000;
 const transferOfferLifetime = 24 * 60 * 60_000;
 const transferBase64 = bytes => btoa(String.fromCharCode(...bytes));
 const transferBytes = text => Uint8Array.from(atob(text), ch => ch.charCodeAt(0));
-function transferSeal(caption) {
+function transferSeal(caption, allowReserved = false) {
   const match = typeof caption === "string" && transferCaption.exec(caption);
   if (!match || match[0] !== caption) return null;
   const serial = Number(match[1]);
   const date = new Date(match[2] + "T00:00:00Z");
-  if (serial < 1 || String(serial).padStart(4, "0") !== match[1] ||
+  if ((!allowReserved && serial < 1) || String(serial).padStart(4, "0") !== match[1] ||
       !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== match[2] || date.getUTCFullYear() < 2000) return null;
   return { kind: match[3], serial };
 }
@@ -603,7 +608,7 @@ async function verifyTransferCatalogue(text) {
     const owner = Number(guitarExtension ? row.id - overflow : row.id);
     if (!validUserId(owner) || !guitarExtension && (row.id <= 0n || row.id >= limit)) continue;
     for (const b of row.badges) {
-      const seal = b.doc === 0n && transferSeal(b.text);
+      const seal = b.doc === 0n && transferSeal(b.text, true);
       if (!seal || guitarExtension !== seal.kind.startsWith("Guitar")) continue;
       const item = { asset: owner + "|" + b.text, origin: owner, caption: b.text, ...seal };
       candidates.push(item);
@@ -612,9 +617,11 @@ async function verifyTransferCatalogue(text) {
       byOwner.set(slot, (byOwner.get(slot) || 0) + 1);
     }
   }
-  const origins = candidates.filter(o => bySerial.get(o.kind + "|" + o.serial) === 1 && byOwner.get(o.origin + "|" + o.kind) === 1);
+  const verified = candidates.filter(o => bySerial.get(o.kind + "|" + o.serial) === 1 && byOwner.get(o.origin + "|" + o.kind) === 1);
+  const reserved = verified.filter(o => o.serial === 0).map(o => ({owner:o.origin,kind:o.kind}));
+  const origins = verified.filter(o => o.serial > 0);
   if (origins.length > transferMaxOrigins) throw new Error("catalogue_too_large");
-  return { revision, digest: await hash(message), origins };
+  return { revision, digest: await hash(message), origins, reserved };
 }
 function transferStateCache(db) {
   let cache = transferCache.get(db);
@@ -636,7 +643,7 @@ async function syncTransferCatalogue(db, fresh) {
     cache.catalogue = catalogue;
     cache.catalogueFetched = started;
   }
-  const { revision, digest, origins } = catalogue;
+  const { revision, digest, origins, reserved } = catalogue;
   let head = await transferHead(db);
   if (head?.revision === revision && head.digest === digest) return catalogue;
   if (head && head.revision >= revision) throw new Error("stale_catalogue");
@@ -658,7 +665,8 @@ async function syncTransferCatalogue(db, fresh) {
     // A subsequently issued official same-kind seal has priority; never
     // display two or let a conflicting overlay move to another recipient.
     db.prepare("UPDATE ml_seal_transfer_ledger AS l SET invalidated=1 WHERE invalidated=0 AND " + fence +
-      " AND EXISTS (SELECT 1 FROM ml_seal_transfer_effective e WHERE e.holder=l.holder AND e.kind=l.kind AND e.asset<>l.asset)").bind(revision,digest),
+      " AND (EXISTS (SELECT 1 FROM ml_seal_transfer_effective e WHERE e.holder=l.holder AND e.kind=l.kind AND e.asset<>l.asset)" +
+      " OR EXISTS (SELECT 1 FROM json_each(?) r WHERE json_extract(r.value,'$.owner')=l.holder AND json_extract(r.value,'$.kind')=l.kind))").bind(revision,digest,JSON.stringify(reserved)),
     db.prepare("UPDATE ml_seal_transfer_offers AS f SET state='cancelled',decided_at=? WHERE state='pending' AND " + fence +
       " AND NOT EXISTS (SELECT 1 FROM ml_seal_transfer_effective e WHERE e.asset=f.asset AND e.holder=f.sender AND e.sequence=f.sequence)")
       .bind(Date.now(),revision,digest)
@@ -752,6 +760,7 @@ async function sealTransfers(request, env, url) {
       if (!await db.prepare("SELECT 1 FROM sessions WHERE telegram_user_id=? LIMIT 1").bind(recipient).first())
         return json({error:"recipient_unlinked"},409);
       const catalogue = await syncTransferCatalogue(db,true);
+      if (catalogue.reserved.some(r=>r.owner===recipient && r.kind===seal.kind)) return json({error:"offer_unavailable"},409);
       const fence = "EXISTS (SELECT 1 FROM ml_seal_transfer_head WHERE singleton=1 AND revision=? AND digest=?)";
       await db.batch([
         db.prepare("UPDATE ml_seal_transfer_offers SET state='expired',decided_at=? WHERE state='pending' AND sender=? AND expires_at<=?").bind(time,actor,time),
@@ -778,6 +787,8 @@ async function sealTransfers(request, env, url) {
     }
     const catalogue = await syncTransferCatalogue(db,true);
     if (offer.state === "pending") {
+      const seal = transferSeal(offer.caption);
+      if (!seal || catalogue.reserved.some(r=>r.owner===actor && r.kind===seal.kind)) return json({error:"offer_unavailable"},409);
       // Recheck the actor session after fresh catalogue fetch; stale/revoked
       // sessions cannot finish an acceptance.
       if (Number(await userFromToken(request,env)) !== actor) return json({error:"unauthorized"},401);

@@ -380,7 +380,7 @@ test("Pioneer preference is authenticated and remains only a public presentation
 test("four longest distinct seal captions and a full page fit existing storage and client response bounds", async () => {
     const { call, sqlite } = await setup();
     const prefix = "materialless Supporter #999999999 · 9999-12-31 · ";
-    const four = ["NewYear2027", "GuitarAzusa", "GuitarMio", "GuitarYui"].map(kind => prefix + kind);
+    const four = ["SupporterDiamond", "SupporterSilver", "SupporterGold", "NewYear2027"].map(kind => prefix + kind);
     const encoded = JSON.stringify(four);
     assert.ok(encoded.length < 400);
     assert.equal((await call("me", 1, { profile: four }, "seals")).ok, true);
@@ -405,4 +405,19 @@ test("corrupt historical profile choices do not break a whole public page", asyn
     const {preferences} = await call("preferences?profile_limit=4", 0, null, "seals");
     assert.deepEqual(preferences.map(row => row.profile), [[caption], null, null, null]);
     assert.deepEqual(preferences.slice(1).map(row => row.caption), [caption, caption, caption]);
+});
+
+test("zero and all supporter tiers are authenticated preferences, not grants", async () => {
+    const { call } = await setup();
+    const prefix = "materialless Supporter #0000 · 2026-12-29";
+    const gold = prefix + " · SupporterGold", diamond = prefix + " · SupporterDiamond", silver = prefix + " · SupporterSilver";
+    assert.equal((await call("me", 0, { caption: gold }, "seals")).status, 401);
+    assert.equal((await call("me", 1, { caption: gold }, "seals")).ok, true);
+    assert.equal((await call("me", 1, { profile: [diamond, gold, silver, prefix+" · Orbit"] }, "seals")).ok, true);
+    assert.equal((await call("me", 1, { profile: [gold, gold.replace("#0000","#0001")] }, "seals")).status, 400);
+    assert.equal((await call("me", 1, { caption: gold.replace("#0000","#00000") }, "seals")).status, 400);
+    assert.equal((await call("preferences?profile_limit=4",0,null,"seals")).preferences[0].caption,gold);
+    assert.equal((await call("me", 1, { caption: silver }, "seals")).ok, true);
+    assert.deepEqual((await call("preferences?profile_limit=4",0,null,"seals")).preferences[0],
+        {telegram_user_id:1, caption:silver, profile:[diamond,gold,silver,prefix+" · Orbit"]});
 });

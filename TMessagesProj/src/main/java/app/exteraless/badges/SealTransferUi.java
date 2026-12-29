@@ -173,7 +173,7 @@ final class SealTransferUi {
     }
 
     void beginOffer(SupporterBadge seal) {
-        if (!active() || busy || seal == null || !SealTransferProof.transferable(seal.kind) || !ready()
+        if (!active() || busy || seal == null || !SealTransferProof.transferable(seal) || !ready()
                 || !seal.equals(BadgesRepository.INSTANCE.collectibleOf(owner, seal.kind.displayId))) return;
         ExpressiveActionSheet sheet = new ExpressiveActionSheet(fragment.getParentActivity(),
                 fragment.getResourceProvider(), tr("Кому подарить?", "Gift to whom?"), true);
@@ -374,7 +374,7 @@ final class SealTransferUi {
             SupporterBadge seal=SupporterBadge.parse(0,row.optString("caption"));
             if (!id.matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
                     || !BadgesRepository.validClientUserId(sender) || !BadgesRepository.validClientUserId(recipient)
-                    || sender==recipient || owner!=sender && owner!=recipient || seal==null || !SealTransferProof.transferable(seal.kind)
+                    || sender==recipient || owner!=sender && owner!=recipient || seal==null || !SealTransferProof.transferable(seal)
                     || !java.util.Set.of("pending","accepted","declined","cancelled","expired").contains(state)) return null;
             return new Offer(id,state,sender,recipient,seal);
         }

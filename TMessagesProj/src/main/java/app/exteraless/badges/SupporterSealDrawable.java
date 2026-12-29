@@ -12,6 +12,8 @@ import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 
+import androidx.core.graphics.ColorUtils;
+
 import java.lang.ref.WeakReference;
 
 import app.exteraless.appearance.MaterialMotion;
@@ -57,7 +59,10 @@ public final class SupporterSealDrawable extends Drawable {
                 case GUITAR_MIO -> back ? R.drawable.materialless_badge_guitar_mio_back : R.drawable.materialless_badge_guitar_mio;
                 case GUITAR_AZUSA -> back ? R.drawable.materialless_badge_guitar_azusa_back : R.drawable.materialless_badge_guitar_azusa;
                 case PIONEER -> back ? R.drawable.materialless_badge_pioneer_back : R.drawable.materialless_badge_pioneer;
-                default -> back ? R.drawable.materialless_supporter_seal_back : R.drawable.materialless_supporter_seal;
+                case SUPPORTER_SILVER -> back ? R.drawable.materialless_badge_supporter_silver_back : R.drawable.materialless_badge_supporter_silver;
+                case SUPPORTER_GOLD -> back ? R.drawable.materialless_badge_supporter_gold_back : R.drawable.materialless_badge_supporter_gold;
+                case SUPPORTER_DIAMOND -> back ? R.drawable.materialless_badge_supporter_diamond_back : R.drawable.materialless_badge_supporter_diamond;
+                case SUPPORTER -> back ? R.drawable.materialless_supporter_seal_back : R.drawable.materialless_supporter_seal;
             };
             cache[index] = BitmapFactory.decodeResource(context.getResources(), resource, options);
         }
@@ -125,9 +130,23 @@ public final class SupporterSealDrawable extends Drawable {
                 case GUITAR_MIO -> 0xffc0d8f6;
                 case GUITAR_AZUSA -> 0xffffa7ba;
                 case PIONEER -> 0xffffd78d;
+                case SUPPORTER_SILVER -> 0xffc7ccd5;
+                case SUPPORTER_GOLD -> 0xffffd678;
+                case SUPPORTER_DIAMOND -> 0xffb7eaff;
                 default -> Theme.getColor(Theme.key_profile_verifiedBackground);
             };
-            particles.draw(canvas, particleColor, paint.getAlpha() / 255f);
+            float particleAlpha = paint.getAlpha() / 255f;
+            // Keep the five native sparks at chat size; only their material
+            // highlight pulses. They are drawn behind the emblem, never over it.
+            if (kind == SupporterBadge.Kind.SUPPORTER_SILVER
+                    || kind == SupporterBadge.Kind.SUPPORTER_GOLD || kind == SupporterBadge.Kind.SUPPORTER_DIAMOND) {
+                final float glint = .24f + .46f * (.5f + .5f * (float) Math.sin((now % 2400L) * Math.PI / 1200f));
+                final int highlight = kind == SupporterBadge.Kind.SUPPORTER_GOLD ? 0xfffff1ae
+                        : kind == SupporterBadge.Kind.SUPPORTER_DIAMOND ? 0xffe6faff : 0xfff6f7fa;
+                particleColor = ColorUtils.blendARGB(particleColor, highlight, glint);
+                particleAlpha *= .76f;
+            }
+            particles.draw(canvas, particleColor, particleAlpha);
             host.postInvalidateDelayed(66);
         } else {
             particles = null;

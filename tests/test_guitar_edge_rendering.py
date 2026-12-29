@@ -1,4 +1,4 @@
-"""Exercise the production guitar renderer's projection/dispatch at actual turn angles.
+"""Exercise the production guitar/tier smooth-edge renderer at actual turn angles.
 
 The host Canvas adapter checks the shared mesh submitted by onDraw; Android
 GPU rasterization and touch/animation timing require a device or emulator.
@@ -19,6 +19,7 @@ def test_scene_projection_and_draw_dispatch(tmp_path):
         "private int guitarEdgeColor(int ring)",
         "private int mixShade(int base, float light)",
     ))
+    tier_depth = source.split("private static final float[] TIER_Z = ", 1)[1].split(";",1)[0]
     probe = tmp_path / "GuitarRenderProbe.java"
     probe.write_text(r'''
 package app.exteraless.badges;
@@ -29,7 +30,7 @@ class ProbeView {
     int getHeight() {return 280;}
 }
 public class GuitarRenderProbe extends ProbeView {
-    enum Kind {ORBIT, TREE, GUITAR_YUI, GUITAR_MIO, GUITAR_AZUSA, SUPPORTER, PIONEER}
+    enum Kind {ORBIT, TREE, GUITAR_YUI, GUITAR_MIO, GUITAR_AZUSA, SUPPORTER, PIONEER, SUPPORTER_SILVER, SUPPORTER_GOLD, SUPPORTER_DIAMOND}
     static class SupporterBadge {static class Kind {
         static final GuitarRenderProbe.Kind TREE=GuitarRenderProbe.Kind.TREE, ORBIT=GuitarRenderProbe.Kind.ORBIT;
     }}
@@ -87,8 +88,10 @@ public class GuitarRenderProbe extends ProbeView {
     static final int RINGS=4;
     static final float[] RADIUS={1f,1.018f,1.018f,1f};
     final Kind kind;
-    final boolean guitar=true;
-    final float[] outline,meshDepth=GuitarEdgeGeometry.Z;
+    final boolean guitar;
+    final boolean smoothEdge=true;
+    final float[] outline,meshDepth;
+    static final float[] TIER_Z = ''' + tier_depth + r''';
     final GuitarEdgeGeometry guitarEdge;
     final int N;
     final float[][] rings;
@@ -103,7 +106,10 @@ public class GuitarRenderProbe extends ProbeView {
     float yaw,pitch;
     int faces;
     GuitarRenderProbe(Kind kind,float[] outline){
-        this.kind=kind;this.outline=outline;N=outline.length/2;guitarEdge=new GuitarEdgeGeometry(outline);
+        this.kind=kind;
+        guitar=kind==Kind.GUITAR_YUI||kind==Kind.GUITAR_MIO||kind==Kind.GUITAR_AZUSA;
+        meshDepth=guitar?GuitarEdgeGeometry.Z:TIER_Z;
+        this.outline=outline;N=outline.length/2;guitarEdge=new GuitarEdgeGeometry(outline);
         rings=new float[RINGS][3*N];guitarVertices=new float[RINGS*2*N];guitarColors=new int[RINGS*N];
         guitarTriangles=new short[18*N];depth=new float[3*N];shade=new int[3*N];sideOrder=new int[3*N];
     }
@@ -166,6 +172,9 @@ public class GuitarRenderProbe extends ProbeView {
         new GuitarRenderProbe(Kind.GUITAR_YUI,CollectibleGuitarOutline.YUI).run();
         new GuitarRenderProbe(Kind.GUITAR_MIO,CollectibleGuitarOutline.MIO).run();
         new GuitarRenderProbe(Kind.GUITAR_AZUSA,CollectibleGuitarOutline.AZUSA).run();
+        new GuitarRenderProbe(Kind.SUPPORTER_SILVER,SupporterSealGeometry.OUTLINE).run();
+        new GuitarRenderProbe(Kind.SUPPORTER_GOLD,SupporterSealGeometry.OUTLINE).run();
+        new GuitarRenderProbe(Kind.SUPPORTER_DIAMOND,SupporterSealGeometry.OUTLINE).run();
     }
 }
 ''')

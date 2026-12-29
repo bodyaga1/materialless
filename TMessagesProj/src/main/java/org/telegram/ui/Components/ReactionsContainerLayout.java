@@ -6,7 +6,7 @@ import app.exteraless.premium.LocalPremiumReactions;
 
 
 import app.exteraless.appearance.MaterialMotion;
-import app.exteraless.player.PlayerColors;
+
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -78,6 +78,7 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stories;
 import app.exteraless.appearance.GlassMenuHelper;
 
+import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -246,8 +247,8 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     private boolean compactMessageMenu;
     private int compactReactionLimit = COMPACT_MESSAGE_REACTION_LIMIT;
     private boolean allReactionsIsDefault;
-    private PlayerColors reactionColors;
-    private final Paint panelOutline = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private BlurredBackgroundDrawable compactMenuBackground;
+    private ActionBarPopupWindow.ActionBarPopupWindowLayout compactActionMenu;
     private final RectF selectedBounds = new RectF();
     private final Paint selectedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint starSelectedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -317,8 +318,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
             public void measureChildWithMargins(@NonNull View child, int widthUsed, int heightUsed) {
                 if (compactMessageMenu && getWidth() > 0 && getItemCount() > 0) {
                     int available = getWidth() - getPaddingLeft() - getPaddingRight();
-                    int remainder = available % getItemCount();
-                    child.getLayoutParams().width = available / getItemCount() + (getPosition(child) < remainder ? 1 : 0);
+                    child.getLayoutParams().width = compactSlotWidth(available, getItemCount(), getPosition(child), dp(36));
                 }
                 super.measureChildWithMargins(child, widthUsed, heightUsed);
             }
@@ -492,17 +492,26 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         compactMessageMenu = compact;
         if (compact) {
             recyclerListView.setPadding(dp(4), 0, dp(4), 0);
-            reactionColors = PlayerColors.fromTheme(resourcesProvider);
-            applyReactionColors();
+            recyclerListView.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            applyCompactMenuColors();
         }
     }
 
-    private void applyReactionColors() {
-        bgPaint.setColor(reactionColors.surfaceContainer);
-        selectedPaint.setColor(reactionColors.secondaryContainer);
-        panelOutline.setColor(reactionColors.outlineVariant);
-        panelOutline.setStyle(Paint.Style.STROKE);
-        panelOutline.setStrokeWidth(dp(1));
+    private void applyCompactMenuColors() {
+        bgPaint.setColor(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider));
+        selectedPaint.setColor(Theme.getColor(Theme.key_listSelector, resourcesProvider));
+        if (customEmojiReactionsIconView != null) {
+            customEmojiReactionsIconView.setColorFilter(Theme.getColor(Theme.key_actionBarDefaultSubmenuItemIcon, resourcesProvider));
+            setCustomEmojiReactionsBackground(true);
+        }
+    }
+
+    /** Follow the actual action menu surface, not a second independently styled panel. */
+    public void setCompactMenuBackground(ActionBarPopupWindow.ActionBarPopupWindowLayout actionMenu,
+                                         BlurredBackgroundDrawableViewFactory factory, BlurredBackgroundProvider provider) {
+        compactActionMenu = actionMenu;
+        compactMenuBackground = factory.create(this, true).setColorProvider(provider);
+        invalidate();
     }
 
     public boolean isCompactMessageMenu() {
@@ -510,13 +519,27 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     }
 
     public void fitCompactMessageMenu(int width) {
-        final int slots = showCustomEmojiReaction() ? COMPACT_MESSAGE_REACTION_LIMIT + 1 : COMPACT_MESSAGE_REACTION_LIMIT;
+        if (width <= 0) return;
         final int available = width - recyclerListView.getPaddingLeft() - recyclerListView.getPaddingRight();
-        final int limit = available >= slots * dp(36) ? COMPACT_MESSAGE_REACTION_LIMIT : COMPACT_MESSAGE_REACTION_LIMIT - 1;
+        final int extraSlots = (showCustomEmojiReaction() ? 1 : 0) + (showUnlockPremiumButton() ? 1 : 0);
+        final int limit = compactReactionCount(available, dp(36), extraSlots);
         if (compactReactionLimit != limit) {
             compactReactionLimit = limit;
             setVisibleReactionsList(new ArrayList<>(allReactionsList), false);
         }
+    }
+
+    static int compactReactionCount(int available, int minSlot, int extraSlots) {
+        return Math.max(0, Math.min(COMPACT_MESSAGE_REACTION_LIMIT, available / Math.max(1, minSlot) - extraSlots));
+    }
+
+    static int compactSlotWidth(int available, int count, int adapterPosition, int minSlot) {
+        if (count <= 0) return 1;
+        available = Math.max(1, available);
+        // Keep 34dp reaction graphics and the expanding control inside their slots.
+        // On very narrow restricted menus, leave horizontal scrolling available.
+        if (count == 1) return available;
+        return Math.max(minSlot, available / count + (adapterPosition < available % count ? 1 : 0));
     }
 
     public void setShowExpandableReactions(boolean showExpandableReactions) {
@@ -790,11 +813,17 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         float hintHeight = getTopOffset();
         rect.set(getPaddingLeft() + transitionLeftOffset, getPaddingTop() + recyclerListView.getMeasuredHeight() * (1f - otherViewsScale) - expandSize, (getWidth() - getPaddingRight()) * rt, getHeight() - getPaddingBottom() + expandSize);
         radius = ((rect.height() - hintHeight) - expandSize * 2f) / 2f;
+        final boolean expressiveCompactMenu = compactMessageMenu && compactActionMenu != null
+                && compactActionMenu.hasExpressiveActions();
+        if (compactMessageMenu) {
+            radius = Math.max(0f, Math.min(dp(expressiveCompactMenu ? ActionBarPopupWindow.MENU_CORNER_DP : 12),
+                    Math.min(radius, rect.width() / 2f)));
+        }
 
         if (type != TYPE_STORY) {
             shadow.setAlpha((int) (Utilities.clamp(1f - (customEmojiReactionsEnterProgress / 0.05f), 1f, 0f) * 255));
             shadow.setBounds((int) (getPaddingLeft() + (getWidth() - getPaddingRight() + shadowPad.right) * lt - shadowPad.left), getPaddingTop() - shadowPad.top - (int) expandSize, (int) ((getWidth() - getPaddingRight() + shadowPad.right) * rt), getHeight() - getPaddingBottom() + shadowPad.bottom + (int) expandSize);
-            if (blurredBackgroundDrawable == null) {
+            if (blurredBackgroundDrawable == null && compactMenuBackground == null) {
                 shadow.draw(canvas);
             }
         }
@@ -807,11 +836,16 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 float sc = transitionProgress;
                 canvas.scale(sc, sc, pivotX, getHeight() / 2f);
             }
-            if (reactionColors != null) {
-                canvas.drawRoundRect(rect, radius, radius, bgPaint);
-                rect.inset(.5f, .5f);
-                canvas.drawRoundRect(rect, radius, radius, panelOutline);
-                rect.inset(-.5f, -.5f);
+            if (compactMessageMenu) {
+                if (expressiveCompactMenu) {
+                    bgPaint.setColor(ActionBarPopupWindow.expressiveSurfaceColor(resourcesProvider));
+                    canvas.drawRoundRect(rect, radius, radius, bgPaint);
+                } else if (compactMenuBackground != null) {
+                    GlassMenuHelper.draw(compactMenuBackground, canvas, rect, radius, bgPaint.getAlpha());
+                } else {
+                    bgPaint.setColor(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider));
+                    canvas.drawRoundRect(rect, radius, radius, bgPaint);
+                }
             } else if (type == TYPE_STORY || delegate.drawBackground()) {
                 delegate.drawRoundRect(canvas, rect, radius, getX(), getY(), 255, false);
             } else if (glassBackground != null) {
@@ -832,7 +866,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 }
             }
 
-            if (hasStar) {
+            if (hasStar && !compactMessageMenu) {
                 boolean isStarSelected = false;
                 for (ReactionsLayoutInBubble.VisibleReaction r : selectedReactions) {
                     if (r.isStar) {
@@ -1184,7 +1218,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     public void updateColors() {
         try {
             if (bgPaint != null && type != TYPE_STORY_LIKES && type != TYPE_STICKER_SET_EMOJI) {
-                final int color = reactionColors == null ? Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider) : reactionColors.surfaceContainer;
+                final int color = Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider);
                 if (bgPaint.getColor() != color) {
                     final int alpha = bgPaint.getAlpha();
                     bgPaint.setColor(color);
@@ -1192,6 +1226,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                     invalidate();
                 }
             }
+            if (compactMessageMenu) applyCompactMenuColors();
             if (premiumLockIconView != null) {
                 premiumLockIconView.setColor(ColorUtils.blendARGB(Theme.getColor(Theme.key_actionBarDefaultSubmenuItemIcon), Theme.getColor(Theme.key_dialogBackground), 0.7f));
             }
@@ -1689,7 +1724,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         this.animatePopup = animatePopup;
         if (enterAnimator != null) enterAnimator.cancel();
         setAlpha(1f);
-        if (!SharedConfig.animationsEnabled() || reactionColors != null && !MaterialMotion.enabled()) {
+        if (!SharedConfig.animationsEnabled() || compactMessageMenu && !MaterialMotion.enabled()) {
             setTransitionProgress(1f);
             return;
         }
@@ -1699,8 +1734,8 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         notificationsLocker.lock();
         final ObjectAnimator animator = ObjectAnimator.ofFloat(this, TRANSITION_PROGRESS_VALUE, 0f, 1f);
         enterAnimator = animator;
-        animator.setDuration(reactionColors != null ? 280 : 250);
-        animator.setInterpolator(reactionColors != null ? CubicBezierInterpolator.EASE_OUT_QUINT : new OvershootInterpolator(.5f));
+        animator.setDuration(compactMessageMenu ? 280 : 250);
+        animator.setInterpolator(compactMessageMenu ? CubicBezierInterpolator.EASE_OUT_QUINT : new OvershootInterpolator(.5f));
         animator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
                 if (enterAnimator == animator) enterAnimator = null;
@@ -1712,7 +1747,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
 
     public void startCloseAnimation() {
         if (enterAnimator != null) enterAnimator.cancel();
-        if (!SharedConfig.animationsEnabled() || reactionColors != null && !MaterialMotion.enabled()) {
+        if (!SharedConfig.animationsEnabled() || compactMessageMenu && !MaterialMotion.enabled()) {
             setTransitionProgress(0f);
             return;
         }
@@ -1721,11 +1756,11 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         notificationsLocker.lock();
         ObjectAnimator animator;
         if (allowSmoothEnterTransition()) {
-            animator = ObjectAnimator.ofFloat(this, ReactionsContainerLayout.TRANSITION_PROGRESS_VALUE, closingFrom, 0f).setDuration(reactionColors != null ? 220 : 250);
-            animator.setInterpolator(reactionColors != null ? CubicBezierInterpolator.EASE_OUT_QUINT : new OvershootInterpolator(.5f));
+            animator = ObjectAnimator.ofFloat(this, ReactionsContainerLayout.TRANSITION_PROGRESS_VALUE, closingFrom, 0f).setDuration(compactMessageMenu ? 220 : 250);
+            animator.setInterpolator(compactMessageMenu ? CubicBezierInterpolator.EASE_OUT_QUINT : new OvershootInterpolator(.5f));
         } else {
-            animator = ObjectAnimator.ofFloat(this, ReactionsContainerLayout.TRANSITION_PROGRESS_VALUE, closingFrom, 0f).setDuration(reactionColors != null ? 220 : 250);
-            animator.setInterpolator(reactionColors != null ? CubicBezierInterpolator.EASE_OUT_QUINT : new OvershootInterpolator(.5f));
+            animator = ObjectAnimator.ofFloat(this, ReactionsContainerLayout.TRANSITION_PROGRESS_VALUE, closingFrom, 0f).setDuration(compactMessageMenu ? 220 : 250);
+            animator.setInterpolator(compactMessageMenu ? CubicBezierInterpolator.EASE_OUT_QUINT : new OvershootInterpolator(.5f));
         }
         animator.addListener(new AnimatorListenerAdapter() {
             @Override
@@ -1790,9 +1825,10 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     }
 
     public void setCustomEmojiReactionsBackground(boolean isNeed) {
-        if (reactionColors != null) {
-            customEmojiReactionsIconView.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(12),
-                    reactionColors.surfaceHigh, reactionColors.secondaryContainer));
+        if (compactMessageMenu) {
+            customEmojiReactionsIconView.setBackground(isNeed
+                    ? Theme.createSimpleSelectorRoundRectDrawable(dp(12), Color.TRANSPARENT,
+                    Theme.getColor(Theme.key_listSelector, resourcesProvider)) : null);
         } else if (isNeed) {
             ThemeBind.selectorBackground(customEmojiReactionsIconView, Theme.createSimpleSelectorCircleDrawable(dp(28), Color.TRANSPARENT, ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_listSelector), 40)), null, ThemeBind.alpha(Theme.key_listSelector, 40));
         } else {
@@ -2514,7 +2550,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 if (cancelPressedAnimation != null) cancelPressedAnimation.end();
                 pressed = true;
-                if (reactionColors != null && MaterialMotion.enabled()) {
+                if (compactMessageMenu && MaterialMotion.enabled()) {
                     animate().scaleX(.93f).scaleY(.93f).setDuration(65).start();
                 }
                 pressedX = event.getX();
@@ -2527,7 +2563,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
             boolean cancelByMove = event.getAction() == MotionEvent.ACTION_MOVE && (Math.abs(pressedX - event.getX()) > touchSlop || Math.abs(pressedY - event.getY()) > touchSlop);
             if (cancelByMove || event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
                 if (event.getAction() == MotionEvent.ACTION_UP && pressed && (pressedReaction == null || pressedProgress > 0.8f) && delegate != null) {
-                    if (currentReaction != null && (reactionColors != null && pressedReaction == null
+                    if (currentReaction != null && (compactMessageMenu && pressedReaction == null
                             || System.currentTimeMillis() - lastReactionSentTime > 300)) {
                         clicked = true;
                         lastReactionSentTime = System.currentTimeMillis();
@@ -2539,7 +2575,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 }
 
                 AndroidUtilities.cancelRunOnUIThread(longPressRunnable);
-                if (pressed && reactionColors != null && MaterialMotion.enabled()) {
+                if (pressed && compactMessageMenu && MaterialMotion.enabled()) {
                     animate().scaleX(1f).scaleY(1f).setDuration(125)
                             .setInterpolator(new OvershootInterpolator(.5f)).start();
                 }
@@ -2550,7 +2586,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
 
         @Override
         protected void dispatchDraw(Canvas canvas) {
-            if (selected && drawSelected && reactionColors != null && currentReaction != null && !currentReaction.isStar) {
+            if (selected && drawSelected && compactMessageMenu && currentReaction != null && !currentReaction.isStar) {
                 float inset = dp(2);
                 selectedBounds.set(inset, inset, getWidth() - inset, getHeight() - inset);
                 canvas.drawRoundRect(selectedBounds, dp(13), dp(13), selectedPaint);
@@ -2775,6 +2811,10 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
 
         @Override
         protected void dispatchDraw(Canvas canvas) {
+            if (compactMessageMenu) {
+                super.dispatchDraw(canvas);
+                return;
+            }
             int color;
             if (type == TYPE_STORY || type == TYPE_STORY_LIKES || type == TYPE_STICKER_SET_EMOJI) {
                 color = ColorUtils.setAlphaComponent(Color.WHITE, 30);
@@ -2852,7 +2892,11 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 case VIEW_TYPE_CUSTOM_EMOJI_BUTTON:
                     customReactionsContainer = new CustomReactionsContainer(getContext());
                     customEmojiReactionsIconView = new InternalImageView(getContext());
-                    customEmojiReactionsIconView.setImageResource(R.drawable.msg_reactions_expand);
+                    if (compactMessageMenu) {
+                        // This resource has both built-in and user icon-pack mappings.
+                        customEmojiReactionsIconView.setImageDrawable(getContext().getResources()
+                                .getDrawable(R.drawable.ic_arrow_drop_down).mutate());
+                    } else customEmojiReactionsIconView.setImageResource(R.drawable.msg_reactions_expand);
                     customEmojiReactionsIconView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
                     if (type == TYPE_STORY || type == TYPE_STORY_LIKES || type == TYPE_STICKER_SET_EMOJI) {
                         customEmojiReactionsIconView.setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.MULTIPLY));
@@ -2860,14 +2904,20 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                         ThemeBind.colorFilter(customEmojiReactionsIconView, Theme.key_dialogBackground, PorterDuff.Mode.MULTIPLY);
                     }
                     ThemeBind.selectorBackground(customEmojiReactionsIconView, Theme.createSimpleSelectorCircleDrawable(dp(28), Color.TRANSPARENT, ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_listSelector), 40)), null, ThemeBind.alpha(Theme.key_listSelector, 40));
-                    if (reactionColors != null) {
+                    if (compactMessageMenu) {
                         ThemeBind.clear(customEmojiReactionsIconView);
-                        customEmojiReactionsIconView.setColorFilter(reactionColors.onSurface);
+                        customEmojiReactionsIconView.setColorFilter(Theme.getColor(Theme.key_actionBarDefaultSubmenuItemIcon, resourcesProvider));
                         setCustomEmojiReactionsBackground(true);
                     }
-                    if (!compactMessageMenu) customEmojiReactionsIconView.setPadding(dp(2), dp(2), dp(2), dp(2));
+                    if (compactMessageMenu) {
+                        // CENTER_INSIDE plus measured inset keeps even oversized pack assets
+                        // within the icon slot. Reserve room for the hit target in both directions.
+                        customEmojiReactionsIconView.setPadding(dp(6), dp(6), dp(6), dp(6));
+                    } else customEmojiReactionsIconView.setPadding(dp(2), dp(2), dp(2), dp(2));
                     customEmojiReactionsIconView.setContentDescription(LocaleController.getString(R.string.AccDescrExpandPanel));
-                    customReactionsContainer.addView(customEmojiReactionsIconView, LayoutHelper.createFrame(30, 30, Gravity.CENTER));
+                    customReactionsContainer.addView(customEmojiReactionsIconView, compactMessageMenu
+                            ? LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER)
+                            : LayoutHelper.createFrame(30, 30, Gravity.CENTER));
                     customEmojiReactionsIconView.setOnClickListener(v -> {
                         showCustomEmojiReactionDialog();
                     });

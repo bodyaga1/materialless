@@ -149,7 +149,6 @@ public final class MaterialFontsActivity extends BaseFragment {
 
     private void addChoice(Context context, LinearLayout column, int family, String name) {
         TextView choice = choices[family] = label(context, name, 17, colors.text, false);
-        choice.setTag(name);
         choice.setPaddingRelative(dp(20), dp(12), dp(20), dp(12));
         choice.setMinHeight(dp(52));
         choice.setOnClickListener(v -> select(family, true));
@@ -197,7 +196,6 @@ public final class MaterialFontsActivity extends BaseFragment {
                 if (face == null) continue;
             }
             option.setSelected(active);
-            option.setText((active ? "✓  " : "") + option.getTag());
             option.setTypeface(face);
             option.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(active ? colors.hero : colors.surface,
                     i == InterfaceFonts.DEFAULT ? 24 : 6, local || i == InterfaceFonts.LAST_FAMILY ? 24 : 6), colors.text));

@@ -128,7 +128,7 @@ public class GroupedIconsView extends FrameLayout {
         if (allowEdit) {
             options.add(new OptionConfig(R.drawable.msg_edit, OPTION_EDIT));
         } else {
-            options.add(new OptionConfig(R.drawable.msg_forward_noquote, OPTION_FORWARD, OPTION_FORWARD_NOQUOTE, allowForward, allowForward));
+            options.add(new OptionConfig(R.drawable.msg_forward, OPTION_FORWARD, OPTION_FORWARD_NOQUOTE, allowForward, allowForward));
         }
 
         for (OptionConfig config : options) {

@@ -2544,6 +2544,9 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             private boolean ignoreLayout = false;
             private RectF rect = new RectF();
             private final Paint opaqueGroupBackgroundPaint = new Paint();
+            private final Path collapsingGroupClip = new Path();
+            private final RectF collapsingGroupBounds = new RectF();
+            private final float[] collapsingGroupRadii = new float[8];
             private int lastSize;
             private boolean updateRenderers;
 
@@ -2950,8 +2953,47 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
 
             @Override
             public void setTranslationY(float translationY) {
+                final boolean changed = getTranslationY() != translationY;
                 super.setTranslationY(translationY);
+                // Translation alone may reuse the recorded display list. Our top
+                // contour depends on the translation, so record it every frame.
+                if (changed && usesOpaqueGroupBackdrop()) invalidate();
                 updateTopBulletinY();
+            }
+
+            @Override
+            public void draw(Canvas canvas) {
+                // Leave the screen/status inset untouched at rest, and clip the
+                // translating sheet as one surface during opening/downward swipe.
+                // Clipping here also keeps the ActionBar background and all list
+                // children inside the same rounded top, instead of square overlays.
+                if (usesOpaqueGroupBackdrop() && getTranslationY() > 0f && !isInFullscreen
+                        && previewDialog == null && actionBar != null && renderersContainer != null
+                        && renderersContainer.progressToFullscreenMode == 0f && getWidth() > 0 && getHeight() > 0) {
+                    View back = actionBar.getBackButton();
+                    float buttonTop = getPaddingTop() + (ActionBar.getCurrentActionBarHeight() - dp(46)) / 2f;
+                    if (back != null && back.getHeight() > 0 && back.getWidth() > 0) {
+                        int diameter = Math.min(dp(46), Math.min(back.getWidth(), back.getHeight()));
+                        buttonTop = actionBar.getY() + back.getY() + (back.getHeight() - diameter) / 2f;
+                    }
+                    float progress = MaterialCallStyle.groupSheetCollapseProgress(getTranslationY(), getPaddingTop());
+                    float edge = getPaddingLeft() + app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
+                    float top = Math.min(getHeight() - 1f, MaterialCallStyle.groupSheetCompactTop(progress, buttonTop, edge));
+                    float radius = Math.min(dp(28) * progress, Math.min(getWidth() / 2f, getHeight() - top));
+                    collapsingGroupRadii[0] = collapsingGroupRadii[1] = collapsingGroupRadii[2] = collapsingGroupRadii[3] = radius;
+                    collapsingGroupBounds.set(0, top, getWidth(), getHeight());
+                    collapsingGroupClip.rewind();
+                    collapsingGroupClip.addRoundRect(collapsingGroupBounds, collapsingGroupRadii, Path.Direction.CW);
+                    int save = canvas.save();
+                    canvas.clipPath(collapsingGroupClip);
+                    try {
+                        super.draw(canvas);
+                    } finally {
+                        canvas.restoreToCount(save);
+                    }
+                } else {
+                    super.draw(canvas);
+                }
             }
 
             @Override

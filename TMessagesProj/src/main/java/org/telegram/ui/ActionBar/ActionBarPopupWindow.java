@@ -71,6 +71,12 @@ public class ActionBarPopupWindow extends PopupWindow {
 
     public static final int MENU_CORNER_DP = 23;
 
+    public static int expressiveSurfaceColor(Theme.ResourcesProvider provider) {
+        final int base = Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, provider) | 0xff000000;
+        return app.exteraless.settingslist.ExpressiveStyle.mix(base,
+                Theme.getColor(Theme.key_featuredStickers_addButton, provider), .10f) | 0xff000000;
+    }
+
     private static Method layoutInScreenMethod;
     private static final Field superListenerField;
     private static DecelerateInterpolator decelerateInterpolator = new DecelerateInterpolator();
@@ -352,9 +358,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                         super.dispatchDraw(canvas);
                         return;
                     }
-                    int base = getThemedColor(Theme.key_actionBarDefaultSubmenuBackground) | 0xff000000;
-                    int surface = app.exteraless.settingslist.ExpressiveStyle.mix(base,
-                            getThemedColor(Theme.key_featuredStickers_addButton), .10f) | 0xff000000;
+                    int surface = expressiveSurfaceColor(resourcesProvider);
                     float radius = Math.min(dp(MENU_CORNER_DP), Math.min(getWidth(), getHeight()) / 2f);
                     menuOutline.rewind();
                     menuOutline.addRoundRect(0, 0, getWidth(), getHeight(), radius, radius, Path.Direction.CW);
@@ -444,9 +448,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                     }
                     if (child instanceof GapView && backgroundDrawable != null) return false;
                     if (drawExpressiveSurfaces && !hasExpressiveSurface(child)) {
-                        int base = getThemedColor(Theme.key_actionBarDefaultSubmenuBackground);
-                        int accent = getThemedColor(Theme.key_featuredStickers_addButton);
-                        customSurfacePaint.setColor(app.exteraless.settingslist.ExpressiveStyle.mix(base, accent, .10f) | 0xff000000);
+                        customSurfacePaint.setColor(expressiveSurfaceColor(resourcesProvider));
                         customSurfacePaint.setAlpha(Math.round(child.getAlpha() * 255));
                         canvas.drawRect(child.getX(), child.getY(), child.getX() + child.getWidth(),
                                 child.getY() + child.getHeight(), customSurfacePaint);
@@ -723,8 +725,9 @@ public class ActionBarPopupWindow extends PopupWindow {
 
         @Override
         protected void dispatchDraw(Canvas canvas) {
-            final boolean segmentedOnly = swipeBackLayout != null && swipeBackLayout.transitionProgress > .5f
-                    ? swipeBackLayout.hasSegmentedForeground() : hasExpressiveActions();
+            final boolean segmentedOnly = swipeBackLayout != null && swipeBackLayout.hasSharedSurfaceForeground()
+                    || (swipeBackLayout != null && swipeBackLayout.transitionProgress > .5f
+                    ? swipeBackLayout.hasSegmentedForeground() : hasExpressiveActions());
             if (swipeBackGravityRight) {
                 setTranslationX(getMeasuredWidth() * (1f - backScaleX));
                 if (topView != null) {

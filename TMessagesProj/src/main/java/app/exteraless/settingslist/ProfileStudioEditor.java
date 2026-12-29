@@ -263,14 +263,14 @@ public final class ProfileStudioEditor extends BaseFragment {
                 long owner = self && peer instanceof TLRPC.User ? ((TLRPC.User) peer).id : 0;
                 long revision = owner > 0 ? ProfileDesignSync.revision(owner) : 0;
                 apply.accept(draft);
-                // The host has saved the owner's displayed draft. Link only with explicit
-                // permission for the one bot command; a linked account needs no dialog.
+                // The disclosed Save action authorizes one service-bot link if needed.
+                // The exact saved revision and account still guard publication.
                 if (owner > 0 && UserConfig.getInstance(getCurrentAccount()).getClientUserId() == owner
                         && ProfileDesignSync.revision(owner) != revision
                         && ProfileDesignSync.ownSnapshot(owner) != null
                         && !ProfileDesignSync.pendingRemoval(owner)
                         && !SharedLocalPremium.hasGiftSession(getCurrentAccount())) {
-                    offerDesignLink(ProfileDesignSync.review(getCurrentAccount()));
+                    linkSavedDesign(ProfileDesignSync.review(getCurrentAccount()));
                 } else finishFragment();
             }
         });
@@ -281,8 +281,12 @@ public final class ProfileStudioEditor extends BaseFragment {
                          "The design is saved locally until the previous removal is confirmed.")
                     : tr("Сохранение делает дизайн публичным по Telegram ID: обложка, палитра, форма, рамка, кадрирование и звезда. Фото и чаты не передаются.",
                          "Saving publishes your cover, palette, shape, frame, crop and star visibility by Telegram ID. Photos and chats are not shared.");
-            if (!SharedLocalPremium.hasGiftSession(getCurrentAccount()) && !ProfileDesignSync.pendingRemoval(user.id)) {
-                disclosure += " " + tr("Для публикации нужна разовая привязка.", "Publishing requires one-time linking.");
+            if (!ProfileDesignSync.pendingRemoval(user.id)) {
+                // Place the possible bot message first so it is visible even on short screens.
+                disclosure = tr("При необходимости ✓ отправит одну команду служебному боту. ",
+                        "If needed, Save sends one command to the service bot. ") + disclosure;
+                done.setContentDescription(tr("Сохранить и при необходимости привязать аккаунт",
+                        "Save and link account if needed"));
             }
             TextView note = ExpressiveStyle.label(context, disclosure, 12, colors.text, false);
             note.setPaddingRelative(dp(GUTTER), 0, dp(GUTTER), dp(7));
@@ -300,30 +304,22 @@ public final class ProfileStudioEditor extends BaseFragment {
         }
     }
 
-    private void offerDesignLink(ProfileDesignSync.Review review) {
-        if (isFinished || getParentActivity() == null || !review.needsLink()) { finishFragment(); return; }
-        final boolean[] linking = {false};
-        AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
-                .setTitle(tr("Привязать аккаунт?", "Link your account?"))
-                .setMessage(tr("Дизайн сохранён на устройстве. Для его публикации materialless отправит одну команду служебному боту. Привязка не включает Local Premium или отправку реакций; обычные возможности связанного аккаунта сохраняются.",
-                        "Your design is saved on this device. To publish it, materialless will send one command to the service bot. Linking does not turn on Local Premium or reaction sending; existing linked-account capabilities remain available."))
-                .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
-                .setPositiveButton(tr("Привязать", "Link"), (d, w) -> {
-                    if (!isFinished && UserConfig.getInstance(review.account()).getClientUserId() == review.owner()) {
-                        linking[0] = true;
-                        ProfileDesignSync.confirm(review, ok -> {
-                            if (!isFinished && getParentActivity() != null) {
-                                if (!ok) Toast.makeText(getParentActivity(), tr("Дизайн сохранён. Публикация пока не подтверждена.",
-                                        "Design saved. Publication is not yet confirmed."), Toast.LENGTH_LONG).show();
-                                finishFragment();
-                            }
-                        });
-                    }
-                }).create();
-        if (showDialog(dialog, d -> {
-            // Cancel via system Back/outside also closes the already-saved Studio.
-            if (!isFinished && !linking[0]) finishFragment();
-        }) == null) finishFragment();
+    private void linkSavedDesign(ProfileDesignSync.Review review) {
+        if (isFinished || getParentActivity() == null
+                || UserConfig.getInstance(review.account()).getClientUserId() != review.owner()) {
+            finishFragment();
+            return;
+        }
+        // The Save tap is the disclosure confirmation. Do not send a second prompt.
+        ProfileDesignSync.confirm(review, ok -> {
+            if (!isFinished && getParentActivity() != null) {
+                if (!ok && UserConfig.getInstance(review.account()).getClientUserId() == review.owner()) {
+                    Toast.makeText(getParentActivity(), tr("Дизайн сохранён. Публикация пока не подтверждена.",
+                            "Design saved. Publication is not yet confirmed."), Toast.LENGTH_LONG).show();
+                }
+                finishFragment();
+            }
+        });
     }
 
     private static Drawable studioHeaderPlate(int surface, int ink, int outline, boolean clickable) {

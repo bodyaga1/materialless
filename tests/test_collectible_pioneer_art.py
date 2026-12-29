@@ -35,7 +35,7 @@ def test_pioneer_user_entry_is_manually_verified_then_signed_and_rendered():
     assert "Доказательство проверено" in action
     assert "promptSupporter(f, id, SupporterBadge.Kind.PIONEER, true)" in action
     assert "Одиночный скрин, самоотчёт" in action
-    assert "grantPioneerAfterVerification(id, supporter)" in grant
+    assert "grantPioneerAfterVerification(id, supporter, account)" in grant
     assert "case PIONEER -> tr(\"Первопроходец\"" in (JAVA/"SupporterSheet.java").read_text()
     view=(JAVA/"SupporterSealView.java").read_text()
     assert "case PIONEER -> CollectiblePioneerOutline.OUTLINE;" in view

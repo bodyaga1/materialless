@@ -14,7 +14,7 @@ def test_material_story_layout_and_reply(tmp_path):
     like = (ROOT / "StoriesLikeButton.java").read_text()
     assert "layoutParams.leftMargin = layoutParams.rightMargin = dp(8)" in source
     assert "return useMaterialStoryLayout() ? 32 : 10" in source
-    assert "final int reserve = dp(materialActions ? 92 : 64)" in source
+    assert "final int reserve = dp(materialActions || ownActions ? 92 : 64)" in source
     assert "top + viewPagerHeight + dp(12)" in source
     assert "replyParams.leftMargin = dp(16)" in source
     assert "replyParams.rightMargin = dp(16) + materialActionsWidth()" in source
@@ -27,8 +27,14 @@ def test_material_story_layout_and_reply(tmp_path):
     assert "if (showMaterialCollapsedReply()) return false" in source
     assert "view instanceof PeerStoriesView" in lines and "dp(material ? 12 : 5)" in lines and "dpf2(material ? 4 : 2)" in lines
     assert "setMaterialOutlineColor" in like and "sharedResources.likeDrawableFilled" in like
-    assert "float fit = Math.min(getMeasuredWidth() / (float) renderer.getWidth()," in source
+    assert "float fit = storyVideoScale(getMeasuredWidth(), cardHeight, renderer.getWidth(), renderer.getHeight()," in source
     assert "imageReceiver.setAspectFit(material);" in source
+    assert "canvas.drawRoundRect(left, top, right, top + optionsIconView.getHeight(), radius, radius, storyHeaderSurface)" in source
+    assert "params.rightMargin = dp(allowShare ? 16 + 56 + 8 : 16)" in source
+    assert "share.width = share.height = dp(own ? 56 : 40)" in source
+    assert "selfView.setBackground(own ? Theme.createSimpleSelectorRoundRectDrawable(dp(28), storyTones.surface" in source
+    assert "areas.width = video ? cardWidth" in source
+    assert "setStoryCardImageCoords(material, cardTop, cardHeight, getMeasuredWidth())" in source
     assert "clipMaterialStoryMedia(canvas)" in source
     assert "materialMediaClip.addRoundRect(0, getStoryMediaTop()," in source
     assert "canvas.restoreToCount(mediaTransformSave);" in source
@@ -53,6 +59,7 @@ def test_material_story_layout_and_reply(tmp_path):
     fade = java_block(source, "private static float replyFade(float progress, float start, float end)")
     card_height = java_block(source, "private static int materialStoryHeightForReply")
     card_top = java_block(source, "private static int materialCardTop")
+    video_geometry = java_block(source, "private static int storyVideoHeight") + java_block(source, "private static float storyVideoScale")
     assert "reactionsContainerLayout.setHint(useMaterialReplyMorph() ? null" in source
     assert "reactionsBottom - reactionsContainerLayout.getMeasuredHeight()" in source
     assert "AndroidUtilities.lerp(materialReplyClosedBounds, materialReplyOpenBounds, progress, materialReplyBounds)" in source
@@ -83,7 +90,11 @@ def test_material_story_layout_and_reply(tmp_path):
         }
         Viewer storyViewer=new Viewer();Areas storyAreasView=new Areas();
         View shareButton=new View(),likeButtonContainer=new View();
-        float getStoryMediaAspect(){return 9f/16f;}
+        static class Story {boolean video=true; boolean isVideo(){return video;}}
+        Story currentStory=new Story();
+        float aspect=9f/16f;
+        float getStoryMediaAspect(){return aspect;}
+        boolean ownActions=false;
         static class Enter {boolean popup,waiting,seekbar;boolean isPopupShowing(){return popup;}
             boolean isWaitingForKeyboard(){return waiting;}boolean seekbarVisible(){return seekbar;}}
         Enter chatActivityEnterView=new Enter();
@@ -96,13 +107,31 @@ def test_material_story_layout_and_reply(tmp_path):
             return new int[]{top,viewPagerHeight,layoutParams.leftMargin,layoutParams.rightMargin,
               storyAreasView.lp.width,storyAreasView.lp.height};
         }
-    ''' + action_width + reply + fade + card_height + card_top + '''
+    ''' + action_width + reply + fade + card_height + card_top + video_geometry + '''
         static void check(boolean yes){if(!yes)throw new AssertionError();}
         public static void main(String[] args){
           StoryProbe p=new StoryProbe();
           int[] r=p.measure(390,972);
           check(r[0]==36&&r[1]==844&&r[2]==8&&r[3]==8);
           check(r[4]==374&&r[5]==665);
+          p.aspect=9f/16f;
+          for(int width: new int[]{280,320,344,374,480,600}) {
+            for(int height: new int[]{320,560,640,760,980}) {
+              float fit=storyVideoScale(width,height,1080,1920,true);
+              check(Math.abs(1080*fit-width)<.01f);
+              check(Math.abs(1920*fit-storyVideoHeight(width,9f/16f))<=.51f);
+              float preview=storyVideoScale(width,height,1080,1920,false);
+              check(1080*preview<=width+.01f&&1920*preview<=height+.01f);
+            }
+          }
+          p.currentStory.video=false;
+          check(p.measure(390,972)[4]==374);
+          p.currentStory.video=true;
+          p.materialActions=false;p.ownActions=true;
+          check(p.measure(390,972)[1]==844);
+          p.materialActions=false;p.ownActions=false;
+          check(p.measure(390,972)[1]==872);
+          p.materialActions=true;
           check(materialCardTop(844)==72&&materialCardTop(1)==0);
           for(int height=1;height<1400;height++){
             int header=materialCardTop(height);

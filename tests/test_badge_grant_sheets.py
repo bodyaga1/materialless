@@ -18,7 +18,8 @@ def test_both_grant_entry_points_use_themed_numeric_sheet_and_preserve_explicit_
     assert "BadgesRepository.validClientUserId(id) && BadgesConfig.canPublishClientAccess()" in show
     assert "openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.GUITAR_YUI)" in show
     assert "openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.PIONEER)" in show
-    assert "if (!NewYearClaims.configured())" in show
+    assert "openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.SUPPORTER_SILVER)" in show
+    assert "if (!NewYearClaims.configured() || operator == id)" in show
     route = java_block(SOURCE, "private static void openSealPrompt(")
     assert "if (!sameGrantContext(f, context, account, operator, id)) return;" in route
     assert "if (kind == SupporterBadge.Kind.PIONEER) confirmPioneer(f, id);" in route
@@ -33,8 +34,8 @@ def test_both_grant_entry_points_use_themed_numeric_sheet_and_preserve_explicit_
     assert 'tr("Отмена", "Cancel"), tr("Выдать печать", "Issue seal")' in prompt
     assert prompt.index("!sameGrantContext(f, context, account, operator, id)") < prompt.index("grantPioneerAfterVerification")
     assert "kind == SupporterBadge.Kind.PIONEER && !evidenceVerified" in prompt
-    assert "evidenceVerified && BadgesRepository.INSTANCE.grantPioneerAfterVerification(id, supporter)" in prompt
-    assert "BadgesRepository.INSTANCE.grantSupporter(id, supporter)" in prompt
+    assert "evidenceVerified && BadgesRepository.INSTANCE.grantPioneerAfterVerification(id, supporter, account)" in prompt
+    assert "BadgesRepository.INSTANCE.grantSupporter(id, supporter, account)" in prompt
     assert "java.time.LocalDate.now(java.time.ZoneOffset.UTC)" in prompt
     assert prompt.index("if (!granted)") < prompt.index("publish(f,")
     assert "confirm.setEnabled(valid)" in prompt
@@ -92,8 +93,8 @@ def test_actual_serial_validation_and_context_guard(tmp_path):
         """ + serial + guard + """
             static void check(boolean b){if(!b)throw new AssertionError();}
             public static void main(String[] args) {
-                check(sealNumber("1")==1 && sealNumber("#0001")==1 && sealNumber(" 999999999 ")==999999999);
-                for(String s:new String[]{"", "#", "0", "#0000", "1000000000", "12x3", "12 3", "+2", "１２３", "-4", "# 1"}) {
+                check(sealNumber("0")==0 && sealNumber("#0000")==0 && sealNumber("1")==1 && sealNumber("#0001")==1 && sealNumber(" 999999999 ")==999999999);
+                for(String s:new String[]{"", "#", "1000000000", "12x3", "12 3", "+2", "１２３", "-4", "# 1"}) {
                     try {sealNumber(s);throw new AssertionError("Invalid serial accepted");}
                     catch(IllegalArgumentException expected){}
                 }

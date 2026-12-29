@@ -86,9 +86,7 @@ public abstract class PrivateVideoPreviewDialog extends FrameLayout implements V
 
         if (material != null) {
             addView(MaterialCallStyle.backdrop(context, material), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-            materialPreview = new FrameLayout(context);
-            materialPreview.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(24), material.surface()));
-            materialPreview.setClipToOutline(true);
+            materialPreview = MaterialCallStyle.broadcastPreview(context, 24);
             addView(materialPreview, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT,
                     Gravity.TOP, 12, 136 + AndroidUtilities.statusBarHeight / AndroidUtilities.density, 12, 196));
         }
@@ -581,9 +579,6 @@ public abstract class PrivateVideoPreviewDialog extends FrameLayout implements V
                 FrameLayout frameLayout = new FrameLayout(getContext());
                 if (material == null) {
                     frameLayout.setBackground(new MotionBackgroundDrawable(0xff212E3A, 0xff2B5B4D, 0xff245863, 0xff274558, true));
-                } else {
-                    frameLayout.addView(MaterialCallStyle.backdrop(getContext(), material),
-                            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
                 }
                 view = frameLayout;
 
@@ -602,6 +597,7 @@ public abstract class PrivateVideoPreviewDialog extends FrameLayout implements V
                 frameLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 21, 28, 21, 0));
             } else {
                 ImageView imageView = new ImageView(getContext());
+                if (material != null) imageView.setBackgroundColor(material.surface() | 0xff000000);
                 imageView.setTag(position);
 
                 Bitmap bitmap = null;

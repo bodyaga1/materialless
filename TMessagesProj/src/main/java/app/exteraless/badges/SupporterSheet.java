@@ -58,6 +58,9 @@ public final class SupporterSheet extends BottomSheet {
             case GUITAR_MIO -> tr("Бас Мио", "Mio's bass");
             case GUITAR_AZUSA -> tr("Гитара Адзусы", "Azusa's guitar");
             case PIONEER -> tr("Первопроходец", "Pioneer");
+            case SUPPORTER_SILVER -> tr("Серебряная печать поддержки", "Silver supporter seal");
+            case SUPPORTER_GOLD -> tr("Золотая печать поддержки", "Gold supporter seal");
+            case SUPPORTER_DIAMOND -> tr("Алмазная печать поддержки", "Diamond supporter seal");
             default -> tr("Печать materialless", "materialless seal");
         };
     }
@@ -192,9 +195,9 @@ public final class SupporterSheet extends BottomSheet {
         TextView hint = centered(context, tr("Проведи пальцем, чтобы вращать", "Drag to rotate"), 12, style.secondary, false);
         content.addView(hint, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 12));
 
-        boolean supporter = kind == SupporterBadge.Kind.SUPPORTER;
+        boolean supporter = kind == SupporterBadge.Kind.SUPPORTER || kind.isSupporterTier();
         TextView serial = centered(context, badge == null ? kindName(kind)
-                : (supporter ? tr("Печать ", "Seal ") : kindName(kind) + " ") + badge.label(),
+                : (kind == SupporterBadge.Kind.SUPPORTER ? tr("Печать ", "Seal ") : kindName(kind) + " ") + badge.label(),
                 16, ExpressiveStyle.ink(style.primary), true);
         serial.setBackground(ExpressiveStyle.shape(style.primary, 40, 40));
         serial.setPadding(dp(18), dp(8), dp(18), dp(8));

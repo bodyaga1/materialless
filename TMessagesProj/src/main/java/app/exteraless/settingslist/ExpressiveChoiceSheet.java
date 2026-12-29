@@ -3,7 +3,6 @@ package app.exteraless.settingslist;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
-import android.graphics.drawable.Drawable;
 import android.view.Gravity;
 import android.widget.TextView;
 
@@ -32,13 +31,6 @@ public final class ExpressiveChoiceSheet {
             button.setPaddingRelative(dp(20), dp(12), dp(20), dp(12));
             button.setSelected(active);
             button.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, 28, 28), ink));
-            if (active) {
-                Drawable check = context.getResources().getDrawable(R.drawable.baseline_check_24).mutate();
-                check.setTint(ink);
-                check.setBounds(0, 0, dp(24), dp(24));
-                button.setCompoundDrawablePadding(dp(12));
-                button.setCompoundDrawablesRelative(null, null, check, null);
-            }
             button.setOnClickListener(v -> {
                 if (sheet.isDismissed()) return;
                 sheet.dismiss();

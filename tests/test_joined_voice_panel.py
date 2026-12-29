@@ -81,12 +81,15 @@ def test_real_chat_pin_and_playback_paths_use_one_surface_and_original_handlers(
     assert "isDrawingJoinedVoice(this)" in java_block(voice, "protected void dispatchDraw(@NonNull Canvas canvas)")
     assert "if (!joined)" in java_block(voice, "protected void dispatchDraw(@NonNull Canvas canvas)")
     speech_draw = java_block(voice, "protected void dispatchDraw(@NonNull Canvas canvas)")
-    assert "speechPlaybackProgress.drawCompact(canvas, voicePlateRect" in speech_draw
-    assert "getThemedColor(Theme.key_inappPlayerPlayPause), this, playing" in speech_draw
+    assert "speechPlaybackProgress.drawProgress(canvas, playButton, fraction" in speech_draw
+    assert "getThemedColor(Theme.key_inappPlayerPlayPause), playing" in speech_draw
     assert "controller.isPlayingMessage(speechMessage) && !controller.isMessagePaused()" in speech_draw
     assert "drawVoiceControlPlate(canvas, playbackSpeedButton, button)" not in java_block(speech_draw, "if (speechBar)")
+    assert "drawVoiceControlPlate(canvas, playButton, button)" not in java_block(speech_draw, "if (speechBar)")
+    assert ".add(NotificationCenter.messagePlayingDidSeek)" in voice
+
     assert "drawVoiceControlPlate(canvas, playbackSpeedButton, button)" in speech_draw
-    assert "speechPlaybackProgress.bind(message.currentAccount, message.getDialogId(), message.getId())" in voice
+    assert "speechPlaybackProgress.bind(message.currentAccount, message.getDialogId())" in voice
     player = java_block(voice, "private void checkPlayer(")
     assert "messageObject.isVoice() || messageObject.isRoundVideo()" in player
     assert "applySpeechControls(messageObject);" in player

@@ -52,6 +52,10 @@ final class SealTransferProof {
         return kind == SupporterBadge.Kind.ORBIT || kind != null && kind.isGuitar();
     }
 
+    static boolean transferable(SupporterBadge seal) {
+        return seal != null && seal.number > 0 && transferable(seal.kind);
+    }
+
     static boolean configured() {
         return !ISSUER_PUBLIC_KEY.isEmpty() && !ISSUER_PUBLIC_KEY.equals(BadgesConfig.OWNER_PUBLIC_KEY)
                 && !ISSUER_PUBLIC_KEY.equals(NewYearGrant.ISSUER_PUBLIC_KEY);
@@ -65,7 +69,7 @@ final class SealTransferProof {
 
     /** -1 means the owner withdrew the canonical origin or the overlay is tombstoned. */
     long holder(long origin, SupporterBadge badge) {
-        if (!transferable(badge.kind)) return -1;
+        if (!transferable(badge)) return -1;
         Row row = rows.get(origin + "|" + badge.caption());
         return row == null ? origin : row.invalidated ? -1 : row.holder;
     }
@@ -94,7 +98,7 @@ final class SealTransferProof {
                 String caption = record.getString("caption");
                 SupporterBadge seal = SupporterBadge.parse(0, caption);
                 if (!BadgesRepository.validClientUserId(origin) || !BadgesRepository.validClientUserId(holder)
-                        || sequence <= 0 || invalidated < 0 || invalidated > 1 || seal == null || !transferable(seal.kind)) return null;
+                        || sequence <= 0 || invalidated < 0 || invalidated > 1 || !transferable(seal)) return null;
                 String asset = origin + "|" + caption;
                 if (asset.compareTo(last) <= 0) return null;
                 last = asset;

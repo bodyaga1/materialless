@@ -49,7 +49,7 @@ final class GuitarEdgeGeometry {
         float radial = (float) Math.sqrt(1f - z * z);
         float nx = normals[i * 2] * radial, ny = normals[i * 2 + 1] * radial;
         return Math.min(1f, geometry.normalLight(nx, ny, z)
-                + .06f * geometry.normalSpecular(nx, ny, z, 22f));
+                + .20f * geometry.normalSpecular(nx, ny, z, 28f));
     }
 
     /** Two contiguous triangles use the same projected vertex indices as the

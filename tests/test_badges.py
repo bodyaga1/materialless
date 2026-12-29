@@ -90,8 +90,10 @@ public class AndroidUtilities {
 package org.telegram.messenger;
 public class UserConfig {
     public static int selectedAccount = 0;
+    public static final int MAX_ACCOUNT_COUNT = 10;
+    public static long clientUserId = 1;
     public static UserConfig getInstance(int account) { return new UserConfig(); }
-    public long getClientUserId() { return 1; }
+    public long getClientUserId() { return clientUserId; }
 }
 ''',
         'app/exteraless/premium/SharedLocalPremium.java': '''

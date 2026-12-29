@@ -259,7 +259,7 @@ public class EngravingProbe {
     }
     final Paint paint = new Paint();
     final Path engraving = new Path(), engravingShadow = new Path(), engravingHighlight = new Path();
-    static final class SupporterBadge { enum Kind { SUPPORTER, TREE, ORBIT, GUITAR_YUI, GUITAR_MIO, GUITAR_AZUSA, PIONEER } }
+    static final class SupporterBadge { enum Kind { SUPPORTER, TREE, ORBIT, GUITAR_YUI, GUITAR_MIO, GUITAR_AZUSA, PIONEER, SUPPORTER_SILVER, SUPPORTER_GOLD, SUPPORTER_DIAMOND } }
     SupporterBadge.Kind kind = SupporterBadge.Kind.SUPPORTER;
     String number;
 ''' + guitar + prepare + r'''
@@ -317,6 +317,19 @@ public class EngravingProbe {
                 require(Math.abs(b.getCenterY()-512*anchors[i][1])<.02,"guitar serial vertical drift");
                 require(b.getWidth()<=512*anchors[i][2]+1,"guitar serial exceeds mount");
                 inside(g.engraving,g.engravingShadow);inside(g.engraving,g.engravingHighlight);
+            }
+        }
+        // Every supporter tier is a unique numbered, deeply inset seal.
+        for (SupporterBadge.Kind tier : new SupporterBadge.Kind[]{SupporterBadge.Kind.SUPPORTER_SILVER,SupporterBadge.Kind.SUPPORTER_GOLD,SupporterBadge.Kind.SUPPORTER_DIAMOND}) {
+            for(String label : new String[]{"#0000","#999999999"}) {
+                EngravingProbe probe = new EngravingProbe();
+                probe.kind=tier;probe.number=label;probe.prepareEngraving(512,512);
+                Rectangle2D b=probe.engraving.area.getBounds2D();
+                require(Math.abs(b.getCenterX()-256)<.01 && Math.abs(b.getCenterY()-256)<.01,"tier engraving not centered");
+                require(b.getWidth()<=512*.41+1,"tier engraving exceeds well");
+                inside(probe.engraving,probe.engravingShadow);inside(probe.engraving,probe.engravingHighlight);
+                Area floor=new Area(probe.engraving.area);floor.subtract(probe.engravingShadow.area);floor.subtract(probe.engravingHighlight.area);
+                require(!floor.isEmpty(),"tier floor vanished");
             }
         }
         // A straight vertical stem proves the light and shadow are on the
@@ -382,6 +395,9 @@ public class CollectibleMeshProbe {
     public static void main(String[] args) throws Exception {
         check(args[0],CollectibleTreeOutline.OUTLINE);
         check(args[1],CollectibleOrbitOutline.OUTLINE);
+        check(args[2],SupporterSealGeometry.OUTLINE);
+        check(args[3],SupporterSealGeometry.OUTLINE);
+        check(args[4],SupporterSealGeometry.OUTLINE);
     }
 }
 ''')
@@ -389,7 +405,9 @@ public class CollectibleMeshProbe {
                     str(BASE / "CollectibleTreeOutline.java"), str(BASE / "CollectibleOrbitOutline.java"), str(probe)], check=True)
     assets = ROOT / "TMessagesProj/src/main/res/drawable-nodpi"
     subprocess.run(["java", "-cp", str(tmp_path), "app.exteraless.badges.CollectibleMeshProbe",
-                    str(assets / "materialless_badge_tree.png"), str(assets / "materialless_badge_orbit.png")], check=True)
+                    str(assets / "materialless_badge_tree.png"), str(assets / "materialless_badge_orbit.png"),
+                    str(assets / "materialless_badge_supporter_gold.png"), str(assets / "materialless_badge_supporter_diamond.png"),
+                    str(assets / "materialless_badge_supporter_silver.png")], check=True)
     view = (BASE / "SupporterSealView.java").read_text()
     assert "case TREE -> CollectibleTreeOutline.OUTLINE" in view
     assert "case ORBIT -> CollectibleOrbitOutline.OUTLINE" in view

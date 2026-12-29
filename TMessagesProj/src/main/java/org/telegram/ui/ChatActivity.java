@@ -12510,6 +12510,10 @@ public class ChatActivity extends BaseFragment implements
 
         final boolean separateSearch = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
         final int searchHeight = separateSearch ? 46 : 44;
+        final boolean hashtagResults = chatMode == MODE_SEARCH && !isFeedSearch()
+                && (separateSearch || app.exteraless.features.BuiltInFeatures.expressiveSettings());
+        final boolean centeredResults = separateSearch || hashtagResults;
+        final boolean mirrorResults = hashtagResults && LocaleController.isRTL;
         final String listLabel = getString(R.string.SearchAsList);
         final String chatLabel = getString(R.string.SearchAsChat);
         searchContainer = new FrameLayout(getContext()) {
@@ -12528,7 +12532,9 @@ public class ChatActivity extends BaseFragment implements
             private int searchActionWidth(int availableWidth) {
                 float textWidth = Math.max(searchExpandList.getPaint().measureText(listLabel),
                         searchExpandList.getPaint().measureText(chatLabel));
-                return Math.min(availableWidth / 3, (int) Math.ceil(textWidth) + dp(20));
+                return hashtagResults
+                        ? Math.min(availableWidth / 2, Math.max(dp(48), (int) Math.ceil(textWidth) + dp(20)))
+                        : Math.min(availableWidth / 3, (int) Math.ceil(textWidth) + dp(20));
             }
 
             private int searchButtonRight(View button) {
@@ -12539,7 +12545,7 @@ public class ChatActivity extends BaseFragment implements
 
             @Override
             protected void measureChildWithMargins(View child, int parentWidthMeasureSpec, int widthUsed, int parentHeightMeasureSpec, int heightUsed) {
-                if (separateSearch && (child == searchCountText || child == searchExpandList)) {
+                if (centeredResults && (child == searchCountText || child == searchExpandList)) {
                     final int actionWidth = searchActionWidth(MeasureSpec.getSize(parentWidthMeasureSpec));
                     final MarginLayoutParams params = (MarginLayoutParams) child.getLayoutParams();
                     if (child == searchExpandList) {
@@ -12547,8 +12553,14 @@ public class ChatActivity extends BaseFragment implements
                     } else {
                         int iconsRight = Math.max(searchButtonRight(searchFilterButton),
                                 Math.max(searchButtonRight(searchCalendarButton), searchButtonRight(searchUserButton)));
-                        params.leftMargin = iconsRight + dp(4);
-                        params.rightMargin = actionWidth + dp(4);
+                        params.leftMargin = (mirrorResults ? actionWidth : iconsRight) + dp(4);
+                        params.rightMargin = (mirrorResults ? iconsRight : actionWidth) + dp(4);
+                        // Exact width for the region between the action and the
+                        // other controls; even animated text cannot enter a button.
+                        if (hashtagResults) {
+                            params.width = Math.max(0, MeasureSpec.getSize(parentWidthMeasureSpec)
+                                    - params.leftMargin - params.rightMargin - getPaddingLeft() - getPaddingRight());
+                        }
                     }
                 } else if (child == searchCountText) {
                     int leftMargin = 18;
@@ -12577,8 +12589,13 @@ public class ChatActivity extends BaseFragment implements
         searchCountText.setTextSize(dp(15));
         searchCountText.setTypeface(AndroidUtilities.bold());
         ThemeBind.textColor(searchCountText, Theme.key_chat_searchPanelText, getResourceProvider());
-        searchCountText.setGravity(Gravity.LEFT);
-        searchContainer.addView(searchCountText, LayoutHelper.createFrame(separateSearch ? LayoutHelper.MATCH_PARENT : LayoutHelper.WRAP_CONTENT, 30, Gravity.CENTER_VERTICAL, 0, -1, 97.33f, 0));
+        searchCountText.setGravity(centeredResults ? Gravity.CENTER_HORIZONTAL : Gravity.LEFT);
+        if (hashtagResults) {
+            searchCountText.adaptWidth = false;
+            searchContainer.setClipChildren(true);
+        }
+        searchContainer.addView(searchCountText, LayoutHelper.createFrame(centeredResults ? LayoutHelper.MATCH_PARENT : LayoutHelper.WRAP_CONTENT, 30,
+                Gravity.LEFT | Gravity.CENTER_VERTICAL, 0, -1, 97.33f, 0));
         chatInputBubbleContainer.addView(searchContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, searchHeight, Gravity.BOTTOM, 7, 0, 7, 0));
 
         searchExpandList = new AnimatedTextView(getContext(), true, false, true);
@@ -12590,14 +12607,15 @@ public class ChatActivity extends BaseFragment implements
         ThemeBind.textColor(searchExpandList, Theme.key_windowBackgroundWhiteBlueText2, getResourceProvider());
         searchExpandList.setText(LocaleController.getString(isMessagesSearchListVisible() ? R.string.SearchAsChat : R.string.SearchAsList));
         searchExpandList.adaptWidth = false;
-        final int actionPadding = separateSearch ? dp(10) : dp(15.33f);
+        final int actionPadding = centeredResults ? dp(10) : dp(15.33f);
         searchExpandList.setPadding(actionPadding, 0, actionPadding, 0);
         searchExpandList.setOnClickListener(v -> {
             toggleMesagesSearchListView();
         });
         searchExpandList.setAlpha(0.5f);
         searchExpandList.setClickable(false);
-        searchContainer.addView(searchExpandList, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.RIGHT | Gravity.FILL_VERTICAL));
+        searchContainer.addView(searchExpandList, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT,
+                (mirrorResults ? Gravity.LEFT : Gravity.RIGHT) | Gravity.FILL_VERTICAL));
 
         searchOtherButton = new AnimatedTextView(getContext(), true, true, true);
         searchOtherButton.setGravity(Gravity.CENTER);
@@ -12613,10 +12631,10 @@ public class ChatActivity extends BaseFragment implements
         searchOtherButton.setAlpha(0f);
         searchContainer.addView(searchOtherButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
-        if (separateSearch) {
-            applySearchButtonPlate(searchOtherButton);
-            searchExpandList.setGravity(Gravity.CENTER);
-            searchCountText.setGravity(Gravity.CENTER);
+        if (separateSearch) applySearchButtonPlate(searchOtherButton);
+        if (centeredResults) {
+            searchExpandList.setGravity(Gravity.CENTER_HORIZONTAL);
+            searchCountText.setGravity(Gravity.CENTER_HORIZONTAL);
         }
 
         if (currentChat != null && (!ChatObject.isChannel(currentChat) || currentChat.megagroup) && chatMode != MODE_SEARCH && !ChatObject.isMonoForum(currentChat)) {
@@ -13753,9 +13771,12 @@ public class ChatActivity extends BaseFragment implements
 
     /** Есть ли справа в панели закрепа круглая кнопка (список закрепов, закрыть, загрузка): тогда текст кончается до неё. */
     private boolean pinnedHasRightCircle() {
-        return pinnedListButton != null && pinnedListButton.getVisibility() == View.VISIBLE
+        // The button replaces the circle as soon as the current pin changes. Its
+        // geometry must not depend on the outgoing circle's 360ms visibility animation.
+        return !pinnedMessageButtonShown && (
+                pinnedListButton != null && pinnedListButton.getVisibility() == View.VISIBLE
                 || closePinned != null && closePinned.getVisibility() == View.VISIBLE
-                || pinnedProgress != null && pinnedProgress.getVisibility() == View.VISIBLE;
+                || pinnedProgress != null && pinnedProgress.getVisibility() == View.VISIBLE);
     }
 
     private boolean lastPinnedHasRightCircle;
@@ -13779,7 +13800,9 @@ public class ChatActivity extends BaseFragment implements
         }
         lastPinnedHasRightCircle = pinnedHasRightCircle();
         final int right = pinnedTextRightMarginPx();
-        final int buttonRight = pinnedPlateRightInsetPx() + dp(12);
+        // Both incoming and outgoing inline actions stay at the same outer edge,
+        // including when a list/close/progress circle appears for the next pin.
+        final int buttonRight = dp(4) + dp(12);
         final int shift = pinnedPlateShiftPx();
         for (int a = 0; a < 2; a++) {
             setPinnedMargins(pinnedNameTextView[a], -1, right);
@@ -33042,13 +33065,22 @@ public class ChatActivity extends BaseFragment implements
                     if (!TextUtils.equals(buttonTextView.getText(), pinnedMessageButton[0].getText())) {
                         buttonTextView.setAlpha(0);
                         animators.add(ObjectAnimator.ofFloat(buttonTextView, View.ALPHA, 0.0f, 1.0f));
-                        animators.add(ObjectAnimator.ofFloat(pinnedMessageButton[0], View.ALPHA, 1.0f, 0.0f));
-                        if (animateButton = forceScrollToFirst && loadedPinnedMessagesCount > 5) {
-                            animators2.add(ObjectAnimator.ofFloat(buttonTextView, View.TRANSLATION_Y, AndroidUtilities.dp(4), AndroidUtilities.dp(-2)));
+                        if (pinnedPlateStyle()) {
+                            animators.add(ObjectAnimator.ofFloat(pinnedMessageButton[0], View.ALPHA, 0f));
+                            // Inline actions crossfade in place instead of following the
+                            // title's scrolling motion (including rapid reversals).
+                            animateButton = false;
+                            buttonTextView.setTranslationY(0f);
+                            pinnedMessageButton[0].setTranslationY(0f);
                         } else {
-                            animators.add(ObjectAnimator.ofFloat(buttonTextView, View.TRANSLATION_Y, AndroidUtilities.dp(animateToNext == 2 ? 4 : -4), 0.0f));
+                            animators.add(ObjectAnimator.ofFloat(pinnedMessageButton[0], View.ALPHA, 1.0f, 0.0f));
+                            if (animateButton = forceScrollToFirst && loadedPinnedMessagesCount > 5) {
+                                animators2.add(ObjectAnimator.ofFloat(buttonTextView, View.TRANSLATION_Y, AndroidUtilities.dp(4), AndroidUtilities.dp(-2)));
+                            } else {
+                                animators.add(ObjectAnimator.ofFloat(buttonTextView, View.TRANSLATION_Y, AndroidUtilities.dp(animateToNext == 2 ? 4 : -4), 0.0f));
+                            }
+                            animators.add(ObjectAnimator.ofFloat(pinnedMessageButton[0], View.TRANSLATION_Y, 0.0f, AndroidUtilities.dp(animateToNext == 2 ? -4 : 4)));
                         }
-                        animators.add(ObjectAnimator.ofFloat(pinnedMessageButton[0], View.TRANSLATION_Y, 0.0f, AndroidUtilities.dp(animateToNext == 2 ? -4 : 4)));
                     } else {
                         animateButton = false;
                         buttonTextView.setAlpha(1.0f);
@@ -33110,7 +33142,7 @@ public class ChatActivity extends BaseFragment implements
                         @Override
                         public void onAnimationEnd(Animator animation) {
                             if (animation.equals(pinnedNextAnimation[1])) {
-                                if (animateName || animateText || animateImage != null) {
+                                if (animateName || animateText || animateButton || animateImage != null) {
                                     pinnedNextAnimation[1] = new AnimatorSet();
                                     pinnedNextAnimation[1].setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
                                     pinnedNextAnimation[1].setDuration(180 * 2);
@@ -33258,6 +33290,9 @@ public class ChatActivity extends BaseFragment implements
                     pinnedMessageTextView[1].setVisibility(View.INVISIBLE);
                     //pinnedMessageTextView[1].setTranslationX(getSideMenuWidth());
                     pinnedMessageTextView[1].setTranslationY(0);
+                    buttonTextView.setAlpha(1f);
+                    buttonTextView.setTranslationX(0f);
+                    buttonTextView.setTranslationY(0f);
                     pinnedMessageButton[1].setVisibility(View.INVISIBLE);
                     pinnedMessageButton[1].setTranslationX(0);
                     pinnedMessageButton[1].setTranslationY(0);
@@ -35597,7 +35632,8 @@ public class ChatActivity extends BaseFragment implements
 
             popupLayout.setBackground(scrimBlur3Factory.create(popupLayout, true)
                 .setColorProvider(BlurredBackgroundProviderImpl.messageMenuBackground(resourceProvider))
-                .setRadius(dp(12))
+                .setRadius(dp(app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                        ? ActionBarPopupWindow.MENU_CORNER_DP : 12))
                 .setPadding(dp(8)));
 
             boolean addGap = false;
@@ -35948,13 +35984,9 @@ public class ChatActivity extends BaseFragment implements
 
                     FrameLayout backContainer = new FrameLayout(contentView.getContext());
 
-                    LinearLayout linearLayout = new LinearLayout(contentView.getContext());
-                    ThemeBind.backgroundColor(linearLayout, Theme.key_actionBarDefaultSubmenuBackground, getResourceProvider());
-                    linearLayout.setOrientation(LinearLayout.VERTICAL);
                     RecyclerListView listView2 = finalMessageSeenView.createListView();
                     backContainer.addView(cell);
-                    linearLayout.addView(backContainer);
-                    linearLayout.addView(new ActionBarPopupWindow.GapView(contentView.getContext(), themeDelegate), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 8));
+                    LinearLayout linearLayout = finalMessageSeenView.createMenuPage(backContainer);
                     backContainer.setOnClickListener(new View.OnClickListener() {
                         @Override
                         public void onClick(View view) {
@@ -36821,6 +36853,10 @@ public class ChatActivity extends BaseFragment implements
                     // openExtera: стекло под панелью реакций
                     if (glassMenu) {
                         GlassMenuHelper.applyToReactions(scrimBlur3Factory, themeDelegate, reactionsLayout);
+                    }
+                    if (compactReactions) {
+                        reactionsLayout.setCompactMenuBackground(popupLayout, scrimBlur3Factory,
+                                BlurredBackgroundProviderImpl.messageMenuBackground(resourceProvider));
                     }
                     MessageObject messageWithReactions = message;
                     MessageObject.GroupedMessages group = getValidGroupedMessage(message);
@@ -53351,7 +53387,7 @@ public class ChatActivity extends BaseFragment implements
                     if (!GroupedIconsView.useGroupedIcons() || allowEdit) {
                         items.add(LocaleController.getString(R.string.Forward));
                         options.add(OPTION_FORWARD);
-                        icons.add(NaConfig.INSTANCE.getShowNoQuoteForward().Bool() ? R.drawable.msg_forward : R.drawable.msg_forward_noquote);
+                        icons.add(R.drawable.msg_forward);
                     }
                 }
                 // --- NagramX Start ---

@@ -243,6 +243,17 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
 
     public void setStoryToShare(TL_stories.StoryItem storyItem) {
         this.storyItem = storyItem;
+        if (containerView != null) containerView.invalidate();
+    }
+
+    /** Match the visible top of the story search pill to its actual side inset.
+     * Keep the header and its touch targets in their existing layout positions. */
+    private int getSheetHeaderOverhang() {
+        if (!materialShareLink || storyItem == null || switchView != null
+                || searchView == null || searchView.getHeight() <= 0) return dp(13);
+        final int side = searchView.getLeft() + searchView.getPaddingLeft();
+        final int top = searchView.getTop() + searchView.getPaddingTop();
+        return Math.max(0, side - top);
     }
 
     public interface ShareAlertDelegate {
@@ -936,7 +947,7 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
                 canvas.save();
                 canvas.translate(0, currentPanTranslationY);
                 int y = scrollOffsetY - backgroundPaddingTop + dp(6) + topOffset;
-                int top = containerViewTop = scrollOffsetY - backgroundPaddingTop - dp(13) + topOffset;
+                int top = containerViewTop = scrollOffsetY - backgroundPaddingTop - getSheetHeaderOverhang() + topOffset;
                 int height = getMeasuredHeight() + dp(30 + 30) + backgroundPaddingTop;
                 int statusBarHeight = 0;
                 float radProgress = 1.0f;

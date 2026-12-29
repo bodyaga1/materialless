@@ -112,50 +112,6 @@ public final class RoundVideoPlaybackProgress {
                 stroke, 0f, active, muted);
     }
 
-    /** Compact chat-header voice/round mini-player ring. Uses the same motion and angular
-     * geometry as the media ring, but no dark contrast rim over this already-themed surface. */
-    public void drawCompact(Canvas canvas, RectF bounds, float progress, float opacity,
-                            int color, View host, boolean playing) {
-        progress = clamp(progress);
-        opacity = clamp(opacity);
-        float radius = Math.min(bounds.width(), bounds.height()) / 2f;
-        if (radius <= 0f || opacity <= 0f) {
-            resetMotion();
-            return;
-        }
-        boolean animate = host.isAttachedToWindow() && host.isShown()
-                && host.getWindowVisibility() == View.VISIBLE && host.getLocalVisibleRect(visibleRect)
-                && bounds.left < visibleRect.right && bounds.right > visibleRect.left
-                && bounds.top < visibleRect.bottom && bounds.bottom > visibleRect.top
-                && MaterialMotion.enabled();
-        if (updateWave(SystemClock.uptimeMillis(), animate, playing, progress)) {
-            host.postInvalidateOnAnimation();
-        }
-        float cx = bounds.centerX(), cy = bounds.centerY();
-        arc.set(cx - radius, cy - radius, cx + radius, cy + radius);
-        float stroke = dpf2(2.2f);
-        float amplitude = dpf2(1.2f) * waveAmount * waveAmount * (3f - 2f * waveAmount);
-        float wavelength = dpf2(12f);
-        if (progress <= 0f || progress >= 1f) {
-            // At true completion the whole elapsed wave decays into a circle during
-            // the outgoing row animation, not an abrupt switch to a flat ring.
-            configure(color, opacity * (progress >= 1f ? 1f : .23f), stroke);
-            if (progress >= 1f && amplitude > 0f) {
-                buildWave(cx, cy, radius, -90f, 270f, TAU * radius, amplitude, wavelength);
-                canvas.drawPath(wave, paint);
-            } else {
-                canvas.drawCircle(cx, cy, radius, paint);
-            }
-            return;
-        }
-        float gap = splitGap(radius, progress);
-        float middle = -90f + 360f * progress;
-        drawSegment(canvas, cx, cy, radius, middle + gap / 2f, 270f - gap / 2f,
-                stroke, 0f, color, opacity * .23f, false, false, wavelength);
-        drawSegment(canvas, cx, cy, radius, -90f + gap / 2f, middle - gap / 2f,
-                stroke, amplitude, color, opacity, true, false, wavelength);
-    }
-
     /** Same contour and motion for recording, using its native duration and alpha. */
     public void drawRecording(Canvas canvas, RectF bounds, float progress, float opacity,
                               int accent, View host, boolean recording) {
@@ -186,9 +142,9 @@ public final class RoundVideoPlaybackProgress {
         float gap = splitGap(radius, progress);
         float middle = -90f + 360f * progress;
         drawSegment(canvas, cx, cy, radius, middle + gap / 2f, 270f - gap / 2f, stroke,
-                0f, muted, opacity * .88f, false, false, dpf2(WAVE_LENGTH_DP));
+                0f, muted, opacity * .88f, false);
         drawSegment(canvas, cx, cy, radius, -90f + gap / 2f, middle - gap / 2f, stroke,
-                amplitude, active, opacity, true, true, dpf2(WAVE_LENGTH_DP));
+                amplitude, active, opacity, true);
     }
 
     private void configure(int color, float alpha, float stroke) {
@@ -201,8 +157,7 @@ public final class RoundVideoPlaybackProgress {
     }
 
     private void drawSegment(Canvas canvas, float cx, float cy, float radius, float from, float to,
-                             float stroke, float amplitude, int color, float opacity, boolean highlight,
-                             boolean contrastRim, float wavelength) {
+                             float stroke, float amplitude, int color, float opacity, boolean highlight) {
         float length = (float) Math.toRadians(to - from) * radius;
         if (length <= 0f || opacity <= 0f) return;
         // The round cap must fit within the segment, including at the seam.
@@ -219,8 +174,22 @@ public final class RoundVideoPlaybackProgress {
             return;
         }
         boolean useWave = highlight && amplitude > 0f && innerLength >= dpf2(8f);
-        if (useWave) buildWave(cx, cy, radius, start, end, innerLength, amplitude, wavelength);
-        if (contrastRim) {
+        if (useWave) {
+            wave.rewind();
+            float step = Math.max(1f, dpf2(.8f));
+            // As in the seek bar, the elapsed wave moves over its entire length, including
+            // its caps. Only the radius changes; the angular progress and gap stay fixed.
+            int cycles = Math.max(1, Math.round(TAU * radius / dpf2(WAVE_LENGTH_DP)));
+            float startAngle = (float) Math.toRadians(start);
+            for (float distance = 0f; ; distance += step) {
+                boolean last = distance >= innerLength;
+                float angle = last ? (float) Math.toRadians(end) : startAngle + distance / radius;
+                float r = radius + amplitude * (float) Math.sin(phase + (angle + TAU / 4f) * cycles);
+                point(cx, cy, r, angle, distance == 0f);
+                if (last) break;
+            }
+        }
+        if (highlight) {
             // A slim contrast rim keeps the active color readable over bright and dark frames.
             configure(Color.BLACK, opacity * .38f, stroke + dpf2(.7f));
             if (useWave) canvas.drawPath(wave, paint);
@@ -229,22 +198,6 @@ public final class RoundVideoPlaybackProgress {
         configure(color, opacity, stroke);
         if (useWave) canvas.drawPath(wave, paint);
         else canvas.drawArc(arc, start, end - start, false, paint);
-    }
-
-    private void buildWave(float cx, float cy, float radius, float start, float end,
-                           float length, float amplitude, float wavelength) {
-        wave.rewind();
-        float step = Math.max(1f, dpf2(.8f));
-        // The elapsed wave travels all the way to its caps. Only radius changes.
-        int cycles = Math.max(1, Math.round(TAU * radius / wavelength));
-        float startAngle = (float) Math.toRadians(start);
-        for (float distance = 0f; ; distance += step) {
-            boolean last = distance >= length;
-            float angle = last ? (float) Math.toRadians(end) : startAngle + distance / radius;
-            float r = radius + amplitude * (float) Math.sin(phase + (angle + TAU / 4f) * cycles);
-            point(cx, cy, r, angle, distance == 0f);
-            if (last) break;
-        }
     }
 
     private void point(float cx, float cy, float radius, float angle, boolean first) {

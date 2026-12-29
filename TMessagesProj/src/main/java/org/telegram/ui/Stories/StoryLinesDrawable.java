@@ -27,6 +27,11 @@ import app.exteraless.appearance.MaterialMotion;
 
 public class StoryLinesDrawable {
 
+    /** Both the story duration and volume overlay use the exact same inner edge. */
+    static int horizontalInset(boolean material) {
+        return dp(material ? 12 : 5);
+    }
+
     private final View view;
     private final PeerStoriesView.SharedResources sharedResources;
 
@@ -220,7 +225,7 @@ public class StoryLinesDrawable {
 
         //final int minStoryWidth = AndroidUtilities.dp(4);
         final boolean material = view instanceof PeerStoriesView && ((PeerStoriesView) view).useMaterialStoryLayout();
-        final int side = dp(material ? 12 : 5);
+        final int side = horizontalInset(material);
         final float barHeight = dpf2(material ? 4 : 2);
         int gapWidth;
         if (count > 100) {

@@ -19,6 +19,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -34,6 +35,7 @@ import androidx.core.view.WindowInsetsCompat;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -287,9 +289,21 @@ public class MateriallessUpdateActivity extends BaseFragment {
             chipRow.addView(chip, ll(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, i == 0 ? 0 : dp(6), 0, 0, 0));
         }
 
-        betaRow = new LinearLayout(context);
+        betaRow = new LinearLayout(context) {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(info);
+                info.setClassName("android.widget.Switch");
+                info.setCheckable(true);
+                info.setChecked(GitHubUpdater.betaUpdates());
+            }
+        };
         betaRow.setOrientation(LinearLayout.HORIZONTAL);
+        betaRow.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        betaRow.setBaselineAligned(false);
         betaRow.setGravity(Gravity.CENTER_VERTICAL);
+        betaRow.setClipChildren(false);
+        betaRow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         betaRow.setPadding(0, dp(14), 0, 0);
         MaterialMotion.pressCard(betaRow, false);
         betaRow.setClickable(true);
@@ -300,6 +314,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         betaSub.setGravity(Gravity.TOP | Gravity.START);
         final LinearLayout betaCopy = new LinearLayout(context);
         betaCopy.setOrientation(LinearLayout.VERTICAL);
+        betaCopy.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         betaCopy.addView(betaTitle, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
         FrameLayout betaSubtitleSlot = new FrameLayout(context);
         for (boolean enabled : new boolean[]{false, true}) {
@@ -310,11 +325,17 @@ public class MateriallessUpdateActivity extends BaseFragment {
         }
         betaSubtitleSlot.addView(betaSub, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         betaCopy.addView(betaSubtitleSlot, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(2), 0, 0));
-        betaRow.addView(betaCopy, ll(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, dp(12), 0));
+        betaRow.addView(betaCopy, ll(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, dp(8), 0));
         betaSwitch = new org.telegram.ui.Components.Switch(context, getResourceProvider());
+        // Match ExpressivePreference: the selected switch style can draw beyond
+        // its measured width, so it needs the same protected start/end margins.
+        betaSwitch.setColors(Theme.key_switchTrack, Theme.key_switchTrackChecked,
+                Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhite);
+        betaSwitch.setCheckedImmediately(GitHubUpdater.betaUpdates());
         betaSwitch.setClickable(false);
         betaSwitch.setFocusable(false);
-        betaRow.addView(betaSwitch, ll(dp(52), dp(36), 0, 0, 0, 0, 0));
+        betaSwitch.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        betaRow.addView(betaSwitch, ll(dp(37), dp(36), 0, dp(8), 0, dp(7), 0));
         betaRow.setOnClickListener(v -> {
             GitHubUpdater.setBetaUpdates(!GitHubUpdater.betaUpdates());
             refresh();
@@ -642,6 +663,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         betaSub.setTextColor(textVar);
         betaSub.setText(betaDescription(betaEnabled));
         betaSwitch.setChecked(betaEnabled, betaSwitch.isAttachedToWindow() && app.exteraless.appearance.MaterialMotion.enabled());
+        betaSwitch.invalidate(); // theme/style can change while the checked state stays the same
         betaRow.setContentDescription(tr("Получать бета-обновления", "Get beta updates") + ", "
                 + betaSub.getText());
 

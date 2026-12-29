@@ -37,7 +37,14 @@ def test_real_visible_profile_routes_refresh_and_use_design():
     header = java_block(studio, "private void createHeader()")
     assert "Saving publishes your cover" in header and "Photos and chats are not shared" in header
     assert header.index("apply.accept(draft)") < header.index("!SharedLocalPremium.hasGiftSession")
-    assert "offerDesignLink(ProfileDesignSync.review" in header
+    assert "linkSavedDesign(ProfileDesignSync.review" in header
+    assert "If needed, Save sends one command to the service bot." in header
+    assert "ProfileDesignSync.revision(owner) != revision" in header
+    assert "!ProfileDesignSync.pendingRemoval(owner)" in header
+    link = java_block(studio, "private void linkSavedDesign(")
+    assert "ProfileDesignSync.confirm(review" in link
+    assert "getClientUserId() != review.owner()" in link
+    assert "AlertDialog" not in link and "showDialog" not in link
     publication = java_block(settings, "private void choosePublicProfileDesign()")
     assert publication.index("if (!review.needsLink())") < publication.index("ProfileDesignSync.confirm(review")
     assert "ProfileDesignSync.disable(" not in publication

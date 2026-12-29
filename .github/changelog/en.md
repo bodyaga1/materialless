@@ -1,3 +1,49 @@
+## 1.9.4 v20
+
+**Stories**
+- Video and its preview fit the width of the rounded card while preserving aspect ratio. Sound and menu buttons share one pill the height of the avatar.
+- Views and reactions on your own story have a surface, and the forward button matches other stories. The story share search top inset matches its side insets.
+- The volume bar above story progress is straight, theme-colored and aligned to both progress edges; the duration indicator remains wavy.
+
+**Chats and calls**
+- The voice and round-video mini-player uses the actual exteraGram wavy progress implementation with smooth settling; the extra speed-button background is removed. Attribution is retained.
+- Read-receipt menus and reaction strips match the action menu corners and colors. Forward uses the selected icon pack and the expand arrow is no longer clipped.
+- Hashtag search has a redesigned header and centered result count; the pinned-message button stays in place during changes.
+- Fixed overlapping shapes in the broadcast preview and the rounded top edge and spacing during group-call collapse.
+
+**Profiles and seals**
+- Three support tiers: Silver, Gold and Diamond, each with distinctive particles, a thin relief finish and an engraved number. All ten seals have dynamic moving reflections.
+- Reserved personal #0000 for each seal kind, issued only to the project owner through signed self-grants; ordinary numbering starts at 1. A server update is required before issuing the new kinds and #0000.
+- Explicitly saving in Profile Studio automatically sends the necessary linking command to the bot if the account is not linked yet; existing links are reused. Previously private designs are not published without saving.
+
+**Settings**
+- The beta-update switch matches the theme and its rendering is fixed. Card-size and interface-font choices use selected color without redundant checkmarks.
+
+- Android build code 1381; Stable remains unchanged.
+
+## 1.9.4-beta.20
+
+**Stories**
+- Video and its preview fit the width of the rounded card while preserving aspect ratio. Sound and menu buttons share one pill the height of the avatar.
+- Views and reactions on your own story have a surface, and the forward button matches other stories. The story share search top inset matches its side insets.
+- The volume bar above story progress is straight, theme-colored and aligned to both progress edges; the duration indicator remains wavy.
+
+**Chats and calls**
+- The voice and round-video mini-player uses the actual exteraGram wavy progress implementation with smooth settling; the extra speed-button background is removed. Attribution is retained.
+- Read-receipt menus and reaction strips match the action menu corners and colors. Forward uses the selected icon pack and the expand arrow is no longer clipped.
+- Hashtag search has a redesigned header and centered result count; the pinned-message button stays in place during changes.
+- Fixed overlapping shapes in the broadcast preview and the rounded top edge and spacing during group-call collapse.
+
+**Profiles and seals**
+- Three support tiers: Silver, Gold and Diamond, each with distinctive particles, a thin relief finish and an engraved number. All ten seals have dynamic moving reflections.
+- Reserved personal #0000 for each seal kind, issued only to the project owner through signed self-grants; ordinary numbering starts at 1. A server update is required before issuing the new kinds and #0000.
+- Explicitly saving in Profile Studio automatically sends the necessary linking command to the bot if the account is not linked yet; existing links are reused. Previously private designs are not published without saving.
+
+**Settings**
+- The beta-update switch matches the theme and its rendering is fixed. Card-size and interface-font choices use selected color without redundant checkmarks.
+
+- Android build code 1381; Stable remains unchanged.
+
 ## 1.9.4 v19
 
 **Chat list and navigation**

@@ -139,6 +139,24 @@ final class SupporterSealGeometry {
         return (float) Math.pow(Math.max(0f, -.214f * tx - .278f * ty + .936f * tz), exponent);
     }
 
+    /** Moving reflection of a broad upper-left softbox on the clear coat.
+     * Mirror the rear's texture axes; do not make a screen-fixed shine. */
+    float reflectionPosition(float direction, float phase) {
+        float normalX = sy * direction;
+        return .43f - normalX * .70f * direction
+                + .19f * (float) Math.sin(phase * 2f * Math.PI);
+    }
+
+    float reflectionTilt(float direction) {
+        return -31f + 24f * sx * direction + 11f * sy * direction;
+    }
+
+    float reflectionIntensity(float direction) {
+        float facing = Math.max(0f, frontFacing() * direction);
+        float specular = normalSpecular(0f, 0f, direction, 7f);
+        return facing * (.48f + .52f * specular);
+    }
+
     /** Light an extruded edge/bevel using its true model-space normal. */
     float edgeLight(float dx, float dy, float radialChange, float zChange, float x, float y) {
         float nx = dy * -zChange, ny = dx * zChange;

@@ -160,3 +160,27 @@ test("fresh owner signature, rollback prevention, revocation tombstone and dupli
   assert.equal((await make(10,13,guitar)).status,503); // invalid owner signature
   advance(31_000);assert.equal((await call("proof")).status,503);
 });
+
+test("reserved zero is not a transferable origin and blocks ordinary gifts of the same kind", async t=>{
+  const zero=seal("Orbit",0), gold=seal("SupporterGold",0), diamond=seal("SupporterDiamond",0), silver=seal("SupporterSilver",0);
+  const tierOverflow=pioneerOverflow+(1n<<52n);
+  const {sqlite,call,make,update,advance}=await setup(t,[row(10,orbit),row(14,zero),row(tierOverflow+14n,gold,diamond,silver)]);
+  assert.equal((await call("proof")).status,200);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM ml_seal_transfer_origins").get().n,1);
+  assert.equal((await make(14,11,zero)).status,400);
+  assert.equal((await make(14,11,gold)).status,400);
+  assert.equal((await make(14,11,diamond)).status,400);
+  assert.equal((await make(14,11,silver)).status,400);
+  assert.equal((await make(10,14,orbit)).status,409);
+  const pending=await make(10,11,orbit);assert.equal(pending.status,200);
+  // A fresh official #0000 grant to recipient before acceptance blocks the offer.
+  update([row(10,orbit),row(11,zero),row(tierOverflow+11n,gold,diamond,silver)]);
+  assert.equal((await call("accept",11,{id:pending.offer.id})).status,409);
+  assert.equal((await call("cancel",10,{id:pending.offer.id})).status,200);
+  const next=await make(10,12,orbit);assert.equal(next.status,200);
+  assert.equal((await call("accept",12,{id:next.offer.id})).status,200);
+  update([row(10,orbit),row(12,zero)]);
+  advance(60_000);
+  const proof=await call("proof");assert.equal(proof.status,200);
+  assert.equal(proof.rows[0].invalidated,1);
+});

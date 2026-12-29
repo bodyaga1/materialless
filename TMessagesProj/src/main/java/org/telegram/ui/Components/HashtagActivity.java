@@ -34,6 +34,7 @@ import org.telegram.messenger.R;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Adapters.MessagesSearchAdapter;
@@ -139,7 +140,13 @@ public class HashtagActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public View createView(Context context) {
-        simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        final boolean materialHeader = app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                || app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+        if (materialHeader) {
+            simpleActionBar.setBackButtonDrawable(new BackDrawable(false));
+        } else {
+            simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        }
         simpleActionBar.setTitle(query);
         simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
@@ -307,7 +314,13 @@ public class HashtagActivity extends BaseFragment implements NotificationCenter.
         glass.setViews(frameLayout, simpleActionBar, getResourceProvider());
         glass.setCapture((canvas, position) -> sharedMediaLayout.capturePages(canvas, position, frameLayout));
         sharedMediaLayout.setPagesGlassEngine(glassEngine);
-        simpleActionBar.setBackground(glass.createActionBarFadeDrawable(simpleActionBar));
+        if (materialHeader) {
+            glass.applyMaterialHeader(simpleActionBar, getResourceProvider());
+            simpleActionBar.setFitTitlePlateToButtons(true);
+            simpleActionBar.setBackground(null);
+        } else {
+            simpleActionBar.setBackground(glass.createActionBarFadeDrawable(simpleActionBar));
+        }
 
         transit(false, false);
 

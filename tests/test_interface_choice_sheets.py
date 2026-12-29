@@ -27,6 +27,8 @@ def test_interface_entrypoints_and_sheet_geometry():
     assert "new ExpressiveActionSheet(context, provider, title)" in sheet
     assert "new ExpressiveStyle(provider)" in sheet
     assert "button.setSelected(active)" in sheet and "active ? colors.primary" in sheet
+    assert "setCompoundDrawables" not in sheet and "setCompoundDrawablePadding" not in sheet
+    assert "baseline_check_24" not in sheet
     assert "sheet.dismiss();\n                onChoice.accept(choice);" in sheet
     assert "sheet.addCenteredChoice(LocaleController.getString(R.string.Cancel), false, true, null)" in sheet
     assert "sheet.isDismissed()" in sheet
@@ -49,11 +51,11 @@ class ChoiceSheetProbe {
     static class Theme {static class ResourcesProvider {int color=7;}}
     static class Gravity {static final int CENTER_VERTICAL=1, START=2;}
     static class TextView {
-        boolean selected,checked; int fill; String text; java.util.function.Consumer<TextView> click;
+        boolean selected,checked; int fill,startPadding,endPadding,compoundPadding; String text; java.util.function.Consumer<TextView> click;
         TextView(String s){text=s;}
-        void setGravity(int n){}void setMinHeight(int n){}void setPaddingRelative(int a,int b,int c,int d){}
+        void setGravity(int n){}void setMinHeight(int n){}void setPaddingRelative(int a,int b,int c,int d){startPadding=a;endPadding=c;}
         void setSelected(boolean b){selected=b;}void setBackground(int c){fill=c;}
-        void setCompoundDrawablePadding(int n){}void setCompoundDrawablesRelative(Object... d){checked=d[2]!=null;}
+        void setCompoundDrawablePadding(int n){compoundPadding=n;}void setCompoundDrawablesRelative(Object... d){checked=d[2]!=null;}
         void setOnClickListener(java.util.function.Consumer<TextView> l){click=l;}void tap(){click.accept(this);}
     }
     static class ExpressiveStyle {
@@ -84,8 +86,10 @@ class ChoiceSheetProbe {
                 check(result.rows.size()==count && chosen.isEmpty());
                 for(int n=0;n<count;n++){
                     TextView row=result.rows.get(n);
-                    check(row.selected==(n==selected) && row.checked==(n==selected));
+                    check(row.selected==(n==selected) && !row.checked);
+                    check(row.startPadding==20 && row.endPadding==20 && row.compoundPadding==0);
                     if(n==selected)check(row.fill==theme);
+                    else check(row.fill!=theme);
                 }
                 result.cancel.run();
                 result.rows.get(selected).tap();

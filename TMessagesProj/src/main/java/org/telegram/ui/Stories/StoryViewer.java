@@ -1225,12 +1225,6 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                     NotificationCenter.getInstance(currentAccount).removeObserver(StoryViewer.this, NotificationCenter.storyDeleted);
                 }
 
-                @Override
-                protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                    ((LayoutParams) volumeControl.getLayoutParams()).topMargin = AndroidUtilities.statusBarHeight - dp(2);
-                    volumeControl.getLayoutParams().height = dp(2);
-                    super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-                }
             };
         }
 
@@ -1310,9 +1304,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                         storiesViewPager.setTranslationY((selfStoryViewsView.toY - pivotY) * progressHalf);
 
                     }
-                    if (peerStoriesView != null) {
-                        volumeControl.setTranslationY(peerStoriesView.getY() + peerStoriesView.storyContainer.getY() - volumeControl.getTop() - dp(4));
-                    }
+                    volumeControl.alignTo(peerStoriesView);
                     super.dispatchDraw(canvas);
                   // canvas.drawRect(0, pivotY, getMeasuredWidth(), pivotY + 1, Theme.DEBUG_RED);
                 }
@@ -1766,8 +1758,8 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             liveView.setVisibility(View.GONE);
             aspectRatioFrameLayout.addView(liveView);
 
-            volumeControl = new StoriesVolumeControl(context);
-            containerView.addView(volumeControl, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, 0, 4, 0, 4, 0));
+            volumeControl = new StoriesVolumeControl(context, resourcesProvider);
+            containerView.addView(volumeControl, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, StoriesVolumeControl.HEIGHT_DP, Gravity.TOP));
         }
         if (liveView != null) {
             liveView.setAccount(currentAccount);

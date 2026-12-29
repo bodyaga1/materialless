@@ -375,7 +375,7 @@ public class SharedLocalPremiumIntegrationTest {
         response="{\\"ok\\":true,\\"profile_design_version\\":1}";
        }
       } else if(path.equals("/v1/link/start")) response="{\\"code\\":\\"mock_code\\",\\"secret\\":\\"mock_secret\\"}";
-      else if(path.equals("/v1/link/finish")) response="{\\"token\\":\\"new-token-A\\"}";
+      else if(path.equals("/v1/link/finish")) response=mode.equals("designLinkG") ? "{\\"token\\":\\"new-token-G\\"}" : "{\\"token\\":\\"new-token-A\\"}";
       else if(path.equals("/v1/profiles/4444")&&mode.equals("designMiss")){code=404;response="{}";}
       else if(path.equals("/v1/profiles/4444")) response="{\\"show_premium_icon\\":1,\\"emoji_status_id\\":5678,\\"design_style\\":64,\\"design_shape\\":2,\\"design_frame\\":167772160,\\"design_crop\\":20200,\\"design_palette\\":1,\\"design_hide_star\\":1}";
       else if(path.startsWith("/v1/profiles/")){
@@ -576,6 +576,21 @@ public class SharedLocalPremiumIntegrationTest {
   completed[0]=false;
   ProfileDesignSync.confirm(pendingReview,ok->{completed[0]=true;result[0]=ok;});
   expect(completed[0]&&!result[0]&&count("POST","/v1/link/start")==botRequests,"obsolete link prompt cannot authorize new revision");
+  // The disclosed Studio Save tap now invokes this exact review directly, without a second dialog.
+  int commandsBefore=ConnectionsManager.commands;
+  mode="designLinkG";completed[0]=false;
+  ProfileDesignSync.confirm(ProfileDesignSync.review(1),ok->{completed[0]=true;result[0]=ok;});
+  pump(()->completed[0]);
+  expect(result[0]&&ProfileDesignSync.verified(G)&&SharedLocalPremium.hasGiftSession(1)
+      &&ProfileDesignSync.ownSnapshot(G).shape()==5,"saved design verified after one automatic link");
+  expect(count("POST","/v1/link/start")==botRequests+1&&ConnectionsManager.commands==commandsBefore+1
+      &&count("PUT","/v1/me/profile-design")==before+1&&!NekoConfig.localPremium.Bool(),
+      "exactly one bot command and design PUT without enabling Local Premium");
+  completed[0]=false;
+  ProfileDesignSync.saveStudio(1,G,unlinked.withShape(7),ok->{completed[0]=true;result[0]=ok;});pump(()->completed[0]);
+  expect(result[0]&&ProfileDesignSync.verified(G)&&ProfileDesignSync.ownSnapshot(G).shape()==7
+      &&count("POST","/v1/link/start")==botRequests+1&&ConnectionsManager.commands==commandsBefore+1,
+      "next save uses the existing link without another bot message");
  }
  public static void main(String[] args)throws Exception{
   try {

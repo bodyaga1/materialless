@@ -192,15 +192,42 @@ public final class MaterialCallStyle {
     public static View backdrop(Context context, Palette palette) {
         View view = new View(context) {
             private final Flowers flowers = new Flowers();
+            private final Paint background = new Paint();
 
             @Override
             protected void onDraw(Canvas canvas) {
-                canvas.drawColor(palette.background());
+                background.setColor(palette.background() | 0xff000000);
+                canvas.drawRect(0, 0, getWidth(), getHeight(), background);
                 flowers.drawBackground(this, canvas, 0, 0, getWidth(), getHeight(), palette);
             }
         };
         view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         return view;
+    }
+
+    /** A transparent viewport over the one dialog-level animated backdrop.
+     * Camera pages paint their own opaque content; the Screen page lets the
+     * root figure show through rather than drawing a second displaced flower. */
+    static android.widget.FrameLayout broadcastPreview(Context context, int radiusDp) {
+        android.widget.FrameLayout preview = new android.widget.FrameLayout(context);
+        preview.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(radiusDp));
+            }
+        });
+        preview.setClipToOutline(true);
+        return preview;
+    }
+
+    /** At rest the status inset belongs to the opaque full screen. While the
+     * sheet leaves it, smoothly consume only the now-unneeded blank top. */
+    public static float groupSheetCollapseProgress(float translationY, int statusInset) {
+        return Math.max(0f, Math.min(1f, translationY / Math.max(dp(16), statusInset)));
+    }
+
+    public static float groupSheetCompactTop(float progress, float buttonTop, float sideEdge) {
+        return Math.max(0f, buttonTop - sideEdge) * Math.max(0f, Math.min(1f, progress));
     }
 
     static int sourceTitle(int source, boolean compact) {

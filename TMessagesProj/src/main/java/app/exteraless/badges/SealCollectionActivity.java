@@ -368,7 +368,7 @@ public final class SealCollectionActivity extends BaseFragment {
                     tr("Добавить в профиль", "Add to profile"));
             profile.setOnClickListener(v -> toggleProfile(badge));
             tile.addView(profile, ExpressiveStyle.row(-1, -2, 0, 6));
-            if (SealTransferProof.configured() && SealTransferProof.transferable(badge.kind) && transferUi != null) {
+            if (SealTransferProof.configured() && SealTransferProof.transferable(badge) && transferUi != null) {
                 TextView gift = button(context, tr("Подарить", "Gift"), false);
                 gift.setOnClickListener(v -> transferUi.beginOffer(badge));
                 tile.addView(gift, ExpressiveStyle.row(-1, -2, 0, 6));
