@@ -20,7 +20,7 @@ concurrency:
 jobs:
   announce:
     name: Announce verified Beta 11 once
-    if: github.repository == 'bodyaga1/materialless' && github.ref_name == 'telegram-announce-beta11-20261229' && inputs.announce_beta11 == true && github.run_attempt == 1
+    if: github.repository == 'bodyaga1/materialless' && github.ref_name == 'telegram-announce-beta11-20261229-retry1' && inputs.announce_beta11 == true && github.run_attempt == 1
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -96,6 +96,8 @@ jobs:
                   raise PosterError("Required Telegram secrets are missing; no posts were sent.")
               with requests.Session() as http:
                   chat = _bot_chat(http, settings)
+                  if chat.get("username", "").casefold() != "mless_app" or chat.get("type") != "channel":
+                      raise PosterError("Configured destination is not the approved Telegram channel; no posts were sent.")
                   me = _bot_call(http, settings, "getMe", {})
                   member = _bot_call(http, settings, "getChatMember", {"chat_id":chat["id"], "user_id":me["id"]})
                   if member.get("status") != "creator" and not (
