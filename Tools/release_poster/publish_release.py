@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import hashlib
 import json
 import logging
@@ -22,6 +23,22 @@ VERSION = re.compile(
     r"v?(?P<base>\d+\.\d+\.\d+)"
     r"(?:(?:\s+v(?P<revision>[1-9]\d*))|(?P<beta>-beta(?:\.\d+)?))?"
 )
+
+
+NEW_YEAR_START = datetime(2026, 12, 29, tzinfo=timezone.utc)
+NEW_YEAR_END = datetime(2027, 1, 8, tzinfo=timezone.utc)
+
+
+def resolve_theme(theme: str, *, now: datetime | None = None) -> str:
+    """Seasonal release artwork and caption accent share one UTC decision."""
+    if theme in {"standard", "new-year"}:
+        return theme
+    if theme != "auto":
+        raise ValueError("Unknown banner theme")
+    now = datetime.now(timezone.utc) if now is None else now
+    if now.tzinfo is None:
+        raise ValueError("The season comparison requires a timezone")
+    return "new-year" if NEW_YEAR_START <= now < NEW_YEAR_END else "standard"
 
 
 class PosterError(Exception):
@@ -185,6 +202,8 @@ def verify_apk(apk: Path, expected_digest: str) -> tuple[int, str]:
 
 def prepare_release(args: argparse.Namespace, banner_path: Path) -> PreparedRelease:
     links = release_links(args.release_url, args.version, args.channel)
+    theme = resolve_theme(getattr(args, "theme", "auto"))
+    base_path = args.base or HERE / ("banner_new_year.png" if theme == "new-year" else "banner_base.png")
     size, digest = verify_apk(args.apk, args.sha256)
     revisions = _read_markdown(args.revisions, "Russian revision notes")
     release_notes = (
@@ -207,7 +226,7 @@ def prepare_release(args: argparse.Namespace, banner_path: Path) -> PreparedRele
 
         photo = build_photo_caption(
             args.version, args.channel, revisions, links.release_url, links.revisions_url,
-            links.issue_url, release_notes=release_notes,
+            links.issue_url, release_notes=release_notes, seasonal=theme == "new-year",
         )
         document = build_apk_caption(
             args.version, args.channel, args.apk.name, size, digest, args.min_android, abis
@@ -220,7 +239,7 @@ def prepare_release(args: argparse.Namespace, banner_path: Path) -> PreparedRele
         raise PosterError("Release captions are invalid or exceed Telegram's caption limit.") from None
     source_paths = [
         args.apk, args.revisions, args.release_notes,
-        args.base or HERE / "banner_base.png",
+        base_path,
         args.bold_font or HERE / "PlusJakartaSans-Bold.ttf",
         args.extra_bold_font or HERE / "PlusJakartaSans-ExtraBold.ttf",
     ]
@@ -233,7 +252,7 @@ def prepare_release(args: argparse.Namespace, banner_path: Path) -> PreparedRele
             raise PosterError(f"Missing banner asset: {path.name}")
     try:
         generate_banner(
-            args.version, args.channel, banner_path, base_path=args.base,
+            args.version, args.channel, banner_path, base_path=base_path,
             bold_path=args.bold_font, extra_bold_path=args.extra_bold_font,
         )
         from PIL import Image
@@ -439,7 +458,9 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--sha256", required=True)
     command.add_argument("--release-notes", type=Path)
     command.add_argument("--banner", type=Path, help="PNG output (otherwise a temporary file)")
-    command.add_argument("--base", type=Path, help="Override banner_base.png")
+    command.add_argument("--theme", choices=("auto", "standard", "new-year"), default="auto",
+                         help="Use the UTC seasonal artwork automatically or select a template")
+    command.add_argument("--base", type=Path, help="Override the selected banner template")
     command.add_argument("--bold-font", type=Path, help="Override the Bold font")
     command.add_argument("--extra-bold-font", type=Path, help="Override the ExtraBold font")
     command.add_argument("--min-android", default="7.0")
@@ -479,3 +500,4 @@ def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None)
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

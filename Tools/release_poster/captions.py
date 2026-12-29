@@ -186,18 +186,34 @@ def _inline(text: str, *, allow_links: bool = True, wrap_bold: bool = True,
     return "".join(result)
 
 
-def _markdown_lines(markdown: str):
-    """Render independently balanced lines so trimming cannot cut any HTML tag."""
+def _markdown_groups(markdown: str) -> list[tuple[str, list[str]]]:
+    """Keep source sections and complete list items together for preview selection."""
+    groups = []
+    heading, entries = "", []
+    continuation = False
     for raw in markdown.splitlines():
         line = raw.strip()
         if not line or _COMMENT.fullmatch(line):
+            continuation = False
             continue
-        if line.startswith("### "):
-            yield _wrap_bold(_inline(line[4:].strip(), wrap_bold=False))
+        bold_heading = re.fullmatch(r"\*\*(.+?)\*\*", line)
+        if line.startswith("### ") or bold_heading:
+            if entries:
+                groups.append((heading, entries))
+            label = line[4:].strip() if line.startswith("### ") else bold_heading[1]
+            heading = _wrap_bold(_inline(label, wrap_bold=False))
+            entries = []
+            continuation = False
         elif line.startswith(("- ", "* ", "• ")):
-            yield "• " + _inline(line[2:])
+            entries.append("• " + _inline(line[2:]))
+            continuation = True
+        elif continuation and entries:
+            entries[-1] += " " + _inline(line)
         else:
-            yield _inline(line)
+            entries.append(_inline(line))
+    if entries:
+        groups.append((heading, entries))
+    return groups
 
 
 class _CaptionParser(HTMLParser):
@@ -290,45 +306,86 @@ def validate_caption(caption: str, limit: int = CAPTION_LIMIT) -> None:
         raise ValueError(f"Parsed caption exceeds {limit} UTF-16 units")
 
 
-def _photo_text(title: str, lines: list[str], footer: str) -> str:
+def _photo_text(title: str, lines: list[str], footer: str, *, seasonal: bool) -> str:
+    label = ("❄️ " if seasonal else "") + "<b>Что нового</b>"
     block = "<blockquote expandable>" + "\n".join(lines) + "</blockquote>"
-    return "\n\n".join((title, block, footer))
+    return "\n\n".join((title, label + "\n" + block, footer))
+
+
+def _preview_groups(groups: list[tuple[str, list[str]]], selected: list[set[int]]) -> list[str]:
+    """Emit the retained entries in source order, with no empty headings."""
+    lines = []
+    for (heading, entries), indexes in zip(groups, selected):
+        if not indexes:
+            continue
+        if lines:
+            lines.append("")
+        if heading:
+            lines.append(heading)
+        lines.extend(entries[i] for i in sorted(indexes))
+    return lines
 
 
 def build_photo_caption(version: str, channel: str, revisions_text: str,
                         release_url: str, revisions_url: str, issue_url: str,
-                        *, release_notes: str = "") -> str:
+                        *, release_notes: str = "", seasonal: bool = False) -> str:
     channel = _channel(channel)
     label = _heading_label(version, channel)
     title = _title(version, channel)
     footer = "\n".join((
         " · ".join((_anchor("GitHub Release", release_url),
-                    _anchor("Полный список изменений", revisions_url),
+                    _anchor("Все изменения", revisions_url),
                     _anchor("Сообщить об ошибке", issue_url))),
         "",
-        "APK опубликован следующим постом ниже.",
+        "APK в следующем сообщении ↓",
         f"#materialless #{channel}",
     ))
     notes = _exact_section(revisions_text, label)
     if not notes and channel == "beta":
         notes = _russian_beta_notes(release_notes, label)
-    lines = list(_markdown_lines(notes)) or [MISSING_NOTES]
+    groups = _markdown_groups(notes) or [("", [MISSING_NOTES])]
 
-    # Reserve the omission notice whenever any lines remain. Do not slice the
-    # finished markup; only add complete, independently balanced lines.
-    kept = []
-    for index, line in enumerate(lines):
-        more = index < len(lines) - 1
-        candidate = kept + [line]
-        if more:
-            candidate.append(TRUNCATION_NOTICE)
+    def render(selected, *, truncated):
+        lines = _preview_groups(groups, selected)
+        if truncated:
+            if lines:
+                lines.append("")
+            lines.append(TRUNCATION_NOTICE)
+        return _photo_text(title, lines, footer, seasonal=seasonal)
+
+    # Show everything when possible. Otherwise reserve the omission notice and
+    # select whole entries first across distinct sections, then fill remaining
+    # space from the original entries. Never emit a heading without its text.
+    complete = [set(range(len(entries))) for _, entries in groups]
+    caption = render(complete, truncated=False)
+    try:
+        validate_caption(caption)
+        return caption
+    except ValueError:
+        pass
+
+    selected = [set() for _ in groups]
+
+    def try_add(section, index):
+        selected[section].add(index)
         try:
-            validate_caption(_photo_text(title, candidate, footer))
+            validate_caption(render(selected, truncated=True))
         except ValueError:
-            kept.append(TRUNCATION_NOTICE)
-            break
-        kept.append(line)
-    caption = _photo_text(title, kept, footer)
+            selected[section].remove(index)
+            return False
+        return True
+
+    for section, (_, entries) in enumerate(groups):
+        for index in range(len(entries)):
+            if try_add(section, index):
+                break
+
+    for index in range(max(len(entries) for _, entries in groups)):
+        for section, (_, entries) in enumerate(groups):
+            if index < len(entries) and index not in selected[section]:
+                try_add(section, index)
+
+    caption = render(selected, truncated=True)
     validate_caption(caption)
     return caption
 
@@ -359,3 +416,4 @@ def build_apk_caption(version: str, channel: str, filename: str, size_bytes: int
     caption = "\n".join(lines)
     validate_caption(caption)
     return caption
+

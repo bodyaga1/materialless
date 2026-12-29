@@ -125,3 +125,31 @@ def test_production_banner_assets_and_revision_identity(tmp_path):
     assert box is not None
     assert box[2] < 720
     assert 180 < box[1] < box[3] < 320
+
+
+def test_new_year_template_is_an_independent_renderable_asset(tmp_path):
+    """The holiday artwork stays optional and keeps the text overlay contract."""
+    from Tools.release_poster.generate_banner import ASSET_DIR
+
+    standard_path = ASSET_DIR / "banner_base.png"
+    seasonal_path = ASSET_DIR / "banner_new_year.png"
+    assert seasonal_path.is_file()
+    with Image.open(standard_path) as source, Image.open(seasonal_path) as holiday:
+        standard = source.convert("RGB")
+        seasonal = holiday.convert("RGB")
+        assert holiday.format == "PNG"
+        assert standard.size == seasonal.size == (1440, 810)
+        assert ImageChops.difference(standard, seasonal).getbbox()
+    for i, (version, channel) in enumerate((("1.9.4 v1", "stable"), ("1.9.4 v2", "stable"),
+                                            ("1.12.10", "stable"), ("v1.12.10-beta.23", "beta"))):
+        output = tmp_path / f"holiday-{i}.png"
+        generate_banner(version, channel, output, base_path=seasonal_path)
+        with Image.open(output) as image:
+            actual = image.convert("RGB")
+            assert image.format == "PNG"
+            assert actual.size == seasonal.size
+            assert not ImageChops.difference(actual.crop((720, 0, 1440, 810)),
+                                              seasonal.crop((720, 0, 1440, 810))).getbbox()
+            assert ImageChops.difference(actual.crop((0, 0, 720, 810)),
+                                         seasonal.crop((0, 0, 720, 810))).getbbox()
+        assert output.stat().st_size < 10 * 1024 * 1024
