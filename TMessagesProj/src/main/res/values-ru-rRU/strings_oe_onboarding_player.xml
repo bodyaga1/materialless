@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OBPlayerTitle">Музыкальный плеер</string>
+    <string name="OBPlayerCompare">Сравните два варианта плеера. В предпросмотре музыка не воспроизводится.</string>
+    <string name="OBPlayerMaterialless">materialless</string>
+    <string name="OBPlayerExtera">В стиле exteraGram</string>
+    <string name="OBPlayerClassic">Обычный Telegram</string>
+    <string name="OBPlayerMateriallessDescription">Выразительные кнопки и мягкие цвета</string>
+    <string name="OBPlayerExteraDescription">Компактные кнопки и цвета обложки</string>
+    <string name="OBPlayerClassicDescription">Оставить стандартный плеер Telegram</string>
+    <string name="OBPlayerSampleTrack">После дождя</string>
+    <string name="OBPlayerSampleArtist">Северное сияние</string>
+    <string name="OBPlayerSamplePlaylist">Ваш плейлист</string>
+    <string name="OBPlayerSampleSource">Из профиля</string>
+    <string name="OBPlayerSampleLyrics">Текст</string>
+    <string name="OBPlayerSampleNext">Далее</string>
+    <string name="OBPlayerExpand">Показать предпросмотр плееров</string>
+    <string name="OBPlayerCollapse">Скрыть предпросмотр плееров</string>
+</resources>

@@ -31,10 +31,10 @@ def test_studio_localized_native_controls_and_ui_only_preview_state():
     assert source.count("new MiniPreview(context)") == 1
     assert "previewTab == PREVIEW_SETTINGS) drawSettings(canvas, material)" in source
     assert "row(previewPanel, 8)" in source
-    assert source.count("() -> previewTab, v -> previewTab = v, true, false") == 2
+    assert source.count("() -> previewTab, v -> previewTab = v, true, false") == 4
     assert 'b.putInt("previewTab", previewTab)' in source
     assert 'b.getInt("previewTab", PREVIEW_CHATS)' in source
-    assert "previewTab == PREVIEW_SETTINGS ? PREVIEW_SETTINGS : PREVIEW_CHATS" in source
+    assert "previewTab >= PREVIEW_CHATS && previewTab <= PREVIEW_PROFILE ? previewTab : PREVIEW_CHATS" in source
     apply = java_block(source, "public boolean apply()")
     assert "previewTab" not in apply
     assert "if (animate && onDraftChanged != null) onDraftChanged.run();" in source

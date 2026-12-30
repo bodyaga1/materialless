@@ -2455,7 +2455,7 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
                     // be overwritten by renameTo. Do not remove the disabled
                     // reservation if another canonical entry has appeared.
                     if (hasCanonicalEntry(getPluginsDir(), id)
-                            || !PluginReplacementState.DISK.linkInitial(staged, dest)) {
+                            || !PluginReplacementState.DISK.publishMigration(staged, dest)) {
                         deliver(callback, false, MIGRATION_ALREADY_PRESENT, null);
                         return;
                     }

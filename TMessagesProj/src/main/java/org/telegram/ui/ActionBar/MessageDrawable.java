@@ -126,6 +126,10 @@ public class MessageDrawable extends Drawable {
     // the cached bubble bitmap is rendered through draw(), and must not be left empty by compact mode
     private boolean renderingBackgroundCache;
 
+    private int bubbleRadius() {
+        return currentType == TYPE_PREVIEW ? SharedConfig.bubbleRadius : Theme.getChatBubbleRadius(resourcesProvider);
+    }
+
     private boolean isCompact() {
         return Theme.isCompactMode(resourcesProvider) && currentType != TYPE_PREVIEW && overrideColor == null;
     }
@@ -355,7 +359,7 @@ public class MessageDrawable extends Drawable {
         } else if (overrideRounding > 0) {
             newRad = 0;
         } else {
-            newRad = dp(SharedConfig.bubbleRadius);
+            newRad = dp(bubbleRadius());
         }
         int idx;
         if (isTopNear && isBottomNear) {
@@ -482,7 +486,7 @@ public class MessageDrawable extends Drawable {
         if (gradientShader == null && !isSelected && crossfadeFromDrawable == null) {
             return null;
         }
-        int newRad = dp(SharedConfig.bubbleRadius);
+        int newRad = dp(bubbleRadius());
         int idx;
         if (isTopNear && isBottomNear) {
             idx = 3;
@@ -609,14 +613,14 @@ public class MessageDrawable extends Drawable {
             rad = overrideRoundRadius;
             nearRad = overrideRoundRadius;
         } else if (overrideRounding > 0) {
-            rad = AndroidUtilities.lerp(dp(SharedConfig.bubbleRadius), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);
-            nearRad = AndroidUtilities.lerp(dp(Math.min(6, SharedConfig.bubbleRadius)), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);
+            rad = AndroidUtilities.lerp(dp(bubbleRadius()), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);
+            nearRad = AndroidUtilities.lerp(dp(Math.min(6, bubbleRadius())), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);
         } else if (currentType == TYPE_PREVIEW) {
             rad = dp(6);
             nearRad = dp(6);
         } else {
-            rad = dp(SharedConfig.bubbleRadius);
-            nearRad = dp(Math.min(6, SharedConfig.bubbleRadius));
+            rad = dp(bubbleRadius());
+            nearRad = dp(Math.min(6, bubbleRadius()));
         }
         int smallRad = dp(6);
 
@@ -642,7 +646,7 @@ public class MessageDrawable extends Drawable {
         boolean invalidatePath;
         if (pathDrawCacheParams != null) {
             path = pathDrawCacheParams.path;
-            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop);
+            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, rad, nearRad);
         } else {
             path = this.path;
             invalidatePath = true;
@@ -672,14 +676,14 @@ public class MessageDrawable extends Drawable {
             rad = overrideRoundRadius;
             nearRad = overrideRoundRadius;
         } else if (overrideRounding > 0) {
-            rad = AndroidUtilities.lerp(dp(SharedConfig.bubbleRadius), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);
-            nearRad = AndroidUtilities.lerp(dp(Math.min(6, SharedConfig.bubbleRadius)), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);
+            rad = AndroidUtilities.lerp(dp(bubbleRadius()), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);
+            nearRad = AndroidUtilities.lerp(dp(Math.min(6, bubbleRadius())), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);
         } else if (currentType == TYPE_PREVIEW) {
             rad = dp(6);
             nearRad = dp(6);
         } else {
-            rad = dp(SharedConfig.bubbleRadius);
-            nearRad = dp(Math.min(6, SharedConfig.bubbleRadius));
+            rad = dp(bubbleRadius());
+            nearRad = dp(Math.min(6, bubbleRadius()));
         }
         int smallRad = dp(6);
         int top = Math.max(bounds.top, 0);
@@ -695,7 +699,7 @@ public class MessageDrawable extends Drawable {
         boolean invalidatePath;
         if (pathDrawCacheParams != null) {
             path = pathDrawCacheParams.path;
-            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop);
+            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, rad, nearRad);
         } else {
             path = this.path;
             invalidatePath = true;
@@ -922,12 +926,15 @@ public class MessageDrawable extends Drawable {
         Rect lastRect = new Rect();
         boolean lastDrawFullTop;
         boolean lastDrawFullBottom;
+        int lastRadius = -1, lastNearRadius = -1;
         /** openExtera: чтобы кэш пути сбрасывался при переключении «убрать хвостик». */
         boolean lastNoTail = oeRemoveMessageTail();
 
-        public boolean invalidatePath(Rect bounds, boolean drawFullBottom, boolean drawFullTop) {
+        public boolean invalidatePath(Rect bounds, boolean drawFullBottom, boolean drawFullTop, int radius, int nearRadius) {
             boolean oeNoTail = oeRemoveMessageTail();
-            boolean invalidate = lastNoTail != oeNoTail || lastRect.isEmpty() || lastRect.top != bounds.top || lastRect.bottom != bounds.bottom || lastRect.right != bounds.right || lastRect.left != bounds.left || lastDrawFullTop != drawFullTop || lastDrawFullBottom != drawFullBottom || !drawFullTop || !drawFullBottom;
+            boolean invalidate = lastRadius != radius || lastNearRadius != nearRadius || lastNoTail != oeNoTail || lastRect.isEmpty() || lastRect.top != bounds.top || lastRect.bottom != bounds.bottom || lastRect.right != bounds.right || lastRect.left != bounds.left || lastDrawFullTop != drawFullTop || lastDrawFullBottom != drawFullBottom || !drawFullTop || !drawFullBottom;
+            lastRadius = radius;
+            lastNearRadius = nearRadius;
             lastNoTail = oeNoTail;
             lastDrawFullTop = drawFullTop;
             lastDrawFullBottom = drawFullBottom;

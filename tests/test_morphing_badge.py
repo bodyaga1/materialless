@@ -1,69 +1,100 @@
-"""Exercise the full morph view with a controllable animator and window lifecycle."""
+"""The hero uses the actual Material loader's drawable, with a transparent container and guarded lifecycle."""
 from pathlib import Path
 import re
 from test_beta7_regressions import run, JAVA
 
 
-def test_morph_retargeting_reduced_motion_and_window_lifecycle(tmp_path):
+def test_native_morph_used_only_for_hero_cards():
+    source = (JAVA / 'app/exteraless/settingslist/MorphingBadgeView.java').read_text()
+    launch = (JAVA / 'app/exteraless/appearance/ExpressiveLaunchView.java').read_text()
+    about = (JAVA / 'app/exteraless/settingslist/ExpressiveAbout.java').read_text()
+    updater = (JAVA / 'app/exteraless/settings/MateriallessUpdateActivity.java').read_text()
+    assert "new LoadingIndicator(new ContextThemeWrapper(context," in source and "new LoadingIndicator(new ContextThemeWrapper(context," in launch
+    assert "indicator.setContainerColor(Color.TRANSPARENT)" in source
+    assert "canvas.rotate(" not in source
+    assert "new MorphingBadgeView(context)" in about
+    assert "hero ? new app.exteraless.settingslist.MorphingBadgeView(context) : new FrameLayout(context)" in updater
+    assert "morph.setColor(background)" in updater
+    assert "setStatus(" not in updater and "setAmbient(" not in about
+    assert "icon.setColorFilter" in updater and "tint(icon, iconColor)" in about
+
+
+def test_native_morph_visibility_color_and_bounds(tmp_path):
     source = (JAVA / 'app/exteraless/settingslist/MorphingBadgeView.java').read_text()
     source = re.sub(r'^(?:package|import) .*?;\n', '', source, flags=re.M)
-    source = source.replace('public final class MorphingBadgeView', 'final class MorphingBadgeView').replace('android.os.SystemClock', 'SystemClock')
+    source = source.replace('public final class MorphingBadgeView','final class MorphingBadgeView').replace(
+        'com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar','1')
     stubs = '''
-import java.util.function.Consumer;
-class Context{} class Canvas{int turns;int save(){return 1;}void restoreToCount(int n){}void rotate(float a,float x,float y){turns++;}void drawPath(Path p,Paint c){}}
-class SystemClock{static long uptimeMillis(){return 4000;}}
-class Paint{static int ANTI_ALIAS_FLAG=1;Paint(int f){}void setColor(int c){}}
-class Path{void rewind(){}void moveTo(float x,float y){}void lineTo(float x,float y){}void close(){}}
-class FrameLayout{
- static int VISIBLE=0;boolean attached;int visibility;
- FrameLayout(Context c){}void setWillNotDraw(boolean b){}void invalidate(){}
- boolean isAttachedToWindow(){return attached;}int getWindowVisibility(){return visibility;}
- int posts;boolean focused=true;
- boolean isShown(){return attached&&visibility==0;}boolean hasWindowFocus(){return focused;}
- void postInvalidateDelayed(int n){posts++;}public void onWindowFocusChanged(boolean f){focused=f;}
- int getWidth(){return 72;}int getHeight(){return 72;}
- protected void onAttachedToWindow(){attached=true;}protected void onDetachedFromWindow(){attached=false;}
- protected void onWindowVisibilityChanged(int v){visibility=v;}protected void onDraw(Canvas c){}
+class Context{} class ContextThemeWrapper extends Context {ContextThemeWrapper(Context a,int b){}}
+class Canvas {int nativeDraws,staticDraws;void drawPath(Path p,Paint c){staticDraws++;}}
+class Color {static final int TRANSPARENT=0;}
+class Paint {static final int ANTI_ALIAS_FLAG=1;int color;Paint(int f){}void setColor(int c){color=c;}}
+class Path {} class Rect {}
+class Drawable {} class LoadingIndicatorDrawable extends Drawable {
+    boolean visible,active;int starts,stops,w,h;Object callback;
+    void setVisible(boolean visible,boolean restart,boolean animate){this.visible=visible;active=animate;if(active)starts++;else stops++;}
+    void setBounds(int l,int t,int r,int b){w=r-l;h=b-t;}
+    void setCallback(Object x){callback=x;}void draw(Canvas c){if(active)c.nativeDraws++;}
 }
-class MaterialMotion{static boolean enabled=true;static boolean enabled(){return enabled;}}
-class CubicBezierInterpolator{static Object EASE_OUT_QUINT=new Object();}
-class ValueAnimator{
- static int INFINITE=-1,REVERSE=2,starts,cancels;static ValueAnimator last;
- Consumer<ValueAnimator> update;boolean running;float value;int duration;
- static ValueAnimator ofFloat(float a,float b){last=new ValueAnimator();return last;}
- void setDuration(int n){duration=n;}void setRepeatCount(int n){}void setRepeatMode(int n){}void setInterpolator(Object i){}
- void addUpdateListener(Consumer<ValueAnimator> c){update=c;}
- void start(){running=true;starts++;}void cancel(){running=false;cancels++;}
- Object getAnimatedValue(){return value;}void tick(float f){value=f;if(running)update.accept(this);}
+class LoadingIndicator {
+    int containerColor=1,ink,size,width,height,colorCalls;
+    LoadingIndicatorDrawable drawable=new LoadingIndicatorDrawable();
+    LoadingIndicator(Context c){}void setContainerColor(int c){containerColor=c;}
+    LoadingIndicatorDrawable getDrawable(){return drawable;}
+    void setIndicatorColor(int c){ink=c;colorCalls++;}
+    void setIndicatorSize(int n){size=n;}void setContainerWidth(int n){width=n;}void setContainerHeight(int n){height=n;}
 }
+class ViewTreeObserver {
+    interface OnScrollChangedListener {void onScrollChanged();}
+    OnScrollChangedListener listener;
+    boolean isAlive(){return true;}
+    void addOnScrollChangedListener(OnScrollChangedListener l){listener=l;}
+    void removeOnScrollChangedListener(OnScrollChangedListener l){if(listener==l)listener=null;}
+}
+class FrameLayout {
+    static final int VISIBLE=0,IMPORTANT_FOR_ACCESSIBILITY_NO=2;
+    boolean attached,shown=true,focused=true,onScreen=true;int visibility;
+    ViewTreeObserver tree = new ViewTreeObserver();
+    FrameLayout(Context c){}void setWillNotDraw(boolean b){}void setImportantForAccessibility(int v){}
+    void invalidate(){}boolean isAttachedToWindow(){return attached;}boolean isShown(){return shown;}
+    int getWindowVisibility(){return visibility;}boolean hasWindowFocus(){return focused;}
+    boolean getLocalVisibleRect(Rect r){return onScreen;}ViewTreeObserver getViewTreeObserver(){return tree;}
+    protected void onSizeChanged(int w,int h,int ow,int oh){}
+    protected void onAttachedToWindow(){attached=true;}protected void onDetachedFromWindow(){attached=false;}
+    protected void onWindowVisibilityChanged(int v){visibility=v;}
+    public void onWindowFocusChanged(boolean f){focused=f;}public void onVisibilityAggregated(boolean v){shown=v;}
+    protected boolean verifyDrawable(Drawable d){return false;}protected void onDraw(Canvas c){}
+}
+class ProfileAvatarShape {static void write(Path p,int id,float x,float y,float w,float h,float a,float b){if(id!=48)throw new AssertionError();}}
+class MaterialMotion {static boolean enabled=true;static boolean enabled(){return enabled;}}
 '''
     test = '''
 public class MorphLifecycle {
- static float[] radii(MorphingBadgeView v)throws Exception{
-  var f=MorphingBadgeView.class.getDeclaredField("radii");f.setAccessible(true);return ((float[])f.get(v)).clone();
- }
- static void eq(float[] a,float[] b){for(int i=0;i<a.length;i++)if(Math.abs(a[i]-b[i])>.0001)throw new AssertionError("Morph jumped");}
- public static void main(String[] args)throws Exception{
-  MorphingBadgeView v=new MorphingBadgeView(new Context());v.onAttachedToWindow();
-  float[] idle=radii(v);v.setStatus(1,true);ValueAnimator check=ValueAnimator.last;
-  if(check.duration>250)throw new AssertionError("Morph should be quick");check.tick(.4f);
-  float[] midpoint=radii(v);v.setColor(0xff112233);v.setStatus(1,true);
-  eq(midpoint,radii(v));if(ValueAnimator.starts!=1)throw new AssertionError("Refresh restarted animation");
-  v.setStatus(2,true);eq(midpoint,radii(v));if(check.running)throw new AssertionError("Previous animator not cancelled");
-  ValueAnimator.last.tick(1);float[] available=radii(v);boolean changed=false;
-  for(int i=0;i<idle.length;i++){changed|=Math.abs(idle[i]-available[i])>.01;if(available[i]<.7||available[i]>1)throw new AssertionError("Shape outside bounds");}
-  if(!changed)throw new AssertionError("Available update must have a distinct outline");
-  MaterialMotion.enabled=false;int count=ValueAnimator.starts;v.setStatus(0,true);eq(idle,radii(v));
-  if(ValueAnimator.starts!=count)throw new AssertionError("Reduced motion animated");
-  MaterialMotion.enabled=true;MorphingBadgeView about=new MorphingBadgeView(new Context());about.setAmbient(true);about.onAttachedToWindow();
-  float[] aboutIdle=radii(about);int starts=ValueAnimator.starts;Canvas canvas=new Canvas();about.onDraw(canvas);
-  if(canvas.turns!=1||about.posts!=1||ValueAnimator.starts!=starts)throw new AssertionError("About should rotate one outline");eq(aboutIdle,radii(about));
-  about.onWindowVisibilityChanged(8);canvas=new Canvas();int posts=about.posts;about.onDraw(canvas);
-  if(canvas.turns!=0||about.posts!=posts)throw new AssertionError("Hidden window animating");
-  about.onWindowVisibilityChanged(0);canvas=new Canvas();about.onDraw(canvas);if(canvas.turns!=1)throw new AssertionError("Rotation did not resume");
-  MaterialMotion.enabled=false;canvas=new Canvas();posts=about.posts;about.onDraw(canvas);if(canvas.turns!=0||about.posts!=posts)throw new AssertionError("Reduced motion spinning");
-  MaterialMotion.enabled=true;about.setStatus(1,true);ValueAnimator pending=ValueAnimator.last;about.onDetachedFromWindow();if(pending.running)throw new AssertionError("Detached animator retained");
- }
+    static void check(boolean ok,String msg){if(!ok)throw new AssertionError(msg);}
+    public static void main(String[] args)throws Exception {
+        MorphingBadgeView v=new MorphingBadgeView(new Context());
+        var field=MorphingBadgeView.class.getDeclaredField("indicator");field.setAccessible(true);
+        LoadingIndicator i=(LoadingIndicator)field.get(v);LoadingIndicatorDrawable d=i.drawable;
+        check(i.containerColor==0&&!d.active,"no circle, no initial animation");
+        v.setColor(0x00112233);check(i.ink==0xff112233,"theme color applied before attachment");
+        v.onSizeChanged(72,90,0,0);
+        check(i.size==69&&i.width==69&&i.height==69&&d.w==69&&d.h==69,"centered equal square without extra plate");
+        v.onAttachedToWindow();check(d.active&&d.callback==v&&v.tree.listener!=null,"attached animates");
+        Canvas c=new Canvas();v.onDraw(c);check(c.nativeDraws==1&&c.staticDraws==0,"native shape draws");
+        int starts=d.starts;v.setColor(0xff112233);v.onDraw(c);check(d.starts==starts&&i.colorCalls==1,"refresh does not restart morph");
+        v.onScreen=false;v.tree.listener.onScrollChanged();check(!d.active,"offscreen stops");
+        v.onScreen=true;v.tree.listener.onScrollChanged();check(d.active,"scroll back resumes");
+        v.onWindowFocusChanged(false);check(!d.active,"window unfocused stops");
+        c=new Canvas();v.onDraw(c);check(c.staticDraws==1&&c.nativeDraws==0,"fallback remains legible");
+        v.onWindowFocusChanged(true);check(d.active,"focus resumes");
+        v.onVisibilityAggregated(false);check(!d.active,"hidden ancestor stops");
+        v.onVisibilityAggregated(true);check(d.active,"visible ancestor resumes");
+        v.onWindowVisibilityChanged(8);check(!d.active,"hidden window stops");
+        v.onWindowVisibilityChanged(0);check(d.active,"visible window resumes");
+        MaterialMotion.enabled=false;c=new Canvas();v.onDraw(c);check(!d.active&&c.staticDraws==1,"reduced motion is static");
+        MaterialMotion.enabled=true;v.onDraw(c);check(d.active,"preference restore resumes");
+        v.onDetachedFromWindow();check(!d.active&&d.callback==null&&v.tree.listener==null,"detached animation and listener released");
+    }
 }
 '''
-    run(tmp_path, 'MorphLifecycle', stubs + source + test)
+    run(tmp_path,'MorphLifecycle',stubs+source+test)

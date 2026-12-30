@@ -28,6 +28,7 @@ public class VoIPTimerView extends View {
     TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private int signalBarCount = 4;
     private boolean isDrawCallIcon = false;
+    private final boolean material = MaterialCallStyle.enabled();
     private final Drawable callsDeclineDrawable;
 
     Runnable updater = () -> {
@@ -47,13 +48,22 @@ public class VoIPTimerView extends View {
         callsDeclineDrawable.setBounds(0, 0, AndroidUtilities.dp(24), AndroidUtilities.dp(24));
     }
 
+    public int getContentWidth() {
+        return AndroidUtilities.dp(21) + (timerLayout == null
+                ? (int) Math.ceil(textPaint.measureText("00:00")) : timerLayout.getWidth());
+    }
+
+    private int measuredWidth(int spec) {
+        return material ? resolveSize(getContentWidth(), spec) : MeasureSpec.getSize(spec);
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         final StaticLayout timerLayout = this.timerLayout;
         if (timerLayout != null) {
-            setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), timerLayout.getHeight());
+            setMeasuredDimension(measuredWidth(widthMeasureSpec), timerLayout.getHeight());
         } else {
-            setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), AndroidUtilities.dp(15));
+            setMeasuredDimension(measuredWidth(widthMeasureSpec), AndroidUtilities.dp(15));
         }
     }
 
@@ -66,10 +76,13 @@ public class VoIPTimerView extends View {
         String str = AndroidUtilities.formatLongDuration((int) (service.getCallDuration() / 1000));
         if (currentTimeStr == null || !currentTimeStr.equals(str)) {
             currentTimeStr = str;
-            if (timerLayout == null) {
+            int width = (int) Math.ceil(textPaint.measureText(currentTimeStr));
+            boolean layoutChanged = timerLayout == null || material && timerLayout.getWidth() != width;
+            timerLayout = new StaticLayout(currentTimeStr, textPaint, width, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
+            if (layoutChanged) {
                 requestLayout();
+                if (material && getParent() instanceof View parent) parent.invalidate();
             }
-            timerLayout = new StaticLayout(currentTimeStr, textPaint, (int) textPaint.measureText(currentTimeStr), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
         }
         postDelayed(updater, 300);
 
@@ -81,7 +94,7 @@ public class VoIPTimerView extends View {
         if (getVisibility() != visibility) {
             if (visibility == VISIBLE) {
                 currentTimeStr = "00:00";
-                timerLayout = new StaticLayout(currentTimeStr, textPaint, (int) textPaint.measureText(currentTimeStr), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
+                timerLayout = new StaticLayout(currentTimeStr, textPaint, (int) Math.ceil(textPaint.measureText(currentTimeStr)), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
                 updateTimer();
             } else {
                 currentTimeStr = null;

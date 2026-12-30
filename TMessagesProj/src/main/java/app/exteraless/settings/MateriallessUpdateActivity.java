@@ -19,6 +19,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -34,6 +35,7 @@ import androidx.core.view.WindowInsetsCompat;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -44,7 +46,7 @@ import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalRecyclerView;
-import org.telegram.ui.Components.ScaleStateListAnimator;
+import app.exteraless.appearance.MaterialMotion;
 import org.telegram.ui.Components.SizeNotifierFrameLayout;
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 
@@ -178,8 +180,15 @@ public class MateriallessUpdateActivity extends BaseFragment {
         page.setClipChildren(false);
         contentView.addView(page, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
-        listView = new UniversalRecyclerView(this, this::fillItems, (item, view, position, x, y) -> {
-        }, (item, view, position, x, y) -> false);
+        listView = new UniversalRecyclerView(this, this::fillItems, null, null) {
+            @Override
+            protected boolean allowSelectChildAtPosition(View child) {
+                // All cards share a single recycler host for the glass header.
+                // Pressing that host propagates pressed state to every passive
+                // descendant. Let only the touched card/control own the press.
+                return false;
+            }
+        };
         listView.setCaptureSectionsDecoratorAllowed(true);
         listView.adapter.setApplyBackground(false);
         listView.setSections();
@@ -205,6 +214,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
 
         // ------------------------------------------------------------ карточка статуса
         statusCard = new FrameLayout(context);
+        MaterialMotion.pressCard(statusCard, true);
         content.addView(statusCard, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
         final LinearLayout statusColumn = new LinearLayout(context);
         statusColumn.setOrientation(LinearLayout.HORIZONTAL);
@@ -250,6 +260,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         autoHeader = header(context, tr("Автопроверка", "Auto-check"));
         content.addView(autoHeader, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, dp(14), dp(22), 0, dp(8)));
         autoCard = new LinearLayout(context);
+        MaterialMotion.pressCard(autoCard, true);
         autoCard.setOrientation(LinearLayout.VERTICAL);
         autoCard.setPadding(dp(20), dp(16), dp(20), dp(18));
         autoTitle = text(context, 17, true, 3);
@@ -271,17 +282,30 @@ public class MateriallessUpdateActivity extends BaseFragment {
                 GitHubUpdater.setAutoHours(hours);
                 refresh();
             });
-            ScaleStateListAnimator.apply(chip);
+            MaterialMotion.pressCard(chip, false);
             chip.setContentDescription(hours == 0 ? tr("Автопроверка выключена", "Automatic checks off")
                     : hours == 24 ? tr("Раз в сутки", "Every day") : hours + tr(" ч", " h"));
             chips[i] = chip;
             chipRow.addView(chip, ll(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, i == 0 ? 0 : dp(6), 0, 0, 0));
         }
 
-        betaRow = new LinearLayout(context);
+        betaRow = new LinearLayout(context) {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(info);
+                info.setClassName("android.widget.Switch");
+                info.setCheckable(true);
+                info.setChecked(GitHubUpdater.betaUpdates());
+            }
+        };
         betaRow.setOrientation(LinearLayout.HORIZONTAL);
+        betaRow.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        betaRow.setBaselineAligned(false);
         betaRow.setGravity(Gravity.CENTER_VERTICAL);
+        betaRow.setClipChildren(false);
+        betaRow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         betaRow.setPadding(0, dp(14), 0, 0);
+        MaterialMotion.pressCard(betaRow, false);
         betaRow.setClickable(true);
         betaRow.setFocusable(true);
         betaTitle = text(context, 16, true, 2);
@@ -290,6 +314,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         betaSub.setGravity(Gravity.TOP | Gravity.START);
         final LinearLayout betaCopy = new LinearLayout(context);
         betaCopy.setOrientation(LinearLayout.VERTICAL);
+        betaCopy.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         betaCopy.addView(betaTitle, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
         FrameLayout betaSubtitleSlot = new FrameLayout(context);
         for (boolean enabled : new boolean[]{false, true}) {
@@ -300,11 +325,17 @@ public class MateriallessUpdateActivity extends BaseFragment {
         }
         betaSubtitleSlot.addView(betaSub, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         betaCopy.addView(betaSubtitleSlot, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(2), 0, 0));
-        betaRow.addView(betaCopy, ll(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, dp(12), 0));
+        betaRow.addView(betaCopy, ll(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, dp(8), 0));
         betaSwitch = new org.telegram.ui.Components.Switch(context, getResourceProvider());
+        // Match ExpressivePreference: the selected switch style can draw beyond
+        // its measured width, so it needs the same protected start/end margins.
+        betaSwitch.setColors(Theme.key_switchTrack, Theme.key_switchTrackChecked,
+                Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhite);
+        betaSwitch.setCheckedImmediately(GitHubUpdater.betaUpdates());
         betaSwitch.setClickable(false);
         betaSwitch.setFocusable(false);
-        betaRow.addView(betaSwitch, ll(dp(52), dp(36), 0, 0, 0, 0, 0));
+        betaSwitch.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        betaRow.addView(betaSwitch, ll(dp(37), dp(36), 0, dp(8), 0, dp(7), 0));
         betaRow.setOnClickListener(v -> {
             GitHubUpdater.setBetaUpdates(!GitHubUpdater.betaUpdates());
             refresh();
@@ -415,7 +446,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
             params.height = headerHeight;
             headerBackdrop.setLayoutParams(params);
         }
-        final int edge = ChatHeaderUiHelper.getEdgeMargin();
+        final int edge = ChatHeaderUiHelper.getInputEdgeMargin();
         bottomBar.setPadding(edge, edge, edge, insetBottom + edge);
         updateListInsets();
         updateContentPadding();
@@ -632,6 +663,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         betaSub.setTextColor(textVar);
         betaSub.setText(betaDescription(betaEnabled));
         betaSwitch.setChecked(betaEnabled, betaSwitch.isAttachedToWindow() && app.exteraless.appearance.MaterialMotion.enabled());
+        betaSwitch.invalidate(); // theme/style can change while the checked state stays the same
         betaRow.setContentDescription(tr("Получать бета-обновления", "Get beta updates") + ", "
                 + betaSub.getText());
 
@@ -718,7 +750,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         view.setMaxLines(2);
         view.setMinHeight(dp(56));
         view.setPadding(dp(16), dp(12), dp(16), dp(12));
-        ScaleStateListAnimator.apply(view);
+        MaterialMotion.pressCard(view, false);
         return view;
     }
 
@@ -738,6 +770,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
 
         Row(Context context, String name, String subtitle) {
             view = new LinearLayout(context);
+            MaterialMotion.pressCard(view, true);
             view.setOrientation(LinearLayout.HORIZONTAL);
             view.setGravity(Gravity.CENTER_VERTICAL);
             view.setPadding(dp(14), dp(14), dp(18), dp(14));
@@ -778,7 +811,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
 
         Badge(Context context, boolean hero) {
             view = hero ? new app.exteraless.settingslist.MorphingBadgeView(context) : new FrameLayout(context);
-            if (hero) ((app.exteraless.settingslist.MorphingBadgeView) view).setAmbient(true);
+            if (!hero) view.setDuplicateParentStateEnabled(true);
             icon = new ImageView(context);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             view.addView(icon, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
@@ -814,7 +847,6 @@ public class MateriallessUpdateActivity extends BaseFragment {
         void setColors(int background, int iconColor) {
             if (view instanceof app.exteraless.settingslist.MorphingBadgeView morph) {
                 morph.setColor(background);
-                morph.setStatus(GitHubUpdater.isChecking() ? 1 : GitHubUpdater.available() != null ? 2 : 0, view.isShown());
             } else {
                 view.setBackground(ExpressiveStyle.settingsBadge(shapeSeed, background));
             }

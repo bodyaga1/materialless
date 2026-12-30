@@ -11,6 +11,7 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -50,6 +51,10 @@ import org.telegram.ui.Components.voip.VoIPHelper;
 import org.telegram.ui.Stories.DarkThemeResourceProvider;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 import org.telegram.ui.Stories.recorder.HintView2;
+
+import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.settingslist.ExpressiveActionSheet;
+import app.exteraless.settingslist.ExpressiveStyle;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -145,22 +150,35 @@ public class GroupCallSheet {
         TLRPC.GroupCall groupCall,
         ArrayList<TLRPC.GroupCallParticipant> participants
     ) {
-        final Theme.ResourcesProvider resourcesProvider = new DarkThemeResourceProvider();
+        final boolean expressive = BuiltInFeatures.expressiveSettings();
+        // Keep the native dark VoIP palette only for the native sheet.
+        final Theme.ResourcesProvider resourcesProvider = expressive ? null : new DarkThemeResourceProvider();
+        final ExpressiveStyle colors = expressive ? new ExpressiveStyle(resourcesProvider) : null;
         final BottomSheet.Builder b = new BottomSheet.Builder(context, false, resourcesProvider);
 
         final LinearLayout linearLayout = new LinearLayout(context);
         linearLayout.setOrientation(LinearLayout.VERTICAL);
-        linearLayout.setPadding(dp(14), 0, dp(14), dp(8));
+        linearLayout.setPadding(expressive ? 0 : dp(14), 0, expressive ? 0 : dp(14), expressive ? 0 : dp(8));
 
         final FrameLayout imageBackgroundView = new FrameLayout(context);
         ThemeBind.fillBackground(imageBackgroundView, Theme.createCircleDrawable(dp(80), Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider)), ThemeBind.of(Theme.key_featuredStickers_addButton), resourcesProvider);
         final ImageView imageView = new ImageView(context);
         imageView.setImageResource(R.drawable.filled_calls_users);
         imageBackgroundView.addView(imageView, LayoutHelper.createFrame(56, 56, Gravity.CENTER));
-        linearLayout.addView(imageBackgroundView, LayoutHelper.createLinear(80, 80, Gravity.CENTER_HORIZONTAL, 2, 21, 2, 13));
+        if (expressive) {
+            imageBackgroundView.setBackground(ExpressiveStyle.shape(colors.hero, 24, 24));
+            imageView.setColorFilter(ExpressiveStyle.ink(colors.hero));
+            imageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            imageView.setPadding(dp(6), dp(6), dp(6), dp(6));
+        }
+        linearLayout.addView(imageBackgroundView, LayoutHelper.createLinear(expressive ? 64 : 80, expressive ? 64 : 80, Gravity.CENTER_HORIZONTAL, 2, expressive ? 0 : 21, 2, expressive ? 12 : 13));
 
         LinkSpanDrawable.LinksTextView textView = TextHelper.makeLinkTextView(context, 20, Theme.key_windowBackgroundWhiteBlackText, true, resourcesProvider);
         textView.setText(getString(R.string.GroupCallLinkTitle));
+        if (expressive) {
+            textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+            textView.setTextColor(colors.text);
+        }
         textView.setGravity(Gravity.CENTER);
         linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 2, 0, 2, 4));
 
@@ -173,13 +191,20 @@ public class GroupCallSheet {
         textView = TextHelper.makeLinkTextView(context, 14, Theme.key_windowBackgroundWhiteBlackText, false, resourcesProvider);
         textView.setText(AndroidUtilities.replaceTags(getString(R.string.GroupCallLinkText)));
         textView.setGravity(Gravity.CENTER);
-        textView.setMaxWidth(HintView2.cutInFancyHalf(textView.getText(), textView.getPaint()));
-        linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 2, 0, 2, 23));
+        if (expressive) {
+            textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            textView.setTextColor(colors.secondary);
+        } else {
+            textView.setMaxWidth(HintView2.cutInFancyHalf(textView.getText(), textView.getPaint()));
+        }
+        linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 2, 0, 2, expressive ? 16 : 23));
 
         if (withList) {
             View separator = new View(context);
-            separator.setBackgroundColor(0xFF2A3036);
-            linearLayout.addView(separator, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0.66f, Gravity.FILL_HORIZONTAL, 0, 0, 0, 0));
+            if (!expressive) {
+                separator.setBackgroundColor(0xFF2A3036);
+                linearLayout.addView(separator, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0.66f, Gravity.FILL_HORIZONTAL, 0, 0, 0, 0));
+            }
 
             AvatarsImageView avatarsImageView = new AvatarsImageView(context, false);
             avatarsImageView.setCentered(true);
@@ -203,8 +228,12 @@ public class GroupCallSheet {
             } else {
                 textView.setText(AndroidUtilities.replaceTags(formatPluralStringComma("GroupCallLinkText2Many", participants.size() - 2, DialogObject.getShortName(currentAccount, participantIds.get(0)), DialogObject.getShortName(currentAccount, participantIds.get(1)))));
             }
-            textView.setMaxWidth(HintView2.cutInFancyHalf(textView.getText(), textView.getPaint()));
-            linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 2, 0, 2, 25));
+            if (expressive) {
+                textView.setTextColor(colors.secondary);
+            } else {
+                textView.setMaxWidth(HintView2.cutInFancyHalf(textView.getText(), textView.getPaint()));
+            }
+            linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 2, 0, 2, expressive ? 12 : 25));
         }
 
         final LinearLayout checkboxLayout = new LinearLayout(context);
@@ -212,7 +241,13 @@ public class GroupCallSheet {
         checkboxLayout.setClipToPadding(false);
         checkboxLayout.setOrientation(LinearLayout.HORIZONTAL);
         ThemeBind.selectorBackground(checkboxLayout, Theme.createRadSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), 20, 20), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
-        final CheckBox2 checkbox = new CheckBox2(context, 24, resourcesProvider);
+        final Theme.ResourcesProvider checkboxColors = expressive ? key -> {
+            if (key == Theme.key_radioBackgroundChecked || key == Theme.key_checkbox) return colors.primary;
+            if (key == Theme.key_checkboxDisabled) return ExpressiveStyle.ink(colors.hero);
+            if (key == Theme.key_checkboxCheck) return ExpressiveStyle.ink(colors.primary);
+            return Theme.getColor(key, resourcesProvider);
+        } : resourcesProvider;
+        final CheckBox2 checkbox = new CheckBox2(context, 24, checkboxColors);
         checkbox.setColor(Theme.key_radioBackgroundChecked, Theme.key_checkboxDisabled, Theme.key_checkboxCheck);
         checkbox.setDrawUnchecked(true);
         checkbox.setChecked(MessagesController.getGlobalMainSettings().getBoolean("callmiconstart", true), false);
@@ -222,20 +257,58 @@ public class GroupCallSheet {
         ThemeBind.textColor(checkboxTextView, Theme.key_dialogTextBlack, resourcesProvider);
         checkboxTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         checkboxTextView.setText(getString(R.string.GroupCallLinkMicrophone));
-        checkboxLayout.addView(checkboxTextView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 9, 0, 0, 0));
-        linearLayout.addView(checkboxLayout, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 38, Gravity.CENTER_HORIZONTAL, 0, 4, 0, 12));
+        if (expressive) {
+            checkboxLayout.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(colors.hero, 20, 20), colors.text));
+            checkboxLayout.setMinimumHeight(dp(52));
+            checkboxTextView.setTextColor(ExpressiveStyle.ink(colors.hero));
+            checkboxTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            checkboxTextView.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f);
+            textParams.gravity = Gravity.CENTER_VERTICAL;
+            textParams.setMarginStart(dp(12));
+            checkboxLayout.addView(checkboxTextView, textParams);
+            checkbox.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            checkboxTextView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            checkboxLayout.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            checkboxLayout.setFocusable(true);
+            checkboxLayout.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(host, info);
+                    info.setClassName(android.widget.CheckBox.class.getName());
+                    info.setText(checkboxTextView.getText());
+                    info.setCheckable(true);
+                    info.setChecked(checkbox.isChecked());
+                }
+            });
+        } else {
+            checkboxLayout.addView(checkboxTextView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 9, 0, 0, 0));
+        }
+        linearLayout.addView(checkboxLayout, LayoutHelper.createLinear(expressive ? LayoutHelper.MATCH_PARENT : LayoutHelper.WRAP_CONTENT, expressive ? LayoutHelper.WRAP_CONTENT : 38, Gravity.CENTER_HORIZONTAL, 0, 4, 0, 12));
         ScaleStateListAnimator.apply(checkboxLayout, 0.025f, 1.5f);
         checkboxLayout.setOnClickListener(v -> {
             checkbox.setChecked(!checkbox.isChecked(), true);
+            if (expressive) checkboxLayout.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
             MessagesController.getGlobalMainSettings().edit().putBoolean("callmiconstart", checkbox.isChecked()).apply();
         });
 
         final ButtonWithCounterView joinButton = new ButtonWithCounterView(context, resourcesProvider).setRound();
         joinButton.setText(getString(R.string.GroupCallLinkJoin), false);
-        linearLayout.addView(joinButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 2, 0, 2, 0));
+        if (expressive) {
+            joinButton.setRoundRadius(30);
+            joinButton.setColor(colors.primary);
+            joinButton.setTextColor(ExpressiveStyle.ink(colors.primary));
+        }
+        linearLayout.addView(joinButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, expressive ? 56 : 48, 2, 0, 2, 0));
 
-        b.setCustomView(linearLayout);
-        BottomSheet sheet = b.create();
+        final BottomSheet sheet;
+        if (expressive) {
+            ExpressiveActionSheet styled = new ExpressiveActionSheet(context, resourcesProvider, null);
+            styled.addContentView(linearLayout);
+            sheet = styled;
+        } else {
+            b.setCustomView(linearLayout);
+            sheet = b.create();
+        }
 
         joinButton.setOnClickListener(v -> {
             sheet.dismiss();
@@ -247,7 +320,7 @@ public class GroupCallSheet {
             VoIPHelper.joinConference(activity, currentAccount, inputGroupCall, false, null);
         });
 
-        sheet.fixNavigationBar();
+        if (!expressive) sheet.fixNavigationBar();
         sheet.show();
     }
 

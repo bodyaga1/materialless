@@ -20,6 +20,7 @@ import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.ToggleButton;
 
@@ -73,6 +74,18 @@ public class VoIPToggleButton extends FrameLayout {
     private boolean checkable;
     private boolean checked;
     private float checkedProgress;
+    private ImageView contrastTintView;
+    private MaterialCallStyle.Palette contrastPalette;
+    private int contrastFill;
+    private int contrastInk;
+    private boolean contrastInitialized;
+
+    public void setContrastTintView(ImageView view, MaterialCallStyle.Palette palette) {
+        contrastTintView = view;
+        contrastPalette = palette;
+        contrastInitialized = false;
+        invalidate();
+    }
     private int backgroundCheck1;
     private int backgroundCheck2;
 
@@ -179,6 +192,17 @@ public class VoIPToggleButton extends FrameLayout {
             circlePaint.setColor(ColorUtils.blendARGB(backgroundColor, animateToBackgroundColor, replaceProgress));
         } else {
             circlePaint.setColor(backgroundColor);
+        }
+
+        if (contrastTintView != null && contrastPalette != null) {
+            final int fill = circlePaint.getColor();
+            if (!contrastInitialized || contrastFill != fill) {
+                final int ink = MaterialCallStyle.contrastControlInk(fill, contrastPalette);
+                if (!contrastInitialized || ink != contrastInk) contrastTintView.setColorFilter(ink, PorterDuff.Mode.SRC_IN);
+                contrastFill = fill;
+                contrastInk = ink;
+                contrastInitialized = true;
+            }
         }
 
         float cx = getIconCenterX();

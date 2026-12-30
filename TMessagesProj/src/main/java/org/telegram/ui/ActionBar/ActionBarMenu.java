@@ -12,6 +12,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.find;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.util.Log;
 import android.view.MotionEvent;
@@ -705,6 +706,25 @@ public class ActionBarMenu extends LinearLayout {
     }
 
     private boolean separateButtons;
+    private ActionBarMenuItem collapsingTitleItem;
+
+    /** Let this header's search action release its horizontal slot as it fades. */
+    public void setCollapsingTitleItem(ActionBarMenuItem item, float fraction) {
+        collapsingTitleItem = item;
+        MarginLayoutParams lp = (MarginLayoutParams) item.getLayoutParams();
+        fraction = separateButtons ? Math.max(0f, Math.min(1f, fraction)) : 1f;
+        final int width = Math.round(dp(48) * fraction);
+        final int margin = separateButtons ? Math.round(dp(2) * fraction) : -dp(5);
+        if (lp.width != width || lp.leftMargin != margin || lp.rightMargin != margin) {
+            lp.width = width;
+            lp.leftMargin = lp.rightMargin = margin;
+            item.requestLayout();
+        }
+    }
+
+    boolean isCollapsingTitleItem(View item) {
+        return separateButtons && item == collapsingTitleItem;
+    }
 
     /** Каждая кнопка на своей круглой подложке: между кнопками зазор вместо перекрытия. */
     public void setSeparateButtons(boolean value) {
@@ -749,6 +769,8 @@ public class ActionBarMenu extends LinearLayout {
                             continue;
                         }
                         // кнопка 48dp + 2*2dp = шаг 52dp при круге 46dp -> зазор 6dp между подложками
+                        // This item already has its width and margins set by its animation.
+                        if (isCollapsingTitleItem(view)) continue;
                         final int m = separateButtons ? dp(2) : -dp(5);
                         mlp.leftMargin = m;
                         mlp.rightMargin = m;
@@ -757,6 +779,40 @@ public class ActionBarMenu extends LinearLayout {
             }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    }
+
+    void setCommentSearchContentAlpha(float alpha) {
+        for (int i = 0, count = getChildCount(); i < count; i++) {
+            if (getChildAt(i) instanceof ActionBarMenuItem item && item.isSearchField()
+                    && item.getSearchContainer() != null) {
+                item.getSearchContainer().setAlpha(alpha);
+            }
+        }
+    }
+
+    private boolean isSearchContent(View child) {
+        for (int i = 0, count = getChildCount(); i < count; i++) {
+            if (!(getChildAt(i) instanceof ActionBarMenuItem item) || !item.isSearchField()) continue;
+            View root = item.getSearchContainer();
+            while (root != null && root.getParent() != this) {
+                root = root.getParent() instanceof View ? (View) root.getParent() : null;
+            }
+            if (root == child) return true;
+        }
+        return false;
+    }
+
+    @Override
+    protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        if (parentActionBar != null && parentActionBar.isCommentSearchClipping() && isSearchContent(child)) {
+            canvas.save();
+            canvas.clipRect(Math.max(0f, parentActionBar.getTitlePlateVisibleLeft() - getX()), 0,
+                    Math.min(getWidth(), parentActionBar.getCommentSearchClipRight() - getX()), getHeight());
+            boolean drawn = super.drawChild(canvas, child, drawingTime);
+            canvas.restore();
+            return drawn;
+        }
+        return super.drawChild(canvas, child, drawingTime);
     }
 
     // Width the search field still occupies while it fades out after closing.
@@ -789,7 +845,8 @@ public class ActionBarMenu extends LinearLayout {
 
         for (int a = 0, N = getChildCount(); a < N; a++) {
             final View view = getChildAt(a);
-            if (view instanceof ActionBarMenuItem && view.getVisibility() == View.VISIBLE && view.getAlpha() > 0f && view.getWidth() > 0) {
+            if (view instanceof ActionBarMenuItem && view.getVisibility() == View.VISIBLE
+                    && (view.getAlpha() > 0f || ActionBarPopupWindow.isReplacedAnchor(view)) && view.getWidth() > 0) {
                 final float left = view.getX();
                 final float right = left + view.getWidth();
                 mLeft = Math.min(mLeft, left);

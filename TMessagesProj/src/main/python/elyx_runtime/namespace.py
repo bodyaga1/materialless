@@ -49,7 +49,7 @@ DATA_FILE_EXTENSIONS = (".json", ".yaml", ".yml", ".txt")
 # (PLUGINS-ELYX.md §6 "Зарезервированные и внешние top-level модули").
 RESERVED_ROOTS = frozenset({
     "android", "androidx", "base_plugin", "client_utils", "com", "de",
-    "elyx", "hook_utils", "importlib", "java", "org", "ui",
+    "elyx", "elyxcore", "hook_utils", "importlib", "java", "org", "ui",
 })
 
 _ORIGINAL_IMPORT = __import__

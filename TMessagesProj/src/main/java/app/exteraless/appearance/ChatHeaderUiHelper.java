@@ -144,7 +144,7 @@ public final class ChatHeaderUiHelper {
      * поменять это условие.
      */
     public static boolean isSeparateButtonsStyle() {
-        return app.exteraless.appearance.HeaderPlate.enabled() || isMaterial3ChatHeaderStyle();
+        return getHeaderStyle() != 0 || app.exteraless.appearance.HeaderPlate.enabled() || isMaterial3ChatHeaderStyle();
     }
 
     /**
@@ -152,23 +152,121 @@ public final class ChatHeaderUiHelper {
      * Берётся из темы, поэтому сам подстраивается под Monet/любую тему.
      * Если на панели ввода у вас другой ключ, поменяйте его здесь.
      */
-    /** Отступ кнопок от края экрана: как у кнопок панели ввода (≈10.5dp). */
-    public static int getEdgeMargin() {
-        return org.telegram.messenger.AndroidUtilities.dp(21) / 2;
+    public static int getHeaderStyle() {
+        return app.exteraless.features.BuiltInFeatures.redesignsEnabled()
+                ? app.exteraless.features.BuiltInFeatures.headerStyle() : 0;
     }
 
-    /** Зазор между кругом «назад» и плашкой заголовка: как между скрепкой и полем ввода (≈12.5dp). */
+    /** Keep input/composer spacing independent of header appearance. */
+    public static int getInputEdgeMargin() {
+        return AndroidUtilities.dp(21) / 2;
+    }
+    public static int getInputGap() {
+        return AndroidUtilities.dp(25) / 2;
+    }
+
+    public static int getEdgeMargin() {
+        return getEdgeMargin(getHeaderStyle());
+    }
+    public static int getEdgeMargin(int style) {
+        return switch (style) {
+            case 1 -> AndroidUtilities.dp(16);
+            case 2 -> AndroidUtilities.dp(4);
+            default -> getInputEdgeMargin();
+        };
+    }
+
     public static int getLeftGap() {
-        return org.telegram.messenger.AndroidUtilities.dp(25) / 2;
+        return getHeaderGap(getHeaderStyle());
+    }
+    public static int getRightGap() {
+        return getHeaderGap(getHeaderStyle());
+    }
+    public static int getHeaderGap(int style) {
+        return style == 1 || style == 2 ? AndroidUtilities.dp(6) : getInputGap();
     }
 
     public static int getTitleInsetWithBackButton() {
-        return getEdgeMargin() + org.telegram.messenger.AndroidUtilities.dp(46) + getLeftGap();
+        return getEdgeMargin() + AndroidUtilities.dp(46) + getLeftGap();
     }
 
-    /** Зазор между плашкой заголовка и правыми кругами: как между полем ввода и кнопкой записи (≈12.5dp). */
-    public static int getRightGap() {
-        return org.telegram.messenger.AndroidUtilities.dp(25) / 2;
+    /** The centered chat's avatar is an independent 46dp action on the right. */
+    public static int getCenteredChatTitleWidth(int containerWidth) {
+        return Math.max(0, containerWidth - AndroidUtilities.dp(46) - getRightGap());
+    }
+
+    public static int getCenteredChatRightMargin(int visibleMenuWidth) {
+        return getEdgeMargin() + (visibleMenuWidth > 0
+                ? Math.max(0, visibleMenuWidth - 2 * AndroidUtilities.dp(3)) + getRightGap() : 0);
+    }
+
+    /** Separate color roles so composer/backdrop colors do not follow header presets. */
+    public static int getHeaderButtonFillColor(Theme.ResourcesProvider provider) {
+        return getHeaderButtonFillColor(provider, getHeaderStyle());
+    }
+
+    public static int getHeaderButtonFillColor(Theme.ResourcesProvider provider, int style) {
+        final int original = getButtonFillColor(provider) | 0xff000000;
+        if (style == 1) {
+            // Studio uses a subtly tonal theme surface rather than a fixed palette.
+            return androidx.core.graphics.ColorUtils.blendARGB(original | 0xff000000,
+                    Theme.getColor(Theme.key_featuredStickers_addButton, provider) | 0xff000000, .06f);
+        }
+        // Telegram is a spacing preset, not a glass/transparency preset.
+        return original;
+    }
+
+    public static int getHeaderButtonIconColor(Theme.ResourcesProvider provider) {
+        return getHeaderButtonIconColor(provider, getHeaderStyle());
+    }
+
+    public static int getHeaderButtonIconColor(Theme.ResourcesProvider provider, int style) {
+        if (style != 1) return getButtonIconColor(provider);
+        final int icon = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, provider) | 0xff000000;
+        final int surface = getHeaderButtonFillColor(provider, style) | 0xff000000;
+        return androidx.core.graphics.ColorUtils.calculateContrast(icon, surface) >= 3.0 ? icon
+                : app.exteraless.settingslist.ExpressiveStyle.ink(surface);
+    }
+
+    public static int getHeaderPositiveFillColor(Theme.ResourcesProvider provider) {
+        return getHeaderPositiveFillColor(provider, getHeaderStyle());
+    }
+    public static int getHeaderPositiveFillColor(Theme.ResourcesProvider provider, int style) {
+        return style == 1 ? Theme.getColor(Theme.key_featuredStickers_addButton, provider) | 0xff000000
+                : getHeaderButtonFillColor(provider, style);
+    }
+    public static int getHeaderPositiveIconColor(Theme.ResourcesProvider provider) {
+        return getHeaderPositiveIconColor(provider, getHeaderStyle());
+    }
+    public static int getHeaderPositiveIconColor(Theme.ResourcesProvider provider, int style) {
+        return style == 1 ? app.exteraless.settingslist.ExpressiveStyle.ink(getHeaderPositiveFillColor(provider, style))
+                : getHeaderButtonIconColor(provider, style);
+    }
+
+    public static int getHeaderOutlineColor(Theme.ResourcesProvider provider) {
+        return getHeaderOutlineColor(provider, getHeaderStyle());
+    }
+    public static int getHeaderOutlineColor(Theme.ResourcesProvider provider, int style) {
+        return 0;
+    }
+
+    /** Drawing shared with normal headers and the visual picker; reset the caller's paint. */
+    public static void drawHeaderOutline(android.graphics.Canvas canvas, android.graphics.Paint paint,
+                                         android.graphics.RectF bounds, float radius, int color, float alpha) {
+        if (color == 0 || alpha <= 0f || bounds.width() < 2 || bounds.height() < 2) return;
+        final int oldColor = paint.getColor();
+        final float oldWidth = paint.getStrokeWidth();
+        final android.graphics.Paint.Style oldStyle = paint.getStyle();
+        paint.setStyle(android.graphics.Paint.Style.STROKE);
+        paint.setStrokeWidth(AndroidUtilities.dp(1));
+        paint.setColor(color);
+        paint.setAlpha(Math.round(android.graphics.Color.alpha(color) * Math.min(1f, alpha)));
+        final float inset = paint.getStrokeWidth() / 2f;
+        canvas.drawRoundRect(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset,
+                Math.max(0, radius - inset), Math.max(0, radius - inset), paint);
+        paint.setStyle(oldStyle);
+        paint.setStrokeWidth(oldWidth);
+        paint.setColor(oldColor);
     }
 
     /**
@@ -199,6 +297,13 @@ public final class ChatHeaderUiHelper {
         return Math.max(0f, getEdgeMargin() - gapNow);
     }
 
+    /** Change only the shape, never header button bounds/touch targets or layout. */
+    public static float localCornerRadius(Theme.ResourcesProvider provider, float inherited) {
+        int header = Theme.getLocalChatAppearance(provider).header();
+        if (header == 0) return inherited;
+        return Math.min(inherited, AndroidUtilities.dp(Theme.getLocalChatAppearance(provider).headerRadius(23)));
+    }
+
     public static int getButtonFillColor(org.telegram.ui.ActionBar.Theme.ResourcesProvider provider) {
         return org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_chat_messagePanelBackground, provider);
     }
@@ -217,8 +322,5 @@ public final class ChatHeaderUiHelper {
 
     public static void setupGlassAvatarContainer(ChatAvatarContainer avatarContainer) {
         avatarContainer.setGlassMode();
-        if (isMaterial3ChatHeaderStyle()) {
-            avatarContainer.setAvatarSizeInDp(getChatAvatarSizeDp());
-        }
     }
 }

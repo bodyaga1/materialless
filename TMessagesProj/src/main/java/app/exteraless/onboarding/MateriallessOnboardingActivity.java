@@ -115,7 +115,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
     private LinearLayout screen, header, body, scrollContent, footer, welcomeArt, appearancePreviewSlot;
     private ScrollView scroll;
     private TextView jumpToActions;
-    private boolean previewPinned, adaptiveQueued;
+    private boolean previewPinned, adaptiveQueued, welcomeIntroduced;
     private int renderedPage = -1;
     private int renderedContentGeneration;
     private int renderedReviewEditPage = -1;
@@ -175,6 +175,20 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         }
         refreshImport();
         queueAdaptiveLayout();
+    }
+
+    @Override
+    public void onTransitionAnimationEnd(boolean isOpen, boolean backward) {
+        super.onTransitionAnimationEnd(isOpen, backward);
+        if (isOpen && !backward && page == WELCOME && !welcomeIntroduced
+                && !isFinished && !isPaused && welcomeArt != null && welcomeArt.isAttachedToWindow()) {
+            welcomeIntroduced = true;
+            if (MaterialMotion.enabled()
+                    && (android.os.Build.VERSION.SDK_INT >= 26 || AndroidUtilities.getAnimatorDurationScale() > 0f)
+                    && (personalization == null || personalization.allowsMotion())) {
+                MaterialMotion.changed(welcomeArt, 10);
+            }
+        }
     }
 
     @Override
@@ -586,9 +600,16 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         topRow.addView(back, backParams);
 
         TextView wordmark = ExpressiveStyle.label(context, "materialless", 22, colors.text, true);
+        wordmark.setGravity(Gravity.CENTER);
+        wordmark.setMinHeight(dp(48));
+        wordmark.setPaddingRelative(dp(14), dp(8), dp(14), dp(8));
+        wordmark.setBackground(ExpressiveStyle.shape(colors.surface, 28, 28));
         topRow.addView(wordmark, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
 
-        stepLabel = ExpressiveStyle.label(context, "", 12, colors.secondary, true);
+        stepLabel = ExpressiveStyle.label(context, "", 13, colors.secondary, true);
+        stepLabel.setGravity(Gravity.CENTER);
+        stepLabel.setPaddingRelative(dp(12), dp(6), dp(12), dp(6));
+        stepLabel.setBackground(ExpressiveStyle.shape(colors.surface, 18, 18));
         header.addView(stepLabel, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 9));
         rail = new LinearLayout(context);
         rail.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -647,7 +668,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         footer.setPaddingRelative(dp(20), dp(10), dp(20), dp(12));
         scrollContent.addView(footer, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         primary = button(context, "", true);
-        primary.setMinHeight(dp(56));
+        primary.setMinHeight(dp(60));
         primary.setOnClickListener(v -> {
             if (v != primary) return;
             onExplicitReadingInteraction();
@@ -690,6 +711,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         entryUtilities.setGravity(Gravity.CENTER_VERTICAL);
         footer.addView(entryUtilities, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 10));
         bringPlugins = utilityButton(context, getString(R.string.OBImportPlugins));
+        utilityIcon(bringPlugins, R.drawable.msg_plugins);
         bringPlugins.setOnClickListener(v -> {
             if (v != bringPlugins) return;
             if (page != WELCOME || !v.isShown() || !v.isEnabled()) return;
@@ -699,6 +721,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         entryUtilities.addView(bringPlugins, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
         cloudSettings = utilityButton(context, getString(fromSettings ? R.string.OBFlowCloudTools : R.string.OBFlowCloudAfterLogin));
         cloudSettings.setContentDescription(getString(fromSettings ? R.string.OBCloudTools : R.string.OBCloudRestoreAfterLogin));
+        utilityIcon(cloudSettings, R.drawable.cloud_sync);
         cloudSettings.setOnClickListener(v -> {
             if (v != cloudSettings) return;
             if (page != WELCOME || !v.isShown() || !v.isEnabled()) return;
@@ -710,6 +733,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         entryUtilities.addView(cloudSettings, cloudButtonParams);
         classicIntro = utilityButton(context, getString(R.string.OBLanguageIntro));
         classicIntro.setContentDescription(getString(R.string.OBUseTelegramSClassicWelcome));
+        utilityIcon(classicIntro, R.drawable.msg_language);
         classicIntro.setOnClickListener(v -> {
             if (v != classicIntro) return;
             if (page != WELCOME || fromSettings || !v.isShown() || !v.isEnabled()) return;
@@ -783,6 +807,11 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         body.animate().cancel();
         if (body.getTranslationY() != 0f) body.setTranslationY(0f);
         if (body.getAlpha() != 1f) body.setAlpha(1f);
+        if (welcomeArt != null) {
+            welcomeArt.animate().cancel();
+            welcomeArt.setTranslationY(0f);
+            welcomeArt.setAlpha(1f);
+        }
     }
 
     /** Saved reading position is passive UI state, never an action or picker authorization. */
@@ -1342,6 +1371,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         view.setBackground(ExpressiveStyle.button(background, 28, 0));
         view.setFocusable(true);
         view.setClickable(true);
+        MaterialMotion.pressCard(view, false);
         view.setAccessibilityDelegate(new View.AccessibilityDelegate() {
             @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(host, info);
@@ -1357,8 +1387,30 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         view.setMinHeight(dp(48));
         view.setPaddingRelative(dp(10), dp(8), dp(10), dp(8));
         view.setTextColor(colors.text);
-        view.setBackground(ExpressiveStyle.button(colors.canvas, 20, colors.outline));
+        view.setBackground(ExpressiveStyle.button(
+                ExpressiveStyle.actionSurface(colors.surface, colors.primary, colors.text), 22, 0));
         return view;
+    }
+
+    private void utilityIcon(TextView view, int resource) {
+        // Use the active icon-pack resources, and keep the text readable at large font sizes.
+        android.content.res.Resources resources = view.getContext().getResources();
+        tw.nekomimi.nekogram.ui.icons.IconsResources icons =
+                resources instanceof tw.nekomimi.nekogram.ui.icons.IconsResources
+                        ? (tw.nekomimi.nekogram.ui.icons.IconsResources) resources
+                        : new tw.nekomimi.nekogram.ui.icons.IconsResources(resources);
+        try {
+            android.graphics.drawable.Drawable icon = icons.getDrawable(resource);
+            if (icon == null) return;
+            icon = icon.mutate();
+            icon.setTint(view.getCurrentTextColor());
+            icon.setBounds(0, 0, dp(18), dp(18));
+            view.setCompoundDrawablesRelative(icon, null, null, null);
+            view.setCompoundDrawablePadding(dp(6));
+        } catch (RuntimeException error) {
+            // A broken external icon pack must not make first-run navigation inaccessible.
+            FileLog.e(error);
+        }
     }
 
     private TextView heading(Context context, String title) {
@@ -1369,10 +1421,11 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         return view;
     }
 
-    private void paragraph(Context context, String value, int top) {
+    private TextView paragraph(Context context, String value, int top) {
         TextView view = ExpressiveStyle.label(context, value, 16, colors.secondary, false);
         view.setLineSpacing(dp(3), 1f);
         body.addView(view, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, top));
+        return view;
     }
 
     private void hero(Context context, int scene) {
@@ -1428,8 +1481,9 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
         LinearLayout card = vertical(context);
         card.setPaddingRelative(dp(18), dp(15), dp(18), dp(15));
         card.setBackground(ExpressiveStyle.shape(colors.surface, 24, 24));
-        card.addView(ExpressiveStyle.label(context, title, 16, colors.text, true),
-                ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 0));
+        TextView cardTitle = ExpressiveStyle.label(context, title, 17, colors.text, true);
+        utilityIcon(cardTitle, R.drawable.msg_info);
+        card.addView(cardTitle, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 0));
         TextView description = ExpressiveStyle.label(context, detail, 14, colors.secondary, false);
         description.setLineSpacing(dp(2), 1f);
         card.addView(description, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 5));
@@ -1444,7 +1498,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
 
     private void ensurePersonalization(Context context) {
         if (personalization == null) {
-            personalization = new OnboardingPersonalization(context, getResourceProvider(), draft);
+            personalization = new OnboardingPersonalization(context, getResourceProvider(), draft, this);
             final OnboardingPersonalization owner = personalization;
             owner.setOnDraftChanged(() -> {
                 if (personalization == owner && page == APPEARANCE && owner.getView().getParent() == body) {
@@ -1577,9 +1631,10 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                 break;
             default:
                 pageTitle = heading(context, getString(fromSettings ? R.string.OBSettingsEntryTitle : R.string.OBWelcomeTitle));
-                pageTitle.setTextSize(37);
+                pageTitle.setTextSize(39);
                 pageTitle.setLetterSpacing(-.024f);
                 pageTitle.setLineSpacing(dp(2), 1f);
+                pageTitle.setGravity(Gravity.CENTER);
                 // The accent line is optional; never sacrifice heading contrast for color.
                 if (androidx.core.graphics.ColorUtils.calculateContrast(colors.primary, colors.canvas) >= 4.5) {
                     android.text.SpannableString title = new android.text.SpannableString(pageTitle.getText());
@@ -1592,7 +1647,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                 }
                 paragraph(context, fromSettings
                         ? getString(R.string.OBPersonalizeTheLookOrImport)
-                        : getString(R.string.OBFlowWelcomeIntro), 10);
+                        : getString(R.string.OBFlowWelcomeIntro), 10).setGravity(Gravity.CENTER);
                 OnboardingHeroView entryArt = new OnboardingHeroView(context, getResourceProvider());
                 entryArt.setScene(OnboardingHeroView.WELCOME);
                 welcomeArt.addView(entryArt, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 6));
@@ -1600,6 +1655,8 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                         getString(R.string.OBFlowArtCaption),
                         12, colors.secondary, false);
                 artCaption.setGravity(Gravity.CENTER);
+                artCaption.setPaddingRelative(dp(12), dp(6), dp(12), dp(6));
+                artCaption.setBackground(ExpressiveStyle.shape(colors.surface, 18, 18));
                 welcomeArt.addView(artCaption, ExpressiveStyle.row(MATCH_PARENT, WRAP_CONTENT, 0, 6));
                 break;
         }
@@ -1621,6 +1678,7 @@ public final class MateriallessOnboardingActivity extends BaseFragment {
                     && (android.os.Build.VERSION.SDK_INT >= 26 || AndroidUtilities.getAnimatorDurationScale() > 0f)
                     && (personalization == null || personalization.allowsMotion())) {
                 MaterialMotion.changed(body, 12);
+                if (page == WELCOME) MaterialMotion.changed(welcomeArt, 8);
             }
             if (android.os.Build.VERSION.SDK_INT < 28) {
                 final int announcedPage = page;

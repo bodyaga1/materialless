@@ -160,6 +160,7 @@ import org.telegram.tgnet.tl.TL_chatlists;
 import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.tgnet.tl.TL_stories;
 import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.ActionBarLayout;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
@@ -576,7 +577,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override public void updateColors() {
             setBackground(Theme.createSimpleSelectorCircleDrawable(dp(46),
-                    headerPlateOn ? ChatHeaderUiHelper.getButtonFillColor(resourceProvider) : Color.TRANSPARENT,
+                    headerPlateOn ? ChatHeaderUiHelper.getHeaderButtonFillColor(resourceProvider) : Color.TRANSPARENT,
                     getThemedColor(Theme.key_actionBarDefaultSelector)));
             updateCornerTint();
         }
@@ -1969,15 +1970,15 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             canvas.save();
             if (rightFragmentOpenedProgress > 0) {
                 canvas.clipRect(0, 0, AndroidUtilities.lerp(getMeasuredWidth(), dp(RightSlidingDialogContainer.getRightPaddingSize()), rightFragmentOpenedProgress), getMeasuredHeight());
-                paint.setColor(getThemedColor(Theme.key_chats_pinnedOverlay));
-                paint.setAlpha((int) (paint.getAlpha() * rightFragmentOpenedProgress));
-                canvas.drawRect(0, 0, dp(RightSlidingDialogContainer.getRightPaddingSize()), getMeasuredHeight(), paint);
-
-
-                int alpha = Theme.dividerPaint.getAlpha();
-                Theme.dividerPaint.setAlpha((int) (rightFragmentOpenedProgress * alpha));
-                canvas.drawRect(dp(RightSlidingDialogContainer.getRightPaddingSize()), 0, dp(RightSlidingDialogContainer.getRightPaddingSize()) - 1, getMeasuredHeight(), Theme.dividerPaint);
-                Theme.dividerPaint.setAlpha(alpha);
+                if (!app.exteraless.appearance.ChatCardStyle.enabled()) {
+                    paint.setColor(getThemedColor(Theme.key_chats_pinnedOverlay));
+                    paint.setAlpha((int) (paint.getAlpha() * rightFragmentOpenedProgress));
+                    canvas.drawRect(0, 0, dp(RightSlidingDialogContainer.getRightPaddingSize()), getMeasuredHeight(), paint);
+                    int alpha = Theme.dividerPaint.getAlpha();
+                    Theme.dividerPaint.setAlpha((int) (rightFragmentOpenedProgress * alpha));
+                    canvas.drawRect(dp(RightSlidingDialogContainer.getRightPaddingSize()) - 1, 0, dp(RightSlidingDialogContainer.getRightPaddingSize()), getMeasuredHeight(), Theme.dividerPaint);
+                    Theme.dividerPaint.setAlpha(alpha);
+                }
             }
 
             int maxSupportedViewsPosition = Integer.MIN_VALUE;
@@ -2020,6 +2021,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     int position = getChildAdapterPosition(view);
                     dialogCell.setCardLeadingStyle(position == 1 ? hiddenFraction : 0f);
                     dialogCell.setRightFragmentOpenedProgress(rightFragmentOpenedProgress);
+                    dialogCell.setForumRailSelected(dialogCell.getDialogId() == rightSlidingDialogContainer.getCurrentFragmetDialogId());
                     if (AndroidUtilities.isTablet()) {
                         dialogCell.setDialogSelected(dialogCell.getDialogId() == openedDialogId.dialogId);
                     }
@@ -2108,7 +2110,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     selectorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 }
                 selectorPaint.setColor(getThemedColor(Theme.key_featuredStickers_addButton));
-                canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(4), dp(4), selectorPaint);
+                if (!selectedCell.isCardStyle()) canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(4), dp(4), selectorPaint);
                 canvas.restore();
             } else {
                 lastDrawSelectorY = Integer.MIN_VALUE;
@@ -2137,6 +2139,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         dialogCell.buildLayout();
                         dialogCell.isTransitionSupport = true;
                         dialogCell.setRightFragmentOpenedProgress(rightFragmentOpenedProgress);
+                        dialogCell.setForumRailSelected(dialogCell.getDialogId() == rightSlidingDialogContainer.getCurrentFragmetDialogId());
 
                         int restoreCount = canvas.save();
                         if (position > maxSupportedViewsPosition) {
@@ -2943,6 +2946,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private MainTabsActivityController mainTabsActivityController;
+    private boolean dockSearchReplacesHeader;
+    private boolean dockSearchAvailable;
 
     public void setMainTabsActivityController(MainTabsActivityController controller) {
         mainTabsActivityController = controller;
@@ -2950,6 +2955,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
 
     private NotificationCenter.ObserversGroup observersGroup;
+
+    private final app.exteraless.badges.BadgesRepository.Listener supporterBadgesChanged = () -> {
+        if (!isFinished && fragmentView != null) updateVisibleRows(MessagesController.UPDATE_MASK_EMOJI_STATUS, false);
+    };
 
     @Override
     public boolean onFragmentCreate() {
@@ -3117,6 +3126,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         additionFloatingButtonOffset = hasMainTabs && MainTabsLayout.isBottomNavigationVisible() ? dp(app.exteraless.appearance.MainTabsUiHelper.getTabsFabOffsetDp()) : 0;
 
         LastSeenHelper.preload();
+        app.exteraless.badges.BadgesRepository.INSTANCE.addListener(supporterBadgesChanged);
 
         return true;
     }
@@ -3261,8 +3271,25 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onFragmentDestroy() {
+        app.exteraless.badges.BadgesRepository.INSTANCE.removeListener(supporterBadgesChanged);
         AndroidUtilities.cancelRunOnUIThread(resortAfterTopicsLoaded);
         super.onFragmentDestroy();
+        // These frame callbacks can outlive the view and its ActionBar.
+        animatorSearchVisible.cancel();
+        animatorDoneButtonVisible.cancel();
+        animatorSpeedButtonVisible.cancel();
+        animatorShadowVisible.cancel();
+        animatorSearchButtonVisible.cancel();
+        animatorActionModeVisible.cancel();
+        animatorForwardButtonVisible.cancel();
+        animatorFilterTabsVisible.cancel();
+        animatorSearchFilterTabsVisible.cancel();
+        animatorDownloadsButtonVisible.cancel();
+        final AnimatorSet pendingSearchAnimator = searchAnimator;
+        searchAnimator = null;
+        if (pendingSearchAnimator != null) {
+            pendingSearchAnimator.cancel();
+        }
         removeSelectAllObserver();
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
@@ -3302,6 +3329,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     fragmentView.invalidate();
                 }
                 super.setTranslationY(translationY);
+            }
+
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                if (cornerButton != null && cornerButton.getParent() == this) {
+                    // Rotation changes the toolbar height without recreating the corner button.
+                    // Match the native menu circles' vertical bounds on every measure.
+                    FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) cornerButton.getLayoutParams();
+                    params.bottomMargin = getExtraHeight() + (getCurrentActionBarHeight() + params.height) / 2 - params.height;
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
             }
 
             @Override
@@ -3420,7 +3458,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         communityPendingRequests = null;
         topPanelLayout = null;
         headerPlate = null;
-        headerPlateOn = app.exteraless.appearance.HeaderPlate.enabled() && !onlySelect && !inPreviewMode && communityId == 0;
+        // A selected preset requests header pills, not a change to the independent backdrop switch.
+        headerPlateOn = (app.exteraless.appearance.HeaderPlate.enabled() || ChatHeaderUiHelper.getHeaderStyle() != 0)
+                && !onlySelect && !inPreviewMode && communityId == 0;
 
         ActionBarMenu menu = actionBar.createMenu();
         final boolean materialPickerHeader = usesMaterialPickerHeader();
@@ -3439,6 +3479,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             menu.setTranslationX(-dp(5));
         }
         searchItem = menu.addItem(0, R.drawable.outline_header_search).setIsSearchField(true, false);
+        if (headerPlateOn) {
+            // Keep the entire glyph visible as its slot becomes narrower than the icon.
+            searchItem.getIconView().setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        }
         searchItem.setOnClickListener(v -> {
             showSearch(true, false, true);
             fragmentSearchFieldWatcher.toggleSearch(true);
@@ -3700,6 +3744,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         searchItem.setContentDescription(getString(R.string.Search));
         cornerButton = null;
         cornerSpace = 0;
+        dockSearchReplacesHeader = shouldReplaceIdleSearchWithDock();
+        dockSearchAvailable = dockSearchReplacesHeader;
         if (!onlySelect && initialDialogsType == DIALOGS_TYPE_DEFAULT && folderId == 0 && communityId == 0 && searchString == null) {
             cornerButton = new CornerButton(context);
             cornerButton.setOnClickListener(v -> {
@@ -3712,7 +3758,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 return true;
             });
             actionBar.addView(cornerButton, LayoutHelper.createFrameMarginPx(46, 46, Gravity.BOTTOM | Gravity.LEFT,
-                    ChatHeaderUiHelper.getEdgeMargin(), 0, 0, (ActionBar.getCurrentActionBarHeight() - dp(46)) / 2));
+                    ChatHeaderUiHelper.getEdgeMargin(), 0, 0, 0));
             cornerButton.updateColors();
         }
         if (onlySelect) {
@@ -5079,7 +5125,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
         }
 
-        if (headerPlateOn) {
+        if (headerPlateOn && app.exteraless.appearance.HeaderPlate.enabled()) {
             headerPlate = new app.exteraless.appearance.HeaderPlate(context,
                     app.exteraless.appearance.PlateStyle.factory(iBlur3FactoryFrostedLiquidGlass, iBlur3FactoryLiquidGlass));
             headerPlate.setEdgeOnly(true);
@@ -5991,7 +6037,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     }
                 }
                 if (actionBar.getBackButton() != null) {
-                    actionBar.getBackButton().setAlpha(progress == 1f ? 0f : 1f);
+                    actionBar.getBackButton().setAlpha(app.exteraless.appearance.ChatCardStyle.enabled() ? 1f - progress : progress == 1f ? 0f : 1f);
                 }
 
                 if (folderId != 0 || communityId != 0) {
@@ -7199,7 +7245,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
                 @Override
                 protected void onDraw(Canvas canvas) {
-                    fill.setColor(ChatHeaderUiHelper.getButtonFillColor(resourceProvider));
+                    fill.setColor(ChatHeaderUiHelper.getHeaderButtonFillColor(resourceProvider));
                     canvas.drawCircle(getWidth() / 2f, getHeight() / 2f, Math.min(getWidth(), getHeight()) / 2f, fill);
                     super.onDraw(canvas);
                 }
@@ -7221,7 +7267,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             protected void onDraw(Canvas canvas) {
                 float radius = Math.min(dp(23), getHeight() / 2f);
                 float y = getHeight() / 2f;
-                fill.setColor(ChatHeaderUiHelper.getButtonFillColor(resourceProvider));
+                fill.setColor(ChatHeaderUiHelper.getHeaderButtonFillColor(resourceProvider));
                 canvas.drawRoundRect(0, y - radius, getWidth(), y + radius, radius, radius, fill);
                 super.onDraw(canvas);
             }
@@ -7241,6 +7287,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         deleteItem = actionMode.addItemWithWidth(delete, R.drawable.msg_delete, dp(48), LocaleController.getString(R.string.Delete));
 
         ActionBarMenuItem otherItem = actionMode.addItemWithWidth(0, R.drawable.ic_ab_other, dp(48), LocaleController.getString(R.string.AccDescrMoreOptions));
+        // The selection overflow is an ordinary ActionBar item, not a SimpleActionBar item.
+        // Give it the same full-screen anchored morph as the chat's action-mode overflow.
+        if (ActionBarPopupWindow.usesLiquidHeaderStyle()) {
+            otherItem.setSubMenuOverlayProvider(this::getSimpleMenuOverlay);
+        }
         // Separate-button action menus already supply the trailing inset in onMeasure.
         if (!usesSeparateDialogHeaderButtons()) {
             actionMode.addView(new View(getContext()), LayoutHelper.createLinear(
@@ -7850,6 +7901,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public boolean onBackPressed(boolean invoked) {
+        if (actionBar != null && actionBar.getOpenMenuOverlay() != null) {
+            if (invoked) actionBar.closeMenuOverlay(true);
+            return false;
+        }
         // Сначала закрывается шторка.
         if (drawerContainer() != null && drawerContainer().isDrawerOpen()) {
             if (invoked) {
@@ -7947,6 +8002,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onBecomeFullyVisible() {
         super.onBecomeFullyVisible();
+        if (isMainFolderList() && searchString == null) {
+            AndroidUtilities.runOnUIThread(() -> {
+                if (isMainFolderList() && searchString == null && !searching) {
+                    app.exteraless.badges.NewYearAnnouncement.maybeShow(this);
+                }
+            }, 600);
+        }
         if (isArchive()) {
             SharedPreferences preferences = MessagesController.getGlobalMainSettings();
             boolean showArchiveHint = preferences.getBoolean("archivehint", true);
@@ -8204,6 +8266,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     if (searchAnimator != animation) {
                         return;
                     }
+                    if (isFinished || actionBar == null || fragmentView == null) {
+                        searchAnimator = null;
+                        return;
+                    }
                     setDialogsListFrozen(false);
                     if (show) {
                         viewPages[0].listView.hide();
@@ -8349,6 +8415,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void setSearchAnimationProgress(float progress, boolean full) {
+        if (isFinished || actionBar == null) {
+            return;
+        }
         searchAnimationProgress = progress;
         if (headerPlateOn) actionBar.setSearchFactor(progress);
         updateSearchActionBarItemsColors();
@@ -8924,7 +8993,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (!actionBar.isActionModeShowed() && !AndroidUtilities.isTablet() && !onlySelect && view instanceof DialogCell && !getMessagesController().isForum(((DialogCell) view).getDialogId()) && !rightSlidingDialogContainer.hasFragment()) {
             DialogCell cell = (DialogCell) view;
             if (cell.isPointInsideAvatar(x, y)) {
-                return showChatPreview(cell);
+                return showChatPreview(cell, true);
             }
         }
         if (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment()) {
@@ -9091,7 +9160,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     public boolean showChatPreview(DialogCell cell) {
+        return showChatPreview(cell, false);
+    }
+
+    public boolean showChatPreview(DialogCell cell, boolean avatarPreview) {
         final boolean isCommunityCell = cell.isDialogCommunity();
+        final boolean bottomPreview = avatarPreview && !isCommunityCell && !onlySelect
+                && parentLayout instanceof ActionBarLayout && BuiltInFeatures.expressiveSettings();
         if (isCommunityCell) {
         //    return false;
         }
@@ -9246,9 +9321,21 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         final BaseFragment[] previewActivity = new BaseFragment[1];
         previewMenu[0] = new ActionBarPopupWindow.ActionBarPopupWindowLayout(getParentActivity(), R.drawable.popup_fixed_alert4, getResourceProvider(), flags);
+        if (bottomPreview) {
+            previewMenu[0].setBottomChatPreview();
+            ActionBarMenuSubItem openItem = new ActionBarMenuSubItem(getParentActivity(), true, false);
+            openItem.setTextAndIcon(LocaleController.getString(R.string.SavedOpenChatNoCaps), R.drawable.msg_discussion);
+            openItem.setOnClickListener(v -> parentLayout.expandPreviewFragment());
+            previewMenu[0].addView(openItem);
+        }
+
 
         if (hasFolders) {
             foldersMenu[0] = previewMenu[0].addViewToSwipeBack(foldersMenuView);
+            if (bottomPreview) {
+                foldersMenuView.getLayoutParams().width = ViewGroup.LayoutParams.MATCH_PARENT;
+                scrollViewForBottomPreview(foldersMenuView);
+            }
             ActionBarMenuSubItem addToFolderItem = new ActionBarMenuSubItem(getParentActivity(), true, false);
             addToFolderItem.setTextAndIcon(LocaleController.getString(R.string.FilterAddTo), R.drawable.msg_addfolder);
             addToFolderItem.setMinimumWidth(160);
@@ -9257,7 +9344,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             );
             previewMenu[0].addView(addToFolderItem);
             previewMenu[0].getSwipeBack().setOnHeightUpdateListener(height -> {
-                if (previewActivity[0] == null || previewActivity[0].getFragmentView() == null || !previewActivity[0].isInPreviewMode()) {
+                if (bottomPreview || previewActivity[0] == null || previewActivity[0].getFragmentView() == null || !previewActivity[0].isInPreviewMode()) {
                     return;
                 }
                 ViewGroup.LayoutParams lp = previewActivity[0].getFragmentView().getLayoutParams();
@@ -9445,6 +9532,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
 
+        if (bottomPreview) {
+            previewMenu[0].layoutBottomChatPreviewTiles(((ActionBarLayout) parentLayout).getMeasuredWidth() - dp(32));
+        }
         if (isCommunityCell) {
             if (searchString != null) {
                 getNotificationCenter().postNotificationName(NotificationCenter.closeChats);
@@ -9467,7 +9557,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             prepareBlurBitmap();
             parentLayout.setHighlightActionButtons(true);
             final ChatActivity chatActivity1 = new ChatActivity(args);
-            if (AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y) {
+            chatActivity1.bottomAvatarPreview = bottomPreview;
+            if (!bottomPreview && AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y) {
                 presentFragmentAsPreview(previewActivity[0] = chatActivity1);
             } else {
                 presentFragmentAsPreviewWithMenu(previewActivity[0] = chatActivity1, previewMenu[0]);
@@ -9482,6 +9573,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             return true;
         }
         return false;
+    }
+
+    private static void scrollViewForBottomPreview(LinearLayout menu) {
+        menu.getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
+        for (int i = 0; i < menu.getChildCount(); i++) {
+            View child = menu.getChildAt(i);
+            if (child instanceof ScrollView) {
+                child.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            }
+        }
     }
 
     private void updateFloatingButtonVisibility(boolean animated) {
@@ -14354,7 +14455,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     private void showItemOptions() {
         ItemOptions io = ItemOptions.makeOptions(this, optionsItem, true);
-        final boolean animateHeaderPopup = headerPlateOn && !isArchive();
+        final boolean animateHeaderPopup = headerPlateOn && ActionBarPopupWindow.usesLiquidHeaderStyle();
         io.setColors(getThemedColor(Theme.key_actionBarDefaultTitle), getThemedColor(Theme.key_actionBarDefaultTitle));
         if (Theme.getActiveTheme().isMonet()) {
             io.setSelectorColor(getThemedColor(Theme.key_dialogButtonSelector));
@@ -14402,7 +14503,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 });
             }
             io.show();
-            io.setTranslationY(-dp(64));
+            if (!animateHeaderPopup) io.setTranslationY(-dp(64));
             return;
         }
 
@@ -14410,7 +14511,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             io.add(R.drawable.msg_customize, getString(R.string.ArchiveSettings), () -> presentFragment(new ArchiveSettingsActivity()));
             io.add(R.drawable.msg_help, getString(R.string.HowDoesItWork), this::showArchiveHelp);
             io.show();
-            io.setTranslationY(-dp(64));
+            if (!animateHeaderPopup) io.setTranslationY(-dp(64));
             return;
         }
 
@@ -14689,6 +14790,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onFactorChanged(int id, float factor, float fraction, FactorAnimator callee) {
+        if (isFinished || actionBar == null) {
+            return;
+        }
         if (id == ANIMATOR_ID_SEARCH_VISIBLE) {
             checkUi_menuItems();
             checkUi_searchFieldVisibility();
@@ -14725,6 +14829,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onFactorChangeFinished(int id, float finalFactor, FactorAnimator callee) {
+        if (isFinished || actionBar == null) {
+            return;
+        }
         if (id == ANIMATOR_ID_SPEED_BUTTON_VISIBLE && speedItem != null) {
             final AnimatedVectorDrawable drawable = (AnimatedVectorDrawable) speedItem.getIconView().getDrawable();
             if (animatorSpeedButtonVisible.getValue()) {
@@ -14898,10 +15005,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         fragmentSearchField.setAlpha(alpha);
         fragmentSearchField.setVisibility(alpha > 0 ? View.VISIBLE : View.GONE);
-        animatorSearchButtonVisible.setValue(alpha <= 0.01f, true);
+        animatorSearchButtonVisible.setValue(alpha <= 0.01f,
+                !headerPlateOn || app.exteraless.appearance.MaterialMotion.enabled());
     }
 
     private void checkUi_searchFieldStyle() {
+        if (fragmentSearchField == null) {
+            return;
+        }
         final boolean folderStyle = app.exteraless.features.BuiltInFeatures.expressiveSettings();
         fragmentSearchField.setBlurredBackgroundVisibility(folderStyle ? 1f : animatorSearchVisible.getFloatValue());
     }
@@ -14915,6 +15026,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void checkUi_menuItems() {
+        if (isFinished || actionBar == null) {
+            return;
+        }
         checkUi_itemBackButtonVisibility();
         checkUi_itemOptionsVisibility();
         checkUi_itemDownloadsVisibility();
@@ -14953,7 +15067,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         boolean active = !cornerIsSearch && NekoConfig.isGhostModeActive();
         cornerButton.setSelected(active);
         cornerButton.setColorFilter(active ? getThemedColor(Theme.key_profile_verifiedBackground)
-                : headerPlateOn ? ChatHeaderUiHelper.getButtonIconColor(resourceProvider) : getThemedColor(Theme.key_actionBarDefaultIcon));
+                : headerPlateOn ? ChatHeaderUiHelper.getHeaderButtonIconColor(resourceProvider) : getThemedColor(Theme.key_actionBarDefaultIcon));
     }
 
     /**
@@ -15094,6 +15208,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void checkUi_itemSearchVisibility() {
+        if (isFinished || actionBar == null) {
+            return;
+        }
         final float factor0 = isSupportSearch() ? 1 : 0;
         final float factor1 = animatorSearchButtonVisible.getFloatValue();
         final float factor2 = 1f - getRightSlidingProgress();
@@ -15101,8 +15218,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         final float factor = factor0 * factor1 * factor2 * factor3;
         boolean free = cornerButton != null && !inPreviewMode && !shouldUseDrawerActionBarLayout()
                 && (actionBar.getBackButton() == null || actionBar.getBackButton().getDrawable() == null);
-        boolean left = free && BuiltInFeatures.searchLeft();
-        FragmentFloatingButton.setAnimatedVisibility(searchItem, left ? 0f : factor);
+        boolean left = free && BuiltInFeatures.searchLeft() && !dockSearchAvailable;
+        final float menuSearchFactor = left || dockSearchAvailable ? 0f : factor;
+        FragmentFloatingButton.setAnimatedVisibility(searchItem, menuSearchFactor);
+        if (searchItem != null && actionBar.menu != null && headerPlateOn
+                && !onlySelect && initialDialogsType == DIALOGS_TYPE_DEFAULT && folderId == 0
+                && communityId == 0 && searchString == null) {
+            actionBar.menu.setCollapsingTitleItem(searchItem, menuSearchFactor);
+            searchItem.setEnabled(left || menuSearchFactor > .5f);
+            actionBar.invalidate();
+        }
         if (cornerButton != null) {
             boolean ghost = free && BuiltInFeatures.ghostButton();
             float available = (1f - animatorSearchVisible.getFloatValue()) * factor2 * factor3
@@ -15472,8 +15597,55 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private boolean shouldReplaceIdleSearchWithDock() {
+        return BuiltInFeatures.dockSearchOnly() && hasMainTabs
+                && !onlySelect && !inPreviewMode && initialDialogsType == DIALOGS_TYPE_DEFAULT
+                && folderId == 0 && communityId == 0 && searchString == null && isSupportSearch()
+                && mainTabsActivityController != null
+                && mainTabsActivityController.hasConfiguredDockSearch(this);
+    }
+
+    /** MainTabs calls this on its existing pre-draw observer. */
+    public void refreshDockSearchVisibility(boolean updateButtonAvailability) {
+        if (isFinished || fragmentView == null || actionBar == null || fragmentSearchField == null) return;
+        // Search and multi-select have independent native geometry/animations. Freeze
+        // the idle decision until they finish, then recheck the actual dock.
+        if (searching || searchAnimator != null || animatorSearchVisible.getValue()
+                || searchAnimationProgress > 0f || animatorSearchVisible.getFloatValue() > 0f
+                || actionBar.isActionModeShowed() || actionBarColorAnimator != null) return;
+        final boolean hide = shouldReplaceIdleSearchWithDock();
+        final boolean geometryChanged = dockSearchReplacesHeader != hide;
+        // A temporarily hidden, disabled or animating dock must never add a
+        // 53dp row to the list inset. Only the small native search action
+        // falls back, once this page is actually visible.
+        final boolean available = hide && (updateButtonAvailability
+                ? !mainTabsHiddenByScroll && getRightSlidingProgress() <= 0f
+                    && mainTabsActivityController.hasUsableDockSearch(this)
+                : geometryChanged || dockSearchAvailable);
+        if (!geometryChanged && dockSearchAvailable == available) return;
+        dockSearchReplacesHeader = hide;
+        dockSearchAvailable = available;
+        if (!geometryChanged) {
+            checkUi_itemSearchVisibility();
+            return;
+        }
+        // When the idle row is removed, an already collapsed header must not
+        // retain its extra negative scroll offset.
+        if (viewPages != null && viewPages[0] != null && viewPages[0].listView != null) {
+            setScrollY(Math.max(scrollYOffset, -getMaxScrollYOffset()));
+            for (ViewPage page : viewPages) {
+                if (page != null && page.listView != null) page.listView.requestLayout();
+            }
+        }
+        checkUi_searchFieldVisibility();
+        checkUi_itemSearchVisibility();
+        invalidateScrollY = true;
+        fragmentView.requestLayout();
+        fragmentView.invalidate();
+    }
+
     private boolean shouldShowIdleSearchField() {
-        return !NaConfig.INSTANCE.getHideDialogsSearchField().Bool();
+        return !NaConfig.INSTANCE.getHideDialogsSearchField().Bool() && !dockSearchReplacesHeader;
     }
 
     private int dialogsSearchFieldHeight() {

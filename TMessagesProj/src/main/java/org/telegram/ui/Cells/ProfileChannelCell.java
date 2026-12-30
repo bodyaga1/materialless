@@ -28,6 +28,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.TLObject;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedFloat;
@@ -77,7 +78,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         subscribersView.setGravity(Gravity.LEFT);
         headerLayout.addView(subscribersView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 17, Gravity.LEFT | Gravity.TOP, 4, 1, 4, 0));
 
-        dialogCell = new DialogCell(null, context, false, true, UserConfig.selectedAccount, resourcesProvider);
+        dialogCell = new DialogCell(null, context, false, true, fragment.getCurrentAccount(), resourcesProvider);
         dialogCell.setBackgroundColor(0);
         dialogCell.setDialogCellDelegate(new DialogCell.DialogCellDelegate() {
             @Override
@@ -200,9 +201,11 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
     }
 
     private boolean set = false;
-    public void set(TLRPC.Chat channel, ArrayList<MessageObject> messageObjects) {
+    public void set(TLRPC.Chat channel, ArrayList<MessageObject> messageObjects, boolean isLoading) {
         final boolean animated = set;
-        final boolean subscribersShown = channel == null || channel.participants_count > 0;
+        final boolean subscribersShown = channel != null && channel.participants_count > 0;
+        loading = channel != null && isLoading;
+        dialogCell.setVisibility(channel != null ? VISIBLE : INVISIBLE);
         subscribersView.cancelAnimation();
         subscribersView.setPivotX(0);
         if (animated) {
@@ -219,12 +222,14 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             String shortNumber = ignoreShort ? String.valueOf(result[0] = channel.participants_count) : LocaleController.formatShortNumber(channel.participants_count, result);
             subscribersView.setText(LocaleController.formatPluralString("Subscribers", result[0]).replace(String.format("%d", result[0]), shortNumber), true);
 
-            if (loading = (messageObjects == null || messageObjects.isEmpty())) {
-                dialogCell.setDialog(-channel.id, null, 0, false, animated);
+            if (messageObjects == null || messageObjects.isEmpty()) {
+                dialogCell.setDialog(-channel.id, null, null, 0, false, animated);
             } else {
                 final MessageObject lastMessage = messageObjects.get(messageObjects.size() - 1);
                 dialogCell.setDialog(-channel.id, lastMessage, messageObjects, lastMessage.messageOwner.date, false, animated);
             }
+        } else {
+            dialogCell.setDialog(0, null, null, 0, false, false);
         }
 
         if (!animated) {
@@ -259,6 +264,8 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         public void fetch(TLRPC.UserFull userInfo) {
             if (userInfo == null || (userInfo.flags2 & 64) == 0) {
                 searchId++;
+                channel_id = 0;
+                message_id = 0;
                 loaded = true;
                 messageObjects.clear();
                 done(false);
@@ -278,6 +285,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             }
             final int thisSearchId = ++this.searchId;
             loading = true;
+            error = false;
 
             this.channel_id = channel_id;
             this.message_id = message_id;
@@ -291,9 +299,9 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
                 SQLiteCursor cursor = null;
                 try {
                     if (message_id <= 0) {
-                        cursor = storage.getDatabase().queryFinalized("SELECT data, mid FROM messages_v2 WHERE uid = ? ORDER BY mid DESC LIMIT 10", -channel_id);
+                        cursor = storage.getDatabase().queryFinalized("SELECT data, mid FROM messages_v2 WHERE uid = ? AND mid > 0 ORDER BY mid DESC LIMIT 10", -channel_id);
                     } else {
-                        cursor = storage.getDatabase().queryFinalized("SELECT data, mid FROM messages_v2 WHERE uid = ? AND mid <= ? ORDER BY mid DESC LIMIT 10", -channel_id, message_id);
+                        cursor = storage.getDatabase().queryFinalized("SELECT data, mid FROM messages_v2 WHERE uid = ? AND mid > 0 AND mid <= ? ORDER BY mid DESC LIMIT 10", -channel_id, message_id);
                     }
                     ArrayList<Long> usersToLoad = new ArrayList<>();
                     ArrayList<Long> chatsToLoad = new ArrayList<>();
@@ -301,6 +309,10 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
                         NativeByteBuffer data = cursor.byteBufferValue(0);
                         if (data != null) {
                             final TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
+                            if (message == null || message instanceof TLRPC.TL_messageEmpty) {
+                                data.reuse();
+                                continue;
+                            }
                             message.readAttachPath(data, selfId);
                             data.reuse();
                             message.id = cursor.intValue(1);
@@ -310,7 +322,8 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
                         }
                     }
                     cursor.dispose();
-                    if (!messages.isEmpty() && messages.get(0).id != message_id) {
+                    cursor = null;
+                    if (message_id > 0 && !messages.isEmpty() && messages.get(0).id != message_id) {
                         messages.clear();
                     }
 
@@ -352,12 +365,20 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
                         }
                     }
 
-                    final TLRPC.TL_channels_getMessages req = new TLRPC.TL_channels_getMessages();
-                    req.channel = MessagesController.getInstance(currentAccount).getInputChannel(channel_id);
-                    for (int i = 10; i >= 0; --i) {
-                        final int id = message_id - i;
-                        if (id >= 0)
-                            req.id.add(id);
+                    final TLObject req;
+                    if (message_id <= 0) {
+                        TLRPC.TL_messages_getHistory history = new TLRPC.TL_messages_getHistory();
+                        history.peer = MessagesController.getInstance(currentAccount).getInputPeer(-channel_id);
+                        history.limit = 10;
+                        req = history;
+                    } else {
+                        TLRPC.TL_channels_getMessages specific = new TLRPC.TL_channels_getMessages();
+                        specific.channel = MessagesController.getInstance(currentAccount).getInputChannel(channel_id);
+                        for (int i = 10; i >= 0; --i) {
+                            final int id = message_id - i;
+                            if (id > 0) specific.id.add(id);
+                        }
+                        req = specific;
                     }
                     ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, err) -> AndroidUtilities.runOnUIThread(() -> {
                         if (response instanceof TLRPC.messages_Messages) {
@@ -365,17 +386,25 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
                             MessagesController.getInstance(currentAccount).putUsers(res.users, false);
                             MessagesController.getInstance(currentAccount).putChats(res.chats, false);
                             storage.putUsersAndChats(res.users, res.chats, true, true);
-                            storage.putMessages(res, -channel_id, MessagesController.LOAD_AROUND_MESSAGE, 0, false, 0, 0);
+                            if (message_id > 0) {
+                                storage.putMessages(res, -channel_id, MessagesController.LOAD_AROUND_MESSAGE, 0, false, 0, 0);
+                            }
 
                             if (thisSearchId != searchId) return;
 
-                            if (!res.messages.isEmpty()) {
-                                messageObjects.clear();
-                                Collections.sort(res.messages, Comparator.comparingInt(msg -> msg.id));
-                                final TLRPC.Message lastMessage = res.messages.get(res.messages.size() - 1);
+                            ArrayList<TLRPC.Message> previewMessages = new ArrayList<>(res.messages);
+                            previewMessages.removeIf(message -> message instanceof TLRPC.TL_messageEmpty || message.id <= 0);
+                            messageObjects.clear();
+                            if (!previewMessages.isEmpty()) {
+                                Collections.sort(previewMessages, Comparator.comparingInt(msg -> msg.id));
+                                final TLRPC.Message lastMessage = previewMessages.get(previewMessages.size() - 1);
+                                if (message_id > 0 && lastMessage.id != message_id) {
+                                    done(false);
+                                    return;
+                                }
                                 final long grouped_id = lastMessage.grouped_id;
                                 if (grouped_id != 0) {
-                                    for (TLRPC.Message message : res.messages) {
+                                    for (TLRPC.Message message : previewMessages) {
                                         if (message.grouped_id == grouped_id) {
                                             messageObjects.add(new MessageObject(currentAccount, message, false, true));
                                         }
@@ -384,10 +413,8 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
                                     messageObjects.add(new MessageObject(currentAccount, lastMessage, false, true));
                                 }
 
-                                if (!messageObjects.isEmpty()) {
-                                    done(false);
-                                }
                             }
+                            done(false);
                         } else {
                             if (thisSearchId != searchId) return;
                             done(true);
@@ -400,6 +427,8 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         public void fetchChannelMsg(TLRPC.ChatFull chatFull) {
             if (chatFull == null || chatFull.linked_chat_id == 0) {
                 searchId++;
+                channel_id = 0;
+                message_id = 0;
                 loaded = true;
                 messageObjects.clear();
                 done(false);
@@ -422,8 +451,9 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             loading = false;
             loaded = true;
             this.error = error;
-            for (Runnable callback : callbacks) callback.run();
+            ArrayList<Runnable> completedCallbacks = new ArrayList<>(callbacks);
             callbacks.clear();
+            for (Runnable callback : completedCallbacks) callback.run();
         }
     }
 

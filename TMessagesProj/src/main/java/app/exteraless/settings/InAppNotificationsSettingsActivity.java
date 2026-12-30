@@ -20,7 +20,7 @@ import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
 import tw.nekomimi.nekogram.ui.cells.HeaderCell;
 
 /** Настройки встроенных уведомлений в приложении (бывший плагин in_app_notifications). */
-public class InAppNotificationsSettingsActivity extends BaseNekoSettingsActivity {
+public class InAppNotificationsSettingsActivity extends MateriallessSectionSettingsActivity {
 
     private static final int HEADER = 0;
     private static final int SWITCH = 1;

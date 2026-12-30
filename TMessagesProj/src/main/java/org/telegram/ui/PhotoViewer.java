@@ -463,7 +463,18 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         private ActionBarMenu headerMenu;
         private boolean materialHeader;
         private boolean materialProfileHeader;
+        private int materialHeaderStyle, materialOutline;
+        private CounterView materialPickerCounter;
         private int materialSurface;
+
+        public void setMaterialPickerCounter(CounterView counter) {
+            if (materialPickerCounter != counter) {
+                if (materialPickerCounter != null) materialPickerCounter.headerContainer = null;
+                materialPickerCounter = counter;
+                if (counter != null) counter.headerContainer = this;
+                requestLayout();
+            }
+        }
         private final Paint platePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF plateRect = new RectF();
         private int leftInset;
@@ -488,6 +499,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                         platePaint.setColor(materialSurface);
                         plateRect.set(0, top, getWidth(), top + h);
                         canvas.drawRoundRect(plateRect, h / 2f, h / 2f, platePaint);
+                        ChatHeaderUiHelper.drawHeaderOutline(canvas, platePaint, plateRect, h / 2f, materialOutline, 1f);
                     }
                 }
             };
@@ -530,10 +542,13 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             container.addView(subtitleTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 20, centered() ? Gravity.CENTER_HORIZONTAL | Gravity.TOP : Gravity.LEFT | Gravity.TOP, centered() ? 0 : 16, 0, 0, 0));
         }
 
-        public void setMaterialHeader(boolean enabled, boolean profile, int surface, int text, int secondary) {
-            boolean profileChanged = materialProfileHeader != profile;
+        public void setMaterialHeader(boolean enabled, boolean profile, int surface, int text, int secondary, int outline) {
+            int style = ChatHeaderUiHelper.getHeaderStyle();
+            boolean profileChanged = materialProfileHeader != profile || materialHeaderStyle != style;
             materialProfileHeader = profile;
+            materialHeaderStyle = style;
             materialSurface = surface;
+            materialOutline = outline;
             for (SimpleTextView title : titleTextView) {
                 title.setTextColor(enabled ? text : Color.WHITE);
             }
@@ -763,6 +778,20 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             int rightInset = materialHeader ? Math.max(leftInset,
                     (headerMenu != null && headerMenu.getVisibility() == View.VISIBLE ? headerMenu.getMeasuredWidth() : 0)
                             + dp(materialProfileHeader ? 18 : 6)) : 0;
+            if (materialHeader && ChatHeaderUiHelper.getHeaderStyle() != 0) {
+                int size = dp(materialProfileHeader ? 48 : 44);
+                int edge = ChatHeaderUiHelper.getEdgeMargin();
+                int gap = ChatHeaderUiHelper.getRightGap();
+                leftInset = edge + size + ChatHeaderUiHelper.getLeftGap();
+                int menuWidth = headerMenu != null && headerMenu.getVisibility() == View.VISIBLE ? headerMenu.getMeasuredWidth() : 0;
+                rightInset = Math.max(leftInset, menuWidth + edge + gap - (dp(54) - size));
+            }
+            if (materialPickerCounter != null && materialPickerCounter.getVisibility() == View.VISIBLE
+                    && materialPickerCounter.occupiesHeader()) {
+                int counterInset = ChatHeaderUiHelper.getHeaderStyle() == 0 ? dp(69 + 11)
+                        : ChatHeaderUiHelper.getEdgeMargin() + dp(48) + ChatHeaderUiHelper.getRightGap() * 2;
+                rightInset = Math.max(rightInset, counterInset + materialPickerCounter.getPillWidth());
+            }
             container.measure(MeasureSpec.makeMeasureSpec(Math.max(0, width - leftInset - rightInset), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(Math.max(0, height - t), MeasureSpec.EXACTLY));
             setMeasuredDimension(width, height);
@@ -1109,7 +1138,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     private boolean maskPaintViewEraser;
     private MaskPaintView maskPaintView;
     private boolean maskPaintViewShuttingDown;
-    private AlertDialog visibleDialog;
+    private Dialog visibleDialog;
     private CaptionTextViewSwitcher captionTextViewSwitcher;
     private FrameLayout adButtonView;
     private TextView adButtonTextView;
@@ -2556,6 +2585,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         private RectF rect;
         private int currentCount = 0;
         private float rotation;
+        private boolean materialHeader;
+        private int materialSurface, materialInk;
+        private PhotoViewerActionBarContainer headerContainer;
 
         public CounterView(Context context) {
             super(context);
@@ -2578,7 +2610,31 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         @Keep
         @Override
         public void setScaleX(float scaleX) {
+            boolean occupied = occupiesHeader();
             super.setScaleX(scaleX);
+            if (headerContainer != null && occupied != occupiesHeader()) headerContainer.requestLayout();
+            invalidate();
+        }
+
+        @Override
+        public void setVisibility(int visibility) {
+            boolean changed = getVisibility() != visibility;
+            super.setVisibility(visibility);
+            if (changed && headerContainer != null) headerContainer.requestLayout();
+        }
+
+        public boolean occupiesHeader() {
+            return currentCount > 0 || getScaleX() > .01f;
+        }
+
+        public int getPillWidth() {
+            return Math.max(width + dp(20), dp(30));
+        }
+
+        public void setMaterialHeaderColors(boolean enabled, int surface, int ink) {
+            materialHeader = enabled;
+            materialSurface = surface;
+            materialInk = ink;
             invalidate();
         }
 
@@ -2627,22 +2683,28 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
             animatorSet.setDuration(180);
             animatorSet.start();
-            requestLayout();
             currentCount = value;
+            requestLayout();
+            if (headerContainer != null) headerContainer.requestLayout();
         }
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            super.onMeasure(MeasureSpec.makeMeasureSpec(Math.max(width + dp(20), dp(30)), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(40), MeasureSpec.EXACTLY));
+            super.onMeasure(MeasureSpec.makeMeasureSpec(getPillWidth(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(40), MeasureSpec.EXACTLY));
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
             int cy = getMeasuredHeight() / 2;
-            paint.setAlpha(255);
-            rect.set(dp(1), cy - dp(14), getMeasuredWidth() - dp(1), cy + dp(14));
-            canvas.drawRoundRect(rect, dp(15), dp(15), paint);
+            paint.setColor(materialHeader ? materialSurface : Color.WHITE);
+            paint.setStyle(materialHeader ? Paint.Style.FILL : Paint.Style.STROKE);
+            int halfHeight = dp(materialHeader ? 20 : 14);
+            rect.set(dp(1), cy - halfHeight, getMeasuredWidth() - dp(1), cy + halfHeight);
+            canvas.drawRoundRect(rect, halfHeight, halfHeight, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setColor(materialHeader ? materialInk : Color.WHITE);
             if (staticLayout != null) {
+                textPaint.setColor(materialHeader ? materialInk : Color.WHITE);
                 textPaint.setAlpha((int) ((1.0f - rotation) * 255));
                 canvas.save();
                 canvas.translate((getMeasuredWidth() - width) / 2, (getMeasuredHeight() - height) / 2 + dpf2(0.2f) + rotation * dp(5));
@@ -3590,6 +3652,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         }
 
         protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+            if (sharedHeaderMoving && child == actionBar) return false;
             View overlay = textSelectionHelper.getOverlayView(windowView.getContext());
             if (child == overlay || child == stickerMakerBackgroundView) {
                 return false;
@@ -5613,31 +5676,35 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     }
                     AlertDialog.Builder builder = new AlertDialog.Builder(parentActivity);
                     String text = placeProvider.getDeleteMessageString();
+                    String title;
+                    String deleteMessageText;
                     if (text != null) {
-                        builder.setTitle(getString("AreYouSureDeletePhotoTitle", R.string.AreYouSureDeletePhotoTitle));
-                        builder.setMessage(text);
+                        title = getString("AreYouSureDeletePhotoTitle", R.string.AreYouSureDeletePhotoTitle);
+                        deleteMessageText = text;
                     } else if (isEmbedVideo || currentFileLocationVideo != null && currentFileLocationVideo != currentFileLocation || currentMessageObject != null && currentMessageObject.isVideo()) {
-                        builder.setTitle(getString("AreYouSureDeleteVideoTitle", R.string.AreYouSureDeleteVideoTitle));
+                        title = getString("AreYouSureDeleteVideoTitle", R.string.AreYouSureDeleteVideoTitle);
                         if (isChannel) {
-                            builder.setMessage(LocaleController.formatString("AreYouSureDeleteVideoEveryone", R.string.AreYouSureDeleteVideoEveryone));
+                            deleteMessageText = LocaleController.formatString("AreYouSureDeleteVideoEveryone", R.string.AreYouSureDeleteVideoEveryone);
                         } else {
-                            builder.setMessage(LocaleController.formatString("AreYouSureDeleteVideo", R.string.AreYouSureDeleteVideo));
+                            deleteMessageText = LocaleController.formatString("AreYouSureDeleteVideo", R.string.AreYouSureDeleteVideo);
                         }
                     } else if (currentMessageObject != null && currentMessageObject.isGif()) {
-                        builder.setTitle(getString("AreYouSureDeleteGIFTitle", R.string.AreYouSureDeleteGIFTitle));
+                        title = getString("AreYouSureDeleteGIFTitle", R.string.AreYouSureDeleteGIFTitle);
                         if (isChannel) {
-                            builder.setMessage(LocaleController.formatString("AreYouSureDeleteGIFEveryone", R.string.AreYouSureDeleteGIFEveryone));
+                            deleteMessageText = LocaleController.formatString("AreYouSureDeleteGIFEveryone", R.string.AreYouSureDeleteGIFEveryone);
                         } else {
-                            builder.setMessage(LocaleController.formatString("AreYouSureDeleteGIF", R.string.AreYouSureDeleteGIF));
+                            deleteMessageText = LocaleController.formatString("AreYouSureDeleteGIF", R.string.AreYouSureDeleteGIF);
                         }
                     } else {
-                        builder.setTitle(getString("AreYouSureDeletePhotoTitle", R.string.AreYouSureDeletePhotoTitle));
+                        title = getString("AreYouSureDeletePhotoTitle", R.string.AreYouSureDeletePhotoTitle);
                         if (isChannel) {
-                            builder.setMessage(LocaleController.formatString("AreYouSureDeletePhotoEveryone", R.string.AreYouSureDeletePhotoEveryone));
+                            deleteMessageText = LocaleController.formatString("AreYouSureDeletePhotoEveryone", R.string.AreYouSureDeletePhotoEveryone);
                         } else {
-                            builder.setMessage(LocaleController.formatString("AreYouSureDeletePhoto", R.string.AreYouSureDeletePhoto));
+                            deleteMessageText = LocaleController.formatString("AreYouSureDeletePhoto", R.string.AreYouSureDeletePhoto);
                         }
                     }
+                    builder.setTitle(title);
+                    builder.setMessage(deleteMessageText);
 
                     final boolean[] deleteForAll = new boolean[1];
                     if (currentMessageObject != null && !currentMessageObject.scheduled) {
@@ -5688,7 +5755,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                             }
                         }
                     }
-                    builder.setPositiveButton(getString("Delete", R.string.Delete), (dialogInterface, i) -> {
+                    Runnable deletePhoto = () -> {
                         if (!placeProvider.onDeletePhoto(currentIndex)) {
                             closePhoto(false, false);
                             return;
@@ -5787,7 +5854,46 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                                 setImageIndex(index);
                             }
                         }
-                    });
+                    };
+                    // This redesign is only for profile photos, not shared messages or documents.
+                    if (app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                            && imagesArr.isEmpty() && !avatarsArr.isEmpty() && avatarsDialogId != 0
+                            && currentIndex >= 0 && currentIndex < avatarsArr.size()
+                            && currentIndex < imagesArrLocations.size()) {
+                        final int account = currentAccount, index = currentIndex;
+                        final long accountOwner = UserConfig.getInstance(account).getClientUserId(), peer = avatarsDialogId;
+                        final PhotoViewerProvider provider = placeProvider;
+                        final TLRPC.Photo photo = avatarsArr.get(index);
+                        final ImageLocation location = imagesArrLocations.get(index);
+                        final boolean currentSet = isCurrentAvatarSet();
+                        app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                                parentActivity, resourcesProvider, title);
+                        sheet.addSubtitle(deleteMessageText);
+                        sheet.addConfirmationButtons(getString("Cancel", R.string.Cancel), getString("Delete", R.string.Delete), true, () -> {
+                            // Never delete a replacement avatar after an asynchronous list refresh.
+                            if (!isVisible || parentActivity == null || placeProvider != provider
+                                    || currentAccount != account || UserConfig.getInstance(account).getClientUserId() != accountOwner
+                                    || avatarsDialogId != peer || !imagesArr.isEmpty() || currentIndex != index
+                                    || index >= avatarsArr.size() || index >= imagesArrLocations.size()
+                                    || index >= imagesArrMessages.size()) return;
+                            TLRPC.Photo displayedPhoto = avatarsArr.get(index);
+                            boolean samePhoto = photo != null && photo.id != 0
+                                    ? displayedPhoto != null && displayedPhoto.id == photo.id
+                                    : location == imagesArrLocations.get(index);
+                            if (!samePhoto || currentSet != isCurrentAvatarSet()) return;
+                            if (!canEditAvatar || peer < 0 && !currentSet
+                                    && !MessageObject.canDeleteMessage(account, false, imagesArrMessages.get(index),
+                                    MessagesController.getInstance(account).getChat(-peer))) return;
+                            deletePhoto.run();
+                        });
+                        if (windowLayoutParams != null && (windowLayoutParams.flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
+                                && sheet.getWindow() != null) {
+                            sheet.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                        }
+                        showViewerDialog(sheet, sheet::show);
+                        return;
+                    }
+                    builder.setPositiveButton(getString("Delete", R.string.Delete), (dialogInterface, i) -> deletePhoto.run());
                     builder.setNegativeButton(getString("Cancel", R.string.Cancel), null);
                     AlertDialog alertDialog = builder.create();
                     showAlertDialog(builder);
@@ -6259,6 +6365,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             if (currentMessageObject != null && currentMessageObject.isSponsored()) {
                 openAdsMenu();
             } else if (actionBar.actionBarMenuOnItemClick.canOpenMenu()) {
+                if (avatarsDialogId != 0) app.exteraless.appearance.TapFeedback.perform(v);
                 menuItem.toggleSubMenu();
             }
         });
@@ -6357,6 +6464,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         menuItem.setSubMenuDelegate(new ActionBarMenuItem.ActionBarSubMenuItemDelegate() {
             @Override
             public void onShowSubMenu() {
+                // Both ordinary clicks and ActionBarMenuItem hold-to-open reach here.
+                // The shared feedback helper deduplicates the click and open callbacks.
+                if (avatarsDialogId != 0) app.exteraless.appearance.TapFeedback.perform(menuItem);
                 if (parentFragment == null || parentFragment.getParentLayout() == null) {
                     menuItem.hideSubItem(gallery_menu_set_photo);
                 }
@@ -7987,6 +8097,32 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             if (showCaptionTranslate) {
                 addTranslateCommentOption(options, LlmConfig.llmIsDefaultProvider() ? R.drawable.magic_stick_solar : R.drawable.ic_translate, getString(R.string.TranslateMessage) + ' ' + "(" + languageText + ")", 0);
             }
+            if (!canEdit && !canReplace && !multipleSelected && isCurrentVideo && !muteVideo
+                    && currentEditMode == EDIT_MODE_NONE && parentAlert != null
+                    && currentObject instanceof MediaController.PhotoEntry entry
+                    && !isCaptionOpen() && captionEdit.getText().length() == 0
+                    && (editState == null || (editState.cropState == null || editState.cropState.isEmpty())
+                            && editState.savedFilterState == null && editState.paintPath == null && editState.croppedPaintPath == null
+                            && (editState.mediaEntities == null || editState.mediaEntities.isEmpty())
+                            && (editState.croppedMediaEntities == null || editState.croppedMediaEntities.isEmpty()))
+                    && parentAlert.canSendGalleryRound(entry)) {
+                final ChatAttachAlert alert = parentAlert;
+                final PhotoViewerProvider provider = placeProvider;
+                final int index = currentIndex;
+                options.add(R.drawable.input_video, app.exteraless.media.GalleryRoundComposer.title(), () -> {
+                    java.util.function.BooleanSupplier current = () -> isVisible() && parentAlert == alert && provider == placeProvider
+                            && currentIndex == index && index < imagesArrLocals.size() && imagesArrLocals.get(index) == entry;
+                    if (!current.getAsBoolean()) return;
+                    VideoEditedInfo initial = getCurrentVideoEditedInfo();
+                    if (!app.exteraless.media.GalleryRoundComposer.compatibleInitial(initial)) return;
+                    alert.showGalleryRoundEditor(entry, initial, current, () -> {
+                        if (current.getAsBoolean()) {
+                            doneButtonPressed = true;
+                            closePhoto(closePhotoAfterSelectWithAnimation, false);
+                        }
+                    });
+                });
+            }
             options
                 .addIf(showSendAsFile, R.drawable.msg_sendfile, getString(multipleSelected ? R.string.SendAsFiles : R.string.SendAsFile), () -> sendPressed(!silentByDefault, 0, 0, false, true, false))
                 .addIf(canReplace, R.drawable.msg_send, getString(R.string.SendAsNewPhoto), () -> sendPressed(!silentByDefault, 0, 0))
@@ -8348,7 +8484,20 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         WindowManager manager = (WindowManager) ApplicationLoader.applicationContext.getSystemService(Activity.WINDOW_SERVICE);
         int rotation = manager.getDefaultDisplay().getRotation();
 
-        checkImageView = new CheckBox(containerView.getContext(), R.drawable.selectphoto_large);
+        checkImageView = new CheckBox(containerView.getContext(), R.drawable.selectphoto_large) {
+            @Override
+            protected void onDraw(Canvas canvas) {
+                if (materialPickerHeaderStyled) {
+                    // Same native check state and animation inside a full-size header button.
+                    canvas.save();
+                    canvas.scale(.72f, .72f, getWidth() / 2f, getHeight() / 2f);
+                    super.onDraw(canvas);
+                    canvas.restore();
+                } else {
+                    super.onDraw(canvas);
+                }
+            }
+        };
         checkImageView.setDrawBackground(true);
         checkImageView.setHasBorder(true);
         checkImageView.setSize(34);
@@ -10171,6 +10320,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     private void onHideView() {
+        finishSharedProfileHeader(true);
         if (parentActivity instanceof LaunchActivity) {
             LaunchActivity launchActivity = (LaunchActivity) parentActivity;
             launchActivity.removeOnUserLeaveHintListener(onUserLeaveHintListener);
@@ -10785,7 +10935,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         boolean expressive = app.exteraless.features.BuiltInFeatures.expressiveSettings();
         var tones = app.exteraless.settingslist.ExpressiveStyle.media(resourcesProvider);
         updateMediaSelectionColors(expressive, tones);
-        if (isVisible() && actionBarContainer != null && useMaterialProfileViewer()) {
+        if (isVisible() && actionBarContainer != null && (useMaterialProfileViewer() || useMaterialMediaHeader() || materialPickerHeaderStyled || useMaterialPickerHeader())) {
             checkActionBarStyle();
         }
         if (pollAttachButtons != null) pollAttachButtons.setColors(tones.hero, tones.text);
@@ -11296,25 +11446,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                         return;
                     }
                     FileLog.e(e);
-                    if (!menuItem.isSubItemVisible(gallery_menu_openin)) {
-                        return;
-                    }
-                    if (currentMessageObject != null && currentMessageObject.isGif() && NekoConfig.takeGIFasVideo.Bool()) {
-                        return;
-                    }
-                    AlertDialog.Builder builder = new AlertDialog.Builder(parentActivity, resourcesProvider);
-                    builder.setTitle(getString(R.string.NagramX));
-                    builder.setMessage(getString(R.string.CantPlayVideo));
-                    builder.setPositiveButton(getString("Open", R.string.Open), (dialog, which) -> {
-                        try {
-                            AndroidUtilities.openForView(currentMessageObject, parentActivity, resourcesProvider, true);
-                            closePhoto(false, false);
-                        } catch (Exception e1) {
-                            FileLog.e(e1);
-                        }
-                    });
-                    builder.setNegativeButton(getString("Cancel", R.string.Cancel), null);
-                    showAlertDialog(builder);
+                    showVideoPlaybackFailure(player);
                 }
 
                 @Override
@@ -12123,7 +12255,98 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         getCaptionView().editText.getEditText().setAllowTextEntitiesIntersection(supportsSendingNewEntities());
     }
 
+    private boolean canOfferExternalVideoFallback(MessageObject message) {
+        // The gallery's open-in item is not an authorization check. Never offer
+        // a read URI for secret, expiring, protected or paid/revealed media here.
+        return message != null && message.messageOwner != null && message.currentAccount == currentAccount
+                && menuItem != null && menuItem.isSubItemVisible(gallery_menu_openin)
+                && !(message.isGif() && NekoConfig.takeGIFasVideo.Bool())
+                && !DialogObject.isEncryptedDialog(message.getDialogId()) && !message.isSecretMedia()
+                && !message.isEphemeralAndNotWelcome()
+                && !(message.messageOwner.ttl != 0 && message.messageOwner.ttl < 60 * 60)
+                && !MessagesController.getInstance(currentAccount).isPeerNoForwards(message.getDialogId())
+                && !message.messageOwner.noforwards && !message.hasRevealedExtendedMedia();
+    }
+
+    private void showVideoPlaybackFailure(VideoPlayer player) {
+        final Activity activity = parentActivity;
+        final MessageObject message = currentMessageObject;
+        if (activity == null || activity.isFinishing() || activity.isDestroyed() || !isVisibleOrAnimating
+                || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter
+                || !canOfferExternalVideoFallback(message)
+                || visibleDialog != null && visibleDialog.isShowing()) return;
+        final int account = currentAccount, index = currentIndex;
+        final long owner = UserConfig.getInstance(account).getClientUserId();
+        final PhotoViewerProvider provider = placeProvider;
+        final boolean[] handled = {false};
+        Runnable confirm = () -> {
+            if (handled[0]) return;
+            handled[0] = true;
+            if (parentActivity != activity || activity.isFinishing() || activity.isDestroyed()
+                    || !isVisible() || !isVisibleOrAnimating || placeProvider != provider
+                    || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter
+                    || videoPlayer != player || currentMessageObject != message
+                    || currentAccount != account || currentIndex != index || owner <= 0
+                    || UserConfig.getInstance(account).getClientUserId() != owner
+                    || !canOfferExternalVideoFallback(message)) return;
+            try {
+                // Keep the native FileProvider, read-only URI grant and MIME
+                // restrictions; never open anything until the explicit choice.
+                if (AndroidUtilities.openForView(message, activity, resourcesProvider, true)) {
+                    closePhoto(false, false);
+                } else {
+                    showDownloadAlert();
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        };
+        final CharSequence title = getString(R.string.MateriallessVideoPlaybackFailed);
+        final CharSequence subtitle = getString(R.string.MateriallessVideoPlaybackExternalPrompt);
+        final CharSequence cancel = getString(R.string.Cancel), open = getString(R.string.Open);
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    activity, resourcesProvider, title);
+            sheet.addSubtitle(subtitle);
+            sheet.addConfirmationButtons(cancel, open, false, confirm);
+            sheet.setOnHideListener(di -> handled[0] = true);
+            if (windowLayoutParams != null && (windowLayoutParams.flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
+                    && sheet.getWindow() != null) {
+                sheet.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+            showViewerDialog(sheet, sheet::show);
+            if (visibleDialog != sheet || !sheet.isShowing()) {
+                handled[0] = true;
+                if (visibleDialog == sheet) visibleDialog = null;
+            }
+            return;
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity, resourcesProvider);
+        builder.setTitle(title);
+        builder.setMessage(subtitle);
+        builder.setPositiveButton(open, (di, which) -> confirm.run());
+        builder.setNegativeButton(cancel, null);
+        builder.setOnPreDismissListener(di -> handled[0] = true);
+        AlertDialog dialog = builder.create();
+        if (windowLayoutParams != null && (windowLayoutParams.flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
+                && dialog.getWindow() != null) {
+            dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
+        showViewerDialog(dialog, builder::show);
+        if (visibleDialog != dialog || !dialog.isShowing()) {
+            handled[0] = true;
+            if (visibleDialog == dialog) visibleDialog = null;
+        }
+    }
+
     public void showAlertDialog(AlertDialog.Builder builder) {
+        if (parentActivity == null) {
+            return;
+        }
+        showViewerDialog(builder.create(), builder::show);
+    }
+
+    private void showViewerDialog(Dialog dialog, Runnable show) {
         if (parentActivity == null) {
             return;
         }
@@ -12136,10 +12359,14 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             FileLog.e(e);
         }
         try {
-            visibleDialog = builder.show();
+            visibleDialog = dialog;
             visibleDialog.setCanceledOnTouchOutside(true);
-            visibleDialog.setOnDismissListener(dialog -> visibleDialog = null);
+            visibleDialog.setOnDismissListener(dismissed -> {
+                if (dismissed == visibleDialog) visibleDialog = null;
+            });
+            show.run();
         } catch (Exception e) {
+            if (visibleDialog == dialog) visibleDialog = null;
             FileLog.e(e);
         }
     }
@@ -16380,7 +16607,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         fancyShadows = editing && setAvatarFor == null || sendPhotoType == SELECT_TYPE_STICKER;
         actionBar.setBackgroundColor(sendPhotoTypeIsPollMedia || fancyShadows || setAvatarFor != null ? 0 : Theme.ACTION_BAR_PHOTO_VIEWER_COLOR);
         checkActionBarStyle();
-        actionBarContainer.setTextShadows(fancyShadows);
+        actionBarContainer.setTextShadows(fancyShadows && !useMaterialPickerHeader());
         navigationBar.setVisibility(fancyShadows && sendPhotoType != SELECT_TYPE_STICKER ? View.GONE : View.VISIBLE);
         if (currentEditMode == EDIT_MODE_NONE) {
             navigationBar.setBackgroundColor(useMaterialProfileViewer()
@@ -16402,8 +16629,161 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     private boolean useMaterialMediaHeader() {
-        return !editing && !sendPhotoTypeIsPollMedia && !imagesArr.isEmpty()
+        // Rich messages and Instant View supply page blocks rather than message
+        // objects. Cached media uses a read-only local list, not the send picker.
+        return !editing && !sendPhotoTypeIsPollMedia
+                && (!imagesArr.isEmpty() || pageBlocksAdapter != null
+                    || sendPhotoType == SELECT_TYPE_NO_SELECT && !imagesArrLocals.isEmpty())
                 && app.exteraless.features.BuiltInFeatures.expressiveSettings();
+    }
+
+    private boolean useMaterialPickerHeader() {
+        return !imagesArrLocals.isEmpty() && !sendPhotoTypeIsPollMedia && !sendPhotoTypeIsGif
+                && setAvatarFor == null && !isDocumentsPicker
+                && (sendPhotoType == 0 || sendPhotoType == 2 || sendPhotoType == 4 || sendPhotoType == 5)
+                && app.exteraless.features.BuiltInFeatures.expressiveSettings();
+    }
+
+    private boolean materialPickerHeaderStyled;
+
+    private void updatePickerHeaderControls(boolean enabled, int surface, int text, int outline) {
+        materialPickerHeaderStyled = enabled;
+        if (checkImageView == null || photosCounterView == null) return;
+        checkImageView.setBackground(enabled ? createProfileHeaderCircle(surface, text, outline) : null);
+        checkImageView.setSize(enabled ? 48 : 34);
+        checkImageView.setUncheckedColors(enabled ? Color.TRANSPARENT : 0x44000000,
+                enabled ? text : Color.WHITE);
+        photosCounterView.setMaterialHeaderColors(enabled, surface, text);
+        FrameLayout.LayoutParams check = (FrameLayout.LayoutParams) checkImageView.getLayoutParams();
+        int size = dp(enabled ? 48 : 34);
+        int right = enabled && ChatHeaderUiHelper.getHeaderStyle() != 0
+                ? ChatHeaderUiHelper.getEdgeMargin() : dp(enabled ? 13 : 11);
+        int top = (ActionBar.getCurrentActionBarHeight() - size) / 2
+                + (isStatusBarVisible() ? AndroidUtilities.statusBarHeight : 0);
+        if (check.width != size || check.height != size || check.rightMargin != right || check.topMargin != top) {
+            check.width = check.height = size;
+            check.rightMargin = right;
+            check.topMargin = top;
+            checkImageView.setLayoutParams(check);
+        }
+        FrameLayout.LayoutParams counter = (FrameLayout.LayoutParams) photosCounterView.getLayoutParams();
+        right = enabled && ChatHeaderUiHelper.getHeaderStyle() != 0
+                ? ChatHeaderUiHelper.getEdgeMargin() + dp(48) + ChatHeaderUiHelper.getRightGap() : dp(enabled ? 69 : 64);
+        if (counter.rightMargin != right) {
+            counter.rightMargin = right;
+            photosCounterView.setLayoutParams(counter);
+        }
+    }
+
+    // The gallery and viewer live in different windows. Draw one travelling set of
+    // chrome above the photo transition, rather than fading two independent action bars.
+    // These are the real themed viewer controls (no screenshots or extra hit targets).
+    private View[] sharedProfileHeader;
+    private ProfileActivity sharedHeaderProfile;
+    private float sharedViewerHeaderAlpha;
+    private boolean sharedHeaderMoving;
+    private float sharedHeaderProgress;
+    private final RectF sharedHeaderSourceBack = new RectF(), sharedHeaderSourceMore = new RectF();
+    private final RectF sharedHeaderTargetBack = new RectF(), sharedHeaderTargetMore = new RectF(), sharedHeaderTargetTitle = new RectF();
+    private final int[] sharedHeaderLocation = new int[2], sharedHeaderOrigin = new int[2];
+
+    private boolean getSharedHeaderBounds(View view, RectF out) {
+        if (view == null || !view.isAttachedToWindow() || view.getWidth() <= 0 || view.getHeight() <= 0) return false;
+        view.getLocationOnScreen(sharedHeaderLocation);
+        windowView.getLocationOnScreen(sharedHeaderOrigin);
+        final int x = sharedHeaderLocation[0] - sharedHeaderOrigin[0];
+        final int y = sharedHeaderLocation[1] - sharedHeaderOrigin[1];
+        out.set(x, y, x + view.getWidth(), y + view.getHeight());
+        return true;
+    }
+
+    private boolean beginSharedProfileHeader(boolean opening) {
+        if (!useMaterialProfileViewer() || !(parentFragment instanceof ProfileActivity)
+                || windowView == null || actionBar == null || menuItem == null || actionBarContainer == null
+                || menuItem.getVisibility() != View.VISIBLE) return false;
+        ProfileActivity profile = (ProfileActivity) parentFragment;
+        View[] source = opening ? profile.getPhotoViewerSharedHeaderViews() : sharedProfileHeader;
+        if (!opening && profile != sharedHeaderProfile) return false;
+        if (source == null || !getSharedHeaderBounds(source[1], sharedHeaderSourceBack)
+                || !getSharedHeaderBounds(source[2], sharedHeaderSourceMore)
+                || !getSharedHeaderBounds(actionBarBackButton, sharedHeaderTargetBack)
+                || !getSharedHeaderBounds(menuItem, sharedHeaderTargetMore)
+                || !getSharedHeaderBounds(actionBarContainer.container, sharedHeaderTargetTitle)) return false;
+        if (opening) {
+            sharedProfileHeader = source;
+            sharedHeaderProfile = profile;
+            profile.setPhotoViewerHeaderBorrowed(source[0], true);
+        }
+        // Both children have a centered 48dp plate in their touch targets. At the
+        // source its plate was 46dp, so interpolate its size without shrinking the glyph
+        // or distorting the circle on differently sized hit targets.
+        sharedViewerHeaderAlpha = opening ? 1f
+                : actionBar.getVisibility() == View.VISIBLE ? actionBar.getAlpha() : 0f;
+        sharedHeaderMoving = true;
+        containerView.invalidate();
+        setSharedProfileHeaderProgress(opening ? 0f : 1f);
+        return true;
+    }
+
+    private void setSharedProfileHeaderProgress(float progress) {
+        if (!sharedHeaderMoving) return;
+        sharedHeaderProgress = Utilities.clamp01(progress);
+        windowView.invalidate();
+    }
+
+    private void finishSharedProfileHeader(boolean closed) {
+        if (sharedHeaderMoving) {
+            sharedHeaderMoving = false;
+            if (containerView != null) containerView.invalidate();
+        }
+        if (closed && sharedProfileHeader != null) {
+            sharedHeaderProfile.setPhotoViewerHeaderBorrowed(sharedProfileHeader[0], false);
+            sharedProfileHeader = null;
+            sharedHeaderProfile = null;
+        }
+        if (windowView != null) windowView.invalidate();
+    }
+
+    private void drawSharedProfileHeaderButton(Canvas canvas, View child, RectF from, RectF to) {
+        float t = sharedHeaderProgress;
+        float scale = AndroidUtilities.lerp(46f / 48f, 1f, t);
+        canvas.save();
+        canvas.translate(AndroidUtilities.lerp(from.centerX(), to.centerX(), t),
+                AndroidUtilities.lerp(from.centerY(), to.centerY(), t));
+        canvas.scale(scale, scale);
+        canvas.translate(-child.getWidth() / 2f, -child.getHeight() / 2f);
+        child.draw(canvas);
+        canvas.restore();
+    }
+
+    private void drawSharedProfileHeader(Canvas canvas) {
+        if (!sharedHeaderMoving) return;
+        final float controlsAlpha = AndroidUtilities.lerp(1f, sharedViewerHeaderAlpha, sharedHeaderProgress);
+        final int save = canvas.save();
+        if (controlsAlpha < 1f) {
+            canvas.saveLayerAlpha(0, 0, windowView.getWidth(),
+                    Math.max(sharedHeaderTargetBack.bottom, sharedHeaderSourceBack.bottom) + dp(8),
+                    Math.round(255f * controlsAlpha));
+        }
+        drawSharedProfileHeaderButton(canvas, actionBarBackButton, sharedHeaderSourceBack, sharedHeaderTargetBack);
+        drawSharedProfileHeaderButton(canvas, menuItem, sharedHeaderSourceMore, sharedHeaderTargetMore);
+        canvas.restoreToCount(save);
+        // Expanded profile photos have no middle pill. Reveal the viewer's one pill
+        // between the travelling controls rather than introducing a second header.
+        final float t = sharedHeaderProgress;
+        if (t <= 0f) return;
+        final float alpha = sharedViewerHeaderAlpha * t * t * (3f - 2f * t);
+        final float radius = dp(24) * AndroidUtilities.lerp(46f / 48f, 1f, t);
+        final float left = AndroidUtilities.lerp(sharedHeaderSourceBack.centerX(), sharedHeaderTargetBack.centerX(), t) + radius;
+        final float right = AndroidUtilities.lerp(sharedHeaderSourceMore.centerX(), sharedHeaderTargetMore.centerX(), t) - radius;
+        if (right <= left) return;
+        canvas.save();
+        canvas.clipRect(left, sharedHeaderTargetTitle.top, right, sharedHeaderTargetTitle.bottom);
+        canvas.translate(sharedHeaderTargetTitle.left, sharedHeaderTargetTitle.top);
+        canvas.saveLayerAlpha(0, 0, sharedHeaderTargetTitle.width(), sharedHeaderTargetTitle.height(), Math.round(255f * alpha));
+        actionBarContainer.container.draw(canvas);
+        canvas.restore();
+        canvas.restore();
     }
 
     private boolean useMaterialProfileViewer() {
@@ -16413,7 +16793,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 && app.exteraless.features.BuiltInFeatures.expressiveSettings();
     }
 
-    private Drawable createMediaHeaderCircle(int surface, int text) {
+    private Drawable createMediaHeaderCircle(int surface, int text, int outline) {
+        if (outline != 0) return createOutlinedHeaderCircle(surface, text, outline, 44);
         final android.graphics.drawable.LayerDrawable plate = new android.graphics.drawable.LayerDrawable(
                 new Drawable[]{Theme.createSimpleSelectorCircleDrawable(dp(44), surface, Theme.multAlpha(text, .12f))});
         plate.setLayerSize(0, dp(44), dp(44));
@@ -16421,11 +16802,26 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         return plate;
     }
 
-    private Drawable createProfileHeaderCircle(int surface, int text) {
+    private Drawable createProfileHeaderCircle(int surface, int text, int outline) {
+        if (outline != 0) return createOutlinedHeaderCircle(surface, text, outline, 48);
         final android.graphics.drawable.LayerDrawable plate = new android.graphics.drawable.LayerDrawable(
                 new Drawable[]{Theme.createSimpleSelectorCircleDrawable(dp(48), surface, Theme.multAlpha(text, .12f))});
         plate.setLayerSize(0, dp(48), dp(48));
         plate.setLayerGravity(0, Gravity.CENTER);
+        return plate;
+    }
+
+    private Drawable createOutlinedHeaderCircle(int surface, int text, int outline, int size) {
+        GradientDrawable ring = new GradientDrawable();
+        ring.setShape(GradientDrawable.OVAL);
+        ring.setColor(Color.TRANSPARENT);
+        ring.setStroke(dp(1), outline);
+        android.graphics.drawable.LayerDrawable plate = new android.graphics.drawable.LayerDrawable(new Drawable[]{
+                Theme.createSimpleSelectorCircleDrawable(dp(size), surface, Theme.multAlpha(text, .12f)), ring});
+        for (int i = 0; i < 2; i++) {
+            plate.setLayerSize(i, dp(size), dp(size));
+            plate.setLayerGravity(i, Gravity.CENTER);
+        }
         return plate;
     }
 
@@ -16438,26 +16834,34 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         }
 
         final boolean profilePlate = useMaterialProfileViewer();
-        final boolean mediaPlate = useMaterialMediaHeader() || profilePlate;
+        final boolean sendPreviewPlate = useMaterialPickerHeader();
+        final boolean mediaPlate = useMaterialMediaHeader() || profilePlate || sendPreviewPlate;
+        final boolean largePlate = profilePlate || sendPreviewPlate;
+        // Some shared-media entry points pass the fragment without an explicit theme provider.
+        // Match that fragment's header without recoloring the dark media controls.
+        final Theme.ResourcesProvider headerProvider = resourcesProvider != null || parentFragment == null
+                ? resourcesProvider : parentFragment.getResourceProvider();
         var mediaTones = app.exteraless.settingslist.ExpressiveStyle.media(resourcesProvider);
         // Continue the same solid Materialless header used by profiles/settings/chats.
         // The media card and photo rail have independent surface roles; the header must not
         // mix in the thumbnail's selection accent (which can be blue even in a neutral theme).
         final int surface = profilePlate ? Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider) | 0xff000000 : mediaTones.surface;
-        final int text = profilePlate ? Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider) | 0xff000000 : mediaTones.text;
-        final int headerSurface = profilePlate ? ChatHeaderUiHelper.getButtonFillColor(resourcesProvider) | 0xff000000 : surface;
-        final int headerIcon = profilePlate ? ChatHeaderUiHelper.getButtonIconColor(resourcesProvider) : text;
+        final int text = mediaPlate ? Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, headerProvider) | 0xff000000 : mediaTones.text;
+        final int headerStyle = ChatHeaderUiHelper.getHeaderStyle();
+        final int headerSurface = mediaPlate ? ChatHeaderUiHelper.getHeaderButtonFillColor(headerProvider) : surface;
+        final int headerIcon = mediaPlate ? ChatHeaderUiHelper.getHeaderButtonIconColor(headerProvider) : text;
+        final int headerOutline = mediaPlate ? ChatHeaderUiHelper.getHeaderOutlineColor(headerProvider) : 0;
         // A custom chat theme can choose a message-panel tone unlike the regular page surface.
         // Keep the normal title/date ink when readable; otherwise use the same legible ink for both.
-        final int headerText = profilePlate && ColorUtils.calculateContrast(text, headerSurface) < 4.5
-                ? app.exteraless.settingslist.ExpressiveStyle.ink(headerSurface) : text;
+        final int headerText = mediaPlate && ColorUtils.calculateContrast(text, headerSurface | 0xff000000) < 4.5
+                ? app.exteraless.settingslist.ExpressiveStyle.ink(headerSurface | 0xff000000) : text;
         final int accent = profilePlate ? Theme.getColor(Theme.getActiveTheme().isMonetNight()
                 ? Theme.key_featuredStickers_unread : Theme.key_featuredStickers_addButton, resourcesProvider) | 0xff000000 : mediaTones.primary;
         final int thumbnailSurface = profilePlate
                 ? app.exteraless.settingslist.ExpressiveStyle.actionSurface(surface, accent, text)
                 : surface;
-        final int secondary = profilePlate ? Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider) : mediaTones.secondary;
-        final int headerSecondary = profilePlate && ColorUtils.calculateContrast(secondary, headerSurface) < 4.5
+        final int secondary = mediaPlate ? Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, headerProvider) : mediaTones.secondary;
+        final int headerSecondary = mediaPlate && ColorUtils.calculateContrast(secondary, headerSurface | 0xff000000) < 4.5
                 ? headerText : secondary;
         final int viewerBackground = profilePlate ? Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider) | 0xff000000 : Color.BLACK;
         if (profilePlate || materialProfileViewerStyled) {
@@ -16481,13 +16885,18 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 groupedPhotosListView.setLayoutParams(lp);
             }
         }
-        actionBarContainer.setMaterialHeader(mediaPlate, profilePlate, headerSurface, headerText, headerSecondary);
-        if (menu != null && profilePlate) menu.setTranslationX(-dp(10));
-        actionBarBackButton.setTranslationX(profilePlate ? dp(10) : 0);
+        actionBarContainer.setMaterialPickerCounter(sendPreviewPlate ? photosCounterView : null);
+        actionBarContainer.setMaterialHeader(mediaPlate, largePlate, headerSurface, headerText, headerSecondary, headerOutline);
+        updatePickerHeaderControls(sendPreviewPlate, headerSurface, headerText, headerOutline);
+        final int headerOffset = mediaPlate && headerStyle != 0
+                ? ChatHeaderUiHelper.getEdgeMargin() - (dp(54) - dp(largePlate ? 48 : 44)) / 2
+                : largePlate ? dp(10) : 0;
+        if (menu != null && (largePlate || mediaPlate && headerStyle != 0)) menu.setTranslationX(-headerOffset);
+        actionBarBackButton.setTranslationX(headerOffset);
         if (menuItem != null) {
             if (!mediaPlate || !app.exteraless.appearance.MaterialMotion.enabled()) menuItem.setStateListAnimator(null);
-            menuItem.setBackground(profilePlate ? createProfileHeaderCircle(headerSurface, headerIcon)
-                    : mediaPlate ? createMediaHeaderCircle(surface, text) : mediaMoreDefaultBackground);
+            menuItem.setBackground(largePlate ? createProfileHeaderCircle(headerSurface, headerIcon, headerOutline)
+                    : mediaPlate ? createMediaHeaderCircle(headerSurface, headerIcon, headerOutline) : mediaMoreDefaultBackground);
             menuItem.getIconView().setColorFilter(mediaPlate ? headerIcon : Color.WHITE, PorterDuff.Mode.SRC_IN);
             ViewGroup.LayoutParams lp = menuItem.getLayoutParams();
             int targetWidth = dp(mediaPlate ? 54 : 48);
@@ -16515,8 +16924,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             } else {
                 actionBarBackButton.setStateListAnimator(null);
             }
-            actionBarBackButton.setBackground(profilePlate ? createProfileHeaderCircle(headerSurface, headerIcon)
-                    : createMediaHeaderCircle(surface, text));
+            actionBarBackButton.setBackground(largePlate ? createProfileHeaderCircle(headerSurface, headerIcon, headerOutline)
+                    : createMediaHeaderCircle(headerSurface, headerIcon, headerOutline));
             actionBarBackButton.setColorFilter(headerIcon, PorterDuff.Mode.SRC_IN);
         } else if (pickerPlate) {
             var tones = app.exteraless.settingslist.ExpressiveStyle.media(resourcesProvider);
@@ -19067,7 +19476,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     if (provider != null) {
                         provider.onPreOpen();
                     }
+                    final boolean sharedHeaderOpen = !openedFullScreenVideo && beginSharedProfileHeader(true);
                     animationEndRunnable = () -> {
+                        finishSharedProfileHeader(false);
                         animationEndRunnable = null;
                         if (containerView == null || windowView == null) {
                             return;
@@ -19118,6 +19529,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                             if (i == 0) {
                                 animator.addUpdateListener(animation -> {
                                     clippingImageProgress = 1f - (float) animation.getAnimatedValue();
+                                    if (sharedHeaderOpen) setSharedProfileHeaderProgress(1f - clippingImageProgress);
                                     invalidateBlur();
                                 });
                             }
@@ -19775,6 +20187,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                         if (i == 0) {
                             animator.addUpdateListener(animation -> {
                                 clippingImageProgress = (float) animation.getAnimatedValue();
+                                setSharedProfileHeaderProgress(1f - clippingImageProgress);
                                 invalidateBlur();
                                 if (profileAvatarReturn && clippingImageProgress >= .83f) {
                                     // The moving photo now nearly coincides with the real profile.
@@ -19818,7 +20231,10 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     }
                     int h = (AndroidUtilities.displaySize.y + (isStatusBarVisible() ? AndroidUtilities.statusBarHeight : 0));
                     ValueAnimator progressAnimator = ValueAnimator.ofFloat(0, 1);
-                    progressAnimator.addUpdateListener(animation -> clippingImageProgress = (float) animation.getAnimatedValue());
+                    progressAnimator.addUpdateListener(animation -> {
+                        clippingImageProgress = (float) animation.getAnimatedValue();
+                        setSharedProfileHeaderProgress(1f - clippingImageProgress);
+                    });
                     ArrayList<Animator> dismissAnimators = new ArrayList<>();
                     dismissAnimators.add(progressAnimator);
                     dismissAnimators.add(ObjectAnimator.ofInt(backgroundDrawable, AnimationProperties.COLOR_DRAWABLE_ALPHA, 0));
@@ -19836,6 +20252,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 if (placeProvider != null) {
                     placeProvider.onPreClose();
                 }
+                // Value is intentionally supplied by the existing photo animator, including
+                // the missing-anchor path. Do not start a competing header animator.
+                final boolean sharedHeaderClose = materialProfileDismiss && sharedProfileHeader != null;
                 animationEndRunnable = () -> {
                     animationEndRunnable = null;
                     containerView.setLayerType(View.LAYER_TYPE_NONE, null);
@@ -19876,6 +20295,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                         releasePlayer(true);
                     }
                     animationInProgress = 3;
+                    if (sharedHeaderClose) beginSharedProfileHeader(false);
                     containerView.invalidate();
                     transitionAnimationStartTime = System.currentTimeMillis();
                     containerView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
@@ -20016,8 +20436,17 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     public void destroyPhotoViewer() {
+        finishSharedProfileHeader(true);
         if (parentActivity == null || windowView == null) {
             return;
+        }
+        try {
+            if (visibleDialog != null) {
+                visibleDialog.dismiss();
+                visibleDialog = null;
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
         }
         if (pipSession != null) {
             final PipSession session = pipSession;
@@ -20059,6 +20488,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     private void onPhotoClosed(PlaceProviderObject object) {
+        finishSharedProfileHeader(true);
         if (doneButtonPressed) {
             releasePlayer(true);
         }
@@ -20122,6 +20552,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         rightImage.setImageBitmap((Bitmap) null);
         rightBlur.destroy();
         containerView.post(() -> {
+            // A thumbnail can be tapped again before this posted close cleanup
+            // runs. openPhoto owns the new window and its animating image now.
+            if (isVisible || isVisibleOrAnimating) return;
             animatingImageView.setImageBitmap(null);
             if (object != null && !AndroidUtilities.isTablet() && object.animatingImageView != null) {
                 object.animatingImageView.setImageBitmap(null);
@@ -20245,6 +20678,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
     public boolean isVisible() {
         return isVisible && placeProvider != null;
+    }
+
+    /** Only the picker that owns the closing avatar preview may defer a new tap. */
+    boolean isClosingAvatarPicker(PhotoViewerProvider provider) {
+        return placeProvider == provider && sendPhotoType == SELECT_TYPE_AVATAR
+                && (animationInProgress == 2 || animationInProgress == 3);
     }
 
     private int profileMediaSize(int width, int height) {
@@ -22313,6 +22752,27 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         return false;
     }
 
+    /** Avatar edge taps follow the very same move/settle path as horizontal swipes.
+     * Other media, editor selections and reduced motion retain their old tap behavior. */
+    private void switchByEdgeTap(int add) {
+        if (avatarsDialogId != 0 && !editing && currentEditMode == EDIT_MODE_NONE
+                && sendPhotoType != SELECT_TYPE_AVATAR && sendPhotoType != SELECT_TYPE_STICKER
+                && app.exteraless.appearance.MaterialMotion.enabled()) {
+            if (!isVisible() || animationInProgress != 0 || animationStartTime != 0
+                    || imageMoveAnimation != null || switchImageAfterAnimation != 0) {
+                return;
+            }
+            updateMinMax(scale);
+            if (add < 0) {
+                goToPrev();
+            } else {
+                goToNext();
+            }
+        } else {
+            switchToNextIndex(add, true);
+        }
+    }
+
     @Override
     public boolean onSingleTapConfirmed(MotionEvent e) {
         if (discardTap) {
@@ -22325,12 +22785,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 int side = Math.min(135, containerView.getMeasuredWidth() / 8);
                 if (x < side) {
                     if (leftImage.hasImageSet()) {
-                        switchToNextIndex(-1, true);
+                        switchByEdgeTap(-1);
                         return true;
                     }
                 } else if (x > containerView.getMeasuredWidth() - side) {
                     if (rightImage.hasImageSet()) {
-                        switchToNextIndex(1, true);
+                        switchByEdgeTap(1);
                         return true;
                     }
                 }
@@ -25532,7 +25992,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                         LayoutParams layoutParams = (LayoutParams) checkImageView.getLayoutParams();
                         WindowManager manager = (WindowManager) ApplicationLoader.applicationContext.getSystemService(Activity.WINDOW_SERVICE);
                         int rotation = manager.getDefaultDisplay().getRotation();
-                        int newMargin = (ActionBar.getCurrentActionBarHeight() - dp(34)) / 2 + (isStatusBarVisible() ? AndroidUtilities.statusBarHeight : 0);
+                        int newMargin = (ActionBar.getCurrentActionBarHeight() - layoutParams.height) / 2 + (isStatusBarVisible() ? AndroidUtilities.statusBarHeight : 0);
                         if (newMargin != layoutParams.topMargin) {
                             layoutParams.topMargin = newMargin;
                             checkImageView.setLayoutParams(layoutParams);
@@ -25621,6 +26081,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         @Override
         protected void dispatchDraw(@NonNull Canvas canvas) {
             super.dispatchDraw(canvas);
+            drawSharedProfileHeader(canvas);
             if (parentChatActivity != null) {
                 View undoView = parentChatActivity.getUndoView();
                 if (undoView != null && undoView.getVisibility() == View.VISIBLE) {

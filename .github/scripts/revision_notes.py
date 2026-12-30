@@ -165,13 +165,59 @@ def collect_revision_history():
     return revisions, commit_index, head_label
 
 
-def generate(output):
-    revisions, _, head_label = collect_revision_history()
+def beta_history(revisions, index, beta_version):
+    """Use published Beta tags, plus the exact candidate, not source-revision numbers."""
+    match = re.fullmatch(r"(\d+\.\d+\.\d+)-beta\.(\d+)", beta_version)
+    if not match:
+        raise ValueError(f"Invalid Beta version: {beta_version}")
+    base, number = match[1], int(match[2])
+    if number == 0:  # pull-request build, not a public release
+        return None
+    tags = {}
+    for tag in git('tag', '--merged', 'HEAD', '--list', f'{base}-beta.*', f'v{base}-beta.*').splitlines():
+        tagged = re.fullmatch(rf'v?{re.escape(base)}-beta\.(\d+)', tag)
+        if tagged and 0 < int(tagged[1]) < number:
+            tags[int(tagged[1])] = tag
+    tags[number] = 'HEAD'
+    previous = None
+    for lang in revisions:
+        revisions[lang] = {label: body for label, body in revisions[lang].items()
+                           if not label.startswith(f'{base} v')}
+    for n, ref in sorted(tags.items()):
+        label = f'{base} v{n}'
+        # If a release has no editorial notes, derive only its own commit range.
+        records = (git('log', '--first-parent', '--reverse', '--format=%H%x09%s', f'{previous}..{ref}')
+                   if previous else git('log', '-1', '--format=%H%x09%s', ref))
+        for lang in revisions:
+            body = curated_notes(f'{base}-beta.{n}', lang)
+            if not body:
+                notes = []
+                for line in records.splitlines():
+                    sha, _, subject = line.partition('\t')
+                    delta = index.get(sha, {}).get('delta', {}).get(lang)
+                    notes.append(delta or fallback_notes(subject, sha, lang))
+                body = '\n\n'.join(notes) or fallback_notes('', None, lang)
+            revisions[lang][label] = body
+        previous = ref
+    return f'{base} v{number}'
+
+
+def generate(output, beta_version=None):
+    revisions, index, head_label = collect_revision_history()
+    beta_head = beta_history(revisions, index, beta_version) if beta_version else None
+    if beta_head:
+        head_label = beta_head
     output.mkdir(parents=True, exist_ok=True)
+    beta_prefix = beta_head.split(' v')[0] + ' v' if beta_head else None
     for lang, notes in revisions.items():
-        sections = [f'## {label}\n{curated_notes(label, lang) or notes[label]}' for label in reversed(notes)]
+        sections = []
+        for label in reversed(notes):
+            body = notes[label] if beta_prefix and label.startswith(beta_prefix) else curated_notes(label, lang) or notes[label]
+            sections.append(f'## {label}\n{body}')
         if head_label is not None:
             sections.insert(0, f'<!-- materialless-revision-head: {head_label} -->')
+        if beta_head:
+            sections.insert(1, f'<!-- materialless-beta-head: {beta_version} -->')
         text = '\n\n'.join(sections)
         (output / f'revisions-{lang}.md').write_text(text + '\n' if text else '', encoding='utf-8')
 
@@ -179,4 +225,6 @@ def generate(output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    generate(parser.parse_args().output)
+    parser.add_argument('--beta-version')
+    args = parser.parse_args()
+    generate(args.output, args.beta_version)

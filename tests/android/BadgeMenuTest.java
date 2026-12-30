@@ -1,4 +1,5 @@
 import app.exteraless.badges.BadgesRepository;
+import app.exteraless.badges.SupporterBadge;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -46,6 +47,9 @@ class BadgeMenuTest {
     void publish(String message) {published++;}
     void update() {}
     void toast(boolean ok, String message) {assert !ok;}
+    static class BulkSealRevoke {
+        static void show(BadgeMenuTest host, BadgesRepository.Entry entry) { throw new AssertionError("Unexpected seal menu"); }
+    }
     static class BaseFragment extends BadgeMenuTest {}
     static class BadgePicker {
         // PICKER_ACTIONS

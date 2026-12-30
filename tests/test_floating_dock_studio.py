@@ -99,3 +99,26 @@ def test_import_profiles_and_styles_use_the_same_live_settings(studio, settings)
     assert settings.apply_style(style['id'])
     assert settings.current_config()['bar_color'] == '#123456'
     assert settings.parse_config(settings.config_json()) == settings.current_config()
+
+
+def test_native_palette_uses_draft_without_mutating_live_config(studio, settings, monkeypatch):
+    builtin = settings.current_config()
+    calls = []
+
+    class PaletteBridge:
+        def paletteJson(self, value):
+            calls.append(json.loads(value))
+            return json.dumps({"bar": 0xff293a4b, "bar_end": 0xff293a4b, "indicator": 0xff556677,
+                               "sel": 0xffeeeeee, "unsel": 0xffaabbcc, "border": 0xff334455,
+                               "badge": 0xff887766, "badge_text": 0xffffffff, "search_accent": 0xff445566})
+
+    monkeypatch.setattr(studio, "jclass", lambda name: PaletteBridge())
+    editor = studio.DockStudio(settings)
+    editor.density = 1.5
+    draft = dict(builtin, bar_color="#123456", indicator_opacity=65, search_color_mode=1)
+    preview = studio.LiveDockPreview(editor, draft)
+    palette = preview.compute_colors()
+    assert calls[-1]["bar_color"] == "#123456" and calls[-1]["indicator_opacity"] == 65
+    assert palette["bar"] == (41, 58, 75) and palette["unsel"] == (170, 187, 204)
+    assert preview.search_palette(palette)[0] == (68, 85, 102)
+    assert settings.current_config() == builtin

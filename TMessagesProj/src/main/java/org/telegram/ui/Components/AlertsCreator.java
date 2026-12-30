@@ -1478,11 +1478,15 @@ public class AlertsCreator {
         AlertDialog.Builder builder = new AlertDialog.Builder(fragment.getParentActivity(), resourcesProvider);
         CharSequence reportText;
         CheckBoxCell[] cells;
+        LinearLayout options = null;
+        CharSequence blockTitle = null, blockMessage = null;
         SharedPreferences preferences = MessagesController.getNotificationsSettings(fragment.getCurrentAccount());
         boolean showReport = encryptedChat != null || preferences.getBoolean("dialog_bar_report" + dialog_id, false);
         if (currentUser != null) {
-            builder.setTitle(LocaleController.formatString("BlockUserTitle", R.string.BlockUserTitle, UserObject.getFirstName(currentUser)));
-            builder.setMessage(replaceTags(LocaleController.formatString("BlockUserAlert", R.string.BlockUserAlert, UserObject.getFirstName(currentUser))));
+            blockTitle = LocaleController.formatString("BlockUserTitle", R.string.BlockUserTitle, UserObject.getFirstName(currentUser));
+            blockMessage = replaceTags(LocaleController.formatString("BlockUserAlert", R.string.BlockUserAlert, UserObject.getFirstName(currentUser)));
+            builder.setTitle(blockTitle);
+            builder.setMessage(blockMessage);
             reportText = LocaleController.getString(R.string.BlockContact);
 
             cells = new CheckBoxCell[2];
@@ -1507,6 +1511,7 @@ public class AlertsCreator {
                     cells[num].setChecked(!cells[num].isChecked(), true);
                 });
             }
+            options = linearLayout;
             builder.setView(linearLayout);
         } else {
             cells = null;
@@ -1528,7 +1533,7 @@ public class AlertsCreator {
             }
             reportText = LocaleController.getString(R.string.ReportChat);
         }
-        builder.setPositiveButton(reportText, (dialogInterface, i) -> {
+        AlertDialog.OnButtonClickListener confirmBlock = (dialogInterface, i) -> {
             if (currentUser != null) {
                 accountInstance.getMessagesController().blockPeer(currentUser.id);
             }
@@ -1549,7 +1554,25 @@ public class AlertsCreator {
             } else {
                 callback.run(0);
             }
-        });
+        };
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings() && currentUser != null) {
+            final int account = fragment.getCurrentAccount();
+            final long owner = accountInstance.getUserConfig().getClientUserId();
+            final Context context = fragment.getParentActivity();
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    context, resourcesProvider, blockTitle);
+            sheet.addSubtitle(blockMessage);
+            sheet.addConfirmationOptions(options);
+            sheet.addConfirmationButtons(LocaleController.getString(R.string.Cancel), reportText, true, () -> {
+                if (fragment.getParentActivity() == context && fragment.getCurrentAccount() == account
+                        && accountInstance.getUserConfig().getClientUserId() == owner) {
+                    confirmBlock.onClick(null, DialogInterface.BUTTON_POSITIVE);
+                }
+            });
+            fragment.showDialog(sheet);
+            return;
+        }
+        builder.setPositiveButton(reportText, confirmBlock);
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
         AlertDialog dialog = builder.create();
         fragment.showDialog(dialog);
@@ -1819,6 +1842,52 @@ public class AlertsCreator {
         final String urlFinal = Browser.formatUrlForDisplay(url, punycode);
 
         final Runnable open = () -> Browser.openUrl(context, Uri.parse(url), inlineReturn == 0, tryTelegraph, progress);
+        final Runnable copy = () -> {
+            AndroidUtilities.addToClipboard(url);
+            BulletinFactory.of(LaunchActivity.getSafeLastFragment()).createCopyLinkBulletin().show();
+        };
+
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            final int account = UserConfig.selectedAccount;
+            final UserConfig.AccountSession session = UserConfig.getInstance(account).getAccountSession();
+            // The confirmation may outlive a logout/account switch or an Activity.
+            final java.util.function.BooleanSupplier valid = () -> AndroidUtilities.isContextSafe(context)
+                    && account == UserConfig.selectedAccount
+                    && (session.userId > 0 ? UserConfig.getInstance(account).matchesAccountSession(session)
+                        : UserConfig.getInstance(account).getAccountSession() == session
+                            && !UserConfig.getInstance(account).isClientActivated())
+                    && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter;
+            app.exteraless.settingslist.ExpressiveStyle colors =
+                    new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider);
+            app.exteraless.settingslist.ExpressiveActionSheet sheet =
+                    new app.exteraless.settingslist.ExpressiveActionSheet(
+                            context, resourcesProvider, getString(R.string.OpenUrlTitle));
+            // Preserve the browser's exact display string; copy and open always use the
+            // original URL. The entire address wraps and scrolls, never activates a link.
+            TextView address = app.exteraless.settingslist.ExpressiveStyle.label(
+                    context, urlFinal, 16, app.exteraless.settingslist.ExpressiveStyle.ink(colors.hero), false);
+            address.setTextDirection(View.TEXT_DIRECTION_LTR);
+            address.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            address.setHorizontallyScrolling(false);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) address.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+            address.setPadding(dp(16), dp(14), dp(16), dp(14));
+            address.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(colors.hero, 20, 20));
+            sheet.addContentView(address);
+            if (WebPagePreviewView.hasPreview(webPage)) {
+                WebPagePreviewView previewView = new WebPagePreviewView(context, resourcesProvider, account);
+                previewView.setWebPage(webPage);
+                sheet.addContentView(previewView);
+            }
+            sheet.addCenteredChoice(getString(R.string.Copy), false, false, () -> {
+                if (valid.getAsBoolean()) copy.run();
+            });
+            sheet.addConfirmationButtons(getString(R.string.Cancel), getString(R.string.Open), false, () -> {
+                if (valid.getAsBoolean()) open.run();
+            });
+            sheet.show();
+            return;
+        }
+
         final AlertDialog[] dialog = new AlertDialog[1];
 
         final AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
@@ -1861,10 +1930,7 @@ public class AlertsCreator {
         builder.setWidth(Math.min(dp(320), AndroidUtilities.displaySize.x * 85 / 100));
         builder.setPositiveButton(LocaleController.getString(R.string.Open), (dialogInterface, i) -> open.run());
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
-        builder.setNeutralButton(LocaleController.getString(R.string.Copy), (dialogInterface, i) -> {
-            AndroidUtilities.addToClipboard(url);
-            BulletinFactory.of(LaunchActivity.getSafeLastFragment()).createCopyLinkBulletin().show();
-        });
+        builder.setNeutralButton(LocaleController.getString(R.string.Copy), (dialogInterface, i) -> copy.run());
         dialog[0] = builder.show();
     }
 
@@ -2667,6 +2733,17 @@ public class AlertsCreator {
         Context context = fragment.getParentActivity();
         AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
         long selfUserId = UserConfig.getInstance(account).getClientUserId();
+        final boolean expressiveChannel = app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && !clear && !second && !secret && user == null && chat != null && ChatObject.isChannel(chat)
+                && !ChatObject.isCommunity(chat) && !chat.monoforum;
+        final Runnable[] onDeleteChoiceChanged = {() -> {}};
+        final TextView[] expressiveConfirmButton = new TextView[1];
+        final app.exteraless.settingslist.ExpressiveActionSheet[] expressiveLeaveSheet =
+                new app.exteraless.settingslist.ExpressiveActionSheet[1];
+        final java.util.function.BooleanSupplier validLeaveContext = () -> !fragment.isFinished
+                && fragment.getParentActivity() == context && fragment.getCurrentAccount() == account
+                && UserConfig.getInstance(account).getClientUserId() == selfUserId;
+
 
         CheckBoxCell[] cell = new CheckBoxCell[1];
 
@@ -2789,6 +2866,11 @@ public class AlertsCreator {
             frameLayout.addView(cell[0], LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.BOTTOM | Gravity.LEFT, 0, 0, 0, 0));
             final Runnable updateText = () -> {
                 if (!deleteChatForAllFinal || !ChatObject.isChannel(chat)) return;
+                if (expressiveChannel) {
+                    onDeleteChoiceChanged[0].run();
+                    return;
+                }
+
 
                 final AlertDialog alertDialog = builder.create();
                 final View button = alertDialog.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -2925,13 +3007,16 @@ public class AlertsCreator {
                 }
             }
         }
-        builder.setPositiveButton(actionText, (dialogInterface, i) -> {
+        AlertDialog.OnButtonClickListener confirmAction = (dialogInterface, i) -> {
             if (!clearingCache && !second && !secret) {
                 if (UserObject.isUserSelf(user)) {
                     createClearOrDeleteDialogAlert(fragment, clear, true, chat, user, false, checkDeleteForAll, deleteForAll[0], canDeleteHistory, onProcessRunnable, resourcesProvider);
                     return;
                 } else if (user != null && deleteForAll[0]) {
-                    MessagesStorage.getInstance(fragment.getCurrentAccount()).getMessagesCount(user.id, (count) -> {
+                    MessagesStorage.getInstance(account).getMessagesCount(user.id, (count) -> {
+                        if (fragment.isFinished || fragment.getParentActivity() != context
+                                || fragment.getCurrentAccount() != account
+                                || UserConfig.getInstance(account).getClientUserId() != selfUserId) return;
                         if (count >= 50) {
                             createClearOrDeleteDialogAlert(fragment, clear, true, chat, user, false, checkDeleteForAll, deleteForAll[0], canDeleteHistory, onProcessRunnable, resourcesProvider);
                         } else {
@@ -2943,23 +3028,45 @@ public class AlertsCreator {
                     return;
                 }
                 if (ChatObject.isChannel(chat) && chat.creator && !deleteForAll[0]) {
-                    final AlertDialog dialog = builder.create();
-                    final Browser.Progress progress = dialog.makeButtonLoading(AlertDialog.BUTTON_POSITIVE);
+                    final app.exteraless.settingslist.ExpressiveActionSheet leaveSheet = expressiveLeaveSheet[0];
+                    final Browser.Progress progress;
+                    if (leaveSheet != null) {
+                        progress = new Browser.Progress(() -> {
+                            final TextView button = expressiveConfirmButton[0];
+                            button.setEnabled(false);
+                            button.setAlpha(.65f);
+                            button.setText(getString(R.string.Loading));
+                            if (cell[0] != null) {
+                                cell[0].setEnabled(false);
+                                cell[0].setAlpha(.65f);
+                            }
+                        }, leaveSheet::dismiss);
+                    } else {
+                        final AlertDialog dialog = builder.create();
+                        progress = dialog.makeButtonLoading(AlertDialog.BUTTON_POSITIVE);
+                    }
                     progress.init();
                     final TLRPC.TL_messages_getFutureChatCreatorAfterLeave req = new TLRPC.TL_messages_getFutureChatCreatorAfterLeave();
                     req.peer = MessagesController.getInputPeer(chat);
                     ConnectionsManager.getInstance(account).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (futureCreatorAfterLeave, err) -> {
+                        // Cancel or account changes during an expressive owner lookup
+                        // must not turn a closed confirmation into an unexpected leave.
+                        if (leaveSheet != null && (leaveSheet.isDismissed() || !validLeaveContext.getAsBoolean())) {
+                            progress.end();
+                            return;
+                        }
                         progress.end();
                         if (futureCreatorAfterLeave instanceof TLRPC.TL_userEmpty)
                             futureCreatorAfterLeave = null;
                         if (futureCreatorAfterLeave == null) {
                             if (onProcessRunnable != null) {
-                                onProcessRunnable.run(second || deleteForAll[0]);
+                                onProcessRunnable.run(leaveSheet == null && (second || deleteForAll[0]));
                             }
                             return;
                         }
                         final TLRPC.User finalFutureCreator = futureCreatorAfterLeave;
                         showLeaveGroupWithFutureOwner(fragment, chat, finalFutureCreator, () -> {
+                            if (leaveSheet != null && !validLeaveContext.getAsBoolean()) return;
                             new SelectChatUserSheet(context, chat, finalFutureCreator, () -> {
                                 NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.closeChats);
                                 AndroidUtilities.runOnUIThread(() -> {
@@ -2969,6 +3076,7 @@ public class AlertsCreator {
                                 }, 250);
                             }, resourcesProvider).show();
                         }, () -> {
+                            if (leaveSheet != null && !validLeaveContext.getAsBoolean()) return;
                             if (onProcessRunnable != null) {
                                 onProcessRunnable.run(false);
                             }
@@ -2980,7 +3088,107 @@ public class AlertsCreator {
             if (onProcessRunnable != null) {
                 onProcessRunnable.run(second || deleteForAll[0]);
             }
-        });
+        };
+        // The channel warning and primary action follow the *same* native
+        // creator checkbox, and the original confirmation still handles ownership.
+        if (expressiveChannel) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    context, resourcesProvider, null);
+            expressiveLeaveSheet[0] = sheet;
+            app.exteraless.settingslist.ExpressiveStyle colors = new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider);
+            final boolean broadcast = ChatObject.isChannelAndNotMegaGroup(chat);
+            final CharSequence leaveTitle = getString(broadcast ? R.string.LeaveChannel : R.string.LeaveMega);
+            final CharSequence leaveAction = getString(broadcast ? R.string.LeaveChannelMenu : R.string.LeaveMegaMenu);
+            final CharSequence deleteTitle = getString(broadcast ? R.string.ChannelDelete : R.string.DeleteMega);
+            final CharSequence leaveMessage = messageTextView.getText();
+            final CharSequence deleteMessage = broadcast ? replaceTags(getString(R.string.ChannelDeleteAlert))
+                    : app.exteraless.appearance.FloatingDockConfig.tr("Удаление группы исключит всех участников, а все сообщения будут потеряны. Удалить группу?",
+                    "Deleting this group will remove all members and all messages will be lost. Delete the group?");
+            final boolean offeredDeleteForAll = deleteChatForAll;
+
+            LinearLayout header = new LinearLayout(context);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            LinearLayout labels = new LinearLayout(context);
+            labels.setOrientation(LinearLayout.VERTICAL);
+            labels.setPaddingRelative(dp(12), 0, 0, 0);
+            TextView title = app.exteraless.settingslist.ExpressiveStyle.label(context, leaveTitle, 24, colors.text, true);
+            TextView name = app.exteraless.settingslist.ExpressiveStyle.label(context, chat.title, 15, colors.secondary, false);
+            name.setText(Emoji.replaceEmoji(chat.title, name.getPaint().getFontMetricsInt(), false));
+            labels.addView(title);
+            labels.addView(name, LayoutHelper.createLinear(-1, -2, 0, 4, 0, 0));
+            frameLayout.removeView(imageView);
+            imageView.setRoundRadius(dp(27));
+            avatarDrawable.setTextSize(dp(24));
+            header.addView(imageView, LayoutHelper.createLinear(54, 54));
+            header.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+            sheet.addContentView(header);
+
+            TextView warning = app.exteraless.settingslist.ExpressiveStyle.label(context, leaveMessage, 16, colors.text, false);
+            warning.setPadding(dp(12), dp(12), dp(12), dp(12));
+            sheet.addContentView(warning);
+            if (cell[0] != null) {
+                frameLayout.removeView(cell[0]);
+                FrameLayout options = new FrameLayout(context);
+                options.addView(cell[0]);
+                sheet.addConfirmationOptions(options);
+            }
+
+            // Only the owner lookup needs a non-dismissing confirm. Retain the
+            // model state during it; the ordinary cancel button stays available.
+            TextView confirm = sheet.addConfirmationButtons(getString(R.string.Cancel), actionText, true, null);
+            expressiveConfirmButton[0] = confirm;
+            onDeleteChoiceChanged[0] = () -> {
+                boolean deleting = offeredDeleteForAll && deleteForAll[0];
+                title.setText(deleting ? deleteTitle : leaveTitle);
+                warning.setText(deleting ? deleteMessage : leaveMessage);
+                warning.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(deleting
+                        ? app.exteraless.settingslist.ExpressiveStyle.mix(colors.surface, Theme.getColor(Theme.key_text_RedRegular, resourcesProvider), .12f)
+                        : app.exteraless.settingslist.ExpressiveStyle.mix(colors.surface, colors.primary, .07f), 20, 20));
+                confirm.setText(deleting ? deleteTitle : leaveAction);
+            };
+            onDeleteChoiceChanged[0].run();
+            confirm.setOnClickListener(v -> {
+                if (sheet.isDismissed() || !v.isEnabled() || !validLeaveContext.getAsBoolean()) return;
+                if (chat.creator && !deleteForAll[0]) {
+                    confirmAction.onClick(null, DialogInterface.BUTTON_POSITIVE);
+                } else {
+                    v.setEnabled(false);
+                    // The callback can finish the fragment, so dispatch before dismiss.
+                    try {
+                        confirmAction.onClick(null, DialogInterface.BUTTON_POSITIVE);
+                    } finally {
+                        sheet.dismiss();
+                    }
+                }
+            });
+            fragment.showDialog(sheet);
+            return;
+        }
+
+        // Ordinary private-chat deletion; preserve native special warnings and owner transfer.
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings() && !clear && !second && !secret
+                && user != null && !user.bot && user.id != selfUserId && chat == null) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    context, resourcesProvider, textView.getText());
+            sheet.addSubtitle(messageTextView.getText());
+            if (cell[0] != null) {
+                frameLayout.removeView(cell[0]);
+                FrameLayout options = new FrameLayout(context);
+                options.addView(cell[0]);
+                sheet.addConfirmationOptions(options);
+            }
+            sheet.addConfirmationButtons(LocaleController.getString(R.string.Cancel), actionText, true, () -> {
+                if (fragment.getParentActivity() == context && fragment.getCurrentAccount() == account
+                        && UserConfig.getInstance(account).getClientUserId() == selfUserId) {
+                    confirmAction.onClick(null, DialogInterface.BUTTON_POSITIVE);
+                }
+            });
+            fragment.showDialog(sheet);
+            return;
+        }
+        builder.setPositiveButton(actionText, confirmAction);
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
         final AlertDialog alertDialog = builder.create();
         fragment.showDialog(alertDialog);
@@ -3038,6 +3246,20 @@ public class AlertsCreator {
         clipImageView.setRoundRadius(dp(12));
         clipImageView.setForUserOrChat(chat, clipAvatarDrawable);
         topView.addView(clipImageView, LayoutHelper.createFrame(24, 24, Gravity.CENTER, 72, 26, 0, 0));
+
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && ChatObject.isChannel(chat) && !ChatObject.isCommunity(chat) && !chat.monoforum) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    context, fragment.getResourceProvider(), getString(channel ? R.string.LeaveChannelTitle : R.string.LeaveGroupTitle));
+            sheet.addContentView(topView);
+            sheet.addSubtitle(replaceTags(formatString(channel ? R.string.LeaveChannelNewOwnerText : R.string.LeaveGroupNewOwnerText,
+                    UserObject.getUserName(futureCreator), chat.title)));
+            sheet.addCenteredChoice(getString(R.string.AppointNewOwner), true, false, onAppointNewOwner);
+            sheet.addDestructiveChoice(getString(channel ? R.string.LeaveChannel : R.string.LeaveMegaMenu), onLeave);
+            sheet.addCenteredChoice(getString(R.string.Cancel), false, true, null);
+            fragment.showDialog(sheet);
+            return;
+        }
 
         final AlertDialog.Builder builder = new AlertDialog.Builder(context);
         builder.setTopViewAspectRatio(-1);
@@ -9220,16 +9442,19 @@ public class AlertsCreator {
     }
 
     public static void showCallsForbidden(Context context, int currentAccount, long dialogId, Theme.ResourcesProvider resourcesProvider) {
+        final boolean expressive = app.exteraless.features.BuiltInFeatures.expressiveSettings();
+        final app.exteraless.settingslist.ExpressiveStyle colors = expressive ?
+                new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider) : null;
         BottomSheet.Builder b = new BottomSheet.Builder(context, false, resourcesProvider);
 
         LinearLayout linearLayout = new LinearLayout(context);
         linearLayout.setOrientation(LinearLayout.VERTICAL);
-        linearLayout.setPadding(dp(16), 0, dp(16), dp(8));
+        linearLayout.setPadding(expressive ? 0 : dp(16), 0, expressive ? 0 : dp(16), expressive ? 0 : dp(8));
 
         final FrameLayout topView = new FrameLayout(context);
         topView.setClipChildren(false);
         topView.setClipToPadding(false);
-        linearLayout.addView(topView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 92, Gravity.CENTER, 0, 0, 0, 0));
+        linearLayout.addView(topView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, expressive ? 64 : 92, Gravity.CENTER, 0, 0, 0, 0));
 
         final FrameLayout circle = new FrameLayout(context);
         ImageView imageView = new ImageView(context);
@@ -9239,29 +9464,49 @@ public class AlertsCreator {
         imageView.setScaleY(2f);
         circle.addView(imageView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
         ThemeBind.fillBackground(circle, Theme.createCircleDrawable(dp(80), Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider)), ThemeBind.of(Theme.key_featuredStickers_addButton), resourcesProvider);
-        topView.addView(circle, LayoutHelper.createFrame(80, 80, Gravity.CENTER_HORIZONTAL, 0, 12, 0, 0));
+        if (expressive) {
+            circle.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(colors.hero, 24, 24));
+            imageView.setColorFilter(app.exteraless.settingslist.ExpressiveStyle.ink(colors.hero));
+            imageView.setScaleX(1.45f);
+            imageView.setScaleY(1.45f);
+        }
+        topView.addView(circle, LayoutHelper.createFrame(expressive ? 64 : 80, expressive ? 64 : 80, Gravity.CENTER_HORIZONTAL, 0, expressive ? 0 : 12, 0, 0));
 
         TextView textView = new TextView(context);
         ThemeBind.textColor(textView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
-        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
+        textView.setTextSize(expressive ? TypedValue.COMPLEX_UNIT_SP : TypedValue.COMPLEX_UNIT_DIP, expressive ? 24 : 20);
+        if (expressive) textView.setTextColor(colors.text);
         textView.setTypeface(AndroidUtilities.bold());
         textView.setText(getString(R.string.CallForbiddenInviteLinkTitle));
         textView.setGravity(Gravity.CENTER);
-        linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 32, 16, 32, 8));
+        linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, expressive ? 2 : 32, expressive ? 12 : 16, expressive ? 2 : 32, 8));
 
         textView = new TextView(context);
         ThemeBind.textColor(textView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
-        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        textView.setTextSize(expressive ? TypedValue.COMPLEX_UNIT_SP : TypedValue.COMPLEX_UNIT_DIP, expressive ? 15 : 14);
+        if (expressive) textView.setTextColor(colors.secondary);
         textView.setText(replaceTags(LocaleController.formatString(R.string.CallForbiddenInviteLinkText, DialogObject.getName(currentAccount, dialogId))));
         textView.setGravity(Gravity.CENTER);
-        linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 32, 0, 32, 18));
+        linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, expressive ? 2 : 32, 0, expressive ? 2 : 32, 18));
 
         ButtonWithCounterView button = new ButtonWithCounterView(context, resourcesProvider);
         button.setText(getString(R.string.CallForbiddenInviteLinkButton), false);
-        linearLayout.addView(button, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 0, 0, 0));
+        if (expressive) {
+            button.setRoundRadius(30);
+            button.setColor(colors.primary);
+            button.setTextColor(app.exteraless.settingslist.ExpressiveStyle.ink(colors.primary));
+        }
+        linearLayout.addView(button, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, expressive ? 56 : 48, 0, 0, 0, 0));
 
-        b.setCustomView(linearLayout);
-        BottomSheet sheet = b.create();
+        final BottomSheet sheet;
+        if (expressive) {
+            app.exteraless.settingslist.ExpressiveActionSheet styled = new app.exteraless.settingslist.ExpressiveActionSheet(context, resourcesProvider, null);
+            styled.addContentView(linearLayout);
+            sheet = styled;
+        } else {
+            b.setCustomView(linearLayout);
+            sheet = b.create();
+        }
 
         button.setOnClickListener(v -> {
             final TL_phone.createConferenceCall req = new TL_phone.createConferenceCall();
@@ -9316,7 +9561,7 @@ public class AlertsCreator {
             }));
         });
 
-        sheet.fixNavigationBar();
+        if (!expressive) sheet.fixNavigationBar();
         sheet.show();
     }
 

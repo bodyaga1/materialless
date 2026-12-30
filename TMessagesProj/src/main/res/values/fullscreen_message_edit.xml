@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="FullscreenEditPlainFormatting">Some formatting or blocks cannot be saved in a regular message. Convert them to regular text to continue editing, or keep editing here.</string>
+</resources>

@@ -158,6 +158,9 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             return;
         }
         solidButtons = value;
+        if (value && doneButton != null && app.exteraless.appearance.ChatHeaderUiHelper.getHeaderStyle() == 1) {
+            doneButton.useIconShape();
+        }
         if (menu != null) {
             menu.setSeparateButtons(value);
         }
@@ -178,11 +181,13 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         if (alpha <= 0f || halfW <= 0f || halfH <= 0f) {
             return;
         }
-        final int color = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider) | 0xff000000;
+        final int color = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider);
         solidPaint.setColor(color);
         solidPaint.setAlpha(Math.round(android.graphics.Color.alpha(color) * Math.min(1f, alpha)));
         solidRect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
         canvas.drawRoundRect(solidRect, halfH, halfH, solidPaint);
+        app.exteraless.appearance.ChatHeaderUiHelper.drawHeaderOutline(canvas, solidPaint, solidRect, halfH,
+                app.exteraless.appearance.ChatHeaderUiHelper.getHeaderOutlineColor(resourcesProvider), alpha);
     }
 
     private void drawSolidButtons(Canvas canvas) {
@@ -287,7 +292,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
     @Override
     public int getButtonsGlassBackgroundColor() {
         if (solidButtons) {
-            return app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider);
+            return app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider);
         }
         final BlurredBackgroundColorProvider colors = buttonsGlassColorProvider != null ? buttonsGlassColorProvider : glassColorProvider;
         return colors != null ? colors.getBackgroundColor() : 0;
@@ -742,11 +747,18 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             titleSide = settingsTitleInset + dp(10);
         }
         titleLayout.setSideInset(titleSide);
-        if (settingsTitlePlate && solidButtons && fitTitlePlateToButtons) {
+        if (settingsTitlePlate && solidButtons && (fitTitlePlateToButtons
+                || app.exteraless.appearance.ChatHeaderUiHelper.getHeaderStyle() != 0 && !mergeTitleAndSearch)) {
             settingsTitleInset = solidEdge() + (hasBack ? dp(46) + app.exteraless.appearance.ChatHeaderUiHelper.getLeftGap() : 0);
             settingsTitleRightInset = solidEdge() + (menuWidth > 0 || doneSpace > 0
                     ? Math.round(menuWidth + doneSpace) - (menuWidth > 0 ? dp(6) : 0)
                     + app.exteraless.appearance.ChatHeaderUiHelper.getRightGap() : 0);
+            if (hasBack && doneButton != null && menuWidth <= 0) {
+                // A fixed save slot keeps the title centered in both directions, including
+                // while the save button is loading or animating out when inactive.
+                settingsTitleInset = settingsTitleRightInset = Math.max(settingsTitleInset,
+                        solidEdge() + doneButton.getButtonWidth() + app.exteraless.appearance.ChatHeaderUiHelper.getRightGap());
+            }
             titleLayout.setSideInset(dp(10));
             setMargins(titleLayout, settingsTitleInset, rowTop, settingsTitleRightInset);
         } else if (settingsTitlePlate && mergeTitleAndSearch && searchItem != null) {
@@ -859,7 +871,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         if (!hasCustomSubtitleColor) subtitleColor = getThemedColor(Theme.key_windowBackgroundWhiteGrayText);
         if (!hasCustomItemsColor) {
             itemsColor = solidButtons
-                    ? app.exteraless.appearance.ChatHeaderUiHelper.getButtonIconColor(resourcesProvider)
+                    ? app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonIconColor(resourcesProvider)
                     : getThemedColor(Theme.key_windowBackgroundWhiteBlackText);
         }
         if (!hasCustomItemsActionModeColor) itemsActionModeColor = getThemedColor(Theme.key_windowBackgroundWhiteBlackText);
@@ -1116,6 +1128,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
     public SimpleActionBarDoneButton createDoneButton(int id, CharSequence text) {
         if (doneButton == null) {
             doneButton = new SimpleActionBarDoneButton(getContext(), this, id, text);
+            if (solidButtons && app.exteraless.appearance.ChatHeaderUiHelper.getHeaderStyle() == 1) doneButton.useIconShape();
             addView(doneButton, indexOfChild(backButton), LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 46, Gravity.TOP | Gravity.RIGHT));
             applyFactors();
         }

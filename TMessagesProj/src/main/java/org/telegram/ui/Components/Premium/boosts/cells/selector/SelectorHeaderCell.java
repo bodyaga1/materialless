@@ -82,8 +82,10 @@ public class SelectorHeaderCell extends FrameLayout implements Theme.Colorable {
     @Override
     protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
-        dividerPaint.setColor(Theme.getColor(Theme.key_divider, resourcesProvider));
-        canvas.drawRect(0, getHeight() - AndroidUtilities.getShadowHeight(), getWidth(), getHeight(), dividerPaint);
+        if (!callHeader) {
+            dividerPaint.setColor(Theme.getColor(Theme.key_divider, resourcesProvider));
+            canvas.drawRect(0, getHeight() - AndroidUtilities.getShadowHeight(), getWidth(), getHeight(), dividerPaint);
+        }
     }
 
     public void setText(CharSequence text) {
@@ -95,28 +97,41 @@ public class SelectorHeaderCell extends FrameLayout implements Theme.Colorable {
         textView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL, LocaleController.isRTL || !visible ? 22 : 53, 0, LocaleController.isRTL && visible ? 53 : 22, 0));
     }
 
-    private Boolean callExpanded;
+    private boolean callHeader;
 
-    public int callHeight() {
-        return Boolean.TRUE.equals(callExpanded) ? 148 : 68;
+    /** Keep one header geometry while the sheet expands, scrolls and collapses. */
+    public int callHeaderHeightPx() {
+        return dp(46) + 2 * app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
     }
 
-    public void setCallExpanded(boolean expanded) {
-        if (callExpanded != null && callExpanded == expanded) return;
-        callExpanded = expanded;
-        setCloseImageVisible(expanded);
-        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, expanded ? 34 : 23);
-        textView.setIncludeFontPadding(false);
-        textView.setMaxLines(2);
+    public void configureCallHeader(MaterialCallStyle.Palette palette) {
+        callHeader = true;
+        closeView.setVisibility(View.VISIBLE);
+        closeView.setImageResource(org.telegram.messenger.R.drawable.ic_ab_back);
+        closeView.setColorFilter(palette.foreground());
+        closeView.setContentDescription(LocaleController.getString(org.telegram.messenger.R.string.AccDescrGoBack));
+        closeView.setPadding(0, 0, 0, 0);
+        closeView.setScaleType(ImageView.ScaleType.CENTER);
+        closeView.setBackground(MaterialCallStyle.control(23, palette.control(), palette.foreground()));
+        int edge = app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
+        int gap = app.exteraless.appearance.ChatHeaderUiHelper.getLeftGap();
+        FrameLayout.LayoutParams backParams = new FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER_VERTICAL | Gravity.START);
+        backParams.setMarginStart(edge);
+        closeView.setLayoutParams(backParams);
+        FrameLayout.LayoutParams titleParams = new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(46), Gravity.CENTER_VERTICAL | Gravity.START);
+        titleParams.setMarginStart(edge + dp(46) + gap);
+        titleParams.setMarginEnd(edge);
+        textView.setLayoutParams(titleParams);
+        textView.setGravity(Gravity.CENTER);
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        textView.setSingleLine(true);
         textView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        textView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
-                expanded ? Gravity.TOP : Gravity.CENTER_VERTICAL, 18, expanded ? 58 : 0, 18, 0));
-        closeView.setLayoutParams(LayoutHelper.createFrame(46, 46, Gravity.TOP | Gravity.START, 14, 6, 14, 0));
-        closeView.setPadding(dp(11), dp(11), dp(11), dp(11));
-        requestLayout();
-        if (resourcesProvider instanceof MaterialCallStyle.CallResources themed) {
-            closeView.setBackground(MaterialCallStyle.control(24, themed.colors.control(), themed.colors.foreground()));
-        }
+        textView.setIncludeFontPadding(false);
+        textView.setTextColor(palette.foreground());
+        textView.setPadding(dp(8), 0, dp(8), 0);
+        textView.setBackground(Theme.createRoundRectDrawable(dp(23), palette.control()));
+        setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(palette.surface() | 0xff000000, 28, 0));
+        setClickable(true);
     }
 
     public void setBackImage(int resId) {

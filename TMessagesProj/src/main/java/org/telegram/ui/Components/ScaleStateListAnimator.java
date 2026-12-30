@@ -5,6 +5,7 @@ import android.animation.ObjectAnimator;
 import android.animation.StateListAnimator;
 import android.view.View;
 import android.view.animation.OvershootInterpolator;
+import android.animation.TimeInterpolator;
 
 public class ScaleStateListAnimator {
 
@@ -13,6 +14,11 @@ public class ScaleStateListAnimator {
     }
 
     public static void apply(View view, float scale, float tension) {
+        apply(view, scale, 80, 350, new OvershootInterpolator(tension));
+    }
+
+    /** Explicit timings for callers that opt into a separate motion policy. */
+    public static void apply(View view, float scale, long pressMs, long releaseMs, TimeInterpolator releaseInterpolator) {
         if (view == null) {
             return;
         }
@@ -22,15 +28,15 @@ public class ScaleStateListAnimator {
                 ObjectAnimator.ofFloat(view, View.SCALE_X, 1f - scale),
                 ObjectAnimator.ofFloat(view, View.SCALE_Y, 1f - scale)
         );
-        pressedAnimator.setDuration(80);
+        pressedAnimator.setDuration(pressMs);
 
         AnimatorSet defaultAnimator = new AnimatorSet();
         defaultAnimator.playTogether(
                 ObjectAnimator.ofFloat(view, View.SCALE_X, 1f),
                 ObjectAnimator.ofFloat(view, View.SCALE_Y, 1f)
         );
-        defaultAnimator.setInterpolator(new OvershootInterpolator(tension));
-        defaultAnimator.setDuration(350);
+        defaultAnimator.setInterpolator(releaseInterpolator);
+        defaultAnimator.setDuration(releaseMs);
 
         StateListAnimator scaleStateListAnimator = new StateListAnimator();
 

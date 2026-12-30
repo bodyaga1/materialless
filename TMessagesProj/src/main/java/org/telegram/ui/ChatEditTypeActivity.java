@@ -303,6 +303,11 @@ public class ChatEditTypeActivity extends BaseFragment implements NotificationCe
         });
 
         doneButton = simpleActionBar.createDoneButton(done_button, LocaleController.getString(R.string.Save));
+        if (useMaterialSettingsHeaderContinuation()) {
+            // BaseFragment applies the same solid circles and title pill as other settings.
+            simpleActionBar.setFitTitlePlateToButtons(true);
+            doneButton.useMaterialIconStyle();
+        }
 
         linearLayout = new SectionsScrollView.SectionsLinearLayout(context);
         scrollView = new SectionsScrollView(context, linearLayout, resourceProvider, false) {
@@ -1626,6 +1631,11 @@ public class ChatEditTypeActivity extends BaseFragment implements NotificationCe
     }
 
     @Override
+    protected boolean useMaterialSettingsHeaderContinuation() {
+        return RecyclerListView.materialSettingsEnabled();
+    }
+
+    @Override
     public void onThemeColorsChanged() {
         try {
             if (loadingAdminedCell != null && loadingAdminedCell.getChildCount() > 0 && loadingAdminedCell.getChildAt(0) instanceof RadialProgressView) {
@@ -1636,6 +1646,9 @@ public class ChatEditTypeActivity extends BaseFragment implements NotificationCe
         }
         try {
             super.onThemeColorsChanged();
+            if (simpleActionBar != null && simpleActionBar.isSolidButtons()) {
+                simpleActionBar.setTitleColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+            }
             if (adminnedChannelsLayout != null) {
                 final int count = adminnedChannelsLayout.getChildCount();
                 for (int a = 0; a < count; a++) {

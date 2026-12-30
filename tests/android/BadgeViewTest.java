@@ -44,6 +44,7 @@ public class BadgeViewTest extends android.app.Instrumentation {
             if (owner == null) return List.of();
             return owner.id == 0 ? shown : List.of(new BadgeDTO(owner.id));
         }
+        List<BadgeDTO> getProfileBadges(TLObject owner) { return getBadges(owner); }
     }
     static class Chat {
         static final int MODE_DEFAULT = 0, MODE_SAVED = 3, MODE_SUGGESTIONS = 4;
@@ -381,6 +382,20 @@ public class BadgeViewTest extends android.app.Instrumentation {
             Icon mute = new Icon();
             setTitleIcons(null, mute);
             check(titleTextView.getRightDrawable2() == mute && titleTextView.getRightDrawable() == badgeEmojiDrawable, "extra badge");
+        });
+        test("fourth profile badge and chat three-slot separation", () -> {
+            create();
+            badgeEmojiDrawable.set(new long[]{11,22,33,44}, false);
+            check(badgeEmojiDrawable.count() == 3, "chat must retain legacy limit");
+            nameTextView = titleTextView;
+            var owner = new TLObject();
+            BadgesController.INSTANCE.shown = List.of(new BadgeDTO(11), new BadgeDTO(22), new BadgeDTO(33), new BadgeDTO(44));
+            nameTextView.setRightDrawable2(getBadgeDrawable(profileBadges(owner, false), false));
+            nameTextView.setRightDrawable2OnClick(v -> clicked = (int)tappedBadge().id);
+            draw(320);
+            check(badgeDrawable.count() == 4 && badgeDrawable.getBounds().width() == 4 * 24 + 3, "profile fourth seal width");
+            tap(badgeDrawable.getBounds().left + 12 + 25 * 3);
+            check(clicked == 44, "fourth seal not independently clickable");
         });
         test("profile changed after drawing", () -> {
             create();

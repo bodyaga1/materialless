@@ -19,6 +19,7 @@ import org.telegram.ui.Components.SquigglyLinesSpan;
 import org.telegram.ui.Components.TextStyleSpan;
 import org.telegram.ui.Components.URLSpanMono;
 import org.telegram.ui.Components.URLSpanReplacement;
+import org.telegram.ui.Components.URLSpanUserMention;
 
 import java.util.ArrayList;
 
@@ -144,6 +145,16 @@ public class RichTextStyle {
             append(sb, url.text, flags, block, allowInlineButtons);
             if (sb.length() > start && url.url != null) {
                 sb.setSpan(linkSpan(url.url), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            return;
+        }
+        if (rt instanceof TL_iv.textMentionName) {
+            TL_iv.textMentionName mention = (TL_iv.textMentionName) rt;
+            int start = sb.length();
+            append(sb, mention.text, flags, block, allowInlineButtons);
+            if (sb.length() > start && mention.user_id > 0) {
+                sb.setSpan(new URLSpanUserMention(Long.toString(mention.user_id), 3),
+                        start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             return;
         }
@@ -353,6 +364,12 @@ public class RichTextStyle {
             url.url = run.url;
             cur = url;
         }
+        if (run.mentionUserId > 0) {
+            TL_iv.textMentionName mention = new TL_iv.textMentionName();
+            mention.text = cur;
+            mention.user_id = run.mentionUserId;
+            cur = mention;
+        }
         if (run.date != null) {
             cur = dateNode(run.date, cur);
         }
@@ -558,6 +575,12 @@ public class RichTextStyle {
         if (sp.getSpans(start, end, URLSpanMono.class).length > 0) run.flags |= MONO;
         URLSpanReplacement[] urls = sp.getSpans(start, end, URLSpanReplacement.class);
         if (urls.length > 0) run.url = urls[0].getURL();
+        URLSpanUserMention[] mentions = sp.getSpans(start, end, URLSpanUserMention.class);
+        if (mentions.length > 0) {
+            try {
+                run.mentionUserId = Long.parseLong(mentions[0].getURL());
+            } catch (NumberFormatException ignored) {}
+        }
         FormattedDateSpan[] dates = sp.getSpans(start, end, FormattedDateSpan.class);
         if (dates.length > 0) run.date = dates[0];
         AnimatedEmojiSpan[] emoji = sp.getSpans(start, end, AnimatedEmojiSpan.class);
@@ -591,6 +614,7 @@ public class RichTextStyle {
         String url;
         FormattedDateSpan date;
         long emojiDocId;
+        long mentionUserId;
         String mathSource;
         RichInlineButtonSpan button;
 
@@ -606,6 +630,7 @@ public class RichTextStyle {
                 return false;
             }
             return flags == o.flags
+                && mentionUserId == o.mentionUserId
                 && (url == null ? o.url == null : url.equals(o.url))
                 && date == o.date;
         }

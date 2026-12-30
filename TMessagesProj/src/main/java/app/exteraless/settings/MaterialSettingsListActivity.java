@@ -55,7 +55,18 @@ public class MaterialSettingsListActivity extends BaseFragment {
 
     private final ArrayList<Row> rows = new ArrayList<>();
     private RecyclerListView listView;
+    private final app.exteraless.settings.utils.SettingsRowScroll.Route linkedRow
+            = new app.exteraless.settings.utils.SettingsRowScroll.Route(this, () -> listView, () -> inTransitionAnimation, () -> isFinished || isFinishing());
+
+    @Override public void onPause() { if (!isPaused()) linkedRow.cancel(); super.onPause(); }
+    @Override public void clearViews() { linkedRow.cancel(); super.clearViews(); }
+    @Override public void onTransitionAnimationEnd(boolean open, boolean backward) {
+        super.onTransitionAnimationEnd(open, backward);
+        if (open) linkedRow.resume();
+    }
+
     private Adapter adapter;
+    @Override public void onFragmentDestroy() { linkedRow.cancel(); super.onFragmentDestroy(); }
 
     private static String tr(String ru, String en) {
         return FloatingDockConfig.tr(ru, en);
@@ -124,18 +135,21 @@ public class MaterialSettingsListActivity extends BaseFragment {
         for (int i = 0; i < rows.size(); i++) {
             Row row = rows.get(i);
             if (row.type != T_SWITCH && row.type != T_VALUE && row.type != T_ORDER) continue;
-            final int position = i;
+            final String rowKey = row.key;
+            final int rowType = row.type;
             String title = row.type == T_ORDER ? tr("Порядок кнопок", "Items order") : row.title;
             results.add(new tw.nekomimi.nekogram.helpers.SettingsSearchResult(31000 + i,
                     title, "materialless", tr("Список настроек", "Settings list"), R.drawable.msg_reorder, () -> {
                 resetFragment();
                 callback.presentFragment(this);
                 AndroidUtilities.runOnUIThread(() -> {
-                    if (listView == null) return;
-                    listView.highlightRow(() -> {
-                        ((LinearLayoutManager) listView.getLayoutManager()).scrollToPositionWithOffset(position, AndroidUtilities.dp(60));
-                        return position;
-                    });
+                    linkedRow.request(() -> {
+                        for (int j = 0; j < rows.size(); j++) {
+                            Row candidate = rows.get(j);
+                            if (candidate.type == rowType && java.util.Objects.equals(candidate.key, rowKey)) return j;
+                        }
+                        return RecyclerView.NO_POSITION;
+                    }, null);
                 });
             }));
         }
@@ -628,6 +642,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
         frame.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
         buildRows();
         listView = new RecyclerListView(context);
+        listView.setSettingsGroupTypes(T_HEADER, T_SWITCH, T_VALUE);
         listView.setLayoutManager(new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
         listView.setVerticalScrollBarEnabled(false);
         adapter = new Adapter(context);
@@ -647,6 +662,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
     @Override
     public void onResume() {
         super.onResume();
+        linkedRow.resume();
         refresh();
     }
 

@@ -20,8 +20,9 @@ import javax.crypto.spec.SecretKeySpec;
 /** Exercises real file operations and recovery after interruption at journal boundaries. */
 public class PluginReplacementJournalTest {
     static final class Disk implements PluginReplacementJournal.Disk {
-        boolean refuseSign, failAuthorizationOnce;
+        boolean refuseSign, failAuthorizationOnce, refuseLinks, refuseMove, refuseMarker;
         File failSync;
+        static final String MARKER = "materialless-test-move";
         final java.util.Map<String,String> nonces = new java.util.HashMap<>();
         public void arm(String id,String nonce) throws IOException { if(nonces.putIfAbsent(id,nonce)!=null) throw new IOException("already armed"); }
         public boolean authorized(String id,String nonce) { if(failAuthorizationOnce){failAuthorizationOnce=false;return false;}return nonce.equals(nonces.get(id)); }
@@ -36,11 +37,39 @@ public class PluginReplacementJournalTest {
             } catch (Exception e) { throw new IOException(e); }
         }
         @Override public boolean linkInitial(File staged, File target) throws IOException {
+            if (refuseLinks) throw new PluginReplacementJournal.LinkUnavailableException("synthetic EPERM", null);
             try { Files.createLink(target.toPath(), staged.toPath()); return true; }
             catch (java.nio.file.FileAlreadyExistsException collision) { return false; }
         }
         @Override public boolean sameInitialFile(File a, File b) throws IOException {
             return Files.isSameFile(a.toPath(), b.toPath());
+        }
+        @Override public boolean moveInitial(File staged, File target) throws IOException {
+            if (refuseMove) throw new IOException("synthetic ENOSYS");
+            // Serial host filesystem fixture; the actual kernel NOREPLACE
+            // operation is tested independently in test_plugin_exclusive_move.py.
+            try {Files.move(staged.toPath(), target.toPath()); return true;}
+            catch (java.nio.file.FileAlreadyExistsException collision) {return false;}
+        }
+        private String fileIdentity(File file, byte[] marker) throws IOException {
+            return Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes.class,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS).fileKey() + ":" + HexFormat.of().formatHex(marker);
+        }
+        private java.nio.file.attribute.UserDefinedFileAttributeView attrs(File file) {
+            return Files.getFileAttributeView(file.toPath(), java.nio.file.attribute.UserDefinedFileAttributeView.class,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        }
+        @Override public String sealMoveFile(File file) throws IOException {
+            if (refuseMarker) throw new IOException("synthetic marker unsupported");
+            byte[] marker = java.util.UUID.randomUUID().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            attrs(file).write(MARKER, java.nio.ByteBuffer.wrap(marker));
+            return fileIdentity(file, marker);
+        }
+        @Override public boolean matchesMovedFile(File file, String identity) throws IOException {
+            if (!attrs(file).list().contains(MARKER)) return false;
+            java.nio.ByteBuffer marker = java.nio.ByteBuffer.allocate(attrs(file).size(MARKER));
+            attrs(file).read(MARKER, marker);
+            return identity.equals(fileIdentity(file, marker.array()));
         }
         @Override public void syncDirectory(File directory) throws IOException {
             if (directory.equals(failSync)) throw new IOException("injected directory sync failure");
@@ -396,6 +425,107 @@ public class PluginReplacementJournalTest {
             rewriteLegacyManifest(new File(f.root,"active-fresh/manifest"),f.disk,0x4d4c5032);
             f.recover();check(!target.exists()&&f.restores.equals(List.of("fresh:prior")),"MLP2 recovery treated as unmutated");
         } finally {f.close();}
+        // An Android volume denying hard links still supports atomic installs
+        // and rollback via sealed move identity. Reinstall after successful
+        // uninstallation must get a fresh nonce and identity.
+        f=new Fixture();
+        try {
+            f.disk.refuseLinks=true;
+            File target=new File(f.plugins,"fresh.elyx");
+            for (int attempt=0;attempt<2;attempt++) {
+                File stage=new File(f.plugins,".fresh-stage.elyx");
+                Files.writeString(stage.toPath(),"harmless archive candidate");
+                byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(stage.toPath()));
+                var initial=PluginReplacementJournal.beginInitial(f.root,f.plugins,"fresh","fresh.elyx","prior",f.disk,digest);
+                initial.startMutation();
+                check(initial.publishInitial(stage,target)&&!stage.exists(),"hardlink-free absent install failed");
+                if(attempt==0) {
+                    // Simulate process death at publication; proof, not volatile state,
+                    // authorizes deleting our candidate and restoring prior state.
+                    f.recover();
+                    check(!target.exists()&&f.restores.equals(List.of("fresh:prior")),"move-only cold rollback failed");
+                } else {
+                    initial.finish();f.recover();
+                    check(Files.readString(target.toPath()).equals("harmless archive candidate"),"committed move-only install lost");
+                }
+            }
+        }finally{f.close();}
+        // Move-only replacements with a previously absent canonical path,
+        // including a signed reservation, must recover the old exact source.
+        for(boolean promoted:new boolean[]{false,true}) {
+            f=new Fixture();
+            try {
+                f.disk.refuseLinks=true;var trial=f.begin();trial.startMutation();
+                check(trial.reserveNewDestination(f.replacement),"move-only reservation failed");
+                if(promoted) {
+                    File staged=new File(f.plugins,".stage.elyx");Files.writeString(staged.toPath(),"new candidate");
+                    trial.promote(staged,f.replacement);trial.removeOldSourcesExcept(f.replacement);
+                }
+                f.recover();f.expectOld();
+            }finally{f.close();}
+        }
+        // Equal content does not make an independent occupant ours.
+        f=new Fixture();
+        try {
+            f.disk.refuseLinks=true;
+            File target=new File(f.plugins,"fresh.py"),stage=new File(f.plugins,".stage.py");
+            Files.writeString(stage.toPath(),"same bytes");
+            byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(stage.toPath()));
+            var initial=PluginReplacementJournal.beginInitial(f.root,f.plugins,"fresh","fresh.py","prior",f.disk,digest);
+            initial.startMutation();
+            Files.writeString(target.toPath(),"same bytes");
+            check(!initial.publishInitial(stage,target),"move-only publish clobbered an occupied path");
+            expectFailure(f::recover);
+            check(Files.readString(target.toPath()).equals("same bytes")&&f.restores.isEmpty(),"cold collision lost unrelated source");
+            List<String> restores=f.restores;initial.abortInitialCollision(state->restores.add(state.id+":"+state.state));
+            check(target.isFile(),"live collision removed unrelated source");
+        }finally{f.close();}
+        // Once the move completed, an unrelated replacement at the same path
+        // is not owned even though bytes match (and even if inode reuse occurs).
+        f=new Fixture();
+        try {
+            f.disk.refuseLinks=true;
+            File target=new File(f.plugins,"fresh.py"),stage=new File(f.plugins,".stage.py");
+            Files.writeString(stage.toPath(),"same bytes");
+            byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(stage.toPath()));
+            var initial=PluginReplacementJournal.beginInitial(f.root,f.plugins,"fresh","fresh.py","prior",f.disk,digest);
+            initial.startMutation();check(initial.publishInitial(stage,target),"move-only fixture");
+            Files.delete(target.toPath());Files.writeString(target.toPath(),"same bytes");
+            expectFailure(f::recover);
+            check(Files.readString(target.toPath()).equals("same bytes")&&f.restores.isEmpty(),"move proof claimed new same-byte source");
+        }finally{f.close();}
+        // Tampered move proof/marker and unavailable fallback fail closed.
+        for(boolean proofTamper:new boolean[]{false,true}) {
+            f=new Fixture();
+            try {
+                f.disk.refuseLinks=true;
+                File target=new File(f.plugins,"fresh.py"),stage=new File(f.plugins,".stage.py");
+                Files.writeString(stage.toPath(),"candidate");
+                byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(stage.toPath()));
+                var initial=PluginReplacementJournal.beginInitial(f.root,f.plugins,"fresh","fresh.py","prior",f.disk,digest);
+                initial.startMutation();check(initial.publishInitial(stage,target),"move-only fixture");
+                if(proofTamper) {
+                    File proof=new File(f.root,"active-fresh/initial-candidate.move");
+                    byte[] data=Files.readAllBytes(proof.toPath());data[data.length-1]^=1;Files.write(proof.toPath(),data);
+                } else f.disk.attrs(target).delete(Disk.MARKER);
+                expectFailure(f::recover);
+                check(target.exists()&&f.restores.isEmpty(),"invalid move evidence claimed source");
+            }finally{f.close();}
+        }
+        for(boolean refusedMarker:new boolean[]{false,true}) {
+            f=new Fixture();
+            try {
+                f.disk.refuseLinks=true;f.disk.refuseMarker=refusedMarker;f.disk.refuseMove=!refusedMarker;
+                File target=new File(f.plugins,"fresh.py"),stage=new File(f.plugins,".stage.py");
+                Files.writeString(stage.toPath(),"candidate");
+                byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(stage.toPath()));
+                var initial=PluginReplacementJournal.beginInitial(f.root,f.plugins,"fresh","fresh.py","prior",f.disk,digest);
+                initial.startMutation();
+                try {initial.publishInitial(stage,target);throw new AssertionError("unsupported move succeeded");}
+                catch(IOException expected) {check(expected.getMessage().contains("EPERM")&&expected.getMessage().contains(refusedMarker?"marker unsupported":"ENOSYS"),"underlying errno lost");}
+                f.recover();check(!target.exists()&&f.restores.equals(List.of("fresh:prior")),"unavailable move mutated source");
+            }finally{f.close();}
+        }
         System.out.println("real replacement journal recovery tests passed");
     }
 }

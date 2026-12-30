@@ -191,7 +191,9 @@ public class ChatListPreviewCell extends FrameLayout {
         if (actionBar != null) {
             // Цвета ActionBar выставляются один раз в конструкторе, поэтому смену темы
             // надо донести руками — экран зовёт invalidate() в onResume.
-            setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+            if (!org.telegram.ui.Components.RecyclerListView.isMaterialSettingsRow(this)) {
+                setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+            }
             actionBar.setItemsColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText), false);
             statusDrawable.setColor(Theme.getColor(Theme.key_profile_verifiedBackground));
             actionBar.invalidate();
@@ -214,7 +216,7 @@ public class ChatListPreviewCell extends FrameLayout {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (!needDivider) {
+        if (!needDivider || org.telegram.ui.Components.RecyclerListView.isMaterialSettingsRow(this)) {
             return;
         }
         // Отступ, как у остальных ячеек экрана: у exteraGram линия во всю ширину,

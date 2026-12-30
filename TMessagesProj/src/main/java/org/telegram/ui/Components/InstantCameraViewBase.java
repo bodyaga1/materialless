@@ -39,6 +39,23 @@ public abstract class InstantCameraViewBase extends FrameLayout {
     private RecordingUiFrameCallback recordingUiFrameCallback;
     private boolean recordingUiFrameClockActive;
 
+    protected volatile app.exteraless.camera.LongRoundConfig.Session longRoundSession =
+            app.exteraless.camera.LongRoundConfig.standard();
+
+    protected final void beginRoundRecording(InstantCameraView.Delegate delegate) {
+        longRoundSession = app.exteraless.camera.LongRoundConfig.snapshot(delegate.allowsLongRoundRecording());
+    }
+
+    public final app.exteraless.camera.LongRoundConfig.Session getLongRoundSession() {
+        return longRoundSession;
+    }
+
+    /** Preview trim values are in milliseconds; never reuse an upload from the full source. */
+    protected final boolean needsLongRoundSplit(long durationMs, long startMs, long endMs) {
+        return longRoundSession.needsSplit(durationMs, startMs, endMs);
+    }
+
+
     protected InstantCameraViewBase(Context context) {
         super(context);
     }

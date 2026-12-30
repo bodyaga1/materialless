@@ -22,12 +22,12 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.LayoutHelper;
 
 import java.util.ArrayList;
 
+import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.appearance.FloatingDockConfig;
 
 /**
@@ -319,6 +319,7 @@ public final class ExpressiveAbout {
                 Gravity.TOP, dp(12), dp(1), dp(12), dp(1)));
 
         final LinearLayout line = new LinearLayout(context);
+        line.setDuplicateParentStateEnabled(true);
         line.setOrientation(LinearLayout.HORIZONTAL);
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.setPadding(dp(12), dp(12), dp(12), dp(12));
@@ -367,7 +368,7 @@ public final class ExpressiveAbout {
         if (url != null) {
             row.surface.setOnClickListener(v -> actions.openUrl(url));
         }
-        ScaleStateListAnimator.apply(row.surface);
+        MaterialMotion.applyPress(row.surface, .1f, 1.5f);
 
         rows.add(row);
         add(block, LayoutHelper.WRAP_CONTENT);
@@ -379,6 +380,7 @@ public final class ExpressiveAbout {
         tile.surface = new FrameLayout(context);
 
         final LinearLayout column = new LinearLayout(context);
+        column.setDuplicateParentStateEnabled(true);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setPadding(dp(16), dp(16), dp(16), dp(16));
         column.setMinimumHeight(dp(H_TILES - 8));
@@ -400,7 +402,7 @@ public final class ExpressiveAbout {
         if (url != null) {
             tile.surface.setOnClickListener(v -> actions.openUrl(url));
         }
-        ScaleStateListAnimator.apply(tile.surface);
+        MaterialMotion.applyPress(tile.surface, .1f, 1.5f);
 
         tiles.add(tile);
         return tile;
@@ -409,6 +411,7 @@ public final class ExpressiveAbout {
     private void tilesRow(Tile left, Tile right) {
         final FrameLayout block = new FrameLayout(context);
         final LinearLayout line = new LinearLayout(context);
+        line.setDuplicateParentStateEnabled(true);
         line.setOrientation(LinearLayout.HORIZONTAL);
         block.addView(line, fl(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP, 0, 0, 0, 0));
@@ -494,14 +497,14 @@ public final class ExpressiveAbout {
 
         Badge(int iconRes, int tone) {
             if (badges.isEmpty()) {
-                MorphingBadgeView morph = new MorphingBadgeView(context);
-                morph.setAmbient(true);
-                view = morph;
+                view = new MorphingBadgeView(context);
             } else {
                 view = new FrameLayout(context);
+                view.setDuplicateParentStateEnabled(true);
             }
             seed = iconRes + tone * 31;
             icon = ExpressiveAbout.this.icon(iconRes);
+            if (view instanceof MorphingBadgeView) icon.setPadding(dp(17), dp(17), dp(17), dp(17));
             view.addView(icon, fl(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
                     Gravity.CENTER, 0, 0, 0, 0));
         }

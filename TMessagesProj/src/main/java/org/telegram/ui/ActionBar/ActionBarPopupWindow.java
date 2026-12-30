@@ -45,6 +45,7 @@ import android.widget.ScrollView;
 import androidx.annotation.Keep;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
@@ -56,6 +57,10 @@ import org.telegram.ui.Components.ChatScrimPopupContainerLayout;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.PopupSwipeBackLayout;
 
+import app.exteraless.appearance.LiquidMenuGeometry;
+import app.exteraless.appearance.MaterialMotion;
+import app.exteraless.appearance.ChatHeaderUiHelper;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -65,6 +70,12 @@ import java.util.WeakHashMap;
 public class ActionBarPopupWindow extends PopupWindow {
 
     public static final int MENU_CORNER_DP = 23;
+
+    public static int expressiveSurfaceColor(Theme.ResourcesProvider provider) {
+        final int base = Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, provider) | 0xff000000;
+        return app.exteraless.settingslist.ExpressiveStyle.mix(base,
+                Theme.getColor(Theme.key_featuredStickers_addButton, provider), .10f) | 0xff000000;
+    }
 
     private static Method layoutInScreenMethod;
     private static final Field superListenerField;
@@ -78,6 +89,8 @@ public class ActionBarPopupWindow extends PopupWindow {
     private long outEmptyTime = -1;
     private boolean scaleOut;
     private boolean expressiveHeaderReveal;
+    private boolean liquidHeaderEnabled, liquidHeaderReveal, liquidWasUpdating;
+    private float liquidProgress = 1f;
     private View revealAnchor;
     private boolean explicitRevealAnchor;
     private boolean replaceRevealAnchor;
@@ -96,6 +109,17 @@ public class ActionBarPopupWindow extends PopupWindow {
     public static boolean isReplacedAnchor(View view) {
         return replacedAnchors.containsKey(view);
     }
+
+    public static boolean usesLiquidHeaderStyle() {
+        return app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                || app.exteraless.features.BuiltInFeatures.redesignsEnabled() && ChatHeaderUiHelper.isSeparateButtonsStyle();
+    }
+
+    public void setLiquidHeaderMorph(boolean enabled) {
+        liquidHeaderEnabled = enabled;
+    }
+
+    boolean usesLiquidHeaderMorph() { return liquidHeaderEnabled; }
 
     public void setReplaceRevealAnchor(boolean replace) {
         replaceRevealAnchor = replace;
@@ -175,6 +199,8 @@ public class ActionBarPopupWindow extends PopupWindow {
         public boolean clipChildren;
         public boolean swipeBackGravityRight;
         public boolean swipeBackGravityBottom;
+        public boolean bottomChatPreview;
+        private int bottomChatPreviewSurface;
 
         private OnDispatchKeyEventListener mOnDispatchKeyEventListener;
         private float backScaleX = 1;
@@ -191,6 +217,58 @@ public class ActionBarPopupWindow extends PopupWindow {
         private final Rect bgPaddings = new Rect();
         private onSizeChangedListener onSizeChangedListener;
         private float reactionsEnterProgress = 1f;
+        private LiquidMorph liquidMorph;
+        private boolean suppressMorphTouch;
+
+        private static final class LiquidMorph {
+            final View anchor;
+            final Path outline = new Path();
+            final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            final float[] outlineValues = new float[LiquidMenuGeometry.OUTLINE_VALUES], radii = new float[8];
+            final int[] anchorLocation = new int[2], popupLocation = new int[2];
+            final RectF start = new RectF(), end = new RectF();
+            float progress;
+
+            LiquidMorph(View anchor, float progress) { this.anchor = anchor; this.progress = progress; }
+
+            boolean draw(ActionBarPopupWindowLayout layout, Canvas canvas) {
+                if (anchor == null || !anchor.isAttachedToWindow() || !layout.isAttachedToWindow()) return false;
+                anchor.getLocationOnScreen(anchorLocation);
+                layout.getLocationOnScreen(popupLocation);
+                float ax = anchorLocation[0] - popupLocation[0] + anchor.getWidth() * anchor.getScaleX() * .5f;
+                float ay = anchorLocation[1] - popupLocation[1] + anchor.getHeight() * anchor.getScaleY() * .5f;
+                float r = Math.min(dp(23), Math.min(anchor.getWidth(), anchor.getHeight()) * .5f);
+                Rect padding = layout.bgPaddings;
+                start.set(ax - r, ay - r, ax + r, ay + r);
+                float w = layout.getWidth() * layout.getBackScaleX();
+                float h = layout.getHeight() * layout.getBackScaleY();
+                float left = layout.getSwipeBack() != null && layout.getSwipeBack().stickToRight
+                        ? layout.getWidth() - w : 0f;
+                end.set(left + padding.left, padding.top,
+                        left + w - padding.right, h - padding.bottom);
+                if (end.isEmpty() || start.isEmpty()) return false;
+                traceLiquidOutline(outline, outlineValues, radii, progress, start, end);
+                int surface = liquidMenuColor(layout, layout.resourcesProvider);
+                int anchorColor = ChatHeaderUiHelper.getHeaderButtonFillColor(layout.resourcesProvider);
+                // The transient surface dissolves into the true backing and rows,
+                // including menus whose final background is segmented.
+                paint.setColor(ColorUtils.blendARGB(anchorColor, surface, LiquidMenuGeometry.smooth(progress)));
+                paint.setAlpha(Math.round(Color.alpha(paint.getColor()) * LiquidMenuGeometry.surface(progress)));
+                canvas.drawPath(outline, paint);
+                View icon = anchor instanceof ActionBarMenuItem item ? item.getIconView() : anchor;
+                if (icon != null) {
+                    int alpha = Math.round(255 * LiquidMenuGeometry.icon(progress));
+                    if (alpha > 0 && icon.getWidth() > 0 && icon.getHeight() > 0) {
+                        float x = ax - icon.getWidth() * .5f, y = ay - icon.getHeight() * .5f;
+                        int saved = canvas.saveLayerAlpha(x, y, x + icon.getWidth(), y + icon.getHeight(), alpha);
+                        canvas.translate(x, y);
+                        icon.draw(canvas);
+                        canvas.restoreToCount(saved);
+                    }
+                }
+                return true;
+            }
+        }
 
         private PopupSwipeBackLayout swipeBackLayout;
         @Nullable
@@ -277,14 +355,12 @@ public class ActionBarPopupWindow extends PopupWindow {
 
                 @Override
                 protected void dispatchDraw(Canvas canvas) {
-                    drawExpressiveSurfaces = hasExpressiveActions();
+                    drawExpressiveSurfaces = !bottomChatPreview && hasExpressiveActions();
                     if (!drawExpressiveSurfaces) {
                         super.dispatchDraw(canvas);
                         return;
                     }
-                    int base = getThemedColor(Theme.key_actionBarDefaultSubmenuBackground) | 0xff000000;
-                    int surface = app.exteraless.settingslist.ExpressiveStyle.mix(base,
-                            getThemedColor(Theme.key_featuredStickers_addButton), .10f) | 0xff000000;
+                    int surface = expressiveSurfaceColor(resourcesProvider);
                     float radius = Math.min(dp(MENU_CORNER_DP), Math.min(getWidth(), getHeight()) / 2f);
                     menuOutline.rewind();
                     menuOutline.addRoundRect(0, 0, getWidth(), getHeight(), radius, radius, Path.Direction.CW);
@@ -310,7 +386,7 @@ public class ActionBarPopupWindow extends PopupWindow {
 
                 @Override
                 protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                    boolean expressive = hasExpressiveActions();
+                    boolean expressive = !bottomChatPreview && hasExpressiveActions();
                     for (int i = 0; i < getChildCount(); i++) {
                         View child = getChildAt(i);
                         if (!isMenuSpacer(child)) continue;
@@ -374,9 +450,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                     }
                     if (child instanceof GapView && backgroundDrawable != null) return false;
                     if (drawExpressiveSurfaces && !hasExpressiveSurface(child)) {
-                        int base = getThemedColor(Theme.key_actionBarDefaultSubmenuBackground);
-                        int accent = getThemedColor(Theme.key_featuredStickers_addButton);
-                        customSurfacePaint.setColor(app.exteraless.settingslist.ExpressiveStyle.mix(base, accent, .10f) | 0xff000000);
+                        customSurfacePaint.setColor(expressiveSurfaceColor(resourcesProvider));
                         customSurfacePaint.setAlpha(Math.round(child.getAlpha() * 255));
                         canvas.drawRect(child.getX(), child.getY(), child.getX() + child.getWidth(),
                                 child.getY() + child.getHeight(), customSurfacePaint);
@@ -397,6 +471,70 @@ public class ActionBarPopupWindow extends PopupWindow {
         @Nullable
         public PopupSwipeBackLayout getSwipeBack() {
             return swipeBackLayout;
+        }
+
+        public void setBottomChatPreview() {
+            bottomChatPreview = true;
+            bottomChatPreviewSurface = new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider).surface;
+            ThemeBind.clear(this);
+            setBackground(null);
+            if (swipeBackLayout != null) swipeBackLayout.setForegroundOnGlass(true);
+            setPadding(0, 0, 0, 0);
+            linearLayout.getLayoutParams().width = LayoutHelper.MATCH_PARENT;
+            if (scrollView != null) scrollView.getLayoutParams().width = LayoutHelper.MATCH_PARENT;
+            if (swipeBackLayout != null) swipeBackLayout.getLayoutParams().width = LayoutHelper.MATCH_PARENT;
+        }
+
+        static boolean bottomPreviewUsesTwoColumns(int width, int minimumWidth, float fontScale) {
+            return width >= minimumWidth && fontScale < 1.65f;
+        }
+
+        static boolean bottomPreviewCompactTile(int index, int count, boolean twoColumns) {
+            return twoColumns && index > 0 && index < count - 1
+                    && !(index == count - 2 && (count - 2) % 2 != 0);
+        }
+
+        public void layoutBottomChatPreviewTiles(int width) {
+            final ArrayList<ActionBarMenuSubItem> items = new ArrayList<>();
+            for (int i = 0; i < linearLayout.getChildCount(); i++) {
+                if (linearLayout.getChildAt(i) instanceof ActionBarMenuSubItem) {
+                    items.add((ActionBarMenuSubItem) linearLayout.getChildAt(i));
+                }
+            }
+            linearLayout.removeAllViews();
+            final boolean twoColumns = bottomPreviewUsesTwoColumns(width, dp(280), getResources().getConfiguration().fontScale);
+            LinearLayout row = null;
+            int column = 0;
+            for (int i = 0; i < items.size(); i++) {
+                final ActionBarMenuSubItem item = items.get(i);
+                final boolean primary = i == 0;
+                final boolean destructive = i == items.size() - 1;
+                final boolean compact = bottomPreviewCompactTile(i, items.size(), twoColumns);
+                item.configureBottomPreviewTile(primary, destructive, compact);
+                if (!compact) {
+                    row = null;
+                    column = 0;
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT);
+                    lp.topMargin = i == 0 ? 0 : dp(6);
+                    linearLayout.addView(item, lp);
+                    continue;
+                }
+                if (column == 0) {
+                    row = new LinearLayout(getContext());
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT);
+                    lp.topMargin = dp(6);
+                    linearLayout.addView(row, lp);
+                }
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f);
+                if (column == 1) lp.setMarginStart(dp(6));
+                row.addView(item, lp);
+                column = (column + 1) % 2;
+            }
+        }
+
+        public int bottomChatPreviewSurface() {
+            return bottomChatPreviewSurface;
         }
 
         public View getMenuContent() {
@@ -614,10 +752,48 @@ public class ActionBarPopupWindow extends PopupWindow {
             return foundAction;
         }
 
+        boolean acceptsGestureAt(float screenX, float screenY) {
+            LiquidMorph morph = liquidMorph;
+            if (morph == null || morph.progress >= 1f) return true;
+            getLocationOnScreen(morph.popupLocation);
+            return LiquidMenuGeometry.rows(morph.progress) >= .15f
+                    && LiquidMenuGeometry.contains(morph.outlineValues, screenX - morph.popupLocation[0], screenY - morph.popupLocation[1]);
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+            if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                suppressMorphTouch = !acceptsGestureAt(event.getRawX(), event.getRawY());
+            }
+            return suppressMorphTouch || super.dispatchTouchEvent(event);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            LiquidMorph morph = liquidMorph;
+            if (morph == null || morph.progress >= 1f) {
+                super.draw(canvas);
+                return;
+            }
+            // Some header menus (notably profiles) also have an Android View
+            // background from setBlurredBackgroundFactory. Mask the whole view,
+            // not just dispatchDraw: otherwise that background appears at once.
+            boolean shaped = morph.draw(this, canvas);
+            float alpha = shaped ? Math.max(LiquidMenuGeometry.rows(morph.progress), 1f - LiquidMenuGeometry.surface(morph.progress))
+                    : LiquidMenuGeometry.smooth(morph.progress);
+            if (alpha <= 0f) return;
+            int saved = canvas.save();
+            if (shaped) canvas.clipPath(morph.outline);
+            if (alpha < 1f) canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), Math.round(255 * alpha));
+            super.draw(canvas);
+            canvas.restoreToCount(saved);
+        }
+
         @Override
         protected void dispatchDraw(Canvas canvas) {
-            final boolean segmentedOnly = swipeBackLayout != null && swipeBackLayout.transitionProgress > .5f
-                    ? swipeBackLayout.hasSegmentedForeground() : hasExpressiveActions();
+            final boolean segmentedOnly = swipeBackLayout != null && swipeBackLayout.hasSharedSurfaceForeground()
+                    || (swipeBackLayout != null && swipeBackLayout.transitionProgress > .5f
+                    ? swipeBackLayout.hasSegmentedForeground() : hasExpressiveActions());
             if (swipeBackGravityRight) {
                 setTranslationX(getMeasuredWidth() * (1f - backScaleX));
                 if (topView != null) {
@@ -697,7 +873,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                         AndroidUtilities.lerp(rect, AndroidUtilities.rectTmp2, reactionsEnterProgress, AndroidUtilities.rectTmp2);
                     }
                     backgroundDrawable.setBounds(AndroidUtilities.rectTmp2);
-                    if (!segmentedOnly) backgroundDrawable.draw(canvas);
+                    if (!segmentedOnly && !bottomChatPreview) backgroundDrawable.draw(canvas);
                     if (clipChildren) {
                         AndroidUtilities.rectTmp2.left += bgPaddings.left;
                         AndroidUtilities.rectTmp2.top += bgPaddings.top;
@@ -1208,6 +1384,85 @@ public class ActionBarPopupWindow extends PopupWindow {
         reveal.start();
     }
 
+    private void startLiquidHeaderReveal(ViewGroup group, ActionBarPopupWindowLayout content) {
+        liquidHeaderReveal = true;
+        liquidProgress = 0f;
+        final boolean wasUpdating = liquidWasUpdating = content.updateAnimation;
+        content.updateAnimation = false;
+        content.startAnimationPending = true;
+        if (content.getSwipeBack() != null) content.getSwipeBack().invalidateTransforms();
+        else content.setBackScaleY(1f);
+        content.setBackAlpha(255);
+        content.setTranslationY(0f);
+        content.setAlpha(1f);
+        group.setScaleX(1f);
+        group.setScaleY(1f);
+        group.setAlpha(1f);
+        for (int i = 0; i < content.getItemsCount(); i++) {
+            View child = content.getItemAt(i);
+            if (child instanceof GapView) continue;
+            child.setTranslationY(0f);
+            child.setAlpha(child.isEnabled() ? 1f : .5f);
+        }
+        content.liquidMorph = new ActionBarPopupWindowLayout.LiquidMorph(revealAnchor, 0f);
+        ValueAnimator progress = ValueAnimator.ofFloat(0f, 1f);
+        progress.addUpdateListener(animation -> {
+            liquidProgress = (float) animation.getAnimatedValue();
+            if (content.liquidMorph != null) {
+                content.liquidMorph.progress = liquidProgress;
+                content.invalidate();
+            }
+        });
+        AnimatorSet reveal = new AnimatorSet();
+        windowAnimatorSet = reveal;
+        reveal.playTogether(progress);
+        reveal.setDuration(MaterialMotion.duration(LiquidMenuGeometry.OPEN_MS));
+        reveal.setInterpolator(new android.view.animation.LinearInterpolator());
+        reveal.addListener(new AnimatorListenerAdapter() {
+            boolean cancelled;
+            @Override public void onAnimationCancel(Animator animation) { cancelled = true; }
+            @Override public void onAnimationEnd(Animator animation) {
+                if (windowAnimatorSet == reveal) windowAnimatorSet = null;
+                content.startAnimationPending = false;
+                content.updateAnimation = wasUpdating;
+                if (!cancelled) {
+                    liquidProgress = 1f;
+                    content.liquidMorph = null;
+                    content.invalidate();
+                    for (int i = 0; i < content.getItemsCount(); i++) {
+                        View child = content.getItemAt(i);
+                        if (child instanceof ActionBarMenuSubItem item && child.getVisibility() == View.VISIBLE) item.onItemShown();
+                    }
+                }
+            }
+        });
+        // PopupWindow can be placed and measured a few frames after show().
+        // Starting its clock before that made the first visible frame jump.
+        group.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                group.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (windowAnimatorSet == reveal && isShowing()) reveal.start();
+                return true;
+            }
+        });
+    }
+
+    /** Identical outline for native popup windows and in-fragment header overlays. */
+    static void traceLiquidOutline(Path outline, float[] bounds, float[] radii, float progress, RectF start, RectF end) {
+        float endRadius = Math.min(dp(MENU_CORNER_DP), Math.min(end.width(), end.height()) * .5f);
+        LiquidMenuGeometry.outline(progress, start.left, start.top, start.right, start.bottom,
+                end.left, end.top, end.right, end.bottom, endRadius, bounds);
+        for (int i = 0; i < 4; i++) radii[i * 2] = radii[i * 2 + 1] = bounds[4 + i];
+        outline.rewind();
+        outline.addRoundRect(bounds[0], bounds[1], bounds[2], bounds[3], radii, Path.Direction.CW);
+    }
+
+    static int liquidMenuColor(ActionBarPopupWindowLayout content, Theme.ResourcesProvider resourcesProvider) {
+        int base = Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider) | 0xff000000;
+        return content.hasExpressiveActions() ? app.exteraless.settingslist.ExpressiveStyle.mix(base,
+                Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), .10f) | 0xff000000 : base;
+    }
+
     public static ActionBarPopupWindowLayout findPopupLayout(View view) {
         if (view instanceof ActionBarPopupWindowLayout layout) return layout;
         if (view instanceof ViewGroup group) {
@@ -1225,12 +1480,18 @@ public class ActionBarPopupWindow extends PopupWindow {
                 return;
             }
             expressiveHeaderReveal = false;
+            liquidHeaderReveal = false;
 
             ViewGroup viewGroup = (ViewGroup) getContentView();
             ActionBarPopupWindowLayout content = findPopupLayout(viewGroup);
             if (content == null) return;
             content.startAnimationPending = true;
-            if (!fromStickersAlert && app.exteraless.appearance.MaterialMotion.expressive()) {
+            if (!fromStickersAlert && liquidHeaderEnabled && replaceRevealAnchor && revealAnchor != null
+                    && content == viewGroup && (content.getSwipeBack() == null || content.getSwipeBack().transitionProgress == 0f)) {
+                startLiquidHeaderReveal(viewGroup, content);
+                return;
+            }
+            if (!fromStickersAlert && MaterialMotion.expressive()) {
                 startExpressiveHeaderReveal(viewGroup, content);
                 return;
             }
@@ -1335,11 +1596,25 @@ public class ActionBarPopupWindow extends PopupWindow {
         dismiss(true);
     }
 
+    private void clearLiquidMorph() {
+        if (!liquidHeaderReveal) return;
+        ActionBarPopupWindowLayout layout = findPopupLayout(getContentView());
+        if (layout != null) {
+            layout.liquidMorph = null;
+            layout.startAnimationPending = false;
+            layout.updateAnimation = liquidWasUpdating;
+            layout.invalidate();
+        }
+        liquidHeaderReveal = false;
+        liquidProgress = 1f;
+    }
+
     public void setPauseNotifications(boolean value) {
         pauseNotifications = value;
     }
 
     public void dismiss(boolean animated) {
+        if (liquidHeaderReveal && !MaterialMotion.enabled()) animated = false;
         setFocusable(false);
         dismissDim();
         if (windowAnimatorSet != null) {
@@ -1373,10 +1648,30 @@ public class ActionBarPopupWindow extends PopupWindow {
                     content.itemAnimators.clear();
                 }
             }
+            // A nested panel may have changed the menu's geometry. Preserve its
+            // existing dismissal instead of pulling an unrelated panel into the header.
+            if (liquidHeaderReveal && (outEmptyTime > 0 || content == null
+                    || content.getSwipeBack() != null && content.getSwipeBack().transitionProgress != 0f)) {
+                clearLiquidMorph();
+            }
             windowAnimatorSet = new AnimatorSet();
             if (outEmptyTime > 0) {
                 windowAnimatorSet.playTogether(ValueAnimator.ofFloat(0, 1f));
                 windowAnimatorSet.setDuration(outEmptyTime);
+            } else if (liquidHeaderReveal && content != null) {
+                final ActionBarPopupWindowLayout layout = content;
+                layout.liquidMorph = new ActionBarPopupWindowLayout.LiquidMorph(revealAnchor, liquidProgress);
+                ValueAnimator progress = ValueAnimator.ofFloat(liquidProgress, 0f);
+                progress.addUpdateListener(animation -> {
+                    liquidProgress = (float) animation.getAnimatedValue();
+                    if (layout.liquidMorph != null) {
+                        layout.liquidMorph.progress = liquidProgress;
+                        layout.invalidate();
+                    }
+                });
+                windowAnimatorSet.playTogether(progress);
+                windowAnimatorSet.setDuration(Math.max(1, (int) (MaterialMotion.duration(LiquidMenuGeometry.CLOSE_MS) * liquidProgress)));
+                windowAnimatorSet.setInterpolator(new android.view.animation.LinearInterpolator());
             } else if (scaleOut || expressiveHeaderReveal) {
                 float target = expressiveHeaderReveal ? .55f : .8f;
                 if (expressiveHeaderReveal) {
@@ -1403,6 +1698,9 @@ public class ActionBarPopupWindow extends PopupWindow {
                     windowAnimatorSet = null;
                     isClosingAnimated = false;
                     setFocusable(false);
+                    // A dismissal callback can immediately reopen the same menu layout.
+                    // Clear this window's animation before handing control to that callback.
+                    clearLiquidMorph();
                     try {
                         ActionBarPopupWindow.super.dismiss();
                     } catch (Exception ignore) {
@@ -1424,6 +1722,7 @@ public class ActionBarPopupWindow extends PopupWindow {
             }
             windowAnimatorSet.start();
         } else {
+            clearLiquidMorph();
             try {
                 super.dismiss();
             } catch (Exception ignore) {

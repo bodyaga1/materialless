@@ -3,6 +3,7 @@ package app.exteraless.appearance;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.RectF;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.Theme;
@@ -10,6 +11,7 @@ import org.telegram.ui.ActionBar.Theme;
 /** Draws one surface per run of adjacent header actions, using their rendered positions. */
 public final class HeaderButtonPills {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF rect = new RectF();
     private final float[] centers = new float[16];
     private final float[] radii = new float[16];
     private final float[] alphas = new float[16];
@@ -33,7 +35,7 @@ public final class HeaderButtonPills {
 
     public void draw(Canvas canvas, float centerY, float alpha, Theme.ResourcesProvider provider) {
         if (count == 0 || alpha <= 0f) return;
-        int color = ChatHeaderUiHelper.getButtonFillColor(provider);
+        int color = ChatHeaderUiHelper.getHeaderButtonFillColor(provider);
         fill.setColor(color);
         for (int first = 0; first < count; ) {
             float left = centers[first] - radii[first];
@@ -51,7 +53,11 @@ public final class HeaderButtonPills {
             }
             int drawAlpha = Math.round(Color.alpha(color) * opacity * alpha);
             fill.setAlpha(drawAlpha);
-            canvas.drawRoundRect(left, centerY - radius, right, centerY + radius, radius, radius, fill);
+            float corner = ChatHeaderUiHelper.localCornerRadius(provider, radius);
+            rect.set(left, centerY - radius, right, centerY + radius);
+            canvas.drawRoundRect(rect, corner, corner, fill);
+            ChatHeaderUiHelper.drawHeaderOutline(canvas, fill, rect, corner,
+                    ChatHeaderUiHelper.getHeaderOutlineColor(provider), opacity * alpha);
             first = next;
         }
     }

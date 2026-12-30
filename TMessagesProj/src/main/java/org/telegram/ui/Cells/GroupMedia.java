@@ -232,7 +232,7 @@ public class GroupMedia {
         hidden = false;
         final int p = dp(1);
         final int minRad = dp(4);
-        final int rad = dp(SharedConfig.bubbleRadius - (SharedConfig.bubbleRadius > 2 ? 2 : 0));
+        final int rad = dp(cell.getBubbleRadius() - (cell.getBubbleRadius() > 2 ? 2 : 0));
         final int nearRad = Math.min(dp(3), rad);
         for (int i = 0; i < holders.size(); ++i) {
             final MediaHolder holder = holders.get(i);

@@ -74,6 +74,9 @@ public final class MaterialCallStyle {
             sparseIntArray.put(Theme.key_windowBackgroundWhiteBlueIcon, colors.highlight());
             sparseIntArray.put(Theme.key_windowBackgroundWhiteBlueButton, colors.highlight());
             sparseIntArray.put(Theme.key_actionBarDefaultSubmenuBackground, colors.surface());
+            sparseIntArray.put(Theme.key_undo_background, colors.surface() | 0xff000000);
+            sparseIntArray.put(Theme.key_undo_infoColor, contrastControlInk(colors.surface(), colors));
+            sparseIntArray.put(Theme.key_undo_cancelColor, contrastControlInk(colors.surface(), colors));
         }
     }
 
@@ -86,6 +89,73 @@ public final class MaterialCallStyle {
         button.setTranslationX(dp(14) - button.getLeft() - x);
         button.setBackground(new android.graphics.drawable.InsetDrawable(
                 control(21, palette.surface(), palette.foreground()), x, y, x, y));
+    }
+
+    /** Group-call header shares the global header geometry without changing previews. */
+    public static void alignGroupHeaderBack(android.widget.ImageView button, Palette palette) {
+        alignHeaderBack(button, palette.surface(), palette.foreground());
+    }
+
+    /** Source chooser uses the app's selected global header appearance, not the call's forced dark palette. */
+    public static void alignBroadcastHeaderBack(android.widget.ImageView button) {
+        alignHeaderBack(button,
+                app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(null),
+                app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonIconColor(null));
+    }
+
+    private static void alignHeaderBack(android.widget.ImageView button, int fill, int ink) {
+        if (button == null || button.getWidth() == 0 || button.getHeight() == 0) return;
+        button.setScaleX(1f);
+        button.setScaleY(1f);
+        int side = Math.min(dp(46), Math.min(button.getWidth(), button.getHeight()));
+        int x = (button.getWidth() - side) / 2;
+        int y = (button.getHeight() - side) / 2;
+        button.setTranslationX(app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() - button.getLeft() - x);
+        button.setBackground(new android.graphics.drawable.InsetDrawable(
+                control(23, fill, ink), x, y,
+                button.getWidth() - side - x, button.getHeight() - side - y));
+        button.setPadding(0, 0, 0, 0);
+        button.setColorFilter(ink);
+    }
+
+    /** Same rendered circle and action-slot width as ActionBar's Saved Messages header. */
+    public static int groupHeaderSlotWidth() {
+        return dp(48) + 2 * dp(2);
+    }
+
+    public static int groupHeaderPillRadius() {
+        return dp(46) / 2;
+    }
+
+    public static int groupHeaderPillRightInset() {
+        return groupHeaderSlotWidth() - Math.round(groupHeaderSlotWidth() / 2f) - groupHeaderPillRadius();
+    }
+
+    public static int groupHeaderRightMargin() {
+        return app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() - groupHeaderPillRightInset();
+    }
+
+    public static int groupHeaderPairWidth() {
+        return groupHeaderSlotWidth() + 2 * groupHeaderPillRadius();
+    }
+
+    /** The row draws the common fill; each action retains an independent ripple. */
+    public static void groupHeaderAction(org.telegram.ui.ActionBar.ActionBarMenuItem item, Palette palette, boolean joined) {
+        if (item == null) return;
+        int left = Math.round(groupHeaderSlotWidth() / 2f) - groupHeaderPillRadius();
+        int right = groupHeaderPillRightInset();
+        item.setBackground(new android.graphics.drawable.InsetDrawable(
+                control(23, joined ? Color.TRANSPARENT : palette.surface(), palette.foreground()), left, dp(1), right, dp(1)));
+        item.setIconColor(palette.foreground());
+    }
+
+    /** Preserve theme ink when readable; fall back only when contrast requires it. */
+    public static int contrastControlInk(int fill, Palette palette) {
+        fill |= 0xff000000;
+        int light = palette.foreground() | 0xff000000, dark = palette.onHighlight() | 0xff000000;
+        if (ColorUtils.calculateContrast(light, fill) >= 4.5) return light;
+        if (ColorUtils.calculateContrast(dark, fill) >= 4.5) return dark;
+        return ColorUtils.calculateContrast(Color.WHITE, fill) >= ColorUtils.calculateContrast(Color.BLACK, fill) ? Color.WHITE : Color.BLACK;
     }
 
     static void attachBroadcastControls(android.widget.FrameLayout host, LinearLayout sources,
@@ -122,18 +192,78 @@ public final class MaterialCallStyle {
         return Theme.createSimpleSelectorRoundRectDrawable(dp(radiusDp), color, ColorUtils.setAlphaComponent(ink, 46));
     }
 
-    public static View backdrop(Context context, Palette palette) {
+    public static View backdrop(Context context, Palette palette, boolean... centeredBroadcast) {
         View view = new View(context) {
             private final Flowers flowers = new Flowers();
+            private final Paint background = new Paint();
 
             @Override
             protected void onDraw(Canvas canvas) {
-                canvas.drawColor(palette.background());
-                flowers.drawBackground(this, canvas, 0, 0, getWidth(), getHeight(), palette);
+                background.setColor(palette.background() | 0xff000000);
+                canvas.drawRect(0, 0, getWidth(), getHeight(), background);
+                flowers.drawBackground(this, canvas, 0, 0, getWidth(), getHeight(), palette, centeredBroadcast.length > 0 && centeredBroadcast[0]);
             }
         };
         view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         return view;
+    }
+
+    static final class PreviewReveal {
+        View origin;
+        final Path path = new Path();
+        final int[] originOnScreen = new int[2];
+        final int[] hostOnScreen = new int[2];
+        void clip(View host, Canvas canvas, float progress) {
+            if (progress >= 1f) return;
+            final float width = host.getWidth(), height = host.getHeight();
+            if (width <= 0 || height <= 0) return;
+            float l = width / 2f - dp(26), t = height - dp(92), r = l + dp(52), b = t + dp(52);
+            if (origin != null && origin.isLaidOut() && origin.isShown()) {
+                origin.getLocationOnScreen(originOnScreen);
+                host.getLocationOnScreen(hostOnScreen);
+                l = originOnScreen[0] - hostOnScreen[0];
+                t = originOnScreen[1] - hostOnScreen[1];
+                r = l + origin.getWidth();
+                b = t + Math.min(origin.getHeight(), dp(BUTTON_HEIGHT));
+            }
+            float p = Math.max(0f, Math.min(1f, progress));
+            float corner = dp(20) * (1f - p);
+            path.rewind();
+            path.addRoundRect(l * (1f - p), t * (1f - p), r + (width - r) * p, b + (height - b) * p,
+                    corner, corner, Path.Direction.CW);
+            canvas.clipPath(path);
+        }
+    }
+
+    /** A transparent viewport over the one dialog-level animated backdrop.
+     * Camera pages paint their own opaque content; the Screen page lets the
+     * root figure show through rather than drawing a second displaced flower. */
+    static android.widget.FrameLayout broadcastPreview(Context context, int radiusDp) {
+        android.widget.FrameLayout preview = new android.widget.FrameLayout(context);
+        preview.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(radiusDp));
+            }
+        });
+        preview.setClipToOutline(true);
+        return preview;
+    }
+
+    /** At rest the status inset belongs to the opaque full screen. While the
+     * sheet leaves it, smoothly consume only the now-unneeded blank top. */
+    public static float groupSheetCollapseProgress(float translationY, int statusInset) {
+        return Math.max(0f, Math.min(1f, translationY / Math.max(dp(16), statusInset)));
+    }
+
+    public static float groupSheetCompactTop(float progress, float buttonTop, float sideEdge) {
+        return Math.max(0f, buttonTop - sideEdge) * Math.max(0f, Math.min(1f, progress));
+    }
+
+    /** Match the 28dp top corners of the call participant picker once exposed.
+     * Their radius grows only within the revealed sheet and its actual bounds. */
+    public static float groupSheetCornerRadius(float translationY, float top, float width, float height) {
+        return Math.max(0f, Math.min(dp(28), Math.min(translationY + top, Math.min(width / 2f, height - top))));
     }
 
     static int sourceTitle(int source, boolean compact) {
@@ -260,7 +390,7 @@ public final class MaterialCallStyle {
             ExpressiveSettings.cookie(cookie, 0, 0, 1, 9, .06f);
         }
 
-        public void drawBackground(View host, Canvas canvas, float left, float top, float right, float bottom, Palette palette) {
+        public void drawBackground(View host, Canvas canvas, float left, float top, float right, float bottom, Palette palette, boolean centeredBroadcast) {
             float width = right - left;
             float height = bottom - top;
             if (width <= 0 || height <= 0) return;
@@ -269,7 +399,9 @@ public final class MaterialCallStyle {
             float scale = Math.min(width, height);
             canvas.save();
             canvas.clipRect(left, top, right, bottom);
-            draw(canvas, cookie, left + width * .5f, top + height * .35f, scale * .62f, phase, palette.surface());
+            float centerY = top + height * (centeredBroadcast ? .5f : .35f);
+            float radius = centeredBroadcast ? Math.max(scale * .62f, height * .47f) : scale * .62f;
+            draw(canvas, cookie, left + width * .5f, centerY, radius, phase, palette.surface());
             canvas.restore();
         }
 

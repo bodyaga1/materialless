@@ -5,6 +5,7 @@ import org.telegram.messenger.R;
 import org.telegram.ui.Components.AlertsCreator;
 
 public class SettingsNavigationTest {
+    static class HeaderStylePicker { static String title(){return "Header style";} static String name(int s){return "Materialless";} static Object create(Object a,Object b,Runnable r){return new Object();} }
     static class Fragment { int page; boolean isFinished; }
     static class Adapter { int notifications; void notifyDataSetChanged() { notifications++; } }
     static class BaseNekoSettingsActivity extends Fragment {
@@ -30,6 +31,7 @@ public class SettingsNavigationTest {
         Controller getMessagesController() { return new Controller(); }
         Object activity, dialog;
         Object getParentActivity() { return activity; }
+        Object getResourceProvider() { return null; }
         void showDialog(Object shown) { dialog = shown; }
         BaseNekoSettingsActivity layout() { return this; }
         void rebuildAllFragmentViews(boolean a, boolean b) {}
@@ -71,7 +73,8 @@ public class SettingsNavigationTest {
         static boolean groupHeaderButtons(){return redesignsEnabled() && bool(GROUP_HEADER_BUTTONS);}
         static final String MATERIALLESS_REDESIGNS="materialless_redesigns";
         static boolean redesignsEnabled(){return values.getOrDefault(MATERIALLESS_REDESIGNS,true);}
-        static final String SEARCH_LEFT="dialogs_search_left", GHOST_BUTTON="dialogs_ghost_button";
+        static final String SEARCH_LEFT="dialogs_search_left", GHOST_BUTTON="dialogs_ghost_button", DOCK_SEARCH_ONLY="dialogs_dock_search_only";
+        static boolean dockSearchOnly(){return redesignsEnabled() && bool(DOCK_SEARCH_ONLY);}
         static boolean searchLeft(){return bool(SEARCH_LEFT);} static boolean ghostButton(){return bool(GHOST_BUTTON);}
         static boolean largeCards(){return large;} static boolean large;
         static int plateStyle(){return style;} static int style;
@@ -79,22 +82,28 @@ public class SettingsNavigationTest {
         static final String SPRING_NAVIGATION="spring_navigation";
         static boolean springNavigation(){return values.getOrDefault(SPRING_NAVIGATION,true);}
         static boolean profileDropdownMotion(){return values.getOrDefault(PROFILE_DROPDOWN_MOTION,true);}
+        static final String SETTINGS_CARD_COLLAPSE="settings_card_collapse";
+        static boolean settingsCardCollapse(){return values.getOrDefault(SETTINGS_CARD_COLLAPSE,true);}
         static final String CENTERED_PROFILE="centered_profile";
         static int avatarPosition=1;
         static int profileAvatarPosition(){return avatarPosition;}
         static int profileAvatarShape(){return 2;}
+        static int composerButtonShape(){return 0;}
+        static int headerStyle(){return 0;}
         static final String PROFILE_AVATAR_PALETTE="profile_avatar_palette";
         static boolean profileAvatarPalette(){return expressiveSettings() && bool(PROFILE_AVATAR_PALETTE);}
         static boolean centeredProfile(){return expressiveSettings() && avatarPosition==1;}
         static boolean scrollAppear(){return values.getOrDefault(SCROLL_APPEAR,true);}
         static boolean scrollBlur(){return values.getOrDefault(SCROLL_BLUR,true);}
-        static int scrollBlurStrength(){return 1;}
+        static int blur=1; static int scrollBlurStrength(){return blur;}
         static final String NEXT_CHAT_PREVIEW="next_chat_preview";
         static boolean nextChatPreview(){return values.getOrDefault(NEXT_CHAT_PREVIEW, true);}
         static final String EXPRESSIVE_SETTINGS="expressive",INPUT_PLATE="input",INPUT_PLATE_BLUR="blur",HEADER_PLATE="header",HIDE_SHORTCUTS="shortcuts",UNLINKED_STICKERS="unlinked",IN_APP="notifications",HIDE_UNUSED_SETTINGS="unused",HIDE_VIA_BOT="via_bot";
         static final Map<String,Boolean> values=new HashMap<>();
         static boolean bool(String k){return values.getOrDefault(k,false);}
-        static void setBool(String k,boolean v){values.put(k,v);}
+        static final String LARGE_CARDS="large_cards", SCROLL_BLUR_STRENGTH="scroll_blur_strength", PLATE_STYLE="plate_style", SPLASH_SPEED="splash_speed";
+        static void setBool(String k,boolean v){values.put(k,v);if(k.equals(LARGE_CARDS))large=v;}
+        static void setInt(String k,int v){if(k.equals(SCROLL_BLUR_STRENGTH))blur=v;else if(k.equals(PLATE_STYLE))style=v;else if(k.equals(SPLASH_SPEED))splash=v;else throw new AssertionError(k);}
         static final String HEADER_PLATE_BLUR="header_blur", CHAT_HEADER_STACK_BLUR="chat_header_stack_blur", SEPARATE_MEDIA_ACTIONS="media_actions";
         static final String HEADER_SURFACE="header_surface", BOTTOM_SURFACE="bottom_surface";
         static boolean headerSurface(){return bool(HEADER_SURFACE);}
@@ -102,21 +111,38 @@ public class SettingsNavigationTest {
         static boolean headerPlateBlur(){return bool(HEADER_PLATE_BLUR);}
         static boolean chatHeaderStackBlur(){return values.getOrDefault(CHAT_HEADER_STACK_BLUR, headerPlateBlur());}
         static boolean separateMediaActions(){return bool(SEPARATE_MEDIA_ACTIONS);}
-        static boolean expressiveSettings(){return bool(EXPRESSIVE_SETTINGS);} static boolean inputPlate(){return bool(INPUT_PLATE);} static boolean inputPlateBlur(){return bool(INPUT_PLATE_BLUR);} static boolean headerPlate(){return bool(HEADER_PLATE);} static boolean hideUnusedSettings(){return bool(HIDE_UNUSED_SETTINGS);} static boolean hideViaBot(){return bool(HIDE_VIA_BOT);} static boolean hideShortcuts(){return bool(HIDE_SHORTCUTS);} static boolean unlinkedStickers(){return bool(UNLINKED_STICKERS);} static boolean inAppEnabled(){return bool(IN_APP);} static int splashSpeed(){return 1;}
+        static boolean expressiveSettings(){return bool(EXPRESSIVE_SETTINGS);} static boolean inputPlate(){return bool(INPUT_PLATE);} static boolean inputPlateBlur(){return bool(INPUT_PLATE_BLUR);} static boolean headerPlate(){return bool(HEADER_PLATE);} static boolean hideUnusedSettings(){return bool(HIDE_UNUSED_SETTINGS);} static boolean hideViaBot(){return bool(HIDE_VIA_BOT);} static boolean hideShortcuts(){return bool(HIDE_SHORTCUTS);} static boolean unlinkedStickers(){return bool(UNLINKED_STICKERS);} static boolean inAppEnabled(){return bool(IN_APP);} static int splashStyle(){return 0;} static int splash=1; static int splashSpeed(){return splash;}
     }
     static class ProfileStudioEditor { static String title(){return "Profile studio";} }
+    static class ComposerButtonShape {
+        static String title(){return "Composer button shape";}
+        static String name(int id){return "Default";}
+        static Object create(Object context, Object provider, Runnable change){return new Object();}
+    }
     static class AvatarShapePicker {
         static String title(){return "Avatar shape";}
         static String name(int id){return id == 2 ? "Squircle" : "Shape " + id;}
     }
     static class AvatarFramePicker {
         static String title(){return "Avatar frame";}
-        static String summary(){return "Single";}
+        static String summary(){return "Single";} static String summary(Object frame){return summary();}
     }
     static class AvatarPhotoCropPicker {
         static String title(){return "Avatar photo crop";}
-        static String summary(){return "Default";}
+        static String summary(){return "Default";} static String summary(Object crop){return summary();}
     }
+    static class AvatarPhotoCropValues { static Object decode(Object encoded){return encoded;} }
+    static class PublicProfileDesign {
+        int style(){return 0;} int shape(){return BuiltInFeatures.profileAvatarShape();}
+        String frame(){return "";} String crop(){return "";} boolean palette(){return BuiltInFeatures.bool(BuiltInFeatures.PROFILE_AVATAR_PALETTE);}
+        PublicProfileDesign withPalette(boolean value){return this;}
+    }
+    static class ProfileDesignSync {
+        static PublicProfileDesign own(int account){return new PublicProfileDesign();}
+        static void editOwn(int account,long owner,java.util.function.UnaryOperator<PublicProfileDesign> apply){apply.apply(own(account));}
+    }
+    static class ProfileStudioStyle { static int effectivePosition(int style,int fallback){return fallback;} }
+    static class LaunchAnimationPicker {static String title(){return "Launch animation";}static String name(int n){return "Default";}}
     static class MessageMotion { static final String ENABLED="motion"; static boolean enabled(){return BuiltInFeatures.bool(ENABLED);} }
     static class QuickStickers { static final String ENABLED="stickers"; static boolean enabled(){return BuiltInFeatures.bool(ENABLED);} }
     static class Browser { static void openUrl(Object a,String u){} }
@@ -136,6 +162,17 @@ public class SettingsNavigationTest {
     static class MessageMotionSettingsActivity extends Fragment {}
     static class ScrollAnimationSettingsActivity extends Fragment {}
     static class SectionAnimationSettingsActivity extends Fragment {}
+    static class MaterialMotion { static int preset(){ return 0; } }
+    static class AnimationStudioActivity extends Fragment {
+        static String title(){return "Animation studio";} static String name(int preset){return "Springy";}
+    }
+    static class LongRoundConfig {
+        static final String ENABLED="long_round_enabled", RING="long_round_ring", PROGRESS="long_round_progress";
+        static boolean enabled(){return BuiltInFeatures.bool(ENABLED);}
+        static boolean ring(){return BuiltInFeatures.values.getOrDefault(RING,true);}
+        static boolean progress(){return BuiltInFeatures.values.getOrDefault(PROGRESS,true);}
+        static int minutes(){return 5;} static int seconds(){return 59;}
+    }
     static class QuickStickersSettingsActivity extends Fragment {}
     static class InAppNotificationsSettingsActivity extends Fragment {}
     static class OpenExteraGeneralActivity extends Fragment { String row;void scrollToRow(String k,Object o){row=k;} }
@@ -149,6 +186,14 @@ public class SettingsNavigationTest {
     }
     static class MateriallessUpdateActivity extends Fragment {}
     static class MateriallessAboutActivity extends Fragment {}
+    static class MateriallessStatsActivity extends Fragment {}
+    static class SupporterSheet {
+        static void showSelf(MateriallessSettingsActivity screen) { screen.supporterShown = true; }
+    }
+    static class SealCollectionActivity extends Fragment {
+        final long owner;
+        SealCollectionActivity(long owner) { this.owner = owner; }
+    }
     static class SetupWizard extends Fragment {
         final boolean fromSettings;
         SetupWizard(boolean fromSettings) { this.fromSettings = fromSettings; }
@@ -174,7 +219,7 @@ public class SettingsNavigationTest {
     }
     static class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         int currentAccount;
-        boolean linkRequested;
+        boolean linkRequested, supporterShown;
         void toggleLocalPremium() { NekoConfig.localPremium.toggleConfigBool(); }
         org.telegram.messenger.UserConfig getUserConfig() { return org.telegram.messenger.UserConfig.getInstance(currentAccount); }
         void linkLocalPremiumReactions() { linkRequested = true; }
@@ -183,7 +228,10 @@ public class SettingsNavigationTest {
         void changePlate(String key,boolean value){BuiltInFeatures.setBool(key,value);}
         String[] chatBackdropNames(){return new String[]{"Theme default", "Neutral", "Tonal", "High separation"};}
         void chooseChatBackdrop(){}
-        void showRestartHint(){} void chooseSplashSpeed(){}
+        void choosePublicProfileDesign(){} String publicDesignSubtitle(){return "Off";}
+        void chooseSplashStyle(){}
+        void chooseLongRoundDuration(boolean minutes){}
+        void showRestartHint(){}
         void toggleRedesigns(){BuiltInFeatures.setBool(BuiltInFeatures.MATERIALLESS_REDESIGNS,!BuiltInFeatures.redesignsEnabled());refreshDesign();}
         int avatarChoiceOpen;
         void chooseAvatarPosition(){avatarChoiceOpen++;}
@@ -191,7 +239,7 @@ public class SettingsNavigationTest {
         void chooseAvatarShape(){avatarChoiceOpen++;}
         void chooseAvatarFrame(){avatarChoiceOpen++;}
         void chooseAvatarCrop(){avatarChoiceOpen++;}
-        void refreshDesign(){updateRows();} void chooseCardSize(){} void choosePlateStyle(){} void chooseScrollBlurStrength(){}
+        void refreshDesign(){updateRows();}
         Row find(String key){for(Row row:rows)if(key.equals(row.key))return row;throw new AssertionError("Missing setting "+key+" on page "+page);}
         Fragment open(String key){opened=null;find(key).action.run();return opened;}
         void verifyRows(){Set<String> seen=new HashSet<>();for(Row row:rows){if(row.key==null)continue;if(!seen.add(row.key))throw new AssertionError("Duplicate key "+row.key);if(row.title==null||row.title.isEmpty()||row.action==null)throw new AssertionError("Unusable setting "+row.key);}}
@@ -227,7 +275,61 @@ public class SettingsNavigationTest {
         dialog.click().select(null, 0);
         expect(!AppearanceConfig.useExteraMusicPlayer() && screen.find(key).subtitle.equals("materialless"),
                 "switching back did not restore the original player");
+        // Expressive design opens a bottom sheet for the setting, not the player itself.
+        BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, true);
+        screen.open(key);
+        var sheet = (app.exteraless.settingslist.ExpressiveChoiceSheet.Choice) screen.dialog;
+        expect(Arrays.equals(sheet.options(), new String[]{"materialless", "exteraGram style"}) && sheet.selected() == 0,
+                "material choices must show the current selection");
+        expect(!AppearanceConfig.useExteraMusicPlayer(), "opening must not change style");
+        sheet.click().accept(1);
+        expect(AppearanceConfig.useExteraMusicPlayer() && screen.find(key).subtitle.equals("exteraGram style"),
+                "material choice must use the same persistent preference");
+        screen.open(key);
+        sheet = (app.exteraless.settingslist.ExpressiveChoiceSheet.Choice) screen.dialog;
+        expect(sheet.selected() == 1, "sheet must restore current selection");
+        sheet.click().accept(0);
+        expect(!AppearanceConfig.useExteraMusicPlayer(), "sheet cannot restore original style");
+        BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, false);
         screen.listAdapter.notifications = refreshes; // Keep existing assertions about unrelated refreshes independent.
+        screen.activity = null;
+    }
+    static void verifyInterfaceChoices(MateriallessSettingsActivity screen) {
+        screen.activity = new Object();
+        int refreshes = screen.listAdapter.notifications;
+        for (String key : List.of("cardSize", "scrollBlurStrength", "plateStyle", "splashSpeed", "musicPlayerStyle")) {
+            for (boolean expressive : new boolean[]{false,true}) {
+                BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, expressive);
+                screen.updateRows();
+                String initial = screen.find(key).subtitle;
+                screen.open(key);
+                String[] options;
+                int original;
+                if (expressive) {
+                    var sheet = (app.exteraless.settingslist.ExpressiveChoiceSheet.Choice)screen.dialog;
+                    options=sheet.options(); original=sheet.selected();
+                } else {
+                    var dialog=(AlertsCreator.Choice)screen.dialog;
+                    options=dialog.options(); original=dialog.selected();
+                }
+                expect(options[original].equals(initial), "selection mismatch " + key);
+                expect(screen.find(key).subtitle.equals(initial), "opening changed preference " + key);
+                for (int i=0;i<options.length;i++) {
+                    screen.open(key);
+                    if (expressive) ((app.exteraless.settingslist.ExpressiveChoiceSheet.Choice)screen.dialog).click().accept(i);
+                    else ((AlertsCreator.Choice)screen.dialog).click().select(null,i);
+                    expect(screen.find(key).subtitle.equals(options[i]), "preference did not change " + key + " #" + i);
+                    screen.open(key);
+                    int selected=expressive?((app.exteraless.settingslist.ExpressiveChoiceSheet.Choice)screen.dialog).selected():((AlertsCreator.Choice)screen.dialog).selected();
+                    expect(selected==i, "selection was not restored " + key);
+                }
+                // Restore original so other regression expectations are unaffected.
+                if (expressive) ((app.exteraless.settingslist.ExpressiveChoiceSheet.Choice)screen.dialog).click().accept(original);
+                else ((AlertsCreator.Choice)screen.dialog).click().select(null,original);
+            }
+        }
+        BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, false);
+        screen.listAdapter.notifications = refreshes;
         screen.activity = null;
     }
     static void verifyLegacyAppearanceSearch(MateriallessSettingsActivity screen,
@@ -265,18 +367,45 @@ public class SettingsNavigationTest {
             }
         }
         // The new chat-only blur row is appended to the stable search IDs, rather than shifting any old result.
+        if (redesign) expected.put(offset++, "animationStudio");
         if (redesign) expected.put(offset++, "chatHeaderStackBlur");
         if (redesign && AppearanceConfig.md3Player()) expected.put(offset++, "musicPlayerStyle");
         if (redesign && expressive) {
             for(String key:List.of("profileAvatarShape","profileAvatarFrame","profileAvatarCrop","profileAvatarPalette","profileStudio")) expected.put(offset++,key);
         }
+        if (redesign) expected.put(offset++, "composerButtonShape");
+        if (redesign) expected.put(offset++, "headerStyle");
+        if (redesign) expected.put(offset++, "profilePublicDesign");
+        if (redesign) expected.put(offset++, "splashStyle");
+        if (redesign) expected.put(offset++, "dialogsDockSearchOnly");
+        if (redesign) expected.put(offset++, "settingsCardCollapse");
         expect(screen.getSearchRows().equals(expected), "visual grouping changed legacy search GUID offsets");
         for (String key : expected.values()) {
             expect(key.equals(screen.rows.get(screen.rowMap.get(key)).key), "deep link no longer points to visible row: " + key);
         }
     }
 
+    static void verifySectionPalette(MateriallessSettingsActivity screen) {
+        int[] seeds = {0, 5, 10, 3, 2, 1, 4, 6, 7, 8, 9, 11};
+        for (int rebuild = 0; rebuild < 2; rebuild++) {
+            screen.updateRows();
+            int heading = -1;
+            for (MateriallessSettingsActivity.Row row : screen.rows) {
+                if (row.type == BaseNekoSettingsActivity.TYPE_HEADER) heading++;
+                if (row.key == null) continue;
+                if (heading < 0) {
+                    expect(row.style == row.key.hashCode(), "standalone preference style changed " + row.key);
+                } else {
+                    expect(row.style == seeds[heading % seeds.length], "mismatched group style " + row.key);
+                }
+            }
+        }
+    }
+
     static void verifyAppearanceGroups() {
+        for (int page = MateriallessSettingsActivity.PAGE_MAIN; page <= MateriallessSettingsActivity.PAGE_LOCAL_PREMIUM; page++) {
+            verifySectionPalette(new MateriallessSettingsActivity(page));
+        }
         Map<String,Boolean> previous = new HashMap<>(BuiltInFeatures.values);
         boolean previousCards = ChatCardStyle.enabled();
         int previousSdk = android.os.Build.VERSION.SDK_INT;
@@ -292,6 +421,7 @@ public class SettingsNavigationTest {
                             MateriallessSettingsActivity screen = new MateriallessSettingsActivity(MateriallessSettingsActivity.PAGE_INTERFACE);
                             screen.updateRows();
                             screen.verifyRows();
+                            verifySectionPalette(screen);
                             ArrayList<String> actual = new ArrayList<>();
                             for (MateriallessSettingsActivity.Row row : screen.rows) {
                                 if (row.type == BaseNekoSettingsActivity.TYPE_HEADER) actual.add("@" + row.title);
@@ -303,17 +433,18 @@ public class SettingsNavigationTest {
                                 expected.addAll(List.of("expressiveSettings", "appearance", "cardSize", "fontFamily"));
                                 if (sdk >= 31) expected.add("customAccents");
                                 if (expressive) expected.addAll(List.of("profileStudio", "centeredProfile", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette"));
-                                expected.addAll(List.of("@Motion and transitions", "materialMotion", "springNavigation",
-                                        "sectionAnimationEditor", "profileDropdownMotion", "scrollAppear", "scrollAnimationEditor"));
+                                expected.add("profilePublicDesign");
+                                expected.addAll(List.of("@Motion and transitions", "animationStudio", "materialMotion", "springNavigation",
+                                        "sectionAnimationEditor", "profileDropdownMotion", "settingsCardCollapse", "scrollAppear", "scrollAnimationEditor"));
                                 if (sdk >= 31) expected.addAll(List.of("scrollBlur", "scrollBlurStrength"));
-                                expected.addAll(List.of("@Surfaces and chats", "plateStyle", "headerSurface", "headerPlate",
-                                        "headerPlateBlur", "chatHeaderStackBlur", "groupHeaderButtons", "bottomSurface", "inputPlate", "inputPlateBlur",
+                                expected.addAll(List.of("@Surfaces and chats", "headerStyle", "plateStyle", "headerSurface", "headerPlate",
+                                        "headerPlateBlur", "chatHeaderStackBlur", "groupHeaderButtons", "bottomSurface", "inputPlate", "composerButtonShape", "inputPlateBlur",
                                         "separateMediaActions", "chatCards"));
                                 if (cards) expected.add("chatBackdrop");
-                                expected.addAll(List.of("@Navigation and settings", "dialogsSearchLeft", "dialogsGhostButton",
+                                expected.addAll(List.of("@Navigation and settings", "dialogsSearchLeft", "dialogsDockSearchOnly", "dialogsGhostButton",
                                         "floatingDock", "floatingDockSettings", "materialSettingsListSwitch", "materialSettingsList"));
                                 if (expressive) expected.add("hideUnusedSettings");
-                                expected.addAll(List.of("hideShortcuts", "@Launch and decoration", "newLoginDesign", "splashSpeed",
+                                expected.addAll(List.of("hideShortcuts", "@Launch and decoration", "newLoginDesign", "splashStyle", "splashSpeed",
                                         "newYearHat", "hatTilt", "selectionGarland"));
                                 if (AppearanceConfig.md3Player()) expected.addAll(List.of("@Music", "musicPlayerStyle"));
                             }
@@ -321,7 +452,7 @@ public class SettingsNavigationTest {
                                     + ", expressive=" + expressive + ", cards=" + cards + ": " + actual);
                             // Direct case-insensitive links must resolve before presentation, but never invent a gated row.
                             for (String key : List.of("inputPlate", "customAccents", "centeredProfile", "chatBackdrop",
-                                    "scrollBlur", "hideUnusedSettings", "musicPlayerStyle", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette", "profileStudio")) {
+                                    "scrollBlur", "hideUnusedSettings", "musicPlayerStyle", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette", "profileStudio", "dialogsDockSearchOnly", "settingsCardCollapse")) {
                                 boolean available = screen.rowMap.containsKey(key);
                                 MateriallessSettingsActivity destination =
                                         MateriallessSettingsActivity.forRow(key.toUpperCase(Locale.ROOT));
@@ -338,6 +469,7 @@ public class SettingsNavigationTest {
                                 expect(screen.open("appearance") instanceof OpenExteraAppearanceActivity, "theme and components route");
                                 expect(screen.open("fontFamily") instanceof MaterialFontsActivity, "font route");
                                 if (sdk >= 31) expect(screen.open("customAccents") instanceof MaterialAccentActivity, "accents route");
+                                expect(screen.open("animationStudio") instanceof AnimationStudioActivity, "animation studio route");
                                 expect(screen.open("sectionAnimationEditor") instanceof SectionAnimationSettingsActivity, "screen transition route");
                                 expect(screen.open("scrollAnimationEditor") instanceof ScrollAnimationSettingsActivity, "list motion route");
                                 expect(screen.open("floatingDockSettings") instanceof FloatingDockSettingsActivity, "dock fallback route");
@@ -374,8 +506,8 @@ public class SettingsNavigationTest {
         MateriallessSettingsActivity premium = (MateriallessSettingsActivity) root.open("localPremiumMenu");
         premium.updateRows();
         premium.verifyRows();
-        expect(premium.rows.stream().noneMatch(row -> "hideLocalPremiumNameDecoration".equals(row.key)),
-                "name decoration setting is shown only when Local Premium is enabled");
+        expect(premium.rows.stream().anyMatch(row -> "hideLocalPremiumNameDecoration".equals(row.key)),
+                "signed-in account can hide the premium star independently of Local Premium");
         premium.open("localPremium");
         premium.updateRows();
         expect(premium.find("localPremium").checked.getAsBoolean(), "Local Premium switch is on its own page");
@@ -439,9 +571,22 @@ public class SettingsNavigationTest {
         MateriallessSettingsActivity notifications=(MateriallessSettingsActivity)root.open("notifications");notifications.updateRows();notifications.verifyRows();
         expect(root.open("privacy") instanceof OpenExteraAyuMomentsActivity,"Ayu privacy features remain reachable");
         expect(root.open("general") instanceof OpenExteraGeneralActivity,"exteraless general features remain reachable");
+        expect(root.open("activeInstallStats") instanceof MateriallessStatsActivity,"voluntary usage statistics remain reachable");
+        root.open("supporter");
+        expect(root.supporterShown, "support still opens the native seal sheet");
+        Fragment collection = root.open("collectibleSeals");
+        expect(collection instanceof SealCollectionActivity
+                && ((SealCollectionActivity) collection).owner == root.getUserConfig().getClientUserId(),
+                "collectible settings must open the current account's own collection");
+        for (String key : List.of("activeInstallStats","supporter","collectibleSeals")) {
+            MateriallessSettingsActivity target = MateriallessSettingsActivity.forRow(key.toUpperCase(Locale.ROOT));
+            expect(target.page == MateriallessSettingsActivity.PAGE_MAIN && key.equals(target.resolveRowKey(key.toUpperCase(Locale.ROOT))),
+                    "new setting must resolve case-insensitively: " + key);
+        }
         expect(root.open("plugins") instanceof app.exteraless.plugins.ui.PluginsActivity,"plugin manager remains reachable");
         expect(appearance.open("appearance") instanceof OpenExteraAppearanceActivity,"original appearance settings remain reachable");
         verifyMusicPlayerSelection(appearance);
+        verifyInterfaceChoices(appearance);
         expect(appearance.open("fontFamily") instanceof MaterialFontsActivity,"font preview route");
         expect(appearance.find("cardSize").subtitle.equals("Compact"),"default card size");
         BuiltInFeatures.large=true;
@@ -451,7 +596,7 @@ public class SettingsNavigationTest {
             expect(appearance.find("cardSize").subtitle.equals("Large"),"restored card size");
             BuiltInFeatures.style = (BuiltInFeatures.style + 1) % 3;
         }
-        for(String key:new String[]{"headerSurface","bottomSurface","materialMotion","selectionGarland","newYearHat","hatTilt","dialogsSearchLeft","dialogsGhostButton","groupHeaderButtons"}) {
+        for(String key:new String[]{"headerSurface","bottomSurface","materialMotion","selectionGarland","newYearHat","hatTilt","dialogsSearchLeft","dialogsDockSearchOnly","dialogsGhostButton","groupHeaderButtons"}) {
             appearance.open(key); appearance.updateRows();
             expect(appearance.find(key).checked.getAsBoolean(),key+" enabled");
             appearance.open(key); expect(!appearance.find(key).checked.getAsBoolean(),key+" disabled");
@@ -471,6 +616,12 @@ public class SettingsNavigationTest {
         expect(!BuiltInFeatures.profileDropdownMotion() && BuiltInFeatures.scrollAppear(), "profile animation has its own preference");
         appearance.open("profileDropdownMotion");
         expect(BuiltInFeatures.profileDropdownMotion(), "profile animation can be restored");
+        expect(appearance.find("settingsCardCollapse").checked.getAsBoolean(), "settings card collapse defaults on");
+        appearance.open("settingsCardCollapse");
+        appearance.updateRows();
+        expect(!BuiltInFeatures.settingsCardCollapse() && BuiltInFeatures.profileDropdownMotion(), "collapse is independent");
+        appearance.open("settingsCardCollapse");
+        expect(BuiltInFeatures.settingsCardCollapse(), "collapse can be restored");
         boolean expressiveBeforeProfileCheck = BuiltInFeatures.expressiveSettings();
         BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, true);
         appearance.updateRows();

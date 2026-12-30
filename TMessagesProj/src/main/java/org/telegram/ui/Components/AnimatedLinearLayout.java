@@ -41,6 +41,10 @@ public class AnimatedLinearLayout extends LinearLayout {
     }
 
     public void setPriority(View child, int priority) {
+        setPriority(child, (float) priority);
+    }
+
+    public void setPriority(View child, float priority) {
         final Holder holder = viewHolders.get(child);
         if (holder != null) {
             holder.priority = priority;
@@ -230,7 +234,7 @@ public class AnimatedLinearLayout extends LinearLayout {
         return listAnimator.getEntry(index);
     }
 
-    private static final Comparator<Holder> comparator = Comparator.comparingInt((Holder it) -> it.priority)
+    private static final Comparator<Holder> comparator = Comparator.comparingDouble((Holder it) -> it.priority)
         .thenComparingInt(it -> it.order);
 
     protected static class Holder implements ListAnimator.Measurable, Destroyable {
@@ -238,7 +242,7 @@ public class AnimatedLinearLayout extends LinearLayout {
         private boolean isVisible;
         private boolean hasInAnimator;
         private String tag;
-        private int priority;
+        private float priority;
         private int order;
 
         private final IntSupplier itemSpacing;

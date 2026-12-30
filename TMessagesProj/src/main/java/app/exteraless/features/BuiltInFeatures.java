@@ -38,12 +38,25 @@ public final class BuiltInFeatures {
     public static final String UNLINKED_STICKERS = "unlinked_stickers";
     /** Общая подложка под панелью ввода (бывший плагин input_plate). */
     public static final String INPUT_PLATE = "input_plate";
+    public static final String COMPOSER_BUTTON_SHAPE = "composer_button_shape";
     /** Блюр под прозрачной подложкой панели ввода (по умолчанию включён). */
     public static final String INPUT_PLATE_BLUR = "input_plate_blur";
     public static final String HEADER_PLATE_BLUR = "header_plate_blur";
     public static final String CHAT_HEADER_STACK_BLUR = "chat_header_stack_blur";
     public static final String SEPARATE_MEDIA_ACTIONS = "separate_media_actions";
     public static final String GROUP_HEADER_BUTTONS = "group_header_buttons";
+    public static final String HEADER_STYLE = "header_style";
+
+    /** Independent from the old chat-header and backdrop switches. */
+    public static int headerStyle() {
+        if (ApplicationLoader.applicationContext == null) return 0;
+        try {
+            int style = integer(HEADER_STYLE, 0);
+            return style >= 0 && style <= 2 ? style : 0;
+        } catch (ClassCastException malformed) {
+            return 0;
+        }
+    }
 
     public static final String HEADER_SURFACE = "header_surface";
     public static final String BOTTOM_SURFACE = "bottom_surface";
@@ -93,10 +106,22 @@ public final class BuiltInFeatures {
     public static final String MATERIAL_MOTION = "material_motion";
     public static final String SPRING_NAVIGATION = "spring_navigation";
     public static final String PROFILE_DROPDOWN_MOTION = "profile_dropdown_motion";
+    public static final String SETTINGS_CARD_COLLAPSE = "settings_card_collapse";
     public static final String CENTERED_PROFILE = "centered_profile";
     public static final String PROFILE_AVATAR_POSITION = "profile_avatar_position";
     public static final String PROFILE_AVATAR_SHAPE = "profile_avatar_shape";
     public static final String PROFILE_AVATAR_PALETTE = "profile_avatar_palette";
+    /** Local density of the owned-seal thumbnails (independent of equipped seals). */
+    public static final String COMPACT_SEAL_SHOWCASE = "compact_seal_showcase";
+
+    public static boolean compactSealShowcase() {
+        if (ApplicationLoader.applicationContext == null) return false;
+        try {
+            return bool(COMPACT_SEAL_SHOWCASE, false);
+        } catch (ClassCastException malformed) {
+            return false;
+        }
+    }
 
     public static boolean profileAvatarPalette() {
         return expressiveSettings() && bool(PROFILE_AVATAR_PALETTE, false);
@@ -113,6 +138,7 @@ public final class BuiltInFeatures {
     public static final String LARGE_CARDS = "large_settings_cards";
     public static final String GARLAND = "selection_garland";
     public static final String SEARCH_LEFT = "dialogs_search_left";
+    public static final String DOCK_SEARCH_ONLY = "dialogs_dock_search_only";
     public static final String GHOST_BUTTON = "dialogs_ghost_button";
     public static final String PLATE_STYLE = "plate_style";
 
@@ -128,11 +154,19 @@ public final class BuiltInFeatures {
     public static boolean garland() { return redesignsEnabled() && bool(GARLAND, true); }
 
     public static boolean searchLeft() { return redesignsEnabled() && bool(SEARCH_LEFT, true); }
+    public static boolean dockSearchOnly() {
+        try {
+            return redesignsEnabled() && bool(DOCK_SEARCH_ONLY, false);
+        } catch (ClassCastException malformed) {
+            return false;
+        }
+    }
 
     public static boolean ghostButton() { return redesignsEnabled() && bool(GHOST_BUTTON, false); }
 
     public static boolean materialMotion() { return redesignsEnabled() && bool(MATERIAL_MOTION, true); }
     public static boolean springNavigation() { return bool(SPRING_NAVIGATION, true); }
+    public static boolean settingsCardCollapse() { return bool(SETTINGS_CARD_COLLAPSE, true); }
     public static boolean profileDropdownMotion() { return redesignsEnabled() && bool(PROFILE_DROPDOWN_MOTION, true); }
     /** Physical positions: left and right remain literal in RTL. Old side layouts retain START. */
     public static int profileAvatarPosition() {
@@ -172,6 +206,18 @@ public final class BuiltInFeatures {
     public static int scrollAppearBounce() { return Math.max(0, Math.min(100, integer(SCROLL_APPEAR_BOUNCE, 50))); }
 
     /** Скорость исчезновения заставки: 0 быстро, 1 обычно, 2 медленно. */
+    public static final String SPLASH_STYLE = "splash_style";
+    public static final int SPLASH_CLASSIC = 0, SPLASH_EXPRESSIVE = 1, SPLASH_OFF = 2;
+
+    public static int splashStyle() {
+        try {
+            int style = integer(SPLASH_STYLE, SPLASH_CLASSIC);
+            return style >= SPLASH_CLASSIC && style <= SPLASH_OFF ? style : SPLASH_CLASSIC;
+        } catch (ClassCastException malformed) {
+            return SPLASH_CLASSIC;
+        }
+    }
+
     public static final String SPLASH_SPEED = "splash_speed";
     public static final int SPLASH_SPEED_DEFAULT = 1;
 
@@ -207,6 +253,61 @@ public final class BuiltInFeatures {
                 && (expressive == null || preferences.getBoolean(EXPRESSIVE_SETTINGS, !expressive) == expressive)
                 && (motion == null || preferences.getBoolean(MATERIAL_MOTION, !motion) == motion)
                 && (large == null || preferences.getBoolean(LARGE_CARDS, !large) == large);
+    }
+
+    /** Checked first-run customization. Null preserves the existing raw preference. */
+    public static boolean commitOnboardingShapes(Integer avatar, Integer composer, Integer position) {
+        if (avatar != null && !AvatarShapeIds.available(avatar)
+                || composer != null && !AvatarShapeIds.composerAvailable(composer)
+                || position != null && (position < AVATAR_LEFT || position > AVATAR_RIGHT)) return false;
+        if (avatar == null && composer == null && position == null) return true;
+        SharedPreferences preferences = prefs();
+        SharedPreferences.Editor editor = preferences.edit();
+        if (avatar != null) editor.putInt(PROFILE_AVATAR_SHAPE, avatar);
+        if (composer != null) editor.putInt(COMPOSER_BUTTON_SHAPE, composer);
+        if (position != null) editor.putInt(PROFILE_AVATAR_POSITION, position)
+                .putBoolean(CENTERED_PROFILE, position == AVATAR_CENTER);
+        if (!editor.commit()) return false;
+        return (avatar == null || preferences.getInt(PROFILE_AVATAR_SHAPE, -1) == avatar)
+                && (composer == null || preferences.getInt(COMPOSER_BUTTON_SHAPE, -1) == composer)
+                && (position == null || preferences.getInt(PROFILE_AVATAR_POSITION, -1) == position
+                    && preferences.getBoolean(CENTERED_PROFILE, position != AVATAR_CENTER) == (position == AVATAR_CENTER));
+    }
+
+    /** Checked first-run motion batch. Only the exact existing animation keys are accepted. */
+    public static boolean commitOnboardingMotion(java.util.Map<String, Integer> changes) {
+        if (changes.isEmpty()) return true;
+        for (java.util.Map.Entry<String, Integer> entry : changes.entrySet()) {
+            int value = entry.getValue();
+            boolean valid = switch (entry.getKey()) {
+                case SPRING_NAVIGATION, SCROLL_APPEAR, "message_motion", "mm_cascade" -> value == 0 || value == 1;
+                case SCROLL_APPEAR_SPEED -> value >= 50 && value <= 150;
+                case "material_motion_preset" -> value >= 0 && value <= 3;
+                case "mm_in_style", "mm_out_style", "mm_scroll_style" -> value >= 0 && value <= 4;
+                case "mm_in_speed", "mm_out_speed", "mm_scroll_speed" -> value >= 0 && value <= 2;
+                default -> false;
+            };
+            if (!valid) return false;
+        }
+        SharedPreferences preferences = prefs();
+        SharedPreferences.Editor editor = preferences.edit();
+        for (java.util.Map.Entry<String, Integer> entry : changes.entrySet()) {
+            String key = entry.getKey();
+            int value = entry.getValue();
+            if (key.equals(SPRING_NAVIGATION) || key.equals(SCROLL_APPEAR)
+                    || key.equals("message_motion") || key.equals("mm_cascade")) editor.putBoolean(key, value != 0);
+            else editor.putInt(key, value);
+        }
+        if (!editor.commit()) return false;
+        for (java.util.Map.Entry<String, Integer> entry : changes.entrySet()) {
+            String key = entry.getKey();
+            int value = entry.getValue();
+            if (key.equals(SPRING_NAVIGATION) || key.equals(SCROLL_APPEAR)
+                    || key.equals("message_motion") || key.equals("mm_cascade")) {
+                if (preferences.getBoolean(key, value == 0) != (value != 0)) return false;
+            } else if (preferences.getInt(key, -1) != value) return false;
+        }
+        return true;
     }
 
     public static int integer(String key, int def) {
@@ -253,6 +354,20 @@ public final class BuiltInFeatures {
     /** По умолчанию выключено: стоковая раскладка настроек, как раньше. */
     public static boolean expressiveSettings() {
         return redesignsEnabled() && bool(EXPRESSIVE_SETTINGS, false);
+    }
+
+    public static int composerButtonShape() {
+        if (ApplicationLoader.applicationContext == null) return 0;
+        try {
+            int value = integer(COMPOSER_BUTTON_SHAPE, 0);
+            return AvatarShapeIds.composerAvailable(value) ? value : 0;
+        } catch (ClassCastException malformed) {
+            return 0;
+        }
+    }
+
+    public static void setComposerButtonShape(int shape) {
+        if (AvatarShapeIds.composerAvailable(shape)) setInt(COMPOSER_BUTTON_SHAPE, shape);
     }
 
     public static boolean inputPlate() {

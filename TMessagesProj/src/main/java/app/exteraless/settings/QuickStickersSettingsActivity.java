@@ -16,7 +16,7 @@ import app.exteraless.features.QuickStickers;
 import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
 
 /** Настройки быстрых стикеров (бывший плагин quick_stickers). */
-public class QuickStickersSettingsActivity extends BaseNekoSettingsActivity {
+public class QuickStickersSettingsActivity extends MateriallessSectionSettingsActivity {
 
     private int backingRow;
     private int speedRow;

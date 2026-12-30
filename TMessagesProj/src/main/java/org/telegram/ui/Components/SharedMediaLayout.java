@@ -2075,6 +2075,11 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         linksSearchAdapter = new MediaSearchAdapter(context, 3);
         groupUsersSearchAdapter = new GroupUsersSearchAdapter(context);
         commonGroupsAdapter = new CommonGroupsAdapter(context);
+        if (initialTab == TAB_COMMON_GROUPS && did > 0) {
+            // The chat's common-groups row has already loaded this account-scoped list.
+            final MessagesController.CommonChatsList cached = parent.getMessagesController().getCommonChats(did, false);
+            if (cached != null) commonGroupsAdapter.chats.addAll(cached.chats);
+        }
         channelRecommendationsAdapter = new ChannelRecommendationsAdapter(context);
         savedDialogsAdapter = new SavedDialogsAdapter(context);
         savedMessagesSearchAdapter = new SavedMessagesSearchAdapter(context);
@@ -2359,12 +2364,6 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             saveItem.setScaleY(0.4f);
 
             giftsContainer = new ProfileGiftsContainer(profileActivity, context, profileActivity.getCurrentAccount(), ((ProfileActivity) profileActivity).getDialogId(), resourcesProvider, iBlur3FactoryLiquidGlass) {
-                @Override
-                protected void onMateriallessDecorationPresenceChanged() {
-                    SharedMediaLayout.this.updateTabs(true);
-                    SharedMediaLayout.this.onMateriallessGiftPresenceChanged();
-                }
-
                 @Override
                 protected int processColor(int color) {
                     return SharedMediaLayout.this.processColor(color);
@@ -6653,7 +6652,8 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         this.userInfo = userInfo;
         if (userInfo != null) setCommonGroupsCount(userInfo.common_chats_count);
         else updateTabs(true);
-        if (userInfo != null && (stories_pinned_available != userInfo.stories_pinned_available)) {
+        if (userInfo != null && (stories_pinned_available != userInfo.stories_pinned_available)
+                && getClosestTab() != TAB_COMMON_GROUPS) {
             scrollToPage(TAB_STORIES);
         }
     }
@@ -6759,7 +6759,6 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
     private long giftsLastHash;
     private boolean wasReordering;
     private int firstTab = -1;
-    protected void onMateriallessGiftPresenceChanged() {}
 
     public void updateTabs(boolean animated) {
         if (scrollSlidingTextTabStrip == null) {
@@ -6776,8 +6775,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         boolean hasBotPreviews = user != null && user.bot && !user.bot_can_edit && (userInfo != null && userInfo.bot_info != null && userInfo.bot_info.has_preview_medias) && !hasEditBotPreviews;
         boolean hasStories = (DialogObject.isUserDialog(dialog_id) || DialogObject.isChatDialog(dialog_id)) && !DialogObject.isEncryptedDialog(dialog_id) && (userInfo != null && userInfo.stories_pinned_available || info != null && info.stories_pinned_available || isStoriesView()) && includeStories();
         hasStories = !NaConfig.INSTANCE.getDisableStories().Bool() && hasStories;
-        boolean hasGifts = giftsContainer != null && (giftsContainer.hasMateriallessDecorations() ||
-                userInfo != null && userInfo.stargifts_count > 0 || info != null && info.stargifts_count > 0);
+        boolean hasGifts = giftsContainer != null && (userInfo != null && userInfo.stargifts_count > 0 || info != null && info.stargifts_count > 0);
         final TLRPC.ProfileTab main_tab = info != null ? info.main_tab : userInfo != null ? userInfo.main_tab : null;
         int changed = 0;
         if (wasReordering != scrollSlidingTextTabStrip.isReordering()) {
@@ -7300,10 +7298,13 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                     recycleAdapter(currentAdapter);
                     mediaPages[a].listView.setAdapter(null);
                 }
-                if (giftsContainer != null && giftsContainer.getParent() != mediaPages[a]) {
-                    AndroidUtilities.removeFromParent(giftsContainer);
-                    mediaPages[a].addView(giftsContainer);
+                if (giftsContainer != null) {
+                    if (giftsContainer.getParent() != mediaPages[a]) {
+                        AndroidUtilities.removeFromParent(giftsContainer);
+                        mediaPages[a].addView(giftsContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+                    }
                     mediaPages[a].emptyView.setVisibility(View.INVISIBLE);
+                    giftsContainer.bringToFront();
                 }
             }
             updateProgressViewLayout(mediaPages[a]);
@@ -7368,7 +7369,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 updateOptionsSearch();
             }
             if (mediaPages[a].selectedType == TAB_COMMON_GROUPS) {
-                if (!commonGroupsAdapter.loading && !commonGroupsAdapter.endReached && commonGroupsAdapter.chats.isEmpty()) {
+                if (!commonGroupsAdapter.loading && !commonGroupsAdapter.endReached && !commonGroupsAdapter.firstLoaded) {
                     commonGroupsAdapter.getChats(0, 100);
                 }
             } else if (mediaPages[a].selectedType == TAB_GROUPUSERS) {
@@ -10343,6 +10344,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                     TLRPC.messages_Chats res = (TLRPC.messages_Chats) response;
                     profileActivity.getMessagesController().putChats(res.chats, false);
                     endReached = res.chats.isEmpty() || res.chats.size() != count;
+                    if (max_id == 0) chats.clear();
                     chats.addAll(res.chats);
                 } else {
                     endReached = true;
@@ -10404,7 +10406,8 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
 
         @Override
         public int getItemCount() {
-            if (chats.isEmpty() && !loading) {
+            if (chats.isEmpty()) {
+                // Show the existing loading/empty row rather than a blank viewport.
                 return 1;
             }
             int count = chats.size();

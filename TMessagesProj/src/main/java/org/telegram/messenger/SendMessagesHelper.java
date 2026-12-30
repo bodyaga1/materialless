@@ -11156,6 +11156,27 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (media.isEmpty()) {
             return;
         }
+        // A transient marker identifies only explicitly confirmed native gallery edits.
+        // Never reinterpret ordinary callers' roundVideo, and never leak a full source
+        // video if an unsupported album or attachment mode reaches this boundary.
+        for (SendingMediaInfo item : media) {
+            if (item.videoEditedInfo == null || !item.videoEditedInfo.galleryRound) continue;
+            if (media.size() == 1 && item.isVideo && item.videoEditedInfo.roundVideo
+                    && !forceDocument && editingMessageObject == null && pollSendParams == null
+                    && pollToAddOptionMessageObject == null && item.ttl == 0 && !item.hasMediaSpoilers
+                    && item.stars == 0 && TextUtils.isEmpty(item.caption) && !item.isLivePhoto
+                    && app.exteraless.media.GalleryRoundComposer.validEditedInfo(item.path, item.videoEditedInfo)) {
+                prepareSendingVideo(accountInstance, item.path, item.videoEditedInfo, item.coverPath, item.coverPhoto,
+                        dialogId, replyToMsg, replyToTopMsg, storyItem, quote, item.entities, item.ttl, null,
+                        notify, scheduleDate, scheduleRepeatPeriod, false, item.hasMediaSpoilers, item.caption,
+                        sendMessageChatArguments, effectId, payStars, monoForumPeerId, suggestionParams, invertMedia);
+            } else {
+                AndroidUtilities.runOnUIThread(() -> Toast.makeText(ApplicationLoader.applicationContext,
+                        app.exteraless.appearance.FloatingDockConfig.tr("Не удалось отправить кружок", "Could not send video message"),
+                        Toast.LENGTH_SHORT).show());
+            }
+            return;
+        }
         for (int a = 0, N = media.size(); a < N; a++) {
             if (media.get(a).ttl > 0) {
                 groupMedia = false;
@@ -12380,10 +12401,17 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public static void prepareSendingVideo(AccountInstance accountInstance, String videoPath, VideoEditedInfo info, String coverPath, TLRPC.Photo coverPhoto, long dialogId, MessageObject replyToMsg, MessageObject replyToTopMsg, TL_stories.StoryItem storyItem, ChatActivity.ReplyQuote quote, ArrayList<TLRPC.MessageEntity> entities, int ttl, MessageObject editingMessageObject, boolean notify, int scheduleDate, int scheduleRepeatPeriod, boolean forceDocument, boolean hasMediaSpoilers, CharSequence caption, SendMessageChatArguments sendMessageChatArguments, long effectId, long stars, long monoForumPeerId, MessageSuggestionParams suggestionParams, boolean invertMedia) {
+        prepareSendingVideo(accountInstance, videoPath, info, coverPath, coverPhoto, dialogId, replyToMsg, replyToTopMsg,
+                storyItem, quote, entities, ttl, editingMessageObject, notify, scheduleDate, scheduleRepeatPeriod,
+                forceDocument, hasMediaSpoilers, caption, sendMessageChatArguments, effectId, stars, monoForumPeerId, suggestionParams, invertMedia, false);
+    }
+
+    /** Serial preparation preserves the order of validated parts from one recording. */
+    public static void prepareSendingVideo(AccountInstance accountInstance, String videoPath, VideoEditedInfo info, String coverPath, TLRPC.Photo coverPhoto, long dialogId, MessageObject replyToMsg, MessageObject replyToTopMsg, TL_stories.StoryItem storyItem, ChatActivity.ReplyQuote quote, ArrayList<TLRPC.MessageEntity> entities, int ttl, MessageObject editingMessageObject, boolean notify, int scheduleDate, int scheduleRepeatPeriod, boolean forceDocument, boolean hasMediaSpoilers, CharSequence caption, SendMessageChatArguments sendMessageChatArguments, long effectId, long stars, long monoForumPeerId, MessageSuggestionParams suggestionParams, boolean invertMedia, boolean serialRoundPart) {
         if (videoPath == null || videoPath.length() == 0) {
             return;
         }
-        new Thread(() -> {
+        Runnable prepare = () -> {
             final VideoEditedInfo videoEditedInfo = info != null ? info : createCompressionSettings(videoPath, 0);
 
             boolean isEncrypted = DialogObject.isEncryptedDialog(dialogId);
@@ -12427,6 +12455,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     }
                     if (thumb == null) {
                         thumb = createVideoThumbnail(videoPath, MediaStore.Video.Thumbnails.MINI_KIND);
+                    }
+                    if (isRound && videoEditedInfo != null && videoEditedInfo.galleryRound && videoEditedInfo.cropState != null && !videoEditedInfo.notReadyYet) {
+                        thumb = app.exteraless.media.GalleryRoundThumbnail.crop(thumb, videoEditedInfo);
                     }
                     int side = isEncrypted || ttl != 0 ? 90 : 320;
                     TLRPC.PhotoSize size = ImageLoader.scaleAndSaveImage(thumb, side, side, side > 90 ? 80 : 55, isEncrypted);
@@ -12522,6 +12553,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     if (thumb == null) {
                         thumb = createVideoThumbnail(videoPath, MediaStore.Video.Thumbnails.MINI_KIND);
                     }
+                    if (isRound && videoEditedInfo != null && videoEditedInfo.galleryRound && videoEditedInfo.cropState != null && !videoEditedInfo.notReadyYet) {
+                        thumb = app.exteraless.media.GalleryRoundThumbnail.crop(thumb, videoEditedInfo);
+                    }
                     int side = isEncrypted || ttl != 0 ? 90 : 320;
                     TLRPC.PhotoSize size = ImageLoader.scaleAndSaveImage(thumb, side, side, side > 90 ? 80 : 55, isEncrypted);
                     if (thumb != null && size != null) {
@@ -12597,7 +12631,17 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             } else {
                 prepareSendingDocumentInternal(accountInstance, videoPath, videoPath, null, null, dialogId, replyToMsg, replyToTopMsg, storyItem, quote, entities, editingMessageObject, null, false, caption, notify, scheduleDate, scheduleRepeatPeriod, null, forceDocument, sendMessageChatArguments, 0, invertMedia, stars, monoForumPeerId, suggestionParams, null, -1);
             }
-        }).start();
+        };
+        if (serialRoundPart) {
+            AutoDeleteMediaTask.lockFile(videoPath);
+            mediaSendQueue.postRunnable(() -> {
+                try { prepare.run(); }
+                finally {
+                    // The preparation posts its send callback before this unlock.
+                    AndroidUtilities.runOnUIThread(() -> AutoDeleteMediaTask.unlockFile(videoPath));
+                }
+            });
+        } else new Thread(prepare).start();
     }
 
     public static class SendMessageParams {

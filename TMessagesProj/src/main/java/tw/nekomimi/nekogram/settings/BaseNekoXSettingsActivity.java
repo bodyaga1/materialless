@@ -65,6 +65,17 @@ import tw.nekomimi.nekogram.ui.cells.HeaderCell;
 
 public class BaseNekoXSettingsActivity extends BaseFragment {
     protected BlurredRecyclerView listView;
+    private final app.exteraless.settings.utils.SettingsRowScroll.Route linkedRow
+            = new app.exteraless.settings.utils.SettingsRowScroll.Route(this, () -> listView, () -> inTransitionAnimation, () -> isFinished || isFinishing());
+
+    @Override public void onPause() { if (!isPaused()) linkedRow.cancel(); super.onPause(); }
+    @Override public void clearViews() { linkedRow.cancel(); super.clearViews(); }
+    @Override public void onFragmentDestroy() { linkedRow.cancel(); super.onFragmentDestroy(); }
+    @Override public void onTransitionAnimationEnd(boolean open, boolean backward) {
+        super.onTransitionAnimationEnd(open, backward);
+        if (open) linkedRow.resume();
+    }
+
     protected LinearLayoutManager layoutManager;
     protected UndoView tooltip;
     protected HashMap<String, Integer> rowMap = new HashMap<>(20);
@@ -134,6 +145,7 @@ public class BaseNekoXSettingsActivity extends BaseFragment {
     @Override
     public void onResume() {
         super.onResume();
+        linkedRow.resume();
         if (getListAdapter() != null) {
             getListAdapter().notifyDataSetChanged();
         }
@@ -357,22 +369,17 @@ public class BaseNekoXSettingsActivity extends BaseFragment {
     }
 
     public void scrollToRow(String key, Runnable unknown) {
-        int position = -1;
-        try {
-            position = Integer.parseInt(key);
-        } catch (NumberFormatException exception) {
-            Integer temp = rowMap.get(key);
-            if (temp != null) position = temp;
-        }
-        if (position > -1 && listView != null && layoutManager != null) {
-            int finalPosition = position;
-            listView.highlightRow(() -> {
-                layoutManager.scrollToPositionWithOffset(finalPosition, dp(60));
-                return finalPosition;
-            });
-        } else if (unknown != null) {
-            unknown.run();
-        }
+        int numeric = -1;
+        try { numeric = Integer.parseInt(key); } catch (NumberFormatException ignored) {}
+        final int numericPosition = numeric;
+        final String[] stableKey = { numericPosition >= 0 ? rowMapReverse.get(numericPosition) : key };
+        linkedRow.request(() -> {
+            if (numericPosition >= 0 && stableKey[0] == null) stableKey[0] = rowMapReverse.get(numericPosition);
+            Integer position = stableKey[0] == null ? null : rowMap.get(stableKey[0]);
+            if (position != null) return position;
+            if (numericPosition >= 0 && java.util.Objects.equals(stableKey[0], rowMapReverse.get(numericPosition))) return numericPosition;
+            return RecyclerView.NO_POSITION;
+        }, unknown);
     }
 
     public HashMap<Integer, String> getRowMapReverse() {

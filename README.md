@@ -30,16 +30,15 @@ Material 3 Expressive, навигации, профилях, списке чат
 
 ## Возможности
 
-Ниже — возможности актуальной ветки [beta](https://github.com/bodyaga1/materialless/tree/beta).
-Стабильные выпуски могут содержать не все перечисленные функции; подробности в заметках релизов.
+Ниже — возможности materialless 1.9.4. Актуальные изменения и исправления перечислены в заметках релизов.
 
 | Раздел | Что умеет materialless |
 | --- | --- |
 | **Интерфейс** | Material 3 Expressive и Monet, три стиля шапок, карточки чатов и настроек, настраиваемые цвета, фигуры, шрифты, иконпаки и анимации. |
 | **Навигация** | Плавающая нижняя панель, настраиваемые кнопки, подписи и порядок, группировка настроек, поиск и интерактивный мастер первого запуска. |
 | **Профили** | Студия профиля: форма, рамка и положение аватара, цвета и живые обложки, публичное оформление и быстрый профиль в чате. |
-| **Коллекционные печати** | Нумерованные 3D-печати со своими эффектами, отдельный выбор и порядок витрины, скрытие витрины, до восьми интерактивных печатей вокруг аватара. Передача доступна для подходящих подтверждённых печатей. |
-| **Чаты** | Настраиваемые действия свайпом, оформление конкретных чатов, полноэкранный редактор сообщений, реакции и меню действий. |
+| **Коллекционные печати** | Нумерованные 3D-печати со своими эффектами, отдельный выбор и порядок витрины, сворачиваемая витрина, до восьми интерактивных печатей вокруг аватара. Передача доступна для подходящих подтверждённых печатей. |
+| **Чаты** | Настраиваемые действия свайпом, оформление конкретных чатов, полноэкранный редактор сообщений, реакции, нижний листаемый предпросмотр чатов и меню действий. |
 | **Медиа и звонки** | Выбор плеера materialless или exteraGram, голосовые и круглые видеосообщения, переработанные истории и панели звонков. |
 | **Плагины** | Форматы `.plugin`, `.elyx`, `.eaf`, журнал активности, разрешения, импорт/экспорт и отключение после повторных сбоев. |
 | **Обновления** | GitHub Stable/Beta, автопроверка и подробная история версий. |
@@ -49,7 +48,7 @@ Material 3 Expressive, навигации, профилях, списке чат
 [круглые видеосообщения](https://github.com/bodyaga1/materialless/blob/beta/docs/native-round-video.md),
 [приватный аккаунт бота](https://github.com/bodyaga1/materialless/blob/beta/docs/bot-privacy.md).
 
-**Статистика активных установок (Beta).** Участие добровольное. Счётчик использует случайный код
+**Статистика активных установок.** Участие добровольное. Счётчик использует случайный код
 установки, версию клиента и время активности, а не Telegram ID, номер телефона, контакты или сообщения.
 Cloudflare обрабатывает сетевой адрес при соединении; сам счётчик его не хранит.
 Управлять согласием и удалением данных можно в настройках статистики.
@@ -263,18 +262,17 @@ python3 -m pytest tests/ -q
 Telegram client with Material 3 Expressive, configurable navigation, profile customization,
 media tools and exteraless plugins.
 
-The features listed below describe the current [beta branch](https://github.com/bodyaga1/materialless/tree/beta).
-Stable releases may not contain all of them.
+The features below describe materialless 1.9.4. See release notes for the latest changes and fixes.
 
 - **Interface:** Material 3 Expressive, Monet, three header styles, chat and settings cards, icon packs, fonts, shapes and animation preferences.
 - **Navigation:** customizable floating navigation, grouped settings, search and interactive onboarding.
 - **Profiles:** Profile Studio, avatar shapes, frames and placement, live covers, public profile styling and quick profiles in chats.
-- **Collectible seals:** numbered 3D collectibles with individual particles, independent ordered showcase and up to eight draggable seals around the avatar. The showcase can be hidden; transfers are available for eligible verified seals.
-- **Chats and media:** message swipe actions, per-chat styling, full-screen composer, redesigned stories and call controls, Materialless/exteraGram player selection and native round-video features.
+- **Collectible seals:** numbered 3D collectibles with individual particles, independent ordered compact showcase and up to eight draggable seals around the avatar. The showcase can be hidden; transfers are available for eligible verified seals.
+- **Chats and media:** message swipe actions, per-chat styling, live bottom chat preview, full-screen composer, redesigned stories and call controls, Materialless/exteraGram player selection and native round-video features.
 - **Plugins:** exteraless formats, permission controls, logs, import/export and failure recovery.
 - **Updates:** Stable/Beta via GitHub, automatic checks and version history.
 
-**Optional active-install statistics (Beta):** a random installation code, client version and activity time are used for approximate counts. No Telegram ID, phone number, contacts or messages are collected. Cloudflare processes network addresses during connections; the counter does not store them. Participation is voluntary and can be changed in settings. [Privacy and implementation](https://github.com/bodyaga1/materialless/blob/beta/server/active-installs/README.md).
+**Optional active-install statistics:** a random installation code, client version and activity time are used for approximate counts. No Telegram ID, phone number, contacts or messages are collected. Cloudflare processes network addresses during connections; the counter does not store them. Participation is voluntary and can be changed in settings. [Privacy and implementation](https://github.com/bodyaga1/materialless/blob/beta/server/active-installs/README.md).
 
 - Android 7.0+, `arm64-v8a` and `x86_64`.
 - Package: `com.materialless.app`.

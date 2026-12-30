@@ -145,7 +145,9 @@ public class FabShapeCell extends LinearLayout {
     public void invalidate() {
         super.invalidate();
         if (fabShape == null) return;
-        setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        if (!org.telegram.ui.Components.RecyclerListView.isMaterialSettingsRow(this)) {
+            setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        }
         for (int a = 0; a < 2; a++) {
             if (fabShape[a] != null) {
                 fabShape[a].invalidate();
@@ -156,7 +158,7 @@ public class FabShapeCell extends LinearLayout {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (!needDivider) {
+        if (!needDivider || org.telegram.ui.Components.RecyclerListView.isMaterialSettingsRow(this)) {
             return;
         }
         canvas.drawLine(LocaleController.isRTL ? 0 : AndroidUtilities.dp(21), getMeasuredHeight() - 1,

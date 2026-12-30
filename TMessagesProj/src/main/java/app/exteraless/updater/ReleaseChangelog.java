@@ -21,6 +21,9 @@ public final class ReleaseChangelog {
     private static final Pattern REVISION_HEAD = Pattern.compile(
             "(?m)^[ \\t]*<!-- materialless-revision-head: (\\d+\\.\\d+\\.\\d+) v(\\d+) -->[ \\t]*$");
 
+    private static final Pattern BETA_HEAD = Pattern.compile(
+            "(?m)^[ \\t]*<!-- materialless-beta-head: (\\d+\\.\\d+\\.\\d+)-beta\\.(\\d+) -->[ \\t]*$");
+
     private ReleaseChangelog() {
     }
 
@@ -140,9 +143,13 @@ public final class ReleaseChangelog {
         public final int number;
 
         private Revision(String base, int number, String body) {
+            this(base, number, body, false);
+        }
+
+        private Revision(String base, int number, String body, boolean beta) {
             this.base = base;
             this.number = number;
-            this.label = base + " v" + number;
+            this.label = base + (beta ? "-beta." : " v") + number;
             this.body = body;
         }
     }
@@ -150,13 +157,15 @@ public final class ReleaseChangelog {
     public static List<Revision> revisions(String markdown) {
         List<Revision> result = new ArrayList<>();
         if (markdown == null) return result;
+        Matcher betaHead = BETA_HEAD.matcher(markdown.replace("\r", ""));
+        String betaBase = betaHead.find() ? betaHead.group(1) : null;
         String base = null;
         int number = 0;
         StringBuilder body = new StringBuilder();
         for (String line : markdown.replace("\r", "").split("\n")) {
             Matcher heading = REVISION.matcher(line.trim());
             if (heading.matches()) {
-                if (base != null) result.add(new Revision(base, number, body.toString().trim()));
+                if (base != null) result.add(new Revision(base, number, body.toString().trim(), base.equals(betaBase)));
                 base = null;
                 body.setLength(0);
                 try {
@@ -169,7 +178,7 @@ public final class ReleaseChangelog {
                 body.append(line).append('\n');
             }
         }
-        if (base != null) result.add(new Revision(base, number, body.toString().trim()));
+        if (base != null) result.add(new Revision(base, number, body.toString().trim(), base.equals(betaBase)));
         result.sort((a, b) -> {
             int order = compare(version(b.base), version(a.base));
             return order != 0 ? order : Integer.compare(b.number, a.number);
@@ -197,7 +206,8 @@ public final class ReleaseChangelog {
         Revision head = isBeta(release) ? revisionHead(markdown) : null;
         String sourceBase = head == null ? base(release) : head.base;
         result.removeIf(entry -> !entry.base.equals(sourceBase) || entry.body.isEmpty()
-                || head != null && entry.number > head.number);
+                || head != null && entry.number > head.number
+                || isBeta(entry.label) && (!isBeta(release) || entry.number > betaNumber(release)));
         return result;
     }
 

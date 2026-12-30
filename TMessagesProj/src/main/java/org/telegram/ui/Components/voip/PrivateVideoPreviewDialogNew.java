@@ -62,6 +62,9 @@ public abstract class PrivateVideoPreviewDialogNew extends FrameLayout implement
     private FrameLayout viewPager;
     private final MaterialCallStyle.Palette material = MaterialCallStyle.enabled() ? MaterialCallStyle.palette() : null;
     private MaterialCallStyle.BroadcastHeader materialHeader;
+    private final MaterialCallStyle.PreviewReveal materialReveal = new MaterialCallStyle.PreviewReveal();
+
+    public void setPreviewOrigin(View origin) { materialReveal.origin = origin; }
     private TextView positiveButton;
     private LinearLayout titlesLayout;
     private View[] titles;
@@ -77,6 +80,7 @@ public abstract class PrivateVideoPreviewDialogNew extends FrameLayout implement
     private int previousPage = -1;
 
     private float openProgress1 = 0f;
+    private ValueAnimator revealAnimator;
     private float openProgress2 = 0f;
     private float closeProgress = 0f;
     private float openTranslationX;
@@ -150,12 +154,10 @@ public abstract class PrivateVideoPreviewDialogNew extends FrameLayout implement
         viewPager.setClickable(true);
 
         if (material != null) {
-            addView(MaterialCallStyle.backdrop(context, material), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            addView(MaterialCallStyle.backdrop(context, material, true), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         }
         if (material != null) {
-            materialPreview = new FrameLayout(context);
-            materialPreview.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(30), material.surface()));
-            materialPreview.setClipToOutline(true);
+            materialPreview = MaterialCallStyle.broadcastPreview(context, 30);
             addView(materialPreview, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT,
                     Gravity.TOP, 12, 136 + AndroidUtilities.statusBarHeight / AndroidUtilities.density, 12, 196));
         }
@@ -172,9 +174,14 @@ public abstract class PrivateVideoPreviewDialogNew extends FrameLayout implement
         host.addView(textureView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         actionBar = new ActionBar(context);
-        actionBar.setBackButtonDrawable(new BackDrawable(false));
+        if (material == null) {
+            actionBar.setBackButtonDrawable(new BackDrawable(false));
+        } else {
+            // The group-call header uses the selected icon pack's direct back glyph.
+            actionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        }
         actionBar.setBackgroundColor(Color.TRANSPARENT);
-        ThemeBind.actionBarItemsColor(actionBar, Theme.key_voipgroup_actionBarItems, false);
+        if (material == null) ThemeBind.actionBarItemsColor(actionBar, Theme.key_voipgroup_actionBarItems, false);
         actionBar.setOccupyStatusBar(true);
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
@@ -186,8 +193,7 @@ public abstract class PrivateVideoPreviewDialogNew extends FrameLayout implement
         });
         addView(actionBar);
         if (material != null) {
-            actionBar.setItemsColor(material.foreground(), false);
-            MaterialCallStyle.topButton(actionBar.getBackButton(), material);
+            actionBar.setItemsColor(app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonIconColor(null), false);
             materialHeader = new MaterialCallStyle.BroadcastHeader(context, material);
             addView(materialHeader, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP,
                     12, 62 + AndroidUtilities.statusBarHeight / AndroidUtilities.density, 12, 0));
@@ -364,7 +370,7 @@ public abstract class PrivateVideoPreviewDialogNew extends FrameLayout implement
             MaterialCallStyle.attachBroadcastControls(this, titlesLayout, positiveButton, material);
             actionBar.getBackButton().addOnLayoutChangeListener((button, l, t, r, b, ol, ot, or, ob) -> {
                 if (r - l != or - ol || b - t != ob - ot || l != ol) {
-                    MaterialCallStyle.alignBackButton(button, material);
+                    MaterialCallStyle.alignBroadcastHeaderBack((ImageView) button);
                 }
             });
         }
@@ -415,11 +421,12 @@ public abstract class PrivateVideoPreviewDialogNew extends FrameLayout implement
         int openAnimationTime = 320;
         openAnimator1.setInterpolator(CubicBezierInterpolator.DEFAULT);
         openAnimator1.setDuration(openAnimationTime);
+        revealAnimator = openAnimator1;
         openAnimator1.start();
         openAnimator2.setInterpolator(CubicBezierInterpolator.DEFAULT);
         openAnimator2.setDuration(openAnimationTime);
         openAnimator2.setStartDelay(openAnimationTime / 10);
-        openAnimator2.start();
+        if (material == null) openAnimator2.start();
         titlesLayout.setAlpha(0f);
         titlesLayout.setScaleY(0.8f);
         titlesLayout.setScaleX(0.8f);
@@ -547,9 +554,6 @@ public abstract class PrivateVideoPreviewDialogNew extends FrameLayout implement
             FrameLayout frameLayout = new FrameLayout(getContext());
             if (material == null) {
                 frameLayout.setBackground(new MotionBackgroundDrawable(0xff212E3A, 0xff2B5B4D, 0xff245863, 0xff274558, true));
-            } else {
-                frameLayout.addView(MaterialCallStyle.backdrop(getContext(), material),
-                        LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             }
 
             ImageView imageView = new ImageView(getContext());
@@ -571,6 +575,7 @@ public abstract class PrivateVideoPreviewDialogNew extends FrameLayout implement
         }
         {
             ImageView imageView = new ImageView(getContext());
+            if (material != null) imageView.setBackgroundColor(material.surface() | 0xff000000);
             imageView.setTag("image_stab");
             imageView.setImageResource(R.drawable.icplaceholder);
             imageView.setScaleType(ImageView.ScaleType.FIT_XY);
@@ -580,6 +585,13 @@ public abstract class PrivateVideoPreviewDialogNew extends FrameLayout implement
 
     @Override
     protected void dispatchDraw(Canvas canvas) {
+        if (material != null && closeProgress == 0f && openProgress1 < 1f) {
+            int save = canvas.save();
+            materialReveal.clip(this, canvas, openProgress1);
+            super.dispatchDraw(canvas);
+            canvas.restoreToCount(save);
+            return;
+        }
         if (openProgress1 < 1f) {
             int maxWidth = AndroidUtilities.displaySize.x;
             int maxHeight = AndroidUtilities.displaySize.y + AndroidUtilities.statusBarHeight + AndroidUtilities.navigationBarHeight;
@@ -615,13 +627,30 @@ public abstract class PrivateVideoPreviewDialogNew extends FrameLayout implement
     }
 
     public void dismiss(boolean screencast, boolean apply) {
-        if (isDismissed || openProgress1 != 1f) {
+        if (isDismissed || (material == null || apply) && openProgress1 != 1f) {
             return;
         }
         beforeClosed();
         isDismissed = true;
+        if (material != null && revealAnimator != null) revealAnimator.cancel();
         saveLastCameraBitmap();
         onDismiss(screencast, apply);
+        if (material != null && !apply) {
+            revealAnimator = ValueAnimator.ofFloat(openProgress1, 0f);
+            revealAnimator.addUpdateListener(animation -> {
+                openProgress1 = (float) animation.getAnimatedValue();
+                invalidate();
+            });
+            revealAnimator.setInterpolator(CubicBezierInterpolator.DEFAULT);
+            revealAnimator.setDuration(320);
+            revealAnimator.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    if (getParent() != null) ((ViewGroup) getParent()).removeView(PrivateVideoPreviewDialogNew.this);
+                }
+            });
+            revealAnimator.start();
+            return;
+        }
         if (isHasVideoOnMainScreen() && apply) {
             ValueAnimator closeAnimator = ValueAnimator.ofFloat(0f, 1f);
             closeAnimator.addUpdateListener(animation -> {

@@ -25,7 +25,7 @@ idea {
 def buildTimestamp = System.getenv('BUILD_TIMESTAMP') ?: '0'
 def commitId = System.getenv('COMMIT_ID')
 def shortCommit = commitId?.take(7) ?: ''
-def appVersionName = '1.9.3'
+def appVersionName = '1.9.4'
 def upstreamVersionName = findProperty('UPSTREAM_VERSION_NAME') ?: '13.3.1'
 // Count every main-line interval in which the current base version was active.
 // Returning to a previous base version resumes its revision numbering.
@@ -59,9 +59,23 @@ try {
 } catch (Exception ignored) {}
 def buildVersionBase = System.getenv('BUILD_VERSION_BASE')?.trim() ?: appVersionName
 def buildVersionSuffix = System.getenv('BUILD_VERSION_SUFFIX')?.trim() ?: ''
+// Public Beta numbering is resolved from releases, never from internal commit counts.
+if (buildVersionSuffix ==~ /-beta\.\d+/) {
+    appSubVersion = buildVersionSuffix.substring('-beta.'.length()).toInteger()
+}
+// Opt-in aggregate usage counter. Empty is the safe default for every build.
+def activeInstallsUrl = (System.getenv('MATERIALLESS_ACTIVE_INSTALLS_URL') ?: findProperty('MATERIALLESS_ACTIVE_INSTALLS_URL') ?: '').toString().trim()
+if (activeInstallsUrl) {
+    def uri = new URI(activeInstallsUrl)
+    if (uri.scheme != 'https' || !uri.host || uri.userInfo || uri.rawQuery != null ||
+            uri.rawFragment != null || !(uri.rawPath in ['', '/'])) {
+        throw new GradleException('MATERIALLESS_ACTIVE_INSTALLS_URL must be an HTTPS origin without a path, credentials or parameters')
+    }
+    activeInstallsUrl = activeInstallsUrl.endsWith('/') ? activeInstallsUrl.substring(0, activeInstallsUrl.length() - 1) : activeInstallsUrl
+}
 def buildVersionName = buildVersionBase + buildVersionSuffix
 def verName = "${buildVersionName}${shortCommit ? "-${shortCommit}" : ''}"
-def verCode = 1361
+def verCode = 1391
 
 def releaseVersionLabel = buildVersionSuffix ? buildVersionName : "${buildVersionBase} v${appSubVersion}"
 tasks.register('writeReleaseMetadata') {
@@ -106,6 +120,9 @@ def generateRevisionNotes = tasks.register('generateRevisionNotes', Exec) {
     workingDir rootProject.projectDir
     commandLine(chaquopyBuildPython ?: (OperatingSystem.current().isWindows() ? 'python' : 'python3'),
             rootProject.file('.github/scripts/revision_notes.py'), revisionNotesDir.get().dir('changelog').asFile)
+    if (buildVersionSuffix ==~ /-beta\.\d+/) {
+        args '--beta-version', buildVersionName
+    }
     outputs.dir(revisionNotesDir)
     outputs.upToDateWhen { false }
 }
@@ -231,6 +248,7 @@ android {
 
         manifestPlaceholders += [MAPS_API_KEY: mapsKey, GLYPH_API_KEY: glyphKey]
 
+        buildConfigField 'String', 'ACTIVE_INSTALLS_URL', groovy.json.JsonOutput.toJson(activeInstallsUrl)
         buildConfigField 'String', 'BUILD_VERSION_STRING', '"' + buildVersionName + '"'
         buildConfigField 'String', 'UPSTREAM_VERSION_NAME', '"' + upstreamVersionName + '"'
         buildConfigField 'int', 'BUILD_SUB_VERSION', appSubVersion.toString()

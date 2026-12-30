@@ -698,6 +698,9 @@ public abstract class BottomSheetWithRecyclerListView extends BottomSheet {
 
     protected int additionalTitleX;
 
+    /** A subclass with an opaque pinned header does not need the duplicate fading ActionBar. */
+    protected boolean useFloatingActionBar() { return true; }
+
     protected int getActionBarProgressHeight() {
         return dp(56);
     }
@@ -743,7 +746,9 @@ public abstract class BottomSheetWithRecyclerListView extends BottomSheet {
                 if (progressToFullView < 0) {
                     progressToFullView = 0;
                 }
-                AndroidUtilities.updateViewVisibilityAnimated(actionBar, progressToFullView != 0f, 1f, wasDrawn);
+                if (useFloatingActionBar()) {
+                    AndroidUtilities.updateViewVisibilityAnimated(actionBar, progressToFullView != 0f, 1f, wasDrawn);
+                }
             } else if (actionBarType == ActionBarType.SLIDING) {
                 float actionBarY = Math.max(top - headerMoveTop + dp(8) + headerPaddingTop - AndroidUtilities.statusBarHeight, 0.0f);
                 float t = actionBarSlideProgress.set(actionBarY == 0.0f ? 1.0f : 0.0f);

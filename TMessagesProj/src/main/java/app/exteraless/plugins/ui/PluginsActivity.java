@@ -86,7 +86,6 @@ public class PluginsActivity extends BaseFragment implements NotificationCenter.
     private static final int MENU_CLEAR_LOGS = 4;
     private static final int MENU_EXPORT_PLUGINS = 5;
     private static final int MENU_IMPORT_PLUGINS = 6;
-    private static final int MENU_INSTALL_HIDE_VIA_BOT = 7;
 
     private static final int ID_ENGINE_TOGGLE = -1;
 
@@ -149,8 +148,6 @@ public class PluginsActivity extends BaseFragment implements NotificationCenter.
                     exportPlugins();
                 } else if (id == MENU_IMPORT_PLUGINS) {
                     openImportPicker();
-                } else if (id == MENU_INSTALL_HIDE_VIA_BOT && getParentActivity() != null) {
-                    app.exteraless.plugins.BundledPlugins.install(getParentActivity(), app.exteraless.plugins.BundledPlugins.HIDE_VIA_BOT);
                 } else if (id == MENU_CLEAR_LOGS) {
                     app.exteraless.plugins.PluginLog.clear();
                     BulletinFactory.of(PluginsActivity.this)
@@ -161,7 +158,7 @@ public class PluginsActivity extends BaseFragment implements NotificationCenter.
         });
 
         final ActionBarMenuItem search =
-                actionBar.createMenu().addItem(MENU_SEARCH, R.drawable.ic_ab_search_solar)
+                actionBar.createMenu().addItem(MENU_SEARCH, R.drawable.outline_header_search)
                         .setIsSearchField(true);
         final ActionBarMenuItem infoButton = actionBar.createMenu().addItem(MENU_INFO, R.drawable.msg_info);
         final ActionBarMenuItem other = actionBar.createMenu().addItem(MENU_OTHER, R.drawable.ic_ab_other);
@@ -189,10 +186,6 @@ public class PluginsActivity extends BaseFragment implements NotificationCenter.
                 });
         search.setSearchFieldHint(getString(R.string.Search));
         addSortSubmenu(other);
-        if (app.exteraless.plugins.BundledPlugins.installed(app.exteraless.plugins.BundledPlugins.HIDE_VIA_BOT) == null) {
-            other.addSubItem(MENU_INSTALL_HIDE_VIA_BOT, R.drawable.msg_download,
-                    app.exteraless.plugins.BundledPlugins.HIDE_VIA_BOT.title());
-        }
         other.addSubItem(MENU_EXPORT_PLUGINS, R.drawable.msg_shareout, getString(R.string.PluginsExportAll));
         other.addSubItem(MENU_IMPORT_PLUGINS, R.drawable.msg_download, getString(R.string.PluginsImportAll));
         other.addSubItem(MENU_EXPORT_LOGS, R.drawable.msg_share, getString(R.string.PluginsExportLogs));

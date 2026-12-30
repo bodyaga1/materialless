@@ -776,7 +776,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     }
 
     private Space statusBarSpacer;
-    private int loginChromeColor;
+    private int loginChromeColor, loginChromeOutline;
     private View cachedFragmentView;
     @Override
     public View createView(Context context) {
@@ -3444,18 +3444,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                         }
                         String userPhone = userConfig.getCurrentUser().phone;
                         if (PhoneNumberUtils.compare(phone, userPhone) && ConnectionsManager.getInstance(a).isTestBackend() == testBackend) {
-                            final int num = a;
-                            AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
-                            builder.setTitle(getString(R.string.NagramX));
-                            builder.setMessage(getString("AccountAlreadyLoggedIn", R.string.AccountAlreadyLoggedIn));
-                            builder.setPositiveButton(getString("AccountSwitch", R.string.AccountSwitch), (dialog, which) -> {
-                                if (UserConfig.selectedAccount != num) {
-                                    ((LaunchActivity) getParentActivity()).switchToAccount(num, true);
-                                }
-                                finishFragment();
-                            });
-                            builder.setNegativeButton(getString("OK", R.string.OK), null);
-                            showDialog(builder.create());
+                            showExistingAccountDialog(a, userConfig.getClientUserId(), testBackend);
                             needHideProgress(false);
                             return;
                         }
@@ -9390,16 +9379,26 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     /** Круглые кнопки «назад» и «ещё» на экране входа. */
     private void applyLoginChrome() {
-        final int fill = LoginTheme.containerHigh();
-        if (fill == loginChromeColor && backButtonView.getBackground() != null) {
+        final int headerStyle = ChatHeaderUiHelper.getHeaderStyle();
+        final int fill = headerStyle != 1 ? LoginTheme.containerHigh() | 0xff000000
+                : ChatHeaderUiHelper.getHeaderButtonFillColor(resourceProvider);
+        final int outline = ChatHeaderUiHelper.getHeaderOutlineColor(resourceProvider);
+        if (headerStyle == 1) {
+            int ink = ChatHeaderUiHelper.getHeaderButtonIconColor(resourceProvider);
+            backButtonFilterColor = applyColorFilter(backButtonView, ink, backButtonFilterColor, PorterDuff.Mode.SRC_ATOP);
+            moreButtonView.setIconColor(ink);
+        }
+        if (fill == loginChromeColor && outline == loginChromeOutline && backButtonView.getBackground() != null) {
             return;
         }
         loginChromeColor = fill;
+        loginChromeOutline = outline;
         final ColorStateList ripple = ColorStateList.valueOf(Theme.getColor(Theme.key_listSelector));
         for (View v : new View[]{backButtonView, moreButtonView}) {
             GradientDrawable circle = new GradientDrawable();
             circle.setShape(GradientDrawable.OVAL);
             circle.setColor(fill);
+            if (outline != 0) circle.setStroke(dp(1), outline);
             v.setBackground(new RippleDrawable(ripple, circle, null));
         }
     }
@@ -9499,6 +9498,57 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         });
         builder.setNegativeButton(getString("Cancel", R.string.Cancel), null);
         showDialog(builder.create());
+    }
+
+    /** Duplicate login is a choice, not a new sign-in. Keep the selected account bound to the alert. */
+    private void showExistingAccountDialog(int account, long expectedUserId, boolean expectedBackend) {
+        if (!(getParentActivity() instanceof LaunchActivity activity)) return;
+        CharSequence title = getString(R.string.NagramX);
+        CharSequence message = getString("AccountAlreadyLoggedIn", R.string.AccountAlreadyLoggedIn);
+        CharSequence switchText = getString("AccountSwitch", R.string.AccountSwitch);
+        CharSequence okText = getString("OK", R.string.OK);
+        final boolean[] handled = {false};
+        Runnable switchAccount = () -> {
+            if (handled[0]) return;
+            handled[0] = true;
+            UserConfig target = UserConfig.getInstance(account);
+            if (isFinished || getParentActivity() != activity || !target.isClientActivated()
+                    || target.getClientUserId() != expectedUserId
+                    || ConnectionsManager.getInstance(account).isTestBackend() != expectedBackend) return;
+            if (UserConfig.selectedAccount != account) activity.switchToAccount(account, true);
+            finishFragment();
+        };
+        if (!LoginTheme.isActive()) {
+            AlertDialog.Builder builder = new AlertDialog.Builder(activity);
+            builder.setTitle(title);
+            builder.setMessage(message);
+            builder.setPositiveButton(switchText, (dialog, which) -> switchAccount.run());
+            builder.setNegativeButton(okText, null);
+            showDialog(builder.create());
+            return;
+        }
+
+        LinearLayout card = createLoginDialogCard(activity);
+        card.setBackground(ExpressiveStyle.shape(LoginTheme.containerHigh(), 40, 0));
+        card.addView(createLoginDialogBadge(activity, R.drawable.msg_openprofile),
+                LayoutHelper.createLinear(64, 64, Gravity.CENTER_HORIZONTAL));
+        card.addView(loginDialogText(activity, title, 26, LoginTheme.onSurface(), true, Gravity.CENTER),
+                LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 14, 0, 0));
+        TextView body = loginDialogText(activity, message, 16, LoginTheme.onSurfaceVariant(), false, Gravity.CENTER);
+        body.setLineSpacing(dp(2), 1f);
+        card.addView(body, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 20));
+        Dialog dialog = createLoginDialog(activity, card, true);
+        TextView ok = loginDialogAction(activity, okText, false, 20);
+        TextView confirm = loginDialogAction(activity, switchText, true, 28);
+        ok.setOnClickListener(v -> dialog.dismiss());
+        confirm.setOnClickListener(v -> {
+            if (!dialog.isShowing() || handled[0]) return;
+            // Dismiss before switching the visible account, so the sheet cannot remain over the new screen.
+            dialog.dismiss();
+            switchAccount.run();
+        });
+        addEqualLoginActions(card, ok, confirm);
+        showDialog(dialog);
     }
 
     private static Dialog createLoginPermissionDialog(Context context, CharSequence message, int animation) {
@@ -9626,10 +9676,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     }
 
     private static Dialog createLoginDialog(Context context, LinearLayout card) {
+        return createLoginDialog(context, card, false);
+    }
+
+    private static Dialog createLoginDialog(Context context, LinearLayout card, boolean edgeToEdge) {
         ScrollView scroll = new ScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipToPadding(false);
-        scroll.setPadding(dp(8), dp(8), dp(8), dp(8));
+        if (!edgeToEdge) scroll.setPadding(dp(8), dp(8), dp(8), dp(8));
         scroll.addView(card, LayoutHelper.createScroll(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
         Dialog dialog = new Dialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -9637,8 +9691,21 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         Window window = dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        int width = Math.min(context.getResources().getDisplayMetrics().widthPixels, dp(420));
+        int width = edgeToEdge ? ViewGroup.LayoutParams.MATCH_PARENT
+                : Math.min(context.getResources().getDisplayMetrics().widthPixels, dp(420));
         window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (edgeToEdge) {
+            window.setNavigationBarColor(LoginTheme.containerHigh());
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                int flags = window.getDecorView().getSystemUiVisibility();
+                if (ColorUtils.calculateLuminance(LoginTheme.containerHigh()) > .5) {
+                    flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                } else {
+                    flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                }
+                window.getDecorView().setSystemUiVisibility(flags);
+            }
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM | WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.setDimAmount(.60f);
         return dialog;

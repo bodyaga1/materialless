@@ -26,7 +26,7 @@ def test_first_run_does_not_wait_for_custom_splash():
     launch = read("org/telegram/ui/LaunchActivity.java")
     post = java_block(launch, "protected void onPostCreate(")
     assert "isClientActivated()" in post
-    assert "MaterialMotion.enabled()" in post
+    assert "MaterialMotion.previewAllowed()" in post
     assert post.index("isClientActivated()") < post.index("showStartSplash()")
 
 def test_cloud_missing_date_or_count_is_not_exception():
@@ -102,7 +102,7 @@ def test_migration_metadata_never_caches_temporary_paths():
     assert "readPluginMetadata(staged, false)" in install
     assert install.index("copyFile(source, staged)") < install.index("readPluginMetadata(staged, false)")
     assert "matchesReview(staged, stagedDigest)" in install
-    assert "lifecycleMutation.tryLock()" in install and "linkInitial(staged, dest)" in install
+    assert "lifecycleMutation.tryLock()" in install and "publishMigration(staged, dest)" in install
     uncached = java_block(controller, "private Plugin readPluginMetadata(File f, boolean cache)")
     assert "readMigrationMetadataJson(path)" in uncached
     parser = ROOT / "TMessagesProj/src/main/python/extera_utils/metadata_parser.py"

@@ -52,7 +52,8 @@ public class BackupPolicyHarness {
         // Profile Studio preferences are keyed by both owner and signed peer, not global
         // settings. Portable MLP3 codes move appearance only without disclosing these IDs.
         for (String key : new String[]{"materialless_profile_studio_v1_123_777",
-                "materialless_profile_studio_v1_123_-777_shape", "materialless_profile_studio_v1_123_777_frame"}) {
+                "materialless_profile_studio_v1_123_-777_shape", "materialless_profile_studio_v1_123_777_frame",
+                "materialless_chat_appearance_v1_123_-777", "materialless_chat_appearance_v1_123_8589934592"}) {
             no(SettingsBackupPolicy.allowsKey("mainconfig", key, true));
             no(SettingsBackupPolicy.allowsKey("mainconfig", key, false));
         }
@@ -66,6 +67,27 @@ public class BackupPolicyHarness {
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "expressive_settings", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "material_motion", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "large_settings_cards", true));
+        for(boolean local : new boolean[]{true,false}) yes(SettingsBackupPolicy.allowsKey("materialless_features", "header_style", local));
+        yes(SettingsBackupPolicy.expectedKind("materialless_features", "header_style") == SettingsBackupPolicy.Kind.INT);
+        yes(SettingsBackupPolicy.cloudKind("materialless_features", "header_style", false) == SettingsBackupPolicy.Kind.INT);
+        for(int style=0;style<3;style++) yes(SettingsBackupPolicy.validCloudInt("header_style",style));
+        no(SettingsBackupPolicy.validCloudInt("header_style",-1));
+        no(SettingsBackupPolicy.validCloudInt("header_style",3));
+        for(boolean local : new boolean[]{true,false}) yes(SettingsBackupPolicy.allowsKey("materialless_features", "splash_style", local));
+        yes(SettingsBackupPolicy.expectedKind("materialless_features", "splash_style") == SettingsBackupPolicy.Kind.INT);
+        yes(SettingsBackupPolicy.cloudKind("materialless_features", "splash_style", false) == SettingsBackupPolicy.Kind.INT);
+        for(int style=0;style<3;style++) yes(SettingsBackupPolicy.validCloudInt("splash_style",style));
+        no(SettingsBackupPolicy.validCloudInt("splash_style",-1));
+        no(SettingsBackupPolicy.validCloudInt("splash_style",3));
+        no(SettingsBackupPolicy.allowsKey("materialless_features", "splash_style_long", false));
+        yes(SettingsBackupPolicy.allowsKey("materialless_features", "composer_button_shape", true));
+        yes(SettingsBackupPolicy.allowsKey("materialless_features", "composer_button_shape", false));
+        yes(SettingsBackupPolicy.expectedKind("materialless_features", "composer_button_shape") == SettingsBackupPolicy.Kind.INT);
+        yes(SettingsBackupPolicy.cloudKind("materialless_features", "composer_button_shape", false) == SettingsBackupPolicy.Kind.INT);
+        yes(SettingsBackupPolicy.validCloudInt("composer_button_shape", 0));
+        yes(SettingsBackupPolicy.validCloudInt("composer_button_shape", 39));
+        no(SettingsBackupPolicy.validCloudInt("composer_button_shape", 9));
+        no(SettingsBackupPolicy.validCloudInt("composer_button_shape", 54));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "profile_avatar_shape", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "profile_avatar_shape", false));
         yes(SettingsBackupPolicy.expectedKind("materialless_features", "profile_avatar_shape") == SettingsBackupPolicy.Kind.INT);
@@ -95,6 +117,12 @@ public class BackupPolicyHarness {
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "profile_avatar_palette", false));
         yes(SettingsBackupPolicy.cloudKind("materialless_features", "profile_avatar_palette", false)==SettingsBackupPolicy.Kind.BOOL);
 
+        for(boolean cloud : new boolean[]{true,false}) {
+            yes(SettingsBackupPolicy.allowsKey("materialless_features", "compact_seal_showcase", cloud));
+            no(SettingsBackupPolicy.allowsKey("materialless_features", "compact_seal_showcase_long", cloud));
+        }
+        yes(SettingsBackupPolicy.expectedKind("materialless_features", "compact_seal_showcase")==SettingsBackupPolicy.Kind.BOOL);
+        yes(SettingsBackupPolicy.cloudKind("materialless_features", "compact_seal_showcase", false)==SettingsBackupPolicy.Kind.BOOL);
         no(SettingsBackupPolicy.allowsKey("materialless_features", "other", true));
         no(SettingsBackupPolicy.allowsKey("materialless_fonts", "local_face", true));
         no(SettingsBackupPolicy.portableFont(-1, 5, 7, 18));

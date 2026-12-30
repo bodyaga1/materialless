@@ -74,6 +74,22 @@ public class AvatarContoursTest {
     public static void main(String[] args) {
         int[] ids=AvatarShapeIds.selectable();
         expect(ids.length==40,"40 selectable presets");
+        int[] composerIds=AvatarShapeIds.composerSelectable();
+        expect(composerIds.length==16 && composerIds[0]==0, "15 extra composer shapes plus default");
+        java.util.Set<Integer> distinctComposer = new java.util.HashSet<>();
+        for(int shape:composerIds) {
+            expect(AvatarShapeIds.available(shape) && AvatarShapeIds.composerAvailable(shape), "valid shared contour");
+            expect(distinctComposer.add(shape), "unique composer shape");
+            Path path=new Path();
+            ProfileAvatarShape.write(path,shape,0,0,38,38,0,.2f);
+            for(float[] point:path.points) {
+                expect(point[0]>=-.001f && point[0]<=38.001f && point[1]>=-.001f && point[1]<=38.001f,"composer bounds");
+                expect(Math.hypot(point[0]-19,point[1]-19)>11,"composer icon safe center");
+            }
+        }
+        expect(!AvatarShapeIds.composerAvailable(-1) && !AvatarShapeIds.composerAvailable(54)
+            && !AvatarShapeIds.composerAvailable(9), "reject unsupported composer choices");
+
         Path[] shapes=new Path[AvatarShapeIds.SLOTS];
         for(int shape:ids) {
             Path p=shapes[shape]=new Path();
@@ -195,7 +211,9 @@ def test_shape_picker_and_both_headers_share_the_localized_contours():
     for retired in ("Oval","Drop","FourPetals","Triangle","InvertedTriangle","Shield","Arch","Pill","VerticalPill","Leaf","Pebble","Cloud","Sparkle","Trapezoid"):
         assert "ProfileAvatarShape"+retired not in labels
     assert "preview.selectShape(id)" in picker and "setPositiveButton" in picker
-    assert "BuiltInFeatures.setProfileAvatarShape(selected[0]);" in picker
+    native, staged = picker.split("public static AlertDialog createStaged(", 1)
+    assert "BuiltInFeatures.setProfileAvatarShape(shape);" in native
+    assert "onSelected.accept(selected[0]);" in staged and "BuiltInFeatures.setProfileAvatarShape" not in staged
     profile = (MAIN / "java/org/telegram/ui/ProfileActivity.java").read_text()
     assert "new ProfileAvatarShape.Morph(effectiveStudioShape()" in profile
     assert "profileStudioShape == ProfileStudioDraft.INHERIT ? BuiltInFeatures.profileAvatarShape() : profileStudioShape" in profile

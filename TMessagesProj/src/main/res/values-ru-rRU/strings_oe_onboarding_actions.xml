@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OBActionsMenu">Меню действий сообщений</string>
+    <string name="OBActionsNotice">Выбери компактный ряд иконок или обычный список. Это пример: доступные действия зависят от сообщения, чата и твоих прав.</string>
+    <string name="OBActionsGrouped">Сгруппированное меню</string>
+    <string name="OBActionsOrdinary">Обычное меню</string>
+    <string name="OBActionsSummary">%1$s · доп. действий: %2$d · свайп: %3$d</string>
+    <string name="OBActionsUnavailable">Действия сообщений недоступны</string>
+    <string name="OBActionsShowOptional">Дополнительные действия (%1$d выбрано) ↓</string>
+    <string name="OBActionsHideOptional">Дополнительные действия (%1$d выбрано) ↑</string>
+    <string name="OBActionsSampleMessage">Пример сообщения для проверки меню.</string>
+    <string name="OBActionsSwipe">Действия по свайпу</string>
+    <string name="OBActionsSwipeNotice">Свайпни пример сообщения, чтобы проверить селектор. Добавляй и убирай действия, меняй их порядок стрелками. Это только предпросмотр.</string>
+    <string name="OBActionsSwipeAdd">Добавить действие</string>
+    <string name="OBActionsSwipeRemove">Убрать действие</string>
+    <string name="OBActionsMoveUp">Переместить выше</string>
+    <string name="OBActionsMoveDown">Переместить ниже</string>
+    <string name="OBActionsShowSwipe">Настроить порядок свайпа (%1$d выбрано) ↓</string>
+    <string name="OBActionsHideSwipe">Скрыть порядок свайпа (%1$d выбрано) ↑</string>
+    <string name="OBActionsSwipeStarter">Добавить ответ, копирование и пересылку</string>
+</resources>

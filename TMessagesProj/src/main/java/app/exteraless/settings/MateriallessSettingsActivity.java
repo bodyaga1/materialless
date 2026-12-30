@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
+import android.widget.LinearLayout;
+import android.view.Gravity;
 
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -38,7 +40,11 @@ import app.exteraless.features.MessageMotion;
 import app.exteraless.features.QuickStickers;
 import app.exteraless.premium.LocalPremiumReactions;
 import app.exteraless.premium.SharedLocalPremium;
+import app.exteraless.premium.ProfileDesignSync;
+import app.exteraless.settingslist.PublicProfileDesign;
+import app.exteraless.settingslist.AvatarPhotoCropValues;
 import app.exteraless.settingslist.AvatarShapePicker;
+import app.exteraless.appearance.ComposerButtonShape;
 import app.exteraless.settingslist.AvatarFramePicker;
 import app.exteraless.settingslist.AvatarPhotoCropPicker;
 import app.exteraless.settingslist.MslConfig;
@@ -53,6 +59,7 @@ import app.exteraless.settingslist.ProfileStudioSettings;
 import app.exteraless.settingslist.ProfileStudioStyle;
 import app.exteraless.settingslist.ExpressivePreference;
 import app.exteraless.settingslist.ExpressiveStyle;
+import app.exteraless.settingslist.ExpressiveActionSheet;
 import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.helpers.AppRestartHelper;
 import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
@@ -77,7 +84,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
 
     private final int page;
     private boolean material;
-    private int mainGroupStyle;
+    private int groupStyle, groupIndex;
     private final ArrayList<Row> rows = new ArrayList<>();
     private final LongConsumer premiumStateChanged = this::onPremiumStateChanged;
 
@@ -107,7 +114,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         row.title = title;
         row.subtitle = subtitle;
         row.icon = icon;
-        row.style = page == PAGE_MAIN ? mainGroupStyle : (key == null ? icon : key.hashCode());
+        row.style = page == PAGE_MAIN || groupIndex >= 0 ? groupStyle : (key == null ? icon : key.hashCode());
         row.action = action;
         rows.add(row);
         if (key == null) addRow(); else addRow(key);
@@ -116,11 +123,14 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
 
     private void header(String ru, String en) {
         if (!rows.isEmpty()) row(TYPE_SHADOW, null, null, null, 0, null);
+        if (page != PAGE_MAIN) {
+            groupStyle = app.exteraless.settingslist.SettingsSectionStyle.seed(++groupIndex);
+        }
         row(TYPE_HEADER, null, tr(ru, en), null, 0, null);
     }
 
     private void mainHeader(String ru, String en, int style) {
-        mainGroupStyle = style;
+        groupStyle = style;
         header(ru, en);
     }
 
@@ -152,6 +162,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     protected void updateRows() {
         super.updateRows();
         rows.clear();
+        groupIndex = -1;
+        groupStyle = 0;
         switch (page) {
             case PAGE_INTERFACE -> addAppearanceRows();
             case PAGE_CHATS -> addChatRows();
@@ -190,29 +202,41 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     () -> presentFragment(new MaterialAccentActivity()));
         }
         if (BuiltInFeatures.expressiveSettings()) {
+            PublicProfileDesign design = ProfileDesignSync.own(currentAccount);
             if (getUserConfig().getCurrentUser() != null) {
                 link("profileStudio", ProfileStudioEditor.title(),
                         tr("Обложка, палитра и оформление профиля", "Cover, palette and profile layout"),
                         R.drawable.msg_customize, this::chooseProfileStudio);
             }
             link("centeredProfile", tr("Расположение аватара", "Avatar position"),
-                    avatarPositionNames()[BuiltInFeatures.profileAvatarPosition()], R.drawable.msg_openprofile,
+                    avatarPositionNames()[ProfileStudioStyle.effectivePosition(design.style(), BuiltInFeatures.profileAvatarPosition())], R.drawable.msg_openprofile,
                     this::chooseAvatarPosition);
             link("profileAvatarShape", AvatarShapePicker.title(),
-                    AvatarShapePicker.name(BuiltInFeatures.profileAvatarShape()), R.drawable.msg_openprofile,
+                    AvatarShapePicker.name(design.shape()), R.drawable.msg_openprofile,
                     this::chooseAvatarShape);
-            link("profileAvatarFrame", AvatarFramePicker.title(), AvatarFramePicker.summary(), R.drawable.msg_customize,
+            link("profileAvatarFrame", AvatarFramePicker.title(), AvatarFramePicker.summary(design.frame()), R.drawable.msg_customize,
                     this::chooseAvatarFrame);
-            link("profileAvatarCrop", AvatarPhotoCropPicker.title(), AvatarPhotoCropPicker.summary(), R.drawable.msg_openprofile,
+            link("profileAvatarCrop", AvatarPhotoCropPicker.title(), AvatarPhotoCropPicker.summary(AvatarPhotoCropValues.decode(design.crop())), R.drawable.msg_openprofile,
                     this::chooseAvatarCrop);
             row(TYPE_CHECK, "profileAvatarPalette",
                     org.telegram.messenger.LocaleController.getString(R.string.ProfileAvatarColorsTitle),
                     org.telegram.messenger.LocaleController.getString(R.string.ProfileAvatarColorsSummary), R.drawable.msg_theme,
-                    () -> BuiltInFeatures.setBool(BuiltInFeatures.PROFILE_AVATAR_PALETTE, !BuiltInFeatures.profileAvatarPalette()))
-                    .checked = BuiltInFeatures::profileAvatarPalette;
+                    () -> {
+                        boolean palette = !ProfileDesignSync.own(currentAccount).palette();
+                        BuiltInFeatures.setBool(BuiltInFeatures.PROFILE_AVATAR_PALETTE, palette);
+                        ProfileDesignSync.editOwn(currentAccount, getUserConfig().getClientUserId(), current -> current.withPalette(palette));
+                    }).checked = () -> ProfileDesignSync.own(currentAccount).palette();
+        }
+
+        if (getUserConfig().getCurrentUser() != null) {
+            link("profilePublicDesign", tr("Публикация оформления", "Profile design publication"),
+                    publicDesignSubtitle(), R.drawable.msg_openprofile, this::choosePublicProfileDesign);
         }
 
         header("Анимации и переходы", "Motion and transitions");
+        link("animationStudio", AnimationStudioActivity.title(),
+                AnimationStudioActivity.name(app.exteraless.appearance.MaterialMotion.preset()), R.drawable.msg_speed,
+                () -> presentFragment(new AnimationStudioActivity()));
         toggle("materialMotion", tr("Анимации Material", "Material animations"), R.drawable.msg_autodelete,
                 BuiltInFeatures::materialMotion, () -> BuiltInFeatures.setBool(BuiltInFeatures.MATERIAL_MOTION, !BuiltInFeatures.materialMotion()));
         toggle("springNavigation", tr("Плавные переходы экранов", "Smooth screen transitions"), R.drawable.msg_speed,
@@ -222,6 +246,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 () -> presentFragment(new SectionAnimationSettingsActivity()));
         toggle("profileDropdownMotion", tr("Анимация открытия профилей", "Profile opening animation"), R.drawable.msg_openprofile,
                 BuiltInFeatures::profileDropdownMotion, () -> BuiltInFeatures.setBool(BuiltInFeatures.PROFILE_DROPDOWN_MOTION, !BuiltInFeatures.profileDropdownMotion()));
+        toggle("settingsCardCollapse", tr("Сворачивание карточки настроек", "Collapsing settings card"), R.drawable.msg_openprofile,
+                BuiltInFeatures::settingsCardCollapse, () -> BuiltInFeatures.setBool(BuiltInFeatures.SETTINGS_CARD_COLLAPSE, !BuiltInFeatures.settingsCardCollapse()));
         toggle("scrollAppear", tr("Появление карточек при прокрутке", "Card appearance on scroll"), R.drawable.msg_list,
                 BuiltInFeatures::scrollAppear, () -> BuiltInFeatures.setBool(BuiltInFeatures.SCROLL_APPEAR, !BuiltInFeatures.scrollAppear()));
         link("scrollAnimationEditor", tr("Редактор анимаций списков", "List animation editor"),
@@ -235,6 +261,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         }
 
         header("Подложки и чаты", "Surfaces and chats");
+        link("headerStyle", app.exteraless.appearance.HeaderStylePicker.title(),
+                app.exteraless.appearance.HeaderStylePicker.name(BuiltInFeatures.headerStyle()), R.drawable.msg_customize,
+                () -> {
+                    if (getParentActivity() != null) showDialog(app.exteraless.appearance.HeaderStylePicker.create(
+                            getParentActivity(), getResourceProvider(), this::refreshDesign));
+                });
         link("plateStyle", tr("Стиль подложек", "Surface style"), plateNames()[BuiltInFeatures.plateStyle()],
                 R.drawable.msg_theme, this::choosePlateStyle);
         toggle("headerSurface", tr("Общий фон шапок", "Header backdrop"), R.drawable.msg_customize,
@@ -251,6 +283,13 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 BuiltInFeatures::bottomSurface, () -> changePlate(BuiltInFeatures.BOTTOM_SURFACE, !BuiltInFeatures.bottomSurface()));
         toggle("inputPlate", tr("Подложка панели ввода", "Input plate"), R.drawable.msg_customize,
                 BuiltInFeatures::inputPlate, () -> changePlate(BuiltInFeatures.INPUT_PLATE, !BuiltInFeatures.inputPlate()));
+        link("composerButtonShape", ComposerButtonShape.title(),
+                ComposerButtonShape.name(BuiltInFeatures.composerButtonShape()), R.drawable.msg_customize,
+                () -> {
+                    if (getParentActivity() != null) {
+                        showDialog(ComposerButtonShape.create(getParentActivity(), getResourceProvider(), this::refreshDesign));
+                    }
+                });
         toggle("inputPlateBlur", tr("Размытие под панелью ввода", "Blur behind the composer"), R.drawable.msg_customize,
                 BuiltInFeatures::inputPlateBlur, () -> changePlate(BuiltInFeatures.INPUT_PLATE_BLUR, !BuiltInFeatures.inputPlateBlur()));
         toggle("separateMediaActions", tr("Раздельные кнопки выбора медиа", "Separate media selection buttons"), R.drawable.msg_customize,
@@ -268,6 +307,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         header("Навигация и настройки", "Navigation and settings");
         toggle("dialogsSearchLeft", tr("Лупа слева при прокрутке", "Collapse search to the left"), R.drawable.outline_header_search,
                 BuiltInFeatures::searchLeft, () -> BuiltInFeatures.setBool(BuiltInFeatures.SEARCH_LEFT, !BuiltInFeatures.searchLeft()));
+        toggle("dialogsDockSearchOnly", tr("Скрывать поиск сверху, если он есть в доке", "Hide top search when dock search is available"),
+                R.drawable.outline_header_search, BuiltInFeatures::dockSearchOnly,
+                () -> BuiltInFeatures.setBool(BuiltInFeatures.DOCK_SEARCH_ONLY, !BuiltInFeatures.dockSearchOnly()));
         toggle("dialogsGhostButton", tr("Кнопка «Призрак» в свободном углу", "Ghost button in the free corner"), R.drawable.ayu_ghost,
                 BuiltInFeatures::ghostButton, () -> BuiltInFeatures.setBool(BuiltInFeatures.GHOST_BUTTON, !BuiltInFeatures.ghostButton()));
         toggle("floatingDock", tr("Плавающая панель навигации", "Floating navigation dock"), R.drawable.msg_home,
@@ -302,11 +344,19 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         toggle("newLoginDesign", tr("Новый дизайн входа", "New login design"), R.drawable.msg_customize,
                 () -> NaConfig.INSTANCE.getNewLoginDesign().Bool(),
                 () -> NaConfig.INSTANCE.getNewLoginDesign().toggleConfigBool());
-        link("splashSpeed", tr("Анимация запуска", "Launch animation"),
+        link("splashStyle", app.exteraless.appearance.LaunchAnimationPicker.title(),
+                app.exteraless.appearance.LaunchAnimationPicker.name(BuiltInFeatures.splashStyle()),
+                R.drawable.msg_autodelete, this::chooseSplashStyle);
+        link("splashSpeed", tr("Скорость анимации запуска", "Launch animation speed"),
                 new String[]{tr("Быстро", "Fast"), tr("Обычно", "Normal"), tr("Медленно", "Slow")}[BuiltInFeatures.splashSpeed()],
                 R.drawable.msg_autodelete, this::chooseSplashSpeed);
         toggle("newYearHat", tr("Новогодняя шапочка", "New Year hat"), R.drawable.msg_emoji_smiles,
                 NewYearHat::enabled, () -> NewYearHat.setEnabled(!NewYearHat.enabled()));
+        if (app.exteraless.badges.NewYearAnnouncement.canPreview(currentAccount)) {
+            link("newYearAnnouncementPreview", tr("Предпросмотр новогоднего объявления", "Preview New Year announcement"),
+                    tr("Тест без выдачи печати", "Test without issuing a seal"), R.drawable.msg_emoji_smiles,
+                    () -> app.exteraless.badges.NewYearAnnouncement.showPreview(this));
+        }
         toggle("hatTilt", tr("Наклонить шапочку вправо", "Tilt the hat to the right"), R.drawable.msg_emoji_smiles,
                 NewYearHat::tilted, () -> NewYearHat.setTilted(!NewYearHat.tilted()));
         toggle("selectionGarland", tr("Гирлянда на названии и при выборе чатов", "Title and chat selection lights"), R.drawable.deproko_baseline_lamp_filled_24,
@@ -337,6 +387,22 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 () -> presentFragment(new OpenExteraChatsActivity(OpenExteraChatsActivity.SCREEN_HIDING)));
         toggle("nextChatPreview", tr("Карточка следующего чата", "Next chat preview"), R.drawable.msg_discussion,
                 BuiltInFeatures::nextChatPreview, () -> BuiltInFeatures.setBool(BuiltInFeatures.NEXT_CHAT_PREVIEW, !BuiltInFeatures.nextChatPreview()));
+        header("Безлимитные кружки", "Long video messages");
+        toggle("longRoundEnabled", tr("Безлимитные кружки", "Long video messages"), R.drawable.msg_media,
+                app.exteraless.camera.LongRoundConfig::enabled,
+                () -> BuiltInFeatures.setBool(app.exteraless.camera.LongRoundConfig.ENABLED, !app.exteraless.camera.LongRoundConfig.enabled()));
+        link("longRoundMinutes", tr("Максимальная запись", "Maximum recording"),
+                longRoundMinuteLabel(app.exteraless.camera.LongRoundConfig.minutes()), R.drawable.msg_media,
+                () -> chooseLongRoundDuration(true));
+        link("longRoundSeconds", tr("Длина одного кружка", "Duration per video message"),
+                app.exteraless.camera.LongRoundConfig.seconds() + tr(" сек.", " sec."), R.drawable.msg_media,
+                () -> chooseLongRoundDuration(false));
+        toggle("longRoundRing", tr("Кольцо и счётчик по кружкам", "Ring and part counter"), R.drawable.msg_customize,
+                app.exteraless.camera.LongRoundConfig::ring,
+                () -> BuiltInFeatures.setBool(app.exteraless.camera.LongRoundConfig.RING, !app.exteraless.camera.LongRoundConfig.ring()));
+        toggle("longRoundProgress", tr("Уведомления о подготовке", "Preparation notifications"), R.drawable.msg_notifications,
+                app.exteraless.camera.LongRoundConfig::progress,
+                () -> BuiltInFeatures.setBool(app.exteraless.camera.LongRoundConfig.PROGRESS, !app.exteraless.camera.LongRoundConfig.progress()));
         header("Анимации", "Animations");
         toggle("messageMotion", tr("Анимации сообщений", "Message animations"), R.drawable.msg_message,
                 MessageMotion::enabled, () -> BuiltInFeatures.setBool(MessageMotion.ENABLED, !MessageMotion.enabled()));
@@ -363,11 +429,14 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 () -> NekoConfig.localPremium.Bool(), this::toggleLocalPremium);
         boolean linked = SharedLocalPremium.hasGiftSession(currentAccount);
         boolean premium = NekoConfig.localPremium.Bool();
-        if (premium && getUserConfig().getClientUserId() > 0) {
+        if (getUserConfig().getClientUserId() > 0) {
             long userId = getUserConfig().getClientUserId();
-            toggle("hideLocalPremiumNameDecoration", tr("Скрыть звезду и эмодзи в имени", "Hide star and emoji by name"),
-                    R.drawable.msg_emoji_gem, () -> SharedLocalPremium.hideNameDecoration(userId),
-                    () -> SharedLocalPremium.setHideNameDecoration(currentAccount, !SharedLocalPremium.hideNameDecoration(userId)));
+            row(TYPE_CHECK, "hideLocalPremiumNameDecoration", tr("Скрыть Premium-звезду", "Hide Premium star"),
+                    tr("Скрывает также локальный эмодзи-статус. Для других пользователей materialless включите общий дизайн профиля.",
+                            "Also hides the local emoji status. Share your profile design to hide the star for other materialless users."),
+                    R.drawable.msg_emoji_gem, () -> {
+                        if (getUserConfig().getClientUserId() == userId) SharedLocalPremium.setHideNameDecoration(currentAccount, !SharedLocalPremium.hideNameDecoration(userId));
+                    }).checked = () -> SharedLocalPremium.hideNameDecoration(userId);
         }
         boolean published = linked && SharedLocalPremium.enabled(getUserConfig().getClientUserId());
         boolean pendingRemoval = SharedLocalPremium.pendingRevocation(getUserConfig().getClientUserId());
@@ -385,6 +454,10 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         if (SharedLocalPremium.otherPendingRevocations(getUserConfig().getClientUserId())) {
             syncSubtitle += "\n" + tr("Удаление оформления других аккаунтов ещё не подтверждено. Переключитесь на них или войдите снова для проверки.",
                     "Appearance removal for other accounts is not confirmed. Switch to or sign in to those accounts to check.");
+        }
+        if (NekoConfig.localPremium.Bool()) {
+            syncSubtitle += "\n" + tr("В группах визуальные реакции видны только на этом устройстве.",
+                    "In groups, visual reactions are visible only on this device.");
         }
         link("localPremiumReactions",
                 pendingRemoval ? tr("Удаление общего оформления не подтверждено", "Shared appearance removal not confirmed")
@@ -439,6 +512,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         link("general", tr("Сеть и общие параметры", "Network and general"),
                 tr("Перевод, загрузки, архив и карты", "Translation, downloads, archive and maps"), R.drawable.msg_media,
                 () -> presentFragment(new OpenExteraGeneralActivity()));
+        link("activeInstallStats", tr("Статистика использования", "Usage statistics"),
+                tr("Добровольный подсчёт активных установок", "Optional active-install counts"), R.drawable.msg_info,
+                () -> presentFragment(new MateriallessStatsActivity()));
         mainHeader("Расширения", "Extensions", 10);
         link("plugins", tr("Плагины", "Plugins"), tr("Установка, разрешения и журнал", "Install, permissions and activity log"),
                 R.drawable.msg_plugins, () -> presentFragment(new app.exteraless.plugins.ui.PluginsActivity()));
@@ -463,6 +539,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         mainHeader("О проекте", "Project", 2);
         link("updates", tr("Обновления", "Updates"), tr("Версия, загрузка и список изменений", "Version, download and changelog"),
                 R.drawable.msg_download, () -> presentFragment(new MateriallessUpdateActivity()));
+        link("supporter", tr("Поддержать проект", "Support the project"),
+                tr("Четыре номерные печати за звёзды", "Four numbered seals for Stars"), R.drawable.msg_emoji_gem,
+                () -> app.exteraless.badges.SupporterSheet.showSelf(this));
+        link("collectibleSeals", tr("Коллекционные печати", "Collectible seals"),
+                tr("Моя коллекция, витрина и главная печать", "My collection, showcase and main seal"), R.drawable.msg_emoji_gem,
+                () -> presentFragment(new app.exteraless.badges.SealCollectionActivity(getUserConfig().getClientUserId())));
         link("about", tr("О приложении", "About"), "materialless", R.drawable.msg_info,
                 () -> presentFragment(new MateriallessAboutActivity()));
         link("source", tr("Исходный код", "Source code"), "GitHub · bodyaga1/materialless", R.drawable.msg_link,
@@ -576,23 +658,148 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         return new String[]{"materialless", tr("В стиле exteraGram", "exteraGram style")};
     }
 
-    private void chooseMusicPlayerStyle() {
+    private static String longRoundMinuteLabel(int minutes) {
+        return minutes == 0 ? tr("Без лимита (предохранитель 30 мин)", "Unlimited (30 min safety cap)")
+                : minutes + tr(" мин.", " min.");
+    }
+
+    private void chooseLongRoundDuration(boolean minutes) {
         if (getParentActivity() == null) return;
-        showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(getParentActivity(), musicPlayerStyleNames(),
-                musicPlayerStyleTitle(), AppearanceConfig.useExteraMusicPlayer() ? 1 : 0, (dialog, which) -> {
+        int[] values = minutes ? app.exteraless.camera.LongRoundConfig.MINUTE_CHOICES : app.exteraless.camera.LongRoundConfig.SECOND_CHOICES;
+        int current = minutes ? app.exteraless.camera.LongRoundConfig.minutes() : app.exteraless.camera.LongRoundConfig.seconds();
+        String[] labels = new String[values.length];
+        int selected = 0;
+        for (int i = 0; i < values.length; i++) {
+            labels[i] = minutes ? longRoundMinuteLabel(values[i]) : values[i] + tr(" сек.", " sec.");
+            if (values[i] == current) selected = i;
+        }
+        String title = minutes ? tr("Максимальная запись", "Maximum recording") : tr("Длина одного кружка", "Duration per video message");
+        java.util.function.IntConsumer choose = index -> {
+            BuiltInFeatures.setInt(minutes ? app.exteraless.camera.LongRoundConfig.MINUTES : app.exteraless.camera.LongRoundConfig.SECONDS, values[index]);
+            updateRows();
+            if (listAdapter != null) listAdapter.notifyDataSetChanged();
+        };
+        if (BuiltInFeatures.expressiveSettings()) showDialog(app.exteraless.settingslist.ExpressiveChoiceDialog.create(
+                getParentActivity(), getResourceProvider(), title, labels, selected, choose));
+        else showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(
+                getParentActivity(), labels, title, selected, (dialog, index) -> choose.accept(index)));
+    }
+
+    private void showInterfaceChoice(String title, String[] names, int selected, java.util.function.IntConsumer choose) {
+        if (getParentActivity() == null) return;
+        if (BuiltInFeatures.expressiveSettings()) {
+            showDialog(app.exteraless.settingslist.ExpressiveChoiceSheet.create(
+                    getParentActivity(), getResourceProvider(), title, names, selected, choose));
+        } else {
+            showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(getParentActivity(), names,
+                    title, selected, (dialog, which) -> choose.accept(which)));
+        }
+    }
+
+    private void chooseMusicPlayerStyle() {
+        showInterfaceChoice(musicPlayerStyleTitle(), musicPlayerStyleNames(),
+                AppearanceConfig.useExteraMusicPlayer() ? 1 : 0, which -> {
                     AppearanceConfig.setUseExteraMusicPlayer(which == 1);
                     updateRows();
                     if (listAdapter != null) listAdapter.notifyDataSetChanged();
-                }));
+                });
     }
 
     private void chooseScrollBlurStrength() {
-        showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(getParentActivity(), scrollBlurStrengthNames(),
-                tr("Интенсивность размытия в движении", "Motion blur intensity"), BuiltInFeatures.scrollBlurStrength(), (d, which) -> {
+        showInterfaceChoice(tr("Интенсивность размытия в движении", "Motion blur intensity"), scrollBlurStrengthNames(),
+                BuiltInFeatures.scrollBlurStrength(), which -> {
                     BuiltInFeatures.setInt(BuiltInFeatures.SCROLL_BLUR_STRENGTH, which);
                     updateRows();
                     if (listAdapter != null) listAdapter.notifyDataSetChanged();
-                }));
+                });
+    }
+
+    private String publicDesignFailure(long owner) {
+        return switch (ProfileDesignSync.lastFailure(owner)) {
+            case "session" -> tr("Нужно повторно привязать аккаунт", "Account must be linked again");
+            case "blocked" -> tr("Сервер отклонил доступ", "Server denied access");
+            case "unsupported" -> tr("На сервере нет поддержки публикации", "Server does not support publication");
+            case "invalid" -> tr("Сервер отклонил данные дизайна", "Server rejected the design");
+            case "ack" -> tr("Сервер не подтвердил запись", "Server did not confirm the write");
+            case "readback" -> tr("Публичная копия не совпадает. Повторите синхронизацию.", "Public copy does not match. Resync the design.");
+            case "network" -> tr("Не удалось связаться с сервером", "Could not connect to the server");
+            case "server" -> tr("Ошибка сервера", "Server error");
+            default -> tr("Сохранено, ожидается подтверждение сервера", "Saved, awaiting server confirmation");
+        };
+    }
+
+    private String publicDesignSubtitle() {
+        final long owner = getUserConfig().getClientUserId();
+        final String status;
+        if (ProfileDesignSync.pendingRemoval(owner)) status = tr("Удаление не подтверждено. Нажмите для повтора.", "Removal not confirmed. Tap to retry.")
+                + " " + publicDesignFailure(owner);
+        else if (ProfileDesignSync.needsReview(currentAccount, owner)) status = tr("Нужна актуальная привязка. Нажмите для проверки.", "An active link is required. Tap to check.");
+        else if (ProfileDesignSync.enabled(owner)) status = ProfileDesignSync.pending(owner)
+                ? publicDesignFailure(owner)
+                : ProfileDesignSync.verified(owner)
+                    ? tr("Дизайн проверен в открытом доступе", "Public design verified")
+                    : tr("Ранее отправлено. Проверьте повторной синхронизацией.", "Previously sent. Resync to verify.");
+        else status = tr("Сохранение в Студии профиля автоматически публикует дизайн по Telegram ID. Нажмите, чтобы опубликовать текущее оформление.",
+                "Saving in Profile Studio publishes your design by Telegram ID automatically. Tap to publish the current design.");
+        return status + "\n" + tr("Цвет и фоновые эмодзи Local Premium синхронизируются отдельно.",
+                "Local Premium profile color and background emoji sync separately.");
+    }
+
+    private void choosePublicProfileDesign() {
+        if (getParentActivity() == null) return;
+        int account = currentAccount;
+        long owner = getUserConfig().getClientUserId();
+        if (owner <= 0) return;
+        long revision = ProfileDesignSync.revision(owner);
+        if (ProfileDesignSync.pendingRemoval(owner)) {
+            if (SharedLocalPremium.hasGiftSession(account)) {
+                ProfileDesignSync.sync(account, owner, this::onPublicDesignSynced);
+            } else {
+                showDialog(new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                        .setTitle(tr("Переподключить для удаления?", "Relink to remove shared design?"))
+                        .setMessage(tr("materialless отправит одну команду служебному боту, чтобы удалить опубликованный дизайн. Ничего нового опубликовано не будет.",
+                                "materialless will send one command to the service bot to remove the published design. No new design will be published."))
+                        .setNegativeButton(org.telegram.messenger.LocaleController.getString(R.string.Cancel), null)
+                        .setPositiveButton(tr("Переподключить", "Relink"), (d, w) -> {
+                            if (isFinished || currentAccount != account || getUserConfig().getClientUserId() != owner
+                                    || ProfileDesignSync.revision(owner) != revision || !ProfileDesignSync.pendingRemoval(owner)) return;
+                            SharedLocalPremium.linkForGifts(account, ok -> {
+                                if (ok && ProfileDesignSync.pendingRemoval(owner) && ProfileDesignSync.revision(owner) == revision)
+                                    ProfileDesignSync.sync(account, owner, this::onPublicDesignSynced);
+                                else onPublicDesignSynced(false);
+                            });
+                        }).create());
+            }
+            return;
+        }
+        ProfileDesignSync.Review review = ProfileDesignSync.review(account);
+        if (!review.needsLink()) {
+            if (ProfileDesignSync.enabled(owner) && !ProfileDesignSync.needsReview(account, owner)) {
+                if (ProfileDesignSync.pending(owner)) ProfileDesignSync.sync(account, owner, this::onPublicDesignSynced);
+                else ProfileDesignSync.republish(account, owner, this::onPublicDesignSynced);
+            } else {
+                // A tap on the disclosed publication row is an explicit action.
+                // The verified existing account link requires no second confirmation.
+                ProfileDesignSync.confirm(review, this::onPublicDesignSynced);
+            }
+            return;
+        }
+        showDialog(new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(tr("Привязать аккаунт?", "Link your account?"))
+                .setMessage(tr("Для публикации оформления materialless отправит одну команду служебному боту. Публично доступны только выбранные обложки, палитра, форма и рамка аватара, кадрирование и видимость Premium-звезды по Telegram ID. Фото, переписка и настройки чужих профилей не передаются. Local Premium и реакции синхронизируются отдельно.",
+                        "To publish your design, materialless will send one command to the service bot. Only selected covers, palette, avatar shape and frame, crop and Premium-star visibility are public by Telegram ID. Photos, chats and your customizations of other profiles are not shared. Local Premium and reactions sync separately."))
+                .setNegativeButton(org.telegram.messenger.LocaleController.getString(R.string.Cancel), null)
+                .setPositiveButton(tr("Привязать", "Link"), (d, w) -> {
+                    if (!isFinished && currentAccount == account && getUserConfig().getClientUserId() == owner)
+                        ProfileDesignSync.confirm(review, this::onPublicDesignSynced);
+                }).create());
+    }
+
+    private void onPublicDesignSynced(boolean ok) {
+        if (isFinished) return;
+        refreshProfileAppearanceRows();
+        if (!ok && getParentActivity() != null) BulletinFactory.of(this).createErrorBulletin(
+                publicDesignFailure(getUserConfig().getClientUserId())).show();
     }
 
     private void chooseProfileStudio() {
@@ -606,7 +813,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 | (1 << ProfileActionsView.KEY_SETTINGS);
         final String username = org.telegram.messenger.UserObject.getPublicUsername(user);
         presentFragment(ProfileStudioEditor.create(getResourceProvider(), account, user, true,
-                ExpressiveProfile.userColor(account, user, null), 0,
+                ProfileDesignSync.own(account).palette() ? null : ExpressiveProfile.userColor(account, user, null), 0,
                 username == null ? tr("Мой профиль", "My profile") : "@" + username,
                 actions, initial, draft -> {
             if (isFinished || currentAccount != account || getUserConfig().getClientUserId() != owner) return;
@@ -617,6 +824,15 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             if (ProfileStudioStyle.position(draft.style()) != 0) {
                 BuiltInFeatures.setProfileAvatarPosition(ProfileStudioStyle.position(draft.style()) - 1);
             }
+            PublicProfileDesign design = ProfileDesignSync.own(account);
+            ProfileDesignSync.saveStudio(account, owner, new PublicProfileDesign(
+                    ProfileStudioStyle.withPosition(draft.style(), BuiltInFeatures.profileAvatarPosition() + 1),
+                    draft.shape(), draft.frame(), draft.crop().encode(), design.palette(), design.hideStar()), ok -> {
+                        if (!isFinished && currentAccount == account && getUserConfig().getClientUserId() == owner
+                                && SharedLocalPremium.hasGiftSession(account)) {
+                            onPublicDesignSynced(ok);
+                        }
+                    });
             refreshProfileAppearanceRows();
         }));
     }
@@ -651,7 +867,10 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         if (getParentActivity() == null) return;
         Context context = getParentActivity();
         ExpressiveStyle colors = new ExpressiveStyle(getResourceProvider());
-        final int[] selected = {BuiltInFeatures.profileAvatarPosition()};
+        final int account = currentAccount;
+        final long owner = getUserConfig().getClientUserId();
+        final PublicProfileDesign design = ProfileDesignSync.own(account);
+        final int[] selected = {ProfileStudioStyle.effectivePosition(design.style(), BuiltInFeatures.profileAvatarPosition())};
         android.widget.LinearLayout column = new android.widget.LinearLayout(context);
         column.setOrientation(android.widget.LinearLayout.VERTICAL);
         column.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(8), AndroidUtilities.dp(20), AndroidUtilities.dp(8));
@@ -670,7 +889,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 float cx = center ? w / 2f : selected[0] == BuiltInFeatures.AVATAR_LEFT ? pad + r : w - pad - r;
                 float cy = center ? pad + r : h / 2f;
                 paint.setColor(colors.primary);
-                ProfileAvatarShape.write(portrait, BuiltInFeatures.profileAvatarShape(), cx - r, cy - r, 2 * r, 2 * r, 0f, 0f);
+                ProfileAvatarShape.write(portrait, design.shape(), cx - r, cy - r, 2 * r, 2 * r, 0f, 0f);
                 canvas.drawPath(portrait, paint);
                 paint.setColor(ExpressiveStyle.ink(colors.primary));
                 canvas.drawCircle(cx, cy - r * .26f, r * .22f, paint);
@@ -720,20 +939,22 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 .setView(column)
                 .setNegativeButton(org.telegram.messenger.LocaleController.getString(R.string.Cancel), null)
                 .setPositiveButton(org.telegram.messenger.LocaleController.getString(R.string.ApplyTheme), (d, which) -> {
-                    if (BuiltInFeatures.profileAvatarPosition() == selected[0]) return;
+                    if (owner <= 0 || currentAccount != account || getUserConfig().getClientUserId() != owner
+                            || ProfileStudioStyle.effectivePosition(ProfileDesignSync.own(account).style(), BuiltInFeatures.profileAvatarPosition()) == selected[0]) return;
                     BuiltInFeatures.setProfileAvatarPosition(selected[0]);
+                    ProfileDesignSync.editOwn(account, owner, current -> current.withStyle(ProfileStudioStyle.withPosition(current.style(), selected[0] + 1)));
                     updateRows();
                     if (listAdapter != null) listAdapter.notifyDataSetChanged();
                 }).create());
     }
 
     private void chooseCardSize() {
-        showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(getParentActivity(), cardNames(),
-                tr("Размер карточек настроек", "Settings card size"), BuiltInFeatures.largeCards() ? 1 : 0, (d, which) -> {
+        showInterfaceChoice(tr("Размер карточек настроек", "Settings card size"), cardNames(),
+                BuiltInFeatures.largeCards() ? 1 : 0, which -> {
                     if (BuiltInFeatures.largeCards() == (which == 1)) return;
                     BuiltInFeatures.setBool(BuiltInFeatures.LARGE_CARDS, which == 1);
                     refreshDesign();
-                }));
+                });
     }
 
     private String[] chatBackdropNames() {
@@ -742,31 +963,97 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     }
 
     private void chooseChatBackdrop() {
-        showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(getParentActivity(), chatBackdropNames(),
-                tr("Фон списка чатов", "Chat list background"), ChatCardStyle.getBackdropPreset(), (dialog, preset) -> {
-                    ChatCardStyle.setBackdropPreset(preset);
-                    updateRows();
-                    if (listAdapter != null) listAdapter.notifyDataSetChanged();
-                }));
+        if (getParentActivity() == null) return;
+        Activity context = getParentActivity();
+        String title = tr("Фон списка чатов", "Chat list background");
+        String[] names = chatBackdropNames();
+        int selected = ChatCardStyle.getBackdropPreset();
+        java.util.function.IntConsumer choose = preset -> {
+            ChatCardStyle.setBackdropPreset(preset);
+            updateRows();
+            if (listAdapter != null) listAdapter.notifyDataSetChanged();
+        };
+        if (!BuiltInFeatures.expressiveSettings()) {
+            showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(context, names,
+                    title, selected, (dialog, preset) -> choose.accept(preset)));
+            return;
+        }
+        Theme.ResourcesProvider provider = getResourceProvider();
+        ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, provider, title);
+        ExpressiveStyle colors = new ExpressiveStyle(provider);
+        for (int i = 0; i < names.length; i++) {
+            final int preset = i;
+            boolean active = selected == i;
+            int fill = active ? colors.primary : ExpressiveStyle.mix(colors.surface, colors.primary, .09f);
+            int ink = active ? ExpressiveStyle.ink(fill) : colors.text;
+            LinearLayout row = new LinearLayout(context);
+            row.setLayoutDirection(org.telegram.messenger.LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(AndroidUtilities.dp(64));
+            row.setPaddingRelative(AndroidUtilities.dp(12), AndroidUtilities.dp(8), AndroidUtilities.dp(12), AndroidUtilities.dp(8));
+            row.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, 24, 24), ink));
+            row.setSelected(active);
+            row.setContentDescription(names[i]);
+
+            LinearLayout preview = new LinearLayout(context);
+            preview.setOrientation(LinearLayout.VERTICAL);
+            preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            preview.setPadding(AndroidUtilities.dp(5), AndroidUtilities.dp(5), AndroidUtilities.dp(5), AndroidUtilities.dp(5));
+            preview.setBackground(ExpressiveStyle.shape(ChatCardStyle.backdropColor(provider, preset), 12, 12));
+            for (int card = 0; card < 2; card++) {
+                View sample = new View(context);
+                sample.setBackground(ExpressiveStyle.shape(ChatCardStyle.cardColor(provider, preset), card == 0 ? 8 : 3, card == 0 ? 3 : 8));
+                preview.addView(sample, ExpressiveStyle.row(-1, 0, 1, card == 0 ? 0 : 2));
+            }
+            LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(AndroidUtilities.dp(70), AndroidUtilities.dp(44));
+            previewParams.setMarginEnd(AndroidUtilities.dp(12));
+            row.addView(preview, previewParams);
+            TextView label = ExpressiveStyle.label(context, names[i], 16, ink, true);
+            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+            if (active) {
+                android.graphics.drawable.Drawable check = context.getResources().getDrawable(R.drawable.baseline_check_24).mutate();
+                check.setTint(ink);
+                check.setBounds(0, 0, AndroidUtilities.dp(24), AndroidUtilities.dp(24));
+                label.setCompoundDrawablesRelative(null, null, check, null);
+                label.setCompoundDrawablePadding(AndroidUtilities.dp(8));
+            }
+            row.setOnClickListener(v -> {
+                if (sheet.isDismissed()) return;
+                sheet.dismiss();
+                choose.accept(preset);
+            });
+            sheet.addContentView(row);
+        }
+        sheet.addCenteredChoice(org.telegram.messenger.LocaleController.getString(R.string.Cancel), false, true, null);
+        showDialog(sheet);
     }
 
     private void choosePlateStyle() {
-        showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(getParentActivity(), plateNames(),
-                tr("Стиль подложек", "Surface style"), BuiltInFeatures.plateStyle(), (d, which) -> {
+        showInterfaceChoice(tr("Стиль подложек", "Surface style"), plateNames(),
+                BuiltInFeatures.plateStyle(), which -> {
                     if (BuiltInFeatures.plateStyle() == which) return;
                     BuiltInFeatures.setInt(BuiltInFeatures.PLATE_STYLE, which);
                     refreshDesign();
-                }));
+                });
+    }
+
+    private void chooseSplashStyle() {
+        if (getParentActivity() == null) return;
+        showDialog(app.exteraless.appearance.LaunchAnimationPicker.create(getParentActivity(), getResourceProvider(), () -> {
+            updateRows();
+            if (listAdapter != null) listAdapter.notifyDataSetChanged();
+        }));
     }
 
     private void chooseSplashSpeed() {
-        showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(getParentActivity(),
+        showInterfaceChoice(tr("Скорость анимации запуска", "Launch animation speed"),
                 new String[]{tr("Быстро", "Fast"), tr("Обычно", "Normal"), tr("Медленно", "Slow")},
-                tr("Анимация запуска", "Launch animation"), BuiltInFeatures.splashSpeed(), (d, which) -> {
+                BuiltInFeatures.splashSpeed(), which -> {
                     BuiltInFeatures.setInt(BuiltInFeatures.SPLASH_SPEED, which);
                     updateRows();
                     if (listAdapter != null) listAdapter.notifyDataSetChanged();
-                }));
+                });
     }
 
     private void showRestartHint() {
@@ -876,7 +1163,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     "separateMediaActions", "groupHeaderButtons", "headerPlate"},
             {"dialogsSearchLeft", "dialogsGhostButton", "floatingDock", "floatingDockSettings",
                     "materialSettingsListSwitch", "materialSettingsList", "hideShortcuts"},
-            {"splashSpeed", "newYearHat", "hatTilt", "selectionGarland", "hideUnusedSettings"}
+            {"splashSpeed", "newYearHat", "newYearAnnouncementPreview", "hatTilt", "selectionGarland", "hideUnusedSettings"}
     };
 
     @Override
@@ -905,6 +1192,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         String[] avatarRows = {"profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette", "profileStudio"};
         ArrayList<String> avatarRowsPresent = new ArrayList<>();
         for (String key : avatarRows) if (remaining.remove(key)) avatarRowsPresent.add(key);
+        boolean composerShapePresent = remaining.remove("composerButtonShape");
+        boolean headerStylePresent = remaining.remove("headerStyle");
+        boolean publicDesignPresent = remaining.remove("profilePublicDesign");
+        boolean splashStylePresent = remaining.remove("splashStyle");
+        boolean dockSearchOnlyPresent = remaining.remove("dialogsDockSearchOnly");
+        boolean settingsCardCollapsePresent = remaining.remove("settingsCardCollapse");
         if (!remaining.isEmpty()) {
             ArrayList<Integer> positions = new ArrayList<>(actual.keySet());
             Collections.sort(positions);
@@ -914,6 +1207,15 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             }
         }
         for (String key : avatarRowsPresent) stable.put(offset++, key);
+        if (composerShapePresent) stable.put(offset++, "composerButtonShape");
+        if (headerStylePresent) stable.put(offset++, "headerStyle");
+        if (publicDesignPresent) stable.put(offset++, "profilePublicDesign");
+        if (splashStylePresent) {
+            stable.put(offset, "splashStyle");
+            offset++;
+        }
+        if (dockSearchOnlyPresent) stable.put(offset++, "dialogsDockSearchOnly");
+        if (settingsCardCollapsePresent) stable.put(offset, "settingsCardCollapse");
         return stable;
     }
 

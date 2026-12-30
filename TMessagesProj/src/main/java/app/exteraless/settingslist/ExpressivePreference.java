@@ -15,7 +15,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.Switch;
-import org.telegram.ui.Components.ScaleStateListAnimator;
+import app.exteraless.appearance.MotionPreset;
 
 import app.exteraless.appearance.MaterialMotion;
 
@@ -29,6 +29,8 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
     private int top, bottom;
     private int style;
     private String settingKey, lastBoundSettingKey;
+    private MotionPreset installedPreset;
+    private boolean pressMotion;
 
     public ExpressivePreference(Context context, Theme.ResourcesProvider provider, boolean check, boolean large) {
         super(context);
@@ -39,7 +41,7 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
         body.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         body.setGravity(Gravity.CENTER_VERTICAL);
         body.setDuplicateParentStateEnabled(true);
-        if (MaterialMotion.enabled()) ScaleStateListAnimator.apply(this, .06f, .9f);
+        refreshPressMotion();
         body.setBaselineAligned(false);
         body.setMinimumHeight(dp(large ? 76 : 60));
         int pad = dp(large ? 14 : 10);
@@ -49,6 +51,7 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
         addView(body, params);
 
         badge = new ImageView(context);
+        badge.setDuplicateParentStateEnabled(true);
         badge.setScaleType(ImageView.ScaleType.FIT_CENTER);
         boolean narrow = getResources().getConfiguration().screenWidthDp <= 360
                 && getResources().getConfiguration().fontScale >= 1.4f;
@@ -89,6 +92,8 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
     }
 
     public void bind(int icon, String label, String description, boolean first, boolean last, boolean checked, int style) {
+        refreshPressMotion();
+        if (!TextUtils.equals(lastBoundSettingKey, settingKey)) setPressed(false);
         title.setText(label);
         detail.setText(description);
         detail.setVisibility(TextUtils.isEmpty(description) ? GONE : VISIBLE);
@@ -104,6 +109,20 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
         }
         lastBoundSettingKey = settingKey;
         updateColors();
+    }
+
+    private void refreshPressMotion() {
+        MotionPreset preset = MaterialMotion.preset();
+        boolean enabled = MaterialMotion.enabled();
+        if (installedPreset == preset && pressMotion == enabled) return;
+        installedPreset = preset;
+        pressMotion = enabled;
+        MaterialMotion.applyPress(this, .06f, .9f);
+    }
+
+    @Override public void setPressed(boolean pressed) {
+        refreshPressMotion();
+        super.setPressed(pressed);
     }
 
     public void setChecked(boolean checked) {

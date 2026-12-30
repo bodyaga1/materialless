@@ -42,8 +42,17 @@ def test_actual_confirmation_button_guard_and_equal_width(tmp_path):
         pytest.skip("JDK required")
     s = (ROOT / "app/exteraless/settingslist/ExpressiveActionSheet.java").read_text()
     button = java_block(s, "private TextView confirmationButton(")
-    buttons = java_block(s, "public void addConfirmationButtons(")
+    buttons = java_block(s, "public TextView addConfirmationButtons(")
     choices = java_block(s, "public void addCenteredChoice(")
+    destructive_choice = java_block(s, "public void addDestructiveChoice(")
+    default_constructor = java_block(s, "public ExpressiveActionSheet(Context context, Theme.ResourcesProvider provider, CharSequence title)")
+    assert "this(context, provider, title, false);" in default_constructor
+    constructor = java_block(s, "public ExpressiveActionSheet(Context context, Theme.ResourcesProvider provider, CharSequence title, boolean focusable)")
+    assert "super(context, focusable, provider);" in constructor
+    for marker in ("fullWidth = true", "occupyNavigationBar = true", "backgroundPaddingLeft = backgroundPaddingTop = 0", "shape(colors.surface, 40, 0)"):
+        assert marker in constructor
+    assert "return 0;" in java_block(s, "public int getLeftInset()")
+    assert "return 0;" in java_block(s, "public int getRightInset()")
     f = tmp_path / "ConfirmationProbe.java"
     f.write_text('''import java.util.*;
     class ConfirmationProbe {
@@ -83,7 +92,7 @@ def test_actual_confirmation_button_guard_and_equal_width(tmp_path):
         boolean isDismissed(){return dismissed;}
         void dismiss(){if(!dismissed){dismissed=true;hides++;}}
         void action(){if(dismissed)throw new AssertionError("Action must precede hide listener");actions++;}
-    ''' + button + buttons + choices + '''
+    ''' + button + buttons + choices + destructive_choice + '''
         static void check(boolean b){if(!b)throw new AssertionError();}
         public static void main(String[] args) {
             for(boolean destructive:new boolean[]{false,true}){
@@ -111,6 +120,12 @@ def test_actual_confirmation_button_guard_and_equal_width(tmp_path):
             p.addCenteredChoice("Ghost",false,false,p::action);
             p.addCenteredChoice("Watch",true,false,p::action);
             ((TextView)p.card.views.get(0)).press();((TextView)p.card.views.get(1)).press();
+            check(p.actions==1&&p.hides==1);
+            p=new ConfirmationProbe();
+            p.addCenteredChoice("Forward settings",true,false,p::action);
+            p.addDestructiveChoice("Cancel forwarding",p::action);
+            check(p.card.params.get(0).width == -1 && p.card.params.get(1).width == -1);
+            ((TextView)p.card.views.get(1)).press();((TextView)p.card.views.get(0)).press();
             check(p.actions==1&&p.hides==1);
         }
     }''')
@@ -142,3 +157,38 @@ def test_repeat_confirmation_routes_share_presentation_not_action_rules():
     assert 'builder.setNegativeButton(getString(R.string.Cancel), null)' in confirm
     assert 'builder.setOnPreDismissListener(di -> clear.run())' in confirm
     assert confirm.count('R.string.repeatConfirmText') == 2
+
+
+def test_private_delete_chat_and_block_native_callbacks():
+    alerts = (ROOT / 'org/telegram/ui/Components/AlertsCreator.java').read_text()
+    chat = (ROOT / 'org/telegram/ui/ChatActivity.java').read_text()
+    dialogs = (ROOT / 'org/telegram/ui/DialogsActivity.java').read_text()
+    assert 'AlertsCreator.createClearOrDeleteDialogAlert(ChatActivity.this, false' in chat
+    assert 'AlertsCreator.createClearOrDeleteDialogAlert(DialogsActivity.this, action == clear' in dialogs
+    delete = java_block(alerts, 'public static void createClearOrDeleteDialogAlert(\n')
+    for marker in ('getDeleteChatForBothSides().Bool()', 'DeleteMessagesOptionAlso', 'getMessagesCount(user.id',
+                   'count >= 50', 'TL_messages_getFutureChatCreatorAfterLeave', 'onProcessRunnable.run(second || deleteForAll[0])',
+                   '!clear && !second && !secret', 'frameLayout.removeView(cell[0])', 'sheet.addConfirmationOptions(options)',
+                   'confirmAction.onClick(null, DialogInterface.BUTTON_POSITIVE)', 'builder.setPositiveButton(actionText, confirmAction)'):
+        assert marker in delete
+    block = java_block(alerts, 'public static void showBlockReportSpamAlert(')
+    for marker in ('if (a == 0 && !showReport)', 'DeleteReportSpam), "", true, false', 'DeleteThisChat), "", true, false',
+                   'cells[0] != null && cells[0].isChecked()', 'cells == null || cells[1].isChecked()', 'callback.run(1)',
+                   'callback.run(0)', 'sheet.addConfirmationOptions(options)', 'confirmBlock.onClick(null, DialogInterface.BUTTON_POSITIVE)'):
+        assert marker in block
+
+
+def test_forward_and_clear_deleted_entry_points():
+    chat = (ROOT / 'org/telegram/ui/ChatActivity.java').read_text()
+    assert 'else if (fieldPanelShown == 3) {\n                openAnotherForward();' in chat
+    forward = java_block(chat, 'private void openAnotherForward(')
+    for marker in ('messagePreviewParams.forwardMessages == forwards', 'sheet.addCenteredChoice(getString(R.string.ShowForwardingOptions), true',
+                   'sheet.addDestructiveChoice(getString(R.string.CancelForwarding)', 'showDialog(sheet, d ->',
+                   'if (preview[0] && valid.getAsBoolean()) openForwardingPreview', 'messagePreviewParams.updateForward(null, dialog_id)',
+                   'fallbackFieldPanel()'):
+        assert marker in forward
+    clear = chat[chat.index('} else if (id == nkbtn_clearDeleted)'):chat.index('} else if (id == nkbtn_viewDeleted)')]
+    for marker in ('ClearDeletedAlertMessage', 'deleteCurrent(owner, target, merged', 'postNotificationName(NotificationCenter.closeChats)',
+                   'sheet.addConfirmationButtons(getString(R.string.Cancel), getString(R.string.Clear), true, clearAction)',
+                   'builder.setPositiveButton(getString(R.string.Clear), (di, which) -> clearAction.run())'):
+        assert marker in clear

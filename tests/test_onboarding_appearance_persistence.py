@@ -21,7 +21,7 @@ STUBS={
 'android/content/SharedPreferences.java': '''package android.content;
 import java.util.Set;
 public interface SharedPreferences{
- boolean getBoolean(String key,boolean def); int getInt(String key,int def); boolean contains(String key);
+ boolean getBoolean(String key,boolean def); int getInt(String key,int def); String getString(String key,String def); boolean contains(String key);
  Editor edit();
  interface Editor{
  Editor putBoolean(String key,boolean v); Editor putInt(String key,int v); Editor putLong(String key,long v);
@@ -48,6 +48,7 @@ public class FaultPrefs implements SharedPreferences{
  public void seed(String k,boolean v){memory.put(k,v);disk.put(k,v);}
  public boolean getBoolean(String k,boolean d){if(mode==Mode.READ_THROW&&commits>0&&Objects.equals(k,failKey))throw new IllegalStateException("synthetic readback error");return memory.getOrDefault(k,d);}
  public int getInt(String k,int d){return d;}
+ public String getString(String k,String d){return d;}
  public boolean contains(String k){return memory.containsKey(k);}
  public Editor edit(){if(mode==Mode.EDIT_THROW)throw new IllegalStateException("synthetic edit error");return new Edit();}
  private class Edit implements Editor{

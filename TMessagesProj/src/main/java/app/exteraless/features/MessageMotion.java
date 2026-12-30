@@ -446,9 +446,9 @@ public final class MessageMotion {
     }
 
     /** Проигрывает эффект на ячейке сообщения или на любом View (превью в настройках). */
-    public static void play(View view, int style, int speed, long delay, boolean out) {
+    private static void play(View view, int style, int speed, long delay, boolean out, boolean preview) {
         stop(view);
-        if (style == OFF || !MaterialMotion.enabled()) {
+        if (style == OFF || !(preview ? MaterialMotion.previewAllowed() : MaterialMotion.enabled())) {
             return;
         }
         final boolean cell = view instanceof ChatMessageCell;
@@ -540,6 +540,15 @@ public final class MessageMotion {
         live.put(view, entry);
         invalidateMessageLayers(view);
         group.start();
+    }
+
+    public static void play(View view, int style, int speed, long delay, boolean out) {
+        play(view, style, speed, delay, out, false);
+    }
+
+    /** Demo views only: use the real renderer and staged choices, without changing preferences. */
+    public static void playPreview(View view, int style, int speed, long delay, boolean out) {
+        if (!(view instanceof ChatMessageCell)) play(view, style, speed, delay, out, true);
     }
 
     public static void stop(View view) {

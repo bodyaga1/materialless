@@ -5,6 +5,8 @@ import android.content.Context;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BuildConfig;
@@ -19,11 +21,12 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalRecyclerView;
-import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 
 import java.util.ArrayList;
 
 import app.exteraless.settingslist.ExpressiveAbout;
+import app.exteraless.settingslist.ExpressiveStyle;
+import app.exteraless.stats.ActiveInstallStats;
 import app.exteraless.appearance.FloatingDockConfig;
 import app.exteraless.plugins.PluginsConstants;
 import app.exteraless.features.BuiltInFeatures;
@@ -36,7 +39,9 @@ public class MateriallessAboutActivity extends BaseFragment {
 
     private UniversalRecyclerView listView;
     private ExpressiveAbout about;
-    private View headerBackdrop;
+    private boolean standaloneHeader;
+    private FrameLayout statsCard;
+    private TextView monthlyCount;
 
     @Override
     public View createView(Context context) {
@@ -67,6 +72,7 @@ public class MateriallessAboutActivity extends BaseFragment {
             about = null;
         }
 
+        statsCard = createStatsCard(context);
         listView = new UniversalRecyclerView(this, this::fillItems, (item, view, position, x, y) -> {
             if (item.id == 1) Browser.openUrl(getParentActivity(), ExpressiveAbout.URL_SOURCE);
             else if (item.id == 2) Browser.openUrl(getParentActivity(), ExpressiveAbout.URL_CHANNEL);
@@ -82,17 +88,7 @@ public class MateriallessAboutActivity extends BaseFragment {
         listView.setClipToPadding(false);
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT,
                 LayoutHelper.MATCH_PARENT, Gravity.FILL));
-        headerBackdrop = null;
-        if (about != null) {
-            final BaseFragmentSimpleGlass glass = getBaseSimpleGlass();
-            headerBackdrop = new View(context);
-            headerBackdrop.setBackground(glass.createHeaderContinuation(headerBackdrop, dp(24)));
-            frameLayout.addView(headerBackdrop, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP));
-            glass.setViews(frameLayout, listView, actionBar, getResourceProvider());
-            actionBar.setSymmetricTitlePill(true);
-            glass.applyMaterialHeader(actionBar, getResourceProvider());
-            actionBar.setTransparentHeaderSurface(true);
-        }
+        standaloneHeader = applyStandaloneSettingsHeader(listView);
         onInsets(mSystemInsets.left, mSystemInsets.top, mSystemInsets.right, mSystemInsets.bottom);
 
         return fragmentView;
@@ -121,7 +117,49 @@ public class MateriallessAboutActivity extends BaseFragment {
             items.add(UItem.asButton(7, R.drawable.msg_link, FloatingDockConfig.tr(
                     "На основе exteraGram", "Based on exteraGram")));
         }
+        if (statsCard != null) items.add(UItem.asCustomShadow(statsCard, LayoutHelper.WRAP_CONTENT));
         items.add(UItem.asShadow(null));
+    }
+
+    private FrameLayout createStatsCard(Context context) {
+        ExpressiveStyle colors = new ExpressiveStyle(getResourceProvider());
+        FrameLayout outer = new FrameLayout(context);
+        outer.setPadding(dp(12), dp(12), dp(12), dp(8));
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(18), dp(20), dp(18));
+        card.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(colors.hero, 32, 32), colors.text));
+        card.addView(ExpressiveStyle.label(context, FloatingDockConfig.tr("Активные за месяц", "Active in 30 days"),
+                16, colors.text, true));
+        ActiveInstallStats.Counts cached = ActiveInstallStats.consentState() == 1
+                ? ActiveInstallStats.cachedCounts() : null;
+        monthlyCount = ExpressiveStyle.label(context, cached == null ? "—"
+                : java.text.NumberFormat.getIntegerInstance().format(cached.active30d), 36, colors.text, true);
+        card.addView(monthlyCount, ExpressiveStyle.row(-1, -2, 0, 6));
+        card.addView(ExpressiveStyle.label(context, FloatingDockConfig.tr(
+                "Уникальные установки · статистика и приватность", "Unique installations · statistics and privacy"),
+                14, colors.secondary, false), ExpressiveStyle.row(-1, -2, 0, 6));
+        card.setContentDescription(FloatingDockConfig.tr("Активные установки, открыть статистику", "Active installations, open statistics"));
+        card.setOnClickListener(v -> presentFragment(new MateriallessStatsActivity()));
+        outer.addView(card, LayoutHelper.createFrame(-1, -2));
+        return outer;
+    }
+
+    private void refreshStatsCard() {
+        if (monthlyCount == null) return;
+        // Never initiate a request from About before the installation has opted in.
+        // Anyone can explicitly open the statistics page and request only public counts.
+        if (!ActiveInstallStats.isAvailable() || ActiveInstallStats.consentState() != 1) {
+            monthlyCount.setText("—");
+            return;
+        }
+        final TextView label = monthlyCount;
+        ActiveInstallStats.Counts cached = ActiveInstallStats.cachedCounts();
+        if (cached != null) label.setText(java.text.NumberFormat.getIntegerInstance().format(cached.active30d));
+        ActiveInstallStats.fetchCounts(value -> {
+            if (isFinished || label != monthlyCount || ActiveInstallStats.consentState() != 1) return;
+            if (value != null) label.setText(java.text.NumberFormat.getIntegerInstance().format(value.active30d));
+        });
     }
 
     private void refreshVersions() {
@@ -136,6 +174,7 @@ public class MateriallessAboutActivity extends BaseFragment {
     public void onResume() {
         super.onResume();
         refreshVersions();
+        refreshStatsCard();
         if (about != null) {
             about.applyColors();
         }
@@ -149,22 +188,11 @@ public class MateriallessAboutActivity extends BaseFragment {
         return true;
     }
 
+    @Override protected int getSettingsHeaderGap() { return dp(8); }
+
     @Override
     public void onInsets(int left, int top, int right, int bottom) {
         if (listView == null) return;
-        if (headerBackdrop == null) {
-            listView.setPadding(left, 0, right, bottom);
-            return;
-        }
-        final int toolbarInset = actionBar.getOccupyStatusBar() ? top : 0;
-        final int toolbarHeight = ActionBar.getCurrentActionBarHeight() + actionBar.getExtraHeight();
-        BaseFragmentSimpleGlass.setListViewParams(listView, toolbarInset, bottom, toolbarHeight + dp(8), 0);
-        listView.setPadding(left, listView.getPaddingTop(), right, listView.getPaddingBottom());
-        final int backdropHeight = toolbarInset + toolbarHeight + dp(24);
-        final var params = headerBackdrop.getLayoutParams();
-        if (params.height != backdropHeight) {
-            params.height = backdropHeight;
-            headerBackdrop.setLayoutParams(params);
-        }
+        if (!standaloneHeader) listView.setPadding(left, 0, right, bottom);
     }
 }

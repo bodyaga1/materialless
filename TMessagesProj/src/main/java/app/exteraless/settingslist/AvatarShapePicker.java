@@ -59,8 +59,20 @@ public final class AvatarShapePicker {
 
     public static AlertDialog create(Context context, Theme.ResourcesProvider provider, int account, TLRPC.User user,
                                      Runnable onApplied) {
+        final long owner = org.telegram.messenger.UserConfig.getInstance(account).getClientUserId();
+        return createStaged(context, provider, account, user, app.exteraless.premium.ProfileDesignSync.own(account).shape(), shape -> {
+            if (owner <= 0 || org.telegram.messenger.UserConfig.getInstance(account).getClientUserId() != owner
+                    || app.exteraless.premium.ProfileDesignSync.own(account).shape() == shape) return;
+            BuiltInFeatures.setProfileAvatarShape(shape);
+            app.exteraless.premium.ProfileDesignSync.editOwn(account, owner, design -> design.withShape(shape));
+            onApplied.run();
+        });
+    }
+
+    public static AlertDialog createStaged(Context context, Theme.ResourcesProvider provider, int account,
+                                           TLRPC.User user, int initial, java.util.function.IntConsumer onSelected) {
         ExpressiveStyle colors = new ExpressiveStyle(provider);
-        final int[] selected = {BuiltInFeatures.profileAvatarShape()};
+        final int[] selected = {AvatarShapeIds.resolve(initial)};
         boolean shortScreen = context.getResources().getConfiguration().screenHeightDp < 420;
         int heroHeight = shortScreen ? 78 : 110;
         int avatarSize = dp(heroHeight - 24);
@@ -72,6 +84,10 @@ public final class AvatarShapePicker {
         plate.setMargins(dp(20), dp(12), dp(20), dp(12));
         hero.addView(backdrop, plate);
         ProfileShapeAvatarView preview = new ProfileShapeAvatarView(context, selected[0], Theme.getColor(Theme.key_featuredStickers_addButton, provider));
+        if (user != null && user.id == org.telegram.messenger.UserConfig.getInstance(account).getClientUserId()) {
+            PublicProfileDesign own = app.exteraless.premium.ProfileDesignSync.ownSnapshot(user.id);
+            if (own != null) preview.setDraftAppearance(selected[0], own.frame(), AvatarPhotoCropValues.decode(own.crop()));
+        }
         preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         AvatarDrawable placeholder = new AvatarDrawable();
         placeholder.setBackgroundClippedByParent(true);
@@ -142,9 +158,7 @@ public final class AvatarShapePicker {
                 .setView(grid)
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
                 .setPositiveButton(LocaleController.getString(R.string.ApplyTheme), (d, which) -> {
-                    if (BuiltInFeatures.profileAvatarShape() == selected[0]) return;
-                    BuiltInFeatures.setProfileAvatarShape(selected[0]);
-                    onApplied.run();
+                    onSelected.accept(selected[0]);
                 })
                 .create();
         dialog.setTopHeight(heroHeight);

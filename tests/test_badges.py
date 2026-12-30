@@ -83,6 +83,40 @@ public class AndroidUtilities {
     public static final BlockingQueue<Runnable> delayed = new LinkedBlockingQueue<>();
     public static void runOnUIThread(Runnable r) {ui.add(r);}
     public static void runOnUIThread(Runnable r, long delay) {delayed.add(r);}
+    public static void cancelRunOnUIThread(Runnable r) {delayed.remove(r);}
+}
+''',
+        'org/telegram/messenger/UserConfig.java': '''
+package org.telegram.messenger;
+public class UserConfig {
+    public static int selectedAccount = 0;
+    public static final int MAX_ACCOUNT_COUNT = 10;
+    public static long clientUserId = 1;
+    public static UserConfig getInstance(int account) { return new UserConfig(); }
+    public long getClientUserId() { return clientUserId; }
+}
+''',
+        'app/exteraless/features/BuiltInFeatures.java': '''
+package app.exteraless.features;
+public class BuiltInFeatures { public static boolean compactSealShowcase() { return false; } }
+''',
+        'app/exteraless/premium/SharedLocalPremium.java': '''
+package app.exteraless.premium;
+import org.json.JSONObject;
+public class SharedLocalPremium {
+    public interface GiftResult { void done(JSONObject data, String error); }
+    public static void requestSealPreferences(int account, long after, GiftResult result) { result.done(null, "offline"); }
+    public static void selectSeal(int account, JSONObject body, GiftResult result) { result.done(null, "offline"); }
+    public static void requestSealShowcases(int account, long after, GiftResult result) { result.done(null, "offline"); }
+    public static void selectSealShowcase(int account, JSONObject body, GiftResult result) { result.done(null, "offline"); }
+    public static void requestNewYearGrants(int account, long after, GiftResult result) { result.done(null, "offline"); }
+    public static void claimNewYearGrant(int account, GiftResult result) { result.done(null, "offline"); }
+    public static boolean captureProof;
+    public static final java.util.concurrent.BlockingQueue<GiftResult> proofRequests = new java.util.concurrent.LinkedBlockingQueue<>();
+    public static void requestSealTransfers(int account, String action, JSONObject body, GiftResult result) {
+        if (captureProof && "proof".equals(action)) proofRequests.add(result);
+        else result.done(null, "offline");
+    }
 }
 ''',
         'com/exteragram/messenger/badges/BadgesController.java': '''
@@ -121,8 +155,21 @@ public class BadgesController {
         menu.replace('// PICKER_ACTIONS', picker_methods).replace('// ADMIN_MENU', '\n'.join(methods)),
         encoding='utf-8',
     )
+    # Existing owner-catalogue tests exercise a build with the event issuer
+    # disabled; campaign signature checks below use an independent fixture key.
+    import re
+    grant = JAVA / 'app/exteraless/badges/NewYearGrant.java'
+    test_grant = out / 'app/exteraless/badges/NewYearGrant.java'
+    test_grant.parent.mkdir(parents=True, exist_ok=True)
+    test_grant.write_text(re.sub(r'(ISSUER_PUBLIC_KEY = )"[^"]*";', r'\1"";', grant.read_text()))
+    # The legacy catalogue-only cases also predate the transfer issuer. Disable
+    # its pin only in this fixture; test_verified_transfer_overlay recompiles the
+    # production verifier/ledger with its own signing key and verifies live-mode rules.
+    transfer = JAVA / 'app/exteraless/badges/SealTransferProof.java'
+    test_transfer = out / 'app/exteraless/badges/SealTransferProof.java'
+    test_transfer.write_text(re.sub(r'(ISSUER_PUBLIC_KEY = )"[^"]*";', r'\1"";', transfer.read_text()))
     sources = [JAVA / 'app/exteraless/badges' / f'{name}.java'
-               for name in ('BadgesConfig', 'BadgesCrypto', 'BadgesRepository')]
+               for name in ('BadgesConfig', 'BadgesCrypto', 'BadgesRepository', 'SupporterBadge', 'SealPreferences', 'SealShowcases', 'NewYearClaims', 'SealTransferLedger')]
     sources.extend(JAVA / 'com/exteragram/messenger' / f'{name}.java' for name in (
         'api/dto/BadgeDTO', 'api/model/ProfileStatus', 'badges/source/BadgeInfo', 'badges/source/ApiBadgeSource'))
     subprocess.run(['javac', '-encoding', 'UTF-8', '-cp', jars[-1], '-d', out, *out.rglob('*.java'),
@@ -132,7 +179,7 @@ public class BadgesController {
 
 @pytest.mark.parametrize('scenario', [
     'fresh', 'expired', 'damaged', 'future', 'long-session', 'retry', 'shared', 'shared-error',
-    'local-key-client-access',
+    'local-key-client-access', 'access-restrictions-list', 'supporter-catalogue', 'seal-grant-preflight', 'bulk-seal-grant', 'collectible-catalogue', 'guitar-catalogue', 'pioneer-catalogue', 'new-year-grants',
     'reject-old', 'invalid', 'truncated', 'edit', 'remove', 'cold-edit', 'snapshot', 'atomic-cache',
     'close-refresh', 'close-error', 'close-publish', 'close-read-error', 'publish', 'publish-failure',
     'queued-edits', 'during-publish', 'after-publish', 'changed-branch', 'remote-changed', 'limit',
@@ -154,3 +201,23 @@ def test_chat_badge_subscription():
     create = java_block(source, 'public boolean onFragmentCreate()')
     assert create.rindex('return false;') < create.index('addListener(badgesListener)') < create.rindex('return true;')
     assert 'removeListener(badgesListener)' in java_block(source, 'public void onFragmentDestroy()')
+
+
+def test_verified_transfer_overlay(badge_classes, tmp_path):
+    """Compile the real verifier/ledger with a distinct temporary fixture key, not production."""
+    import base64
+    import re
+    if not shutil.which("openssl"):
+        pytest.skip("OpenSSL required for a temporary transfer fixture")
+    pem = tmp_path / "fixture.pem"
+    subprocess.run(["openssl", "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-out", pem], check=True)
+    public = base64.b64encode(subprocess.check_output(["openssl", "pkey", "-in", pem, "-pubout", "-outform", "DER"])).decode()
+    private = base64.b64encode(subprocess.check_output(["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", pem, "-outform", "DER"])).decode()
+    root = JAVA / "app/exteraless/badges"
+    proof = tmp_path / "SealTransferProof.java"
+    proof.write_text(re.sub(r'(ISSUER_PUBLIC_KEY = )"[^"]*";', lambda m: m.group(1) + '"' + public + '";',
+                            (root / "SealTransferProof.java").read_text()))
+    subprocess.run(["javac", "-encoding", "UTF-8", "-cp", badge_classes, "-d", tmp_path, proof, root / "SealTransferLedger.java"], check=True)
+    for scenario in ("transfer-proof", "transfer-refresh"):
+        subprocess.run(["java", "-ea", "-Dmaterialless.fixture.transfer=" + private,
+                        "-cp", os.pathsep.join((str(tmp_path), badge_classes)), "BadgesRepositoryTest", scenario], check=True, timeout=12)

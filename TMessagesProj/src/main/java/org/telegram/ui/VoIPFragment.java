@@ -1130,11 +1130,10 @@ public class VoIPFragment implements
 
         statusTextView = new VoIPStatusTextView(context, backgroundProvider);
         if (materialPalette != null) {
-            statusTextView.setBackground(Theme.createRoundRectDrawable(dp(24), materialPalette.highlight()));
             statusTextView.setPadding(dp(20), dp(8), dp(20), dp(8));
         }
         ViewCompat.setImportantForAccessibility(statusTextView, ViewCompat.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        statusLayout.addView(statusTextView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 6));
+        statusLayout.addView(statusTextView, LayoutHelper.createLinear(materialPalette == null ? LayoutHelper.WRAP_CONTENT : LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 6));
 
         if (state != null && state.getUser() != null && state.isConference() && state.getGroupCall() != null) {
             participantsView = new ConferenceParticipantsView(context);
@@ -1337,7 +1336,8 @@ public class VoIPFragment implements
                 addPeopleSheet.dismiss();
                 addPeopleSheet = null;
             }
-            addPeopleSheet = new UserSelectorBottomSheet(context, currentAccount, 0, null, UserSelectorBottomSheet.TYPE_CALL, true, new DarkBlueThemeResourcesProvider())
+            addPeopleSheet = new UserSelectorBottomSheet(context, currentAccount, 0, null, UserSelectorBottomSheet.TYPE_CALL, true, materialPalette == null
+                    ? new DarkBlueThemeResourcesProvider() : new MaterialCallStyle.CallResources())
                 .exceptUsers(currentUser != null ? currentUser.id : 0, callingUser != null ? callingUser.id : 0)
                 .setOnUsersSelector((video, users) -> {
                     VoIPService voip = VoIPService.getSharedInstance();
@@ -3042,6 +3042,7 @@ public class VoIPFragment implements
                     if (lastInsets != null) {
                         previewDialog.setBottomPadding(lastInsets.getSystemWindowInsetBottom());
                     }
+                    previewDialog.setPreviewOrigin(bottomVideoBtn);
                     fragmentView.addView(previewDialog);
                 }
                 return;

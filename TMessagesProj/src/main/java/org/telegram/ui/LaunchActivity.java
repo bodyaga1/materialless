@@ -529,12 +529,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         frameLayout.setClipToPadding(false);
         frameLayout.setClipChildren(false);
         setContentView(frameLayout);
-        if (savedInstanceState == null && !startSplashShown) {
-            startSplashShown = true;
-            // заставку ставим синхронно в onPostCreate, до первого кадра: через post() она появлялась уже после него,
-            // и на кадр между системной заставкой и нашей мелькал интерфейс под ней
-            pendingStartSplash = true;
-        }
+        // A launcher can supply OEM bookkeeping extras. The onboarding cloud route's
+        // stricter no-extras policy must not suppress the ordinary visual splash.
+        startupLauncherIntent = isStartupLauncherIntent(getIntent());
+        pendingStartSplash = startupLauncherIntent
+                && (savedInstanceState == null || !startupSplashPresentedInProcess);
         rootAnimatedInsetsListener = new WindowAnimatedInsetsProvider(frameLayout);
         PipCoordinator.getInstance().onActivityCreate(this, createActivityVisibilityController(false));
 
@@ -1243,8 +1242,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         onUserLeaveHintListeners.remove(callback);
     }
 
-    private static boolean startSplashShown;
+    private static boolean startupSplashPresentedInProcess;
+    private boolean startupLauncherIntent;
     private boolean pendingStartSplash;
+    private View startupSplash;
+    private Runnable startupSplashExit;
     private static final long START_SPLASH_MIN_MS = 1400;
     /**
      * Размер вращающегося логотипа, dp. Подобран так, чтобы печенька была того же размера, что значок на системной
@@ -1261,33 +1263,132 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             boolean entering = !UserConfig.getInstance(currentAccount).isClientActivated()
                     || OnboardingState.boundCloudToken(this, currentAccount,
                             UserConfig.getInstance(currentAccount).getClientUserId()) != null;
-            boolean motion = app.exteraless.appearance.MaterialMotion.enabled()
-                    && (android.os.Build.VERSION.SDK_INT >= 26 || AndroidUtilities.getAnimatorDurationScale() > 0f);
-            if (!entering && motion) showStartSplash();
+            // The explicit splash mode is independent of UI/card animation presets;
+            // honor Android reduced-motion, battery saver and Telegram animation settings.
+            boolean motion = app.exteraless.appearance.MaterialMotion.previewAllowed();
+            if (!entering && motion && app.exteraless.features.BuiltInFeatures.splashStyle()
+                    != app.exteraless.features.BuiltInFeatures.SPLASH_OFF) showStartSplash();
         }
     }
 
-    /** Заставка при запуске: логотип materialless, печенька вращается, пока приложение грузится. */
+    private static boolean isStartupLauncherIntent(Intent intent) {
+        return intent != null && Intent.ACTION_MAIN.equals(intent.getAction())
+                && intent.getData() == null && intent.getClipData() == null
+                && (intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+                    || intent.getExtras() == null || intent.getExtras().isEmpty());
+    }
+
+    private boolean canContinueStartupSplash(int account, UserConfig.AccountSession session) {
+        return startupLauncherIntent && account == currentAccount && account == UserConfig.selectedAccount
+                && UserConfig.getInstance(account).matchesAccountSession(session)
+                && !isFinishing() && !isDestroyed() && !switchingAccount
+                && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter && !AndroidUtilities.needShowPasscode()
+                && !showingClientAccessScreen() && !ClientAccess.isDenied(account) && !PasscodeHelper.isAccountHidden(account)
+                && UserConfig.getInstance(account).unacceptedTermsOfService == null
+                && (termsOfServiceView == null || termsOfServiceView.getVisibility() != View.VISIBLE)
+                && (blockingUpdateView == null || blockingUpdateView.getVisibility() != View.VISIBLE)
+                && (SharedConfig.pendingAppUpdate == null || !SharedConfig.pendingAppUpdate.can_not_skip)
+                && (passcodeDialog == null || passcodeDialog.passcodeView.getVisibility() != View.VISIBLE)
+                && !hasVisibleOverlayPasscode() && getVisibleDialog() == null && sheetFragmentsStack.isEmpty()
+                && app.exteraless.appearance.MaterialMotion.previewAllowed()
+                && actionBarLayout != null && startupRoot(actionBarLayout.getLastFragment());
+    }
+
+    private static boolean startupRoot(BaseFragment fragment) {
+        return fragment instanceof MainTabsActivity || fragment instanceof DialogsActivity;
+    }
+
+    /** The root chat tab is laid out and has data (or its native loading UI is no longer waiting). */
+    private boolean startupChatReady(int account) {
+        BaseFragment root = actionBarLayout.getLastFragment();
+        BaseFragment tab = root instanceof MainTabsActivity main ? main.getCurrentVisibleFragment() : root;
+        if (tab == null) return false;
+        if (!(tab instanceof DialogsActivity)) return true;
+        View content = tab.getFragmentView();
+        if (content == null || !content.isLaidOut() || content.getWidth() == 0 || content.getHeight() == 0) return false;
+        MessagesController controller = MessagesController.getInstance(account);
+        return controller.dialogsLoaded || !controller.isLoadingDialogs(0);
+    }
+
+    private void dismissStartupSplash() {
+        if (startupSplashExit != null) {
+            AndroidUtilities.cancelRunOnUIThread(startupSplashExit);
+            startupSplashExit = null;
+        }
+        View splash = startupSplash;
+        startupSplash = null;
+        if (splash != null && splash.getParent() instanceof ViewGroup) {
+            ((ViewGroup) splash.getParent()).removeView(splash);
+        }
+    }
+
+    private void finishStartupSplash(int account, UserConfig.AccountSession session) {
+        if (startupSplash == null) return;
+        dismissStartupSplash();
+        if (isResumed && canContinueStartupSplash(account, session)) {
+            app.exteraless.updater.ChangelogHelper.maybeShow(this);
+        }
+    }
+
+    /** One launcher Activity overlay; it does not restart data loading or cover authentication. */
     private void showStartSplash() {
-        if (frameLayout == null) {
+        final int account = currentAccount;
+        final UserConfig.AccountSession session = UserConfig.getInstance(account).getAccountSession();
+        if (frameLayout == null || startupSplash != null || !canContinueStartupSplash(account, session)) return;
+        if (app.exteraless.features.BuiltInFeatures.splashStyle() == app.exteraless.features.BuiltInFeatures.SPLASH_EXPRESSIVE) {
+            final int speed = app.exteraless.features.BuiltInFeatures.splashSpeed();
+            startupSplash = new app.exteraless.appearance.ExpressiveLaunchView(this, null,
+                    () -> canContinueStartupSplash(account, session), () -> startupChatReady(account),
+                    () -> finishStartupSplash(account, session), speed == 0 ? 180 : speed == 2 ? 360 : 260);
+            frameLayout.addView(startupSplash, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            startupSplashPresentedInProcess = true;
+            syncSystemStartupSplash(startupSplash);
             return;
         }
+        // Classic materialless logo and its saved timing remain available.
         final SpinningLogoView logo = new SpinningLogoView(this, 1500);
-        // фон заставки того же цвета, что и круг логотипа: круг не нужен,
-        // иначе в мягкой дыре останется жёсткий диск
         logo.setDrawCircle(false);
         final app.exteraless.appearance.SplashRevealView splash =
                 new app.exteraless.appearance.SplashRevealView(this, logo, SpinningLogoView.currentBackground());
         splash.addView(logo, LayoutHelper.createFrame(START_SPLASH_LOGO_DP, START_SPLASH_LOGO_DP, Gravity.CENTER));
+        startupSplash = splash;
         frameLayout.addView(splash, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        AndroidUtilities.runOnUIThread(() -> splash.playExit(() -> {
-            if (splash.getParent() instanceof ViewGroup) {
-                ((ViewGroup) splash.getParent()).removeView(splash);
+        startupSplashExit = () -> {
+            startupSplashExit = null;
+            if (startupSplash != splash) return;
+            if (!canContinueStartupSplash(account, session)) dismissStartupSplash();
+            else splash.playExit(() -> finishStartupSplash(account, session));
+        };
+        AndroidUtilities.runOnUIThread(startupSplashExit, START_SPLASH_MIN_MS);
+        startupSplashPresentedInProcess = true;
+        syncSystemStartupSplash(splash);
+    }
+
+    /** Android 12+ may already be drawing our view behind the system splash. Start its
+     * visible timing at the actual handover; pre-31 and OEMs without a callback still
+     * have the normal bounded fallback timers. */
+    private void syncSystemStartupSplash(View expected) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
+        if (expected instanceof app.exteraless.appearance.ExpressiveLaunchView expressive) {
+            expressive.awaitSystemSplash();
+        }
+        try {
+            getSplashScreen().setOnExitAnimationListener(systemSplash -> {
+                systemSplash.remove();
+                if (startupSplash != expected) return;
+                if (expected instanceof app.exteraless.appearance.ExpressiveLaunchView expressive) {
+                    expressive.onSystemSplashReleased();
+                } else if (startupSplashExit != null) {
+                    AndroidUtilities.cancelRunOnUIThread(startupSplashExit);
+                    AndroidUtilities.runOnUIThread(startupSplashExit, START_SPLASH_MIN_MS);
+                }
+            });
+        } catch (RuntimeException ignored) {
+            // Some OEMs don't expose a usable system handover. Never block startup.
+            if (expected instanceof app.exteraless.appearance.ExpressiveLaunchView expressive) {
+                expressive.onSystemSplashReleased();
             }
-            if (!showingClientAccessScreen()) {
-                app.exteraless.updater.ChangelogHelper.maybeShow(this);
-            }
-        }), START_SPLASH_MIN_MS);
+        }
     }
 
     private BaseFragment getClientNotActivatedFragment() {
@@ -1561,6 +1662,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             }
             return;
         }
+        dismissStartupSplash();
         if (clientAccessScreen == null) {
             clientAccessScreen = new FrameLayout(this);
             clientAccessScreen.setClickable(true);
@@ -1654,6 +1756,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             Toast.makeText(this, clientAccessMessage(), Toast.LENGTH_SHORT).show();
             return;
         }
+        dismissStartupSplash();
         OnboardingState.cancelCloudRequest(this);
         switchingAccount = true;
 
@@ -1865,6 +1968,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private void showUpdateActivity(int account, TLRPC.TL_help_appUpdate update, boolean check) {
+        dismissStartupSplash();
         if (blockingUpdateView == null) {
             blockingUpdateView = new BlockingUpdateView(LaunchActivity.this);
             drawerLayoutContainer.addView(blockingUpdateView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
@@ -1873,6 +1977,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private void showTosActivity(int account, TLRPC.TL_help_termsOfService tos) {
+        dismissStartupSplash();
         if (termsOfServiceView == null) {
             termsOfServiceView = new TermsOfServiceView(this);
             termsOfServiceView.setAlpha(0f);
@@ -1915,6 +2020,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (drawerLayoutContainer == null || isFinishing()) {
             return;
         }
+        dismissStartupSplash();
         if (passcodeDialog == null) {
             passcodeDialog = new PasscodeViewDialog(this);
         }
@@ -6916,6 +7022,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     public void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        dismissStartupSplash();
+        startupLauncherIntent = false;
         cloudOrdinaryIntent = ordinaryCloudIntent(intent);
         if (!cloudOrdinaryIntent) OnboardingState.cancelCloudRequest(this);
         // a fold / unfold in the background may already have switched isTablet() (the application gets the new
@@ -6927,6 +7035,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     public void onNewIntent(Intent intent, Browser.Progress progress) {
         super.onNewIntent(intent);
+        dismissStartupSplash();
+        startupLauncherIntent = false;
         cloudOrdinaryIntent = ordinaryCloudIntent(intent);
         if (!cloudOrdinaryIntent) OnboardingState.cancelCloudRequest(this);
         invalidateTabletMode();
@@ -7611,12 +7721,15 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     @Override
     protected void onPause() {
+        dismissStartupSplash();
         // Пауза голосовых и кружков при сворачивании приложения.
         // exteraGram зовёт это из didReceivedNotification по stopAllHeavyOperations(4096);
         // у нас такой ветки нет, а onPause наступает ровно в тот же момент.
         MediaController.getInstance().pauseInBackgroundIfNeeded();
         super.onPause();
         isResumed = false;
+        AndroidUtilities.cancelRunOnUIThread(activeInstallsConsentTask);
+        app.exteraless.stats.ActiveInstallStats.onBackground();
         app.exteraless.plugins.PluginsController.getInstance().executeOnAppEvent(app.exteraless.plugins.PluginsConstants.EVENT_APP_PAUSE);
         WidgetMedia.onAppPaused(true);
         PipCoordinator.getInstance().onActivityPause(this);
@@ -7813,6 +7926,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     @Override
     protected void onDestroy() {
+        dismissStartupSplash();
         app.exteraless.appearance.FloatingDockStudio.close(this);
         BadgesRepository.INSTANCE.removeListener(clientAccessListener);
         pendingIconImage = null;
@@ -8058,9 +8172,49 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             MessagesController.getInstance(currentAccount).checkPromoInfo(true);
         }
         retryVisibleOnboardingCloud();
+        app.exteraless.stats.ActiveInstallStats.onForeground();
+        AndroidUtilities.cancelRunOnUIThread(activeInstallsConsentTask);
+        if (app.exteraless.stats.ActiveInstallStats.needsConsentPrompt()) {
+            AndroidUtilities.runOnUIThread(activeInstallsConsentTask, 1400);
+        }
         //if (refreshRateController != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
         //    refreshRateController.start();
         //}
+    }
+
+    private final Runnable activeInstallsConsentTask = this::maybeShowActiveInstallsConsent;
+
+    private void maybeShowActiveInstallsConsent() {
+        if (!isResumed || isFinishing() || isDestroyed()
+                || !app.exteraless.stats.ActiveInstallStats.needsConsentPrompt()) return;
+        // Retry only until a choice is recorded, or the activity goes into the background.
+        // Navigation/onboarding transitions may delay the first settled chat-list frame.
+        AndroidUtilities.runOnUIThread(activeInstallsConsentTask, 2500);
+        // Only a settled, unlocked chat-list root may offer optional statistics.
+        // Never interrupt sign-in, a passcode, a forced update, a call or another dialog.
+        if (!isResumed || !hasWindowFocus() || isFinishing() || isDestroyed() || switchingAccount
+                || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter
+                || hasVisibleOverlayPasscode() || showingClientAccessScreen()
+                || getVisibleDialog() != null || actionBarLayout == null
+                || !sheetFragmentsStack.isEmpty() || VoIPFragment.getInstance() != null
+                || passcodeDialog != null && passcodeDialog.passcodeView.getVisibility() == View.VISIBLE
+                || termsOfServiceView != null && termsOfServiceView.getVisibility() == View.VISIBLE
+                || blockingUpdateView != null && blockingUpdateView.getVisibility() == View.VISIBLE
+                || SharedConfig.pendingAppUpdate != null && SharedConfig.pendingAppUpdate.can_not_skip
+                || !UserConfig.getInstance(currentAccount).isClientActivated()
+                || UserConfig.getInstance(currentAccount).unacceptedTermsOfService != null
+                || PasscodeHelper.isAccountHidden(currentAccount) || ClientAccess.isDenied(currentAccount)) return;
+        BaseFragment owner = actionBarLayout.getLastFragment();
+        if (!(owner instanceof MainTabsActivity || owner instanceof DialogsActivity)
+                || owner.isFinished || owner.isPaused() || owner.hasShownSheet()
+                || !allowsOnboardingPickerResult(owner)) return;
+        if (owner instanceof MainTabsActivity main) {
+            BaseFragment tab = main.getCurrentVisibleFragment();
+            if (!(tab instanceof DialogsActivity) || tab.getVisibleDialog() != null
+                    || tab.hasShownSheet() || BaseFragment.hasSheets(tab)) return;
+        }
+        if (owner.getVisibleDialog() != null) return;
+        app.exteraless.settings.MateriallessStatsActivity.showConsent(owner, null);
     }
 
     public static Runnable whenResumed;

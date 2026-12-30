@@ -15,9 +15,12 @@ final class SettingsBackupPolicy {
     static final String PROFILE_AVATAR_FRAME = "profile_avatar_frame";
     static final String PROFILE_AVATAR_CROP = "profile_avatar_photo_crop";
     static final String PROFILE_AVATAR_PALETTE = "profile_avatar_palette";
+    static final String COMPOSER_BUTTON_SHAPE = "composer_button_shape";
+    static final String HEADER_STYLE = "header_style";
+    static final String SPLASH_STYLE = "splash_style";
 
     static boolean avatarStyleInt(String key) {
-        return PROFILE_AVATAR_SHAPE.equals(key) || PROFILE_AVATAR_FRAME.equals(key) || PROFILE_AVATAR_CROP.equals(key);
+        return PROFILE_AVATAR_SHAPE.equals(key) || PROFILE_AVATAR_FRAME.equals(key) || PROFILE_AVATAR_CROP.equals(key) || COMPOSER_BUTTON_SHAPE.equals(key) || HEADER_STYLE.equals(key) || SPLASH_STYLE.equals(key);
     }
     private static final Set<String> MAIN = keys(
             "saveToGallery", "autoplayGifs", "autoplayVideo", "mapPreviewType", "raiseToSpeak",
@@ -52,11 +55,11 @@ final class SettingsBackupPolicy {
             "materialless_redesigns", "expressive_settings", "material_motion", "large_settings_cards",
             "spring_navigation", "profile_dropdown_motion", "centered_profile", "scroll_appear", "scroll_blur",
             "header_surface", "bottom_surface", "input_plate", "input_plate_blur", "header_plate_blur", "chat_header_stack_blur",
-            "separate_media_actions", "group_header_buttons", "header_plate", "dialogs_search_left",
-            "selection_garland", "next_chat_preview", PROFILE_AVATAR_PALETTE);
+            "separate_media_actions", "group_header_buttons", "header_plate", "dialogs_search_left", "dialogs_dock_search_only",
+            "selection_garland", "next_chat_preview", PROFILE_AVATAR_PALETTE, "compact_seal_showcase", "settings_card_collapse");
     private static final Set<String> CLOUD_FEATURE_INT = keys(
             "plate_style", "scroll_blur_strength", "splash_speed", "scroll_appear_speed",
-            "scroll_appear_distance", "scroll_appear_scale", "scroll_appear_bounce", "profile_avatar_position", PROFILE_AVATAR_SHAPE, PROFILE_AVATAR_FRAME, PROFILE_AVATAR_CROP);
+            "scroll_appear_distance", "scroll_appear_scale", "scroll_appear_bounce", "profile_avatar_position", PROFILE_AVATAR_SHAPE, PROFILE_AVATAR_FRAME, PROFILE_AVATAR_CROP, COMPOSER_BUTTON_SHAPE, HEADER_STYLE, SPLASH_STYLE);
     // This exact credential can only be used by the fixed Google transcription endpoint.
     // Do not sync custom-endpoint credentials, serialized AI services or account identifiers.
     private static final String GEMINI_TRANSCRIPTION_KEY = "TranscribeProviderGeminiApiKey";
@@ -89,12 +92,13 @@ final class SettingsBackupPolicy {
             case "fons_size": case "iv_font_size": return value >= 8 && value <= 40;
             case "bubbleRadius": return value >= 0 && value <= 32;
             case CHAT_BACKDROP: return value >= 0 && value <= 3;
+            case COMPOSER_BUTTON_SHAPE: return app.exteraless.features.AvatarShapeIds.composerAvailable(value);
             case PROFILE_AVATAR_SHAPE: return app.exteraless.features.AvatarShapeIds.available(value);
             case PROFILE_AVATAR_FRAME: return app.exteraless.settingslist.AvatarFrameValues.validPreference(value);
             case PROFILE_AVATAR_CROP: return app.exteraless.settingslist.AvatarPhotoCropValues.validPreference(value);
             case "OEAppearanceAvatarCorners": return value >= 0 && value <= 28;
             case "OEAppearanceMonetStyle": return value >= 0 && value <= 1;
-            case "plate_style": case "scroll_blur_strength": case "splash_speed": case "profile_avatar_position": return value >= 0 && value <= 2;
+            case HEADER_STYLE: case SPLASH_STYLE: case "plate_style": case "scroll_blur_strength": case "splash_speed": case "profile_avatar_position": return value >= 0 && value <= 2;
             case "scroll_appear_speed": return value >= 50 && value <= 150;
             case "scroll_appear_distance": case "scroll_appear_scale": return value >= 0 && value <= 150;
             case "scroll_appear_bounce": return value >= 0 && value <= 100;
@@ -106,7 +110,7 @@ final class SettingsBackupPolicy {
         return value.length() <= 256 && value.matches("[A-Za-z0-9_-]+");
     }
 
-    private static final Set<String> FEATURES = keys("materialless_redesigns", "expressive_settings", "material_motion", "large_settings_cards", PROFILE_AVATAR_PALETTE);
+    private static final Set<String> FEATURES = keys("materialless_redesigns", "expressive_settings", "material_motion", "large_settings_cards", PROFILE_AVATAR_PALETTE, "dialogs_dock_search_only", "compact_seal_showcase", "settings_card_collapse");
     private static final Set<String> MAIN_BOOL = keys("saveToGallery", "autoplayGifs", "autoplayVideo", "raiseToSpeak", "customTabs", "directShare",
             "shuffleMusic", "playOrderReversed", "inappCamera", "allowBigEmoji", "streamMedia", "saveStreamMedia", "smoothKeyboard",
             "pauseMusicOnRecord", "streamAllVideo", "streamMkv", "sortContactsByName", "sortFilesByName", "noSoundHintShowed",

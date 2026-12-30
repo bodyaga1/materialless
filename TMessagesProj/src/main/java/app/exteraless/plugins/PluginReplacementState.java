@@ -508,6 +508,22 @@ final class PluginReplacementState {
         return File.createTempFile(prefix, extension, snapshots);
     }
 
+    // JNI returns errno from the kernel's atomic RENAME_NOREPLACE operation.
+    // Java Files.move without ATOMIC_MOVE may check then overwrite on Unix;
+    // with ATOMIC_MOVE the existence semantics are implementation-dependent.
+    private static native int renameNoReplace(String from, String to);
+    private static final String MOVE_MARKER = "user.materialless.plugin-transaction";
+
+    private static String ioFailure(String operation, int errno) {
+        return operation + " (errno " + errno + ": " + Os.strerror(errno) + ")";
+    }
+
+    private static String moveIdentity(File file, byte[] marker) throws ErrnoException, IOException {
+        android.system.StructStat stat = Os.lstat(file.getAbsolutePath());
+        if (!OsConstants.S_ISREG(stat.st_mode)) throw new IOException("plugin move target is not a regular file");
+        return stat.st_dev + ":" + stat.st_ino + ":" + new String(marker, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     static final PluginReplacementJournal.Disk DISK = new PluginReplacementJournal.Disk() {
         @Override public String sign(byte[] data) throws IOException {
             requireHost();
@@ -530,7 +546,60 @@ final class PluginReplacementState {
                 return true;
             } catch (ErrnoException e) {
                 if (e.errno == OsConstants.EEXIST) return false;
-                throw new IOException("cannot exclusively publish initial plugin", e);
+                String detail = ioFailure("cannot exclusively link plugin", e.errno);
+                // Android's filesystem or security policy may prohibit links.
+                // Other failures (e.g. ENOSPC, EIO) must not be hidden by retry.
+                if (e.errno == OsConstants.EACCES || e.errno == OsConstants.EPERM
+                        || e.errno == OsConstants.EXDEV || e.errno == OsConstants.EOPNOTSUPP
+                        || e.errno == OsConstants.ENOSYS || e.errno == OsConstants.EMLINK) {
+                    throw new PluginReplacementJournal.LinkUnavailableException(detail, e);
+                }
+                throw new IOException(detail, e);
+            }
+        }
+
+        @Override public boolean moveInitial(File staged, File target) throws IOException {
+            requireHost();
+            // The public Bionic renameat2 contract starts at API 30. Older
+            // app seccomp filters may SIGSYS on the raw kernel operation.
+            if (android.os.Build.VERSION.SDK_INT < 30) throw new IOException("atomic exclusive plugin move requires Android 11 or later");
+            final int errno;
+            try {
+                errno = renameNoReplace(staged.getAbsolutePath(), target.getAbsolutePath());
+            } catch (LinkageError unavailable) {
+                throw new IOException("atomic exclusive plugin move unavailable", unavailable);
+            }
+            if (errno == 0) return true;
+            if (errno == OsConstants.EEXIST) return false;
+            throw new IOException(ioFailure("cannot atomically publish plugin", errno));
+        }
+
+        @Override public String sealMoveFile(File file) throws IOException {
+            requireHost();
+            if (android.os.Build.VERSION.SDK_INT < 26) throw new IOException("durable plugin move identity unavailable on this Android version");
+            byte[] marker = java.util.UUID.randomUUID().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            try {
+                String identity = moveIdentity(file, marker);
+                // XATTR_CREATE: never replace an existing marker. The signed
+                // proof also includes device/inode to detect a same-byte copy.
+                Os.setxattr(file.getAbsolutePath(), MOVE_MARKER, marker, 1);
+                if (!identity.equals(moveIdentity(file, Os.getxattr(file.getAbsolutePath(), MOVE_MARKER)))) {
+                    throw new IOException("plugin move marker could not be verified");
+                }
+                return identity;
+            } catch (ErrnoException e) {
+                throw new IOException(ioFailure("cannot seal plugin move identity", e.errno), e);
+            }
+        }
+
+        @Override public boolean matchesMovedFile(File file, String identity) throws IOException {
+            requireHost();
+            if (android.os.Build.VERSION.SDK_INT < 26) throw new IOException("plugin move identity unavailable");
+            try {
+                return identity.equals(moveIdentity(file, Os.getxattr(file.getAbsolutePath(), MOVE_MARKER)));
+            } catch (ErrnoException e) {
+                if (e.errno == OsConstants.ENODATA) return false;
+                throw new IOException(ioFailure("cannot verify plugin move identity", e.errno), e);
             }
         }
 

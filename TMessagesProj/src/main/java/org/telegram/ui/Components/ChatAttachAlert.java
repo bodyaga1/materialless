@@ -22,6 +22,7 @@ import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.DialogInterface;
@@ -4073,6 +4074,19 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                     options.addGap();
                 }
             }
+            // A single, local, unmodified video can use the native crop/trim editor.
+            if (photoLayout != null && photoLayout.getSelectedPhotos().size() == 1) {
+                Object selected = photoLayout.getSelectedPhotos().values().iterator().next();
+                if (selected instanceof MediaController.PhotoEntry entry && canSendGalleryRound(entry)) {
+                    options.add(R.drawable.input_video, app.exteraless.media.GalleryRoundComposer.title(), () -> {
+                        if (messageSendPreview != null) {
+                            messageSendPreview.dismiss(false);
+                            messageSendPreview = null;
+                        }
+                        showGalleryRoundEditor(entry, entry.editedInfo, () -> true, null);
+                    });
+                }
+            }
             final boolean self = UserObject.isUserSelf(user);
             if (editingMessageObject == null && (chatActivity == null || !ChatObject.isMonoForum(chatActivity.getCurrentChat())) && ((chatActivity != null && chatActivity.canScheduleMessage()) || currentAttachLayout.canScheduleMessages())) {
                 final long finalDialogId = dialogId;
@@ -4305,7 +4319,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
             actionBar.setSeparateGlassButtons(true);
             actionBar.setCastShadows(false);
             actionBar.setGlassShadowAlpha(0f);
-            actionBar.setItemsColor(app.exteraless.appearance.ChatHeaderUiHelper.getButtonIconColor(resourcesProvider), false);
+            actionBar.setItemsColor(app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonIconColor(resourcesProvider), false);
         }
         animatorCurrentVisibleLayout.replace((long) LAYOUT_TYPE_PHOTO, false);
 
@@ -4710,6 +4724,55 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
             return;
         }
         currentAttachLayout.applyCaption(getCommentView().getText());
+    }
+
+    public boolean canSendGalleryRound(MediaController.PhotoEntry entry) {
+        if (isDismissed() || buttonPressed || destroyed || photoLayout == null || delegate == null
+                || currentAttachLayout != photoLayout && currentAttachLayout != photoPreviewLayout
+                || isPhotoPicker || isPollAttach || isStickerMode || avatarPicker != 0 || storyMediaPicker
+                || editingMessageObject != null || !(baseFragment instanceof ChatActivity chat)
+                || chat.getChatMode() != ChatActivity.MODE_DEFAULT || chat.getParentActivity() == null
+                || getDialogId() != chat.getDialogId() || chat.getCurrentAccount() != currentAccount
+                || ChatObject.isMonoForum(chat.getCurrentChat())
+                || !ChatObject.canSendRoundVideo(chat.getCurrentChat())
+                || chat.getCurrentUserInfo() != null && chat.getCurrentUserInfo().voice_messages_forbidden
+                || photoLayout.getStarsPrice() > 0
+                || getCommentView() != null && getCommentView().length() > 0
+                || !app.exteraless.media.GalleryRoundComposer.eligible(entry)) return false;
+        HashMap<Object, Object> selected = photoLayout.getSelectedPhotos();
+        return selected.isEmpty() || selected.size() == 1 && selected.get(entry.imageId) == entry;
+    }
+
+    public void showGalleryRoundEditor(MediaController.PhotoEntry entry, VideoEditedInfo initial,
+            java.util.function.BooleanSupplier stillCurrent, Runnable afterAccepted) {
+        if (!canSendGalleryRound(entry) || !stillCurrent.getAsBoolean()) return;
+        final ChatActivity chat = (ChatActivity) baseFragment;
+        final long dialogId = chat.getDialogId(), topic = chat.getTopicId();
+        final long owner = UserConfig.getInstance(currentAccount).getClientUserId();
+        final String path = entry.path;
+        app.exteraless.media.GalleryRoundComposer.show(chat.getParentActivity(), resourcesProvider, path, initial, info -> {
+            if (!stillCurrent.getAsBoolean() || !canSendGalleryRound(entry) || baseFragment != chat
+                    || chat.getDialogId() != dialogId || chat.getTopicId() != topic || !path.equals(entry.path)
+                    || owner <= 0 || UserConfig.getInstance(currentAccount).getClientUserId() != owner) return;
+            final boolean notify = !NaConfig.INSTANCE.getSilentMessageByDefault().Bool();
+            // The original gallery flow owns paid-message confirmation and the chat delegate.
+            AlertsCreator.ensurePaidMessageConfirmation(currentAccount, dialogId, 1 + getAdditionalMessagesCount(), payStars -> {
+                if (!stillCurrent.getAsBoolean() || !canSendGalleryRound(entry) || baseFragment != chat
+                        || chat.getDialogId() != dialogId || chat.getTopicId() != topic || !path.equals(entry.path)
+                        || owner <= 0 || UserConfig.getInstance(currentAccount).getClientUserId() != owner
+                        || !photoLayout.selectGalleryRound(entry)) return;
+                entry.editedInfo = info;
+                TLRPC.Chat currentChat = chat.getCurrentChat();
+                if (chat.getCurrentUser() != null || ChatObject.isChannel(currentChat) && currentChat.megagroup || !ChatObject.isChannel(currentChat)) {
+                    MessagesController.getNotificationsSettings(currentAccount).edit().putBoolean("silent_" + dialogId, !notify).apply();
+                }
+                sent = true;
+                setButtonPressed(true);
+                delegate.didPressedButton(7, true, notify, 0, 0, 0, false, false, payStars);
+                photoLayout.finishGalleryRound();
+                if (afterAccepted != null) afterAccepted.run();
+            });
+        });
     }
 
     private boolean sendPressed(boolean notify, int scheduleDate, int scheduleRepeatPeriod, long effectId, boolean invertMedia) {
@@ -5815,12 +5878,52 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         selectedMenuItem.setTranslationX(centerX - selectedMenuItem.getLeft() - selectedMenuItem.getMeasuredWidth() / 2f);
         if (motionItem != null) motionItem.setTranslationY(selectedMenuItem.getTranslationY());
         if (motionHint != null) motionHint.setTranslationY(selectedMenuItem.getTranslationY());
+        alignGallerySelectionHeader();
         return true;
     }
 
+    private boolean gallerySelectionCapsule;
+    private int gallerySelectionFill;
+
+    /** The selection title and its adjacent menu share one height, radius and theme. */
+    private void alignGallerySelectionHeader() {
+        if (headerView == null || selectedView == null || mediaPreviewView == null || selectedMenuItem == null
+                || !(headerView.getLayoutParams() instanceof FrameLayout.LayoutParams lp)) return;
+        boolean material = app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && avatarPicker == 0 && !storyMediaPicker && !isPhotoPicker && !isPollAttach;
+        int edge = app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
+        int gap = app.exteraless.appearance.ChatHeaderUiHelper.getRightGap();
+        int height = material ? dp(48) : LayoutHelper.WRAP_CONTENT;
+        int left = material ? edge : dp(23);
+        int right = material ? edge + dp(47) + gap : dp(21);
+        if (lp.height != height || lp.leftMargin != left || lp.rightMargin != right) {
+            lp.height = height;
+            lp.leftMargin = left;
+            lp.rightMargin = right;
+            headerView.setLayoutParams(lp);
+        }
+        int fill = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider);
+        if (material != gallerySelectionCapsule || material && gallerySelectionFill != fill) {
+            gallerySelectionCapsule = material;
+            gallerySelectionFill = fill;
+            int inset = (dp(48) - dp(46)) / 2;
+            headerView.setBackground(material ? new InsetDrawable(
+                    Theme.createRoundRectDrawable(dp(23), fill), 0, inset, 0, dp(48) - dp(46) - inset) : null);
+            selectedView.setPaddingRelative(material ? dp(16) : 0, 0, material ? dp(12) : 0, 0);
+            mediaPreviewView.setPaddingRelative(material ? dp(16) : 0, 0, material ? dp(12) : 0, 0);
+        }
+        if (material) {
+            // Both are siblings: use the menu's actual translated bounds, not
+            // an independent fixed title offset. Its visible circle is 46dp.
+            headerView.setTranslationY(selectedMenuItem.getY() - headerView.getTop());
+            if (headerView.getBackground() != null) headerView.getBackground().setAlpha(
+                    Math.round(255f * (1f - actionBar.getAlpha())));
+        }
+    }
+
     private void styleGalleryMenu() {
-        int fill = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider);
-        int ink = app.exteraless.appearance.ChatHeaderUiHelper.getButtonIconColor(resourcesProvider);
+        int fill = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider);
+        int ink = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonIconColor(resourcesProvider);
         // Keep the 48dp touch target, but use the same visible 46dp circle as the back button.
         final int size = dp(46);
         final int extra = dp(48) - size;
@@ -6035,6 +6138,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         }
         baseSelectedTextViewTranslationY = scrollOffset - dp(25 + finalMove * moveProgress) + offset + currentPanTranslationY + swapOffset - topCommentContainer.getMeasuredHeight() * topCommentContainer.getAlpha();
         headerView.setTranslationY(Math.max(currentPanTranslationY, baseSelectedTextViewTranslationY));
+        alignGallerySelectionHeader();
         topCommentContainer.setTranslationY(Math.max(ActionBar.getCurrentActionBarHeight() + currentPanTranslationY, baseSelectedTextViewTranslationY + dp(26) * headerView.getAlpha() + dp(8)));
         if (captionAbove) {
             updateCommentTextViewPosition();
@@ -6628,6 +6732,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.currentUserPremiumStatusChanged);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.quickRepliesUpdated);
         destroyed = true;
+        dismissDiscardSelectionDialog();
         if (commentTextView != null) {
             commentTextView.onDestroy();
         }
@@ -7380,6 +7485,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
     }
 
     private boolean confirmationAlertShown = false;
+    private Dialog discardSelectionDialog;
     protected boolean allowPassConfirmationAlert = false;
 
     public void dismiss(boolean passConfirmationAlert) {
@@ -7407,37 +7513,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
             baseFragment = LaunchActivity.getLastFragment();
         }
         if (!allowPassConfirmationAlert && baseFragment != null && currentAttachLayout.getSelectedItemsCount() > 0 && !isPhotoPicker) {
-            if (confirmationAlertShown) {
-                return;
-            }
-            confirmationAlertShown = true;
-            AlertDialog dialog =
-                new AlertDialog.Builder(baseFragment.getParentActivity(), resourcesProvider)
-                    .setTitle(getString(R.string.DiscardSelectionAlertTitle))
-                    .setMessage(getString(R.string.DiscardSelectionAlertMessage))
-                    .setPositiveButton(getString(R.string.Discard), (dialogInterface, i) -> {
-                        allowPassConfirmationAlert = true;
-                        dismiss();
-                    })
-                    .setNegativeButton(getString(R.string.Cancel), null)
-                    .setOnCancelListener(di -> {
-                        if (appearSpringAnimation != null) {
-                            appearSpringAnimation.cancel();
-                        }
-                        appearSpringAnimation = new SpringAnimation(super.containerView, DynamicAnimation.TRANSLATION_Y, 0);
-                        appearSpringAnimation.getSpring().setDampingRatio(1.5f);
-                        appearSpringAnimation.getSpring().setStiffness(1500.0f);
-                        appearSpringAnimation.start();
-                    })
-                    .setOnPreDismissListener(di -> {
-                        confirmationAlertShown = false;
-                    })
-                    .create();
-            dialog.show();
-            TextView button = (TextView) dialog.getButton(DialogInterface.BUTTON_POSITIVE);
-            if (button != null) {
-                ThemeBind.textColor(button, Theme.key_text_RedBold, resourcesProvider);
-            }
+            showDiscardSelectionConfirmation(baseFragment);
             return;
         }
         for (int a = 0; a < layouts.length; a++) {
@@ -7455,7 +7531,106 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         }
         captionLimitBulletinShown = false;
         super.dismiss();
+        if (isDismissed()) dismissDiscardSelectionDialog();
         allowPassConfirmationAlert = false;
+    }
+
+    private void dismissDiscardSelectionDialog() {
+        if (discardSelectionDialog != null) {
+            discardSelectionDialog.dismiss();
+        }
+    }
+
+    private void showDiscardSelectionConfirmation(BaseFragment fragment) {
+        final Activity activity = fragment.getParentActivity();
+        if (confirmationAlertShown || activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        confirmationAlertShown = true;
+        final AttachAlertLayout reviewedLayout = currentAttachLayout;
+        final int count = reviewedLayout.getSelectedItemsCount();
+        final long owner = UserConfig.getInstance(currentAccount).getClientUserId();
+        final boolean[] handled = {false}, closed = {false};
+        Runnable confirm = () -> {
+            if (handled[0] || closed[0]) return;
+            handled[0] = true;
+            if (!isShowing() || isDismissed() || destroyed || buttonPressed || isPhotoPicker
+                    || activity != fragment.getParentActivity() || activity.isFinishing() || activity.isDestroyed()
+                    || fragment.isFinished || fragment.getCurrentAccount() != currentAccount
+                    || (this.baseFragment != null ? this.baseFragment : LaunchActivity.getLastFragment()) != fragment
+                    || owner <= 0 || UserConfig.getInstance(currentAccount).getClientUserId() != owner
+                    || currentAttachLayout != reviewedLayout || reviewedLayout.getSelectedItemsCount() != count
+                    || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter) return;
+            allowPassConfirmationAlert = true;
+            try {
+                dismiss();
+            } finally {
+                // If a layout consumes the dismissal, a subsequent attempt still
+                // needs confirmation rather than silently discarding attachments.
+                allowPassConfirmationAlert = false;
+            }
+        };
+        Runnable finish = () -> {
+            if (closed[0]) return;
+            closed[0] = true;
+            handled[0] = true;
+            confirmationAlertShown = false;
+            discardSelectionDialog = null;
+            if (!isDismissed() && !destroyed && isShowing() && currentAttachLayout == reviewedLayout) {
+                // Restore the original sheet after a cancelled swipe-to-dismiss,
+                // whether the secondary prompt was dismissed by back, tap or button.
+                if (appearSpringAnimation != null) {
+                    appearSpringAnimation.cancel();
+                }
+                appearSpringAnimation = new SpringAnimation(super.containerView, DynamicAnimation.TRANSLATION_Y, 0);
+                appearSpringAnimation.getSpring().setDampingRatio(1.5f);
+                appearSpringAnimation.getSpring().setStiffness(1500.0f);
+                appearSpringAnimation.start();
+            }
+        };
+        CharSequence title = getString(R.string.DiscardSelectionAlertTitle);
+        CharSequence message = getString(R.string.DiscardSelectionAlertMessage);
+        CharSequence cancel = getString(R.string.Cancel);
+        CharSequence discard = getString(R.string.Discard);
+        try {
+            if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+                app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                        activity, resourcesProvider, title);
+                sheet.addSubtitle(message);
+                sheet.addConfirmationButtons(cancel, discard, true, confirm);
+                sheet.setOnHideListener(di -> finish.run());
+                if (getWindow() != null && (getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
+                        && sheet.getWindow() != null) {
+                    sheet.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                }
+                discardSelectionDialog = sheet;
+                sheet.show();
+                if (!sheet.isShowing()) finish.run();
+                return;
+            }
+            AlertDialog dialog = new AlertDialog.Builder(activity, resourcesProvider)
+                    .setTitle(title)
+                    .setMessage(message)
+                    .setPositiveButton(discard, (di, index) -> confirm.run())
+                    .setNegativeButton(cancel, null)
+                    .setOnPreDismissListener(di -> finish.run())
+                    .create();
+            if (getWindow() != null && (getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
+                    && dialog.getWindow() != null) {
+                dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+            discardSelectionDialog = dialog;
+            dialog.show();
+            if (!dialog.isShowing()) {
+                finish.run();
+                return;
+            }
+            TextView button = (TextView) dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+            if (button != null) {
+                ThemeBind.textColor(button, Theme.key_text_RedBold, resourcesProvider);
+            }
+        } catch (Exception e) {
+            finish.run();
+            FileLog.e(e);
+        }
     }
 
     @Override

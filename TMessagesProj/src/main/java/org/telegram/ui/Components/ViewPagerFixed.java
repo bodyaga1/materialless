@@ -1495,7 +1495,7 @@ public class ViewPagerFixed extends FrameLayout {
                     final boolean moving = animatingIndicator || manualScrollingToId != -1;
                     final float selected = currentTab.id == id1 ? (moving ? animatingIndicatorProgress : 1f)
                             : currentTab.id == id2 && moving ? 1f - animatingIndicatorProgress : 0f;
-                    final int surface = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider);
+                    final int surface = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider);
                     final int accent = Theme.getColor(Theme.key_chat_messagePanelSend, resourcesProvider) | 0xff000000;
                     folderPaint.setColor(ColorUtils.blendARGB(surface | 0xff000000, accent, selected));
                     final float halfHeight = Math.min(dp(18), getHeight() / 2f);

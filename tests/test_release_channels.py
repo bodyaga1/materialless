@@ -264,3 +264,15 @@ def test_workflow_separates_stable_and_beta_triggers():
     text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
     assert "Publish release to Telegram" in text
     assert "steps.publish_release.outputs.published == 'true'" in text
+
+
+
+def test_source_bump_after_newer_beta_starts_exact_requested_train():
+    args = ("push", "refs/heads/beta", "beta", "false", "true", "")
+    tags = ["v1.9.2", "1.9.2-v2", "1.9.3-beta.16"]
+    result = release_channel.resolve(*args, "1.9.4", tags)
+    assert result["tag"] == "1.9.4-beta.1" and result["version_base"] == "1.9.4"
+    release_channel.validate_publish(result, "1.9.4", 1362, tags, lambda _: 1361, lambda _: True)
+    next_beta = release_channel.resolve(*args, "1.9.4", tags + ["1.9.4-beta.1"])
+    assert next_beta["tag"] == "1.9.4-beta.2"
+    assert release_channel.resolve(*args, "1.9.3", tags)["tag"] == "1.9.3-beta.17"

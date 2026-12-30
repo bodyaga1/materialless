@@ -7,6 +7,7 @@ public final class SharedAppearanceCacheTest {
     public static void main(String[] args) {
         testExpiredAppearanceIsNotRenderedAndFailureIsNotCached();
         testRevocationRejectsOldResponsesAndPreservesWaiters();
+        testExplicitRefreshAndTransientFailure();
     }
 
     private static void testExpiredAppearanceIsNotRenderedAndFailureIsNotCached() {
@@ -56,6 +57,38 @@ public final class SharedAppearanceCacheTest {
         expect(cache.start(ID, updated) == null, "a confirmed miss is cached");
         now[0] += TTL_MS;
         expect(cache.start(ID, updated) != null, "a confirmed miss expires");
+    }
+
+    private static void testExplicitRefreshAndTransientFailure() {
+        long[] now = {100L};
+        int[] callbacks = {0};
+        Runnable listener = () -> callbacks[0]++;
+        SharedAppearanceCache<String> cache = new SharedAppearanceCache<>(TTL_MS, () -> now[0]);
+        cache.complete(ID, cache.start(ID, listener), null, true);
+        expect(cache.refreshDelay(ID) == 10_000 && cache.start(ID, listener) == null, "short confirmed miss");
+        SharedAppearanceCache.Load fresh = cache.start(ID, listener, true);
+        expect(fresh != null, "new profile visit bypasses stale miss");
+        expect(cache.start(ID, listener, true) == null, "concurrent explicit visits coalesce");
+        cache.complete(ID, fresh, "published", true);
+        expect("published".equals(cache.get(ID)), "newly published appearance immediately visible");
+        now[0] += 10;
+        fresh = cache.start(ID, listener, true);
+        expect(fresh != null && "published".equals(cache.get(ID)), "keep confirmed profile while revalidating");
+        cache.complete(ID, fresh, null, false);
+        expect("published".equals(cache.get(ID)) && !cache.canRevalidate(ID) && cache.refreshDelay(ID)==30_000,
+                "transient refresh does not erase confirmed profile and retries in bounded time");
+        now[0] += 30_000;
+        fresh = cache.start(ID, listener);
+        expect(fresh != null, "timed revalidation retries after error");
+        cache.complete(ID, fresh, null, true);
+        expect(cache.get(ID) == null, "genuine public deletion immediately clears confirmed profile");
+        cache.complete(ID, cache.start(ID, listener, true), "again", true);
+        long expires = now[0] + TTL_MS;
+        now[0] = expires - 1;
+        cache.complete(ID, cache.start(ID, listener, true), null, false);
+        expect("again".equals(cache.get(ID)) && cache.refreshDelay(ID) == 1, "error never extends validity");
+        now[0]++;
+        expect(cache.get(ID) == null, "original expiry preserved");
     }
 
     private static void expect(boolean condition, String message) {

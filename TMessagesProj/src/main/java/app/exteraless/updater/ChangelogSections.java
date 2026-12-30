@@ -89,7 +89,7 @@ public final class ChangelogSections extends LinearLayout {
         for (int i = entries.size() - 1; i >= 0; i--) {
             ReleaseChangelog.Revision revision = entries.get(i);
             boolean active = selectedRevision != null && revision.label.equals(selectedRevision.label);
-            TextView chip = revisionChip("v" + revision.number, revision, active);
+            TextView chip = revisionChip((ReleaseChangelog.isBeta(revision.label) ? "Beta " : "v") + revision.number, revision, active);
             choices.addView(chip);
             if (active) selected = chip;
         }
@@ -107,6 +107,7 @@ public final class ChangelogSections extends LinearLayout {
         LinearLayout.LayoutParams params = row(WRAP_CONTENT, WRAP_CONTENT, 0, 5);
         params.setMarginEnd(dp(3));
         chip.setLayoutParams(params);
+        MaterialMotion.pressCard(chip, false);
         chip.setOnClickListener(v -> {
             selectedRevision = revision;
             bindUpdate();
@@ -168,6 +169,7 @@ public final class ChangelogSections extends LinearLayout {
                 heading.addView(arrow, row(dp(36), dp(24), 0, 0));
                 addView(heading, row(MATCH_PARENT, WRAP_CONTENT, 0, 8));
                 setOpen(heading, arrow, rows, title, !collapsed.contains(key), false);
+                MaterialMotion.pressCard(heading, false);
                 heading.setOnClickListener(v -> {
                     boolean open = collapsed.remove(key);
                     if (!open) collapsed.add(key);
@@ -209,6 +211,7 @@ public final class ChangelogSections extends LinearLayout {
         for (int i = 0; i < (open ? count : Math.min(count, 2)); i++) {
             ChangelogEntries.Entry item = group.entries.get(i);
             LinearLayout card = new LinearLayout(getContext());
+            MaterialMotion.pressCard(card, true);
             card.setOrientation(VERTICAL);
             card.setPadding(dp(15), dp(13), dp(15), dp(13));
             card.setBackground(ExpressiveStyle.shape(colors.surface, i == 0 ? 22 : 5, i == count - 1 && count <= 2 ? 22 : 5));
@@ -231,6 +234,7 @@ public final class ChangelogSections extends LinearLayout {
         arrow.setRotation(open ? -90 : 90);
         more.addView(arrow, row(dp(20), dp(20), 0, 0));
         more.setContentDescription(group.title.isEmpty() ? action : group.title + ", " + action);
+        MaterialMotion.pressCard(more, false);
         more.setOnClickListener(v -> {
             int top = getTop() + rows.getTop();
             if (open) expanded.remove(key); else expanded.add(key);

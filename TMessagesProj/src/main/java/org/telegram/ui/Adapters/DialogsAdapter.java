@@ -1337,7 +1337,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
 
     @Override
     public void showChatPreview(DialogCell cell) {
-        parentFragment.showChatPreview(cell);
+        parentFragment.showChatPreview(cell, true);
     }
 
     @Override

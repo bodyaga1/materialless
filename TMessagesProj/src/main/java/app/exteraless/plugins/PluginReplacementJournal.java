@@ -26,12 +26,40 @@ final class PluginReplacementJournal {
     private static final int MAX_STATE_BYTES = 16 * 1024 * 1024;
     private static final int MAX_FILES = 8;
 
+    /** Hard links are forbidden on some Android app volumes. Only a
+     * known link-policy/filesystem error admits the exclusive-move fallback. */
+    static final class LinkUnavailableException extends IOException {
+        LinkUnavailableException(String message, Throwable cause) { super(message, cause); }
+    }
+
     interface Disk {
         void syncDirectory(File directory) throws IOException;
         /** Atomically publish without replacing an existing target; false only on EEXIST. */
         boolean linkInitial(File staged, File target) throws IOException;
         /** Compare filesystem identity, not merely identical bytes. */
         boolean sameInitialFile(File a, File b) throws IOException;
+        /** Atomically move a file without replacing an existing target. */
+        default boolean moveInitial(File staged, File target) throws IOException {
+            throw new IOException("exclusive plugin move unavailable");
+        }
+        /** Store a unique durable file marker and return its filesystem identity. */
+        default String sealMoveFile(File file) throws IOException {
+            throw new IOException("plugin move identity unavailable");
+        }
+        default boolean matchesMovedFile(File file, String identity) throws IOException {
+            return false;
+        }
+        /** Migration never rolls back by deleting an installed file. It already
+         * persisted disabled/isolated state, so it only needs exclusive publication. */
+        default boolean publishMigration(File staged, File target) throws IOException {
+            try { return linkInitial(staged, target); }
+            catch (LinkUnavailableException unsupported) {
+                try { return moveInitial(staged, target); }
+                catch (IOException failure) {
+                    throw new IOException(unsupported.getMessage() + "; " + failure.getMessage(), failure);
+                }
+            }
+        }
         String sign(byte[] data) throws IOException;
         void arm(String id, String nonce) throws IOException;
         boolean authorized(String id, String nonce) throws IOException;
@@ -414,13 +442,89 @@ final class PluginReplacementJournal {
         throw new IOException("destination not backed up");
     }
 
+    /** Keep a pinned inode when links are supported. A private copy is safe
+     * evidence only after the actual published entry receives signed move proof. */
+    private void retainCandidate(File staged, File evidence) throws IOException {
+        try {
+            if (!disk.linkInitial(staged, evidence)) throw new IOException("replacement candidate evidence exists");
+        } catch (LinkUnavailableException unsupported) {
+            if (!evidence.createNewFile()) throw new IOException("replacement candidate evidence exists");
+            copySynced(staged, evidence);
+            if (!MessageDigest.isEqual(hash(staged), hash(evidence))) throw new IOException("replacement candidate changed during copy");
+        }
+        disk.syncDirectory(active);
+    }
+
+    private byte[] moveProofBody(File evidence, File target, String identity) throws IOException {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(body)) {
+            out.writeUTF("materialless-plugin-exclusive-move-v1");
+            out.writeUTF(id);
+            out.writeUTF(nonce);
+            out.writeUTF(evidence.getName());
+            out.writeUTF(target.getName());
+            out.writeUTF(identity);
+        }
+        return body.toByteArray();
+    }
+
+    private boolean publishEvidence(File evidence, File target) throws IOException {
+        try {
+            return disk.linkInitial(evidence, target);
+        } catch (LinkUnavailableException unsupported) {
+            try {
+                // Both the random file marker and filesystem identity must be
+                // authenticated before it can enter the installed namespace.
+                String identity = disk.sealMoveFile(evidence);
+                if (identity == null || identity.isEmpty() || identity.length() > 512) {
+                    throw new IOException("invalid plugin move identity");
+                }
+                try (FileOutputStream stream = new FileOutputStream(evidence, true)) {
+                    stream.getFD().sync();
+                }
+                File proof = checkedChild(active, evidence.getName() + ".move");
+                if (!proof.createNewFile()) throw new IOException("plugin move evidence exists");
+                String signature = disk.sign(moveProofBody(evidence, target, identity));
+                if (signature == null || signature.isEmpty()) throw new IOException("cannot authenticate plugin move identity");
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                try (DataOutputStream out = new DataOutputStream(bytes)) {
+                    out.writeUTF(identity);
+                    out.writeUTF(signature);
+                }
+                writeFile(proof, bytes.toByteArray());
+                disk.syncDirectory(active);
+                if (!disk.moveInitial(evidence, target)) return false;
+                disk.syncDirectory(plugins);
+                disk.syncDirectory(active);
+                return true;
+            } catch (IOException failure) {
+                throw new IOException(unsupported.getMessage() + "; " + failure.getMessage(), failure);
+            }
+        }
+    }
+
+    private boolean ownsEvidence(File evidence, File target) throws IOException {
+        if (evidence.isFile()) return disk.sameInitialFile(evidence, target);
+        // A still-present source (including unexpected non-files) contradicts
+        // a completed move. A late unrelated same-byte occupant is not ours.
+        if (directoryEntryPresent(active, evidence.getName())) return false;
+        File proof = checkedChild(active, evidence.getName() + ".move");
+        if (!proof.isFile()) return false;
+        try (DataInputStream in = new DataInputStream(new FileInputStream(proof))) {
+            String identity = in.readUTF(), signature = in.readUTF();
+            if (identity.isEmpty() || identity.length() > 512 || in.read() != -1) return false;
+            String expected = disk.sign(moveProofBody(evidence, target, identity));
+            return expected != null && MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+                    signature.getBytes(StandardCharsets.UTF_8)) && disk.matchesMovedFile(target, identity);
+        }
+    }
+
     /** In MLP3 an absent path belongs to this transaction only if one of its
-     * sealed, durable reservation/candidate links identifies the same inode.
-     * A same-name foreign file, including equal bytes, is never ours. */
+     * sealed, durable evidence links or authenticated move identities proves
+     * ownership. A same-name foreign file, including equal bytes, is never ours. */
     private boolean ownsAbsentTarget(int index, File target) throws IOException {
         for (String prefix : List.of("reservation-", "candidate-")) {
-            File evidence = checkedChild(active, prefix + index);
-            if (evidence.isFile() && disk.sameInitialFile(evidence, target)) return true;
+            if (ownsEvidence(checkedChild(active, prefix + index), target)) return true;
         }
         return false;
     }
@@ -450,7 +554,7 @@ final class PluginReplacementJournal {
             if (!reservation.createNewFile()) throw new IOException("replacement reservation evidence exists");
             writeFile(reservation, new byte[0]);
             disk.syncDirectory(active);
-            if (!disk.linkInitial(reservation, target)) return false;
+            if (!publishEvidence(reservation, target)) return false;
         } else {
             // Legacy formats retain the previous reservation semantics.
             if (!target.createNewFile()) return false;
@@ -475,19 +579,20 @@ final class PluginReplacementJournal {
             // A prior canonical reservation is the only nonempty namespace
             // entry this branch may replace; otherwise use exclusive linking.
             File evidence = checkedChild(active, "candidate-" + index);
-            if (!disk.linkInitial(staged, evidence)) throw new IOException("replacement candidate evidence exists");
-            disk.syncDirectory(active);
+            retainCandidate(staged, evidence);
             if (directoryEntryPresent(plugins, target.getName())) {
                 File reservation = checkedChild(active, "reservation-" + index);
-                if (!reservation.isFile() || !disk.sameInitialFile(reservation, target)) {
+                if (!ownsEvidence(reservation, target)) {
                     throw new IOException("replacement destination occupied by unrelated source");
                 }
-                if (!staged.renameTo(target)) throw new IOException("cannot replace reserved plugin source");
-            } else {
-                if (!disk.linkInitial(evidence, target)) throw new IOException("replacement destination occupied by unrelated source");
+                // Remove only our verified reservation, then use exclusive
+                // publication again. A new occupant must never be overwritten.
+                if (!target.delete()) throw new IOException("cannot remove owned plugin reservation");
                 disk.syncDirectory(plugins);
-                if (!staged.delete()) throw new IOException("cannot remove staging link");
             }
+            if (!publishEvidence(evidence, target)) throw new IOException("replacement destination occupied by unrelated source");
+            disk.syncDirectory(plugins);
+            if (!staged.delete()) throw new IOException("cannot remove staging link");
         } else if (!staged.renameTo(target)) {
             throw new IOException("cannot replace plugin source");
         }
@@ -509,11 +614,9 @@ final class PluginReplacementJournal {
         // journal is finalized. Startup can distinguish an unrelated file with
         // identical bytes from our actual published inode even after death.
         File evidence = checkedChild(active, "initial-candidate");
-        if (!disk.linkInitial(staged, evidence) || !matches(evidence, initialDigest)) {
-            throw new IOException("cannot retain authenticated initial candidate");
-        }
-        disk.syncDirectory(active);
-        if (!disk.linkInitial(evidence, target)) {
+        retainCandidate(staged, evidence);
+        if (!matches(evidence, initialDigest)) throw new IOException("cannot retain authenticated initial candidate");
+        if (!publishEvidence(evidence, target)) {
             initialCollision = true;
             return false;
         }
@@ -608,8 +711,7 @@ final class PluginReplacementJournal {
                 // A same-name external collision after a process death is not ours.
                 if (!directoryEntryPresent(plugins, source.name)) continue;
                 File evidence = checkedChild(active, "initial-candidate");
-                if (!matches(evidence, initialDigest) || !matches(target, initialDigest)
-                        || !disk.sameInitialFile(evidence, target)) {
+                if (!ownsEvidence(evidence, target) || !matches(target, initialDigest)) {
                     throw new IOException("initial destination is not the authenticated published candidate");
                 }
                 if (!target.delete()) throw new IOException("cannot remove failed initial source");

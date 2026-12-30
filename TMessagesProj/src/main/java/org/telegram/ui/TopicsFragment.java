@@ -76,6 +76,9 @@ import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
 import org.telegram.tgnet.tl.TL_stories;
+import app.exteraless.appearance.ChatCardStyle;
+import app.exteraless.appearance.ChatHeaderUiHelper;
+import app.exteraless.settingslist.ExpressiveStyle;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -159,7 +162,6 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     final long chatId;
     ArrayList<Item> forumTopics = new ArrayList<>();
 
-    private int lastItemsCount;
     private ArrayList<Item> frozenForumTopicsList = new ArrayList<>();
     private boolean forumTopicsListFrozen;
 
@@ -249,6 +251,50 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     ActionBarMenuItem otherItem;
     private RadialProgressView bottomOverlayProgress;
     private FrameLayout bottomOverlayContainer;
+    private FrameLayout bottomOverlayAction;
+    private int bottomActionFill;
+
+    private boolean usesExpressiveTopics() {
+        return ChatCardStyle.enabled() && !openedForSelect;
+    }
+
+    private int bottomPanelHeight() {
+        return dp(usesExpressiveTopics() ? 68 : 51);
+    }
+
+    private void updateBottomActionStyle() {
+        if (bottomOverlayAction == null || bottomOverlayChatText == null || bottomOverlayProgress == null) return;
+        final boolean report = bottomButtonType == BOTTOM_BUTTON_TYPE_REPORT;
+        if (!usesExpressiveTopics()) {
+            bottomOverlayChatText.setTextColorKey(report ? Theme.key_text_RedBold : Theme.key_chat_fieldOverlayText);
+            bottomOverlayProgress.setProgressColor(getThemedColor(Theme.key_chat_fieldOverlayText));
+            return;
+        }
+        final boolean activeJoin = !report && (bottomOverlayChatText.isEnabled()
+                || getMessagesController().isJoiningChannel(chatId));
+        final int fill = activeJoin ? getThemedColor(Theme.key_featuredStickers_addButton)
+                : ChatCardStyle.cardColor(getResourceProvider());
+        final int ink = activeJoin ? getThemedColor(Theme.key_featuredStickers_buttonText)
+                : getThemedColor(report ? Theme.key_text_RedBold : Theme.key_windowBackgroundWhiteGrayText);
+        final int edge = ChatHeaderUiHelper.getInputEdgeMargin();
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) bottomOverlayAction.getLayoutParams();
+        if (lp != null) {
+            int right = edge + (report ? dp(52 + 6) : 0);
+            if (lp.leftMargin != edge || lp.rightMargin != right) {
+                lp.leftMargin = edge;
+                lp.rightMargin = right;
+                bottomOverlayAction.setLayoutParams(lp);
+            }
+        }
+        if (bottomOverlayAction.getBackground() == null || bottomActionFill != fill) {
+            bottomActionFill = fill;
+            bottomOverlayAction.setBackground(Theme.createRoundRectDrawable(dp(26), fill));
+        }
+        bottomOverlayChatText.setTextColorKey(report ? Theme.key_text_RedBold
+                : activeJoin ? Theme.key_featuredStickers_buttonText : Theme.key_windowBackgroundWhiteGrayText);
+        bottomOverlayProgress.setProgressColor(activeJoin ? ink : getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+        bottomOverlayChatText.invalidate();
+    }
     private ActionBarMenuItem searchItem;
     private ActionBarMenuItem other;
     private MessagesSearchContainer searchContainer;
@@ -427,7 +473,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
             @Override
             protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-                if (child == actionBar && !isInPreviewMode()) {
+                if (child == actionBar && !isInPreviewMode() && !usesExpressiveTopics()) {
                     int y = (int) (actionBar.getY() + getActionBarFullHeight());
                     getParentLayout().drawHeaderShadow(canvas, (int) (255 * (1f - searchAnimationProgress)), y);
                     if (searchAnimationProgress > 0) {
@@ -453,8 +499,9 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
                 if (bottomOverlayContainer != null) {
                     ignoreLayout = true;
-                    bottomOverlayContainer.getLayoutParams().height = dp(51) + navigationBarHeight;
-                    bottomOverlayContainer.setPadding(0, 0, 0, navigationBarHeight);
+                    int bottomInset = navigationBarHeight + (usesExpressiveTopics() ? additionNavigationBarHeight : 0);
+                    bottomOverlayContainer.getLayoutParams().height = bottomPanelHeight() + bottomInset;
+                    bottomOverlayContainer.setPadding(0, 0, 0, bottomInset);
                     ignoreLayout = false;
                 }
 
@@ -603,7 +650,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                     actionBarPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
                     actionBarPaint.setAlpha((int) (255 * searchAnimationProgress));
                     canvas.drawRect(0, 0, getWidth(), AndroidUtilities.statusBarHeight, actionBarPaint);
-                    canvas.drawLine(0, 0, 0, getHeight(), Theme.dividerPaint);
+                    if (!usesExpressiveTopics()) canvas.drawLine(0, 0, 0, getHeight(), Theme.dividerPaint);
                 }
                 if (parentDialogsActivity == null) {
                     AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundWhite), navigationBarHeight);
@@ -831,6 +878,12 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             }
         });
         ActionBarMenu menu = actionBar.createMenu();
+        if (usesExpressiveTopics()) {
+            actionBar.setupGlass(getBaseSimpleGlass().factoryColor, BlurredBackgroundProviderImpl.simpleActionBar(getResourceProvider()));
+            actionBar.setSeparateGlassButtons(true);
+            actionBar.setDrawGlassMiddlePill(true);
+            actionBar.setTransparentHeaderSurface(true);
+        }
 
         if (parentDialogsActivity != null) {
             searchItem = menu.addItem(0, R.drawable.outline_header_search);
@@ -881,11 +934,14 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         deleteChatSubmenu = other.addSubItem(delete_chat_id, R.drawable.msg_leave, getString(R.string.LeaveMegaMenu), themeDelegate);
 
         avatarContainer = new ChatAvatarContainer(context, this, false, resourceProvider);
-        avatarContainer.getAvatarImageView().setRoundRadius(AndroidUtilities.dp(16));
+        avatarContainer.getAvatarImageView().setRoundRadius(AndroidUtilities.dp(usesExpressiveTopics() ? 20 : 16));
         avatarContainer.setOccupyStatusBar((!AndroidUtilities.isTablet() || parentLayout != null && parentLayout.isSheet()) && !inPreviewMode);
         avatarContainer.allowDrawStories = getDialogId() < 0;
         avatarContainer.setClipChildren(false);
         actionBar.addView(avatarContainer, 0, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 56, 0, 86, 0));
+        if (usesExpressiveTopics()) {
+            avatarContainer.setGlassMode();
+        }
 
         if (!openedForSelect) {
             avatarContainer.getAvatarImageView().setOnClickListener(new View.OnClickListener() {
@@ -1351,15 +1407,28 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         bottomOverlayContainer = new FrameLayout(context) {
             @Override
             protected void dispatchDraw(@NonNull Canvas canvas) {
-                int bottom = Theme.chat_composeShadowDrawable.getIntrinsicHeight();
-                Theme.chat_composeShadowDrawable.setBounds(0, 0, getMeasuredWidth(), bottom);
-                Theme.chat_composeShadowDrawable.draw(canvas);
+                if (!usesExpressiveTopics()) {
+                    int bottom = Theme.chat_composeShadowDrawable.getIntrinsicHeight();
+                    Theme.chat_composeShadowDrawable.setBounds(0, 0, getMeasuredWidth(), bottom);
+                    Theme.chat_composeShadowDrawable.draw(canvas);
+                }
                 super.dispatchDraw(canvas);
             }
         };
-        bottomOverlayChatText = new UnreadCounterTextView(context);
-        bottomOverlayContainer.addView(bottomOverlayChatText);
-        contentView.addView(bottomOverlayContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 51, Gravity.BOTTOM));
+        bottomOverlayAction = new FrameLayout(context);
+        bottomOverlayContainer.addView(bottomOverlayAction, usesExpressiveTopics()
+                ? LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 52, Gravity.TOP, 0, 8, 0, 0)
+                : LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+        if (usesExpressiveTopics()) bottomOverlayAction.setClipToOutline(true);
+        bottomOverlayChatText = new UnreadCounterTextView(context) {
+            @Override
+            protected Theme.ResourcesProvider getResourceProvider() {
+                return themeDelegate;
+            }
+        };
+        if (usesExpressiveTopics()) bottomOverlayChatText.setLabelTextSize(16);
+        bottomOverlayAction.addView(bottomOverlayChatText, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+        contentView.addView(bottomOverlayContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, usesExpressiveTopics() ? 68 : 51, Gravity.BOTTOM));
         bottomOverlayChatText.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1380,7 +1449,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         bottomOverlayProgress = new RadialProgressView(context, themeDelegate);
         bottomOverlayProgress.setSize(AndroidUtilities.dp(22));
         bottomOverlayProgress.setVisibility(View.INVISIBLE);
-        bottomOverlayContainer.addView(bottomOverlayProgress, LayoutHelper.createFrame(30, 30, Gravity.CENTER));
+        bottomOverlayAction.addView(bottomOverlayProgress, LayoutHelper.createFrame(30, 30, Gravity.CENTER));
 
         closeReportSpam = new ImageView(context);
         closeReportSpam.setImageResource(R.drawable.miniplayer_close);
@@ -1388,7 +1457,16 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         closeReportSpam.setBackground(Theme.AdaptiveRipple.circle(getThemedColor(Theme.key_chat_topPanelClose)));
         ThemeBind.colorFilter(closeReportSpam, Theme.key_chat_topPanelClose, getResourceProvider(), PorterDuff.Mode.MULTIPLY);
         closeReportSpam.setScaleType(ImageView.ScaleType.CENTER);
-        bottomOverlayContainer.addView(closeReportSpam, LayoutHelper.createFrame(36, 36, Gravity.RIGHT | Gravity.TOP, 0, 6, 2, 0));
+        if (usesExpressiveTopics()) {
+            FrameLayout.LayoutParams closeParams = LayoutHelper.createFrame(52, 52, Gravity.RIGHT | Gravity.TOP, 0, 8, 0, 0);
+            closeParams.rightMargin = ChatHeaderUiHelper.getInputEdgeMargin();
+            bottomOverlayContainer.addView(closeReportSpam, closeParams);
+            closeReportSpam.setBackground(ExpressiveStyle.ripple(
+                    ExpressiveStyle.shape(ChatHeaderUiHelper.getHeaderButtonFillColor(getResourceProvider()), 28, 28),
+                    ChatHeaderUiHelper.getHeaderButtonIconColor(getResourceProvider())));
+        } else {
+            bottomOverlayContainer.addView(closeReportSpam, LayoutHelper.createFrame(36, 36, Gravity.RIGHT | Gravity.TOP, 0, 6, 2, 0));
+        }
         closeReportSpam.setOnClickListener(v -> {
             getMessagesController().hidePeerSettingsBar(-chatId, null, getCurrentChat());
             updateChatInfo();
@@ -1427,6 +1505,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         ThemeBind.backgroundColor(searchContainer, Theme.key_windowBackgroundWhite, getResourceProvider());
 
         actionBar.setDrawBlurBackground(contentView);
+        if (usesExpressiveTopics()) actionBar.setDrawBlurBackdrop(false);
 
         getMessagesStorage().loadChatInfo(chatId, true, null, true, false, 0);
 
@@ -1555,7 +1634,8 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         }
         bottomOverlayProgress.setProgressColor(getThemedColor(Theme.key_chat_fieldOverlayText));
         floatingButton.updateColors();
-        bottomOverlayContainer.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
+        bottomOverlayContainer.setBackgroundColor(usesExpressiveTopics() ? Color.TRANSPARENT : getThemedColor(Theme.key_windowBackgroundWhite));
+        updateBottomActionStyle();
         actionBar.setActionModeColor(getThemedColor(Theme.key_windowBackgroundWhite));
         if (!inPreviewMode) {
             actionBar.setBackgroundColor(getThemedColor(Theme.key_actionBarDefault));
@@ -1616,9 +1696,9 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         }
 
         final int bottom = navigationBarHeight + additionNavigationBarHeight
-            + (bottomPannelVisible ? AndroidUtilities.dp(51) : 0);
+            + (bottomPannelVisible ? bottomPanelHeight() : 0);
 
-        recyclerListView.setPadding(0, (int) (top), 0, bottom);
+        recyclerListView.setPadding(0, (int) (top) + (usesExpressiveTopics() ? dp(6) : 0), 0, bottom);
     }
 
     float transitionPadding;
@@ -1753,15 +1833,6 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         public void setAdapter(RecyclerView.Adapter adapter) {
             super.setAdapter(adapter);
             firstLayout = true;
-        }
-
-        private void checkIfAdapterValid() {
-            RecyclerView.Adapter adapter = getAdapter();
-            if (lastItemsCount != adapter.getItemCount() && !forumTopicsListFrozen) {
-                ignoreLayout = true;
-                adapter.notifyDataSetChanged();
-                ignoreLayout = false;
-            }
         }
 
         @Override
@@ -1909,7 +1980,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             }
             if (e.getAction() == MotionEvent.ACTION_DOWN) {
                 allowSwipeDuringCurrentTouch = !actionBar.isActionModeShowed();
-                checkIfAdapterValid();
+                // Topic mutations already dispatch adapter updates. Never invalidate the tapped row here.
             }
             return super.onInterceptTouchEvent(e);
         }
@@ -2610,6 +2681,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             boolean showProgress = false;
             if (getMessagesController().isJoiningChannel(chatLocal.id)) {
                 showProgress = true;
+                bottomOverlayChatText.setEnabled(false);
             } else {
                 if (chatLocal.join_request) {
                     bottomOverlayChatText.setText(getString(R.string.ChannelJoinRequest));
@@ -2637,14 +2709,20 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             bottomPannelVisibleLocal = false;
         }
 
+        updateBottomActionStyle();
         if (bottomPannelVisible != bottomPannelVisibleLocal) {
             bottomPannelVisible = bottomPannelVisibleLocal;
             bottomOverlayContainer.animate().setListener(null).cancel();
+            final float hiddenY = bottomPanelHeight() + dp(2);
             if (!animated) {
                 bottomOverlayContainer.setVisibility(bottomPannelVisibleLocal ? View.VISIBLE : View.GONE);
-                bottomOverlayContainer.setTranslationY(bottomPannelVisibleLocal ? 0 : AndroidUtilities.dp(53));
+                bottomOverlayContainer.setTranslationY(bottomPannelVisibleLocal ? 0 : hiddenY);
             } else {
-                bottomOverlayContainer.animate().translationY(bottomPannelVisibleLocal ? 0 : AndroidUtilities.dp(53)).setListener(new AnimatorListenerAdapter() {
+                if (bottomPannelVisibleLocal && bottomOverlayContainer.getVisibility() != View.VISIBLE) {
+                    bottomOverlayContainer.setTranslationY(hiddenY);
+                    bottomOverlayContainer.setVisibility(View.VISIBLE);
+                }
+                bottomOverlayContainer.animate().translationY(bottomPannelVisibleLocal ? 0 : hiddenY).setListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(Animator animation) {
                         if (!bottomPannelVisibleLocal) {
@@ -2985,6 +3063,11 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                     dialogCell.setCustomMessage(getString(!canManageTopics ? R.string.BotForumAskForStartOffNewChatForward : R.string.BotForumAskForStartNewChatForward));
                 }
                 dialogCell.inPreviewMode = inPreviewMode;
+                dialogCell.cardStyle = usesExpressiveTopics();
+                if (dialogCell.cardStyle) {
+                    dialogCell.setLayoutParams(new RecyclerView.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+                    ChatCardStyle.applyMargins(dialogCell);
+                }
                 dialogCell.setArchivedPullAnimation(pullForegroundDrawable);
                 return new RecyclerListView.Holder(dialogCell);
             } else if (viewType == VIEW_TYPE_EMPTY) {
@@ -3075,6 +3158,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                     dialogCell.setTopicIcon(topic);
                 }
 
+                if (dialogCell.isCardStyle()) dialogCell.setCardPosition(position == 0, nextTopic == null);
                 dialogCell.setChecked(selectedTopics.contains(newId), animated);
                 dialogCell.setDialogSelected(selectedTopicForTablet == newId);
                 dialogCell.onReorderStateChanged(reordering, true);
@@ -3083,6 +3167,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                 dialogCell.setCurrentDialogId(-chatId);
                 dialogCell.drawDivider = position != forumTopics.size() - 1 || recyclerListView.emptyViewIsVisible();
                 dialogCell.position = position;
+                if (dialogCell.isCardStyle()) dialogCell.setCardPosition(position == 0, position == getItemCount() - 2);
             }
         }
 
@@ -3106,12 +3191,6 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                 recyclerListView.setItemAnimator(itemAnimator);
             }
             notifyItemMoved(from, to);
-        }
-
-        @Override
-        public void notifyDataSetChanged() {
-            lastItemsCount = getItemCount();
-            super.notifyDataSetChanged();
         }
     }
 
@@ -3147,12 +3226,12 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             xOffset = inPreviewMode && checkBox != null ? checkBox.getProgress() * AndroidUtilities.dp(30) : 0;
             canvas.save();
             canvas.translate(xOffset, translateY = -AndroidUtilities.dp(4));
-            canvas.drawColor(getThemedColor(Theme.key_windowBackgroundWhite));
+            if (!isCardStyle()) canvas.drawColor(getThemedColor(Theme.key_windowBackgroundWhite));
             super.onDraw(canvas);
             canvas.restore();
             canvas.save();
             canvas.translate(super.translationX, 0);
-            if (drawDivider) {
+            if (drawDivider && !isCardStyle()) {
                 int left = fullSeparator ? 0 : AndroidUtilities.dp(messagePaddingStart);
                 if (LocaleController.isRTL) {
                     canvas.drawLine(0 - super.translationX, getMeasuredHeight() - 1, getMeasuredWidth() - left, getMeasuredHeight() - 1, Theme.dividerPaint);
@@ -3258,7 +3337,8 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             }
             if (topic != null && topic.id == 1) {
                 setAnimatedEmojiDrawable(null);
-                setForumIcon(ForumUtilities.createGeneralTopicDrawable(getContext(), 1f, getThemedColor(Theme.key_chat_inMenu), false));
+                setForumIcon(ForumUtilities.createGeneralTopicDrawable(getContext(), 1f,
+                        getThemedColor(usesExpressiveTopics() ? Theme.key_featuredStickers_addButton : Theme.key_chat_inMenu), false));
             } else if (topic != null && topic.icon_emoji_id != 0) {
                 setForumIcon(null);
                 if (animatedEmojiDrawable == null || animatedEmojiDrawable.getDocumentId() != topic.icon_emoji_id) {
@@ -4161,20 +4241,20 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     @Override
     public void setPreviewOpenedProgress(float progress) {
         if (avatarContainer != null) {
-            avatarContainer.setAlpha(progress);
-            other.setAlpha(progress);
-            if (searchItem != null) {
-                searchItem.setAlpha(progress);
-            }
-            actionBar.getBackButton().setAlpha(progress);
+            float alpha = usesExpressiveTopics() ? 1f : progress;
+            avatarContainer.setAlpha(alpha);
+            other.setAlpha(alpha);
+            if (searchItem != null) searchItem.setAlpha(alpha);
+            if (actionBar.getBackButton() != null) actionBar.getBackButton().setAlpha(alpha);
         }
     }
 
     @Override
     public void setPreviewReplaceProgress(float progress) {
         if (avatarContainer != null) {
-            avatarContainer.setAlpha(progress);
-            avatarContainer.setTranslationX((1f - progress) * AndroidUtilities.dp(40));
+            boolean expressive = usesExpressiveTopics();
+            avatarContainer.setAlpha(expressive ? 1f : progress);
+            avatarContainer.setTranslationX(expressive ? 0f : (1f - progress) * AndroidUtilities.dp(40));
         }
     }
 
@@ -4283,7 +4363,11 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         if (iBlur3SourceColor != null) {
             iBlur3SourceColor.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
         }
-        if (closeReportSpam != null) {
+        if (closeReportSpam != null && usesExpressiveTopics()) {
+            closeReportSpam.setBackground(ExpressiveStyle.ripple(
+                    ExpressiveStyle.shape(ChatHeaderUiHelper.getHeaderButtonFillColor(getResourceProvider()), 28, 28),
+                    ChatHeaderUiHelper.getHeaderButtonIconColor(getResourceProvider())));
+        } else if (closeReportSpam != null) {
             final int rippleColor = Theme.AdaptiveRipple.calcRippleColor(getThemedColor(Theme.key_chat_topPanelClose)); // no allocation
             if (rippleColor != closeReportSpamRippleColor) {
                 closeReportSpamRippleColor = rippleColor;

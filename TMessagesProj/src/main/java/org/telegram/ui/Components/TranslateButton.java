@@ -78,6 +78,14 @@ public class TranslateButton extends FrameLayout implements Theme.Colorable {
     private ImageView menuView;
 
     private boolean glassMenu;
+    private boolean joinedPlate;
+
+    public void setJoinedPlate(boolean joined) {
+        if (joinedPlate != joined) {
+            joinedPlate = joined;
+            invalidate();
+        }
+    }
 
     /** true — иконка настроек стоит на круглой подложке 46dp, как правая колонка кнопок шапки. */
     protected boolean useGlassMenu() {
@@ -207,7 +215,7 @@ public class TranslateButton extends FrameLayout implements Theme.Colorable {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (!glassMenu) return;
+        if (!glassMenu || joinedPlate) return;
         pillPaint.setColor(appliedGlassFill);
         final int inset = app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillInset();
         canvas.drawRoundRect(0, inset, getWidth(), getHeight() - inset, dp(23), dp(23), pillPaint);

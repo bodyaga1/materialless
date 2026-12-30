@@ -87,3 +87,83 @@ def test_chat_header_capsule_geometry_and_blur(tmp_path):
     }''')
     subprocess.run([javac,"-d",str(tmp_path),str(test)],check=True,timeout=30)
     subprocess.run([java,"-cp",str(tmp_path),"HeaderProbe"],check=True,timeout=30)
+
+
+def test_music_player_owns_rounded_row_without_stock_or_shared_backing(tmp_path):
+    voice = (ROOT / "org/telegram/ui/Components/FragmentContextView.java").read_text()
+    stack = (ROOT / "org/telegram/ui/Components/ChatActivityTopPanelLayout.java").read_text()
+    dialogs = (ROOT / "org/telegram/ui/Components/DialogsActivityTopPanelLayout.java").read_text()
+    player = (ROOT / "app/exteraless/player/PlayerBarView.java").read_text()
+    assert "setClipToOutline(true)" in player
+    assert "invalidateOutline()" in java_block(player, "public void applyStyle(")
+    assert "updateAudioSurfaceBackground();" in java_block(voice, "private void updateStyleLayout()")
+    assert "updateStyleLayout();" in java_block(voice, "private void checkMd3Bar()")
+    dialogs_draw = java_block(dialogs, "protected void dispatchDraw(")
+    assert "hasMaterialMusicBar()" in dialogs_draw
+    assert "canvas.clipRect(0, top, getWidth(), bottom, Region.Op.DIFFERENCE);" in dialogs_draw
+    assert "isIndependentPlayer(view)" in java_block(dialogs, "private boolean needsSharedBackground()")
+    assert "hasMaterialMusicBar()" in java_block(dialogs, "private boolean isIndependentPlayer(View view)")
+    java = shutil.which("java")
+    if not java:
+        pytest.skip("JDK required")
+    probe = tmp_path / "MusicPlate.java"
+    probe.write_text('''import java.util.HashMap;
+    class MusicPlate {
+        static class View {}
+        static class TranslateButton extends View {boolean drawsGlassPlate(){return true;}}
+        static class FragmentContextView extends View {
+            final View parent = new View();
+            View getParent(){return parent;}
+            boolean md3Music, voice, materialChatSpacing;
+            static final int STYLE_AUDIO_PLAYER=1;
+            int currentStyle=STYLE_AUDIO_PLAYER;
+            static class Theme {static final int key_inappPlayerBackground=17;}
+            int getThemedColor(int color){return color;}
+            boolean hasMaterialVoiceBar(){return currentStyle==STYLE_AUDIO_PLAYER && !md3Music && voice;}
+            static class Frame {
+                Object background, tag;
+                void setBackground(Object b){background=b;}
+                void setBackgroundColor(int color){background=color;}
+                void setTag(Object t){tag=t;}
+            }
+            final Frame frameLayout = new Frame();
+    ''' + java_block(voice,"public boolean hasMaterialMusicBar()") +
+        java_block(voice,"private void updateAudioSurfaceBackground()") + '''
+        }
+        final HashMap<View,Integer> independentBackgrounds = new HashMap<>();
+        boolean materialChatSpacing;
+        View pinnedMessagePanel;
+        FragmentContextView callFragmentContextView = new FragmentContextView();
+    ''' + java_block(stack,"private boolean hasIndependentPlate(View view)") + '''
+        static void check(boolean b){if(!b)throw new AssertionError();}
+        public static void main(String[] args) {
+            var p = new MusicPlate();
+            var ctx = p.callFragmentContextView;
+            var other = new View();
+            ctx.updateAudioSurfaceBackground();
+            check(ctx.frameLayout.background!=null && ctx.frameLayout.tag!=null);
+            check(!p.hasIndependentPlate(ctx.parent));
+            // Music paints its own rounded card even when the stock chat header is used.
+            ctx.md3Music=true;
+            ctx.updateAudioSurfaceBackground();
+            check(ctx.frameLayout.background==null && ctx.frameLayout.tag==null);
+            for (boolean spaced : new boolean[]{true,false}){
+                p.materialChatSpacing=spaced;
+                check(p.hasIndependentPlate(ctx.parent) && p.hasIndependentPlate(ctx));
+                check(!p.hasIndependentPlate(other));
+            }
+            // Voice and classic playback still switch back to their pre-existing rules.
+            ctx.md3Music=false;ctx.voice=true;p.materialChatSpacing=true;
+            ctx.updateAudioSurfaceBackground();
+            check(ctx.frameLayout.background==null && p.hasIndependentPlate(ctx.parent));
+            p.materialChatSpacing=false;check(!p.hasIndependentPlate(ctx.parent));
+            ctx.voice=false;ctx.updateAudioSurfaceBackground();
+            check(ctx.frameLayout.background!=null && ctx.frameLayout.tag!=null);
+            // Calls are not treated as music, even with a stale music flag.
+            ctx.currentStyle=2;ctx.md3Music=true;
+            check(!p.hasIndependentPlate(ctx.parent));
+            p.independentBackgrounds.put(other,1);
+            check(p.hasIndependentPlate(other));
+        }
+    }''')
+    subprocess.run([java,str(probe)],check=True,timeout=30)

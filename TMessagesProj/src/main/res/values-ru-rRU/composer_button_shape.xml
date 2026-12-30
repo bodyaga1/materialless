@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ComposerButtonShape">Форма кнопки отправки и записи</string>
+    <string name="ComposerButtonShapeDefault">По умолчанию</string>
+</resources>

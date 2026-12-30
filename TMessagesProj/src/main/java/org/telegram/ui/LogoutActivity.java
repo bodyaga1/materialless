@@ -198,10 +198,15 @@ public class LogoutActivity extends BaseFragment {
     }
 
     public void showLogOutDialog() {
+        if (getContext() == null) return;
+        final int account = currentAccount;
+        final long owner = UserConfig.getInstance(account).getClientUserId();
         final AlertDialog progressDialog = new AlertDialog(getContext(), AlertDialog.ALERT_TYPE_SPINNER);
         progressDialog.showDelayed(500);
         GramWallet.ensureLocalWalletBalances(currentAccount, () -> {
             progressDialog.dismiss();
+            if (isFinished || getParentActivity() == null || currentAccount != account
+                    || UserConfig.getInstance(account).getClientUserId() != owner) return;
             long localGramBalance = 0L;
             if (MessagesController.getInstance(currentAccount).config.walletAvailable.get()) {
                 final GramWallet wallet = GramWallet.getInstance(currentAccount);
@@ -219,12 +224,29 @@ public class LogoutActivity extends BaseFragment {
     }
 
     public void showLogOutDialog(long grams) {
+        if (getParentActivity() == null || isFinished) return;
+        final int account = currentAccount;
+        final long owner = UserConfig.getInstance(account).getClientUserId();
+        final CharSequence message = AndroidUtilities.replaceTags(grams > 0
+                ? formatString(R.string.AreYouSureLogoutGrams, GramWallet.formatGramsWithUnit(grams))
+                : getString(R.string.AreYouSureLogout));
+        Runnable logout = () -> {
+            if (isFinished || getParentActivity() == null || currentAccount != account
+                    || owner == 0 || UserConfig.getInstance(account).getClientUserId() != owner) return;
+            MessagesController.getInstance(account).performLogout(1);
+        };
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    getParentActivity(), getResourceProvider(), getString(R.string.LogOut));
+            sheet.addSubtitle(message);
+            sheet.addConfirmationButtons(getString(R.string.Cancel), getString(R.string.LogOut), true, logout);
+            showDialog(sheet);
+            return;
+        }
         new AlertDialog.Builder(getContext())
             .setTitle(getString(R.string.LogOut))
-            .setMessage(AndroidUtilities.replaceTags(grams > 0 ? formatString(R.string.AreYouSureLogoutGrams, GramWallet.formatGramsWithUnit(grams)) : getString(R.string.AreYouSureLogout)))
-            .setPositiveButton(getString(R.string.LogOut), (dialogInterface, i) -> {
-                MessagesController.getInstance(currentAccount).performLogout(1);
-            })
+            .setMessage(message)
+            .setPositiveButton(getString(R.string.LogOut), (dialogInterface, i) -> logout.run())
             .setNegativeButton(getString(R.string.Cancel), null)
             .makeRed(DialogInterface.BUTTON_POSITIVE)
             .show();

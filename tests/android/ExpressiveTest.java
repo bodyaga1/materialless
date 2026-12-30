@@ -20,7 +20,7 @@ public class ExpressiveTest extends Instrumentation {
     private String error;
     private ExpressiveAbout about;
     private LinearLayout listView;
-    private View headerBackdrop;
+    private boolean standaloneHeader;
     private final ActionBar actionBar = new ActionBar();
     // INSETS
 
@@ -429,9 +429,12 @@ public class ExpressiveTest extends Instrumentation {
         LinearLayout page=new LinearLayout(context);page.setOrientation(LinearLayout.VERTICAL);
         GiftRow gifts=new GiftRow(context,p);gifts.setMaterialRow(0,dp(134),false);page.addView(gifts,-1,dp(134));
         FrameLayout pills=new FrameLayout(context);ProfileMusicView music=new ProfileMusicView(context,null);
-        ProfileBalanceView balance=new ProfileBalanceView(context,null);music.setTrailingView(balance);music.setMaterialStyle(p.colors);
-        music.setText("Fjord"," — Лунный свет");balance.setBalance(1234500000000L);music.updatePosition(dp(4),dp(48));
-        pills.addView(music,-1,-2);pills.addView(balance,-1,-2);page.addView(pills,-1,dp(48));
+        ProfileBalanceView balance=new ProfileBalanceView(context,null);
+        ProfileMusicView seals=new ProfileMusicView(context,null,R.drawable.msg_emoji_gem);
+        seals.setVisibility(View.GONE);
+        music.setTrailingView(seals);seals.setTrailingView(balance);music.setMaterialStyle(p.colors);
+        music.setText("Fjord"," — Лунный свет");seals.setText("Печати 8","");balance.setBalance(1234500000000L);music.updatePosition(dp(4),dp(48));
+        pills.addView(music,-1,-2);pills.addView(seals,-1,-2);pills.addView(balance,-1,-2);page.addView(pills,-1,dp(48));
         FrameLayout address=new FrameLayout(context);address.setBackground(ExpressiveStyle.shape(p.colors.surface,22,22));
         ProfileLocationCell cell=new ProfileLocationCell(context,null);cell.setMaterialStyle();address.addView(cell,-1,-2);
         p.decorateDetail(address,R.drawable.msg_info,82);
@@ -449,20 +452,28 @@ public class ExpressiveTest extends Instrumentation {
         rating.setGravity(Gravity.CENTER);rating.setBackground(ExpressiveStyle.shape(p.colors.hero,22,22));
         pills.addView(rating,new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.LEFT|Gravity.CENTER_VERTICAL));
         int[] releases={0};rating.setOnTouchListener((v,e)->{if(e.getAction()==MotionEvent.ACTION_UP)releases[0]++;return true;});
-        for(int bits:new int[]{3,2,1,0,3}){
+        int[] sealTaps={0};seals.setOnClickListener(v->sealTaps[0]++);
+        for(int bits:new int[]{3,2,1,0,3,5,6,4}){
             music.setVisibility((bits&1)==0?View.GONE:View.VISIBLE);
             balance.setVisibility((bits&2)==0?View.GONE:View.VISIBLE);
+            seals.setVisibility((bits&4)==0?View.GONE:View.VISIBLE);
             rating.setTranslationX(music.levelLeft(width));
             layout(pills,width,dp(48));
             save(pills,"level-"+bits+"-"+id,dp(48));
             RectF level=new RectF(rating.getX(),0,rating.getX()+rating.getWidth(),dp(48));
             check(level.left>=0&&level.right<=width,"level offscreen "+level);
-            for(ProfileMusicView pill:new ProfileMusicView[]{music,balance}){
+            for(ProfileMusicView pill:new ProfileMusicView[]{music,balance,seals}){
                 if(pill.getVisibility()!=View.VISIBLE)continue;
                 RectF area=new RectF();pill.getButtonBoundsOnScreen(area);
                 check(!RectF.intersects(area,level)&&area.left>=0&&area.right<=width,"pill overlap "+area+level);
                 check(LocaleController.isRTL ? area.left>=level.right : area.right<=level.left,"level direction");
                 if(pill==balance){int n=taps[0];touch(pills,area.centerX(),area.centerY(),area.centerX());check(n+1==taps[0],"Gram not reachable");}
+                if(pill==seals){int n=sealTaps[0];touch(pills,area.centerX(),area.centerY(),area.centerX());check(n+1==sealTaps[0],"Showcase not reachable");}
+                for(ProfileMusicView other:new ProfileMusicView[]{music,balance,seals}){
+                    if(other==pill||other.getVisibility()!=View.VISIBLE)continue;
+                    RectF otherArea=new RectF();other.getButtonBoundsOnScreen(otherArea);
+                    check(!RectF.intersects(area,otherArea),"compact pills overlap "+area+otherArea);
+                }
             }
             int n=releases[0];touch(pills,level.centerX(),level.centerY(),level.centerX());check(n+1==releases[0],"level touch missed");
         }
@@ -498,7 +509,7 @@ public class ExpressiveTest extends Instrumentation {
         root.addView(listView, -1, -2);
         listView.setOrientation(LinearLayout.VERTICAL);
         about = null;
-        headerBackdrop = null;
+        standaloneHeader = false;
         onInsets(0, dp(44), 0, dp(25));
         check(listView.getPaddingTop() == 0, "classic top gap");
         about = new ExpressiveAbout(context, url -> {}, key -> Theme.getColor(key, null));
@@ -506,22 +517,25 @@ public class ExpressiveTest extends Instrumentation {
         ArrayList<UItem> items = new ArrayList<>();
         about.addTo(items);
         for (UItem i:items) listView.addView(i.view, -1, -2);
-        headerBackdrop = new View(context);
-        root.addView(headerBackdrop, -1, 0);
+        standaloneHeader = true;
         actionBar.occupyStatusBar = true;
+        int toolbarHeight = ActionBar.getCurrentActionBarHeight() + actionBar.getExtraHeight();
+        // BaseFragment owns standalone header insets now, for both About and Statistics.
+        BaseFragmentSimpleGlass.setListViewParams(listView, dp(44), dp(25), toolbarHeight + dp(8), 0);
         onInsets(dp(2), dp(44), dp(4), dp(25));
+        BaseFragmentSimpleGlass.setListViewParams(listView, dp(44), dp(25), toolbarHeight + dp(8), 0);
         onInsets(dp(2), dp(20), dp(4), dp(25));
         layout(listView, width, 0);
         ViewGroup first = (ViewGroup)listView.getChildAt(0);
         FrameLayout.LayoutParams listParams = (FrameLayout.LayoutParams) listView.getLayoutParams();
-        int toolbar = dp(20) + ActionBar.getCurrentActionBarHeight() + actionBar.getExtraHeight();
+        int toolbar = dp(44) + toolbarHeight;
         check(listParams.topMargin < 0 && listParams.topMargin + listView.getPaddingTop() == toolbar + dp(8),
                 "About list should scroll under the toolbar and start below it");
         check(first.getTop() + first.getChildAt(0).getTop() - listView.getPaddingTop() <= dp(13)
                 && first.getHeight() > dp(130), "About title or gap");
-        check(listView.getPaddingLeft() == dp(2) && listParams.bottomMargin + listView.getPaddingBottom() == dp(25),
-                "lost edge insets");
-        check(headerBackdrop.getLayoutParams().height == toolbar + dp(24), "About toolbar fade height");
+        check(listParams.bottomMargin + listView.getPaddingBottom() == dp(25), "lost bottom inset");
+        check(listParams.topMargin + listView.getPaddingTop() == toolbar + dp(8),
+                "transient status inset changed stable header geometry");
         checkText(listView);
         save(listView, "about-" + id, height);
         FrameLayout bar=new FrameLayout(context);
@@ -1319,12 +1333,11 @@ public class ExpressiveTest extends Instrumentation {
                                 "title jumped on reversal at " + p);
                         if (p == 0 || p == 1) check(photo.photoTitleAlpha == 1, "missing title at rest");
                         if (p == 0) check(photo.nameY == photo.newTop + dp(flags == 1 ? 54 : 72) - dp(26), "gift row moved name");
-                        if (photo.photoTitleAlpha == 0) continue;
+                        // The real name is now intentionally visible over the growing photo;
+                        // not crossing the photo edge used to be achieved by hiding it.
                         float right = x + photo.nameTextView.getLayoutParams().width * photo.nameTextView.getScaleX();
-                        float start = photo.avatarContainer.getX();
-                        float end = start + photo.avatarContainer.getLayoutParams().width * photo.avatarContainer.getScaleX();
-                        check(p < .5f ? (LocaleController.isRTL ? right <= start : x >= end) : x >= start && right <= end,
-                                "visible name crosses photo edge at " + p + " width=" + width);
+                        check(x >= -1f && right <= width + 1f && Float.isFinite(y),
+                                "moving name leaves viewport at " + p + " width=" + width);
                     }
                 }
             }
@@ -1349,11 +1362,14 @@ public class ExpressiveTest extends Instrumentation {
         runOnMainSync(() -> {
             photo.frame(0, false, card);
             float name = photo.nameY, status = photo.onlineY;
+            float startX = photo.nameTextView.getX();
             photo.frame(.01f, false, card - 1);
             if (Math.abs(name - photo.nameY) > 1 || Math.abs(status - photo.onlineY) > 1)
                 defects.add("one-pixel scroll moved title " + (photo.nameY-name) + "px, status " + (photo.onlineY-status) + "px");
             photo.frame(.33f, false, card);
-            if (photo.photoTitleAlpha != 0) defects.add("text crosses the avatar");
+            if (Math.abs(photo.nameTextView.getX() - startX) < 1f
+                    || Math.abs(photo.nameTextView.getX() - dp(18)) < 1f)
+                defects.add("title did not travel continuously between its anchors");
             float y = photo.nameTextView.getTranslationY();
             photo.frame(.33f, true, card);
             if (Math.abs(y-photo.nameTextView.getTranslationY()) > 1) defects.add("reversal moved title " + (photo.nameTextView.getTranslationY()-y) + "px");

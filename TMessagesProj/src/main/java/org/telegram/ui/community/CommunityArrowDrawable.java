@@ -1,11 +1,12 @@
 package org.telegram.ui.community;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.AndroidUtilities.dpf2;
 
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
@@ -20,14 +21,47 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.R;
 import org.telegram.messenger.utils.DrawableUtils;
 import org.telegram.ui.ActionBar.Theme;
+import android.content.res.Resources;
+
+import app.exteraless.appearance.ChatCardStyle;
+import app.exteraless.icons.BaseIconPacks;
+import app.exteraless.icons.IconPackManager;
+import app.exteraless.settingslist.ExpressiveSettings;
+import tw.nekomimi.nekogram.ui.icons.IconsResources;
 
 public class CommunityArrowDrawable extends Drawable {
-    private final Drawable arrowDrawable;
+    private Drawable arrowDrawable;
     private int lastColor;
+    private boolean lastColorSet;
+    private long iconGeneration = -1;
+    private int iconPack = -1;
     private boolean drawCircle;
+    private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private Path badgeShape;
 
     public CommunityArrowDrawable() {
-        this.arrowDrawable = ApplicationLoader.applicationContext.getResources().getDrawable(R.drawable.settings_arrow).mutate();
+        refreshIcons();
+    }
+
+    private void refreshIcons() {
+        final long generation = IconPackManager.getInstance().getCacheGeneration();
+        final int pack = BaseIconPacks.getSelected();
+        if (arrowDrawable != null && generation == iconGeneration && pack == iconPack) return;
+        final Resources resources = ApplicationLoader.applicationContext.getResources();
+        final IconsResources icons = resources instanceof IconsResources ? (IconsResources) resources : new IconsResources(resources);
+        arrowDrawable = icons.getDrawable(R.drawable.settings_arrow).mutate();
+        iconGeneration = generation;
+        iconPack = pack;
+        lastColorSet = false;
+        arrowDrawable.setAlpha(alpha);
+    }
+
+    private void tintArrow(int color) {
+        if (!lastColorSet || lastColor != color) {
+            lastColorSet = true;
+            lastColor = color;
+            arrowDrawable.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
+        }
     }
 
     public CommunityArrowDrawable withCircle() {
@@ -43,20 +77,47 @@ public class CommunityArrowDrawable extends Drawable {
         final int bgColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
         final int iconColor = Theme.getColor(Theme.key_windowBackgroundWhite);
 
-        if (lastColor != iconColor) {
-            lastColor = iconColor;
-            arrowDrawable.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
-        }
+        refreshIcons();
+        tintArrow(iconColor);
 
 
         canvas.drawCircle(cx, cy, dp(46 / 6f), Theme.fillingPaint(ColorUtils.setAlphaComponent(iconColor, alpha)));
 
         canvas.drawCircle(cx, cy, dp(40 / 6f), Theme.fillingPaint(ColorUtils.setAlphaComponent(bgColor, alpha)));
         DrawableUtils.setBounds(arrowDrawable, cx, cy, Gravity.CENTER);
-        canvas.translate(0, dp(0.66f));
         canvas.save();
+        canvas.translate(0, dp(0.66f));
         canvas.rotate(90, cx, cy);
         DrawableUtils.drawWithScale(canvas, arrowDrawable, 0.8f);
+        canvas.restore();
+    }
+
+    /** The dialog-list arrow uses a soft-square M3 silhouette, distinct from the pin's cookie. */
+    public void drawDialogBadge(Canvas canvas, float x, float y, int surface, Theme.ResourcesProvider provider) {
+        final int fill = ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_chats_unreadCounter, provider), 255);
+        final int ink = ChatCardStyle.pinnedBadgeInk(fill, provider);
+        if (badgeShape == null) {
+            badgeShape = new Path();
+            // Reuse Materialless's soft-square settings shape. No pill or pin-style lobes.
+            ExpressiveSettings.sectionIconShape(badgeShape, 0, 0, dpf2(10), 1);
+        }
+        refreshIcons();
+        tintArrow(ink);
+        canvas.save();
+        canvas.translate(x, y);
+        badgePaint.setColor(ColorUtils.setAlphaComponent(surface, alpha));
+        canvas.drawPath(badgeShape, badgePaint);
+        canvas.scale(.84f, .84f);
+        badgePaint.setColor(ColorUtils.setAlphaComponent(fill, alpha));
+        canvas.drawPath(badgeShape, badgePaint);
+        canvas.restore();
+        // The resource-pack arrow remains part of the existing avatar hit target.
+        final int radius = dp(6);
+        arrowDrawable.setBounds(Math.round(x - radius), Math.round(y - radius),
+                Math.round(x + radius), Math.round(y + radius));
+        canvas.save();
+        canvas.rotate(90, x, y);
+        arrowDrawable.draw(canvas);
         canvas.restore();
     }
 
@@ -76,6 +137,7 @@ public class CommunityArrowDrawable extends Drawable {
     public void setAlpha(int alpha) {
         this.alpha = alpha;
         arrowDrawable.setAlpha(alpha);
+        invalidateSelf();
     }
 
     @Override

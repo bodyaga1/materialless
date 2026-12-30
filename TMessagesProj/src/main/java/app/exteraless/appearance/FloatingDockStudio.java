@@ -83,6 +83,21 @@ public final class FloatingDockStudio {
         return new org.json.JSONObject(FloatingDockConfig.snapshot(false)).toString();
     }
 
+    /** The Python Studio's draft uses the exact native palette without applying settings. */
+    public static String paletteJson(String values) {
+        java.util.Map<String, Object> draft = FloatingDockConfig.parseJson(
+                "{\"plugin\":\"floatingdock\",\"schema\":1,\"settings\":" + values + "}");
+        final String[] result = {null};
+        FloatingDockConfig.renderPreview(draft, () -> {
+            FloatingDockStyle.Colors c = FloatingDockStyle.compute(null);
+            result[0] = new org.json.JSONObject(java.util.Map.of(
+                    "bar", c.bar, "bar_end", c.barEnd, "indicator", c.indicator,
+                    "sel", c.sel, "unsel", c.unsel, "border", c.border,
+                    "badge", c.badge, "badge_text", c.badgeText, "search_accent", c.searchAccent)).toString();
+        });
+        return result[0];
+    }
+
     public static void applySettingsJson(String values) {
         FloatingDockConfig.apply(FloatingDockConfig.parseJson("{\"plugin\":\"floatingdock\",\"schema\":1,\"settings\":" + values + "}"));
     }

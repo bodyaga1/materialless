@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OBPlayerTitle">Music player</string>
+    <string name="OBPlayerCompare">Compare the two player layouts. No audio is played in the previews.</string>
+    <string name="OBPlayerMaterialless">materialless</string>
+    <string name="OBPlayerExtera">exteraGram style</string>
+    <string name="OBPlayerClassic">Classic Telegram</string>
+    <string name="OBPlayerMateriallessDescription">Expressive controls and a soft tonal surface</string>
+    <string name="OBPlayerExteraDescription">Compact controls and cover-led colors</string>
+    <string name="OBPlayerClassicDescription">Keep the standard Telegram player</string>
+    <string name="OBPlayerSampleTrack">After the Rain</string>
+    <string name="OBPlayerSampleArtist">Northern Lights</string>
+    <string name="OBPlayerSamplePlaylist">Your playlist</string>
+    <string name="OBPlayerSampleSource">From profile</string>
+    <string name="OBPlayerSampleLyrics">Lyrics</string>
+    <string name="OBPlayerSampleNext">Next</string>
+    <string name="OBPlayerExpand">Show player previews</string>
+    <string name="OBPlayerCollapse">Hide player previews</string>
+</resources>

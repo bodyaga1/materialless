@@ -24,11 +24,11 @@ class ProfilePhoto extends FrameLayout {
     final Object imageUpdater = null;
     final ProfilePhoto giftsView = this;
     final ArrayList<Integer> gifts = new ArrayList<>();
-    boolean myProfile, hasMusic, hasBalance, isPulledDown;
+    boolean myProfile, hasMusic, hasBalance, hasSealPill, isPulledDown;
     float extraHeight, nameY, onlineY, nameX, onlineX, onlineTextRatingPadding;
     float avatarX, avatarY, avatarScale, currentExpandAnimatorValue, pullUpProgress;
     float photoTitleAlpha = 1, headerTitlesAlpha = 1;
-    View animatedStatusView, collectibleHint, actionsView, musicView, balanceView;
+    View animatedStatusView, collectibleHint, actionsView, musicView, sealPillView, balanceView, avatarsViewPagerIndicatorView;
     android.animation.ValueAnimator expandAnimator;
     ProfilePhoto simpleActionBar;
     ProfilePhoto createMenu() { return this; }
@@ -77,6 +77,9 @@ class ProfilePhoto extends FrameLayout {
         hasBalance = balance; hasMusic = music;
         // ROWS
     }
+
+    // The synthetic probe has no pager count; exercise counter geometry separately.
+    float photoCounterReservedWidth() { return 0f; }
 
     // PROFILE
     @Override protected boolean drawChild(Canvas canvas, View child, long drawingTime) {

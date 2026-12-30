@@ -64,6 +64,7 @@ import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.INavigationLayout;
+import org.telegram.ui.ActionBar.MenuDragSelection;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.SharedPhotoVideoCell2;
@@ -78,6 +79,7 @@ import org.telegram.ui.Components.blur3.utils.Blur3Utils;
 import org.telegram.ui.ContactsActivity;
 import org.telegram.ui.DialogsActivity;
 import org.telegram.ui.Gifts.GiftSheet;
+import org.telegram.ui.Gifts.GiftPreviewGeometry;
 import org.telegram.ui.MainTabsActivity;
 import org.telegram.ui.ProfileActivity;
 import org.telegram.ui.SettingsActivity;
@@ -334,7 +336,8 @@ public class ItemOptions {
     }
 
     private boolean alignsWithButton() {
-        return app.exteraless.features.BuiltInFeatures.expressiveSettings()
+        return (app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                || headerMenuAnimation && ActionBarPopupWindow.usesLiquidHeaderStyle())
                 && scrimView != null && !ignoreX && !allowMoveScrim
                 && (headerMenuAnimation || scrimView.isClickable()
                         && scrimView.getWidth() <= dp(64) && scrimView.getHeight() <= dp(64));
@@ -1199,6 +1202,15 @@ public class ItemOptions {
         return this;
     }
 
+    private boolean compactGiftPreview, compactGiftCollectible;
+
+    /** Keep this native gift and its existing swipeback options in one bounded, equal-width stack. */
+    public ItemOptions useCompactGiftPreview(boolean collectible) {
+        compactGiftPreview = true;
+        compactGiftCollectible = collectible;
+        return this;
+    }
+
     private int animateToWidth;
     private int animateToHeight;
     public ItemOptions animateToSize(int w, int h) {
@@ -1534,6 +1546,37 @@ public class ItemOptions {
             return this;
         }
 
+        GiftPreviewGeometry.Fit giftFit = null;
+        final android.graphics.Rect giftViewport = new android.graphics.Rect();
+        if (compactGiftPreview && scrimView instanceof GiftSheet.GiftCell) {
+            // The overlay can include the status/navigation bars, cutout or a split-window inset.
+            // Convert the visible screen frame into the padded overlay's own coordinates.
+            final int[] location = new int[2];
+            container.getLocationOnScreen(location);
+            int originX = location[0] + container.getPaddingLeft();
+            int originY = location[1] + container.getPaddingTop();
+            int width = Math.max(1, container.getMeasuredWidth() - container.getPaddingLeft() - container.getPaddingRight());
+            int height = Math.max(1, container.getMeasuredHeight() - container.getPaddingTop() - container.getPaddingBottom());
+            container.getWindowVisibleDisplayFrame(giftViewport);
+            giftViewport.offset(-originX, -originY);
+            if (!giftViewport.intersect(0, 0, width, height)) giftViewport.set(0, 0, width, height);
+            android.graphics.Rect padding = lastLayout.getPadding();
+            giftFit = GiftPreviewGeometry.fit(giftViewport.width(), giftViewport.height(), AndroidUtilities.density,
+                    compactGiftCollectible, padding.top + padding.bottom);
+            animateToWidth = giftFit.width();
+            animateToHeight = giftFit.cardHeight();
+            maxHeight = giftFit.menuMaxHeight();
+            for (int i = 0; i < lastLayout.getItemsCount(); i++) {
+                lastLayout.getItemAt(i).getLayoutParams().width = animateToWidth;
+            }
+            // Main actions and native Add-to-collection swipeback pages must share this width.
+            if (lastLayout.getSwipeBack() != null) {
+                for (int i = 0; i < lastLayout.getSwipeBack().getChildCount(); i++) {
+                    lastLayout.getSwipeBack().getChildAt(i).getLayoutParams().width = animateToWidth;
+                }
+            }
+        }
+
         float x = 0;
         float y = AndroidUtilities.displaySize.y / 2f;
         if (scrimView != null) {
@@ -1619,7 +1662,11 @@ public class ItemOptions {
                 x += -point[0] + dimView.moveToX;
             }
         }
-        layout.measure(View.MeasureSpec.makeMeasureSpec(container.getMeasuredWidth(), View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(container.getMeasuredHeight(), View.MeasureSpec.AT_MOST));
+        final android.graphics.Rect measurePadding = lastLayout.getPadding();
+        layout.measure(View.MeasureSpec.makeMeasureSpec(giftFit != null
+                        ? giftFit.width() + measurePadding.left + measurePadding.right : container.getMeasuredWidth(),
+                giftFit != null ? View.MeasureSpec.EXACTLY : View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(giftFit != null ? giftFit.menuMaxHeight() : container.getMeasuredHeight(), View.MeasureSpec.AT_MOST));
         final RectF layoutBounds = new RectF();
         final android.graphics.Rect layoutPadding = lastLayout.getPadding();
         layoutBounds.set(layoutPadding.left, layoutPadding.top, layout.getMeasuredWidth() - layoutPadding.right, layout.getMeasuredHeight() - layoutPadding.bottom);
@@ -1663,6 +1710,11 @@ public class ItemOptions {
         if (replacesButton()) {
             actionBarPopupWindow.setRevealAnchor(scrimView);
             actionBarPopupWindow.setReplaceRevealAnchor(true);
+            // Dialogs' ordinary three-dots uses ItemOptions, not ActionBarMenuItem.toggleSubMenu.
+            // Only the explicit single-layout header menu shares the morph; context menus remain native.
+            actionBarPopupWindow.setLiquidHeaderMorph(headerMenuAnimation && layout == lastLayout
+                    && scrimView instanceof org.telegram.ui.ActionBar.ActionBarMenuItem
+                    && ActionBarPopupWindow.usesLiquidHeaderStyle());
         }
         if (allowShowingOnTopOfKeyboard) {
             actionBarPopupWindow.setInputMethodMode(ActionBarPopupWindow.INPUT_METHOD_NOT_NEEDED);
@@ -1761,13 +1813,24 @@ public class ItemOptions {
 //            } else {
 //                dimView.moveToY = point[1];
 //            }
-            final float scrimBottom = scrimViewBounds.bottom * moveScrimScale;
-            final float scrimRight = scrimViewBounds.right * (1f + moveScrimScale) / 2f;
-            dimView.moveToY = moveScrimTop + (container.getHeight() - moveScrimTop - moveScrimBottom - (layout.getMeasuredHeight() + scrimBottom)) / 2f;
-            Y = (int) (dimView.moveToY + scrimBottom);
-            X = (int) (dimView.moveToX + scrimRight - layout.getMeasuredWidth() + dp(4));
-            if (allowMoveScrimGravity == Gravity.LEFT) {
-                X = (int) (dimView.moveToX - dp(8));
+            if (giftFit != null) {
+                dimView.moveToX = giftViewport.left + (giftViewport.width() - giftFit.width()) / 2f;
+                dimView.moveToY = giftViewport.top + giftFit.top(giftViewport.height(), layout.getMeasuredHeight(),
+                        layoutPadding.top + layoutPadding.bottom);
+                final int[] location = new int[2];
+                container.getLocationInWindow(location);
+                X = Math.round(location[0] + container.getPaddingLeft() + dimView.moveToX - layoutPadding.left);
+                Y = Math.round(location[1] + container.getPaddingTop() + dimView.moveToY
+                        + giftFit.cardHeight() + giftFit.gap() - layoutPadding.top);
+            } else {
+                final float scrimBottom = scrimViewBounds.bottom * moveScrimScale;
+                final float scrimRight = scrimViewBounds.right * (1f + moveScrimScale) / 2f;
+                dimView.moveToY = moveScrimTop + (container.getHeight() - moveScrimTop - moveScrimBottom - (layout.getMeasuredHeight() + scrimBottom)) / 2f;
+                Y = (int) (dimView.moveToY + scrimBottom);
+                X = (int) (dimView.moveToX + scrimRight - layout.getMeasuredWidth() + dp(4));
+                if (allowMoveScrimGravity == Gravity.LEFT) {
+                    X = (int) (dimView.moveToX - dp(8));
+                }
             }
         }
 
@@ -2211,100 +2274,61 @@ public class ItemOptions {
     }
 
     private View.OnTouchListener hoverReleaseListener;
-    private View hoveredItem;
-    private final int[] hoverLoc = new int[2];
+    private final MenuDragSelection hoverSelection = new MenuDragSelection();
+    private boolean hoverMoved, hoverCancelled;
 
     private void installHoverReleaseListener() {
         if (scrimView == null) return;
         if (scrimView.getParent() != null) {
             scrimView.getParent().requestDisallowInterceptTouchEvent(true);
         }
+        hoverMoved = hoverCancelled = false;
         final WeakReference<ItemOptions> weakSelf = new WeakReference<>(this);
         scrimView.setOnTouchListener(hoverReleaseListener = (v, event) -> {
             final ItemOptions self = weakSelf.get();
-            if (self == null || self.actionBarPopupWindow == null || !self.actionBarPopupWindow.isShowing()) {
+            if (self == null) {
                 v.setOnTouchListener(null);
+                return false;
+            }
+            final int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                // The menu opened on a completed tap, not this new gesture.
+                self.clearHoverListener();
                 return false;
             }
             if (v.getParent() != null) {
                 v.getParent().requestDisallowInterceptTouchEvent(true);
             }
-            final int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_MOVE) {
-                self.updateHover((int) event.getRawX(), (int) event.getRawY());
-            } else if (action == MotionEvent.ACTION_UP) {
-                self.releaseHover((int) event.getRawX(), (int) event.getRawY());
-                v.setOnTouchListener(null);
-                self.hoverReleaseListener = null;
-            } else if (action == MotionEvent.ACTION_CANCEL) {
-                self.cancelHover();
-                v.setOnTouchListener(null);
-                self.hoverReleaseListener = null;
+            if (action == MotionEvent.ACTION_POINTER_DOWN || event.getPointerCount() > 1) {
+                self.hoverCancelled = true;
+                self.hoverSelection.clear();
+            }
+            final boolean showing = self.actionBarPopupWindow != null && self.actionBarPopupWindow.isShowing();
+            if (action == MotionEvent.ACTION_MOVE && showing && !self.hoverCancelled) {
+                self.hoverMoved = true;
+                self.hoverSelection.update(self.layout, event.getRawX(), event.getRawY());
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                View selected = null;
+                if (action == MotionEvent.ACTION_UP && showing && self.hoverMoved && !self.hoverCancelled) {
+                    self.hoverSelection.update(self.layout, event.getRawX(), event.getRawY());
+                    selected = self.hoverSelection.take();
+                }
+                // Clear the opener before calling a listener, which can open a different menu.
+                self.clearHoverListener();
+                v.cancelLongPress();
+                v.setPressed(false);
+                if (selected != null) selected.performClick();
             }
             return true;
         });
     }
 
     private void clearHoverListener() {
-        cancelHover();
+        hoverSelection.clear();
         if (hoverReleaseListener != null && scrimView != null) {
             scrimView.setOnTouchListener(null);
         }
         hoverReleaseListener = null;
-    }
-
-    private void updateHover(int rawX, int rawY) {
-        View hit = findItemAt(layout, rawX, rawY);
-        if (hit != hoveredItem) {
-            if (hoveredItem != null) {
-                hoveredItem.setPressed(false);
-            }
-            hoveredItem = hit;
-            if (hoveredItem != null) {
-                hoveredItem.setPressed(true);
-            }
-        }
-        if (hoveredItem != null) {
-            hoveredItem.getLocationOnScreen(hoverLoc);
-            hoveredItem.drawableHotspotChanged(rawX - hoverLoc[0], rawY - hoverLoc[1]);
-        }
-    }
-
-    private void releaseHover(int rawX, int rawY) {
-        updateHover(rawX, rawY);
-        if (hoveredItem != null) {
-            View target = hoveredItem;
-            hoveredItem = null;
-            target.setPressed(false);
-            target.performClick();
-        }
-    }
-
-    private void cancelHover() {
-        if (hoveredItem != null) {
-            hoveredItem.setPressed(false);
-            hoveredItem = null;
-        }
-    }
-
-    private static View findItemAt(View root, int rawX, int rawY) {
-        if (root == null || root.getVisibility() != View.VISIBLE) return null;
-        int[] loc = new int[2];
-        root.getLocationOnScreen(loc);
-        int l = loc[0], t = loc[1];
-        int r = l + root.getWidth(), b = t + root.getHeight();
-        if (rawX < l || rawX >= r || rawY < t || rawY >= b) return null;
-        if (root instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) root;
-            for (int i = vg.getChildCount() - 1; i >= 0; i--) {
-                View deeper = findItemAt(vg.getChildAt(i), rawX, rawY);
-                if (deeper != null) return deeper;
-            }
-        }
-        if (root.isClickable() && root.isEnabled() && !(root instanceof ActionBarPopupWindow.GapView)) {
-            return root;
-        }
-        return null;
     }
 
     public static void getPointOnScreen(View v, ViewGroup finalContainer, float[] point) {
@@ -2457,6 +2481,11 @@ public class ItemOptions {
         @Override
         protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             super.onSizeChanged(w, h, oldw, oldh);
+            if (compactGiftPreview && oldw > 0 && oldh > 0 && (w != oldw || h != oldh)) {
+                post(() -> {
+                    if (dimView == this) dismiss();
+                });
+            }
             Blur3Utils.checkBitmapSourceMatrixScale(scrimBlur3SourceBitmap, DimView.this);
             if (layout != null) {
                 layout.invalidate();
@@ -2611,13 +2640,16 @@ public class ItemOptions {
                         canvas.restore();
                     }
                 } else if (scrimView instanceof GiftSheet.GiftCell && animateToWidth != 0 && animateToHeight != 0) {
-                    if (scrimView.getAlpha() >= 1) {
-                        ((GiftSheet.GiftCell) scrimView).customDraw(this, canvas, w, h, dimProgress);
+                    final GiftSheet.GiftCell giftCell = (GiftSheet.GiftCell) scrimView;
+                    if (compactGiftPreview) {
+                        giftCell.customDrawPreview(this, canvas, w, h, dimProgress);
+                    } else if (scrimView.getAlpha() >= 1) {
+                        giftCell.customDraw(this, canvas, w, h, dimProgress);
                     } else {
                         canvas.saveLayerAlpha(0, 0, w, h, (int) (0xFF * dimProgress), Canvas.ALL_SAVE_FLAG);
                         final float s = lerp(1.0f, 0.9f, dimProgress);
                         canvas.scale(s, s, w / 2.0f, h / 2.0f);
-                        ((GiftSheet.GiftCell) scrimView).customDraw(this, canvas, w, h, dimProgress);
+                        giftCell.customDraw(this, canvas, w, h, dimProgress);
                         canvas.restore();
                     }
                 } else {

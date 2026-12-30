@@ -51,6 +51,9 @@ public class SelectorUserCell extends BaseCell implements Theme.Colorable {
     private final ImageView videoView;
     private boolean callCard;
     private boolean showCallButtons = true;
+    private int currentAccount = -1;
+
+    public void setCurrentAccount(int account) { currentAccount = account; }
 
     @Override
     protected int getFullHeight() {
@@ -128,16 +131,19 @@ public class SelectorUserCell extends BaseCell implements Theme.Colorable {
             callCard = true;
             setCellBackgroundVisible(false);
             MaterialCallStyle.Palette colors = themed.colors;
-            titleTextView.setTextSize(15);
+            titleTextView.setTextSize(16);
             subtitleTextView.setTextSize(13);
+            titleTextView.setTextColor(colors.foreground());
+            subtitleTextView.setTextColor(androidx.core.graphics.ColorUtils.blendARGB(colors.foreground(), colors.surface(), .26f));
             for (View text : new View[]{titleTextView, subtitleTextView}) {
                 android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) text.getLayoutParams();
-                lp.leftMargin = LocaleController.isRTL ? 98 : 64;
-                lp.rightMargin = LocaleController.isRTL ? 64 : 98;
+                lp.leftMargin = dp(LocaleController.isRTL ? 100 : 68);
+                lp.rightMargin = dp(LocaleController.isRTL ? 68 : 100);
             }
             setBackground(new android.graphics.drawable.InsetDrawable(
                     Theme.createRoundRectDrawable(dp(14), androidx.core.graphics.ColorUtils.blendARGB(colors.surface(), colors.highlight(), .10f)), 0, dp(1), 0, dp(1)));
             for (ImageView button : new ImageView[]{audioView, videoView}) {
+                button.setContentDescription(LocaleController.getString(button == audioView ? R.string.Call : R.string.VideoCall));
                 int left = dp((button == audioView) != LocaleController.isRTL ? 20 : 6);
                 int right = dp((button == audioView) != LocaleController.isRTL ? 6 : 20);
                 button.setBackground(Theme.createSimpleSelectorRoundRectDrawable(left, right, right, left,
@@ -169,11 +175,34 @@ public class SelectorUserCell extends BaseCell implements Theme.Colorable {
         videoView.setVisibility(hasVideoView && showCallButtons ? View.VISIBLE : View.GONE);
 //        videoView.setAlpha(hasVideoView && showCallButtons ? 1.0f : 0.0f);
         videoView.setOnClickListener(video);
+        if (callCard) {
+            applyCallButtonsVisibility();
+        }
+    }
+
+    private void applyCallButtonsVisibility() {
+        for (ImageView button : new ImageView[]{audioView, videoView}) {
+            boolean visible = showCallButtons && (button == audioView ? hasAudioView : hasVideoView);
+            button.animate().cancel();
+            button.setAlpha(visible ? 1f : 0f);
+            button.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+        int end = showCallButtons ? (hasAudioView ? 100 : hasVideoView ? 56 : 16) : 16;
+        for (View text : new View[]{titleTextView, subtitleTextView}) {
+            android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) text.getLayoutParams();
+            lp.leftMargin = dp(LocaleController.isRTL ? end : 68);
+            lp.rightMargin = dp(LocaleController.isRTL ? 68 : end);
+            text.setLayoutParams(lp);
+        }
     }
 
     public void setCallButtonsVisible(boolean visible, boolean animated) {
         if (showCallButtons == visible) return;
         showCallButtons = visible;
+        if (callCard) {
+            applyCallButtonsVisibility();
+            return;
+        }
         if (animated) {
             audioView.setVisibility(View.VISIBLE);
             audioView.animate().alpha(visible && hasAudioView ? 1f : 0f).withEndAction(!visible || !hasAudioView ? () -> audioView.setVisibility(View.GONE) : null).start();
@@ -249,9 +278,15 @@ public class SelectorUserCell extends BaseCell implements Theme.Colorable {
                 setSubtitle(LocaleController.getString(R.string.Bot));
             }
         } else {
-            setSubtitle(LocaleController.formatUserStatus(UserConfig.selectedAccount, user, isOnline));
+            setSubtitle(LocaleController.formatUserStatus(currentAccount >= 0 ? currentAccount : UserConfig.selectedAccount, user, isOnline));
         }
-        ThemeBind.textColor(subtitleTextView, isOnline[0] ? Theme.key_dialogTextBlue2 : Theme.key_dialogTextGray3, resourcesProvider);
+        if (callCard && resourcesProvider instanceof MaterialCallStyle.CallResources themed) {
+            titleTextView.setTextColor(themed.colors.foreground());
+            subtitleTextView.setTextColor(isOnline[0] ? themed.colors.highlight() :
+                    androidx.core.graphics.ColorUtils.blendARGB(themed.colors.foreground(), themed.colors.surface(), .26f));
+        } else {
+            ThemeBind.textColor(subtitleTextView, isOnline[0] ? Theme.key_dialogTextBlue2 : Theme.key_dialogTextGray3, resourcesProvider);
+        }
         if (checkBox != null) {
             checkBox.setAlpha(1f);
         }

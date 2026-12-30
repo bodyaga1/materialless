@@ -75,6 +75,7 @@ public final class MessageSwipeSettingsActivity extends BaseFragment {
             }
         };
         listView.setSettingsSections();
+        listView.setUniversalSettingsGroupStyles();
         listView.adapter.setApplyBackground(false);
         listView.allowReorder(true);
         UniversalRecyclerView owner = listView;

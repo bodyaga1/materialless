@@ -2659,7 +2659,7 @@ class DockStudio(ButtonsEditor):
                     tile.addView(sample_view, params)
                 if key == "accent_color":
                     swatch = jclass("android.view.View")(self.ctx)
-                    automatic = self.p.native_tab_color(True) or self.p.theme_color("key_windowBackgroundWhiteBlueText", (51, 144, 236))
+                    automatic = self.preview_ui(dict(self.p.current_config(), accent_color="")).p.compute_colors()["sel"]
                     swatch.setBackground(self.rr(_parse_hex(value) or automatic, 12))
                     swatch_lp = LL.LayoutParams(self.dp(40), self.dp(16))
                     swatch_lp.bottomMargin = self.dp(8)
@@ -5489,6 +5489,19 @@ class StudioSettings:
         return None
 
     def compute_colors(self):
+        # Shipped native dock and both editors share one palette. Pass the
+        # preview's draft values, never apply them to the live preferences.
+        try:
+            keys = ("bar_color", "accent_color", "tint", "indicator_color", "inactive_color",
+                    "bar_gradient", "bar_color_end", "auto_contrast", "indicator_style",
+                    "indicator_opacity", "border_color", "badge_color", "badge_text_color")
+            values = {key: self.get_setting(key, DEFAULTS[key]) for key in keys}
+            bridge = jclass("app.exteraless.appearance.FloatingDockStudio")
+            result = json.loads(str(bridge.paletteJson(json.dumps(values))))
+            return {key: _rgb(int(value)) for key, value in result.items()}
+        except Exception:
+            # Fallback for an older or temporarily unavailable native bridge.
+            pass
         # Цвета берутся так же, как в Expressive Tab: не из одного цвета темы, а с самой стоковой
         # панели — её фон, цвет подписей выбранной/невыбранной вкладки и фон выбранной вкладки.
         # Если чего-то считать не удалось, подставляются цвета темы.
@@ -5669,7 +5682,7 @@ class StudioSettings:
         if mode == 0:
             return colors["bar"], colors["unsel"]
         if mode == 1:
-            background, foreground = colors["sel"], (255, 255, 255)
+            background, foreground = colors.get("search_accent", colors["sel"]), (255, 255, 255)
         else:
             background = _parse_hex(self.get_setting("search_background", "")) or colors["indicator"]
             foreground = _parse_hex(self.get_setting("search_icon_color", "")) or colors["sel"]

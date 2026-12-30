@@ -17,6 +17,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
+import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.Theme;
 
 import java.util.Random;
@@ -96,6 +97,13 @@ public class FlickerLoadingView extends View implements Theme.Colorable {
 
     FlickerLoadingView globalGradientView;
     private boolean ignoreHeightCheck;
+
+    private boolean alignMessageMenuColumns;
+
+    public void setAlignMessageMenuColumns(boolean align) {
+        alignMessageMenuColumns = align;
+        invalidate();
+    }
 
     public void setViewType(int type) {
         this.viewType = type;
@@ -646,17 +654,23 @@ public class FlickerLoadingView extends View implements Theme.Colorable {
         } else if (getViewType() == MESSAGE_SEEN_TYPE) {
             float cy = getMeasuredHeight() / 2f;
 
-            AndroidUtilities.rectTmp.set(dp(40), cy - dp(4), getMeasuredWidth() - dp(120), cy + dp(4));
+            int start = dp(alignMessageMenuColumns ? ActionBarMenuSubItem.MENU_LABEL_INSET_DP : 40);
+            int end = Math.max(start, getMeasuredWidth() - dp(120));
+            boolean rtl = alignMessageMenuColumns && LocaleController.isRTL;
+            AndroidUtilities.rectTmp.set(rtl ? getMeasuredWidth() - end : start, cy - dp(4),
+                    rtl ? getMeasuredWidth() - start : end, cy + dp(4));
             canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(4), dp(4), paint);
 
             if (backgroundPaint == null) {
                 backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                backgroundPaint.setColor(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground));
             }
+            backgroundPaint.setColor(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider));
 
             for (int i = 0; i < 3; i++) {
-                canvas.drawCircle(getMeasuredWidth() - dp(8 + 24 + 12 + 12) + dp(13) + dp(12) * i, cy, dp(13f), backgroundPaint);
-                canvas.drawCircle(getMeasuredWidth() - dp(8 + 24 + 12 + 12) + dp(13) + dp(12) * i, cy, dp(12f), paint);
+                float x = getMeasuredWidth() - dp(8 + 24 + 12 + 12) + dp(13) + dp(12) * i;
+                if (rtl) x = getMeasuredWidth() - x;
+                canvas.drawCircle(x, cy, dp(13f), backgroundPaint);
+                canvas.drawCircle(x, cy, dp(12f), paint);
             }
         } else if (getViewType() == CHAT_THEMES_TYPE || getViewType() == QR_TYPE) {
             int x = dp(12);

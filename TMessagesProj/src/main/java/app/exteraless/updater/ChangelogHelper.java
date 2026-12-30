@@ -132,7 +132,7 @@ public final class ChangelogHelper {
             final String notes = collect(seen, current);
             final boolean betaRevision = ReleaseChangelog.isBeta(current)
                     && ReleaseChangelog.hasRevision(read("revisions-" + FloatingDockConfig.tr("ru", "en")),
-                    BuildConfig.OFFICIAL_VERSION, BuildConfig.BUILD_SUB_VERSION);
+                    ReleaseChangelog.base(current), BuildConfig.BUILD_SUB_VERSION);
             if ((notes == null || notes.isEmpty()) && (seen == null || compare(seen, current) != 0) && !betaRevision) {
                 prefs.edit().putString(KEY_SEEN, current).apply();
                 handled = true;
@@ -166,7 +166,8 @@ public final class ChangelogHelper {
     private static boolean showHistory(android.app.Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return false;
         List<String> versions = new ArrayList<>(), bodies = new ArrayList<>();
-        String current = BuildConfig.OFFICIAL_VERSION;
+        String current = ReleaseChangelog.isBeta(BuildVars.BUILD_VERSION_STRING)
+                ? ReleaseChangelog.base(BuildVars.BUILD_VERSION_STRING) : BuildConfig.OFFICIAL_VERSION;
         String lang = FloatingDockConfig.tr("ru", "en");
         List<ReleaseChangelog.Revision> revisions = ReleaseChangelog.revisions(read("revisions-" + lang));
         List<Section> sections = parse(read(lang));
@@ -177,8 +178,7 @@ public final class ChangelogHelper {
                 sections.add(new Section(revision.base, ""));
             }
         }
-        // A public Beta tag and a source revision are different numbering systems.
-        // When the source archive exists, use its complete ordered history once.
+        // Use the generated archive once; modern Beta archives follow published tags.
         sections.removeIf(section -> ReleaseChangelog.isBeta(section.version)
                 && revisions.stream().anyMatch(revision -> revision.base.equals(ReleaseChangelog.base(section.version))));
         sections.sort((a, b) -> {

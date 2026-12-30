@@ -16,6 +16,14 @@ import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.drawable.InsetDrawable;
+
+import app.exteraless.appearance.ChatCardStyle;
+import app.exteraless.appearance.ChatHeaderUiHelper;
+import app.exteraless.appearance.MaterialMotion;
+import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.player.PlayerColors;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
@@ -83,6 +91,36 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
 
     public static final int TOP_TABS_HEIGHT = 36;
     public static final int SIDE_TABS_WIDTH = 64;
+
+    private static boolean expressive() {
+        return BuiltInFeatures.redesignsEnabled();
+    }
+
+    private static int tabInk(Theme.ResourcesProvider provider, float selected, boolean add) {
+        if (expressive()) {
+            PlayerColors colors = PlayerColors.fromTheme(provider);
+            return ColorUtils.blendARGB(colors.onSurface, add ? colors.onSurface : colors.onPrimaryContainer, selected);
+        }
+        return ColorUtils.blendARGB(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, provider),
+                Theme.getColor(Theme.key_featuredStickers_addButton, provider), add ? 1f : selected);
+    }
+
+    private static void drawTabSurface(Canvas canvas, Paint paint, int width, int height,
+                                       float selected, boolean vertical, Theme.ResourcesProvider provider) {
+        PlayerColors colors = PlayerColors.fromTheme(provider);
+        paint.setColor(ColorUtils.blendARGB(colors.surfaceHigh, colors.primaryContainer, selected));
+        float insetX = dp(vertical ? 4 : 2);
+        float insetY = dp(vertical ? 2 : 1);
+        float radius = Math.min((height - 2 * insetY) / 2f, lerp(dp(10), dp(22), selected));
+        if (width > 2 * insetX && height > 2 * insetY)
+            canvas.drawRoundRect(insetX, insetY, width - insetX, height - insetY, radius, radius, paint);
+    }
+
+    private static int counterFill(Theme.ResourcesProvider provider, int key, float selected) {
+        int base = Theme.getColor(key, provider) | 0xff000000;
+        return key == Theme.key_chats_unreadCounterMuted ? base
+                : ColorUtils.blendARGB(base, PlayerColors.fromTheme(provider).primary, selected);
+    }
 
     private final BoolAnimator animatorTopicsVisibility = new BoolAnimator(ANIMATOR_ID_TOPICS_VISIBILITY,
         this, CubicBezierInterpolator.EASE_OUT_QUINT, 380L, true);
@@ -155,8 +193,9 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                 if (needClip) {
                     canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), 0xFF, Canvas.ALL_SAVE_FLAG);
                 }
-                drawPinnedBackground(canvas);
+                if (!expressive()) drawPinnedBackground(canvas);
                 super.dispatchDraw(canvas);
+                if (expressive()) drawPinnedBackground(canvas);
                 if (lastSelectedTopicId != currentTopicId) {
                     animateFromSelectedTopicId = lastSelectedTopicId;
                     animateTab.force(0.0f);
@@ -178,7 +217,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                         }
                     }
                 }
-                if (selectedTab != null) {
+                if (!expressive() && selectedTab != null) {
                     lineRect.set(
                         selectedTab.getX() + dp(1),
                         selectedTab.getY() + dp(4),
@@ -234,7 +273,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                 if (r > l) {
                     pinnedBackgroundPaint.setColor(Theme.multAlpha(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider), 0.06f));
                     AndroidUtilities.rectTmp.set(l + dp(1), (getHeight() - dp(28)) / 2f, r - dp(1), (getHeight() + dp(28)) / 2f);
-                    canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(14), dp(14), pinnedBackgroundPaint);
+                    if (!expressive()) canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(14), dp(14), pinnedBackgroundPaint);
 
                     if (pinIcon == null) {
                         pinIcon = getContext().getResources().getDrawable(R.drawable.msg_limit_pin).mutate();
@@ -257,7 +296,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
         topTabs.setWillNotDraw(false);
         topTabs.adapter.setApplyBackground(false);
         topTabs.makeHorizontal();
-        topTabsContainer.addView(topTabs, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL, /*bot ? (72):*/ 41, 0, 0, 0));
+        topTabsContainer.addView(topTabs, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL, expressive() ? 44 : 41, 0, 0, 0));
         topTabs.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
@@ -297,8 +336,9 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                 if (clipAlpha > 0) {
                     canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), 0xFF, Canvas.ALL_SAVE_FLAG);
                 }
-                drawPinnedBackground(canvas);
+                if (!expressive()) drawPinnedBackground(canvas);
                 super.dispatchDraw(canvas);
+                if (expressive()) drawPinnedBackground(canvas);
                 if (clipAlpha > 0) {
                     canvas.save();
                     AndroidUtilities.rectTmp.set(0, 0, getWidth(), dp(12));
@@ -332,7 +372,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                 if (b > t) {
                     pinnedBackgroundPaint.setColor(Theme.getColor(Theme.key_chats_pinnedOverlay, resourcesProvider));
                     AndroidUtilities.rectTmp.set((getWidth() - dp(56)) / 2f, t, (getWidth() + dp(56)) / 2f, b);
-                    canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(6), dp(6), pinnedBackgroundPaint);
+                    if (!expressive()) canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(6), dp(6), pinnedBackgroundPaint);
 
                     if (pinIcon == null) {
                         pinIcon = getContext().getResources().getDrawable(R.drawable.msg_limit_pin).mutate();
@@ -497,9 +537,32 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
         }
     }
 
+    private final Paint panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path panelClip = new Path();
+    private final RectF panelBounds = new RectF();
+
+    private void getPanelBounds(View panel, RectF bounds) {
+        bounds.set(panel.getX(), panel.getY(), panel.getX() + panel.getWidth(),
+                panel == sideTabsContainer
+                        ? getHeight() - sideMenuBackgroundMarginBottom - dp(7)
+                        : panel.getY() + panel.getHeight());
+    }
+
+    private void drawPanel(Canvas canvas, View panel) {
+        if (panel.getVisibility() != VISIBLE) return;
+        getPanelBounds(panel, panelBounds);
+        if (panelBounds.isEmpty()) return;
+        panelPaint.setColor(ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider));
+        panelPaint.setAlpha(Math.round(panel.getAlpha() * 255));
+        canvas.drawRoundRect(panelBounds, dp(18), dp(18), panelPaint);
+    }
+
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
-        if (sideTabsContainer.getVisibility() == VISIBLE) {
+        if (expressive()) {
+            drawPanel(canvas, sideTabsContainer);
+            drawPanel(canvas, topTabsContainer);
+        } else if (sideTabsContainer.getVisibility() == VISIBLE && sideMenuBackgroundDrawable != null) {
             sideMenuBackgroundDrawable.setBounds(
                     (int) (sideTabsContainer.getTranslationX()),
                     (int) sideMenuBackgroundMarginTop,
@@ -507,7 +570,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                     (int) (getMeasuredHeight() - sideMenuBackgroundMarginBottom));
             sideMenuBackgroundDrawable.draw(canvas);
         }
-        if (topTabsContainer.getVisibility() == VISIBLE) {
+        if (!expressive() && topTabsContainer.getVisibility() == VISIBLE && topMenuBackgroundDrawable != null) {
             topMenuBackgroundDrawable.setAlpha((int) (255 * topTabsContainer.getAlpha()));
             topMenuBackgroundDrawable.setBounds(
                     0, (int) topTabsContainer.getTranslationY(),
@@ -525,10 +588,14 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
     @Override
     protected boolean drawChild(@NonNull Canvas canvas, View child, long drawingTime) {
         canvas.save();
-        if (child == sideTabsContainer) {
+        if (expressive() && (child == sideTabsContainer || child == topTabsContainer)) {
+            getPanelBounds(child, panelBounds);
+            panelClip.rewind();
+            panelClip.addRoundRect(panelBounds, dp(18), dp(18), Path.Direction.CW);
+            canvas.clipPath(panelClip);
+        } else if (child == sideTabsContainer && sideMenuBackgroundDrawable != null) {
             canvas.clipPath(sideMenuBackgroundDrawable.getPath());
-        }
-        if (child == topTabsContainer) {
+        } else if (child == topTabsContainer && topMenuBackgroundDrawable != null) {
             canvas.clipPath(topMenuBackgroundDrawable.getPath());
         }
         final boolean result = super.drawChild(canvas, child, drawingTime);
@@ -599,13 +666,23 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
     private float sidemenuT = 0.0f;
     private boolean sidemenuAnimating;
     private boolean toggleColorsApplied;
-    private int toggleTopColor, toggleSideColor;
+    private int toggleTopColor, toggleSideColor, toggleFill;
 
     private void applyToggleButtonColors() {
         final int gray = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider);
         final int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
-        final int topColor = ColorUtils.blendARGB(gray, accent, 1f - sidemenuT);
-        final int sideColor = ColorUtils.blendARGB(gray, accent, sidemenuT);
+        final int topColor = expressive() ? PlayerColors.fromTheme(resourcesProvider).onSurface : ColorUtils.blendARGB(gray, accent, 1f - sidemenuT);
+        final int sideColor = expressive() ? topColor : ColorUtils.blendARGB(gray, accent, sidemenuT);
+        if (expressive()) {
+            int fill = PlayerColors.fromTheme(resourcesProvider).surfaceHigh;
+            if (toggleButtonTop != null && (!toggleColorsApplied || fill != toggleFill)) {
+                toggleButtonTop.setBackground(new InsetDrawable(Theme.createRoundRectDrawable(dp(18), fill), dp(4), dp(1), dp(5), dp(1)));
+                closeButtonTop.setBackground(new InsetDrawable(Theme.createRoundRectDrawable(dp(18), fill), dp(4), dp(1), dp(5), dp(1)));
+                toggleButtonSide.setBackground(new InsetDrawable(Theme.createRoundRectDrawable(dp(20), fill), dp(12), dp(4), dp(12), dp(4)));
+                closeButtonSide.setBackground(new InsetDrawable(Theme.createRoundRectDrawable(dp(20), fill), dp(12), dp(4), dp(12), dp(4)));
+                toggleFill = fill;
+            }
+        }
         final boolean force = !toggleColorsApplied;
         toggleColorsApplied = true;
         if (toggleButtonTop != null && (force || topColor != toggleTopColor)) {
@@ -622,6 +699,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
     public void updateColors() {
         try {
             applyToggleButtonColors();
+            invalidate();
         } catch (Exception e) {
             FileLog.e(e);
         }
@@ -642,6 +720,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
         final float leftTabsVisibility = getTabsVisibility(Position.LEFT);
         sideTabsContainer.setTranslationX(lerp(-dp(64 + 7 + 7), 0, leftTabsVisibility));
         sideTabsContainer.setVisibility(leftTabsVisibility > 0 ? VISIBLE : GONE);
+        sideTabsContainer.setAlpha(expressive() ? leftTabsVisibility : 1f);
 
         applyToggleButtonColors();
         ThemeBind.colorFilter(closeButtonTop, Theme.key_featuredStickers_addButton, resourcesProvider, PorterDuff.Mode.SRC_IN);
@@ -651,7 +730,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
     }
 
     private void checkUi_topicsVerticalPosition() {
-        topTabsContainer.setAlpha(lerp(1.0f, 0f, sidemenuT));
+        topTabsContainer.setAlpha(expressive() ? getTabsVisibility(topicBottom ? Position.BOTTOM : Position.TOP) : lerp(1.0f, 0f, sidemenuT));
         topTabsContainer.setVisibility(((1f - sidemenuT) * animatorTopicsVisibility.getFloatValue() * (1f - animatorTabsHidden.getFloatValue())) > 0 ? View.VISIBLE : View.GONE);
         if (topicBottom) {
             topTabsContainer.setTranslationY(getMeasuredHeight() - dp(TOP_TABS_HEIGHT + 7 + 7) - sideMenuBackgroundMarginBottom + lerp(dp(TOP_TABS_HEIGHT + 7), 0, getTabsVisibility(Position.BOTTOM)));
@@ -663,14 +742,13 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
     private Boolean pendingSidemenu;
     private ValueAnimator animator;
     private void animateSidemenuTo(boolean side) {
-        if (sidemenuEnabled == side) return;
-        if (animator != null) {
-            animator.cancel();
-            if (sidemenuAnimating) {
-                pendingSidemenu = side;
-                return;
-            }
+        if (sidemenuAnimating) {
+            // Complete the current movement before reversing. Cancel used to snap to
+            // the old endpoint in onAnimationEnd and jump the message layout.
+            pendingSidemenu = side == sidemenuEnabled ? null : side;
+            return;
         }
+        if (sidemenuEnabled == side) return;
 
         if (!side) {
             topicBottom = !topicBottom;
@@ -697,11 +775,9 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                         .putBoolean("topicssidetabs" + dialogId, sidemenuEnabled)
                         .putBoolean("topicssidetabsb" + dialogId, topicBottom)
                         .apply();
-                    if (pendingSidemenu != null && side != pendingSidemenu) {
-                        final boolean newValue = pendingSidemenu;
-                        pendingSidemenu = null;
-                        animateSidemenuTo(newValue);
-                    }
+                    final Boolean next = pendingSidemenu;
+                    pendingSidemenu = null;
+                    if (next != null && side != next) animateSidemenuTo(next);
                     AndroidUtilities.runOnUIThread(() -> {
                         if (isLoadingVisible()) {
                             loadMore();
@@ -713,7 +789,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
 //        animator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
 //        animator.setDuration(320);
         animator.setInterpolator(ChatListItemAnimator.DEFAULT_INTERPOLATOR);
-        animator.setDuration(ChatListItemAnimator.DEFAULT_DURATION);
+        animator.setDuration(expressive() && !MaterialMotion.enabled() ? 0 : ChatListItemAnimator.DEFAULT_DURATION);
         animator.start();
     }
 
@@ -1173,8 +1249,16 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
             layout.invalidate();
         }
 
+        private final Paint tabPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (expressive()) drawTabSurface(canvas, tabPaint, getWidth(), getHeight(), selectT, true, resourcesProvider);
+        }
+
         public VerticalTabView(Context context, int currentAccount, Theme.ResourcesProvider resourcesProvider) {
             super(context);
+            setWillNotDraw(false);
             this.currentAccount = currentAccount;
             this.resourcesProvider = resourcesProvider;
 
@@ -1208,6 +1292,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
             imageLayoutView = new FrameLayout(context) {
                 private final Paint clipPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 private final AnimatedPaint backgroundPaint = new AnimatedPaint(this, resourcesProvider);
+                private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 {
                     clipPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
                     counterText.setCallback(this);
@@ -1223,9 +1308,9 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                     final boolean counterVisible = counterAlpha > 0.0f;
                     final float counterScale = lerp(0.5f, 1.0f, counterAlpha) * countScale;
                     final float R = dp(10f), r = dp(8.33f);
-                    final float cx = getWidth() / 2f + dp(12);
-                    final float cy = dp(22 - 10);
                     final float w = Math.max(r + r, counterText.getCurrentWidth() + dp(10));
+                    final float cx = expressive() ? Math.max(w / 2f + dp(3), Math.min(getWidth() - w / 2f - dp(3), getWidth() / 2f + dp(12))) : getWidth() / 2f + dp(12);
+                    final float cy = dp(22 - 10);
 
                     if (counterVisible) {
                         canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), 0xFF, Canvas.ALL_SAVE_FLAG);
@@ -1242,7 +1327,16 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                         canvas.save();
                         canvas.scale(counterScale, counterScale, cx, cy);
                         AndroidUtilities.rectTmp.set(cx - w / 2f, cy - r, cx + w / 2f, cy + r);
-                        canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, backgroundPaint.setByKey(counterBackgroundColorKey, counterAlpha));
+                        if (expressive()) {
+                            int fill = counterFill(resourcesProvider, counterBackgroundColorKey, selectT);
+                            paint.setColor(fill);
+                            paint.setAlpha(Math.round(255 * counterAlpha));
+                            canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, paint);
+                            counterText.setTextColor(ChatCardStyle.pinnedBadgeInk(fill, resourcesProvider));
+                        } else {
+                            canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, backgroundPaint.setByKey(counterBackgroundColorKey, counterAlpha));
+                            counterText.setTextColor(Theme.getColor(Theme.key_chats_unreadCounterText, resourcesProvider));
+                        }
                         counterText.setBounds(AndroidUtilities.rectTmp);
                         counterText.setAlpha((int) (0xFF * counterAlpha));
                         counterText.draw(canvas);
@@ -1259,11 +1353,11 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
             avatarDrawable = new AvatarDrawable();
 
             textView = new TextView(context);
-            textView.setTextColor(ColorUtils.blendARGB(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider), Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), selectT));
+            textView.setTextColor(tabInk(resourcesProvider, selectT, false));
             textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10);
             textView.setGravity(Gravity.CENTER);
             textView.setTypeface(AndroidUtilities.bold());
-            textView.setMaxLines(3);
+            textView.setMaxLines(expressive() ? 2 : 3);
             textView.setEllipsize(TextUtils.TruncateAt.END);
             layout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 4, 0, 4, 0));
             layout.setPadding(0, 0, 0, dp(4));
@@ -1330,7 +1424,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                 counterText.setText(mentionString, animated);
             } else if (unread > 0) {
                 counterBackgroundColorKey = muted ? Theme.key_chats_unreadCounterMuted : Theme.key_chats_unreadCounter;
-                counterText.setText(LocaleController.formatNumber(unread, ','), animated);
+                counterText.setText(expressive() && unread >= 10000 ? LocaleController.formatShortNumber(unread, null) : LocaleController.formatNumber(unread, ','), animated);
             } else {
                 counterBackgroundColorKey = Theme.key_chats_unreadCounterMuted;
                 counterText.setText("", animated);
@@ -1497,10 +1591,10 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
         public void updateColors() {
             try {
                 if (textView != null) {
-                    textView.setTextColor(ColorUtils.blendARGB(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider), Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), isAdd ? 1.0f : selectT));
+                    textView.setTextColor(tabInk(resourcesProvider, selectT, isAdd));
                 }
                 if (imageView != null) {
-                    final int color = ColorUtils.blendARGB(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider), Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), isAdd ? 1.0f : selectT);
+                    final int color = tabInk(resourcesProvider, selectT, isAdd);
                     if (!imageColorApplied || color != imageColor || staticImage != imageColorStatic) {
                         updateImageColor();
                     }
@@ -1521,6 +1615,8 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                     );
                     loadingDrawable.stroke = false;
                 }
+                invalidate();
+                imageLayoutView.invalidate();
             } catch (Exception e) {
                 FileLog.e(e);
             }
@@ -1532,11 +1628,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
         }
 
         private void updateImageColor() {
-            final int color = ColorUtils.blendARGB(
-                Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider),
-                Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider),
-                isAdd ? 1.0f : selectT
-            );
+            final int color = tabInk(resourcesProvider, selectT, isAdd);
             imageColorApplied = true;
             imageColor = color;
             imageColorStatic = staticImage;
@@ -1591,7 +1683,9 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
             if (this.selected == selected) return;
             this.selected = selected;
             if (selectAnimator != null) {
-                selectAnimator.cancel();
+                ValueAnimator previous = selectAnimator;
+                selectAnimator = null;
+                previous.cancel();
             }
             selectAnimator = ValueAnimator.ofFloat(selectT, selected ? 1f : 0f);
             selectAnimator.addUpdateListener(anm -> {
@@ -1602,20 +1696,24 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
             selectAnimator.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {
+                    if (animation != selectAnimator) return;
+                    selectAnimator = null;
                     selectT = selected ? 1f : 0f;
                     updateState();
                     updateImageColor();
                 }
             });
             selectAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-            selectAnimator.setDuration(320);
+            selectAnimator.setDuration(expressive() && !MaterialMotion.enabled() ? 0 : 320);
             selectAnimator.start();
         }
 
         private void updateState() {
             lineView.setTranslationX(-dp(3) * (1.0f - selectT));
-            lineView.setVisibility(selectT <= 0.0f ? View.GONE : View.VISIBLE);
-            textView.setTextColor(ColorUtils.blendARGB(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider), Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), isAdd ? 1.0f : selectT));
+            lineView.setVisibility(expressive() || selectT <= 0.0f ? View.GONE : View.VISIBLE);
+            invalidate();
+            imageLayoutView.invalidate();
+            textView.setTextColor(tabInk(resourcesProvider, selectT, isAdd));
         }
 
         @Override
@@ -1732,8 +1830,16 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
             return super.drawChild(canvas, child, drawingTime);
         }
 
+        private final Paint tabPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (expressive()) drawTabSurface(canvas, tabPaint, getWidth(), getHeight(), selectT, false, resourcesProvider);
+        }
+
         public HorizontalTabView(Context context, int currentAccount, Theme.ResourcesProvider resourcesProvider) {
             super(context);
+            setWillNotDraw(false);
             this.currentAccount = currentAccount;
             this.resourcesProvider = resourcesProvider;
             setClipChildren(false);
@@ -1754,6 +1860,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
             counterText.setGravity(Gravity.CENTER);
             counterView = new View(context) {
                 private final AnimatedPaint backgroundPaint = new AnimatedPaint(this, resourcesProvider);
+                private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 {
                     counterText.setCallback(this);
                 }
@@ -1771,11 +1878,18 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                         AndroidUtilities.rectTmp.set(0, 0, width, getHeight());
                         canvas.save();
                         canvas.scale(counterScale, counterScale, AndroidUtilities.rectTmp.centerX(), AndroidUtilities.rectTmp.centerY());
-                        canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(8.33f), dp(8.33f), backgroundPaint.setByKey(counterBackgroundColorKey).blendTo(getTextColor(), selectT).multAlpha(counterAlpha));
-                        // canvas.translate(0, -dp(1));
+                        if (expressive()) {
+                            int fill = counterFill(resourcesProvider, counterBackgroundColorKey, selectT);
+                            paint.setColor(fill);
+                            paint.setAlpha(Math.round(255 * counterAlpha));
+                            canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(8.33f), dp(8.33f), paint);
+                            counterText.setTextColor(ChatCardStyle.pinnedBadgeInk(fill, resourcesProvider));
+                        } else {
+                            canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(8.33f), dp(8.33f), backgroundPaint.setByKey(counterBackgroundColorKey).blendTo(getTextColor(), selectT).multAlpha(counterAlpha));
+                            counterText.setTextColor(Theme.getColor(Theme.key_chats_unreadCounterText, resourcesProvider));
+                        }
                         counterText.setBounds(AndroidUtilities.rectTmp);
                         counterText.setAlpha((int) (0xFF * counterAlpha));
-                        counterText.setTextColor(Theme.getColor(Theme.key_chats_unreadCounterText, resourcesProvider));
                         counterText.draw(canvas);
                         canvas.restore();
                     }
@@ -1961,10 +2075,11 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
             textView.setTextColor(color);
             textView.setEmojiColor(color);
             counterView.invalidate();
+            invalidate();
         }
 
         private int getTextColor() {
-            return ColorUtils.blendARGB(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider), Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), isAdd ? 1.0f : selectT);
+            return tabInk(resourcesProvider, selectT, isAdd);
         }
 
         private AvatarSpan avatarSpan;
@@ -2007,7 +2122,9 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
             if (this.selected == selected) return;
             this.selected = selected;
             if (selectAnimator != null) {
-                selectAnimator.cancel();
+                ValueAnimator previous = selectAnimator;
+                selectAnimator = null;
+                previous.cancel();
             }
             selectAnimator = ValueAnimator.ofFloat(selectT, selected ? 1f : 0f);
             selectAnimator.addUpdateListener(anm -> {
@@ -2017,12 +2134,14 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
             selectAnimator.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {
+                    if (animation != selectAnimator) return;
+                    selectAnimator = null;
                     selectT = selected ? 1f : 0f;
                     updateTextColor();
                 }
             });
             selectAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-            selectAnimator.setDuration(320);
+            selectAnimator.setDuration(expressive() && !MaterialMotion.enabled() ? 0 : 320);
             selectAnimator.start();
         }
 

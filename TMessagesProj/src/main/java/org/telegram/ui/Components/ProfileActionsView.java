@@ -129,6 +129,7 @@ public class ProfileActionsView extends View {
     public static final int KEY_SETTINGS = 17;
 
     private boolean isApplying;
+    private int actionsGeneration;
     private boolean isNotificationsEnabled;
 
     private Action callAction = null;
@@ -685,6 +686,7 @@ public class ProfileActionsView extends View {
 
     private void applyVisibleActions() {
         if (isApplying) return;
+        final int generation = ++actionsGeneration;
         if (mode == MODE_MY_PROFILE) {
             activeCount = actions.size();
             if (actionsChanged != null) actionsChanged.run();
@@ -692,6 +694,14 @@ public class ProfileActionsView extends View {
             return;
         }
 
+        // Linked channel metadata and the action menu arrive in separate updates.
+        // Resolve only the last available action set, not earlier queued snapshots.
+        AndroidUtilities.runOnUIThread(() -> {
+            if (generation == actionsGeneration && !isApplying) applyVisibleActionsNow();
+        });
+    }
+
+    private void applyVisibleActionsNow() {
         List<Action> out = new ArrayList<>();
         boolean join = hasJoin();
 
@@ -756,30 +766,28 @@ public class ProfileActionsView extends View {
                 break;
         }
 
-        AndroidUtilities.runOnUIThread(() -> {
-            int oldCount = activeCount;
-            activeCount = out.size();
+        int oldCount = activeCount;
+        activeCount = out.size();
 
-            if (oldCount != activeCount && radialGradient != null) {
-                createColorShader();
+        if (oldCount != activeCount && radialGradient != null) {
+            createColorShader();
+        }
+
+        int c = actions.size();
+        for (int i = 0; i < c; i++) {
+            Action a = actions.get(i);
+            if (a.isDeleting && !a.isDeleted) {
+                out.add(a);
+            } else if (find(out, a.key) == null) {
+                a.delete();
+                out.add(a);
             }
+        }
 
-            int c = actions.size();
-            for (int i = 0; i < c; i++) {
-                Action a = actions.get(i);
-                if (a.isDeleting && !a.isDeleted) {
-                    out.add(a);
-                } else if (find(out, a.key) == null) {
-                    a.delete();
-                    out.add(a);
-                }
-            }
-
-            actions.clear();
-            actions.addAll(out);
-            if (actionsChanged != null) actionsChanged.run();
-            invalidate();
-        });
+        actions.clear();
+        actions.addAll(out);
+        if (actionsChanged != null) actionsChanged.run();
+        invalidate();
     }
 
     private void insertIfAvailable(List<Action> list, int key) {

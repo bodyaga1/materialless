@@ -1,8 +1,10 @@
 package app.exteraless.settingslist;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -16,6 +18,7 @@ import android.text.TextUtils;
 import android.transition.ChangeBounds;
 import android.transition.TransitionManager;
 import android.util.TypedValue;
+import android.util.StateSet;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -28,6 +31,7 @@ import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserObject;
@@ -40,15 +44,15 @@ import org.telegram.ui.PeerColorActivity;
 import org.telegram.ui.Stars.StarGiftPatterns;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.Components.AvatarDrawable;
-import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.Components.UItem;
 
 import java.util.ArrayList;
 
 import app.exteraless.appearance.FloatingDockConfig;
 import app.exteraless.features.BuiltInFeatures;
-import app.exteraless.gifts.MateriallessGifts;
 import app.exteraless.appearance.MaterialMotion;
+import app.exteraless.premium.SharedLocalPremium;
+import app.exteraless.premium.ProfileDesignSync;
 import app.exteraless.updater.GitHubUpdater;
 
 /**
@@ -80,11 +84,14 @@ public final class ExpressiveSettings {
         void openAbout();
 
         boolean aboutLongPress();
+
+        default void openSupporter(int account, long userId, long displayId) {}
     }
 
     private static final int H_CARD = 112;
 
     private final Context context;
+    private final Actions actions;
     private final ColorSource colors;
     private final int titleHeightDp;
     public final boolean largeCards;
@@ -111,13 +118,18 @@ public final class ExpressiveSettings {
     private final View actionsGap;
     private final SimpleTextView nameView;
     private final View profilePattern;
+    private final LiveCoverView liveCover;
+    private int studioStyle = ProfileStudioStyle.DEFAULT;
+    private int profileAccount = -1;
+    private long profileOwner;
+    private boolean coverPersonalized;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable patternEmoji;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable statusEmoji;
+    private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable supporterSeal;
     private MessagesController.PeerColor profileColor;
     private int avatarPaletteSeed, avatarPaletteGeneration;
     private final AvatarPalette avatarPalette;
     private int profilePatternColor;
-    private String pendingGiftArtwork;
     private final TextView subView;
     private final FrameLayout cameraButton;
     private final ImageView cameraIcon;
@@ -139,6 +151,7 @@ public final class ExpressiveSettings {
     private final Tile tilePlugins;
     private final FrameLayout[] slots = new FrameLayout[2];
     private int topSpacePx;
+    private float identityCollapse, actionsCollapse;
 
     private final LinearLayout aboutSurface;
     private final Badge aboutBadge;
@@ -153,6 +166,7 @@ public final class ExpressiveSettings {
 
     public ExpressiveSettings(Context context, Actions actions, ColorSource colors) {
         this.context = context;
+        this.actions = actions;
         this.colors = colors;
         largeCards = BuiltInFeatures.largeCards();
         final android.content.res.Configuration config = context.getResources().getConfiguration();
@@ -177,17 +191,21 @@ public final class ExpressiveSettings {
                 Gravity.TOP, dp(12), dp(4), dp(12), dp(4)));
         cardSurface.setMinimumHeight(dp(largeCards ? 148 : H_CARD - 8));
         cardSurface.setClipToOutline(true);
+        liveCover = new LiveCoverView(context);
+        cardSurface.addView(liveCover, fl(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.TOP, 0, 0, 0, 0));
         profilePattern = new View(context) {
             private final RectF portrait = new RectF();
 
             @Override
             protected void onDraw(Canvas canvas) {
                 if (patternEmoji.isEmpty() || avatarView == null || avatarView.getWidth() == 0) return;
-                float x = avatarView.getX();
-                float y = avatarView.getY();
-                portrait.set(x, y, x + avatarView.getWidth(), y + avatarView.getHeight());
+                float sx = avatarView.getScaleX(), sy = avatarView.getScaleY();
+                float x = avatarView.getX() + avatarView.getPivotX() * (1f - sx);
+                float y = avatarView.getY() + avatarView.getPivotY() * (1f - sy);
+                portrait.set(x, y, x + avatarView.getWidth() * sx, y + avatarView.getHeight() * sy);
                 StarGiftPatterns.drawProfileAnimatedPattern(canvas, patternEmoji, getWidth(),
-                        getHeight() * .66f, 1f, portrait, 1f);
+                        getHeight() * .66f, 1f - identityCollapse, portrait, 1f);
             }
 
             @Override
@@ -240,11 +258,13 @@ public final class ExpressiveSettings {
             protected void onAttachedToWindow() {
                 super.onAttachedToWindow();
                 statusEmoji.attach();
+                supporterSeal.attach();
             }
 
             @Override
             protected void onDetachedFromWindow() {
                 statusEmoji.detach();
+                supporterSeal.detach();
                 super.onDetachedFromWindow();
             }
         };
@@ -253,6 +273,7 @@ public final class ExpressiveSettings {
         nameView.setMaxLines(largeCards ? 2 : 1);
         nameView.setDrawablePadding(dp(5));
         statusEmoji = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(nameView, dp(24), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD);
+        supporterSeal = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(nameView, dp(24), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD);
         column.addView(nameView, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
         subView = text(13, false, 1);
         column.addView(subView, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(2), 0, 0));
@@ -353,28 +374,50 @@ public final class ExpressiveSettings {
         press(aboutSurface);
 
         layoutAvatar(BuiltInFeatures.profileAvatarPosition(), false);
-        AvatarPositionDrag.attach(avatarView, cardSurface, avatarView::isShown,
+        AvatarPositionDrag.attach(avatarView, cardSurface, () -> identityCollapse == 0f && avatarView.isShown(),
                 () -> avatarPosition, this::avatarTargetCenterX, position -> {
+                    if (profileAccount < 0 || profileOwner <= 0 || org.telegram.messenger.UserConfig.getInstance(profileAccount).getClientUserId() != profileOwner) return;
                     BuiltInFeatures.setProfileAvatarPosition(position);
+                    ProfileDesignSync.editOwn(profileAccount, profileOwner,
+                            design -> design.withStyle(ProfileStudioStyle.withPosition(design.style(), position + 1)));
+                    studioStyle = ProfileStudioSettings.read(profileAccount, profileOwner);
                     layoutAvatar(position, true);
                 }).setOnDragFrame(profilePattern::postInvalidateOnAnimation);
         applyColors();
     }
 
     public void syncAvatarPosition() {
-        layoutAvatar(BuiltInFeatures.profileAvatarPosition(), false);
-        avatarView.selectShape(BuiltInFeatures.profileAvatarShape());
+        PublicProfileDesign own = ownDesign();
+        if (own != null) {
+            studioStyle = own.style();
+            avatarView.setDraftAppearance(own.shape(), own.frame(), AvatarPhotoCropValues.decode(own.crop()));
+            layoutAvatar(ProfileStudioStyle.effectivePosition(studioStyle, BuiltInFeatures.profileAvatarPosition()), false);
+        } else {
+            avatarView.clearDraftAppearance();
+            layoutAvatar(BuiltInFeatures.profileAvatarPosition(), false);
+            avatarView.selectShape(BuiltInFeatures.profileAvatarShape());
+        }
         syncAvatarPalette();
         applyColors();
     }
 
+    private PublicProfileDesign ownDesign() {
+        return profileAccount >= 0 && profileOwner > 0 && org.telegram.messenger.UserConfig.getInstance(profileAccount).getClientUserId() == profileOwner
+                ? ProfileDesignSync.ownSnapshot(profileOwner) : null;
+    }
+
+    private boolean avatarPaletteEnabled() {
+        PublicProfileDesign design = ownDesign();
+        return design == null ? BuiltInFeatures.profileAvatarPalette() : design.palette();
+    }
+
     private void syncAvatarPalette() {
-        avatarPalette.update(avatarView.getImageReceiver(), BuiltInFeatures.profileAvatarPalette()
+        avatarPalette.update(avatarView.getImageReceiver(), avatarPaletteEnabled()
                 && profileColor == null && avatarView.isAttachedToWindow());
     }
 
     private boolean useAvatarPalette() {
-        return BuiltInFeatures.profileAvatarPalette() && profileColor == null && avatarPaletteSeed != 0;
+        return avatarPaletteEnabled() && profileColor == null && avatarPaletteSeed != 0;
     }
 
     private float avatarTargetCenterX(int position) {
@@ -433,8 +476,55 @@ public final class ExpressiveSettings {
         profilePattern.invalidate();
     }
 
+    /** Scroll-driven two-stage morph. Keep the row's measured height stable for RecyclerView. */
+    public void setCollapseOffset(float offset) {
+        float height = cardSurface.getHeight();
+        float hidden = Math.max(0f, offset);
+        // Compress the identity while it is still visible, not after it has already
+        // scrolled under the header. The action row starts its own stage afterwards.
+        float split = Math.max(1f, Math.min(height - 1f, (column.getTop() + buttons.getTop()) * .72f));
+        float identity = height > 0 ? collapseStage(hidden, 0f, split) : 0f;
+        float actions = height > 0 ? collapseStage(hidden, split, height) : 0f;
+        if (identityCollapse != identity) {
+            boolean wasExpanded = identityCollapse == 0f;
+            identityCollapse = identity;
+            // Do not fight the normal press-scale animator during scroll.
+            if (wasExpanded && identity > 0f) avatarView.setStateListAnimator(null);
+            avatarView.setScaleX(1f - .65f * identity);
+            avatarView.setScaleY(1f - .65f * identity);
+            avatarView.setTranslationY(dp(8) * identity);
+            avatarView.setAlpha(1f - identity);
+            avatarView.setVisibility(identity == 1f ? View.INVISIBLE : View.VISIBLE);
+            if (identity == 0f && !wasExpanded) press(avatarView);
+            collapseText(nameView, identity);
+            collapseText(subView, identity);
+            profilePattern.invalidate();
+        }
+        if (actionsCollapse != actions) {
+            actionsCollapse = actions;
+            buttons.setScaleX(1f - .28f * actions);
+            buttons.setScaleY(1f - .28f * actions);
+            buttons.setTranslationY(-dp(12) * actions);
+            cardSurface.setAlpha(1f - actions);
+            cardSurface.setVisibility(actions == 1f ? View.INVISIBLE : View.VISIBLE);
+        }
+    }
+
+    private static void collapseText(View view, float progress) {
+        view.setAlpha(1f - progress);
+        view.setScaleX(1f - .12f * progress);
+        view.setScaleY(1f - .12f * progress);
+        view.setTranslationY(-dp(12) * progress);
+        view.setVisibility(progress == 1f ? View.INVISIBLE : View.VISIBLE);
+    }
+
+    static float collapseStage(float offset, float start, float end) {
+        float t = Math.max(0f, Math.min(1f, (offset - start) / Math.max(1f, end - start)));
+        return t * t * (3f - 2f * t);
+    }
+
     private static void press(View v) {
-        if (MaterialMotion.enabled()) ScaleStateListAnimator.apply(v);
+        MaterialMotion.applyPress(v, .1f, 1.5f);
     }
 
     // ---------------------------------------------------------------- элементы списка
@@ -443,8 +533,16 @@ public final class ExpressiveSettings {
         topSpacePx = px;
     }
 
+    private int getTopSpaceDp() {
+        return topSpacePx > 0 ? Math.max(4, Math.round(topSpacePx / AndroidUtilities.density)) : titleHeightDp;
+    }
+
+    public int getTopSpaceHeight() {
+        return dp(getTopSpaceDp());
+    }
+
     public void addTo(ArrayList<UItem> items) {
-        final int topDp = topSpacePx > 0 ? Math.max(4, Math.round(topSpacePx / AndroidUtilities.density)) : titleHeightDp;
+        final int topDp = getTopSpaceDp();
         items.add(UItem.asCustomShadow(titleBlock, topDp));
         items.add(UItem.asCustomShadow(profileBlock, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -503,47 +601,58 @@ public final class ExpressiveSettings {
 
     public void setProfile(int account, TLRPC.User user, CharSequence subtitle, String version) {
         setTexts(UserObject.getUserName(user), subtitle, version);
+        final long owner = user == null ? 0 : user.id;
+        profileAccount = account;
+        profileOwner = owner;
 
         profileColor = ExpressiveProfile.userColor(account, user, null);
-        syncAvatarPalette();
-        applyColors();
-        patternEmoji.setCurrentAccount(account);
+        studioStyle = user == null ? ProfileStudioStyle.DEFAULT : ProfileStudioSettings.read(account, user.id);
         final long pattern = UserObject.getProfileEmojiId(user);
+        coverPersonalized = profileColor != null || pattern != 0 && pattern != -1;
+        syncAvatarPosition();
+        patternEmoji.setCurrentAccount(account);
         if (pattern != 0 && pattern != -1) patternEmoji.set(pattern, false);
         else patternEmoji.set((Drawable) null, false);
         profilePattern.invalidate();
 
         statusEmoji.setCurrentAccount(account);
-        final var badge = user == null ? null : MateriallessGifts.badge(user.id);
-        final Long status = UserObject.getEmojiStatusDocumentId(user);
-        statusEmoji.setParticles(badge == null && user != null && status != null
-                && user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible, false);
-        if (badge != null) {
-            final TLRPC.Document artwork = MateriallessGifts.cachedArtwork(account, badge);
-            if (artwork != null) {
-                statusEmoji.set(AnimatedEmojiDrawable.make(account, AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD, artwork), false);
-            } else {
-                statusEmoji.set(MateriallessGifts.icon(badge.optString("icon", "🎁"), dp(24)), false);
-                final String slug = MateriallessGifts.artworkKey(badge);
-                if (!slug.isEmpty() && !slug.equals(pendingGiftArtwork)) {
-                    pendingGiftArtwork = slug;
-                    MateriallessGifts.loadArtworkDocument(account, badge, ready -> {
-                        if (ready != null && MateriallessGifts.artworkKey(MateriallessGifts.badge(user.id)).equals(slug)) {
-                            statusEmoji.set(AnimatedEmojiDrawable.make(account, AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD, ready), false);
-                        }
-                    });
-                }
-            }
-        } else if (status != null && status != 0 && !MessagesController.isSupportUser(user)) {
+        final TLRPC.EmojiStatus nameStatus = SharedLocalPremium.nameStatus(user);
+        final long status = DialogObject.getEmojiStatusDocumentId(nameStatus);
+        statusEmoji.setParticles(status != 0
+                && nameStatus instanceof TLRPC.TL_emojiStatusCollectible, false);
+        if (status != 0) {
             statusEmoji.set(status, false);
-        } else if (MessagesController.getInstance(account).isPremiumUser(user)) {
+        } else if (SharedLocalPremium.showNameStar(user)) {
             statusEmoji.set(context.getDrawable(R.drawable.msg_premium_prolfilestar).mutate(), false);
         } else {
             statusEmoji.set((Drawable) null, false);
         }
-        statusEmoji.setColor(badge == null && statusEmoji.getDrawable() != null
-                && !(statusEmoji.getDrawable() instanceof AnimatedEmojiDrawable) ? profilePatternColor : null);
+        applyStatusEmojiColor();
         nameView.setRightDrawable(statusEmoji.isEmpty() ? null : statusEmoji);
+
+        supporterSeal.setCurrentAccount(account);
+        app.exteraless.badges.SupporterBadge seal = user == null || user.scam || user.fake || user.verified
+                ? null : app.exteraless.badges.BadgesRepository.INSTANCE.firstCollectible(user.id);
+        if (seal != null) {
+            app.exteraless.badges.SupporterSealDrawable.set(nameView, supporterSeal,
+                    seal.kind.displayId, false);
+            nameView.setRightDrawable2(supporterSeal);
+            long supporterUserId = user.id;
+            nameView.setRightDrawable2OnClick(v -> actions.openSupporter(account, supporterUserId, seal.kind.displayId));
+        } else {
+            supporterSeal.set((Drawable) null, false);
+            nameView.setRightDrawable2(null);
+            nameView.setRightDrawable2OnClick(null);
+        }
+    }
+
+    // Use the collapsed profile name's status tint, not the cover-pattern ink.
+    // AnimatedEmojiDrawable applies this only to colorable/text-color emoji; artwork retains its colors.
+    private void applyStatusEmojiColor() {
+        final int ink = profileColor == null ? colors.get(Theme.key_profile_verifiedBackground)
+                : ColorUtils.blendARGB(profileColor.getStoryColor1(Theme.isCurrentThemeDark()), 0xffffffff, .25f);
+        statusEmoji.setColor(ink);
+        nameView.invalidate();
     }
 
     // ---------------------------------------------------------------- цвета
@@ -560,8 +669,9 @@ public final class ExpressiveSettings {
         titleText.setTextColor(text);
 
         // карточка профиля
+        final int studioAccent = ProfileStudioStyle.accentSeed(studioStyle);
         final int cardBg = profileColor == null
-                ? new ExpressiveStyle(bg, useAvatarPalette() ? avatarPaletteSeed : colors.get(Theme.key_featuredStickers_addButton)).hero
+                ? new ExpressiveStyle(bg, studioAccent != 0 ? studioAccent : useAvatarPalette() ? avatarPaletteSeed : colors.get(Theme.key_featuredStickers_addButton)).hero
                 : profileColor.getBgColor1(dark);
         final int onCard = on(cardBg);
         final GradientDrawable backdrop = round(cardBg, 32);
@@ -572,9 +682,12 @@ public final class ExpressiveSettings {
             backdrop.setGradientRadius(dp(192));
         }
         cardSurface.setBackground(backdrop);
+        liveCover.bind(studioStyle, cardBg, onCard, coverPersonalized, profileColor != null,
+                useAvatarPalette() ? avatarPaletteSeed : 0);
         profilePatternColor = profileColor != null && profileColor.patternColor != 0
                 ? profileColor.patternColor : PeerColorActivity.adaptProfileEmojiColor(cardBg);
         patternEmoji.setColor(profilePatternColor);
+        applyStatusEmojiColor();
         nameView.setTextColor(onCard);
         subView.setTextColor(onCard);
         avatarView.setFrameThemeAccent(colors.get(Theme.key_featuredStickers_addButton));
@@ -605,6 +718,82 @@ public final class ExpressiveSettings {
         aboutSub.setTextColor(textVar);
         chevronButton.setBackground(round(blend(surface, text, 0.08f), 24));
         tint(chevronIcon, text);
+    }
+
+    public void setCoverActive(boolean active) { liveCover.setActive(active); }
+
+    /** Settings owns its existing peer gradient and emoji; live art is a separate layer beneath them. */
+    private static final class LiveCoverView extends View {
+        private final LiveProfileCover art = new LiveProfileCover();
+        private final ExpressiveProfile renderer;
+        private final LiveProfileCover.Motion motion = new LiveProfileCover.Motion(this);
+        private int style, base, ink;
+        private boolean peer, nativeColor, active;
+
+        LiveCoverView(Context context) {
+            super(context);
+            renderer = new ExpressiveProfile(context, null, false, (key, anchor) -> {});
+            setVisibility(GONE);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        void bind(int style, int base, int ink, boolean peer, boolean nativeColor, int avatarSeed) {
+            this.style = style;
+            this.base = base;
+            this.ink = ink;
+            this.peer = peer;
+            this.nativeColor = nativeColor;
+            renderer.setAvatarPaletteSeed(avatarSeed);
+            renderer.setStudioStyle(style);
+            renderer.theme(null);
+            // The original Settings card is flat even when the profile uses its
+            // default Material ornament. Preserve that default; explicit cover
+            // combinations and non-default covers use the shared renderer.
+            boolean show = ProfileStudioStyle.coverMask(style) != (1 << ProfileStudioStyle.COVER_DEFAULT)
+                    && (renderer.coverArtVisible(peer)
+                    || ProfileStudioStyle.hasCover(style, ProfileStudioStyle.COVER_AURORA));
+            setVisibility(show ? VISIBLE : GONE);
+            if (!show) motion.stop();
+            else invalidate();
+        }
+
+        void setActive(boolean active) {
+            this.active = active;
+            if (active) invalidate(); else motion.stop();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            boolean decorations = renderer.coverArtVisible(peer);
+            motion.setEnabled(active && decorations, ProfileStudioStyle.hasLiveCover(style));
+            renderer.drawWash(canvas, getWidth(), 0, getHeight(), nativeColor, base, ink);
+            if (decorations) {
+                art.drawStyle(canvas, style, getWidth(), getHeight(), base, ink, peer,
+                        motion.time(), motion.x(), motion.y());
+                renderer.drawOrnament(canvas, getWidth(), getHeight(), nativeColor, motion.time());
+            }
+        }
+
+        @Override public void onWindowFocusChanged(boolean focused) {
+            super.onWindowFocusChanged(focused);
+            if (focused) invalidate(); else motion.stop();
+        }
+
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (visibility == VISIBLE) invalidate(); else motion.stop();
+        }
+
+        @Override protected void onVisibilityChanged(View changed, int visibility) {
+            super.onVisibilityChanged(changed, visibility);
+            if (motion != null) {
+                if (visibility == VISIBLE) invalidate(); else motion.stop();
+            }
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            motion.stop();
+            super.onDetachedFromWindow();
+        }
     }
 
     private void applyProfileActionColors() {
@@ -777,6 +966,7 @@ public final class ExpressiveSettings {
 
         Badge(int iconRes, int outline) {
             view = new FrameLayout(context);
+            view.setDuplicateParentStateEnabled(true);
             shape = new SectionShapeDrawable(outline);
             view.setBackground(shape);
             icon = ExpressiveSettings.this.icon(iconRes);
@@ -867,9 +1057,15 @@ public final class ExpressiveSettings {
     }
 
     static final class SectionShapeDrawable extends Drawable {
+        private static final int[] PRESSED_ENABLED = {android.R.attr.state_pressed, android.R.attr.state_enabled};
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private final int outline;
+        private final Matrix rotationMatrix = new Matrix();
+        private final Path rotatedPath = new Path();
+        private final RectF rotatedBounds = new RectF();
+        private float rotation, targetRotation;
+        private ValueAnimator rotationAnimator;
 
         SectionShapeDrawable(int outline) {
             this.outline = outline;
@@ -885,9 +1081,95 @@ public final class ExpressiveSettings {
             sectionIconShape(path, bounds.exactCenterX(), bounds.exactCenterY(), Math.min(bounds.width(), bounds.height()) / 2f, outline);
         }
 
+        // The reference turns the decorative fill while a row is held; its glyph stays upright.
+        private float pressedAngle() {
+            return switch (outline) {
+                case 0 -> 0f;
+                case 5 -> 36f;
+                case 3, 11 -> 30f;
+                case 6, 18, 26, 27 -> 22.5f;
+                case 7 -> 18f;
+                case 19 -> 20f;
+                case 15, 24 -> 15f;
+                default -> 40f;
+            };
+        }
+
+        @Override public boolean isStateful() { return true; }
+
+        private boolean canTurn() {
+            return isVisible() && getCallback() instanceof View v && v.isAttachedToWindow()
+                    && MaterialMotion.enabled();
+        }
+
+        @Override protected boolean onStateChange(int[] state) {
+            boolean pressed = StateSet.stateSetMatches(PRESSED_ENABLED, state);
+            if (!canTurn()) {
+                resetRotation();
+                return true;
+            }
+            float target = pressed ? MaterialMotion.preset().pressDepth(pressedAngle()) : 0f;
+            if (target == targetRotation) return false;
+            if (rotationAnimator != null) rotationAnimator.cancel();
+            targetRotation = target;
+            rotationAnimator = ValueAnimator.ofFloat(rotation, target);
+            rotationAnimator.setDuration(MaterialMotion.duration(pressed ? 180 : 260));
+            rotationAnimator.setInterpolator(MaterialMotion.easing(MaterialMotion.ROUTE_EASING));
+            rotationAnimator.addUpdateListener(a -> {
+                if (!canTurn()) {
+                    resetRotation();
+                    return;
+                }
+                rotation = (float) a.getAnimatedValue();
+                invalidateSelf();
+            });
+            rotationAnimator.start();
+            return true;
+        }
+
+        private void resetRotation() {
+            if (rotationAnimator != null) {
+                rotationAnimator.cancel();
+                rotationAnimator = null;
+            }
+            if (rotation != 0f || targetRotation != 0f) {
+                rotation = targetRotation = 0f;
+                invalidateSelf();
+            }
+        }
+
+        @Override public void jumpToCurrentState() {
+            super.jumpToCurrentState();
+            resetRotation();
+        }
+
+        @Override public boolean setVisible(boolean visible, boolean restart) {
+            boolean changed = super.setVisible(visible, restart);
+            if (!visible) resetRotation();
+            return changed;
+        }
+
         @Override
         public void draw(@NonNull Canvas canvas) {
-            canvas.drawPath(path, paint);
+            if (rotation != 0f && !canTurn()) resetRotation();
+            if (rotation == 0f) {
+                canvas.drawPath(path, paint);
+                return;
+            }
+            Rect b = getBounds();
+            float cx = b.exactCenterX(), cy = b.exactCenterY();
+            rotationMatrix.setRotate(rotation, cx, cy);
+            path.transform(rotationMatrix, rotatedPath);
+            rotatedPath.computeBounds(rotatedBounds, true);
+            // Rounded polygons can exceed their square viewport when turned: fit only
+            // if necessary, without shrinking circular cookies or clipping corners.
+            float half = Math.min(b.width(), b.height()) / 2f;
+            float extent = Math.max(Math.max(cx - rotatedBounds.left, rotatedBounds.right - cx),
+                    Math.max(cy - rotatedBounds.top, rotatedBounds.bottom - cy));
+            int save = canvas.save();
+            if (extent > half) canvas.scale(half / extent, half / extent, cx, cy);
+            canvas.drawPath(rotatedPath, paint);
+            canvas.restoreToCount(save);
         }
 
         @Override

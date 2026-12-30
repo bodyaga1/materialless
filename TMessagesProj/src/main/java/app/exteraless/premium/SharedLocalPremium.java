@@ -32,6 +32,7 @@ import java.util.function.LongConsumer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import app.exteraless.settingslist.PublicProfileDesign;
 import tw.nekomimi.nekogram.NekoConfig;
 import xyz.nextalone.nagram.helper.LocalEmojiStatusData;
 import xyz.nextalone.nagram.helper.LocalPeerColorHelper;
@@ -42,10 +43,16 @@ public final class SharedLocalPremium {
     private static final String BOT = "materiallesspremiumbot";
     private static final long BOT_ID = 9270811972L;
     private static final String APPEARANCE = "/v1/me/appearance";
+    private static final String PROFILE_DESIGN = "/v1/me/profile-design";
     private static final long CACHE_MS = 5 * 60_000L;
 
     private static final ExecutorService writes = Executors.newSingleThreadExecutor();
     private static final ExecutorService reads = Executors.newFixedThreadPool(2);
+    // Expiring public ownership proofs must not queue behind a burst of profile
+    // reads. The transfer ledger allows only one proof read at a time.
+    private static final ExecutorService sealProofReads = Executors.newSingleThreadExecutor();
+    // Public showcase refresh should not wait behind arbitrary profile/gift reads.
+    private static final ExecutorService sealShowcaseReads = Executors.newSingleThreadExecutor();
     // Profile and subscription state below is accessed on the UI thread.
     private static final Object intentLock = new Object();
     private static final String APPEARANCE_REVIEW_EPOCH = "appearance_review_epoch";
@@ -71,6 +78,7 @@ public final class SharedLocalPremium {
         public final Integer color;
         public final long emoji;
         public final boolean icon;
+        public final PublicProfileDesign design;
         private final long statusDocumentId;
         private final int statusUntil;
 
@@ -79,6 +87,7 @@ public final class SharedLocalPremium {
             color = value >= 0 && value <= 255 ? value : null;
             emoji = readDocumentId(data, "profile_emoji_id");
             icon = data.optInt("show_premium_icon") == 1;
+            design = PublicProfileDesign.decode(data);
             statusDocumentId = readDocumentId(data, "emoji_status_id");
             statusUntil = Math.max(0, data.optInt("emoji_status_until"));
         }
@@ -97,6 +106,7 @@ public final class SharedLocalPremium {
         if (userId <= 0) return;
         prefs().edit().putBoolean("hide_name_decoration_" + userId, hide).apply();
         appearanceChanged(account);
+        ProfileDesignSync.editOwn(account, userId, design -> design.withHideStar(hide));
         for (int i = 0; i < UserConfig.MAX_ACCOUNT_COUNT; i++) {
             if (UserConfig.getInstance(i).isClientActivated()) {
                 NotificationCenter.getInstance(i).postNotificationName(
@@ -109,10 +119,12 @@ public final class SharedLocalPremium {
     public static TLRPC.EmojiStatus nameStatus(TLRPC.User user) {
         if (user == null || MessagesController.isSupportUser(user)) return null;
         long serverStatus = DialogObject.getEmojiStatusDocumentId(user.emoji_status);
+        Appearance shared = appearance(user.id);
+        boolean publicHide = !user.self && shared != null && shared.design != null && shared.design.hideStar();
         long documentId;
         if (LocalPremiumStatusHelper.isLocalUser(user.id)) {
             Long local = LocalPremiumStatusHelper.getDocumentId(user);
-            boolean showLocal = local != null && !hideNameDecoration(user.id);
+            boolean showLocal = local != null && !hideNameDecoration(user.id) && !publicHide;
             Long storedLocal = local != null ? local : LocalPremiumStatusHelper.getStoredDocumentId(user);
             // The local-only status is also cached in User.emoji_status, even after
             // disabling Local Premium or expiration. Preserve genuine server statuses.
@@ -123,8 +135,7 @@ public final class SharedLocalPremium {
             documentId = showLocal ? local : 0;
         } else {
             if (serverStatus != 0) return user.emoji_status;
-            Appearance shared = appearance(user.id);
-            documentId = shared != null && shared.icon ? shared.activeStatusDocumentId() : 0;
+            documentId = shared != null && shared.icon && !publicHide ? shared.activeStatusDocumentId() : 0;
         }
         if (documentId == 0) return null;
         TLRPC.TL_emojiStatus status = new TLRPC.TL_emojiStatus();
@@ -134,17 +145,21 @@ public final class SharedLocalPremium {
 
     public static boolean showNameStar(TLRPC.User user) {
         if (user == null || MessagesController.isSupportUser(user)) return false;
-        if (user.premium) return true;
-        if (LocalPremiumStatusHelper.isLocalUser(user.id)) {
-            return NekoConfig.localPremium.Bool() && !hideNameDecoration(user.id);
-        }
+        boolean local = LocalPremiumStatusHelper.isLocalUser(user.id);
         Appearance shared = appearance(user.id);
-        return shared != null && shared.icon;
+        // Actual Premium entitlement and genuine server status are unchanged. A foreign account's
+        // explicitly published visibility wins even if that account also happens to be logged in here.
+        if (local && hideNameDecoration(user.id)
+                || !user.self && shared != null && shared.design != null && shared.design.hideStar()) return false;
+        if (user.premium) return true;
+        return local ? NekoConfig.localPremium.Bool() : shared != null && shared.icon;
     }
 
     public static void loadNameDecoration(TLRPC.User user, Runnable callback) {
         if (user != null && !user.bot && !UserObject.isDeleted(user)
-                && !MessagesController.isSupportUser(user) && !LocalPremiumStatusHelper.isLocalUser(user.id)) {
+                && !MessagesController.isSupportUser(user) && !user.self) {
+            // isLocalUser means any activated slot, not the current viewer's self user.
+            // Another signed-in account still needs this owner's public visibility record.
             load(user.id, callback);
         }
     }
@@ -329,16 +344,52 @@ public final class SharedLocalPremium {
         if (work != null) fetchAppearance(userId, work);
     }
 
+    /** Opening a visible profile is an explicit revalidation, including after switching accounts. */
+    public static void loadFresh(long userId, Runnable callback) {
+        if (userId <= 0 || userId == BOT_ID || !profiles.canRevalidate(userId)) {
+            callback.run();
+            return;
+        }
+        SharedAppearanceCache.Load work = profiles.start(userId, callback, true);
+        if (work != null) fetchAppearance(userId, work);
+    }
+
     private static void fetchAppearance(long userId, SharedAppearanceCache.Load work) {
         reads.execute(() -> {
             try {
                 JSONObject data = request("GET", "/v1/profiles/" + userId, null, null, 404);
                 Appearance appearance = data == null ? null : new Appearance(data);
-                AndroidUtilities.runOnUIThread(() -> profiles.complete(userId, work, appearance, true));
+                AndroidUtilities.runOnUIThread(() -> completeAppearance(userId, work, appearance, true));
             } catch (Exception e) {
-                AndroidUtilities.runOnUIThread(() -> profiles.complete(userId, work, null, false));
+                AndroidUtilities.runOnUIThread(() -> completeAppearance(userId, work, null, false));
             }
         });
+    }
+
+    private static boolean hidesPublishedStar(Appearance appearance) {
+        return appearance != null && appearance.design != null && appearance.design.hideStar();
+    }
+
+    private static long sharedNameStatus(Appearance appearance) {
+        return appearance != null && appearance.icon && !hidesPublishedStar(appearance) ? appearance.activeStatusDocumentId() : 0;
+    }
+
+    private static void completeAppearance(long userId, SharedAppearanceCache.Load work, Appearance value, boolean cacheable) {
+        Appearance previous = profiles.get(userId);
+        if (!profiles.complete(userId, work, value, cacheable)) return;
+        Appearance current = profiles.get(userId);
+        // A refresh launched by the profile can also change the already-bound chat and list
+        // chrome. Notify those surfaces only when an effective decoration actually changes.
+        if (hidesPublishedStar(previous) != hidesPublishedStar(current)
+                || (previous != null && previous.icon) != (current != null && current.icon)
+                || sharedNameStatus(previous) != sharedNameStatus(current)) {
+            for (int i = 0; i < UserConfig.MAX_ACCOUNT_COUNT; i++) {
+                if (UserConfig.getInstance(i).isClientActivated()) {
+                    NotificationCenter.getInstance(i).postNotificationName(
+                            NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_EMOJI_STATUS);
+                }
+            }
+        }
     }
 
     private static void invalidateAppearance(long userId) {
@@ -586,6 +637,7 @@ public final class SharedLocalPremium {
     }
 
     public static void resumeSync(int currentAccount) {
+        ProfileDesignSync.resume(currentAccount);
         if (!NekoConfig.localPremium.Bool()) {
             revokeWhenLocalPremiumDisabled();
             return;
@@ -701,6 +753,77 @@ public final class SharedLocalPremium {
         return data;
     }
 
+    /** Independent public-design authorization: only the reviewed, exact session may PUT. */
+    static String profileDesignSessionBinding(int account, long owner) {
+        if (owner <= 0 || UserConfig.getInstance(account).getClientUserId() != owner) return "";
+        String token = prefs().getString("token_" + owner, "");
+        if (token.isEmpty()) return "";
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
+            StringBuilder binding = new StringBuilder();
+            for (byte b : digest) binding.append(Character.forDigit((b & 255) >>> 4, 16)).append(Character.forDigit(b & 15, 16));
+            return binding.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** A PUT acknowledgement alone is not proof that another client can read the design. */
+    interface ProfileDesignResult {
+        void done(boolean successful, String failure);
+    }
+
+    static void requestPublicProfileDesign(int account, long owner, String binding, JSONObject body,
+                                           java.util.function.BooleanSupplier stillCurrent, ProfileDesignResult result) {
+        String token = prefs().getString("token_" + owner, "");
+        if (token.isEmpty() || !binding.equals(profileDesignSessionBinding(account, owner))) {
+            result.done(false, "session");
+            return;
+        }
+        writes.execute(() -> {
+            boolean ok = false;
+            String failure = "session";
+            boolean writeAcked = false;
+            try {
+                // Recheck identity, exact session and intent after waiting on other writes.
+                if (UserConfig.getInstance(account).getClientUserId() == owner
+                        && token.equals(prefs().getString("token_" + owner, "")) && stillCurrent.getAsBoolean()) {
+                    JSONObject response = request(body == null ? "DELETE" : "PUT", PROFILE_DESIGN, token, body, 0);
+                    if (response == null || !response.optBoolean("ok") || response.optInt("profile_design_version") != 1) {
+                        failure = "ack";
+                    } else {
+                        writeAcked = true;
+                        // Same unauthenticated public GET used by anyone opening the profile.
+                        // Never send a token or read a private endpoint to verify publication.
+                        JSONObject publicRow = request("GET", "/v1/profiles/" + owner, null, null, 404);
+                        PublicProfileDesign published = PublicProfileDesign.decode(publicRow);
+                        PublicProfileDesign expected = PublicProfileDesign.decode(body);
+                        ok = body == null ? PublicProfileDesign.isAbsent(publicRow)
+                                : expected != null && expected.equals(published);
+                        failure = ok ? "" : "readback";
+                    }
+                }
+            } catch (HttpError e) {
+                if (!writeAcked) clearUnauthorizedToken(owner, token, e);
+                failure = switch (e.status) {
+                    case 401 -> writeAcked ? "blocked" : "session";
+                    case 403 -> "blocked";
+                    case 404, 405 -> "unsupported";
+                    case 400 -> "invalid";
+                    default -> "server";
+                };
+            } catch (Exception e) {
+                failure = "network";
+            }
+            boolean success = ok;
+            final String lastFailure = failure;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (success) invalidateAppearance(owner);
+                result.done(success, lastFailure);
+            });
+        });
+    }
+
     public static boolean hasGiftSession(int account) {
         long userId = UserConfig.getInstance(account).getClientUserId();
         return userId > 0 && !prefs().getString("token_" + userId, "").isEmpty();
@@ -749,9 +872,35 @@ public final class SharedLocalPremium {
         void done(JSONObject data, String error);
     }
 
-    public static void requestGifts(int account, String path, JSONObject body, boolean authenticated, GiftResult result) {
-        if (!path.startsWith("/v1/gifts/")) throw new IllegalArgumentException("Invalid gift path");
-        requestForAccount(account, path, body, authenticated, result);
+    public static void requestSealPreferences(int account, long after, GiftResult result) {
+        requestForAccount(account, "/v1/seals/preferences?after=" + after + "&profile_limit=4", null, false, result);
+    }
+
+    public static void requestSealShowcases(int account, long after, GiftResult result) {
+        requestForAccount(account, "/v1/seals/showcases?after=" + after + "&orbit_limit=8", null, false, result);
+    }
+
+    public static void selectSealShowcase(int account, JSONObject body, GiftResult result) {
+        requestForAccount(account, "/v1/seals/showcases/me?orbit_limit=8", body, true, result);
+    }
+
+    public static void selectSeal(int account, JSONObject body, GiftResult result) {
+        requestForAccount(account, "/v1/seals/me", body, true, result);
+    }
+
+    public static void requestNewYearGrants(int account, long after, GiftResult result) {
+        requestForAccount(account, "/v1/seals/new-year?after=" + after, null, false, result);
+    }
+
+    public static void claimNewYearGrant(int account, GiftResult result) {
+        requestForAccount(account, "/v1/seals/new-year/claim", new JSONObject(), true, result);
+    }
+
+    public static void requestSealTransfers(int account, String action, JSONObject body, GiftResult result) {
+        if (!(("proof".equals(action) || "inbox".equals(action)) && body == null)
+                && !(("offer".equals(action) || "accept".equals(action) || "decline".equals(action) || "cancel".equals(action)) && body != null))
+            throw new IllegalArgumentException("Invalid seal transfer operation");
+        requestForAccount(account, "/v1/seals/transfers/" + action, body, !"proof".equals(action), result);
     }
 
     static void requestReactions(int account, long peer, JSONObject body, GiftResult result) {
@@ -765,7 +914,10 @@ public final class SharedLocalPremium {
             result.done(null, "unauthorized");
             return;
         }
-        (body == null ? reads : writes).execute(() -> {
+        ExecutorService executor = !authenticated && "/v1/seals/transfers/proof".equals(path)
+                ? sealProofReads : !authenticated && path.startsWith("/v1/seals/showcases?")
+                ? sealShowcaseReads : body == null ? reads : writes;
+        executor.execute(() -> {
             JSONObject data = null;
             String error = null;
             try {

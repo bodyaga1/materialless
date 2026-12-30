@@ -189,7 +189,6 @@ public class FilterTabsView extends FrameLayout implements NotificationCenter.No
                 counterResultWidth = !isDefault && isEditing ? dp(TAB_COUNTER_HEIGHT - 5) + (NekoConfig.tabsTitleType.Int() != NekoXConfig.TITLE_TYPE_ICON ? dp(6) : 0) : 0;
             }
             width += counterResultWidth;
-            if (materialFolderButtons) width += dp(18);
 
             return Math.max(dp(16), width);
         }
@@ -386,7 +385,7 @@ public class FilterTabsView extends FrameLayout implements NotificationCenter.No
                     : currentTab.id == id2 && changingSelection ? 1f - animatingIndicatorProgress : 0f;
             final float selected = Math.max(0f, Math.min(1f, selection));
             final int folderSurface = materialFolderButtons
-                    ? app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider) | 0xff000000 : 0;
+                    ? app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider) | 0xff000000 : 0;
             final int folderAccent = materialFolderButtons ? Theme.getColor(Theme.key_chat_messagePanelSend, resourcesProvider) | 0xff000000 : 0;
             final int activeInk = materialFolderButtons ? app.exteraless.settingslist.ExpressiveStyle.ink(folderAccent) : 0;
             if (currentTab.id == id1) {
@@ -469,19 +468,6 @@ public class FilterTabsView extends FrameLayout implements NotificationCenter.No
                 tabWidth = currentTab.iconWidth + currentTab.titleWidth + ((countWidth != 0 && !animateCounterRemove) ? countWidth + dp(6 * (counterText != null ? 1.0f : editingStartAnimationProgress)) : 0);
             }
             float textX = ((getMeasuredWidth() - tabWidth) / 2f) + currentTab.iconWidth;
-            final float checkProgress = materialFolderButtons ? selected * (1f - editingStartAnimationProgress) : 0f;
-            int folderContentSave = -1;
-            if (checkProgress > 0f) {
-                float checkWidth = dp(18) * checkProgress;
-                float checkX = (getMeasuredWidth() - tabWidth - checkWidth) / 2f + dp(5);
-                float checkY = getHeight() / 2f;
-                folderCheckPaint.setColor(activeInk);
-                folderCheckPaint.setAlpha(Math.round(255 * checkProgress));
-                canvas.drawLine(checkX - dp(3), checkY, checkX + dp(1), checkY + dp(4), folderCheckPaint);
-                canvas.drawLine(checkX + dp(1), checkY + dp(4), checkX + dp(7), checkY - dp(4), folderCheckPaint);
-                folderContentSave = canvas.save();
-                canvas.translate(checkWidth / 2f, 0);
-            }
             if (animateTextX) {
                 textX = textX * changeProgress + animateFromTextX * (1f - changeProgress);
             }
@@ -698,7 +684,6 @@ public class FilterTabsView extends FrameLayout implements NotificationCenter.No
                     canvas.drawLine(rect.centerX() - side, rect.centerY() + side, rect.centerX() + side, rect.centerY() - side, deletePaint);
                 }
             }
-            if (folderContentSave >= 0) canvas.restoreToCount(folderContentSave);
             if (reorderEnabled && editingAnimationProgress != 0) {
                 canvas.restore();
             }
@@ -1104,8 +1089,6 @@ public class FilterTabsView extends FrameLayout implements NotificationCenter.No
         deletePaint.setStyle(Paint.Style.STROKE);
         deletePaint.setStrokeCap(Paint.Cap.ROUND);
         deletePaint.setStrokeWidth(dp(1.5f));
-        folderCheckPaint.setStrokeWidth(dp(1.8f));
-        folderCheckPaint.setStrokeCap(Paint.Cap.ROUND);
 
         selectorDrawable = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, null);
         float rad = AndroidUtilities.dpf2(14);
@@ -1503,7 +1486,6 @@ public class FilterTabsView extends FrameLayout implements NotificationCenter.No
         invalidate();
     }
     private final Paint solidFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint folderCheckPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF solidFillRect = new RectF();
 
     public void setSolidFill(boolean value) {
@@ -1954,7 +1936,7 @@ public class FilterTabsView extends FrameLayout implements NotificationCenter.No
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         if (solidFill && !materialFolderButtons) {
-            final int color = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider);
+            final int color = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider);
             solidFillPaint.setColor(color);
             solidFillRect.set(dp(6.666f), dp(6.666f), getWidth() - dp(6.666f), getHeight() - dp(6.666f));
             final float r = Math.min(solidFillRect.height() / 2f, AndroidUtilities.dpf2(com.exteragram.messenger.ExteraConfig.getPillRadius(16)) + dp(2.5f));

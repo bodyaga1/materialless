@@ -1,4 +1,4 @@
-"""The solid Material picker must not register an unused live blur drawable."""
+"""The Material copy capsule must not add another surface or unused live blur."""
 import subprocess
 from pathlib import Path
 
@@ -18,9 +18,9 @@ class ShareAlert {
  record Solid(int radius,int color) {}
  static class BlurredBackgroundDrawable { int pad,radius; void setPadding(int p){pad=p;}void setRadius(int r){radius=r;} }
  static class BlurredBackgroundProviderImpl { static int calls; static Object inputFieldShareAlert(Object provider){calls++;return provider;} }
- static class Picker { Object bg; int pad; void setBackground(Object b){bg=b;}void setPadding(int l,int t,int r,int b){if(l!=t||t!=r||r!=b)throw new AssertionError();pad=l;} }
+ static class Picker { Object bg; int pad, padV; void setBackground(Object b){bg=b;}void setBackgroundColor(int color){bg=color;}void setPadding(int l,int t,int r,int b){if(l!=r||t!=b)throw new AssertionError();pad=l;padV=t;} }
  static class Factory { int registrations; BlurredBackgroundDrawable create(Picker v,Object provider){registrations++;return new BlurredBackgroundDrawable();} }
- final Object resourcesProvider = new Object();final Factory iBlur3FactoryLiquidGlass = new Factory(); Picker pickerBottomLayout = new Picker();
+ boolean materialShareLink; final Object resourcesProvider = new Object();final Factory iBlur3FactoryLiquidGlass = new Factory(); Picker pickerBottomLayout = new Picker();
  int getThemedColor(int key){return 0x85e2a2b3;}
  static int dp(int d){return d*2;}
  void build(){ // BRANCH
@@ -32,6 +32,9 @@ class ShareAlert {
    BuiltInFeatures.redesign=false;a.build();
    if(!(a.pickerBottomLayout.bg instanceof BlurredBackgroundDrawable d)||d.pad!=18||d.radius!=44||a.pickerBottomLayout.pad!=18)throw new AssertionError("classic glass surface changed");
    if(a.iBlur3FactoryLiquidGlass.registrations!=1||BlurredBackgroundProviderImpl.calls!=1)throw new AssertionError("classic exactly one blur");
+   a.materialShareLink=true;BuiltInFeatures.redesign=true;a.build();
+   if(a.pickerBottomLayout.bg!=null||a.pickerBottomLayout.pad!=32||a.pickerBottomLayout.padV!=12)throw new AssertionError("Material footer should be transparent with unchanged inner margins");
+   if(a.iBlur3FactoryLiquidGlass.registrations!=1||BlurredBackgroundProviderImpl.calls!=1)throw new AssertionError("Material footer registers hidden blur");
    a.pickerBottomLayout=null;a.build();if(a.iBlur3FactoryLiquidGlass.registrations!=1)throw new AssertionError("absent picker cannot allocate blur");
  }
 }

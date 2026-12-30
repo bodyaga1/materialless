@@ -31,6 +31,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
+import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 
@@ -58,24 +59,26 @@ public class ReactedHeaderView extends FrameLayout {
 
     private Consumer<List<UserSeen>> seenCallback;
 
-    public ReactedHeaderView(@NonNull Context context, int currentAccount, MessageObject message, long dialogId) {
+    public ReactedHeaderView(@NonNull Context context, int currentAccount, MessageObject message, long dialogId, Theme.ResourcesProvider resourcesProvider) {
         super(context);
         this.currentAccount = currentAccount;
         this.message = message;
         this.dialogId = dialogId;
 
-        flickerLoadingView = new FlickerLoadingView(context);
+        flickerLoadingView = new FlickerLoadingView(context, resourcesProvider);
         flickerLoadingView.setColors(Theme.key_actionBarDefaultSubmenuBackground, Theme.key_listSelector, -1);
         flickerLoadingView.setViewType(FlickerLoadingView.MESSAGE_SEEN_TYPE);
+        flickerLoadingView.setAlignMessageMenuColumns(true);
         flickerLoadingView.setIsSingleCell(false);
         addView(flickerLoadingView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT));
 
         titleView = new TextView(context);
-        ThemeBind.textColor(titleView, Theme.key_actionBarDefaultSubmenuItem);
+        ThemeBind.textColor(titleView, Theme.key_actionBarDefaultSubmenuItem, resourcesProvider);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
         titleView.setLines(1);
+        titleView.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
-        addView(titleView, LayoutHelper.createFrameRelatively(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL, 40, 0, 62, 0));
+        addView(titleView, LayoutHelper.createFrameRelatively(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL, ActionBarMenuSubItem.MENU_LABEL_INSET_DP, 0, 62, 0));
 
         avatarsImageView = new AvatarsImageView(context, false);
         avatarsImageView.setStyle(AvatarsDrawable.STYLE_MESSAGE_SEEN);
@@ -83,19 +86,19 @@ public class ReactedHeaderView extends FrameLayout {
         addView(avatarsImageView, LayoutHelper.createFrameRelatively(24 + 12 + 12 + 8, LayoutHelper.MATCH_PARENT, Gravity.END | Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
 
         iconView = new ImageView(context);
-        addView(iconView, LayoutHelper.createFrameRelatively(24, 24, Gravity.START | Gravity.CENTER_VERTICAL, 11, 0, 0, 0));
+        addView(iconView, LayoutHelper.createFrameRelatively(24, 24, Gravity.START | Gravity.CENTER_VERTICAL, ActionBarMenuSubItem.MENU_ICON_INSET_DP, 0, 0, 0));
         Drawable drawable = ContextCompat.getDrawable(context, R.drawable.msg_reactions).mutate();
-        ThemeBind.drawableColorFilter(this, drawable, Theme.key_actionBarDefaultSubmenuItemIcon, PorterDuff.Mode.MULTIPLY);
+        ThemeBind.drawableColorFilter(this, drawable, Theme.key_actionBarDefaultSubmenuItemIcon, resourcesProvider, PorterDuff.Mode.MULTIPLY);
         iconView.setImageDrawable(drawable);
         iconView.setVisibility(View.GONE);
 
         reactView = new BackupImageView(context);
-        addView(reactView, LayoutHelper.createFrameRelatively(24, 24, Gravity.START | Gravity.CENTER_VERTICAL, 11, 0, 0, 0));
+        addView(reactView, LayoutHelper.createFrameRelatively(24, 24, Gravity.START | Gravity.CENTER_VERTICAL, ActionBarMenuSubItem.MENU_ICON_INSET_DP, 0, 0, 0));
 
         titleView.setAlpha(0);
         avatarsImageView.setAlpha(0);
 
-        setBackground(Theme.getSelectorDrawable(false));
+        setBackground(Theme.getSelectorDrawable(false, resourcesProvider));
     }
 
     public void setSeenCallback(Consumer<List<UserSeen>> seenCallback) {
@@ -355,7 +358,7 @@ public class ReactedHeaderView extends FrameLayout {
             default:
                 tX = 0;
         }
-        avatarsImageView.setTranslationX(LocaleController.isRTL ? AndroidUtilities.dp(12) : tX);
+        avatarsImageView.setTranslationX(LocaleController.isRTL ? AndroidUtilities.dp(8) : tX);
 
         avatarsImageView.commitTransition(false);
         titleView.animate().alpha(1f).setDuration(220).start();

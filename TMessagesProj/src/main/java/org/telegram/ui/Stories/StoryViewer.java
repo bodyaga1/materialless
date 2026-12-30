@@ -62,6 +62,7 @@ import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.FileStreamLoadOperation;
 import org.telegram.messenger.ImageReceiver;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
@@ -1070,7 +1071,8 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                                 if (videoDuration > 0) {
                                     final float x = ev.getX();
                                     final float wasSeek = currentPlayerScope.player.currentSeek;
-                                    final float nowSeek = currentPlayerScope.player.seek((x - lastTouchX) / dp(220), videoDuration);
+                                    final float direction = peerView.useMaterialStoryLayout() && LocaleController.isRTL ? -1f : 1f;
+                                    final float nowSeek = currentPlayerScope.player.seek(direction * (x - lastTouchX) / dp(220), videoDuration);
                                     if ((int) (nowSeek * 10) != (int) (wasSeek * 10)) {
                                         try {
                                             if (!NekoConfig.disableVibration.Bool()) peerView.performHapticFeedback(9, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
@@ -1223,12 +1225,6 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                     NotificationCenter.getInstance(currentAccount).removeObserver(StoryViewer.this, NotificationCenter.storyDeleted);
                 }
 
-                @Override
-                protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                    ((LayoutParams) volumeControl.getLayoutParams()).topMargin = AndroidUtilities.statusBarHeight - dp(2);
-                    volumeControl.getLayoutParams().height = dp(2);
-                    super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-                }
             };
         }
 
@@ -1308,9 +1304,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                         storiesViewPager.setTranslationY((selfStoryViewsView.toY - pivotY) * progressHalf);
 
                     }
-                    if (peerStoriesView != null) {
-                        volumeControl.setTranslationY(peerStoriesView.getY() + peerStoriesView.storyContainer.getY() - volumeControl.getTop() - dp(4));
-                    }
+                    volumeControl.alignTo(peerStoriesView);
                     super.dispatchDraw(canvas);
                   // canvas.drawRect(0, pivotY, getMeasuredWidth(), pivotY + 1, Theme.DEBUG_RED);
                 }
@@ -1764,8 +1758,8 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             liveView.setVisibility(View.GONE);
             aspectRatioFrameLayout.addView(liveView);
 
-            volumeControl = new StoriesVolumeControl(context);
-            containerView.addView(volumeControl, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, 0, 4, 0, 4, 0));
+            volumeControl = new StoriesVolumeControl(context, resourcesProvider);
+            containerView.addView(volumeControl, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, StoriesVolumeControl.HEIGHT_DP, Gravity.TOP));
         }
         if (liveView != null) {
             liveView.setAccount(currentAccount);

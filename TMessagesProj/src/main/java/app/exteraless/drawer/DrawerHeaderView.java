@@ -77,6 +77,10 @@ public class DrawerHeaderView extends FrameLayout {
     private final ImageView proxyIcon;
     private final AnimatedTextView proxyTextView;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable premiumStatusDrawable;
+    private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable supporterSeal;
+    private final app.exteraless.badges.BadgesRepository.Listener supporterBadgesChanged = () -> {
+        if (isAttachedToWindow()) updateUserInfo();
+    };
 
     private boolean chevronExpanded;
     private int lastProxyState = -1;
@@ -86,6 +90,8 @@ public class DrawerHeaderView extends FrameLayout {
     private Runnable onNavigateToProfile;
     private Runnable onProxyClick;
     private Runnable onStatusClick;
+    private Runnable onSupporterClick;
+    private long displayedSealId;
     private Runnable onThemeToggle;
     private Runnable onThemeToggleLongClick;
 
@@ -183,6 +189,10 @@ public class DrawerHeaderView extends FrameLayout {
                 Gravity.LEFT | Gravity.TOP, 16.0f, 0.0f, 64.0f, 0.0f));
 
         premiumStatusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(nameView, AndroidUtilities.dp(22.0f));
+        supporterSeal = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(nameView, AndroidUtilities.dp(22.0f));
+        nameView.setRightDrawable2OnClick(v -> {
+            if (onSupporterClick != null) onSupporterClick.run();
+        });
         nameView.setRightDrawable(premiumStatusDrawable);
         nameView.setRightDrawableOnClick(v -> {
             if (onStatusClick != null) {
@@ -239,6 +249,12 @@ public class DrawerHeaderView extends FrameLayout {
         this.onStatusClick = onStatusClick;
     }
 
+    public long getDisplayedSealId() { return displayedSealId; }
+
+    public void setOnSupporterClick(Runnable onSupporterClick) {
+        this.onSupporterClick = onSupporterClick;
+    }
+
     public void setOnThemeToggle(Runnable onThemeToggle) {
         this.onThemeToggle = onThemeToggle;
     }
@@ -281,6 +297,9 @@ public class DrawerHeaderView extends FrameLayout {
         final int account = UserConfig.selectedAccount;
         final TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
         if (user == null) {
+            displayedSealId = 0;
+            supporterSeal.set((Drawable) null, false);
+            nameView.setRightDrawable2(null);
             return;
         }
         avatarDrawable.setInfo(account, user);
@@ -303,8 +322,9 @@ public class DrawerHeaderView extends FrameLayout {
             subtitleView.setText(PhoneFormat.getInstance().format("+" + user.phone));
         }
 
-        final long emojiStatusId = DialogObject.getEmojiStatusDocumentId(user.emoji_status);
-        final boolean premium = MessagesController.getInstance(account).isPremiumUser(user);
+        final TLRPC.EmojiStatus displayStatus = app.exteraless.premium.SharedLocalPremium.nameStatus(user);
+        final long emojiStatusId = DialogObject.getEmojiStatusDocumentId(displayStatus);
+        final boolean premium = app.exteraless.premium.SharedLocalPremium.showNameStar(user);
         final int statusColor = Theme.getColor(COLOR_KEY_STATUS);
         if (emojiStatusId != 0) {
             premiumStatusDrawable.set(emojiStatusId, true);
@@ -313,9 +333,22 @@ public class DrawerHeaderView extends FrameLayout {
         } else {
             premiumStatusDrawable.set((Drawable) null, true);
         }
-        premiumStatusDrawable.setParticles(DialogObject.isEmojiStatusCollectible(user.emoji_status), true);
+        premiumStatusDrawable.setParticles(DialogObject.isEmojiStatusCollectible(displayStatus), true);
         premiumStatusDrawable.setColor(statusColor);
         nameView.setRightDrawable(emojiStatusId != 0 || premium ? premiumStatusDrawable : null);
+        supporterSeal.setCurrentAccount(account);
+        app.exteraless.badges.SupporterBadge seal = user.scam || user.fake || user.verified ? null
+                : app.exteraless.badges.BadgesRepository.INSTANCE.firstCollectible(user.id);
+        if (seal != null) {
+            displayedSealId = seal.kind.displayId;
+            app.exteraless.badges.SupporterSealDrawable.set(nameView, supporterSeal,
+                    displayedSealId, false);
+            nameView.setRightDrawable2(supporterSeal);
+        } else {
+            displayedSealId = 0;
+            supporterSeal.set((Drawable) null, false);
+            nameView.setRightDrawable2(null);
+        }
 
         updateProxyStatus();
     }
@@ -370,6 +403,9 @@ public class DrawerHeaderView extends FrameLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         premiumStatusDrawable.attach();
+        supporterSeal.attach();
+        app.exteraless.badges.BadgesRepository.INSTANCE.addListener(supporterBadgesChanged);
+        updateUserInfo();
         if (themeToggleView.isPlaying() || DialogsActivity.switchingTheme) {
             return;
         }
@@ -380,6 +416,8 @@ public class DrawerHeaderView extends FrameLayout {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         premiumStatusDrawable.detach();
+        supporterSeal.detach();
+        app.exteraless.badges.BadgesRepository.INSTANCE.removeListener(supporterBadgesChanged);
     }
 
     // ---- переключатель темы ----

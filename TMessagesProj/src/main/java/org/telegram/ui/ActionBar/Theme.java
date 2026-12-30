@@ -2214,10 +2214,23 @@ public class Theme {
             return Theme.chat_animatedEmojiTextColorFilter;
         }
 
+        /** Rendering-only override owned by the active chat; ordinary providers inherit the app. */
+        default app.exteraless.chats.LocalChatAppearance localChatAppearance() {
+            return app.exteraless.chats.LocalChatAppearance.DEFAULT;
+        }
+
         /** A chat's provider answers for its dialog, see SharedConfig#isCompactMode(int, long). */
         default boolean isCompactMode() {
             return SharedConfig.compactMode;
         }
+    }
+
+    public static app.exteraless.chats.LocalChatAppearance getLocalChatAppearance(ResourcesProvider provider) {
+        return provider == null ? app.exteraless.chats.LocalChatAppearance.DEFAULT : provider.localChatAppearance();
+    }
+
+    public static int getChatBubbleRadius(ResourcesProvider provider) {
+        return getLocalChatAppearance(provider).bubbleRadius(SharedConfig.bubbleRadius);
     }
 
     public static boolean isCompactMode(ResourcesProvider resourcesProvider) {

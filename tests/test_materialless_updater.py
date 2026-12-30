@@ -102,7 +102,7 @@ public class CenteredProfileGeometryTest {
 
     def test_profile_gift_orbit_drag_transfers_impulse_and_stays_in_bounds(self):
         orbit = (JAVA / "org/telegram/ui/Stars/ProfileGiftOrbit.java").read_text(encoding="utf-8")
-        self.run_java("ProfileGiftOrbitTest", orbit.replace("package org.telegram.ui.Stars;", "") + """
+        self.run_java("ProfileGiftOrbitTest", orbit.replace("package org.telegram.ui.Stars;", "").replace("public final class ProfileGiftOrbit", "final class ProfileGiftOrbit") + """
 public class ProfileGiftOrbitTest {
     public static void main(String[] args) {
         ProfileGiftOrbit.Body held = new ProfileGiftOrbit.Body();
@@ -404,7 +404,7 @@ public class SaveHeaderTest {
         harness = (ROOT / "tests/updater/MessageMotionLayersTest.java").read_text(encoding="utf-8")
         self.run_java("MessageMotionLayersTest", harness.replace("// PRODUCTION_INVALIDATE", invalidate))
         self.assertIn("invalidateMessageLayers(view);", java_block(source, "private static void settle("))
-        self.assertIn("a.addUpdateListener(animation -> invalidateMessageLayers(view))", java_block(source, "public static void play("))
+        self.assertIn("a.addUpdateListener(animation -> invalidateMessageLayers(view))", java_block(source, "private static void play("))
 
     def test_motion_blur_frame_lifecycle(self):
         source = (JAVA / "app/exteraless/appearance/ScrollBlur.java").read_text(encoding="utf-8")
@@ -429,7 +429,9 @@ public class SaveHeaderTest {
         style = style[style.index('public final class PlateStyle'):].replace('public final class', 'static final class', 1)
         style = style[:style.index('    public static Drawable header(')] + style[style.index('    public PlateStyle('):]
         factory = source[source.index('    public static void setGlassFactory('):source.index('    /** Цвет поверхности')]
-        self.run_java("InputPlateBlurTest", harness.replace("// PRODUCTION_DRAW", style + factory + draw))
+        from java_source import java_block
+        supports = java_block(source, "private static boolean supports(")
+        self.run_java("InputPlateBlurTest", harness.replace("// PRODUCTION_DRAW", style + factory + supports + draw))
 
     def test_anonymous_sticker_upload_does_not_mutate_cached_metadata(self):
         source = (JAVA / "app/exteraless/features/UnlinkedStickers.java").read_text(encoding="utf-8")
@@ -578,7 +580,9 @@ public class SaveHeaderTest {
             rows += source[search_start:search_end]
         rows += java_block(source, "public static MateriallessSettingsActivity forRow(")
         for name in ("private static String musicPlayerStyleTitle(", "private static String[] musicPlayerStyleNames(",
-                     "private void chooseMusicPlayerStyle("):
+                     "private void showInterfaceChoice(", "private void chooseMusicPlayerStyle(", "private void chooseCardSize(",
+                     "private void chooseScrollBlurStrength(", "private void choosePlateStyle(", "private void chooseSplashSpeed(",
+                     "private static String longRoundMinuteLabel("):
             rows += java_block(source, name)
         rows = rows.replace("getParentLayout()", "layout()")
         harness = (ROOT / "tests/updater/SettingsNavigationTest.java").read_text(encoding="utf-8")
@@ -594,6 +598,17 @@ public class SaveHeaderTest {
                 "org/telegram/messenger/NotificationCenter.java": "package org.telegram.messenger;public class NotificationCenter {public static int localFolderIconsChanged=1;public static NotificationCenter getInstance(int a){return new NotificationCenter();}public void postNotificationName(int id){}}",
                 "org/telegram/messenger/MediaDataController.java": "package org.telegram.messenger;public class MediaDataController {public static MediaDataController getInstance(int a){return new MediaDataController();}public void buildShortcuts(){}}",
                 "android/os/Build.java": 'package android.os;public class Build {public static final class VERSION {public static int SDK_INT=37;}public static String MANUFACTURER="Nothing";}',
+                "app/exteraless/badges/NewYearAnnouncement.java": "package app.exteraless.badges;public class NewYearAnnouncement {public static boolean canPreview(int account){return false;}public static void showPreview(Object fragment){throw new AssertionError(\"Non-owner preview\");}}",
+                "app/exteraless/settingslist/ExpressiveChoiceSheet.java": """
+package app.exteraless.settingslist;
+import java.util.function.IntConsumer;
+public class ExpressiveChoiceSheet {
+    public record Choice(String[] options, int selected, IntConsumer click) {}
+    public static Choice create(Object context, Object provider, CharSequence title, String[] names, int selected, IntConsumer onChoice) {
+        return new Choice(names, selected, onChoice);
+    }
+}
+""",
                 "org/telegram/ui/Components/AlertsCreator.java": """
 package org.telegram.ui.Components;
 public class AlertsCreator {
@@ -605,10 +620,18 @@ public class AlertsCreator {
 }
 """,
             }
+            stubs["app/exteraless/settingslist/SettingsSectionStyle.java"] = (
+                JAVA / "app/exteraless/settingslist/SettingsSectionStyle.java").read_text(encoding="utf-8")
             # The real manager is outside this account-free JDK harness.
             rows = rows.replace("new app.exteraless.plugins.ui.PluginsActivity()", "new PluginManager()")
             rows = rows.replace("new app.exteraless.onboarding.MateriallessOnboardingActivity(true)", "new SetupWizard(true)")
             rows = rows.replace("app.exteraless.appearance.FloatingDockStudio", "FloatingDockStudio")
+            rows = rows.replace("app.exteraless.appearance.HeaderStylePicker", "HeaderStylePicker")
+            rows = rows.replace("app.exteraless.appearance.LaunchAnimationPicker", "LaunchAnimationPicker")
+            rows = rows.replace("app.exteraless.appearance.MaterialMotion", "MaterialMotion")
+            rows = rows.replace("app.exteraless.camera.LongRoundConfig", "LongRoundConfig")
+            rows = rows.replace("app.exteraless.badges.SupporterSheet", "SupporterSheet")
+            rows = rows.replace("app.exteraless.badges.SealCollectionActivity", "SealCollectionActivity")
             harness = harness.replace("static class Fragment {", "static class PluginManager extends Fragment {}\n    static class Fragment {")
             harness = harness.replace("instanceof app.exteraless.plugins.ui.PluginsActivity", "instanceof PluginManager")
             rows = rows.replace("R.drawable", "org.telegram.messenger.R.drawable").replace("NotificationCenter.", "org.telegram.messenger.NotificationCenter.")
@@ -621,14 +644,16 @@ public class AlertsCreator {
             self.run_java("SettingsNavigationTest", harness.replace("// PRODUCTION_ROWS", rows), *files)
 
     def test_about_identity_and_layout_follow_expressive_setting(self):
+        from java_source import java_block
         source = (JAVA / "app/exteraless/settings/MateriallessAboutActivity.java").read_text(encoding="utf-8")
         start = source.index("        if (BuiltInFeatures.expressiveSettings())")
         end = source.index("        listView =", start)
-        items_start = source.index("    private void fillItems(")
-        items_end = source.index("    private void refreshVersions(", items_start)
+        methods = "\n".join(java_block(source, signature) for signature in (
+            "private void fillItems(", "private FrameLayout createStatsCard(", "private void refreshStatsCard("
+        ))
         harness = (ROOT / "tests/updater/AboutModeTest.java").read_text(encoding="utf-8")
         self.run_java("AboutModeTest", harness.replace("// PRODUCTION_MODE", source[start:end])
-                      .replace("// PRODUCTION_ITEMS", source[items_start:items_end]))
+                      .replace("// PRODUCTION_ITEMS", methods))
 
 
 if __name__ == "__main__":

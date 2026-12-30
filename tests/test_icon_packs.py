@@ -127,3 +127,17 @@ def test_picker_owner(icon_classes, scenario):
 @pytest.mark.parametrize('scenario', ['preview', 'double', 'svg', 'worker', 'broken', 'oversize', 'null', 'empty'])
 def test_picker_paste(icon_classes, tmp_path, scenario):
     subprocess.run(['java', '-ea', '-cp', icon_classes, 'IconPasteTest', scenario], cwd=tmp_path, check=True, timeout=10)
+
+
+def test_plugins_search_uses_pack_aware_header_resource():
+    java = ROOT / "TMessagesProj/src/main/java"
+    plugins = (java / "app/exteraless/plugins/ui/PluginsActivity.java").read_text()
+    create = java_block(plugins, "public View createView(Context context)")
+    assert "addItem(MENU_SEARCH, R.drawable.outline_header_search)" in create
+    assert "R.drawable.ic_ab_search_solar" not in create
+    assert ".setIsSearchField(true)" in create
+    pack = (ICONS / "IconPack.java").read_text()
+    assert 'case "ic_ab_search": return "outline_header_search"' in pack
+    base = (ICONS / "BaseIconPacks.java").read_text()
+    assert "map.put(R.drawable.outline_header_search,     R.drawable.ic_ab_search_remix)" in base
+    assert "map.put(R.drawable.outline_header_search,     R.drawable.ic_ab_search_solar)" in base

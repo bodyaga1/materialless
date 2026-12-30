@@ -1087,6 +1087,31 @@ public class FloatingDockView extends LinearLayout {
     }
 
     // ---------------------------------------------------------------- отдельная кнопка поиска
+    /**
+     * Only the real, laid-out dock may replace the native search controls.
+     * A separate search button can become unavailable during its visibility
+     * animation; the capsule slot remains available when the scroller can reveal it.
+     */
+    public boolean hasUsableSearch() {
+        if (!attached || building || thumbnail != null || host instanceof PreviewHost
+                || FloatingDockConfig.num("search_placement") == 2
+                || !isAttachedToWindow() || !isShown() || !isEnabled()
+                || getWindowVisibility() != VISIBLE || getVisibility() != VISIBLE
+                || getWidth() <= 0 || getHeight() <= 0 || getAlpha() <= .5f) return false;
+        View stock = host.getStockView();
+        if (stock == null || stock.getVisibility() != VISIBLE || stock.getAlpha() <= .5f) return false;
+        if (search != null && Boolean.TRUE.equals(searchInteractive) && searchTarget > .5f
+                && searchProgress >= .98f && usableSearchView(search)) return true;
+        int index = keys.indexOf("search");
+        return index >= 0 && index < slots.size() && usableSearchView(slots.get(index).slot);
+    }
+
+    private static boolean usableSearchView(View view) {
+        return view != null && view.isAttachedToWindow() && view.isShown()
+                && view.getVisibility() == VISIBLE && view.isEnabled() && view.isClickable()
+                && view.getWidth() > 0 && view.getHeight() > 0 && view.getAlpha() > .5f;
+    }
+
     private void syncSearchInteraction() {
         if (search == null) {
             return;
@@ -1700,9 +1725,34 @@ public class FloatingDockView extends LinearLayout {
             return;
         }
         if (stockKeys.contains(key)) {
-            requestStockTab(key);
+            if ("settings".equals(key)) {
+                // The dock is also the only Settings entry on some layouts. Keep
+                // a native fragment route if its pager cannot accept navigation.
+                try {
+                    if (requestStockTab(key)) return;
+                } catch (RuntimeException error) {
+                    org.telegram.messenger.FileLog.e(error);
+                }
+                if (!"settings".equals(host.getSelectedStockKey())) openSettingsScreen();
+            } else {
+                requestStockTab(key);
+            }
         } else {
             runAction(key);
+        }
+    }
+
+    private void openSettingsScreen() {
+        if (!attached) return;
+        BaseFragment fragment = host.getFragment();
+        if (fragment == null || fragment.isFinished) return;
+        actionToken = new Object();
+        SettingsActivity settings = new SettingsActivity();
+        settings.setCurrentAccount(host.getCurrentAccount());
+        try {
+            fragment.presentFragment(settings);
+        } catch (RuntimeException error) {
+            org.telegram.messenger.FileLog.e(error);
         }
     }
 
@@ -1780,7 +1830,7 @@ public class FloatingDockView extends LinearLayout {
                 frag.presentFragment(new ContactsActivity(new Bundle()));
                 break;
             case "settings":
-                frag.presentFragment(new SettingsActivity());
+                openSettingsScreen();
                 break;
             case "profile": {
                 Bundle b = new Bundle();
@@ -2033,7 +2083,10 @@ public class FloatingDockView extends LinearLayout {
         e.id = actionKey;
         e.label = label != null ? label : labelOf(actionKey);
         e.icon = actionKey;
-        e.action = () -> performKey(k);
+        // Long-press Settings is an independent way into the same screen when
+        // the embedded pager is unavailable (e.g. the drawer hides Settings).
+        e.action = "settings".equals(k) && !(host instanceof PreviewHost)
+                ? this::openSettingsScreen : () -> performKey(k);
         return e;
     }
 

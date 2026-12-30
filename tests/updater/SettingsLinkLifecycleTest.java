@@ -18,8 +18,41 @@ public class SettingsLinkLifecycleTest {
         int last = -1;
         void scrollToPositionWithOffset(int pos, int offset) { last = pos; }
     }
+    static class UserConfig {
+        static int selectedAccount;
+        static class AccountSession { long userId=101; }
+        AccountSession session = new AccountSession();
+        AccountSession getAccountSession() { return session; }
+        boolean premium;
+        boolean isPremium(){return premium;}
+        boolean matchesAccountSession(AccountSession expected) { return session == expected && expected.userId > 0; }
+        long getClientUserId() { return session.userId; }
+    }
+    static class SettingsRowScroll {
+        final ListView list;
+        final Manager manager;
+        final IntSupplier position;
+        boolean cancelled;
+        SettingsRowScroll(ListView list, Manager manager, IntSupplier position) {
+            this.list=list;this.manager=manager;this.position=position;
+            list.highlightRowAfterLayout(() -> {
+                int row=cancelled ? -1 : position.getAsInt();
+                if (row>=0) manager.last=row;
+                return row;
+            });
+        }
+        void cancel(){cancelled=true;}
+    }
     static class Fragment {
-        boolean isFinished, inTransitionAnimation;
+        final UserConfig userConfig=new UserConfig();
+        int account;
+        int getCurrentAccount(){return account;}
+        UserConfig getUserConfig(){return userConfig;}
+        boolean isFinished, inTransitionAnimation, paused;
+        boolean isPaused(){return paused;}
+        void onPause(){paused=true;}
+        void clearViews(){}
+
         boolean isFinishing() { return false; }
         void onViewCreated(View v) {}
         void onTransitionAnimationEnd(boolean open, boolean backward) { inTransitionAnimation = false; }
@@ -69,9 +102,7 @@ public class SettingsLinkLifecycleTest {
         final int screen = SCREEN_HIDING;
         boolean hideAiExpanded, hideSettingsExpanded, hideReactionsExpanded, premiumElementsExpanded;
         final boolean premium;
-        OpenExteraChatsActivity(boolean premium) { this.premium = premium; updateRows(); }
-        OpenExteraChatsActivity getUserConfig() { return this; }
-        boolean isPremium() { return premium; }
+        OpenExteraChatsActivity(boolean premium) { this.premium = premium; userConfig.premium=premium; updateRows(); }
         @Override protected void updateRows() {
             rowCount = 0;
             rowMap.clear(); rowMapReverse.clear();
@@ -178,6 +209,15 @@ public class SettingsLinkLifecycleTest {
                 expect(screen.layoutManager.last==-1);
                 screen.onTransitionAnimationEnd(true,false); screen.listView.layout();
                 expect(screen.layoutManager.last==2 && screen.listView.pending.getAsInt()==2 && unknown[0]==0); break;
+            case "account":
+                screen.scrollToRow("inputPlate",failure);
+                screen.userConfig.session=new UserConfig.AccountSession();
+                screen.listView.layout();
+                expect(screen.layoutManager.last==-1&&unknown[0]==0);break;
+            case "pause":
+                screen.scrollToRow("inputPlate",failure);
+                screen.onPause();screen.listView.layout();
+                expect(screen.layoutManager.last==-1&&unknown[0]==0);break;
             case "latest":
                 screen.scrollToRow("gone",failure); screen.scrollToRow("inputPlate",failure); screen.listView.layout();
                 expect(unknown[0]==0 && screen.layoutManager.last==2); break;

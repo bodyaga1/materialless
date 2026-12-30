@@ -1,7 +1,7 @@
 public class InputPlateBlurTest {
     static class View { void invalidate(){} }
     static class ChatActivityEnterView extends View {
-        boolean inParent;
+        boolean inParent, isStories;
         boolean hasForwardPlateInParent(){return inParent;}
         int getWidth(){return 900;} int getHeight(){return 120;}
     }
@@ -76,6 +76,10 @@ public class InputPlateBlurTest {
         drawPlate(view,c);
         expect(normal.glass.draws==1&&state(view).plateDrawable.draws==0,"double forward plate");
         view.inParent=false;
+        view.isStories=true;
+        drawPlate(view,c);
+        expect(normal.glass.draws==1&&state(view).plateDrawable.draws==0,"global chat plate must never draw on story reply");
+        view.isStories=false;
         BuiltInFeatures.blur=false;
         drawPlate(view,c);
         expect(normal.glass.draws==1&&state(view).plateDrawable.draws==1,"disabled blur");

@@ -102,12 +102,15 @@ public final class ChatCardStyle {
     }
 
     public static int backdropColor(Theme.ResourcesProvider provider) {
-        final int background = Theme.getColor(Theme.key_windowBackgroundWhite, provider);
-        if (!hasCustomBackdrop()) return background;
+        return backdropColor(provider, hasCustomBackdrop() ? getBackdropPreset() : BACKDROP_THEME);
+    }
 
+    /** Preview a preset without changing the saved setting. */
+    public static int backdropColor(Theme.ResourcesProvider provider, int preset) {
+        final int background = Theme.getColor(Theme.key_windowBackgroundWhite, provider);
         final boolean dark = ColorUtils.calculateLuminance(background) < .5;
         final int neutral = dark ? android.graphics.Color.BLACK : android.graphics.Color.WHITE;
-        switch (getBackdropPreset()) {
+        switch (preset) {
             case BACKDROP_NEUTRAL:
                 return ColorUtils.blendARGB(background, neutral, .24f);
             case BACKDROP_TONAL:
@@ -116,7 +119,7 @@ public final class ChatCardStyle {
                 final int tinted = ColorUtils.blendARGB(background, colors.primaryContainer, .07f);
                 final double baseLightness = ColorUtils.calculateLuminance(background);
                 final double tintLightness = ColorUtils.calculateLuminance(tinted);
-                final double midpoint = (baseLightness + ColorUtils.calculateLuminance(cardColor(provider))) * .5;
+                final double midpoint = (baseLightness + ColorUtils.calculateLuminance(cardColor(provider, preset))) * .5;
                 return (dark ? tintLightness <= midpoint : tintLightness >= midpoint) ? tinted : background;
             case BACKDROP_CONTRAST:
                 return ColorUtils.blendARGB(background, neutral, .55f);
@@ -129,7 +132,7 @@ public final class ChatCardStyle {
     public static void applyMargins(View view) {
         final ViewGroup.LayoutParams lp = view.getLayoutParams();
         if (lp instanceof ViewGroup.MarginLayoutParams) {
-            final int side = ChatHeaderUiHelper.getEdgeMargin();
+            final int side = ChatHeaderUiHelper.getInputEdgeMargin();
             final int gap = AndroidUtilities.dp(GAP_DP);
             ((ViewGroup.MarginLayoutParams) lp).setMargins(side, gap, side, gap);
         }
@@ -137,11 +140,81 @@ public final class ChatCardStyle {
 
     /** Цвет плитки: фон списка, чуть сдвинутый к цвету текста (светлее на тёмной теме, темнее на светлой). */
     public static int cardColor(Theme.ResourcesProvider resourcesProvider) {
+        return cardColor(resourcesProvider, getBackdropPreset());
+    }
+
+    public static int cardColor(Theme.ResourcesProvider resourcesProvider, int preset) {
         final int bg = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
         final int fg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
-        int preset = getBackdropPreset();
         float separation = preset == BACKDROP_CONTRAST ? .17f : preset == BACKDROP_THEME ? .07f : .11f;
         return ColorUtils.blendARGB(bg, fg, separation);
+    }
+
+    /** Tonal pinned surface, constrained by the real theme's text contrast. */
+    public static int pinnedCardColor(Theme.ResourcesProvider provider) {
+        final int base = cardColor(provider);
+        final int accent = Theme.getColor(Theme.key_chats_unreadCounter, provider);
+        final int toned = contrastSafeTone(base, accent, provider, PINNED_TONE_STRENGTHS);
+        if (toned != base) return toned;
+        // A theme may use the same accent for small text; choose a lighter/darker neutral
+        // tint of that hue when blending the full accent would reduce its existing contrast.
+        final int background = Theme.getColor(Theme.key_windowBackgroundWhite, provider);
+        return contrastSafeTone(base, ColorUtils.blendARGB(background, accent, .08f), provider,
+                PINNED_FALLBACK_STRENGTHS);
+    }
+
+    private static final float[] PINNED_TONE_STRENGTHS = {.28f, .20f, .12f, .06f};
+    private static final float[] PINNED_FALLBACK_STRENGTHS = {1f, .5f, .25f};
+    private static final float[] PINNED_SELECTION_STRENGTHS = {.13f, .08f, .04f};
+
+    public static int pinnedSelectionColor(int base, Theme.ResourcesProvider provider) {
+        return contrastSafeTone(base, Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, provider),
+                provider, PINNED_SELECTION_STRENGTHS);
+    }
+
+    private static int contrastSafeTone(int base, int target, Theme.ResourcesProvider provider, float[] strengths) {
+        final int name = Theme.getColor(Theme.key_chats_name, provider);
+        final int preview = Theme.getColor(Theme.key_chats_message, provider);
+        final int date = Theme.getColor(Theme.key_chats_date, provider);
+        final int sender = Theme.getColor(Theme.key_chats_nameMessage_threeLines, provider);
+        final int typing = Theme.getColor(Theme.key_chats_actionMessage, provider);
+        final int unreadDate = Theme.getColor(Theme.key_telegram_color_text, provider);
+        final int secret = Theme.getColor(Theme.key_chats_secretName, provider);
+        for (float amount : strengths) {
+            final int tone = ColorUtils.blendARGB(base, target, amount);
+            if (preservesContrast(name, base, tone) && preservesContrast(preview, base, tone)
+                    && preservesContrast(date, base, tone) && preservesContrast(sender, base, tone)
+                    && preservesContrast(typing, base, tone) && preservesContrast(unreadDate, base, tone)
+                    && preservesContrast(secret, base, tone)) {
+                return tone;
+            }
+        }
+        return base;
+    }
+
+    private static boolean preservesContrast(int foreground, int oldSurface, int newSurface) {
+        return ColorUtils.calculateContrast(foreground, ColorUtils.setAlphaComponent(newSurface, 255))
+                >= Math.min(4.5, ColorUtils.calculateContrast(foreground, ColorUtils.setAlphaComponent(oldSurface, 255)));
+    }
+
+    /** In a custom theme, the accent/ink pair may not be readable; retain the tone with readable ink. */
+    public static int pinnedBadgeInk(int fill, Theme.ResourcesProvider provider) {
+        final int ink = Theme.getColor(Theme.key_chats_unreadCounterText, provider);
+        final int opaqueFill = ColorUtils.setAlphaComponent(fill, 255);
+        if (ColorUtils.calculateContrast(ink, opaqueFill) >= 4.5) return ink;
+        return ColorUtils.calculateContrast(android.graphics.Color.BLACK, opaqueFill) >= 4.5
+                ? android.graphics.Color.BLACK : android.graphics.Color.WHITE;
+    }
+
+    /** The center follows the outside bottom of the avatar, away from presence and selection badges. */
+    public static float pinnedBadgeCenterX(float left, float right, float inset, boolean rtl,
+                                          boolean physicalRightOccupied, boolean physicalLeftOccupied) {
+        return rtl && (!physicalRightOccupied || physicalLeftOccupied) ? right - inset : left + inset;
+    }
+
+    public static float pinnedBadgeCenterY(float top, float bottom, float inset, boolean rtl,
+                                          boolean physicalRightOccupied, boolean physicalLeftOccupied) {
+        return rtl && physicalRightOccupied && physicalLeftOccupied ? top + inset : bottom - inset;
     }
 
     public static void drawCard(Canvas canvas, RectF rect, boolean first, boolean last, Theme.ResourcesProvider resourcesProvider) {
@@ -158,6 +231,12 @@ public final class ChatCardStyle {
 
     public static void drawCard(Canvas canvas, RectF rect, float first, float last, int color,
                                 float selection) {
+        drawCard(canvas, rect, first, last, color, selection, path);
+    }
+
+    /** Retain the exact rendered outline when a dialog's parent also draws its touch ripple. */
+    public static void drawCard(Canvas canvas, RectF rect, float first, float last, int color,
+                                float selection, Path outline) {
         final float big = AndroidUtilities.dp(BIG_RADIUS_DP);
         final float small = AndroidUtilities.dp(SMALL_RADIUS_DP);
         final float top = small + (big - small) * first;
@@ -168,10 +247,10 @@ public final class ChatCardStyle {
             float radius = AndroidUtilities.lerp(base, target, selection);
             radii[corner * 2] = radii[corner * 2 + 1] = radius;
         }
-        path.reset();
-        path.addRoundRect(rect, radii, Path.Direction.CW);
+        outline.reset();
+        outline.addRoundRect(rect, radii, Path.Direction.CW);
         paint.setColor(color);
-        canvas.drawPath(path, paint);
+        canvas.drawPath(outline, paint);
     }
 
     /** Заливка таблетки счётчика: у чата без звука тусклая, у чата со звуком яркая (акцентная). */

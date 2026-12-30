@@ -720,6 +720,15 @@ public class PhotoAttachPhotoCell extends FrameLayout {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        // Single-photo pickers hide the check box, but its hit frame may still
+        // cover the thumbnail. Let the gallery's item click open the preview.
+        if (checkBox.getVisibility() != VISIBLE || checkFrame.getVisibility() != VISIBLE) {
+            if (pressed) {
+                pressed = false;
+                invalidate();
+            }
+            return super.onTouchEvent(event);
+        }
         boolean result = false;
 
         checkFrame.getHitRect(rect);

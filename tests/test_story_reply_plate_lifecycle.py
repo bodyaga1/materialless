@@ -43,6 +43,7 @@ def harness(tmp_path_factory):
     # The first stage of actual composer layout drives the real emoji control alpha.
     padding = padding.split("if (recordDeleteImageView != null)")[0] + "}"
     methods += "\n" + padding + "\n" + java_block(composer, "private void updateEmojiButtonParams()")
+    hint_accessor = java_block(composer, "public CharSequence getStoryReplyHint()")
     # Keep the actual user actions and touch arbitration in the harness, not a reimplementation.
     touch = java_block(source, "public boolean dispatchTouchEvent(MotionEvent ev)", after="public boolean sendMessage()")
     methods += "\n" + touch.split("if (!isEnabled())")[0] + "return super.dispatchTouchEvent(ev); }"
@@ -66,21 +67,25 @@ class StoryPlateHarness extends DrawHost {
         static final int TOP=1, LEFT=2, CENTER_VERTICAL=4, FILL=8, CENTER=16;
     }
     static class LayoutParams {
-        int width=40, height=40, gravity, topMargin, rightMargin;
+        int width=40, height=40, gravity, topMargin, leftMargin, rightMargin;
     }
+    static class LayoutTransition {}
     static class LinearLayout {
         static class LayoutParams extends StoryPlateHarness.LayoutParams {}
     }
     static class View implements ViewParent {
-        static final int VISIBLE=0, GONE=8, INVISIBLE=4;
+        static final int VISIBLE=0, GONE=8, INVISIBLE=4, LAYOUT_DIRECTION_RTL=1;
         static final int IMPORTANT_FOR_ACCESSIBILITY_AUTO=0, IMPORTANT_FOR_ACCESSIBILITY_YES=1,
             IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS=4;
         final LayoutParams lp = new LinearLayout.LayoutParams();
         float x, y, tx, ty, alpha=1f, scaleX=1f, scaleY=1f;
-        int width=40, height=40, visibility=VISIBLE, accessibility=IMPORTANT_FOR_ACCESSIBILITY_AUTO;
+        int width=40, height=40, visibility=VISIBLE, accessibility=IMPORTANT_FOR_ACCESSIBILITY_AUTO, layoutDirection;
         boolean enabled=true, clickable;
         Click click;
         Background background;
+        LayoutTransition transition;
+        LayoutTransition getLayoutTransition(){return transition;}
+        void setLayoutTransition(LayoutTransition value){transition=value;}
         List<View> children = new ArrayList<>();
         ViewParent parent;
         View(float x, float y) { this.x=x; this.y=y; }
@@ -94,6 +99,7 @@ class StoryPlateHarness extends DrawHost {
         int getMeasuredWidth() { return width; }
         int getMeasuredHeight() { return height; }
         int getVisibility() { return visibility; }
+        int getLayoutDirection() { return layoutDirection; }
         void setVisibility(int value) { visibility=value; }
         float getAlpha() { return alpha; }
         void setAlpha(float value) { alpha=value; }
@@ -118,7 +124,7 @@ class StoryPlateHarness extends DrawHost {
         void invalidateOutline() {}
         void setClipToOutline(boolean clip) {}
         void invalidate() {}
-        void addView(View child,LayoutParams params) { children.add(child); child.parent=this; }
+        void addView(View child,LayoutParams params) { children.add(child); child.parent=this; child.lp.width=params.width; child.lp.height=params.height; child.lp.gravity=params.gravity; child.lp.leftMargin=params.leftMargin; child.lp.rightMargin=params.rightMargin; }
     }
     static class FrameLayout extends View { FrameLayout(Context ignored) { super(0,0); } }
     static class ImageView extends View {
@@ -131,25 +137,27 @@ class StoryPlateHarness extends DrawHost {
     }
     static class TextView extends View {
         CharSequence text;
+        TextUtils.TruncateAt ellipsize;
         TextView(Context ignored) { super(0,0); }
         void setTextColor(int color) {}
         void setTextSize(int unit,int size) {}
         void setGravity(int gravity) {}
         void setSingleLine(boolean value) {}
-        void setEllipsize(TextUtils.TruncateAt position) {}
+        void setEllipsize(TextUtils.TruncateAt position) {ellipsize=position;}
         void setText(CharSequence text) { this.text=text; }
         CharSequence getText() { return text; }
     }
     static class TextUtils {
-        enum TruncateAt { END }
+        enum TruncateAt { END, MIDDLE }
         static boolean isEmpty(CharSequence text) { return text==null || text.length()==0; }
         static boolean equals(CharSequence a,CharSequence b) { return Objects.equals(a,b); }
+        static CharSequence concat(CharSequence... values){StringBuilder b=new StringBuilder();for(CharSequence value:values)b.append(value);return b.toString();}
     }
     static class TypedValue { static final int COMPLEX_UNIT_SP=2; }
     static class PorterDuff { enum Mode { SRC_IN } }
     static class LayoutHelper {
         static final int MATCH_PARENT=-1;
-        static LayoutParams createFrame(int w,int h,int g,int... margins) { return new LayoutParams(); }
+        static LayoutParams createFrame(int w,int h,int g,int... margins) { LayoutParams p=new LayoutParams();p.width=w;p.height=h;p.gravity=g;if(margins.length==4){p.leftMargin=margins[0];p.rightMargin=margins[2];}return p; }
     }
     static class R {
         static class drawable { static final int msg_input_attach2=1; }
@@ -165,8 +173,9 @@ class StoryPlateHarness extends DrawHost {
     static class Composer extends View {
         final EditTextCaption edit = new EditTextCaption();
         boolean popup, waiting, seekbar, keyboardRequested;
-        CharSequence draft;
-        Composer() { super(16,520); width=288; height=50; edit.parent=this; }
+        CharSequence draft, overrideHint, overrideHint2;
+        NATIVE_HINT_ACCESSOR
+        Composer() { super(8,520); width=304; height=50; edit.parent=this; }
         int getAnimatedTop() { return 0; }
         EditTextCaption getEditField() { return edit; }
         CharSequence getFieldText() { return draft; }
@@ -282,6 +291,7 @@ class StoryPlateHarness extends DrawHost {
     final View emojiButton = new View(2,0);
     float emojiButtonPaddingAlpha, emojiButtonPaddingScale, messageTextPaddingTranslationX;
     float emojiButtonAlpha=1f, emojiButtonScale=1f, dictationButtonsHidden, dictationEmojiShown;
+    final LayoutTransition bottomActionsTransition = new LayoutTransition();
     final View bottomActionsLinearLayout = new View(100,560);
     final View shareButton = new View(0,0), likeButtonContainer = new View(40,0), repostButtonContainer = new View(80,0);
     final StoriesLikeButton likeIcon = new StoriesLikeButton();
@@ -327,13 +337,14 @@ class StoryPlateHarness extends DrawHost {
     float collapsedReplyTextOffset(EditTextCaption field,float centerY) { return centerY-120; }
     StoryPlateHarness() {
         chatActivityEnterView.accessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES;
+        bottomActionsLinearLayout.setLayoutTransition(bottomActionsTransition);
         likeButtonContainer.children.add(likeIcon);
         bottomActionsLinearLayout.children.add(shareButton);
         bottomActionsLinearLayout.children.add(likeButtonContainer);
         bottomActionsLinearLayout.children.add(repostButtonContainer);
         storyContainer.height=532;
         createMaterialReplyView();
-        materialReplyView.x=16;
+        materialReplyView.x=8;
         materialReplyView.y=560;
         materialReplyView.height=56;
         setKeyboard(0);
@@ -343,7 +354,7 @@ class StoryPlateHarness extends DrawHost {
         keyboardVisible=progress>0;
         // Real onMeasure reserves both 64dp action slots; updateViewOffsets positions the editor.
         applyMaterialStoryGeometry(useMaterialStoryLayout(),useMaterialStoryActions());
-        materialReplyView.width=getMeasuredWidth()-32-materialActionsWidth();
+        materialReplyView.width=getMeasuredWidth()-16-materialActionsWidth();
         animatingKeyboardHeight=Math.round(160*progress);
         chatActivityEnterView.y=566-animatingKeyboardHeight+12*progress;
         setHorizontalPadding(-10,-(10+materialActionsWidth()),progress,true);
@@ -431,13 +442,13 @@ class StoryPlateHarness extends DrawHost {
             () -> isSelf=true, () -> chatActivityEnterView.enabled=false, () -> currentStory.isLive=true,
             () -> BuiltInFeatures.redesign=false, () -> botsPreview=true, () -> dialogId=-42,
             () -> AndroidUtilities.displaySize.y=320, () -> isRecording=true,
-            () -> chatActivityEnterView.seekbar=true, () -> starsPriceBlocked=5, () -> stealthModeIsActive=true
+            () -> chatActivityEnterView.seekbar=true
         };
         Runnable[] enable={
             () -> isSelf=false, () -> chatActivityEnterView.enabled=true, () -> currentStory.isLive=false,
             () -> BuiltInFeatures.redesign=true, () -> botsPreview=false, () -> dialogId=42,
             () -> AndroidUtilities.displaySize.y=640, () -> isRecording=false,
-            () -> chatActivityEnterView.seekbar=false, () -> starsPriceBlocked=0, () -> stealthModeIsActive=false
+            () -> chatActivityEnterView.seekbar=false
         };
         for(int i=0;i<disable.length;i++) {
             disable[i].run();
@@ -457,12 +468,15 @@ class StoryPlateHarness extends DrawHost {
         }
     }
     void checkCollapsedComposer() {
+        same(56,materialReplyAttach.lp.width,"Attachment has a full 56dp hit area");
+        same(true,materialReplyLabel.lp.leftMargin>=materialReplyAttach.lp.width+4,"Text begins past attachment hit target");
+        same(12,materialReplyLabel.lp.rightMargin,"Text has trailing padding");
         chatActivityEnterView.draft="Unsent draft";
         Canvas c=render();
         same("Unsent draft",materialReplyLabel.getText(),"Collapsed placeholder shows the native draft");
         same(0f,emojiButton.alpha,"Actual native composer hides its emoji while collapsed");
         same(0f,getCollapsedTextTranslationX(-10),"Collapsed reply text alignment");
-        same(List.of(new Rect(16,560,176,616,28,255)),c.rectangles,"One full-width reply pill before the action rail");
+        same(List.of(new Rect(8,560,184,616,28,255)),c.rectangles,"One full-width reply pill before the action rail");
         same(null,c.clip,"No clipped reply gap");
         same(false,c.nativeDraws.contains(chatActivityEnterView),"Do not draw the native composer over the placeholder");
         same(false,dispatchTouchEvent(new MotionEvent()),"Hidden editor must hand touches to the replacement pill");
@@ -482,7 +496,7 @@ class StoryPlateHarness extends DrawHost {
         chatActivityEnterView.waiting=false;
         setKeyboard(.5f);
         c=render();
-        same(List.of(new Rect(16,489,240,542,26.5f,255)),c.rectangles,"The same capsule interpolates between the action rail and the editor");
+        same(List.of(new Rect(8,489,248,542,26.5f,255)),c.rectangles,"The same capsule interpolates between the action rail and the editor");
         same(List.of(),c.circles,"No detached decorative hole during keyboard transition");
         near(.5f,emojiButton.alpha,"Actual native emoji fades into the expanded composer");
         near((.5f-.15f)/(.65f-.15f),chatActivityEnterView.alpha,"Native editor fades in rather than jumping");
@@ -493,7 +507,7 @@ class StoryPlateHarness extends DrawHost {
 
         setKeyboard(1);
         c=render();
-        same(List.of(new Rect(16,418,304,468,25,255)),c.rectangles,"Expanded reply covers native input surface at the same insets");
+        same(List.of(new Rect(8,418,312,468,25,255)),c.rectangles,"Expanded reply covers native input surface at the same insets");
         near(1,emojiButton.alpha,"Expanded native emoji remains visible");
         near(1,chatActivityEnterView.alpha,"Expanded composer remains visible");
         same(View.INVISIBLE,materialReplyView.visibility,"Fully expanded hides placeholder");
@@ -508,13 +522,52 @@ class StoryPlateHarness extends DrawHost {
         c=render();
         same(1,reactionsContainerLayout.resets,"Fully closed clears reaction strip state");
         same("Reply…",materialReplyLabel.getText(),"Reopened collapsed placeholder clears stale draft");
-        same(List.of(new Rect(16,560,176,616,28,255)),c.rectangles,"Closing restores the exact collapsed pill");
+        same(List.of(new Rect(8,560,184,616,28,255)),c.rectangles,"Closing restores the exact collapsed pill");
         same(true,materialReplyAttach.clickable,"Closing restores the collapsed attachment target");
-        stealthModeIsActive=true;
-        chatActivityEnterView.y=520; // Native fallback uses its original anchor.
+        starsPriceBlocked=5;
+        chatActivityEnterView.overrideHint="Message for 5 ★";
         c=render();
-        same(new Rect(10,524,182,568,0,0),c.clip,"Stealth uses the clipped native fallback, not the replacement input");
-        same(false,materialReplyAttach.clickable,"Stealth never opens another attachment target");
+        same("Message for 5 ★",materialReplyLabel.getText(),"Paid hint survives in the same compact reply pill");
+        same(TextUtils.TruncateAt.MIDDLE,materialReplyLabel.ellipsize,"Paid amount remains at the end on a narrow phone");
+        same(null,c.clip,"Paid story never draws the clipped native fallback");
+        same(false,c.nativeDraws.contains(chatActivityEnterView),"No duplicate chat composer in paid story");
+        same(true,materialReplyAttach.clickable,"Paid story still has the same existing attachment target");
+        setKeyboard(.5f); render();
+        same(0f,getCollapsedTextTranslationX(-10),"Native text stays aligned while opening paid composer");
+        setKeyboard(0); render();
+        starsPriceBlocked=0;
+        stealthModeIsActive=true;
+        chatActivityEnterView.overrideHint="Stealth mode";
+        chatActivityEnterView.overrideHint2="02:15";
+        c=render();
+        same("Stealth mode 02:15",materialReplyLabel.getText(),"Stealth countdown remains visible");
+        chatActivityEnterView.overrideHint2="02:14";
+        render();
+        same("Stealth mode 02:14",materialReplyLabel.getText(),"Stealth timer refreshes without switching layouts");
+        same(null,c.clip,"Stealth shares the same aligned reply capsule");
+    }
+    void checkActionEdges() {
+        for (int direction : new int[]{0, View.LAYOUT_DIRECTION_RTL}) {
+            bottomActionsLinearLayout.layoutDirection=direction;
+            likeButtonContainer.visibility=View.VISIBLE;
+            applyMaterialStoryGeometry(true,true);
+            same(direction==0?0:8,shareButton.lp.leftMargin,"Start edge of share pill");
+            same(direction==0?8:0,shareButton.lp.rightMargin,"Gap stays between buttons");
+            same(128,materialActionsWidth(),"Entire action rail with composer gap");
+            same(null,bottomActionsLinearLayout.getLayoutTransition(),"Material action rail cannot animate stale share over like");
+            same(56,shareButton.lp.width,"Equal share and like touch sizes");
+            same(56,likeButtonContainer.lp.width,"Equal share and like touch sizes");
+            likeButtonContainer.visibility=View.GONE;
+            applyMaterialStoryGeometry(true,true);
+            same(0,shareButton.lp.leftMargin,"Standalone share has no internal gap");
+            same(0,shareButton.lp.rightMargin,"Standalone share reaches card edge");
+            same(64,materialActionsWidth(),"Standalone action with composer gap");
+        }
+        applyMaterialStoryGeometry(false,false);
+        same(0,shareButton.lp.leftMargin,"Classic restored left margin");
+        same(0,shareButton.lp.rightMargin,"Classic restored right margin");
+        same(40,shareButton.lp.width,"Classic restored size");
+        same(bottomActionsTransition,bottomActionsLinearLayout.getLayoutTransition(),"Classic transition restored");
     }
     public static void main(String[] args) {
         StoryPlateHarness t=new StoryPlateHarness();
@@ -522,6 +575,7 @@ class StoryPlateHarness extends DrawHost {
             case "fade" -> t.checkActionFade();
             case "reuse" -> t.checkReusedComposer();
             case "reply" -> t.checkCollapsedComposer();
+            case "edges" -> t.checkActionEdges();
         }
     }
 }
@@ -540,7 +594,7 @@ class DrawHost {
     public boolean dispatchTouchEvent(StoryPlateHarness.MotionEvent ev) { return true; }
     protected float getCollapsedTextTranslationX(float leftPadding) { return -leftPadding - 40; }
 }
-""".replace("METHODS", methods).replace("OFFSETS", offsets).replace("DRAW", draw)
+""".replace("NATIVE_HINT_ACCESSOR",hint_accessor).replace("METHODS", methods).replace("OFFSETS", offsets).replace("DRAW", draw)
     tmp = tmp_path_factory.mktemp("story_plates")
     path = tmp / "StoryPlateHarness.java"
     path.write_text(program)
@@ -548,6 +602,6 @@ class DrawHost {
     return tmp
 
 
-@pytest.mark.parametrize("scenario", ["fade", "reuse", "reply"])
+@pytest.mark.parametrize("scenario", ["fade", "reuse", "reply", "edges"])
 def test_material_story_reply_plates(harness, scenario):
     subprocess.run(["java", "-cp", str(harness), "StoryPlateHarness", scenario], check=True)

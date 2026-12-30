@@ -3729,6 +3729,7 @@ public class StarsController {
 
         public boolean loading;
         public boolean endReached;
+        public boolean loadFailed;
         public String lastOffset;
         public ArrayList<TL_stars.SavedStarGift> gifts = new ArrayList<>();
         public int currentRequestId = -1;
@@ -3763,6 +3764,7 @@ public class StarsController {
             gifts.clear();
             lastOffset = null;
             endReached = false;
+            loadFailed = false;
             if (load || shown) load();
         }
 
@@ -3771,9 +3773,17 @@ public class StarsController {
             craftingGiftId = gift_id;
         }
 
+        public void retryLoad() {
+            if (!loadFailed || loading) return;
+            endReached = false;
+            load();
+            notifyUpdate();
+        }
+
         public void load() {
             if (loading || endReached) return;
 
+            loadFailed = false;
             boolean first = lastOffset == null;
             loading = true;
             final TLObject request;
@@ -3825,6 +3835,7 @@ public class StarsController {
                     chat_notifications_enabled = (rez.flags & 2) != 0 ? rez.chat_notifications_enabled : null;
                     endReached = gifts.size() > totalCount || lastOffset == null;
                 } else {
+                    loadFailed = true;
                     endReached = true;
                 }
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftsLoaded, dialogId, GiftsList.this);

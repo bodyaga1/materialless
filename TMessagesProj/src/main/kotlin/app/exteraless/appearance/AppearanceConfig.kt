@@ -287,6 +287,54 @@ object AppearanceConfig {
         if (useExteraMusicPlayer() != enabled) exteraMusicPlayer.setConfigBool(enabled)
     }
 
+    /** Raw music choice for the onboarding draft; the global redesign gate
+     * only hides this feature and must not overwrite its stored settings. */
+    @JvmStatic
+    fun onboardingMusicPlayer(): Int {
+        ensureLoaded()
+        return if (!md3Player.Bool()) 2 else if (exteraMusicPlayer.Bool()) 1 else 0
+    }
+
+    /** Called only for an explicitly changed onboarding selection. Both
+     * related preferences are committed together, with checked cache refresh.
+     * Choosing classic keeps the hidden Material player variant untouched. */
+    @JvmStatic
+    fun commitOnboardingMusicPlayer(selection: Int): Boolean {
+        if (selection !in 0..2) return false
+        ensureLoaded()
+        synchronized(NekoConfig.sync) {
+            val preferences = try {
+                getPreferences()
+            } catch (error: RuntimeException) {
+                FileLog.e(error)
+                return false
+            }
+            val enabled = selection != 2
+            val extera = selection == 1
+            var committed = false
+            try {
+                val editor = preferences.edit().putBoolean(md3Player.key, enabled)
+                if (enabled) editor.putBoolean(exteraMusicPlayer.key, extera)
+                committed = editor.commit()
+            } catch (error: RuntimeException) {
+                FileLog.e(error)
+            }
+            // Even a failed synchronous commit may change SharedPreferences'
+            // in-memory values; reconcile the cache without claiming success.
+            try {
+                val observedEnabled = preferences.getBoolean(md3Player.key, md3Player.defaultValue as Boolean)
+                md3Player.changed(observedEnabled)
+                val observedExtera = preferences.getBoolean(exteraMusicPlayer.key, exteraMusicPlayer.defaultValue as Boolean)
+                exteraMusicPlayer.changed(observedExtera)
+                return committed && preferences.contains(md3Player.key) && observedEnabled == enabled &&
+                    (!enabled || (preferences.contains(exteraMusicPlayer.key) && observedExtera == extera))
+            } catch (error: RuntimeException) {
+                FileLog.e(error)
+                return false
+            }
+        }
+    }
+
     @JvmField
     val md3MiniPlayer =
         addConfig("OEAppearanceMd3MiniPlayer", ConfigItem.configTypeBool, true)

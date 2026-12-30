@@ -39,6 +39,6 @@ def settings_classes(tmp_path_factory):
     return out
 
 
-@pytest.mark.parametrize('scenario', ['case', 'resolve', 'early', 'rejected', 'destroy', 'recreate', 'removed', 'moved', 'unknown', 'group', 'groupCase', 'hidingAliases', 'transition', 'latest'])
+@pytest.mark.parametrize('scenario', ['case', 'resolve', 'early', 'rejected', 'destroy', 'recreate', 'removed', 'moved', 'unknown', 'group', 'groupCase', 'hidingAliases', 'transition', 'account', 'pause', 'latest'])
 def test_settings_row_lifecycle(settings_classes, scenario):
     subprocess.run(['java', '-cp', settings_classes, 'SettingsLinkLifecycleTest', scenario], check=True)

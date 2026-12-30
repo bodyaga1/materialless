@@ -91,7 +91,11 @@ public final class MaterialRowStyle {
     }
 
     public static void badge(ImageView icon, ExpressiveStyle colors, CharSequence label) {
-        badge(icon, colors, label == null ? 0 : label.toString().hashCode());
+        int seed = -1;
+        if (icon != null && icon.getParent() instanceof View row && row.getParent() instanceof RecyclerListView list) {
+            seed = list.getSettingsGroupSeed(row);
+        }
+        badge(icon, colors, seed < 0 ? (label == null ? 0 : label.toString().hashCode()) : seed);
     }
 
     public static void badge(ImageView icon, ExpressiveStyle colors, int seed) {
@@ -104,6 +108,7 @@ public final class MaterialRowStyle {
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         icon.setPadding(dp(8), dp(8), dp(8), dp(8));
         int accent = colors.settingsAccent(seed);
+        icon.setDuplicateParentStateEnabled(true);
         icon.setBackground(ExpressiveStyle.settingsBadge(seed, accent));
         icon.setColorFilter(ExpressiveStyle.ink(accent));
     }

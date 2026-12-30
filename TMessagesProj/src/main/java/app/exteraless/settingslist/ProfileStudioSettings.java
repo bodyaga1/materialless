@@ -6,6 +6,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
 
 import app.exteraless.features.AvatarShapeIds;
+import app.exteraless.premium.ProfileDesignSync;
 
 /** Account + signed peer scoped, independent of global avatar preferences. */
 public final class ProfileStudioSettings {
@@ -14,22 +15,36 @@ public final class ProfileStudioSettings {
     public static int read(int account, long peer) {
         long owner = UserConfig.getInstance(account).getClientUserId();
         if (owner <= 0 || peer == 0) return ProfileStudioStyle.DEFAULT;
-        try {
-            return ProfileStudioStyle.resolve(MessagesController.getMainSettings(account).getInt(
-                    ProfileStudioStyle.preferenceKey(owner, peer), ProfileStudioStyle.DEFAULT));
-        } catch (ClassCastException ignored) {
-            return ProfileStudioStyle.DEFAULT;
+        if (owner == peer) {
+            PublicProfileDesign own = ProfileDesignSync.ownSnapshot(owner);
+            if (own != null) return own.style();
         }
+        try {
+            int local = MessagesController.getMainSettings(account).getInt(
+                    ProfileStudioStyle.preferenceKey(owner, peer), ProfileStudioDraft.INHERIT);
+            if (ProfileStudioStyle.valid(local)) return local;
+        } catch (ClassCastException ignored) {}
+        PublicProfileDesign remote = owner == peer ? null : ProfileDesignSync.remote(peer);
+        return remote == null ? ProfileStudioStyle.DEFAULT : remote.style();
     }
 
     public static int readShape(int account, long peer) {
         int value = readOverride(account, peer, "_shape");
-        return AvatarShapeIds.available(value) ? value : ProfileStudioDraft.INHERIT;
+        if (AvatarShapeIds.available(value)) return value;
+        PublicProfileDesign remote = foreignDesign(account, peer);
+        return remote == null ? ProfileStudioDraft.INHERIT : remote.shape();
     }
 
     public static int readFrame(int account, long peer) {
         int value = readOverride(account, peer, "_frame");
-        return AvatarFrameValues.validPreference(value) ? value : ProfileStudioDraft.INHERIT;
+        if (AvatarFrameValues.validPreference(value)) return value;
+        PublicProfileDesign remote = foreignDesign(account, peer);
+        return remote == null ? ProfileStudioDraft.INHERIT : remote.frame();
+    }
+
+    public static PublicProfileDesign foreignDesign(int account, long peer) {
+        long owner = UserConfig.getInstance(account).getClientUserId();
+        return owner > 0 && peer > 0 && peer != owner ? ProfileDesignSync.remote(peer) : null;
     }
 
     private static int readOverride(int account, long peer, String suffix) {
@@ -45,9 +60,13 @@ public final class ProfileStudioSettings {
 
     public static ProfileStudioDraft readDraft(int account, long peer, boolean self,
                                                int inheritedShape, int inheritedFrame, AvatarPhotoCropValues ownCrop) {
+        PublicProfileDesign own = self && peer == UserConfig.getInstance(account).getClientUserId()
+                ? ProfileDesignSync.ownSnapshot(peer) : null;
+        if (own != null) return new ProfileStudioDraft(own.style(), own.shape(), own.frame(), AvatarPhotoCropValues.decode(own.crop()));
+        int shape = readOverride(account, peer, "_shape"), frame = readOverride(account, peer, "_frame");
         return new ProfileStudioDraft(read(account, peer),
-                self ? AvatarShapeIds.resolve(inheritedShape) : readShape(account, peer),
-                self ? AvatarFrameValues.resolve(inheritedFrame) : readFrame(account, peer),
+                self ? AvatarShapeIds.resolve(inheritedShape) : AvatarShapeIds.available(shape) ? shape : ProfileStudioDraft.INHERIT,
+                self ? AvatarFrameValues.resolve(inheritedFrame) : AvatarFrameValues.validPreference(frame) ? frame : ProfileStudioDraft.INHERIT,
                 self && ownCrop != null ? ownCrop : AvatarPhotoCropValues.DEFAULT);
     }
 

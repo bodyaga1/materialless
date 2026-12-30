@@ -199,6 +199,58 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private String query;
     private ProfileActivity.SearchAdapter search;
 
+    private long searchViewGeneration;
+    private View searchBoundRoot;
+    private UniversalRecyclerView searchBoundList;
+    private UniversalAdapter searchBoundAdapter;
+    private boolean settingsSearchOpen;
+    private boolean settingsContentReady;
+
+    private void disposeSettingsSearchView() {
+        searchViewGeneration++;
+        settingsSearchOpen = false;
+        settingsContentReady = false;
+        if (search != null) search.dispose();
+        searchBoundRoot = null;
+        searchBoundList = null;
+        searchBoundAdapter = null;
+    }
+
+    private boolean isCurrentSettingsSearch(ProfileActivity.SearchAdapter source, long generation) {
+        return !isFinished && !isFinishing() && generation == searchViewGeneration && source != null
+                && source == search && source.isCurrentOwner();
+    }
+
+    private boolean isSettingsSearchViewBound(ProfileActivity.SearchAdapter source, long generation) {
+        return isCurrentSettingsSearch(source, generation) && searchBoundRoot != null
+                && fragmentView == searchBoundRoot && searchBoundList != null && listView == searchBoundList
+                && searchBoundAdapter != null && searchBoundList.adapter == searchBoundAdapter;
+    }
+
+    private void notifySettingsSearchChanged(ProfileActivity.SearchAdapter source, long generation) {
+        // FAQ belongs to search, not to the normal settings page. In particular a
+        // cached result must not queue an animated first-resume update in the pager.
+        if (!settingsSearchOpen || !isSettingsSearchViewBound(source, generation)) return;
+        if (isPaused()) {
+            pendingItemsUpdate = true;
+            return;
+        }
+        searchBoundAdapter.update(true);
+    }
+
+    private void loadSettingsFaqOnDemand(ProfileActivity.SearchAdapter source, long generation) {
+        // A cache hit can notify synchronously. Run only on a completed, currently
+        // open search screen, outside fragment creation and the search expand callback.
+        AndroidUtilities.runOnUIThread(() -> {
+            if (!settingsSearchOpen || !isSettingsSearchViewBound(source, generation)) return;
+            try {
+                source.loadFaqWebPage();
+            } catch (RuntimeException error) {
+                FileLog.e(error);
+            }
+        });
+    }
+
     private ImageUpdater imageUpdater;
     private AnimatorSet avatarAnimation;
     private RadialProgressView avatarProgressView;
@@ -215,7 +267,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private FrameLayout cameraButton;
     private FrameLayout cameraBackground;
     private ImageView cameraImageView;
-    private TextView titleView;
+    private SimpleTextView titleView;
+    private app.exteraless.badges.MultiBadgeDrawable classicNameSeals;
     private TextView subtitleView;
     private TextView versionView;
     /** Главный экран в стиле Material 3 Expressive; null, пока переключатель в настройках materialless выключен. */
@@ -250,6 +303,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private boolean pendingItemsUpdateAnimated;
     private NotificationCenter.ObserversGroup observersGroup;
 
+    private final app.exteraless.badges.BadgesRepository.Listener supporterBadgesChanged = () -> {
+        if (!isFinished && !isPaused() && fragmentView != null) {
+            setInfo();
+            scheduleItemsUpdate(false);
+        }
+    };
+
     @Override
     public boolean onFragmentCreate() {
         if (observersGroup != null) {
@@ -269,7 +329,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         additionNavigationBarHeight = hasMainTabs ? dp(app.exteraless.appearance.MainTabsUiHelper.getTabsViewHeightDp()) : 0;
-        return super.onFragmentCreate();
+        boolean created = super.onFragmentCreate();
+        if (created) app.exteraless.badges.BadgesRepository.INSTANCE.addListener(supporterBadgesChanged);
+        return created;
     }
 
     @Override
@@ -298,19 +360,19 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 listView.adapter.update(animated);
             }
         } else if (listView != null && listView.adapter != null) {
-            if (expressive != null) setInfo();
+            setInfo();
             listView.adapter.update(false);
         }
         if (expressive != null) {
-            app.exteraless.gifts.MateriallessGifts.loadBadge(currentAccount, getUserConfig().getClientUserId(), () -> {
-                if (expressive != null && !isFinished && !isPaused()) setInfo();
-            });
+            expressive.setCoverActive(true);
+            updateExpressiveCardCollapse();
         }
     }
 
     @Override
     public void onPause() {
         super.onPause();
+        if (expressive != null) expressive.setCoverActive(false);
         Bulletin.removeDelegate(this);
     }
 
@@ -318,6 +380,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public void clearViews() {
         if (ignoreClearViews) return;
+        disposeSettingsSearchView();
         super.clearViews();
     }
 
@@ -328,6 +391,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public View createView(Context context) {
+        disposeSettingsSearchView();
+        final long viewGeneration = searchViewGeneration;
         setHasOwnBackground(true);
         additionNavigationBarHeight = hasMainTabs ? dp(app.exteraless.appearance.MainTabsUiHelper.getTabsViewHeightDp()) : 0;
 
@@ -384,6 +449,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             @Override
             public void onSearchCollapse() {
+                if (!isSettingsSearchViewBound(search, viewGeneration)) return;
+                settingsSearchOpen = false;
                 if (searchOnly) {
                     finishFragment();
                     return;
@@ -391,20 +458,24 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 animatorSearchPageVisible.setValue(false, true);
                 updateSettingsBottomPadding();
                 updateActionBarVisible();
-                listView.adapter.update(false);
+                if (isSettingsSearchViewBound(search, viewGeneration)) searchBoundAdapter.update(false);
             }
 
             @Override
             public void onSearchExpand() {
+                if (!isSettingsSearchViewBound(search, viewGeneration)) return;
+                settingsSearchOpen = true;
                 animatorSearchPageVisible.setValue(true, true);
                 updateSettingsBottomPadding();
                 search.search(query = "");
+                loadSettingsFaqOnDemand(search, viewGeneration);
                 updateActionBarVisible();
-                listView.adapter.update(false);
+                if (isSettingsSearchViewBound(search, viewGeneration)) searchBoundAdapter.update(false);
             }
 
             @Override
             public void onTextChanged(EditText editText) {
+                if (!isSettingsSearchViewBound(search, viewGeneration)) return;
                 search.search(query = editText.getText().toString());
             }
         });
@@ -417,12 +488,18 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         search = new ProfileActivity.SearchAdapter(this, context) {
             @Override
             public void notifyDataSetChanged() {
-                listView.adapter.update(true);
+                notifySettingsSearchChanged(this, viewGeneration);
             }
         };
-        search.loadFaqWebPage();
 
         listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, this::onLongClick) {
+            @Override
+            protected void dispatchDraw(Canvas canvas) {
+                // A hardware-accelerated scroll may reuse the outer frame's display list.
+                updateExpressiveCardCollapse();
+                super.dispatchDraw(canvas);
+            }
+
             @Override
             protected int getSettingsRowSurface(View child, int surface) {
                 return child instanceof SettingCell cell ? cell.tintSurface(surface) : surface;
@@ -440,6 +517,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                 updateActionBarVisible();
                 updateAvatarHide();
+                updateExpressiveCardCollapse();
                 if (listView.scrollingByUser) {
                     AndroidUtilities.hideKeyboard(fragmentView);
                 }
@@ -541,12 +619,26 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         cameraButton.setPivotY(0);
         contentView.addView(cameraButton, contentView.indexOfChild(avatarGooey) + 1, LayoutHelper.createFrame(34, 34, Gravity.LEFT | Gravity.TOP));
 
-        titleView = new TextView(context);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
+        if (classicNameSeals != null) classicNameSeals.detach();
+        titleView = new SimpleTextView(context) {
+            @Override
+            protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                if (this == titleView && classicNameSeals != null) classicNameSeals.attach();
+            }
+
+            @Override
+            protected void onDetachedFromWindow() {
+                if (this == titleView && classicNameSeals != null) classicNameSeals.detach();
+                super.onDetachedFromWindow();
+            }
+        };
+        classicNameSeals = new app.exteraless.badges.MultiBadgeDrawable(titleView, dp(24), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD, true);
+        titleView.setTextSize(22);
         titleView.setTypeface(AndroidUtilities.bold());
         titleView.setGravity(Gravity.CENTER);
-        titleView.setSingleLine();
-        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        titleView.setMaxLines(1);
+        titleView.setDrawablePadding(dp(5));
         topView.addView(titleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 138.333f - 12, 16, 0));
 
         subtitleView = new TextView(context);
@@ -588,6 +680,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         setupExpressive(context);
 
         updateActionBarVisible(true, false);
+        // UniversalAdapter calls fillItems from its constructor, before listView
+        // is assigned. Only now are the list, header and profile card ready.
+        settingsContentReady = true;
         listView.adapter.update(false);
         setInfo();
         updateColors();
@@ -599,6 +694,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         ViewCompat.setOnApplyWindowInsetsListener(contentView, this::onApplyWindowInsets);
         fragmentView = contentView;
+        searchBoundRoot = contentView;
+        searchBoundList = listView;
+        searchBoundAdapter = listView.adapter;
+        // Normal settings navigation never starts an optional FAQ request.
+        // The search expand listener starts it after the view is bound.
         if (searchOnly) {
             simpleActionBar.openSearchField(false, false);
         }
@@ -647,6 +747,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public void onParentTabAppear() {
         syncExpressive();
+        if (expressive != null) expressive.setCoverActive(!isPaused());
     }
 
     @Override
@@ -655,10 +756,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (!syncExpressive() && expressive != null) {
             scheduleItemsUpdate(true);
         }
+        if (expressive != null) expressive.setCoverActive(!isPaused());
+        updateExpressiveCardCollapse();
     }
 
     /** Создаёт или убирает Expressive-шапку по переключателю в настройках materialless. */
     private void setupExpressive(Context context) {
+        if (expressive != null) expressive.setCoverActive(false);
         expressive = null;
         if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
             expressive = new app.exteraless.settingslist.ExpressiveSettings(context, new app.exteraless.settingslist.ExpressiveSettings.Actions() {
@@ -698,10 +802,19 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
 
                 @Override
+                public void openSupporter(int account, long userId, long displayId) {
+                    if (currentAccount == account && getUserConfig().getClientUserId() == userId
+                            && app.exteraless.badges.BadgesRepository.INSTANCE.collectibleOf(userId, displayId) != null) {
+                        app.exteraless.badges.SupporterSheet.showOwned(SettingsActivity.this, displayId);
+                    }
+                }
+
+                @Override
                 public boolean aboutLongPress() {
                     return versionView.performLongClick();
                 }
             }, key -> getThemedColor(key));
+            expressive.setCoverActive(!isPaused());
             // аватар живёт в карточке профиля, а не над списком
             avatarGooey.setVisibility(View.GONE);
             cameraButton.setVisibility(View.GONE);
@@ -730,6 +843,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public void onFragmentDestroy() {
+        disposeSettingsSearchView();
+        app.exteraless.badges.BadgesRepository.INSTANCE.removeListener(supporterBadgesChanged);
         super.onFragmentDestroy();
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
@@ -756,7 +871,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void scheduleItemsUpdate(boolean animated) {
-        if (listView == null) {
+        if (!settingsContentReady || isFinished || fragmentView == null || listView == null || listView.adapter == null) {
             return;
         }
         if (isPaused()) {
@@ -779,6 +894,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         avatarView.getImageReceiver().setCurrentAccount(currentAccount);
         avatarView.setImage(null, null, ImageLocation.getForUserOrChat(currentAccount, user, ImageLocation.TYPE_BIG), "90_90", ImageLocation.getForUserOrChat(currentAccount, user, ImageLocation.TYPE_SMALL), "50_50", avatarDrawable, user);
         titleView.setText(UserObject.getUserName(user));
+        bindClassicNameSeals(user);
         final StringBuilder sb = new StringBuilder();
         if (!NekoConfig.hidePhone.Bool() && user != null) {
             sb.append(PhoneFormat.getInstance().format("+" + user.phone));
@@ -799,6 +915,28 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
     }
 
+
+    private void bindClassicNameSeals(TLRPC.User user) {
+        if (classicNameSeals == null || titleView == null) return;
+        final int account = currentAccount;
+        final long owner = user == null ? 0 : user.id;
+        java.util.List<app.exteraless.badges.SupporterBadge> selected =
+                owner <= 0 || getUserConfig().getClientUserId() != owner || user.scam || user.fake || user.verified || expressive != null
+                        ? java.util.Collections.emptyList()
+                        : app.exteraless.badges.BadgesRepository.INSTANCE.profileCollectionOf(owner);
+        long[] ids = new long[selected.size()];
+        for (int i = 0; i < ids.length; i++) ids[i] = selected.get(i).kind.displayId;
+        classicNameSeals.setCurrentAccount(account);
+        classicNameSeals.set(ids, false);
+        titleView.setRightDrawable2(ids.length == 0 ? null : classicNameSeals);
+        titleView.setRightDrawable2OnClick(ids.length == 0 ? null : v -> {
+            int index = classicNameSeals.indexAtX(titleView.getLastRightDrawable2TapX());
+            if (!isFinished && currentAccount == account && getUserConfig().getClientUserId() == owner
+                    && index >= 0 && index < ids.length) {
+                app.exteraless.badges.SupporterSheet.showOwned(this, ids[index]);
+            }
+        });
+    }
 
     private int lastNavigationBarColor;
 
@@ -945,6 +1083,22 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         avatarGooey.setHideProgress(1f - shown);
     }
 
+    /** Follow the actual list position, including insets and adapter/layout changes, not accumulated dy. */
+    private void updateExpressiveCardCollapse() {
+        if (expressive == null || listView == null || searchItem == null) return;
+        View card = expressive.profileBlock;
+        // This is a direct scroll transform, not a time-based Material animation.
+        // Its explicit switch is authoritative, even in Lite Mode.
+        if (!app.exteraless.features.BuiltInFeatures.settingsCardCollapse()
+                || searchItem.isSearchFieldVisible2() || !card.isAttachedToWindow()
+                || listView.findContainingItemView(card) == null) {
+            expressive.setCollapseOffset(0f);
+            return;
+        }
+        // Both positions are in list coordinates. Insets, overscan and tab translations cancel out.
+        expressive.setCollapseOffset(listView.getPaddingTop() + expressive.getTopSpaceHeight() - getListItemTop(card));
+    }
+
     private float avatarHideCenterY, avatarHideScale, avatarHideShown = -1;
     /** The center of the avatar in the list, at the top of the list and in the cutout, from the last update. */
     private float avatarListY, avatarShownY, avatarHiddenY;
@@ -1050,6 +1204,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        if (!settingsContentReady) return;
         if (searchItem.isSearchFieldVisible2()) {
             items.add(UItem.asSpace(ActionBar.getCurrentActionBarHeight()));
             search.fillItems(items);
@@ -1284,15 +1439,17 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
             return;
         } else if (item.instanceOf(SettingsSearchCell.Factory.class)) {
+            final ProfileActivity.SearchAdapter clickedSearch = search;
+            if (!isSettingsSearchViewBound(clickedSearch, searchViewGeneration)) return;
             if (item.object instanceof ProfileActivity.SearchAdapter.SearchResult) {
                 final ProfileActivity.SearchAdapter.SearchResult r = (ProfileActivity.SearchAdapter.SearchResult) item.object;
                 r.open(getParentLayout());
             } else if (item.object instanceof MessagesController.FaqSearchResult) {
                 final MessagesController.FaqSearchResult r = (MessagesController.FaqSearchResult) item.object;
-                NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.openArticle, search.faqWebPage, r.url);
+                NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.openArticle, clickedSearch.faqWebPage, r.url);
             }
             if (item.object != null) {
-                search.addRecent(item.object);
+                clickedSearch.addRecent(item.object);
             }
             return;
         }
@@ -1494,10 +1651,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void showClearSearchHistoryDialog() {
+        final ProfileActivity.SearchAdapter source = search;
+        final long generation = searchViewGeneration;
         AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourceProvider);
         builder.setTitle(LocaleController.getString(R.string.ClearSearchAlertTitle));
         builder.setMessage(LocaleController.getString(R.string.ClearSearchAlert));
-        builder.setPositiveButton(LocaleController.getString(R.string.ClearButton), (dialogInterface, i) -> search.clearRecent());
+        builder.setPositiveButton(LocaleController.getString(R.string.ClearButton), (dialogInterface, i) -> {
+            if (isSettingsSearchViewBound(source, generation)) source.clearRecent();
+        });
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
         AlertDialog dialog = builder.create();
         showDialog(dialog);
@@ -1700,7 +1861,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             emojiStatusDrawable.setColor(Theme.getColor(Theme.key_profile_verifiedBackground, resourcesProvider));
             if (emojiStatusId != 0) {
                 emojiStatusDrawable.set(emojiStatusId, false);
-            } else if (user != null && user.premium) {
+            } else if (app.exteraless.premium.SharedLocalPremium.showNameStar(user)) {
                 emojiStatusDrawable.set(getContext().getResources().getDrawable(R.drawable.msg_premium_liststar).mutate(), false);
             } else {
                 emojiStatusDrawable.set((Drawable) null, false);

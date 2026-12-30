@@ -235,7 +235,7 @@ class PluginReplacementState {
     // STATE_METHODS
     static void cleanupElyxArtifacts(Object context,String id,Set<String> paths) {}
     static final Map<String,String> nonces = new HashMap<>();
-    static boolean failNextAuthorization,failNextStartSign;static int restores;
+    static boolean failNextAuthorization,failNextStartSign,refuseHardLinks;static int restores;
     static String afterPublishId;static Runnable afterJournalPublished;
     static final PluginReplacementJournal.Disk DISK = new PluginReplacementJournal.Disk() {
         public void syncDirectory(File d) {
@@ -244,10 +244,32 @@ class PluginReplacementState {
             }
         }
         public boolean linkInitial(File staged,File target) throws IOException {
+            if(refuseHardLinks)throw new PluginReplacementJournal.LinkUnavailableException("synthetic EPERM",null);
             try { Files.createLink(target.toPath(), staged.toPath()); return true; }
             catch(FileAlreadyExistsException collision){return false;}
         }
         public boolean sameInitialFile(File a,File b) throws IOException {return Files.isSameFile(a.toPath(),b.toPath());}
+        public boolean moveInitial(File staged,File target) throws IOException {
+            try {Files.move(staged.toPath(), target.toPath());return true;}
+            catch(FileAlreadyExistsException collision){return false;}
+        }
+        private java.nio.file.attribute.UserDefinedFileAttributeView attrs(File file) {
+            return Files.getFileAttributeView(file.toPath(),java.nio.file.attribute.UserDefinedFileAttributeView.class);
+        }
+        private String fileIdentity(File file, byte[] marker) throws IOException {
+            return Files.readAttributes(file.toPath(),java.nio.file.attribute.BasicFileAttributes.class).fileKey()+":"+Base64.getEncoder().encodeToString(marker);
+        }
+        public String sealMoveFile(File file) throws IOException {
+            byte[] marker=UUID.randomUUID().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            attrs(file).write("test-plugin-move",java.nio.ByteBuffer.wrap(marker));
+            return fileIdentity(file,marker);
+        }
+        public boolean matchesMovedFile(File file,String identity) throws IOException {
+            if(!attrs(file).list().contains("test-plugin-move"))return false;
+            java.nio.ByteBuffer marker=java.nio.ByteBuffer.allocate(attrs(file).size("test-plugin-move"));
+            attrs(file).read("test-plugin-move",marker);return identity.equals(fileIdentity(file,marker.array()));
+        }
+
         public String sign(byte[] data) throws IOException {
             if(failNextStartSign&&data.length>6&&data[3]==0x33&&data[5]==1){failNextStartSign=false;throw new IOException("injected mutation phase signing failure");}
             return Base64.getEncoder().encodeToString(data);
@@ -841,6 +863,26 @@ class PluginsController {
             expect(PluginReplacementState.restores==previousRestores&&!new File(PluginReplacementState.root(c),"active-"+target).exists(),"failed phase signature authorized cold restore");
             c.recoveryBlocked=false;
         }
+        // Actual reviewed-install controller route on a volume denying hard links.
+        // Synthetic archive metadata, no third-party plugin code executed.
+        PluginReplacementState.refuseHardLinks=true;
+        Path archive=Path.of(args[0],"synthetic.elyx"), installedArchive=directory.resolve("movearchive.elyx");
+        Files.writeString(archive,"movearchive|>=13.1.1||fixture candidate");
+        String moveHash=PluginVersionRequirements.fingerprint(archive.toFile());
+        int beforeMove=c.loads;
+        c.failLoadId="movearchive";
+        c.installReviewedPlugin(archive.toFile(),true,"movearchive",moveHash,null,()->{},
+                (ok,error,p)->expect(!ok&&"injected trial load failure".equals(error),"hardlink-free trial failure changed: "+error));
+        expect(!Files.exists(installedArchive)&&c.getPlugin("movearchive")==null&&!c.recoveryBlocked,
+                "move-only failed trial left installed source or blocked recovery");
+        c.failLoadId=null;
+        c.installReviewedPlugin(archive.toFile(),false,"movearchive",moveHash,null,()->{},
+                (ok,error,p)->expect(ok,"hardlink-free archive install retry failed: "+error));
+        expect(Files.readString(installedArchive).equals("movearchive|>=13.1.1||fixture candidate")
+                &&!c.getPlugin("movearchive").loaded&&!c.getPlugin("movearchive").enabled
+                &&c.loads==beforeMove&&!new File(PluginReplacementState.root(c),"active-movearchive").exists(),
+                "move-only disabled install retry executed source or left journal");
+        PluginReplacementState.refuseHardLinks=false;
     }
 }
 """

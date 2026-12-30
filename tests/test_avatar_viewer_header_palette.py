@@ -26,11 +26,11 @@ def test_avatar_opening_forwards_the_origin_theme():
     assert 'profileMediaPlatePaint.setColor(surface)' in style
     assert 'countView.setMaterialProfileColors(profilePlate, headerSurface, headerText)' in style
     update = java_block(viewer, 'public void updateColors()')
-    assert 'useMaterialProfileViewer())' in update
+    assert 'useMaterialProfileViewer() || useMaterialMediaHeader() || materialPickerHeaderStyled || useMaterialPickerHeader()' in update
     assert 'checkActionBarStyle()' in update
     simple = (UI / 'ActionBar/SimpleActionBar.java').read_text()
-    assert 'ChatHeaderUiHelper.getButtonFillColor(resourcesProvider)' in java_block(simple, 'private void drawSolidCircle(')
-    assert 'ChatHeaderUiHelper.getButtonIconColor(resourcesProvider)' in java_block(simple, 'private void resolveColors()')
+    assert 'ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider)' in java_block(simple, 'private void drawSolidCircle(')
+    assert 'ChatHeaderUiHelper.getHeaderButtonIconColor(resourcesProvider)' in java_block(simple, 'private void resolveColors()')
 
 
 def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
@@ -40,11 +40,17 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
     source = (UI / 'PhotoViewer.java').read_text()
     helper = (MAIN / 'app/exteraless/appearance/ChatHeaderUiHelper.java').read_text()
     methods = '\n'.join(java_block(source, method) for method in (
-        'private boolean useMaterialMediaHeader()', 'private boolean useMaterialProfileViewer()',
+        'private boolean useMaterialMediaHeader()', 'private boolean useMaterialProfileViewer()', 'private boolean useMaterialPickerHeader()',
         'private void checkActionBarStyle()',
     ))
     helper_methods = '\n'.join(java_block(helper, method) for method in (
         'public static int getButtonFillColor(', 'public static int getButtonIconColor(',
+        'public static int getHeaderButtonFillColor(Theme.ResourcesProvider provider)',
+        'public static int getHeaderButtonFillColor(Theme.ResourcesProvider provider, int style)',
+        'public static int getHeaderButtonIconColor(Theme.ResourcesProvider provider)',
+        'public static int getHeaderButtonIconColor(Theme.ResourcesProvider provider, int style)',
+        'public static int getHeaderOutlineColor(Theme.ResourcesProvider provider)',
+        'public static int getHeaderOutlineColor(Theme.ResourcesProvider provider, int style)',
     )).replace('org.telegram.ui.ActionBar.Theme', 'Theme').replace('androidx.core.graphics.ColorUtils', 'ColorUtils')
     harness = tmp_path / 'AvatarHeaderPalette.java'
     harness.write_text('''import java.util.ArrayList;
@@ -58,6 +64,11 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
             }
             static double channel(int c) {
                 double n=c/255.0; return n<=.04045?n/12.92:Math.pow((n+.055)/1.055,2.4);
+            }
+            static int blendARGB(int a,int b,float f) {
+                int result=0;
+                for(int shift=0;shift<=24;shift+=8)result|=Math.round(((a>>>shift)&255)*(1-f)+((b>>>shift)&255)*f)<<shift;
+                return result;
             }
             static double calculateContrast(int a,int b) {
                 double x=calculateLuminance(a)+.05,y=calculateLuminance(b)+.05;
@@ -76,7 +87,11 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
             static Theme active=new Theme();boolean night;
             static Theme getActiveTheme(){return active;}boolean isMonetNight(){return night;}
         }
-        static class ChatHeaderUiHelper {''' + helper_methods + '''}
+        static class ChatHeaderUiHelper {
+            static int style=0;
+            static int getHeaderStyle(){return style;}
+            static int getEdgeMargin(){return style==1?16:style==2?4:10;}
+        ''' + helper_methods + '''}
         static class app {
             static class exteraless {
                 static class features {static class BuiltInFeatures {
@@ -120,7 +135,10 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
         }
         static class Title {
             boolean enabled,profile;int surface,text,secondary;
-            void setMaterialHeader(boolean e,boolean p,int s,int t,int y){enabled=e;profile=p;surface=s;text=t;secondary=y;}
+            View pickerCounter;
+            void setMaterialPickerCounter(View counter){pickerCounter=counter;}
+            int outline;
+            void setMaterialHeader(boolean e,boolean p,int s,int t,int y,int o){enabled=e;profile=p;surface=s;text=t;secondary=y;outline=o;}
         }
         static class Paint {int color;void setColor(int c){color=c;}}
         static class Background {int color;void setViewerColor(int c){color=c;}}
@@ -134,10 +152,14 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
         static class GlassFactory {Drawable create(View v){return new Drawable();}}
         final GlassFactory iBlur3FactoryFrostedLiquidGlass=new GlassFactory();
         int sendPhotoType,currentEditMode;long avatarsDialogId;
+        static final int SELECT_TYPE_NO_SELECT=-1;
         static int SELECT_TYPE_AVATAR=2,EDIT_MODE_NONE=0;
-        boolean editing,sendPhotoTypeIsPollMedia,sendPhotoTypeIsPollMediaEdit,materialProfileViewerStyled;
-        ArrayList<Integer> imagesArr=new ArrayList<>(),imagesArrLocations=new ArrayList<>();
+        Object pageBlocksAdapter;
+        boolean editing,sendPhotoTypeIsPollMedia,sendPhotoTypeIsPollMediaEdit,materialProfileViewerStyled,sendPhotoTypeIsGif,isDocumentsPicker;
+        ArrayList<Integer> imagesArr=new ArrayList<>(),imagesArrLocations=new ArrayList<>(),imagesArrLocals=new ArrayList<>();
         Theme.ResourcesProvider resourcesProvider;
+        static class Fragment {Theme.ResourcesProvider provider;Theme.ResourcesProvider getResourceProvider(){return provider;}}
+        Fragment parentFragment;
         View menu=new View(),deleteItem=new View(),actionBarBackButton=new View(),menuItem=new View(),
             actionBar=new View(),windowView=new View(),containerView=new View();Title actionBarContainer=new Title();
         Count countView=new Count(); Rail groupedPhotosListView=new Rail();
@@ -145,8 +167,12 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
         Drawable mediaMoreDefaultBackground=new Drawable(11,12),actionBarBackButtonDrawableDeafult=new Drawable(13,14),
             actionBarBackButtonDrawableGlass;
         Object setAvatarFor;int navColor;
-        Drawable createMediaHeaderCircle(int surface,int text){return new Drawable(surface,text);}
-        Drawable createProfileHeaderCircle(int surface,int text){return new Drawable(surface,text);}
+        View photosCounterView=new View();
+        boolean pickerStyled;int pickerSurface,pickerInk;
+        void updatePickerHeaderControls(boolean enabled,int surface,int text,int outline){pickerStyled=enabled;pickerSurface=surface;pickerInk=text;}
+
+        Drawable createMediaHeaderCircle(int surface,int text,int outline){return new Drawable(surface,text);}
+        Drawable createProfileHeaderCircle(int surface,int text,int outline){return new Drawable(surface,text);}
         void setItemVisible(View v,boolean visible,boolean animated){}
         void animateNavBarColorTo(int c,boolean b){navColor=c;}
     ''' + methods + '''
@@ -202,17 +228,77 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
             v.avatarsDialogId=0;v.imagesArrLocations.clear();v.imagesArr.add(1);
             v.checkActionBarStyle();
             check(v.actionBarContainer.enabled&&!v.actionBarContainer.profile,"ordinary media mode");
-            check(v.actionBarBackButton.background.surface==0xff222830 &&
-                  v.menuItem.background.surface==0xff222830,"ordinary media palette unchanged");
+            check(v.actionBarBackButton.background.surface==light.colors[4] &&
+                  v.menuItem.background.surface==light.colors[4] &&
+                  v.actionBarContainer.surface==light.colors[4],"ordinary media header matches standard theme");
+            check(v.actionBarBackButton.color==light.colors[5] && v.menuItem.getIconView().color==light.colors[5],
+                  "ordinary media icons use standard theme role");
+            check(v.profileMediaPlatePaint.color==0xff222830,"media control surface unchanged");
+            // Shared-media screens can supply only the parent fragment: use its active header palette.
+            v.parentFragment=new Fragment();v.parentFragment.provider=dark;v.resourcesProvider=null;
+            v.checkActionBarStyle();
+            check(v.actionBarBackButton.background.surface==dark.colors[4] &&
+                  v.menuItem.background.surface==dark.colors[4] && v.actionBarContainer.surface==dark.colors[4],
+                  "shared-media origin theme used without explicit provider");
+            check(v.actionBarBackButton.color==dark.colors[5] && v.menuItem.getIconView().color==dark.colors[5],
+                  "dark origin theme controls use the same icon color");
+            v.resourcesProvider=light;v.parentFragment=null;
+            v.checkActionBarStyle();
             check(!v.countView.enabled&&!v.groupedPhotosListView.enabled&&!v.materialProfileViewerStyled,"profile state reset");
             check(v.backgroundDrawable.color==Color.BLACK && !v.windowView.lightNav,"cinema background restored");
             check(v.actionBarBackButton.translation==0&&v.menu.translation==0,"profile geometry reset");
+            // Rich-message/Instant View media has no message array but uses
+            // exactly the same title, back, overflow and transparent backdrop.
+            v.imagesArr.clear();v.pageBlocksAdapter=new Object();
+            v.actionBar.color=0x7f000000;
+            v.checkActionBarStyle();
+            check(v.actionBarContainer.enabled&&!v.actionBarContainer.profile&&!v.pickerStyled,
+                  "read-only page block media header");
+            check(v.actionBar.color==Color.TRANSPARENT&&v.menuItem.background.surface==light.colors[4]&&
+                  v.actionBarBackButton.background.surface==light.colors[4], "no legacy grey bar");
+            // Cached media is not a send picker and must not gain selection controls.
+            v.pageBlocksAdapter=null;v.imagesArrLocals.add(1);v.sendPhotoType=SELECT_TYPE_NO_SELECT;
+            v.checkActionBarStyle();
+            check(v.actionBarContainer.enabled&&!v.pickerStyled&&v.actionBarContainer.pickerCounter==null,
+                  "cached media stays read-only");
+            check(v.menuItem.background.surface==light.colors[4]&&v.actionBarBackButton.background.surface==light.colors[4],
+                  "cached media uses the same theme");
+            // Return to ordinary playback; the following existing cases verify editor/classic fallback.
+            v.imagesArrLocals.clear();v.sendPhotoType=0;v.imagesArr.add(1);
             // Enter avatar crop/editor and then ordinary non-material viewing.
             v.editing=true;v.sendPhotoType=SELECT_TYPE_AVATAR;
             v.checkActionBarStyle();
             check(!v.actionBarContainer.enabled&&!v.countView.enabled,"editor is not profile playback");
             check(v.menuItem.background==v.mediaMoreDefaultBackground,"editor overflow unchanged");
-            v.editing=false;
+            v.sendPhotoType=0;v.imagesArr.clear();v.imagesArrLocals.add(1);
+            v.checkActionBarStyle();
+            check(v.actionBarContainer.enabled && v.pickerStyled && v.actionBarContainer.pickerCounter==v.photosCounterView,
+                  "local media send preview uses title capsule and selection surfaces");
+            check(v.actionBarBackButton.background.surface==light.colors[4] && v.pickerSurface==light.colors[4] &&
+                  v.actionBarBackButton.color==light.colors[5] && v.actionBarBackButton.translation==10,
+                  "send preview uses the same standard header fill and edge geometry");
+            check(ColorUtils.calculateContrast(v.pickerInk,v.pickerSurface)>=4.5,"picker check contrasting");
+            v.imagesArrLocals.clear();v.editing=false;v.imagesArr.add(1);
+            v.checkActionBarStyle();check(!v.pickerStyled && v.actionBarContainer.pickerCounter==null,
+                 "viewer reuse removes picker controls");
+            for(int preset:new int[]{1,2}) {
+                ChatHeaderUiHelper.style=preset;
+                v.checkActionBarStyle();
+                int expectedFill=ChatHeaderUiHelper.getHeaderButtonFillColor(light);
+                check(v.actionBarContainer.surface==expectedFill && v.actionBarBackButton.background.surface==expectedFill,
+                      "viewer applies selected theme surface");
+                check(v.actionBarContainer.outline==ChatHeaderUiHelper.getHeaderOutlineColor(light), "selected outline");
+                if(preset==2) {
+                    check(expectedFill==ChatHeaderUiHelper.getHeaderButtonFillColor(light,0) &&
+                          (expectedFill>>>24)==255, "Telegram geometry only, opaque materialless fill");
+                    check(ChatHeaderUiHelper.getHeaderButtonIconColor(light,2)==ChatHeaderUiHelper.getHeaderButtonIconColor(light,0),
+                          "Telegram retains materialless icon palette");
+                    check(v.actionBarContainer.outline==0, "Telegram has no separate glass rim");
+                }
+                check(v.actionBarBackButton.translation==(preset==1?11:-1), "selected physical edge");
+                check(v.menu.translation==-v.actionBarBackButton.translation, "symmetric menu edge");
+            }
+            ChatHeaderUiHelper.style=0;
             app.exteraless.features.BuiltInFeatures.enabled=false;
             v.checkActionBarStyle();
             check(v.actionBarBackButton.background==v.actionBarBackButtonDrawableDeafult &&

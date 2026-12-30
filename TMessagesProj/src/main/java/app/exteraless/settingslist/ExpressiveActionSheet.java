@@ -3,13 +3,19 @@ package app.exteraless.settingslist;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.content.res.Resources;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.CheckBox;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -19,15 +25,27 @@ import org.telegram.ui.Components.LayoutHelper;
 
 import java.util.ArrayList;
 
+import tw.nekomimi.nekogram.ui.icons.IconsResources;
+
 /** Grouped, scrollable profile actions. Each callback runs after the sheet is dismissed. */
 public final class ExpressiveActionSheet extends BottomSheet {
     private final LinearLayout card;
+    private final ScrollView scroll;
     private final ArrayList<View> actions = new ArrayList<>();
     private final ArrayList<Integer> actionStyles = new ArrayList<>();
     private final ExpressiveStyle colors;
+    private final IconsResources iconResources;
 
     public ExpressiveActionSheet(Context context, Theme.ResourcesProvider provider, CharSequence title) {
-        super(context, false, provider);
+        this(context, provider, title, false);
+    }
+
+    public ExpressiveActionSheet(Context context, Theme.ResourcesProvider provider, CharSequence title, boolean focusable) {
+        super(context, focusable, provider);
+        // Dialog theme wrappers may expose regular Resources. Resolve the row icons
+        // through the original activity's pack-aware resources just like ShareAlert.
+        Resources resources = context.getResources();
+        iconResources = resources instanceof IconsResources ? (IconsResources) resources : new IconsResources(resources);
         colors = new ExpressiveStyle(provider);
         setApplyTopPadding(false);
         setApplyBottomPadding(false);
@@ -49,11 +67,52 @@ public final class ExpressiveActionSheet extends BottomSheet {
             heading.setTypeface(Typeface.DEFAULT_BOLD);
             card.addView(heading, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 16));
         }
-        ScrollView scroll = new ScrollView(context);
+        scroll = new ScrollView(context);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(card);
         setCustomView(scroll);
+    }
+
+    /** Native nested scrolling consumes the gesture first. Only the unused drag
+     * at the top reaches BottomSheet, so scrolling back up cannot dismiss it. */
+    public void prioritizeContentScrolling() {
+        setCanDismissWithSwipe(false);
+        scroll.setNestedScrollingEnabled(true);
+    }
+
+    /** A themed, accessible confirmation with the same equal-width actions as the other sheets. */
+    public static ExpressiveActionSheet createIconConfirmation(Context context, Theme.ResourcesProvider provider,
+                                                               CharSequence title, int icon, CharSequence message,
+                                                               CharSequence cancel, CharSequence confirm, Runnable action) {
+        ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, provider, null);
+        final ImageView badge = new ImageView(context);
+        final int fill = sheet.colors.primary;
+        badge.setBackground(ExpressiveStyle.settingsBadge(4, fill));
+        badge.setImageDrawable(sheet.iconResources.getDrawable(icon).mutate());
+        badge.setColorFilter(ExpressiveStyle.ink(fill));
+        badge.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        badge.setPadding(dp(13), dp(13), dp(13), dp(13));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if (title == null || title.length() == 0) {
+            sheet.card.addView(badge, LayoutHelper.createLinear(56, 56, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 12));
+        } else {
+            LinearLayout header = new LinearLayout(context);
+            header.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setLayoutDirection(org.telegram.messenger.LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(dp(56), dp(56));
+            badgeParams.setMarginEnd(dp(12));
+            header.addView(badge, badgeParams);
+            TextView heading = ExpressiveStyle.label(context, title, 24, sheet.colors.text, true);
+            header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1f));
+            sheet.card.addView(header, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 12));
+        }
+        TextView body = ExpressiveStyle.label(context, message, 16, sheet.colors.text, false);
+        body.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        sheet.addContentView(body);
+        sheet.addConfirmationButtons(cancel, confirm, false, action);
+        return sheet;
     }
 
     @Override public int getLeftInset() { return 0; }
@@ -78,8 +137,13 @@ public final class ExpressiveActionSheet extends BottomSheet {
         card.addView(subtitle, LayoutHelper.createLinear(-1, -2, 0, -8, 0, 16));
     }
 
+    /** Custom editors and non-dismissing controls share the same insets and scroll container. */
+    public void addContentView(View view) {
+        card.addView(view, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 8));
+    }
+
     /** Reuse the native checkbox rows and listeners created by the original dialog. */
-    public void addConfirmationOptions(FrameLayout options) {
+    public void addConfirmationOptions(ViewGroup options) {
         if (options == null) return;
         while (options.getChildCount() != 0) {
             View child = options.getChildAt(0);
@@ -102,17 +166,18 @@ public final class ExpressiveActionSheet extends BottomSheet {
     private boolean confirmationHandled;
 
     private TextView confirmationButton(CharSequence title, int style, Runnable action) {
-        // style: 0 = tonal, 1 = accent, 2 = error, 3 = text
+        // style: 0 = tonal, 1 = accent, 2 = error, 3 = text, 4 = tonal error
         int fill = style == 1 ? colors.primary
                 : style == 2 ? getThemedColor(Theme.key_text_RedRegular) | 0xff000000
+                : style == 4 ? ExpressiveStyle.mix(colors.surface, getThemedColor(Theme.key_text_RedRegular), .48f)
                 : style == 3 ? Color.TRANSPARENT : ExpressiveStyle.mix(colors.surface, colors.primary, .09f);
-        int ink = style == 1 || style == 2 ? ExpressiveStyle.ink(fill) : colors.primary;
+        int ink = style == 1 || style == 2 || style == 4 ? ExpressiveStyle.ink(fill) : colors.primary;
         TextView button = ExpressiveStyle.label(getContext(), title, 16, ink, true);
         button.setGravity(Gravity.CENTER);
         button.setMinHeight(dp(56));
         button.setPadding(dp(12), dp(12), dp(12), dp(12));
-        button.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, style == 1 || style == 2 ? 40 : 20,
-                style == 1 || style == 2 ? 40 : 20), ink));
+        button.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, style == 1 || style == 2 || style == 4 ? 40 : 20,
+                style == 1 || style == 2 || style == 4 ? 40 : 20), ink));
         button.setOnClickListener(v -> {
             if (isDismissed() || confirmationHandled) return;
             confirmationHandled = true;
@@ -127,7 +192,7 @@ public final class ExpressiveActionSheet extends BottomSheet {
         return button;
     }
 
-    public void addConfirmationButtons(CharSequence cancel, CharSequence confirm, boolean destructive, Runnable action) {
+    public TextView addConfirmationButtons(CharSequence cancel, CharSequence confirm, boolean destructive, Runnable action) {
         LinearLayout row = new LinearLayout(getContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
         TextView cancelButton = confirmationButton(cancel, 0, null);
@@ -137,6 +202,7 @@ public final class ExpressiveActionSheet extends BottomSheet {
         row.addView(cancelButton, left);
         row.addView(confirmButton, new LinearLayout.LayoutParams(0, -1, 1f));
         card.addView(row, LayoutHelper.createLinear(-1, -2, 0, 8, 0, 0));
+        return confirmButton;
     }
 
     public void addCenteredChoice(CharSequence title, boolean primary, boolean textOnly, Runnable action) {
@@ -144,15 +210,73 @@ public final class ExpressiveActionSheet extends BottomSheet {
         card.addView(button, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 8));
     }
 
+    public void addDestructiveChoice(CharSequence title, Runnable action) {
+        TextView button = confirmationButton(title, 4, action);
+        card.addView(button, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 8));
+    }
+
     public void addAction(CharSequence title, int icon, boolean destructive, Runnable action) {
         addAction(title, icon, destructive ? 1 : 0, action);
+    }
+
+    /** Replace a normal icon with untinted artwork while preserving its text alignment and click handling. */
+    public void addPreviewAction(CharSequence title, Drawable preview, Runnable action) {
+        addAction(title, 0, false, action);
+        TextView row = (TextView) actions.get(actions.size() - 1);
+        row.setPaddingRelative(dp(16), dp(12), dp(20), dp(12));
+        row.setCompoundDrawablePadding(dp(16));
+        preview.setBounds(0, 0, dp(32), dp(32));
+        row.setCompoundDrawablesRelative(preview, null, null, null);
+    }
+
+    /** Two independent hit targets: the artwork/label opens one item, the
+     * trailing checkbox selects it without running the action or dismissing. */
+    public CheckBox addSelectablePreviewAction(CharSequence title, Drawable preview, Runnable action) {
+        addPreviewAction(title, preview, action);
+        int index = actions.size() - 1;
+        TextView row = (TextView) actions.get(index);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) row.getLayoutParams();
+        FrameLayout item = new FrameLayout(getContext());
+        item.setBackground(row.getBackground());
+        row.setBackground(null);
+        row.setPaddingRelative(dp(16), dp(12), dp(60), dp(12));
+        card.removeView(row);
+        card.addView(item, lp);
+        item.addView(row, LayoutHelper.createFrame(-1, -2f));
+        item.setAddStatesFromChildren(true);
+        actions.set(index, item);
+        CheckBox check = new CheckBox(getContext());
+        check.setButtonTintList(ColorStateList.valueOf(colors.primary));
+        check.setContentDescription(title);
+        check.setPaddingRelative(dp(14), 0, 0, 0);
+        item.addView(check, LayoutHelper.createFrame(56, -1, Gravity.END | Gravity.CENTER_VERTICAL));
+        return check;
+    }
+
+    /** Return the actual action to allow live count and disabled-state updates. */
+    public TextView addSelectionAction(CharSequence title, int icon, Runnable action) {
+        addPrimaryAction(title, icon, action);
+        return (TextView) actions.get(actions.size() - 1);
     }
 
     public void addPrimaryAction(CharSequence title, int icon, Runnable action) {
         addAction(title, icon, 2, action);
     }
 
+    /** Record a choice before dismissing, so a host can execute it after the sheet has left. */
+    public void addDeferredAction(CharSequence title, int icon, boolean destructive, Runnable select) {
+        addAction(title, icon, destructive ? 1 : 0, select, true);
+    }
+
+    public void addDeferredPrimaryAction(CharSequence title, int icon, Runnable select) {
+        addAction(title, icon, 2, select, true);
+    }
+
     private void addAction(CharSequence title, int icon, int style, Runnable action) {
+        addAction(title, icon, style, action, false);
+    }
+
+    private void addAction(CharSequence title, int icon, int style, Runnable action, boolean defer) {
         TextView row = new TextView(getContext());
         row.setText(title);
         row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
@@ -164,14 +288,24 @@ public final class ExpressiveActionSheet extends BottomSheet {
         int ink = style == 2 ? ExpressiveStyle.ink(colors.primary) : style == 1 ? getThemedColor(Theme.key_text_RedRegular) : colors.text;
         row.setTextColor(ink);
         if (icon != 0) {
-            android.graphics.drawable.Drawable drawable = getContext().getResources().getDrawable(icon).mutate();
+            android.graphics.drawable.Drawable drawable = iconResources.getDrawable(icon).mutate();
             drawable.setTint(ink);
             drawable.setBounds(0, 0, dp(24), dp(24));
             row.setCompoundDrawablesRelative(drawable, null, null, null);
         }
         row.setOnClickListener(v -> {
-            dismiss();
-            action.run();
+            if (defer) {
+                if (isDismissed() || confirmationHandled) return;
+                confirmationHandled = true;
+                try {
+                    action.run();
+                } finally {
+                    dismiss();
+                }
+            } else {
+                dismiss();
+                action.run();
+            }
         });
         actions.add(row);
         actionStyles.add(style);

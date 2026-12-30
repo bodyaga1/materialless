@@ -36,6 +36,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
+import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.SimpleTextView;
@@ -96,7 +97,7 @@ public class MessagePrivateSeenView extends FrameLayout {
         serverReadDateAvailable = DialogObject.isUserDialog(dialogId) && messageDiff < MessagesController.getInstance(currentAccount).pmReadDateExpirePeriod && (userFull == null || !userFull.read_dates_private);
 
         ImageView iconView = new ImageView(context);
-        addView(iconView, LayoutHelper.createFrame(24, 24, Gravity.LEFT | Gravity.CENTER_VERTICAL, 11, 0, 0, 0));
+        addView(iconView, LayoutHelper.createFrameRelatively(24, 24, Gravity.START | Gravity.CENTER_VERTICAL, ActionBarMenuSubItem.MENU_ICON_INSET_DP, 0, 0, 0));
         int icon;
         if (type == TYPE_EDIT) {
             icon = AppGlobalConfig.getInstance(currentAccount).messagePrimaryEditedDate.get() ?
@@ -119,12 +120,14 @@ public class MessagePrivateSeenView extends FrameLayout {
         ThemeBind.textColor(loadingView, ThemeBind.multAlpha(Theme.key_dialogTextBlack, .7f), resourcesProvider);
         loadingView.setText(text);
         loadingView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-        addView(loadingView, LayoutHelper.createFrame(96, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.CENTER_VERTICAL, 40, -1, 8, 0));
+        addView(loadingView, LayoutHelper.createFrameRelatively(96, LayoutHelper.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL, ActionBarMenuSubItem.MENU_LABEL_INSET_DP, -1, ActionBarMenuSubItem.MENU_ICON_INSET_DP, 0));
 
         valueLayout = new LinearLayout(context);
         valueLayout.setOrientation(LinearLayout.HORIZONTAL);
+        valueLayout.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        valueLayout.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         valueLayout.setAlpha(0f);
-        addView(valueLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.CENTER_VERTICAL, 38, 0, 8, 0));
+        addView(valueLayout, LayoutHelper.createFrameRelatively(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL, ActionBarMenuSubItem.MENU_LABEL_INSET_DP, 0, ActionBarMenuSubItem.MENU_ICON_INSET_DP, 0));
 
         valueTextView = new TextView(context);
         ThemeBind.textColor(valueTextView, Theme.key_dialogTextBlack, resourcesProvider);
@@ -136,7 +139,7 @@ public class MessagePrivateSeenView extends FrameLayout {
         ThemeBind.textColor(premiumTextView, Theme.key_dialogTextBlack, resourcesProvider);
         premiumTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
         premiumTextView.setPadding(dp(5.33f), dp(2), dp(5.33f), dp(2.33f));
-        valueLayout.addView(premiumTextView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.CENTER_VERTICAL, 4, 0, 0, 0));
+        valueLayout.addView(premiumTextView, LayoutHelper.createLinearRelatively(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL, 4, 0, 0, 0));
 
         request();
     }
@@ -388,19 +391,19 @@ public class MessagePrivateSeenView extends FrameLayout {
             minWidth = 0;
             if (type == TYPE_SEEN) {
                 final long date = System.currentTimeMillis();
-                minWidth = Math.max(minWidth, dp(40 + 96 + 8));
-                minWidth = Math.max(minWidth, dp(40 + 8) + valueTextView.getPaint().measureText(LocaleController.getString(R.string.PmReadUnknown)));
-                minWidth = Math.max(minWidth, dp(40 + 16 + 8) + valueTextView.getPaint().measureText(LocaleController.getString(R.string.PmRead) + premiumTextView.getPaint().measureText(LocaleController.getString(R.string.PmReadShowWhen))));
-                minWidth = Math.max(minWidth, dp(40 + 8) + valueTextView.getPaint().measureText(LocaleController.formatString(R.string.PmReadTodayAt, LocaleController.getInstance().getFormatterDay().format(new Date(date)))));
+                minWidth = Math.max(minWidth, dp(ActionBarMenuSubItem.MENU_LABEL_INSET_DP + 96 + ActionBarMenuSubItem.MENU_ICON_INSET_DP));
+                minWidth = Math.max(minWidth, dp(ActionBarMenuSubItem.MENU_LABEL_INSET_DP + ActionBarMenuSubItem.MENU_ICON_INSET_DP) + valueTextView.getPaint().measureText(LocaleController.getString(R.string.PmReadUnknown)));
+                minWidth = Math.max(minWidth, dp(ActionBarMenuSubItem.MENU_LABEL_INSET_DP + 16 + ActionBarMenuSubItem.MENU_ICON_INSET_DP) + valueTextView.getPaint().measureText(LocaleController.getString(R.string.PmRead)) + premiumTextView.getPaint().measureText(LocaleController.getString(R.string.PmReadShowWhen)));
+                minWidth = Math.max(minWidth, dp(ActionBarMenuSubItem.MENU_LABEL_INSET_DP + ActionBarMenuSubItem.MENU_ICON_INSET_DP) + valueTextView.getPaint().measureText(LocaleController.formatString(R.string.PmReadTodayAt, LocaleController.getInstance().getFormatterDay().format(new Date(date)))));
                 if (messageDiff > 60 * 60 * 24) {
-                    minWidth = Math.max(minWidth, dp(40 + 8) + valueTextView.getPaint().measureText(LocaleController.formatString(R.string.PmReadYesterdayAt, LocaleController.getInstance().getFormatterDay().format(new Date(date)))));
+                    minWidth = Math.max(minWidth, dp(ActionBarMenuSubItem.MENU_LABEL_INSET_DP + ActionBarMenuSubItem.MENU_ICON_INSET_DP) + valueTextView.getPaint().measureText(LocaleController.formatString(R.string.PmReadYesterdayAt, LocaleController.getInstance().getFormatterDay().format(new Date(date)))));
                 }
                 if (messageDiff > 60 * 60 * 24 * 2) {
-                    minWidth = Math.max(minWidth, dp(40 + 8) + valueTextView.getPaint().measureText(LocaleController.formatString(R.string.PmReadDateTimeAt, LocaleController.getInstance().getFormatterDayMonth().format(new Date(date)), LocaleController.getInstance().getFormatterDay().format(new Date(date)))));
-                    minWidth = Math.max(minWidth, dp(40 + 8) + valueTextView.getPaint().measureText(LocaleController.formatString(R.string.PmReadDateTimeAt, LocaleController.getInstance().getFormatterYear().format(new Date(date)), LocaleController.getInstance().getFormatterDay().format(new Date(date)))));
+                    minWidth = Math.max(minWidth, dp(ActionBarMenuSubItem.MENU_LABEL_INSET_DP + ActionBarMenuSubItem.MENU_ICON_INSET_DP) + valueTextView.getPaint().measureText(LocaleController.formatString(R.string.PmReadDateTimeAt, LocaleController.getInstance().getFormatterDayMonth().format(new Date(date)), LocaleController.getInstance().getFormatterDay().format(new Date(date)))));
+                    minWidth = Math.max(minWidth, dp(ActionBarMenuSubItem.MENU_LABEL_INSET_DP + ActionBarMenuSubItem.MENU_ICON_INSET_DP) + valueTextView.getPaint().measureText(LocaleController.formatString(R.string.PmReadDateTimeAt, LocaleController.getInstance().getFormatterYear().format(new Date(date)), LocaleController.getInstance().getFormatterDay().format(new Date(date)))));
                 }
             } else {
-                minWidth = dp(40 + 8) + valueTextView.getPaint().measureText(valueTextView.getText().toString());
+                minWidth = dp(ActionBarMenuSubItem.MENU_LABEL_INSET_DP + ActionBarMenuSubItem.MENU_ICON_INSET_DP) + valueTextView.getPaint().measureText(valueTextView.getText().toString());
             }
         }
 
@@ -408,8 +411,11 @@ public class MessagePrivateSeenView extends FrameLayout {
             width = parent.getWidth();
             widthMode = MeasureSpec.EXACTLY;
         }
-        if (width < minWidth || widthMode == MeasureSpec.AT_MOST) {
-            width = (int) minWidth;
+        if (widthMode == MeasureSpec.AT_MOST) {
+            width = Math.min(width, (int) Math.ceil(minWidth));
+            widthMode = MeasureSpec.EXACTLY;
+        } else if (widthMode == MeasureSpec.UNSPECIFIED) {
+            width = (int) Math.ceil(minWidth);
             widthMode = MeasureSpec.EXACTLY;
         }
 

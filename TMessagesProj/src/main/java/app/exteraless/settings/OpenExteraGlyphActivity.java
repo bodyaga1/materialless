@@ -24,7 +24,7 @@ import tw.nekomimi.nekogram.ui.cells.HeaderCell;
  * на события клиента. На устройствах других вендоров переключатели видны, но
  * контроллер не инициализируется — превью об этом честно сообщает.
  */
-public class OpenExteraGlyphActivity extends BaseNekoSettingsActivity {
+public class OpenExteraGlyphActivity extends MateriallessSectionSettingsActivity {
 
     private int glyphHeaderRow;
     private int glyphEnableRow;

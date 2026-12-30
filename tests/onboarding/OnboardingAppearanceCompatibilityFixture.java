@@ -117,6 +117,10 @@ class Context{static final int MODE_PRIVATE=0;Prefs getSharedPreferences(String 
 class Prefs{int getInt(String key,int fallback){return InterfaceFonts.family;}boolean getBoolean(String key,boolean fallback){return ChatCardStyle.cards;}}
 class MessagesController{static Prefs getGlobalMainSettings(){return new Prefs();}}
 class BuiltInFeatures{
+    static int profileAvatarShape(){return 2;} static int composerButtonShape(){return 0;}
+    static int profileAvatarPosition(){return 1;}
+    static boolean commitOnboardingShapes(Integer a,Integer c,Integer p){throw new AssertionError("old draft wrote new settings");}
+
     static final String MATERIALLESS_REDESIGNS="redesigns",EXPRESSIVE_SETTINGS="expressive",MATERIAL_MOTION="motion",LARGE_CARDS="large";
     static int batches;static final Map<String,Boolean> values=new HashMap<>();static boolean bool(String key,boolean def){return values.getOrDefault(key,def);}static boolean redesignsEnabled(){return bool(MATERIALLESS_REDESIGNS,true);}
     static void setBool(String key,boolean value){values.put(key,value);OnboardingAppearanceCompatibilityFixture.changed(key);}
@@ -143,3 +147,8 @@ class Theme{
     static void refreshInterfaceFonts(){OnboardingAppearanceCompatibilityFixture.changed("font-refresh");}
 }
 class org{static class telegram{static class messenger{static class FileLog{static void e(Throwable e){throw new AssertionError(e);}}}}}
+
+class OnboardingMotionPanel { static boolean save(OnboardingPreferenceDraft.MotionChoices choices) { throw new AssertionError("old draft wrote animation choices"); } }
+
+class OnboardingPlayerPanel { static boolean save(int selected) { throw new AssertionError("old draft wrote player style"); } }
+class OnboardingMessageActionsPanel { static boolean save(String initial,String selected) { throw new AssertionError("old draft wrote menu options"); } }

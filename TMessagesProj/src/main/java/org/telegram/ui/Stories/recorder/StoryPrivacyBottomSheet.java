@@ -14,6 +14,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
@@ -116,11 +117,35 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.settingslist.ExpressiveStyle;
+
 import tw.nekomimi.nekogram.NekoConfig;
 
 public class StoryPrivacyBottomSheet extends BottomSheet implements NotificationCenter.NotificationCenterDelegate {
 
     private ViewPagerFixed viewPager;
+    private ExpressiveStyle editPrivacyTones;
+    private static final int EDIT_CARD_EDGE = 16;
+    private static final int EDIT_CARD_GAP = 2;
+
+    private void refreshEditPrivacyTones() {
+        editPrivacyTones = isEdit && !isLive && !liveSettings && BuiltInFeatures.redesignsEnabled()
+                ? ExpressiveStyle.dialog(resourcesProvider) : null;
+    }
+
+    private static void setEditCardMargins(View view, boolean expressive) {
+        RecyclerView.LayoutParams lp = view.getLayoutParams() instanceof RecyclerView.LayoutParams
+                ? (RecyclerView.LayoutParams) view.getLayoutParams()
+                : new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        int edge = expressive ? dp(EDIT_CARD_EDGE) : 0;
+        int gap = expressive ? dp(EDIT_CARD_GAP) : 0;
+        if (lp.leftMargin == edge && lp.rightMargin == edge && lp.topMargin == gap && lp.bottomMargin == gap) {
+            return;
+        }
+        lp.setMargins(edge, gap, edge, gap);
+        view.setLayoutParams(lp);
+    }
 
     private static final int PAGE_TYPE_SHARE = 0;
     private static final int PAGE_TYPE_CLOSE_FRIENDS = 1;
@@ -206,6 +231,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         private int searchPosition = -1;
 
         private boolean containsHeader;
+        private ExpressiveStyle lastEditChromeTones;
 
         public Page(Context context, int pageType) {
             this(context);
@@ -645,6 +671,31 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             addView(buttonContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL));
         }
 
+        private void applyEditChrome() {
+            ExpressiveStyle tones = pageType == PAGE_TYPE_SHARE ? editPrivacyTones : null;
+            if (tones == lastEditChromeTones) {
+                return;
+            }
+            final boolean material = tones != null;
+            lastEditChromeTones = tones;
+            int edge = material ? dp(EDIT_CARD_EDGE) : dp(10) + backgroundPaddingLeft;
+            buttonContainer.setPadding(edge, dp(10), edge, dp(10));
+            button.getLayoutParams().height = dp(material ? 56 : 48);
+            if (material) {
+                button.setRoundRadius(28);
+                button.setColor(tones.primary);
+                button.setTextColor(ExpressiveStyle.ink(tones.primary));
+                button.text.setTextSize(dp(16));
+            } else {
+                button.setRound();
+                button.setColor(Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
+                button.setTextColorKey(Theme.key_featuredStickers_buttonText);
+                button.text.setTextSize(dp(14));
+            }
+            button.requestLayout();
+            buttonContainer.requestLayout();
+        }
+
         private class ButtonContainer extends LinearLayout {
             public ButtonContainer(Context context) {
                 super(context);
@@ -719,6 +770,9 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 super.dispatchDraw(canvas);
+                if (pageType == PAGE_TYPE_SHARE && editPrivacyTones != null) {
+                    return;
+                }
                 dividerPaint.setColor(Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider));
                 dividerPaint.setAlpha((int) (0xFF * alpha.set(listView.canScrollVertically(1) ? 1 : 0)));
                 canvas.drawRect(0, 0, getWidth(), 1, dividerPaint);
@@ -1175,7 +1229,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                         blocklistCount <= 0 ?
                             getString(isLive ? R.string.StoryLiveBlockListEmpty : R.string.StoryBlockListEmpty) :
                             LocaleController.formatPluralString(isLive ? "StoryLiveBlockList" : "StoryBlockList", blocklistCount),
-                        Theme.key_chat_messageLinkIn, 0,
+                        editPrivacyTones != null ? -1 : Theme.key_chat_messageLinkIn, 0,
                         () -> {
                             activePage = PAGE_TYPE_BLOCKLIST;
                             viewPager.scrollToPosition(1);
@@ -1288,6 +1342,18 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     pad.subtractHeight += dp(75);
                     items.add(ItemInner.asShadow(getString(R.string.LiveStoryPricePerCommentInfo)));
                     pad.subtractHeight += dp(50);
+                }
+                if (editPrivacyTones != null) {
+                    pad.subtractHeight += dp(8); // taller Save button
+                    for (ItemInner row : items) {
+                        if (row.viewType == VIEW_TYPE_USER && row.type > 0) {
+                            pad.subtractHeight += dp(64) - dp(56) + 2 * dp(EDIT_CARD_GAP);
+                        } else if (row.viewType == VIEW_TYPE_BUTTON) {
+                            pad.subtractHeight += dp(56) - dp(50) + 2 * dp(EDIT_CARD_GAP);
+                        } else if (row.viewType == VIEW_TYPE_HEADER2) {
+                            pad.subtractHeight += dp(8);
+                        }
+                    }
                 }
             } else if (pageType == PAGE_TYPE_CLOSE_FRIENDS) {
                 headerView.setText(getString(R.string.StoryPrivacyAlertCloseFriendsTitle));
@@ -1625,6 +1691,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         }
 
         public void updateButton(boolean animated) {
+            applyEditChrome();
             if (pageType == PAGE_TYPE_SHARE) {
                 button.setShowZero(false);
                 button.setEnabled(true);
@@ -1841,6 +1908,10 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                         continue;
                     }
                     ItemInner item = items.get(position);
+                    if (item.type > 0) {
+                        // A single selected/excluded person is the subtitle, not the row identity.
+                        continue;
+                    }
                     if (item.user != null) {
                         ((UserCell) child).setUser(item.user);
                     } else if (item.chat != null) {
@@ -2060,9 +2131,13 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 final ItemInner item = items.get(position);
                 final int viewType = holder.getItemViewType();
                 final ItemInner neighbour = reversedLayout ? (position > 0 ? items.get(position - 1) : null) : (position + 1 < items.size() ? items.get(position + 1) : null);
+                final ExpressiveStyle tones = pageType == PAGE_TYPE_SHARE ? editPrivacyTones : null;
                 final boolean divider = neighbour != null && (neighbour.viewType == viewType || neighbour.viewType == VIEW_TYPE_BUTTON && neighbour.id == OPTION_EDIT_ALBUMS);
                 if (viewType == VIEW_TYPE_USER) {
                     UserCell userCell = (UserCell) holder.itemView;
+                    final boolean privacyCard = tones != null && item.type > 0;
+                    userCell.setPrivacyStyle(null);
+                    setEditCardMargins(userCell, privacyCard);
                     userCell.setIsSendAs(item.sendAs, !item.sendAs);
                     if (item.type > 0) {
                         userCell.setType(item.type, item.typeCount, item.user);
@@ -2073,8 +2148,9 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     } else if (item.chat != null) {
                         userCell.setChat(item.chat, getParticipantsCount(item.chat));
                     }
+                    userCell.setPrivacyStyle(privacyCard ? tones : null);
                     userCell.setChecked(item.checked || item.halfChecked, false);
-                    userCell.setDivider(divider);
+                    userCell.setDivider(!privacyCard && divider);
                     userCell.setRedCheckbox(item.red);
                     userCell.drawArrow = canChangePeer;
                 } else if (viewType == VIEW_TYPE_SECTION) {
@@ -2098,7 +2174,9 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 } else if (viewType == VIEW_TYPE_SEARCH) {
                     holder.itemView.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.min(dp(150), searchField.resultContainerHeight)));
                 } else if (viewType == VIEW_TYPE_HEADER2) {
-                    ((HeaderCell2) holder.itemView).setText(item.text, item.text2);
+                    HeaderCell2 header = (HeaderCell2) holder.itemView;
+                    header.setPrivacyStyle(tones);
+                    header.setText(item.text, item.text2);
                 } else if (viewType == VIEW_TYPE_HEADER3) {
                     ((HeaderCell2) holder.itemView).setText(item.text, null);
                 } else if (viewType == VIEW_TYPE_NO_USERS) {
@@ -2107,6 +2185,17 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     } catch (Exception ignore) {}
                 } else if (viewType == VIEW_TYPE_SHADOW) {
                     TextInfoPrivacyCell cell = (TextInfoPrivacyCell) holder.itemView;
+                    if (tones != null) {
+                        cell.setBackgroundColor(Color.TRANSPARENT);
+                        cell.setTextColor(tones.secondary);
+                        ThemeBind.clear(cell.getTextView());
+                        cell.getTextView().setLinkTextColor(tones.primary);
+                    } else if (cell.getBackground() instanceof android.graphics.drawable.ColorDrawable background
+                            && background.getColor() == Color.TRANSPARENT) {
+                        cell.setBackgroundColor(0xFF0D0D0D);
+                        cell.setTextColorByKey(Theme.key_windowBackgroundWhiteGrayText4);
+                        ThemeBind.linkTextColor(cell.getTextView(), Theme.key_windowBackgroundWhiteLinkText, resourcesProvider);
+                    }
                     if (item.text == null) {
                         cell.setFixedSize(12);
                         cell.setText(null);
@@ -2123,10 +2212,26 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                         ((TextCell) holder.itemView).setTextAndCheck(item.text, allowComments, divider);
                     }
                 } else if (viewType == VIEW_TYPE_BUTTON) {
+                    TextCell cell = (TextCell) holder.itemView;
+                    final boolean wasEditCard = cell.getLayoutParams() instanceof RecyclerView.LayoutParams lp && lp.leftMargin > 0;
+                    setEditCardMargins(cell, tones != null);
                     if (item.drawable != null) {
-                        ((TextCell) holder.itemView).setTextAndValueDrawable(item.text, item.drawable, divider);
+                        cell.setTextAndValueDrawable(item.text, item.drawable, tones == null && divider);
                     } else {
-                        ((TextCell) holder.itemView).setTextAndValue(item.text, item.text2, divider);
+                        cell.setTextAndValue(item.text, item.text2, tones == null && divider);
+                    }
+                    if (tones != null || wasEditCard) {
+                        cell.heightDp = tones != null ? 56 : 50;
+                        cell.setPrioritizeTitleOverValue(tones != null);
+                        if (tones != null) {
+                            cell.setBackground(ExpressiveStyle.button(tones.surface, 22, 0));
+                            cell.setTextColor(tones.text);
+                            cell.getValueTextView().setTextColor(tones.primary);
+                        } else {
+                            cell.setBackground(null);
+                            cell.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
+                            cell.getValueTextView().setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteValueText, resourcesProvider));
+                        }
                     }
                 } else if (viewType == VIEW_TYPE_HEADER_CELL) {
                     ((org.telegram.ui.Cells.HeaderCell) holder.itemView).setText(item.text);
@@ -2278,6 +2383,16 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         super.onThemeColorsChanged();
         try {
             backgroundPaint.setColor(Theme.getColor(Theme.key_dialogBackground, resourcesProvider));
+            final boolean hadEditTones = editPrivacyTones != null;
+            refreshEditPrivacyTones();
+            if (viewPager != null && (hadEditTones || editPrivacyTones != null)) {
+                for (View view : viewPager.getViewPages()) {
+                    if (view instanceof Page page) {
+                        page.updateItems(false);
+                        page.updateButton(false);
+                    }
+                }
+            }
             if (containerView != null) {
                 containerView.invalidate();
             }
@@ -2457,7 +2572,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             float actionBarT = isActionBar.set(top <= AndroidUtilities.statusBarHeight ? 1f : 0f);
             top = Math.max(AndroidUtilities.statusBarHeight, top) - AndroidUtilities.statusBarHeight * actionBarT;
             AndroidUtilities.rectTmp.set(backgroundPaddingLeft, top, getWidth() - backgroundPaddingLeft, getHeight() + dp(8));
-            final float r = AndroidUtilities.lerp(dp(14), 0, actionBarT);
+            final float r = AndroidUtilities.lerp(dp(editPrivacyTones != null ? 28 : 14), 0, actionBarT);
             canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, backgroundPaint);
             canvas.save();
             path.rewind();
@@ -2598,6 +2713,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
     }
     public StoryPrivacyBottomSheet isEdit(boolean isEdit) {
         this.isEdit = isEdit;
+        refreshEditPrivacyTones();
         if (viewPager != null) {
             View[] viewPages = viewPager.getViewPages();
             for (int i = 0; i < viewPages.length; ++i) {
@@ -2646,6 +2762,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
     public StoryPrivacyBottomSheet setLive(boolean live) {
         isLive = live;
+        refreshEditPrivacyTones();
 
         View[] viewPages = viewPager.getViewPages();
         if (viewPages[0] instanceof Page) {
@@ -2659,6 +2776,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
     public StoryPrivacyBottomSheet setLiveSettings(boolean liveSettings) {
         this.liveSettings = liveSettings;
+        refreshEditPrivacyTones();
 
         View[] viewPages = viewPager.getViewPages();
         if (viewPages[0] instanceof Page) {
@@ -3052,6 +3170,44 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         private boolean sendAs = false;
         private boolean needCheck = true;
         private boolean drawArrow = true;
+        private ExpressiveStyle privacyStyle;
+        private boolean privacyChecked;
+
+        private void setPrivacyStyle(ExpressiveStyle style) {
+            if (style == null && privacyStyle == null) {
+                return;
+            }
+            privacyStyle = style;
+            if (style == null) {
+                setBackground(null);
+                avatarDrawable.setRoundRadius(dp(40));
+                imageView.setRoundRadius(dp(20));
+                ThemeBind.textColor(titleTextView, Theme.key_dialogTextBlack, resourcesProvider);
+                ThemeBind.radioColors(radioButton, Theme.key_checkboxDisabled, Theme.key_dialogRadioBackgroundChecked, resourcesProvider);
+            } else {
+                ThemeBind.clear(titleTextView);
+                ThemeBind.clear(subtitleTextView);
+                ThemeBind.clear(radioButton);
+                avatarDrawable.setRoundRadius(dp(14));
+                imageView.setRoundRadius(dp(14));
+                int iconInk = Theme.getColor(Theme.key_avatar_text);
+                avatarDrawable.setColor(ExpressiveStyle.actionSurface(style.primary, style.primary, iconInk));
+                imageView.invalidate();
+                updatePrivacyCard();
+            }
+            requestLayout();
+        }
+
+        private void updatePrivacyCard() {
+            if (privacyStyle == null) return;
+            final int surface = privacyChecked ? privacyStyle.primary : privacyStyle.surface;
+            final int ink = privacyChecked ? ExpressiveStyle.ink(surface) : privacyStyle.text;
+            setBackground(ExpressiveStyle.button(surface, privacyChecked ? 28 : 20, 0));
+            titleTextView.setTextColor(ink);
+            subtitleTextView.setTextColor(privacyChecked ? ink : privacyStyle.secondary);
+            radioButton.setColor(privacyChecked ? ink : privacyStyle.secondary, privacyChecked ? ink : privacyStyle.primary);
+            invalidate();
+        }
 
         public UserCell(Context context, Theme.ResourcesProvider resourcesProvider) {
             super(context);
@@ -3121,6 +3277,10 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         }
 
         public void setChecked(boolean checked, boolean animated) {
+            if (privacyChecked != checked) {
+                privacyChecked = checked;
+                updatePrivacyCard();
+            }
             if (checkBox.getVisibility() == View.VISIBLE) {
                 checkBox.setChecked(checked, animated);
             }
@@ -3345,7 +3505,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             super.onMeasure(
                 MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(sendAs && !needCheck ? 62 : 56), MeasureSpec.EXACTLY)
+                MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(privacyStyle != null ? 64 : sendAs && !needCheck ? 62 : 56), MeasureSpec.EXACTLY)
             );
 
             if (!needCheck && sendAs) {
@@ -3424,6 +3584,32 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             if (withSubtitle) {
                 addView(subtitleTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.FILL_HORIZONTAL, 27, 0, 27, 13));
             }
+        }
+
+        private boolean privacyHeaderStyled;
+
+        public void setPrivacyStyle(ExpressiveStyle style) {
+            final boolean material = style != null;
+            if (!material && !privacyHeaderStyled) return;
+            privacyHeaderStyled = material;
+            titleTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, material ? 24 : 20);
+            titleTextView.setGravity(material ? LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT : Gravity.START | Gravity.TOP);
+            subtitleTextView.setGravity(material ? LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT : Gravity.START | Gravity.TOP);
+            LinearLayout.LayoutParams title = (LinearLayout.LayoutParams) titleTextView.getLayoutParams();
+            title.leftMargin = title.rightMargin = dp(material ? EDIT_CARD_EDGE + 4 : 27);
+            title.topMargin = dp(material ? 20 : 16);
+            LinearLayout.LayoutParams subtitle = (LinearLayout.LayoutParams) subtitleTextView.getLayoutParams();
+            subtitle.leftMargin = subtitle.rightMargin = title.leftMargin;
+            if (material) {
+                ThemeBind.clear(titleTextView);
+                ThemeBind.clear(subtitleTextView);
+                titleTextView.setTextColor(style.text);
+                subtitleTextView.setTextColor(style.secondary);
+            } else {
+                ThemeBind.textColor(titleTextView, Theme.key_dialogTextBlack, resourcesProvider);
+                ThemeBind.textColor(subtitleTextView, Theme.key_dialogTextGray2, resourcesProvider);
+            }
+            requestLayout();
         }
 
         public void setText(CharSequence title, CharSequence subtitle) {

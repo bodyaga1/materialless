@@ -771,12 +771,7 @@ public class GiftRecipientSheet extends BottomSheetWithRecyclerListView implemen
             sheet.show();
             return;
         }
-        if (user.bot || user.id == UserConfig.getInstance(currentAccount).getClientUserId()) {
-            openTelegramGifts(user);
-            return;
-        }
-        app.exteraless.gifts.VisualGiftSheet.choose(getContext(), currentAccount, user, resourcesProvider,
-                () -> openTelegramGifts(user), this::dismiss);
+        openTelegramGifts(user);
     }
 
     private void openTelegramGifts(TLRPC.User user) {

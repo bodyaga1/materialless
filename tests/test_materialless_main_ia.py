@@ -32,6 +32,7 @@ class MateriallessMainIA(unittest.TestCase):
         # Android-only destinations are represented by distinct host fixtures. Real selection and action lambdas run.
         methods = methods.replace("app.exteraless.onboarding.", "").replace("app.exteraless.plugins.ui.", "")
         methods = methods.replace("org.telegram.messenger.LocaleController", "LocaleController")
+        methods = methods.replace("app.exteraless.settingslist.", "").replace("app.exteraless.badges.", "")
         icons = sorted(set(re.findall(r"R\.drawable\.(\w+)", methods)))
         harness = r'''
 import java.util.*;
@@ -48,7 +49,7 @@ class BaseNekoSettingsActivity {
 }
 class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     static final int PAGE_MAIN=0, PAGE_INTERFACE=1, PAGE_CHATS=2, PAGE_NOTIFICATIONS=3, PAGE_LOCAL_PREMIUM=4;
-    final int page; int mainGroupStyle;
+    final int page; int groupIndex=-1, groupStyle;
     final ArrayList<Row> rows = new ArrayList<>();
     Object opened; static String external; static boolean russian;
     MateriallessSettingsActivity(int page) { this.page=page; }
@@ -56,6 +57,12 @@ class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     void presentFragment(Object value) { opened=value; }
     Object getParentActivity() { return this; }
     Controller getMessagesController() { return new Controller(); }
+    static class SettingsSectionStyle { static int seed(int index) { return index+100; } }
+    static class MateriallessStatsActivity {}
+    static class SupporterSheet { static void showSelf(MateriallessSettingsActivity screen) { screen.opened=new SupporterSheet(); } }
+    static class SealCollectionActivity { final long owner; SealCollectionActivity(long owner) { this.owner=owner; } }
+    static class UserConfig { long getClientUserId() { return 12345; } }
+    UserConfig getUserConfig() { return new UserConfig(); }
     static class Controller { void openByUserName(String name, Object screen, int mode) { external=name+":"+mode; } }
     static class Browser { static void openUrl(Object activity, String url) { external=url; } }
     static class R { static class drawable { // ICONS
@@ -79,8 +86,8 @@ class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     }
     void verifyMain(boolean badges) {
         currentAccount=badges?1:0; addMainRows();
-        String[] expected={"interface","messages","notifications","privacy","general","plugins","localPremiumMenu",
-            "onboarding","cloud","other","updates","about","source","channel"};
+        String[] expected={"interface","messages","notifications","privacy","general","activeInstallStats","plugins","localPremiumMenu",
+            "onboarding","cloud","other","updates","supporter","collectibleSeals","about","source","channel"};
         ArrayList<String> keys = new ArrayList<>(); ArrayList<String> headers = new ArrayList<>();
         HashMap<String,Integer> styles = new HashMap<>(); int style=-1;
         for (Row row: rows) {
@@ -103,6 +110,9 @@ class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         expect(open("privacy") instanceof OpenExteraAyuMomentsActivity,"privacy route");
         expect(open("general") instanceof OpenExteraGeneralActivity,"network route");
         expect(open("plugins") instanceof PluginsActivity,"plugins route");
+        expect(open("activeInstallStats") instanceof MateriallessStatsActivity,"statistics route");
+        expect(open("supporter") instanceof SupporterSheet,"supporter route");
+        expect(((SealCollectionActivity)open("collectibleSeals")).owner==12345,"collection belongs to current user");
         expect(((MateriallessSettingsActivity)open("localPremiumMenu")).page==PAGE_LOCAL_PREMIUM,"local premium route");
         expect(((MateriallessOnboardingActivity)open("onboarding")).fromSettings,"open wizard from settings");
         expect(open("cloud") instanceof OpenExteraCloudActivity,"cloud route");
@@ -123,7 +133,11 @@ class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         expect(stable.size()==keys.size()+(badges?1:0),"no stale or duplicate search routes");
         expect(!actual.equals(stable),"search offsets are no longer visual positions");
         expect("interface".equals(actual.get(visible.get("interface"))),"visual deep-link scroll index stays real");
-        actual.put(80,"futureRoute"); expectedAt(getSearchRows(),19+(badges?1:0),"futureRoute");
+        int next=19+(badges?1:0);
+        expectedAt(stable,next++,"activeInstallStats");
+        expectedAt(stable,next++,"supporter");
+        expectedAt(stable,next++,"collectibleSeals");
+        actual.put(80,"futureRoute"); expectedAt(getSearchRows(),next,"futureRoute");
     }
     static void verifyInterface(int flags) {
         // Independent legacy pre-regroup inventory: first two keys visible even when redesign is off.
@@ -152,7 +166,18 @@ class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         for(String key:visible) screen.actual.put(i+=2,key);
         expect(expected.equals(screen.getSearchRows()),"legacy appearance IDs flags="+flags+" expected="+expected+" actual="+screen.getSearchRows());
         Row sample=screen.row(TYPE_DETAIL_SETTINGS,"fontFamily","Font","Current",1,()->{});
-        expect(sample.style=="fontFamily".hashCode(),"other pages retain per-row styling");
+        expect(sample.style=="fontFamily".hashCode(),"ungrouped rows retain per-row styling");
+        screen.header("Оформление","Appearance");
+        Row grouped=screen.row(TYPE_DETAIL_SETTINGS,"sample","Sample","Current",1,()->{});
+        expect(grouped.style==SettingsSectionStyle.seed(screen.groupIndex),"grouped appearance rows inherit section seed");
+        if(redesign) {
+            screen.actual.put(501,"profilePublicDesign");
+            screen.actual.put(502,"splashStyle");
+            HashMap<Integer,String> withNew=screen.getSearchRows();
+            for(var entry:expected.entrySet()) expect(entry.getValue().equals(withNew.get(entry.getKey())),"new launch mode cannot renumber legacy IDs");
+            int last=Collections.max(withNew.keySet());
+            expectedAt(withNew,last-1,"profilePublicDesign"); expectedAt(withNew,last,"splashStyle");
+        }
     }
     public static void main(String[] args) {
         for(boolean ru:new boolean[]{false,true}) { russian=ru; for(boolean b:new boolean[]{false,true}) new MateriallessSettingsActivity(PAGE_MAIN).verifyMain(b); }

@@ -403,6 +403,15 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         checkUnreadCount(true);
 
         showAccountChangeHint();
+        maybeShowNewYearAnnouncement();
+    }
+
+    private void maybeShowNewYearAnnouncement() {
+        AndroidUtilities.runOnUIThread(() -> {
+            if (getCurrentVisibleFragment() == dialogsActivity) {
+                app.exteraless.badges.NewYearAnnouncement.maybeShow(this);
+            }
+        }, 650);
     }
 
     private void checkContactsTabBadge() {
@@ -1350,6 +1359,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (getParentActivity() instanceof LaunchActivity) {
             ((LaunchActivity) getParentActivity()).maybeOpenOnboardingCloud(this);
         }
+        maybeShowNewYearAnnouncement();
     }
 
     @Override
@@ -1569,6 +1579,13 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private final ViewTreeObserver.OnPreDrawListener miniPlayerAnchorListener = () -> {
+        if (dialogsActivity != null) {
+            // Reserve the same chat-header geometry even when the page is offscreen.
+            // Only inspect the live dock button once Chats has settled into view.
+            boolean chatsSettled = viewPager != null && getCurrentVisibleFragment() == dialogsActivity
+                    && Math.abs(viewPager.getPositionAnimated() - getPositionChats()) < .01f;
+            dialogsActivity.refreshDockSearchVisibility(chatsSettled);
+        }
         updateMiniPlayerTopAnchor();
         return true;
     };
@@ -1707,6 +1724,24 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         @Override
         public void setTabsVisible(boolean visible) {
             animatorTabsVisible.setValue(visible, true);
+        }
+
+        @Override
+        public boolean hasConfiguredDockSearch(DialogsActivity activity) {
+            return activity != null && activity == dialogsActivity
+                    && activity.getCurrentAccount() == currentAccount
+                    && currentAccount == UserConfig.selectedAccount
+                    && MainTabsUiHelper.isFloatingDock()
+                    // Both dock placements guarantee a search route, even when
+                    // a separate control falls back to a slot in a narrow dock.
+                    && app.exteraless.appearance.FloatingDockConfig.num("search_placement") != 2;
+        }
+
+        @Override
+        public boolean hasUsableDockSearch(DialogsActivity activity) {
+            return hasConfiguredDockSearch(activity)
+                    && getCurrentVisibleFragment() == activity
+                    && dockView != null && dockView.hasUsableSearch();
         }
     }
 
@@ -2073,9 +2108,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 if (usesDockPager()) {
                     int position = dockPagerKeys().indexOf(key);
                     if (position < 0 || viewPager == null || viewPager.isManualScrolling() || viewPager.isTouch()) return false;
+                    if (viewPager.getCurrentPosition() == position) return true;
                     selectTab(position, true);
-                    viewPager.scrollToPosition(position);
-                    return true;
+                    return viewPager.scrollToPosition(position);
                 }
                 final int index = dockIndex(key);
                 return index >= 0 && tabs != null && tabs[index] != null && tabs[index].performClick();

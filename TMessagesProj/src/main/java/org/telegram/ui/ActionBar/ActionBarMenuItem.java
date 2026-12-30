@@ -65,8 +65,6 @@ import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.view.WindowInsetsCompat;
 
-import app.exteraless.components.ActionRow;
-
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
 import org.telegram.messenger.ChatObject;
@@ -204,8 +202,7 @@ public class ActionBarMenuItem extends FrameLayout {
     private boolean wrapSearchInScrollView;
     protected ActionBarMenuItemSearchListener listener;
     private Rect rect;
-    private int[] location;
-    private View selectedMenuView;
+    private final MenuDragSelection menuDragSelection = new MenuDragSelection();
     private Runnable showMenuRunnable;
     private int subMenuOpenSide;
     private int yOffset;
@@ -332,17 +329,21 @@ public class ActionBarMenuItem extends FrameLayout {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (parentMenu != null && !isSearchField() && parentMenu.searchFieldVisible()) {
+            cancelShowMenuByLongPress();
+            menuDragSelection.clear();
             setPressed(false);
             return true;
         }
-        // a sub menu in the overlay of the screen opens on a long press and takes the rest of that gesture:
-        // the item under the finger is chosen on release
         final SimpleActionBarMenuOverlay overlay = getShownSubMenuOverlay();
         final boolean overlayShown = overlay != null && overlay.isOpened();
         final boolean overlayMenu = getSubMenuOverlayHost() != null;
         final boolean popupShown = popupWindow != null && popupWindow.isShowing();
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            subMenuOpenedByGesture = false;
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            subMenuOpenedByGesture = subMenuDragged = subMenuGestureCancelled = false;
+            menuDragSelection.clear();
+            menuDownX = event.getRawX();
+            menuDownY = event.getRawY();
             if ((longClickEnabled || overlayMenu) && hasSubMenu() && !popupShown && !overlayShown) {
                 cancelShowMenuByLongPress();
                 showMenuRunnable = () -> {
@@ -358,103 +359,71 @@ public class ActionBarMenuItem extends FrameLayout {
                 };
                 AndroidUtilities.runOnUIThread(showMenuRunnable, overlayMenu ? ViewConfiguration.getLongPressTimeout() : 200);
             }
-        } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+        } else if (subMenuGestureCancelled) {
+            return true; // swallow the rest of a cancelled multi-finger gesture
+        } else if ((action == MotionEvent.ACTION_POINTER_DOWN || event.getPointerCount() > 1) && hasSubMenu()) {
+            subMenuGestureCancelled = true;
+            cancelShowMenuByLongPress();
+            menuDragSelection.clear();
+            cancelButtonTouch(event);
+            return true;
+        } else if (action == MotionEvent.ACTION_MOVE) {
             if (showMenuRunnable != null && !isInside(event, ViewConfiguration.get(getContext()).getScaledTouchSlop())) {
                 cancelShowMenuByLongPress();
             }
-            if (showSubmenuByMove && !overlayMenu && hasSubMenu() && !popupShown) {
+            if (showSubmenuByMove && !overlayMenu && hasSubMenu() && !popupShown && !subMenuOpenedByGesture) {
                 if (event.getY() > getHeight()) {
                     if (getParent() != null) {
                         getParent().requestDisallowInterceptTouchEvent(true);
                     }
                     toggleSubMenu();
-                    subMenuOpenedByGesture = true;
+                    subMenuOpenedByGesture = subMenuDragged = true;
                     return true;
                 }
             } else if ((showSubmenuByMove || subMenuOpenedByGesture) && (popupShown || overlayShown)) {
-                selectMenuViewUnder(event);
-            }
-        } else if (event.getActionMasked() == MotionEvent.ACTION_UP && (popupShown || overlayShown)) {
-            cancelShowMenuByLongPress();
-            if (selectedMenuView != null) {
-                selectedMenuView.setSelected(false);
-                selectedMenuView.setPressed(false);
-                final View selected = selectedMenuView;
-                final Object tag = selected.getTag();
-                selectedMenuView = null;
-                if (tag instanceof ActionRow.ActionItem) {
-                    ActionRow.ActionItem item = (ActionRow.ActionItem) tag;
-                    if (processedPopupClick) {
-                        return super.onTouchEvent(event);
-                    }
-                    processedPopupClick = true;
-                    if (item.enabled && item.action != null) {
-                        AndroidUtilities.runOnUIThread(() -> item.action.onClick(selected));
-                    }
-                    dismissSubMenuOnClick();
-                } else if (!(tag instanceof Integer)) {
-                    // a row with an action of its own, e.g. opening a nested page of the menu, which stays open
-                    selected.performClick();
-                } else {
-                    if (parentMenu != null) {
-                        parentMenu.onItemClick((Integer) tag);
-                    } else if (delegate != null) {
-                        delegate.onItemClick((Integer) tag);
-                    }
-                    if (overlayShown) {
-                        overlay.close(true);
-                    } else if (popupWindow != null) {
-                        popupWindow.dismiss(allowCloseAnimation);
-                    }
+                if (subMenuDragged || movedPastTouchSlop(event)) {
+                    subMenuDragged = true;
+                    selectMenuViewUnder(event);
                 }
-            } else if (showSubmenuByMove && !overlayShown) {
-                popupWindow.dismiss();
             }
-            // released past the items, the menu in the overlay stays open
-            if (subMenuOpenedByGesture) {
-                // the release of the gesture that opened the menu is not a click on the button, which would close it
-                subMenuOpenedByGesture = false;
-                final MotionEvent cancel = MotionEvent.obtain(event);
-                cancel.setAction(MotionEvent.ACTION_CANCEL);
-                super.onTouchEvent(cancel);
-                cancel.recycle();
+        } else if (action == MotionEvent.ACTION_UP) {
+            cancelShowMenuByLongPress();
+            if (subMenuOpenedByGesture || subMenuDragged) {
+                // Recheck the actual release position: the row may have changed without a MOVE.
+                if ((subMenuDragged || movedPastTouchSlop(event)) && (popupShown || overlayShown)) {
+                    selectMenuViewUnder(event);
+                }
+                final View selected = menuDragSelection.take();
+                subMenuOpenedByGesture = subMenuDragged = false;
+                // Consume the opener's gesture before its selected action can navigate or open another menu.
+                cancelButtonTouch(event);
+                if (selected != null && !processedPopupClick && (popupShown || overlayShown)) {
+                    selected.performClick();
+                } else if (showSubmenuByMove && popupShown && !overlayShown) {
+                    popupWindow.dismiss();
+                }
                 return true;
             }
-        } else {
-            if (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                cancelShowMenuByLongPress();
-            }
-            if (selectedMenuView != null) {
-                selectedMenuView.setSelected(false);
-                selectedMenuView.setPressed(false);
-                selectedMenuView = null;
-            }
+            menuDragSelection.clear();
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            cancelShowMenuByLongPress();
+            menuDragSelection.clear();
+            subMenuOpenedByGesture = subMenuDragged = false;
         }
         return super.onTouchEvent(event);
     }
 
-    private void updateActionRowSelection(ActionRow actionRow, float x, float y) {
-        ViewGroup buttons = actionRow.getChildCount() > 0 && actionRow.getChildAt(0) instanceof ViewGroup ? (ViewGroup) actionRow.getChildAt(0) : null;
-        if (buttons == null) {
-            return;
-        }
-        actionRow.getHitRect(rect);
-        boolean insideRow = rect.contains((int) x, (int) y);
-        float localX = x - actionRow.getLeft() - buttons.getLeft();
-        float localY = y - actionRow.getTop() - buttons.getTop();
-        for (int a = 0; a < buttons.getChildCount(); a++) {
-            View button = buttons.getChildAt(a);
-            button.getHitRect(rect);
-            if (insideRow && rect.contains((int) localX, (int) localY)) {
-                button.setPressed(true);
-                button.setSelected(true);
-                button.drawableHotspotChanged(localX, localY - button.getTop());
-                selectedMenuView = button;
-            } else {
-                button.setPressed(false);
-                button.setSelected(false);
-            }
-        }
+    private void cancelButtonTouch(MotionEvent event) {
+        final MotionEvent cancel = MotionEvent.obtain(event);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        super.onTouchEvent(cancel);
+        cancel.recycle();
+    }
+
+    private boolean movedPastTouchSlop(MotionEvent event) {
+        final float slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        final float dx = event.getRawX() - menuDownX, dy = event.getRawY() - menuDownY;
+        return dx * dx + dy * dy > slop * slop;
     }
 
     private void cancelShowMenuByLongPress() {
@@ -468,48 +437,17 @@ public class ActionBarMenuItem extends FrameLayout {
         return event.getX() >= -slop && event.getY() >= -slop && event.getX() < getWidth() + slop && event.getY() < getHeight() + slop;
     }
 
-    /** Was the open sub menu opened by the current gesture (a long press or a move down), its release chooses an item. */
-    private boolean subMenuOpenedByGesture;
+    /** The opener owns its long-press gesture until terminal UP/CANCEL. */
+    private boolean subMenuOpenedByGesture, subMenuDragged, subMenuGestureCancelled;
+    private float menuDownX, menuDownY;
 
-    /** Presses the item of the open sub menu under the finger of a gesture on this button. */
+    /** Presses only an actual, visible menu action under the opener's finger. */
     private void selectMenuViewUnder(MotionEvent event) {
-        getLocationOnScreen(location);
-        final float screenX = event.getX() + location[0];
-        final float screenY = event.getY() + location[1];
-        selectedMenuView = null;
-        for (int a = 0; a < popupLayout.getItemsCount(); a++) {
-            View child = popupLayout.getItemAt(a);
-            Object tag = child.getTag();
-            // the items are in a scrolled list inside the popup: relative to their own parent
-            final View parent = (View) child.getParent();
-            parent.getLocationOnScreen(location);
-            final float x = screenX - location[0];
-            final float y = screenY - location[1];
-            if (child instanceof ActionRow) {
-                updateActionRowSelection((ActionRow) child, x, y);
-                continue;
-            }
-            // the items of the menu, and rows with an action of their own (a nested page)
-            if (tag instanceof Integer ? (Integer) tag >= 3000 : !(child.hasOnClickListeners() || tag == null && child.isClickable())) {
-                continue;
-            }
-            child.getHitRect(rect);
-            if (child.getVisibility() != VISIBLE || !rect.contains((int) x, (int) y)) {
-                child.setPressed(false);
-                child.setSelected(false);
-                if (Build.VERSION.SDK_INT == 21 && child.getBackground() != null) {
-                    child.getBackground().setVisible(false, false);
-                }
-            } else {
-                child.setPressed(true);
-                child.setSelected(true);
-                if (Build.VERSION.SDK_INT == 21 && child.getBackground() != null) {
-                    child.getBackground().setVisible(true, false);
-                }
-                child.drawableHotspotChanged(x - child.getLeft(), y - child.getTop());
-                selectedMenuView = child;
-            }
-        }
+        final float screenX = event.getRawX(), screenY = event.getRawY();
+        final SimpleActionBarMenuOverlay overlay = getShownSubMenuOverlay();
+        final boolean visible = popupLayout != null && (overlay != null
+                ? overlay.acceptsGestureAt(screenX, screenY) : popupLayout.acceptsGestureAt(screenX, screenY));
+        menuDragSelection.update(visible && !processedPopupClick ? popupLayout : null, screenX, screenY);
     }
 
     public void setDelegate(ActionBarMenuItemDelegate actionBarMenuItemDelegate) {
@@ -562,7 +500,6 @@ public class ActionBarMenuItem extends FrameLayout {
             return;
         }
         rect = new Rect();
-        location = new int[2];
         popupLayout = new ActionBarPopupWindow.ActionBarPopupWindowLayout(getContext(), R.drawable.popup_fixed_alert4, resourcesProvider, ActionBarPopupWindow.ActionBarPopupWindowLayout.FLAG_USE_SWIPEBACK);
 
         if (subMenuFactory != null) {
@@ -591,6 +528,7 @@ public class ActionBarMenuItem extends FrameLayout {
     }
 
     public void removeAllSubItems() {
+        menuDragSelection.clear();
         if (popupLayout == null) {
             return;
         }
@@ -982,6 +920,7 @@ public class ActionBarMenuItem extends FrameLayout {
         if (overlay == null || popupWindow != null && popupWindow.isShowing()) {
             return false;
         }
+        cancelShowMenuByLongPress();
         layoutLazyItems();
         if (!hasSubMenu() || !canOpenSubMenuOverlay()) {
             return true;
@@ -1006,6 +945,7 @@ public class ActionBarMenuItem extends FrameLayout {
     }
 
     void onOverlayMenuClosed() {
+        menuDragSelection.clear();
         onDismiss();
         if (subMenuDelegate != null) {
             subMenuDelegate.onHideSubMenu();
@@ -1093,11 +1033,16 @@ public class ActionBarMenuItem extends FrameLayout {
         }
 
         popupWindow = new ActionBarPopupWindow(container, LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT);
-        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+        // Only header popups use the fluid transition. Custom anchored cards and other menus keep their animation.
+        View revealButton = anchor != null ? anchor : showSubMenuFrom != null ? showSubMenuFrom : this;
+        boolean liquidHeader = container == popupLayout && ActionBarPopupWindow.usesLiquidHeaderStyle()
+                && (isHeaderMenuButton(revealButton) || isHeaderMenuButton(this) && isHeaderAnchor(revealButton));
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings() || liquidHeader) {
             popupWindow.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
             popupWindow.setReplaceRevealAnchor(true);
         }
-        popupWindow.setRevealAnchor(anchor != null ? anchor : showSubMenuFrom != null ? showSubMenuFrom : this);
+        popupWindow.setRevealAnchor(revealButton);
+        popupWindow.setLiquidHeaderMorph(liquidHeader);
         if (animationEnabled) {
             popupWindow.setAnimationStyle(0);
         } else {
@@ -1122,6 +1067,7 @@ public class ActionBarMenuItem extends FrameLayout {
             return false;
         });
         popupWindow.setOnDismissListener(() -> {
+            menuDragSelection.clear();
             onDismiss();
             if (subMenuDelegate != null) {
                 subMenuDelegate.onHideSubMenu();
@@ -1140,15 +1086,28 @@ public class ActionBarMenuItem extends FrameLayout {
         //}
         processedPopupClick = false;
         popupWindow.setFocusable(true);
-        updateOrShowPopup(true, container.getMeasuredWidth() == 0);
         popupLayout.updateRadialSelectors();
         if (popupLayout.getSwipeBack() != null) {
             popupLayout.getSwipeBack().closeForeground(false);
         }
+        updateOrShowPopup(true, container.getMeasuredWidth() == 0);
         popupWindow.startAnimation(fromStickersAlert);
         if (dimMenu > 0) {
             popupWindow.dimBehind(dimMenu);
         }
+    }
+
+    private static boolean isHeaderMenuButton(View view) {
+        return view instanceof ActionBarMenuItem && isHeaderAnchor(view);
+    }
+
+    private static boolean isHeaderAnchor(View view) {
+        // SimpleActionBarMenuItem has no ActionBarMenu parent in its superclass.
+        // Look at the actual anchor's hierarchy, not the subclass's private field.
+        for (View current = view; current != null; current = current.getParent() instanceof View v ? v : null) {
+            if (current instanceof ActionBar || current instanceof SimpleActionBar) return true;
+        }
+        return false;
     }
 
     public void setDimMenu(float dimAmount) {
@@ -1206,6 +1165,9 @@ public class ActionBarMenuItem extends FrameLayout {
                 return true;
             }
         }
+        final boolean commentMotion = parentMenu.parentActionBar != null
+                && parentMenu.parentActionBar.useCommentSearchTransition();
+        if (commentMotion) searchContainer.setAlpha(parentMenu.parentActionBar.getCommentSearchContentAlpha());
         ArrayList<View> menuIcons = new ArrayList<>();
         for (int i = 0; i < parentMenu.getChildCount(); i++) {
             View view = parentMenu.getChildAt(i);
@@ -1224,16 +1186,17 @@ public class ActionBarMenuItem extends FrameLayout {
                 searchContainerAnimator.cancel();
             }
             searchContainerAnimator = new AnimatorSet();
-            searchContainerAnimator.playTogether(ObjectAnimator.ofFloat(searchContainer, View.ALPHA, searchContainer.getAlpha(), 0f));
+            if (!commentMotion) searchContainerAnimator.playTogether(ObjectAnimator.ofFloat(searchContainer, View.ALPHA, searchContainer.getAlpha(), 0f));
             for (int i = 0; i < menuIcons.size(); i++) {
                 searchContainerAnimator.playTogether(ObjectAnimator.ofFloat(menuIcons.get(i), View.ALPHA, menuIcons.get(i).getAlpha(), 1f));
             }
+            if (commentMotion && menuIcons.isEmpty()) searchContainerAnimator.playTogether(ValueAnimator.ofFloat(0f, 1f));
             if (parentMenu.parentActionBar != null) parentMenu.parentActionBar.configureSearchAnimation(searchContainerAnimator);
             else searchContainerAnimator.setDuration(150);
             searchContainerAnimator.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {
-                    searchContainer.setAlpha(0);
+                    if (!commentMotion) searchContainer.setAlpha(0);
                     for (int i = 0; i < menuIcons.size(); i++) {
                         menuIcons.get(i).setAlpha(1f);
                     }
@@ -1264,23 +1227,24 @@ public class ActionBarMenuItem extends FrameLayout {
             requestLayout();
             return false;
         } else {
-            if (searchContainer.getVisibility() != VISIBLE) searchContainer.setAlpha(0f);
+            if (!commentMotion && searchContainer.getVisibility() != VISIBLE) searchContainer.setAlpha(0f);
             searchContainer.setVisibility(VISIBLE);
             if (searchContainerAnimator != null) {
                 searchContainerAnimator.removeAllListeners();
                 searchContainerAnimator.cancel();
             }
             searchContainerAnimator = new AnimatorSet();
-            searchContainerAnimator.playTogether(ObjectAnimator.ofFloat(searchContainer, View.ALPHA, searchContainer.getAlpha(), 1f));
+            if (!commentMotion) searchContainerAnimator.playTogether(ObjectAnimator.ofFloat(searchContainer, View.ALPHA, searchContainer.getAlpha(), 1f));
             for (int i = 0; i < menuIcons.size(); i++) {
                 searchContainerAnimator.playTogether(ObjectAnimator.ofFloat(menuIcons.get(i), View.ALPHA, menuIcons.get(i).getAlpha(), 0f));
             }
+            if (commentMotion && menuIcons.isEmpty()) searchContainerAnimator.playTogether(ValueAnimator.ofFloat(0f, 1f));
             if (parentMenu.parentActionBar != null) parentMenu.parentActionBar.configureSearchAnimation(searchContainerAnimator);
             else searchContainerAnimator.setDuration(150);
             searchContainerAnimator.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {
-                    searchContainer.setAlpha(1f);
+                    if (!commentMotion) searchContainer.setAlpha(1f);
                     for (int i = 0; i < menuIcons.size(); i++) {
                         menuIcons.get(i).setAlpha(0f);
                     }
@@ -2259,7 +2223,7 @@ public class ActionBarMenuItem extends FrameLayout {
             popupLayout.scrollToTop();
         }
 
-        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings() || popupWindow.usesLiquidHeaderMorph()) {
             final View button = anchor != null ? anchor : showSubMenuFrom != null ? showSubMenuFrom : this;
             final int menuWidth = popupWindow.getContentView().getMeasuredWidth();
             final int contentHeight = popupWindow.getContentView().getMeasuredHeight();

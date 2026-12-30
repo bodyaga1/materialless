@@ -629,7 +629,7 @@ public class PollItemMenu extends Dialog {
 
         MessageSeenView messageSeenView;
         if (showMessageSeen) {
-            messageSeenView = new MessageSeenView(getContext(), chatActivity.getCurrentAccount(), message, chatActivity.currentChat);
+            messageSeenView = new MessageSeenView(getContext(), chatActivity.getCurrentAccount(), message, chatActivity.currentChat, resourcesProvider);
             FrameLayout messageSeenLayout = new FrameLayout(getContext());
             messageSeenLayout.addView(messageSeenView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 36));
             MessageSeenView finalMessageSeenView = messageSeenView;
@@ -643,13 +643,9 @@ public class PollItemMenu extends Dialog {
 
             FrameLayout backContainer = new FrameLayout(getContext());
 
-            LinearLayout linearLayout = new LinearLayout(getContext());
-            ThemeBind.backgroundColor(linearLayout, Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider);
-            linearLayout.setOrientation(LinearLayout.VERTICAL);
             RecyclerListView listView2 = finalMessageSeenView.createListView();
             backContainer.addView(cell);
-            linearLayout.addView(backContainer);
-            linearLayout.addView(new ActionBarPopupWindow.GapView(getContext(), resourcesProvider), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 8));
+            LinearLayout linearLayout = finalMessageSeenView.createMenuPage(backContainer);
             backContainer.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View view) {

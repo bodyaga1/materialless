@@ -53,7 +53,7 @@ def generate(out):
                  'settingslist/ExpressivePreference', 'components/ProfileAudioBadge', 'components/ProfileMusicCard', 'pillstack/AppTime', 'ActionBar/BackDrawable', 'ActionBar/MenuDrawable', 'features/MessageMotion',
                  'settingslist/ExpressiveSettings', 'settingslist/ProfileAvatarShape', 'settingslist/MaterialAvatarContours', 'features/AvatarShapeIds', 'settingslist/ProfileShapeAvatarView',
                  'settingslist/AvatarFrameStyle', 'settingslist/AvatarFrameValues', 'settingslist/AvatarPhotoCrop', 'settingslist/AvatarPhotoCropValues', 'settingslist/AvatarPalette', 'appearance/InterfaceFonts', 'appearance/SelectionGarland',
-                 'appearance/MaterialMotion', 'appearance/ScrollMotion', 'appearance/M3CircularProgress', 'appearance/PlateStyle', 'appearance/HeaderButtonPills',
+                 'appearance/MaterialMotion', 'appearance/MotionPreset', 'appearance/ScrollMotion', 'appearance/M3CircularProgress', 'appearance/PlateStyle', 'appearance/HeaderButtonPills',
                  'appearance/Material3SwitchHelper', 'player/WavySeekBar', 'player/PlayerStyleEditor', 'player/PlayerStyle',
                  'player/PlayerIcon', 'player/MorphButton', 'player/Spring', 'settings/MaterialFontsActivity',
                  'Components/SlideChooseView', 'Components/Switch', 'Components/AnimatedFloat', 'Components/ScrollSlidingTextTabStrip', 'Components/CubicBezierInterpolator',
@@ -61,6 +61,12 @@ def generate(out):
                  'updater/ChangelogEntries', 'updater/ReleaseChangelog', 'updater/ChangelogSections', 'updater/ExpressiveChangelog', 'updater/ChangelogActivity'):
         base = 'org/telegram/ui/' if path.startswith(('Components/', 'Business/', 'ActionBar/')) else 'app/exteraless/'
         code = source(base + path + '.java')
+        if path == 'settingslist/MorphingBadgeView':
+            # This isolated APK tests layout, not the library's animation engine.
+            # The production build uses the actual Material 1.14 LoadingIndicator;
+            # keep the native-shaped static contour in this no-Material-resources fixture.
+            code = re.sub(r'^import com.google.android.material.loadingindicator.*;\n', '', code, flags=re.M)
+            code = code.replace('new LoadingIndicator(new ContextThemeWrapper(context,\n                com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar))', 'new LoadingIndicator(context)')
         if path == 'settings/MaterialFontsActivity':
             code = code.replace('new AlertDialog.Builder(getParentActivity(), getResourceProvider())',
                                 'new android.app.AlertDialog.Builder(getParentActivity())')
@@ -95,6 +101,32 @@ def generate(out):
         code = code.replace('R.string.BusinessProfileLocation','-2').replace('R.string.AddToContacts','-1')
         write(path.split('/')[1], re.sub(r'R\.string\.\w+', '1', code))
 
+    write('HeroLoadingLayoutFixture', '''import android.content.Context;
+import android.graphics.*;
+import android.graphics.drawable.Drawable;
+class LoadingIndicator {
+    private final LoadingIndicatorDrawable drawable = new LoadingIndicatorDrawable();
+    LoadingIndicator(Context context) {}
+    void setContainerColor(int color) {}
+    void setIndicatorColor(int color) { drawable.paint.setColor(color); drawable.invalidateSelf(); }
+    void setIndicatorSize(int size) {}
+    void setContainerWidth(int width) {}
+    void setContainerHeight(int height) {}
+    LoadingIndicatorDrawable getDrawable() { return drawable; }
+}
+class LoadingIndicatorDrawable extends Drawable {
+    final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Path path = new Path();
+    boolean setVisible(boolean visible, boolean restart, boolean animate) { return super.setVisible(visible,restart); }
+    public void draw(Canvas canvas) {
+        Rect b=getBounds();
+        ProfileAvatarShape.write(path,48,b.left,b.top,b.width(),b.height(),0,0);
+        canvas.drawPath(path,paint);
+    }
+    public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+    public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); }
+    public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+}''')
     resources = source('tw/nekomimi/nekogram/ui/icons/IconsResources.java')
     resources = re.sub(r'^(?:package |import (?:androidx|app.exteraless|xyz.nextalone)\.).*$', '', resources, flags=re.M)
     write('IconsResources', resources.replace('@Nullable', ''))
@@ -111,7 +143,7 @@ def generate(out):
     probe = (ROOT/'tests/android/HeaderCapture.java').read_text(encoding='utf-8')
     write('HeaderCapture', probe.replace('// DOWNSAMPLED', java_block(fade, 'public interface GlassFadeDownsampledSource').replace('@NonNull ', '')))
     write('ProfilePhoto', photo_probe())
-    icons.update(('msg_customize', 'msg_theme', 'msg_notifications', 'msg_edit', 'msg_log', 'msg_calendar', 'outline_header_qr_24', 'ic_ab_other'))
+    icons.update(('msg_customize', 'msg_theme', 'msg_notifications', 'msg_edit', 'msg_log', 'msg_calendar', 'outline_header_qr_24', 'ic_ab_other', 'msg_emoji_gem'))
     fonts = out / 'assets/fonts'
     fonts.mkdir(parents=True)
     for lang in ('ru', 'en'):
@@ -142,9 +174,20 @@ def generate(out):
     buttons = '\n'.join(java_block(profile_bar, sig) for sig in ('private int solidEdge()', 'private void drawSolidCircle(',
                        'private void drawSolidButtons(', 'private static void setMargins('))
     buttons = buttons.replace('app.exteraless.appearance.ChatHeaderUiHelper.', 'ChatHeaderUiHelper.')
-    geometry = '\n'.join(java_block(header, sig) for sig in ('public static int getEdgeMargin()',
-                         'public static int getPlateBottomRadius()', 'public static int getButtonFillColor('))
+    geometry = '\n'.join(java_block(header, sig) for sig in (
+                         'public static int getHeaderStyle()', 'public static int getInputEdgeMargin()',
+                         'public static int getInputGap()', 'public static int getEdgeMargin()', 'public static int getEdgeMargin(int style)',
+                         'public static int getLeftGap()', 'public static int getRightGap()', 'public static int getHeaderGap(int style)',
+                         'public static int getPlateBottomRadius()', 'public static int getButtonFillColor(',
+                         'public static int getButtonIconColor(', 'public static int getHeaderButtonFillColor(Theme.ResourcesProvider provider)',
+                         'public static int getHeaderButtonFillColor(Theme.ResourcesProvider provider, int style)',
+                         'public static int getHeaderButtonIconColor(Theme.ResourcesProvider provider)',
+                         'public static int getHeaderButtonIconColor(Theme.ResourcesProvider provider, int style)',
+                         'public static int getHeaderOutlineColor(Theme.ResourcesProvider provider)',
+                         'public static int getHeaderOutlineColor(Theme.ResourcesProvider provider, int style)',
+                         'public static void drawHeaderOutline('))
     geometry = re.sub(r'org.telegram.(?:messenger|ui.ActionBar)\.', '', geometry)
+    geometry = geometry.replace('app.exteraless.settingslist.ExpressiveStyle.', 'ExpressiveStyle.')
     controls = (ROOT / 'tests/android/ProfileControls.java').read_text(encoding='utf-8')
     status = source('app/exteraless/settings/MateriallessUpdateActivity.java')
     title = '\n'.join(java_block(status, sig) for sig in ('private static String currentTitle(', 'private static String checkingTitle(',
@@ -215,7 +258,7 @@ class Theme {
     static int adaptHSV(int color,float saturation,float value){return color;}
     static final int key_actionBarDefaultIcon=5,key_actionBarDefault=4,key_actionBarActionModeDefaultIcon=2,key_actionBarActionModeDefault=1;
     static android.graphics.drawable.Drawable createRadSelectorDrawable(int color,int top,int bottom){return new android.graphics.drawable.ColorDrawable(0);}
-    static int key_windowBackgroundWhiteGrayText2=6,key_chat_messagePanelBackground=4;
+    static int key_windowBackgroundWhiteGrayText2=6,key_chat_messagePanelBackground=4,key_chat_messagePanelIcons=5;
     static String key_paint_divider="divider";
     static Paint dividerPaint=new Paint();
     static Paint getThemePaint(String key,ResourcesProvider params){return dividerPaint;}
@@ -269,7 +312,7 @@ abstract class IntSeekBarAccessibilityDelegate extends SeekBarAccessibilityDeleg
     abstract int getProgress(); abstract int getMaxValue(); abstract void setProgress(int i);
     abstract CharSequence getContentDescription(View host);
 }
-class ScaleStateListAnimator {static void apply(View v,float... args) {}}
+class ScaleStateListAnimator {static void apply(View v,float... args) {} static void apply(View v,float d,long p,long r,android.animation.TimeInterpolator i) {} static void reset(View v) {}}
 class LayoutHelper {
     static android.widget.FrameLayout.LayoutParams createFrame(int w,int h){return createFrame(w,h,0,0,0,0,0);}
     static android.widget.LinearLayout.LayoutParams createLinear(int w,int h,float weight,int gravity){var p=createLinear(w,h,weight);p.gravity=gravity;return p;}
@@ -317,6 +360,7 @@ class BuiltInFeatures {
     static boolean bottomSurface(){return true;}
     static boolean inputPlateBlur(){return true;}
     static int plateStyle(){return 0;}
+    static int headerStyle(){return 0;}
     static boolean large,centered,enabled=true,animated=true,lights=true;
     static final int AVATAR_LEFT=0, AVATAR_CENTER=1, AVATAR_RIGHT=2;
     static Integer avatarPosition;
@@ -379,13 +423,6 @@ class SimpleTextView extends android.widget.TextView {
     SimpleTextView(android.content.Context context){super(context);}
     void setDrawablePadding(int padding){setCompoundDrawablePadding(padding);}
     void setRightDrawable(android.graphics.drawable.Drawable drawable){setCompoundDrawablesWithIntrinsicBounds(null,null,drawable,null);}
-}
-class MateriallessGifts {
-    static org.json.JSONObject badge(long id){return null;}
-    static TLRPC.Document cachedArtwork(int account,org.json.JSONObject badge){return null;}
-    static android.graphics.drawable.Drawable icon(String icon,int size){return null;}
-    static String artworkKey(org.json.JSONObject badge){return "";}
-    static void loadArtworkDocument(int account,org.json.JSONObject badge,java.util.function.Consumer<TLRPC.Document> callback){}
 }
 class PeerColorActivity {static int adaptProfileEmojiColor(int color){return color;}}
 class StarGiftPatterns {

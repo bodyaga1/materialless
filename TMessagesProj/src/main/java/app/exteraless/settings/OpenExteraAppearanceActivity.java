@@ -69,7 +69,13 @@ import java.util.List;
  * (NaConfig / NekoConfig). Чисто визуальные настройки, которых в NagramX нет,
  * хранятся в {@link AppearanceConfig} и помечены в отчёте как «только UI».
  */
-public class OpenExteraAppearanceActivity extends BaseNekoSettingsActivity {
+public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsActivity {
+
+    @Override
+    protected int[] materiallessExtraSectionTypes() {
+        return new int[]{TYPE_AVATAR_CORNERS, TYPE_CHAT_LIST, TYPE_FOLDERS, TYPE_SECTION_SLIDER,
+                TYPE_EXPANDABLE_SWITCH, TYPE_ROUND_CHECK, TYPE_FAB_SHAPE};
+    }
 
     private static final int TYPE_AVATAR_CORNERS = 100;
     private static final int TYPE_CHAT_LIST = 101;

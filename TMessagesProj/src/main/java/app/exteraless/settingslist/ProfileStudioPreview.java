@@ -48,7 +48,6 @@ import java.util.function.IntConsumer;
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.badges.MultiBadgeDrawable;
 import app.exteraless.features.BuiltInFeatures;
-import app.exteraless.gifts.MateriallessGifts;
 import xyz.nextalone.nagram.NaConfig;
 
 /** The real profile header and a representative row of its actions, bound only to the editor draft. */
@@ -58,6 +57,7 @@ public final class ProfileStudioPreview extends ViewGroup {
     private final ProfileStudioIdentity identity;
     private final MessagesController.PeerColor nativeColor;
     private final ProfileShapeAvatarView avatar;
+    private final AvatarPhotoCropValues inheritedRemoteCrop;
     private final TextView name, subtitle;
     private final Hero hero;
     private final LinearLayout details, tiles, nameRow;
@@ -103,7 +103,10 @@ public final class ProfileStudioPreview extends ViewGroup {
 
         avatar = new ProfileShapeAvatarView(context, BuiltInFeatures.profileAvatarShape(),
                 Theme.getColor(Theme.key_featuredStickers_addButton, provider));
-        avatar.setCropEnabled(self);
+        PublicProfileDesign design = !self && user != null && (user.photo == null || !user.photo.personal)
+                ? ProfileStudioSettings.foreignDesign(account, user.id) : null;
+        inheritedRemoteCrop = design == null ? null : AvatarPhotoCropValues.decode(design.crop());
+        avatar.setCropEnabled(self || inheritedRemoteCrop != null);
         avatar.getImageReceiver().setCurrentAccount(account);
         AvatarDrawable placeholder = new AvatarDrawable();
         placeholder.setBackgroundClippedByParent(true);
@@ -153,7 +156,11 @@ public final class ProfileStudioPreview extends ViewGroup {
         drag = onPositionChanged == null ? null : AvatarPositionDrag.attach(avatar, hero,
                 () -> isAttachedToWindow() && isShown() && avatar.getWidth() > 0,
                 () -> position, target -> hero.avatarLeft(target) + avatar.getWidth() / 2f, this::onDrop);
-        if (nativeColor == null && BuiltInFeatures.profileAvatarPalette()) {
+        PublicProfileDesign ownDesign = self && user != null
+                ? app.exteraless.premium.ProfileDesignSync.ownSnapshot(user.id) : null;
+        final boolean avatarColors = ownDesign != null ? ownDesign.palette()
+                : design != null ? design.palette() : BuiltInFeatures.profileAvatarPalette();
+        if (nativeColor == null && avatarColors) {
             AvatarPalette palette = new AvatarPalette(seed -> {
                 if (renderer.setAvatarPaletteSeed(seed)) updateActions();
             });
@@ -184,19 +191,15 @@ public final class ProfileStudioPreview extends ViewGroup {
             addNameDecoration(image, botEmoji, LocaleController.getString(R.string.AccDescrVerified));
         }
         nameRow.addView(name, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        if (identity.gift() || identity.status() != 0 || identity.premiumStar()) {
+        if (identity.status() != 0 || identity.premiumStar()) {
             ImageView image = new ImageView(context);
             statusEmoji = emoji(image, account, dp(24), cache);
-            if (identity.gift()) {
-                if (identity.giftArtwork() != null) statusEmoji.set(identity.giftArtwork(), false);
-                else statusEmoji.set(MateriallessGifts.icon(identity.giftFallback(), dp(24)), false);
-            } else if (identity.status() != 0) {
+            if (identity.status() != 0) {
                 statusEmoji.set(identity.status(), false);
             } else {
                 statusEmoji.set(ContextCompat.getDrawable(context, R.drawable.msg_premium_liststar).mutate(), false);
             }
-            addNameDecoration(image, statusEmoji, identity.gift() ? identity.giftName()
-                    : LocaleController.getString(R.string.AccDescrPremium));
+            addNameDecoration(image, statusEmoji, LocaleController.getString(R.string.AccDescrPremium));
         }
         if (identity.warning() >= 0) {
             warningDrawable = new ScamDrawable(11, identity.warning());
@@ -210,7 +213,7 @@ public final class ProfileStudioPreview extends ViewGroup {
                     LocaleController.getString(R.string.AccDescrVerified));
         } else if (!identity.badges().isEmpty()) {
             ImageView image = new ImageView(context);
-            badges = new MultiBadgeDrawable(image, dp(24), cache);
+            badges = new MultiBadgeDrawable(image, dp(24), cache, true);
             badges.setCurrentAccount(account);
             long[] documents = new long[identity.badges().size()];
             StringBuilder description = new StringBuilder();
@@ -284,7 +287,7 @@ public final class ProfileStudioPreview extends ViewGroup {
         boolean dark = Theme.isCurrentThemeDark();
         int ink = nativeColor == null ? Theme.getColor(Theme.key_profile_verifiedBackground, provider)
                 : ColorUtils.blendARGB(nativeColor.getStoryColor1(dark), Color.WHITE, .25f);
-        if (statusEmoji != null) statusEmoji.setColor(identity.gift() ? null : ink);
+        if (statusEmoji != null) statusEmoji.setColor(ink);
         if (botEmoji != null) botEmoji.setColor(ink);
         if (badges != null) badges.setColor(ink);
         if (pattern != null) pattern.setColor(patternColor());
@@ -324,7 +327,8 @@ public final class ProfileStudioPreview extends ViewGroup {
             position = nextPosition;
             hero.requestLayout();
         }
-        avatar.setDraftAppearance(draft.effectiveShape(inheritedShape), draft.effectiveFrame(inheritedFrame), draft.crop());
+        avatar.setDraftAppearance(draft.effectiveShape(inheritedShape), draft.effectiveFrame(inheritedFrame),
+                inheritedRemoteCrop == null ? draft.crop() : inheritedRemoteCrop);
         if (renderer.setStudioStyle(draft.style())) updateActions();
         refreshDecorationColors();
         hero.invalidate();
@@ -388,8 +392,10 @@ public final class ProfileStudioPreview extends ViewGroup {
     private void updateDecorationVisibility() {
         if (hero == null) return;
         boolean visible = previewVisible();
+        boolean justVisible = visible && !decorationsAttached;
         attachDecorations(visible);
         if (!visible) hero.stopCoverMotion();
+        else if (justVisible && renderer.hasLiveCover()) hero.invalidate();
     }
 
     @Override protected void dispatchDraw(Canvas canvas) {
@@ -508,6 +514,7 @@ public final class ProfileStudioPreview extends ViewGroup {
         private int size, side, top, identityHeight, textWidth, primaryTop, primaryHeight;
         private int currentTitleSize = 23;
         private long elapsed, lastFrame;
+        private final LiveProfileCover.Motion liveMotion = new LiveProfileCover.Motion(this);
         private boolean coverFramePending;
         private final Runnable coverFrame = () -> {
             coverFramePending = false;
@@ -626,6 +633,11 @@ public final class ProfileStudioPreview extends ViewGroup {
         }
 
         void stopCoverMotion() {
+            liveMotion.stop();
+            stopOrnamentMotion();
+        }
+
+        private void stopOrnamentMotion() {
             lastFrame = 0;
             if (coverFramePending) {
                 coverFramePending = false;
@@ -640,9 +652,16 @@ public final class ProfileStudioPreview extends ViewGroup {
                 stopCoverMotion();
                 return;
             }
-            long time = coverTime();
+            boolean live = renderer.hasLiveCover();
+            if (live) {
+                stopOrnamentMotion();
+                liveMotion.setEnabled(renderer.coverArtVisible(personalized()));
+            } else {
+                liveMotion.stop();
+            }
+            long time = live ? liveMotion.time() : coverTime();
             if (!personalized()) {
-                renderer.drawHeader(canvas, w, 0, h, time);
+                renderer.drawHeader(canvas, w, 0, h, time, liveMotion.x(), liveMotion.y());
                 return;
             }
             int save = canvas.save();
@@ -668,6 +687,7 @@ public final class ProfileStudioPreview extends ViewGroup {
                         1f, avatar, 1f);
             }
             if (renderer.coverArtVisible(personalized())) {
+                if (live) renderer.drawLiveCover(canvas, w, h, personalized(), time, liveMotion.x(), liveMotion.y());
                 renderer.drawOrnament(canvas, w, h, nativeColor != null, time);
             }
             canvas.restoreToCount(save);

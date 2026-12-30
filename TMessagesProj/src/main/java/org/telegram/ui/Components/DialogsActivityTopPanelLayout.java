@@ -6,6 +6,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Region;
 import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
 import android.view.View;
@@ -100,12 +101,11 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
     }
 
     private boolean needsSharedBackground() {
-        boolean materialVoice = callFragmentContextView != null && callFragmentContextView.hasMaterialVoiceBar();
         for (int i = 0; i < getEntriesCount(); i++) {
             final ListAnimator.Entry<AnimatedLinearLayout.Holder> entry = getEntry(i);
             final View view = entry.item.view;
             if (entry.getVisibility() > 0 && !(view instanceof UnconfirmedAuthHintCell)
-                    && !(materialVoice && isCallView(view))) {
+                    && !isIndependentPlayer(view)) {
                 return true;
             }
         }
@@ -117,7 +117,27 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
         if (getMetadata().getTotalVisibility() == 0) return;
 
         if (backgroundDrawable != null && needsSharedBackground()) {
+            canvas.save();
+            // The mini-player remains a separate card when other header rows are visible.
+            if (callFragmentContextView != null
+                    && (callFragmentContextView.hasMaterialMusicBar() || callFragmentContextView.hasMaterialVoiceBar())) {
+                final float totalHeight = getMetadata().getTotalHeight();
+                for (int i = 0; i < getEntriesCount(); i++) {
+                    final ListAnimator.Entry<AnimatedLinearLayout.Holder> entry = getEntry(i);
+                    if (entry.getVisibility() <= 0 || !isCallView(entry.item.view)) continue;
+                    RectF row = entry.getRectF();
+                    float top = row.top <= 0 ? 0 : getPaddingTop() + row.top;
+                    float bottom = getPaddingTop() + row.bottom + (row.bottom >= totalHeight - .5f ? getPaddingBottom() : 0);
+                    if (callFragmentContextView.hasDialogSpeechBar()) {
+                        // Leave visible air on both sides of the standalone voice pill.
+                        top = Math.max(0, top - dp(3));
+                        bottom = Math.min(getHeight(), bottom + dp(3));
+                    }
+                    canvas.clipRect(0, top, getWidth(), bottom, Region.Op.DIFFERENCE);
+                }
+            }
             backgroundDrawable.draw(canvas);
+            canvas.restore();
         }
 
         View callDrawnView = null;
@@ -150,6 +170,7 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
 
         canvas.save();
         canvas.clipPath(clipPath);
+        boolean previousIndependent = false;
         for (int a = 0, N = getEntriesCount(); a < N; a++) {
             final ListAnimator.Entry<AnimatedLinearLayout.Holder> entry = getEntry(a);
             final float top = getPaddingTop() + entry.getRectF().top;
@@ -162,7 +183,10 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
                 continue;
             }
 
-            if (callDrawnView == view) {
+            boolean independent = isIndependentPlayer(view);
+            boolean skipDivider = independent || previousIndependent || callDrawnView == view;
+            previousIndependent = independent;
+            if (skipDivider) {
                 continue;
             }
 
@@ -198,6 +222,11 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
             return false;
         }
         return super.drawChild(canvas, child, drawingTime);
+    }
+
+    private boolean isIndependentPlayer(View view) {
+        return isCallView(view) && (callFragmentContextView.hasMaterialVoiceBar()
+                || callFragmentContextView.hasMaterialMusicBar());
     }
 
     private boolean isCallView(View view) {

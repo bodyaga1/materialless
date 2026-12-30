@@ -133,7 +133,12 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
         }
 
         boolean sameContent(Model other) {
+            // The bound delegate carries the exact controller registration for
+            // uninstall review. A rescan replaces unloaded rows even when their
+            // display fields are identical, so an unchanged-looking cell must
+            // rebind to the new registration instead of rejecting every delete.
             return other != null
+                    && plugin == other.plugin
                     && TextUtils.equals(name, other.name)
                     && TextUtils.equals(subtitle, other.subtitle)
                     && TextUtils.equals(description, other.description)

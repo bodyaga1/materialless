@@ -42,7 +42,7 @@ def wizard_state_jvm(tmp_path_factory, request):
     file = out / FIXTURE.name
     file.write_text(source, encoding="utf-8")
     subprocess.run([javac, "-encoding", "UTF-8", "-d", str(out), str(file),
-                    str(ONBOARDING / "OnboardingPreferenceDraft.java"), str(ONBOARDING / "OnboardingImportSession.java")], check=True, timeout=30)
+                    str(ONBOARDING / "OnboardingPreferenceDraft.java"), str(ONBOARDING / "OnboardingImportSession.java"), str(ONBOARDING.parent / "features/AvatarShapeIds.java")], check=True, timeout=30)
     return java, out
 
 

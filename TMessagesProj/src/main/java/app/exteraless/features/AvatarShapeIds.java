@@ -4,6 +4,19 @@ package app.exteraless.features;
 public final class AvatarShapeIds {
     public static final int SLOTS = 54, DEFAULT = 2, SELECTABLE_COUNT = 40;
 
+    // Composer also uses these stable contour IDs, but has its own preference.
+    // 0 is the existing default appearance, not an override.
+    private static final int[] COMPOSER = {0, 1, 2, 3, 5, 6, 7, 10, 12, 13, 14, 25, 26, 30, 38, 39};
+
+    public static boolean composerAvailable(int id) {
+        for (int shape : COMPOSER) if (shape == id) return true;
+        return false;
+    }
+
+    public static int[] composerSelectable() {
+        return COMPOSER.clone();
+    }
+
     private AvatarShapeIds() {}
 
     public static boolean available(int id) {

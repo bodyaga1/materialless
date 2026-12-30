@@ -18,6 +18,8 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 
 import androidx.annotation.NonNull;
 import androidx.core.view.GestureDetectorCompat;
@@ -42,7 +44,7 @@ public class PopupSwipeBackLayout extends FrameLayout {
     private boolean isAnimationInProgress;
     private boolean isSwipeDisallowed;
     private Paint overlayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private Paint foregroundPaint = new Paint();
+    private Paint foregroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int foregroundColor = 0;
 
     private Path mPath = new Path();
@@ -142,7 +144,36 @@ public class PopupSwipeBackLayout extends FrameLayout {
         }
     }
 
+    /** A custom list page whose single surface is drawn by the interactive swipe viewport. */
+    public static final class ExpressiveListPage extends LinearLayout implements ActionBarPopupWindow.ExpressiveMenuContent {
+        public ExpressiveListPage(Context context) {
+            super(context);
+            setOrientation(VERTICAL);
+        }
+
+        @Override public boolean hasExpressiveMenuSurface() {
+            return true;
+        }
+    }
+
+    private static boolean isSharedSurfacePage(View page) {
+        if (page instanceof ExpressiveListPage) return true;
+        // ItemOptions wraps a custom read list in its own one-child column.
+        if (page instanceof LinearLayout || page instanceof ScrollView) {
+            ViewGroup group = (ViewGroup) page;
+            return group.getChildCount() == 1 && isSharedSurfacePage(group.getChildAt(0));
+        }
+        return false;
+    }
+
+    public boolean hasSharedSurfaceForeground() {
+        return app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && transitionProgress > 0f && currentForegroundIndex > 0 && currentForegroundIndex < getChildCount()
+                && isSharedSurfacePage(getChildAt(currentForegroundIndex));
+    }
+
     private static boolean hasSegmentedActions(View child) {
+        if (ActionBarPopupWindow.ActionBarPopupWindowLayout.hasExpressiveSurface(child)) return true;
         if (child instanceof ActionBarPopupWindow.ActionBarPopupWindowLayout layout) {
             return layout.hasOnlyExpressiveActions();
         }
@@ -187,7 +218,7 @@ public class PopupSwipeBackLayout extends FrameLayout {
                 if (previous != null) backing.setAlpha(previous);
             }
         }
-        if (foregroundOnGlass || segmented) {
+        if (foregroundOnGlass || segmented || hasSharedSurfaceForeground()) {
             // the main page is gone by the middle of the slide, so the two never read over each other
             final float alpha = i == 0 ? 1f - Math.min(1f, transitionProgress * 2f) : Math.max(0f, transitionProgress * 2f - 1f);
             if (alpha <= 0) {
@@ -505,6 +536,13 @@ public class PopupSwipeBackLayout extends FrameLayout {
             mRect.set(0, y, w, y + h);
         }
         mPath.addRoundRect(mRect, rad, rad, Path.Direction.CW);
+        if (hasSharedSurfaceForeground()) {
+            // The animated viewport owns the same shape and ink as the action menu;
+            // both sliding pages are transparent to this backing rather than laying
+            // another, smaller-corner rectangle over it.
+            foregroundPaint.setColor(ActionBarPopupWindow.expressiveSurfaceColor(resourcesProvider));
+            canvas.drawPath(mPath, foregroundPaint);
+        }
         canvas.clipPath(mPath);
         super.dispatchDraw(canvas);
         canvas.restoreToCount(s);

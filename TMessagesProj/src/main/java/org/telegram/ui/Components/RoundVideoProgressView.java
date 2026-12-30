@@ -8,8 +8,12 @@ import android.graphics.RectF;
 import android.widget.FrameLayout;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.ui.ActionBar.Theme;
 
-/** Draws the legacy-style round-video recording progress. */
+import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.player.RoundVideoPlaybackProgress;
+
+/** Draws the round-video recording progress on its original bounds. */
 public final class RoundVideoProgressView extends FrameLayout {
     private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint progressPaint = new Paint(Paint.ANTI_ALIAS_FLAG) {
@@ -25,10 +29,14 @@ public final class RoundVideoProgressView extends FrameLayout {
     private final float ringInset;
 
     private float progress;
+    private boolean recording;
+    private final Theme.ResourcesProvider resourcesProvider;
+    private RoundVideoPlaybackProgress expressiveRing;
 
     /** Creates a round-video progress view matching the legacy camera ring. */
-    public RoundVideoProgressView(Context context) {
+    public RoundVideoProgressView(Context context, Theme.ResourcesProvider resourcesProvider) {
         super(context);
+        this.resourcesProvider = resourcesProvider;
         strokeWidth = AndroidUtilities.dp(3);
         ringInset = AndroidUtilities.dp(5) + strokeWidth * 0.5f;
         configureStroke(backgroundPaint, 0.20f);
@@ -49,6 +57,19 @@ public final class RoundVideoProgressView extends FrameLayout {
         invalidate();
     }
 
+    public void setRecording(boolean recording) {
+        if (this.recording == recording) return;
+        this.recording = recording;
+        if (!recording && expressiveRing != null) expressiveRing.resetMotion();
+        invalidate();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (expressiveRing != null) expressiveRing.resetMotion();
+    }
+
     @Override
     protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
@@ -58,8 +79,15 @@ public final class RoundVideoProgressView extends FrameLayout {
                 getWidth() - ringInset,
                 getHeight() - ringInset
         );
-        canvas.drawOval(arcBounds, backgroundPaint);
-        canvas.drawArc(arcBounds, -90f, progress * 360f, false, progressPaint);
+        if (BuiltInFeatures.expressiveSettings()) {
+            if (expressiveRing == null) expressiveRing = new RoundVideoPlaybackProgress();
+            expressiveRing.drawRecording(canvas, arcBounds, progress, progressPaint.getAlpha() / 255f,
+                    Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), this, recording);
+        } else {
+            if (expressiveRing != null) expressiveRing.resetMotion();
+            canvas.drawOval(arcBounds, backgroundPaint);
+            canvas.drawArc(arcBounds, -90f, progress * 360f, false, progressPaint);
+        }
     }
 
     private static void configureStroke(Paint paint, float alpha) {

@@ -182,6 +182,12 @@ public class VoIpSwitchLayout extends FrameLayout {
         if (getVisibility() != View.VISIBLE) {
             setVisibility(View.VISIBLE);
         }
+        if (materialPalette != null) {
+            voIpButtonView.setMaterialType(newType, isSelected, this.type != null && !fast);
+            setText(newType, isSelected);
+            this.type = newType;
+            return;
+        }
         int size = AndroidUtilities.dp(VoIpButtonView.ITEM_SIZE + 1.5f);
         boolean ignoreSetState = false;
         switch (newType) {
@@ -279,10 +285,11 @@ public class VoIpSwitchLayout extends FrameLayout {
         private ValueAnimator animator;
         private final VoIPBackgroundProvider backgroundProvider;
         private final MaterialCallStyle.Palette materialPalette;
-        private Paint materialIconPaint;
+        private android.graphics.drawable.Drawable materialIcon;
+        private Type materialType;
+        private float materialSelection;
         private final MaterialCallStyle.ButtonShape shape = new MaterialCallStyle.ButtonShape();
-        private PorterDuffColorFilter materialIconLight;
-        private PorterDuffColorFilter materialIconDark;
+
 
         public void setSelectedState(boolean selectedState, boolean animate, Type type) {
             if (animator != null && animator.isRunning()) {
@@ -380,10 +387,6 @@ public class VoIpSwitchLayout extends FrameLayout {
             if (materialPalette == null) {
                 backgroundProvider.attach(this);
                 setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-            } else {
-                materialIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-                materialIconLight = new PorterDuffColorFilter(materialPalette.foreground(), PorterDuff.Mode.SRC_IN);
-                materialIconDark = new PorterDuffColorFilter(materialPalette.onHighlight(), PorterDuff.Mode.SRC_IN);
             }
             whiteCirclePaint.setColor(Color.WHITE);
 
@@ -490,30 +493,60 @@ public class VoIpSwitchLayout extends FrameLayout {
 
         private final Paint cameraStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
 
+        private void setMaterialType(Type type, boolean selected, boolean animated) {
+            int iconRes = switch (type) {
+                case MICRO -> selected ? R.drawable.calls_mute_mini : R.drawable.calls_unmute;
+                case VIDEO -> R.drawable.calls_video;
+                case CAMERA -> R.drawable.camera_revert1;
+                case BLUETOOTH -> R.drawable.calls_bluetooth;
+                case SPEAKER -> R.drawable.calls_speaker;
+            };
+            // Resources are icon-pack aware; use the uncrossed video glyph and
+            // draw exactly one slash, not a second slash over the stock lottie.
+            materialIcon = getResources().getDrawable(iconRes, getContext().getTheme()).mutate();
+            materialType = type;
+            if (animator != null) animator.cancel();
+            isSelectedState = selected;
+            float target = selected ? 1f : 0f;
+            if (animated && materialSelection != target) {
+                animator = ValueAnimator.ofFloat(materialSelection, target);
+                animator.addUpdateListener(value -> {
+                    materialSelection = (float) value.getAnimatedValue();
+                    invalidate();
+                });
+                animator.setDuration(200);
+                animator.start();
+            } else {
+                materialSelection = target;
+                invalidate();
+            }
+        }
+
         private void drawMaterialButton(Canvas canvas, float cx, float cy) {
-            float selected = singleIcon != null ? Math.max(0, singleIconBackgroundAlphaPercent - 20) / 80f
-                    : isSelectedState ? selectedRadius / (float) maxRadius : 1f - unselectedRadius / (float) maxRadius;
-            whiteCirclePaint.setColor(ColorUtils.blendARGB(materialPalette.control(), materialPalette.highlight(), selected));
+            float selected = materialSelection;
+            int fill = ColorUtils.blendARGB(materialPalette.control(), materialPalette.highlight(), selected);
+            whiteCirclePaint.setColor(fill);
             shape.draw(canvas, (View) getParent(), 0, getHeight(), selected > .48f, whiteCirclePaint);
-            RLottieDrawable drawable = singleIcon != null ? singleIcon : isSelectedState ? selectedIcon : unSelectedIcon;
-            if (drawable == null) return;
-            int half = maxRadius;
-            drawable.setBounds((int) cx - half, (int) cy - half, (int) cx + half, (int) cy + half);
-            materialIconPaint.setColorFilter(selected > .48f ? materialIconDark : materialIconLight);
-            drawable.draw(canvas, materialIconPaint);
-            if (isSelectedState && ((VoIpSwitchLayout) getParent()).type == Type.VIDEO) {
-                float extent = AndroidUtilities.dpf2(11);
+            if (materialIcon == null) return;
+            int ink = MaterialCallStyle.contrastControlInk(fill, materialPalette);
+            int half = AndroidUtilities.dp(13);
+            materialIcon.setBounds((int) cx - half, (int) cy - half, (int) cx + half, (int) cy + half);
+            materialIcon.setColorFilter(ink, PorterDuff.Mode.SRC_IN);
+            materialIcon.draw(canvas);
+            if (isSelectedState && materialType == Type.VIDEO) {
+                float extent = AndroidUtilities.dpf2(12);
                 cameraStroke.setStrokeCap(Paint.Cap.ROUND);
-                cameraStroke.setColor(whiteCirclePaint.getColor());
+                cameraStroke.setColor(fill);
                 cameraStroke.setStrokeWidth(AndroidUtilities.dpf2(4));
                 canvas.drawLine(cx - extent, cy - extent, cx + extent, cy + extent, cameraStroke);
-                cameraStroke.setColor(selected > .48f ? materialPalette.onHighlight() : materialPalette.foreground());
+                cameraStroke.setColor(ink);
                 cameraStroke.setStrokeWidth(AndroidUtilities.dpf2(2));
                 canvas.drawLine(cx - extent, cy - extent, cx + extent, cy + extent, cameraStroke);
             }
         }
 
         private boolean isAnimating() {
+            if (materialPalette != null) return false;
             boolean isUnSelected = unselectedRadius == maxRadius && selectedRadius == 0;
             boolean isSelected = selectedRadius == maxRadius && unselectedRadius == 0;
             return !isUnSelected && !isSelected;

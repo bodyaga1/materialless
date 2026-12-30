@@ -990,3 +990,920 @@
 
 **Build**
 - Beta 16 includes the changes from Beta 15; Android build code 1361.
+
+## 1.9.4
+
+**Profiles and collectible seals**
+- Numbered 3D seals with individual effects, the primary seal beside the name, independent interactive avatar orbits, and a collapsible showcase. Project support tiers cost 15, 25, 50 and 100 Telegram Stars; seals are awarded after verification.
+- New Year greeting and free numbered tree: December 31 through January 14 inclusive (UTC).
+- Profile Studio, avatar shapes and frames, combinable live covers, quick profiles and two-stage settings card collapse.
+
+**Chats and interface**
+- Live bottom chat preview without marking messages read, square action tiles. Redesigned topic nav and list, direct opening of common groups.
+- Configurable swipes, long-message editor, motion and per-chat styling, refreshed composer and menus, shape morphing in settings hero cards.
+- Material 3 Expressive improvements to stories, media viewer, group calls and round videos; player choice, themes and icon packs are retained.
+- Redesigned ordinary and collectible Telegram gift previews and collection creation/renaming. Corrected the collection name placeholder inset and gift display.
+- Fixed outgoing read-check rendering, delayed search animations, panel scrolling and other interface issues.
+
+**Privacy and updates**
+- Optional active-install statistics use a random installation code and client version, without Telegram ID, phone number, contacts or messages. Opt-out and deletion are available.
+- Includes previous Beta 29 changes; Android build 1391. Native gifts and numbered seals remain; the separate materialless visual NFT feature was removed.
+
+**Detailed changes from the Beta cycle**
+
+**Stories and sharing**
+- Story progress uses Material 3 Expressive styling: completed segments use the theme accent, upcoming ones are muted, and the active segment is slightly thicker with a smooth wave. The wave straightens on pause and does not advance offscreen or when motion is restricted.
+- Story replies use the microphone only, regardless of the previously selected recording mode in chats. Microphone and send-permission checks are retained.
+- Copy link is now a wide accent button with an icon from the active pack, sentence-case text and safe internal padding in a full-width bottom panel. Sharing and copying behavior is unchanged.
+
+**Confirmation dialogs**
+- Contact, profile photo and chat deletion, blocking, logout, clearing local deleted-message history and cancelling forwarding use edge-to-edge Material bottom panels. Side-by-side buttons have equal widths; destructive actions are red.
+- Checkboxes, original warnings, additional confirmations and stale account or target checks are preserved.
+
+**Chats and composer**
+- Added 15 selectable shapes for send, voice and video-message buttons, with a live preview and the standard option.
+- The full-screen text editor can now also be opened when editing a long message that has already been sent. The existing message is edited without sending a duplicate.
+
+**Round videos and recording**
+- The familiar recording and dictation interface has been restored. Only the trash icon positioning, the red recording dot and the fit of the paused progress strip were corrected.
+- Round-video playback and recording now use a matching Material 3 Expressive progress ring: a moving thematic wave, a subdued remaining track and a straight ring on pause or reduced-motion settings. Original recording and playback controls are unchanged.
+
+**Profiles, calls and sharing**
+- Redesigned the group-call exit confirmation and the profile phone, gift and local-name menus as Material bottom sheets.
+- Moved the expanded-profile photo counter below the image, away from the top menu.
+- Removed the extra dark background behind the Copy link button.
+
+**Beta 3 updates**
+
+**Round videos and recording**
+- The entire circular progress track now carries the same traveling Material 3 Expressive wave, during recording and playback. The elapsed and remaining segments retain their own colors and the existing time and seek behavior.
+- The selected composer-button shape now applies to the recording send button too.
+- Increased the distance between the red recording dot and the timer.
+- The recording/preview trash occupies the attachment slot instead of overlapping the paperclip. After the bin animation, the attachment action grows smoothly from the same position; recording, pause, deletion and send actions are unchanged.
+
+**Fullscreen editor**
+- The expand button is recalculated from measured text, including when a long sent message is edited again.
+- Closing an ordinary edit with a link preview exits the edit in one step. The preview can still be removed through its own options.
+- The fullscreen checkmark commits the original edit in one step instead of returning to a second confirmation. Existing link-preview selection and message identity are preserved.
+
+**Profiles and navigation**
+- The profile name, status and badges stay visible and travel smoothly to the left as the avatar expands. The photo counter moves to the right of the name on the same row, with space reserved for long names.
+- The drawer icon uses the active icon pack, including packs that replace the three-dot icon.
+- The chat-list title pill expands and contracts smoothly when the search field moves to its separate row.
+- All profile ID-menu copy-link actions now use the icon from the selected pack.
+
+**Build**
+- Beta 3 includes all previous Beta 2 and Stable 1.9.3 changes. Android build code 1364; Stable is unchanged.
+
+**Beta 4 updates**
+
+**Profiles, media and appearance**
+- Improved collapsed group and channel avatar quality by loading a larger image with the thumbnail as a temporary fallback.
+- Removed dark corners from the mini-player. Media viewing and send-preview headers now use separate buttons and a title pill in the shared materialless palette; the selected-item counter no longer overlaps the title.
+- The music-player style chooser is a centered dialog with the selected option and a Cancel action.
+- Cards and shaped icon backgrounds are consistent within each materialless settings subsection.
+- Press feedback for adding contacts or participants is limited to the action pill.
+
+**Round videos and voice messages**
+- The M3E wave travels smoothly along the entire elapsed portion of the ring during round-video recording and playback. The remaining track is a muted flat arc; the wave straightens on pause or when motion is restricted.
+- The recording send button keeps its normal size and selected shape. Pausing a round video no longer enlarges the button.
+
+**Fixes**
+- Group profiles request the correct linked-channel preview; empty or failed responses no longer leave the gray loading placeholders indefinitely.
+- Fixed unexpected expansion of Media and Saved tabs during profile updates.
+- Disabled plugins can be removed after refreshing the list: the action uses the current registration.
+- Improved plugin installation on filesystems that forbid hard links: supported Android 11+ devices use safe atomic publication without overwriting an unrelated file. If unavailable, the report includes the reason. Compatibility and permission checks remain in place.
+
+**Build**
+- Beta 4 includes previous Betas 1–3 and Stable 1.9.3. Android build code 1365; Stable is unchanged.
+
+**Beta 5 updates**
+
+**Numbered 3D supporter seals**
+- Added a branded three-dimensional materialless seal based on the original caramel logo. Drag to rotate it on two axes, with inertia when motion is enabled. Its number is engraved on the back.
+- Tapping an official seal in a message, profile or chat header opens a Material sheet with its serial number, support date and details. Preview it in Settings → materialless → Support the project.
+- The owner can manually issue numbered seals from a user's badge menu. Official status is verified against the signed catalogue; duplicate numbers are not shown as valid. Ordinary badges remain available. Automatic purchases are not connected yet.
+
+**Fixes**
+- Removed an unnecessary forum topic-list refresh on touch-down which could prevent ordinary taps from opening topics. Tap validation during actual row changes remains intact.
+- Added the compatible `elyxcore._plugin_engine` module for zwylib 3.2.1 loading and correct hook-owner lookup during regular and Elyx plugin initialization. Permission checks and isolation remain in place.
+
+**Build**
+- Beta 5 includes all changes from Betas 1–4 and Stable 1.9.3. Android build code 1366; Stable is unchanged.
+
+**Beta 6 updates**
+
+**3D supporter seal**
+- Redesigned the reverse face: a chocolate flower with a centered engraved number and no duplicate paper plane. Corrected the outline and bevel alignment during rotation.
+- The seal makes a full turn when opened. While idle it occasionally reveals the reverse and returns to the front, varying direction, tilt, speed and pauses.
+- Touching immediately interrupts automatic rotation. After manual rotation, the seal smoothly returns to the front after a brief delay.
+- Added animated stars beside the seal in chats, profiles, chat list, settings, drawer and detail sheet. Particles slow during rotation; effects respect motion and visibility settings.
+- The numbered seal stays alongside ordinary emoji status in the chat list. Profiles, chat list and settings refresh the seal when the verified catalogue changes. Authenticity checks and Telegram warning precedence are preserved. Automatic purchases are not connected yet.
+
+**Build**
+- Beta 6 includes all changes from Betas 1–5 and Stable 1.9.3. Android build code 1367; Stable is unchanged.
+
+**Beta 7 updates**
+
+**Collectible 3D seals**
+- New Year Cookie 2027: an extruded gingerbread tree with green icing, a golden star, ornaments, snowflakes and an engraved year and serial number.
+- Orbit: a faceted violet star with an independently rotating silver ring, sparks and a serial engraved on the reverse.
+- Drag to rotate either seal. Both animate on opening and while idle, interrupt automatic motion on touch and smoothly return to the front after release.
+- Preview them in Settings → materialless → Collectible seals. The owner can manually issue each type from a user's badge menu; serials are unique within each series. Authenticity is verified through the signed catalogue; ordinary badges and the supporter seal are preserved.
+- The seals appear in profiles, messages, chat headers and the chat list; settings and the drawer display the first available numbered seal. Automatic purchases are not connected.
+
+**Fixes**
+- Seal serials now have an inset dark well and shaded/lit inner bevels instead of raised bright text.
+- The Plugins screen search icon uses the active icon pack with the normal fallback.
+
+**Build**
+- Beta 7 includes all changes from Betas 1–6 and Stable 1.9.3. Android build code 1368; Stable is unchanged.
+
+**Beta 13 updates**
+
+**Collectible seals**
+- Gift, confirmation, incoming and outgoing offer, and receipt windows now use Material 3 Expressive: cards with artwork, serial and date, a readable Telegram ID field, and separate accept and decline actions.
+- Inspect a seal immediately after verified receipt. Fixed the last unpaired collection card collapsing; the seasonal offer remains the first card.
+- The three-seal profile limit message uses the new style.
+
+**Chats**
+- Avatar long press opens the quick profile when Materialless redesigns are enabled, independently of the selected chat header style. Classic mode retains the standard preview.
+- Fluid header-menu animation: the button merges into the growing surface, menu items appear later, and the surface returns to the button on dismissal. Animation preferences and classic mode are preserved.
+
+**Build**
+- Beta 13 includes prior betas; Android build code 1374. Stable is unchanged.
+
+**Beta 12 updates**
+**First-run setup**
+- Expanded setup wizard with chat list, conversation, profile and settings previews, 40 avatar shapes, 16 send/record button shapes, three avatar positions and additional fonts. Colors follow the theme.
+- Animation studio with 20 settings and five local demonstrations: typing, incoming and outgoing message effects, chat opening wave, message scrolling, list entrance and route transitions.
+- Music player selector with visual comparison of materialless and exteraGram; the standard Telegram player remains available.
+- Configure ordinary or grouped message menus, 24 optional actions and nine swipe actions with ordering, looping, reversal and interactive preview. Changes apply only after explicit setup confirmation.
+
+**Appearance and chats**
+- Per-chat local appearance: palettes, bubble radii, composer shapes and header contours.
+- Animation Studio with four presets and a live sample.
+- Quick profile on avatar long press: photo, name, available information, badges and quick actions.
+
+**Collectible seals**
+- New numbered Pioneer seal for early contributors.
+- Transfer Orbit and the three guitars to another user after recipient acceptance; the serial and issue date stay unchanged. Both participants need an updated client. Older versions can display the previous owner.
+- More colorful New Year tree and smoother guitar edges while rotating.
+
+**Build**
+- Beta 12 includes prior betas; Android build code 1373. Stable is unchanged.
+
+**Beta 11 updates**
+
+**Collectible seals**
+- Three new numbered K-ON!-inspired 3D seals: Yui's and Azusa's guitars and Mio's left-handed bass. Reference-matched silhouettes, individual materials, rear engraving, dynamic lighting and musical particles.
+- Free New Year Cookie 2027: December 31 through January 7 inclusive (UTC), one unique serial per verified account. The seal remains owned permanently; grants are signed by the server.
+- Redesigned badge administration with dedicated badge, access and settings tabs, a blocked-user list and access restoration.
+
+**Appearance**
+- Live covers in Profile Studio: northern lights, starry sky, snowfall and iridescent gradients that respond to device tilt. Existing profile decorations are preserved.
+
+**Round video**
+- Gallery videos can be sent as round video messages after cropping and preview, without a separate toggle.
+- Optional extended round-video recording with configurable segment length, total limit and progress. Long recordings are split before sending; chat restrictions are preserved.
+
+**Interface**
+- Redesigned profile music style selection and duplicate sign-in dialogs in Material 3 Expressive.
+
+**Build**
+- Beta 11 includes the previous beta changes. Android build code 1372; Stable is unchanged.
+
+**Beta 10 updates**
+
+**Collectible seals**
+- Increased the opening particle burst: stars and snow appear immediately without touch, then continue moving smoothly.
+- All visible 3D seals in the showcase continuously play randomized motions; the tree emits snow even when stationary.
+- Fixed the collection header and spacing, aligned card buttons and removed redundant checkmarks. Selected seals remain color-highlighted.
+
+**Interface**
+- The Add to contacts or Add members card in profiles reacts to pressing without changing its touch area.
+
+**Build**
+- Beta 10 includes the previous beta changes. Android build code 1371; Stable is unchanged.
+
+**Beta 9 updates**
+
+**Collectible seals**
+- New collection showcase with interactive 3D previews of the supporter seal, Orbit and tree.
+- Display up to three owned seals on a profile; choose a separate main badge for chats. Preferences synchronize through the verified account without changing the signed ownership catalogue.
+- Ten randomized motions for the supporter seal and Orbit, an opening starburst and varied particle directions with smooth slowdown during interaction.
+- Snow continuously radiates from the tree, even when it is stationary.
+
+**Interface and fixes**
+- Avatar selection opens the preview on the first tap, including repeated gallery entry.
+- Tapping avatar viewer edges uses the same paging animation as swiping.
+- Haptic feedback when opening avatar menus and tapping profile badges.
+- Only the selected Updates card reacts to a press, not the whole screen.
+- Comment search expands and collapses smoothly without jumping or overlapping header text.
+
+**Build**
+- Beta 9 includes the previous beta changes. Android build code 1370; Stable is unchanged.
+
+**Beta 8 updates**
+
+**Collectible seals**
+- Five randomized idle animations for the supporter seal and Orbit, without immediate repeats; the tree rotates on opening.
+- Dynamic lighting on the bevels and ring as they rotate; denser snow radiates from the tree’s silhouette.
+
+**Interface and fixes**
+- The Local Premium star visibility preference now applies to the Settings header.
+- Consistent press feedback for Settings, Updates and changelog cards while preserving scrolling and nested actions.
+- Avatar selection opens the preview with one tap; the hidden checkbox no longer intercepts it.
+- The full-screen editor shows available Local Premium emoji packs using the same policy as the regular composer.
+
+**Usage statistics**
+- Optional active-install counts over 24 hours, 7 and 30 days. No data is sent without explicit consent; withdrawing consent removes the installation from the counter.
+- Counts installations, not Telegram accounts: random installation identifier, app version and activity time, without phone number, Telegram ID or chat contents.
+- Settings → materialless → Usage statistics, public aggregates and a Cloudflare Worker + D1.
+
+**Build**
+- Beta 8 includes all changes from Betas 1–7 and Stable 1.9.3. Android build code 1369; Stable is unchanged.
+
+
+**Version and changelog**
+- Beta numbers and changelog pages now follow actual published releases rather than maintenance commits. The 1.9.4 history maps Beta 1–13 to their own changes, and this build displays Beta 14 without duplicate v14/v15/v16 pages.
+- Android build code 1375; Stable is unchanged.
+
+**Interface**
+- Improved liquid opening and closing motion for three-dot menus, including chat selection and shared profile, chat, and settings header menus.
+- Redesigned channel-leave and delete confirmations: Material 3 Expressive bottom sheet, equal-width buttons, and a warning and action that change with the delete-for-everyone option. Existing permissions and ownership confirmations remain intact.
+- Channel type settings use separate circular back and confirmation buttons, a centered title plate, and current theme colors.
+- The bottom channel activity-log settings and help controls match the materialless style.
+- The welcome messages editor header is aligned with the other chat screens; the synthetic title no longer displays an unrelated seal.
+- The profile collection fits all seals in a responsive grid without clipping. While ownership is being verified, a sync state replaces the incomplete count.
+- Seal number entry and early participation verification use readable inputs and separate sections while retaining authority checks and eligibility criteria.
+- Improved renewal of signed transferable-seal ownership data to avoid gaps caused by late refreshes. Signature, expiry and actual-owner checks are preserved.
+- Profile Studio supports combinations of up to two different live covers with a joint preview.
+- Added three header formats with visual previews: materialless, Profile Studio and Telegram. Shared headers, profiles, settings and media viewers use the chosen parameters without changing existing actions or theme colors.
+- Removed duplicate dimming at the top and bottom of the closing chat during an interactive back swipe; the preceding screen retains its normal shading.
+- The trusted plugin access confirmation (Hooks and app modification) uses Material 3 Expressive. Clear warnings and explicit consent remain; a stale confirmation or missing host cannot grant access.
+
+**Headers and menus**
+- Telegram-style headers use opaque theme-colored surfaces again; the outer and inner gaps follow the selected Telegram geometry.
+- The iOS chat header puts the title and status in an independent central pill, with a separate circular avatar surface matching the back button. Menu actions are preserved.
+- Reworked liquid-menu opening and closing without stretching rows or flashing backgrounds. Chat-selection overflow now participates in the animation.
+
+**Profile appearance**
+- Combine all eight Profile Studio covers, including Material and orbits alongside animated covers. Existing appearance codes remain compatible; new combinations use MLP5.
+- Added separate synchronization of the owner's public profile appearance across materialless clients: shape, frame, crop, palette, covers and Premium star visibility. The owner confirms activation; Local Premium is not required. Requires the updated server.
+- Hidden Premium stars are not displayed to other materialless users supporting the new synchronization; real Premium capabilities are unchanged.
+
+**Settings**
+- Composite switches, nested settings, sliders and previews inherit their section colors. Classic screens remain unchanged.
+**Collectible seals**
+- Select up to four seals for the profile from the showcase, with a selection counter. The main chat seal and ownership checks are unchanged. Older clients see the first three.
+
+**Launch, profiles and media**
+- A Material 3 Expressive launch animation is available with live preview, theme-colored glow and morphing shape. The classic splash and off option remain available.
+- Fixed channel profile cards shifting when action buttons and permissions load: the visible upper card retains its position, while deliberate scrolling to media is preserved.
+- Voice and round-video mini-players smoothly join the pinned-message surface and retract from it. Playback speed, play/pause and close controls remain.
+- Attachment discard and external video fallback confirmations use Material bottom sheets. Safe external access and explicit confirmation are preserved.
+
+**Reactions and profiles**
+- Group chats with custom reactions enabled support device-local visual Premium reactions. Group data is not sent to an external service; Telegram reaction restrictions and private-chat synchronization remain intact.
+- Reaction hearts, edit clocks and read checkmarks align with the ordinary context-menu columns.
+- Premium emoji appear more smoothly as the photo collapses into the avatar shape; header buttons transition between the profile and fullscreen viewer.
+- The gift shortcut beside Message is hidden by default for ordinary profiles. Add a shortcut from the overflow menu, or remove or replace it with a long press.
+
+- Android build code 1376; Stable remains unchanged.
+
+**Profiles and collectible seals**
+- Standardized Material 3 Expressive profile-card spacing to 12 dp, including action tiles, collection, music, channel, and information.
+- The collection showcase is available in classic styling, including the owner's profile and settings. It displays up to eight seals in two rows, while preserving the full ownership count and the choice of up to four seals beside the name.
+- Public profile designs are revalidated when opening a profile, including after switching accounts. Fixed selected palette priority and hiding the synthetic Premium star and Local Premium emoji in other users' profiles, chats, and lists. Genuine Telegram statuses and Premium entitlements are unchanged.
+- The Share profile design setting now supports explicitly resyncing an already approved design. Private designs are never published automatically.
+
+**Headers, menus, and calls**
+- In the iOS Saved Messages header, search and view switching replace the right-side avatar and share one background; native actions are preserved.
+- The chat-list background picker now uses Material 3 Expressive with four themed previews and a selection indicator.
+- Group-call header button sizing and spacing are aligned, and the right actions share one background. The leave dialog uses the current theme.
+- Group-call join and invitation-link dialogs now use themed Material bottom sheets. Access checks, microphone settings, and original actions are preserved.
+- Removed the duplicate Hide via @bot signature item from the plugins overflow menu; the setting itself remains available.
+- Card size, motion blur strength, surface style, startup speed, and music player selectors, plus the open-link confirmation, now use themed Material bottom sheets with their original actions.
+- Fixed the right header pill jumping at the end of title collapse. Settings deep links scroll smoothly and center the target card.
+
+**Startup**
+- Restored the regular launcher animation: Material 3 Expressive begins after Android's system splash hands over, shows a visible shape morph, then smoothly reveals the ready chats. Classic splash, Off, and speed settings remain available; lock and system reduced-motion policies are respected.
+
+- Android build code 1377; Stable remains unchanged.
+
+**Fixes**
+- Fixed a crash when opening Downloads and settings: late FAQ and search responses no longer update a missing or recreated list; valid account data is retained for the current screen.
+- Removed the checkmark and its reserved space from the selected chat folder. The active fill, unread counts, and folder switching are preserved.
+- The Material 3 Expressive startup animation now uses the genuine, larger LoadingIndicator with spring morphing between seven shapes and rotation. The themed glow is preserved, without photos. Classic splash, Off, speed, and system motion restrictions are retained.
+- Restored the previous own-profile appearance priority: avatar-derived colors no longer override the native or chosen Local Premium color. Public profile design writes are verified using the same public read other clients use, with actionable error and resync statuses. Sharing remains optional, with a separate Local Premium color and background emoji sync setting.
+
+- Android build code 1378; Stable remains unchanged.
+
+**Settings and startup**
+- Fixed opening Settings when a seal collection is already cached: the list is populated only after the RecyclerView and header are initialized. FAQ is loaded only when search opens; a dock long-press provides a separate Settings entry.
+- Reduced the Material 3 Expressive startup morph indicator and added a circular translucent theme-accent container. The soft glow, seven shapes, and animation settings remain.
+
+**Group calls**
+- Aligned the call header controls and broadcast preview back button. The call background is opaque and uniform, with improved active speaker-icon contrast.
+- Tapping a participant opens a themed bottom profile card with avatar, seals, biography, and available actions; moderation permissions and volume controls are retained.
+- Fixed the add-participant picker: stable header while expanding and scrolling, opaque search and invite-link areas, correct name and avatar spacing, selection, and up-to-date search results. Native audio and video invite actions are preserved.
+
+- Android build code 1379; Stable remains unchanged.
+
+**Chat list and navigation**
+- Pinned chats use a tonal theme color and a shaped M3 Expressive pin badge on the avatar. Previews and timestamps are calmer without changing card sizes.
+- Default dock colors match header buttons; custom colors are preserved. The top search can be hidden while a working search is available in the dock.
+
+**Chats and calls**
+- The voice and round-video mini-player has a wavy progress ring around pause that settles smoothly on pause and completion; the extra speed-button background is removed.
+- Pinned messages and translation share one surface, including when the speech mini-player is present.
+- Fixed swipe-down group-call collapse: the background moves with the screen instead of covering the chat. The broadcast preview back button matches the selected header style; the add-participant sheet has a rounded top and aligned spacing.
+- Call confirmation, microphone permission guidance, and Local Premium linking use themed M3 Expressive bottom sheets; original actions and permission checks are preserved.
+
+**Profiles and seals**
+- The seal showcase is removed from the main Settings screen and retained in profiles. The collection settings offer one row of up to 4 or two rows of up to 8 seals.
+- Saving in Profile Studio automatically publishes the selected cover, shape, frame, palette, crop and star visibility for a linked account. The separate off switch is removed; an unlinked account requires one approved link. Previously private settings are not published until an explicit save. Local Premium synchronization remains separate.
+
+- Android build code 1380; Stable remains unchanged.
+
+**Stories**
+- Video and its preview fit the width of the rounded card while preserving aspect ratio. Sound and menu buttons share one pill the height of the avatar.
+- Views and reactions on your own story have a surface, and the forward button matches other stories. The story share search top inset matches its side insets.
+- The volume bar above story progress is straight, theme-colored and aligned to both progress edges; the duration indicator remains wavy.
+
+**Chats and calls**
+- The voice and round-video mini-player uses the actual exteraGram wavy progress implementation with smooth settling; the extra speed-button background is removed. Attribution is retained.
+- Read-receipt menus and reaction strips match the action menu corners and colors. Forward uses the selected icon pack and the expand arrow is no longer clipped.
+- Hashtag search has a redesigned header and centered result count; the pinned-message button stays in place during changes.
+- Fixed overlapping shapes in the broadcast preview and the rounded top edge and spacing during group-call collapse.
+
+**Profiles and seals**
+- Three support tiers: Silver, Gold and Diamond, each with distinctive particles, a thin relief finish and an engraved number. All ten seals have dynamic moving reflections.
+- Reserved personal #0000 for each seal kind, issued only to the project owner through signed self-grants; ordinary numbering starts at 1. A server update is required before issuing the new kinds and #0000.
+- Explicitly saving in Profile Studio automatically sends the necessary linking command to the bot if the account is not linked yet; existing links are reused. Previously private designs are not published without saving.
+
+**Settings**
+- The beta-update switch matches the theme and its rendering is fixed. Card-size and interface-font choices use selected color without redundant checkmarks.
+
+- Android build code 1381; Stable remains unchanged.
+
+**Profiles and seals**
+- Added the 11th collectible, Claude Orange. The original GLB is preserved byte for byte with unchanged geometry, materials and textures. Interactive viewing uses renders of the original model and a separate orange-gold particle layer. The serial is displayed separately without modifying the model.
+- The grant menu contains just two actions: Grant badge and Grant seal; all seal kinds appear in a separate list.
+- Owners choose and order seals for their public showcase (one row of up to four or two rows of up to eight), or hide the showcase from visitors without losing ownership or preferences.
+- An independent setting lets up to three chosen seals orbit the avatar with highlights, depth scaling and respect for reduced motion.
+- Premium emoji tint in Settings matches the profile; multicolored emoji retain their original colors.
+
+**Stories, chats and calls**
+- Story progress, avatar, controls and footer align with the rounded story card.
+- The community arrow uses a theme-colored Material 3 Expressive shape with a compact muted indicator and no duplicate title marker.
+- Fixed jumping group-call notifications, the speaker button's theme colors and the sheet's top corner radii.
+
+- Public showcase and new seal synchronization require the D1 migration and an updated SharedLocalPremium Worker.
+- Android build code 1382; Stable remains unchanged.
+
+
+**Profiles and seals**
+- Fixed endless showcase refresh: manual retries refresh the data, while failures and timeouts no longer leave the screen loading indefinitely.
+- Up to eight selected seals around the avatar use the existing NFT gift physics, including finger dragging, collisions, elastic wall bounces, rotation and individual particles.
+- Claude Orange now renders continuously on the GPU at full size with the original geometry, materials and textures. Removed grain from the previous renders, improved interactive rotation and refreshed miniature previews.
+
+**Chats and stories**
+- New actions in the profile and chat selection menus can be selected by holding the three-dot button and dragging to an action.
+- Restored the mute indicator next to the chat title and gave the community arrow a distinct theme-colored expressive shape.
+- Story access settings, including the album variant, use theme-aware Material 3 Expressive styling without changing visibility rules.
+
+**Calls**
+- The screen sharing backdrop shape is centered and remains visible behind both camera previews.
+- The personal-call participant picker matches the group-call style; speaker, camera and microphone controls use the selected icon pack, and the camera has a single strike-through.
+- The muted microphone banner uses theme colors; the broadcast preview smoothly expands from the camera button and returns to it when dismissed.
+- The connection status pill morphs smoothly and fits the timer and network icon during an active call.
+
+- Android build code 1383; Stable remains unchanged. No additional Worker deployment is required.
+
+**Profiles and seals**
+- Up to eight avatar seals can be selected and ordered independently of the showcase. Tinted translucent bubbles deform elastically on collisions and wall bounces.
+- Collection cards are compact; retries and timeouts preserve verified ownership rather than substituting unverified data.
+- The grant menu shows seal previews, checks occupied serials, and suggests the next available serial.
+- Bulk grant and revoke for eligible seals require explicit confirmation, independent serial validation, and an available #0000 option for the project owner. Ordinary badges are unaffected.
+- Quick profiles inherit the user's public profile styling, including the cover, avatar shape and frame.
+
+**Interface**
+- The voice and round-video player in the chat list now matches the in-chat player as a standalone pill.
+- Fixed disappearing three-dot button backgrounds, rectangular chat-card press highlights, and chat-list jumps when search is hidden.
+- Fixed missing video-viewer header backgrounds in certain entry paths.
+- Four bottom message-menu actions are evenly spaced across the full width, including edge gaps.
+- Decorative settings icon shapes rotate smoothly while pressed and settle on release; glyphs remain upright.
+
+**Statistics**
+- The header and counts are synchronized; automatic loading and retry retain the last verified value.
+- A one-time voluntary statistics consent prompt appears at the first suitable launch after updating. No reporting without consent; declining and disabling remain available.
+
+- Android build code 1384; Stable remains unchanged. The SharedLocalPremium Worker has already been updated for independent avatar-seal selection.
+
+**Seals and profile**
+- The main verified seal remains beside the name independently of showcase and avatar orbit choices; up to three additional seals can be selected.
+- Avatar seals emerge smoothly from behind the avatar when opening a profile and retract behind it with their bubbles and particles when collapsing it. They also fade out and in with the inline photo expansion and contraction, matching premium background emoji.
+- Seals move freely through the field and under the avatar; inter-seal collisions and wall bounces are preserved.
+- Showcase thumbnails use individual snow, music notes, metallic glints and sparks without additional heavy 3D renderers.
+- Select multiple seals with checkboxes and issue the selected batch with serial validation and confirmation. Fixed scrolling conflicts with swipe-to-dismiss in both grant sheets.
+- Verified non-transferable seals stay in orbit during transfer verification failures; unverified ownership is never substituted. The status distinguishes catalogue mismatch from other verification errors.
+
+**Interface and statistics**
+- The selected photo/video title pill matches the adjacent three-dot button in height, corner radius and theme color.
+- Removed the technical service URL from the consent prompt while retaining the data-processing explanation. The choice is remembered per installation independently of network and account; no repeat prompt after an explicit decision.
+
+- Android build code 1385; Stable remains unchanged. No additional Worker deployment is required.
+
+## 1.9.4-beta.29
+
+- Long-pressing a chat-list avatar opens a bottom sheet with a live scrollable conversation, square action tiles, and separate open and delete buttons. Previewing does not mark messages as read; native actions and delete confirmation are retained.
+- Long-press the seal showcase to collapse it into a compact profile pill. Without Gram, both the showcase and player can be compact; with Gram, one remains expanded.
+- Top, bottom and side topic navigation, transitions and the topic list use Material 3 Expressive styling. The community arrow moves smoothly; the header and Join button have been refreshed.
+- Fixed main settings card collapse during scrolling. About and Update hero cards now morph their shapes smoothly without a circular backing.
+- Support seals feature redesigned claim instructions, native Telegram Stars icons and a donation button linking to @letzlarp. Swipe down on blank space to dismiss the seal preview without interrupting scrolling or rotation.
+- Native ordinary and collectible Telegram gift previews have consistent rounded corners, compact artwork and equal-width action menus. Collection creation and renaming use a themed M3E sheet.
+- Removed the separate materialless visual NFT feature; native Telegram gifts and numbered seals remain intact.
+- Android build code 1390; Stable is unchanged.
+
+## 1.9.4-beta.28
+
+- The main settings card collapses in two stages: first the avatar, name and background emoji smoothly shrink or fade, then the action row and card background. Scrolling back reverses the sequence; the Settings title stays unchanged. A toggle is available in Appearance and navigation → Motion and transitions.
+- Fixed the cropped ghost button in landscape.
+- Fixed overlapping story controls, reply field spacing and paid-message price display; existing send checks remain intact.
+- Support the project now lists four numbered seals with 3D previews: regular — 15 ⭐, silver — 25 ⭐, gold — 50 ⭐, diamond — 100 ⭐. Gift instructions point to project owner @letzlarp; seals are granted after manual verification.
+- Android build code 1389; Stable is unchanged.
+
+## 1.9.4-beta.27
+
+- A full-screen New Year welcome appears on the first eligible entry: themed background, snowfall, side confetti bursts, and the 3D tree growing from a star. The gift button opens the collection without automatically issuing a seal. The owner can replay the preview; motion preferences are respected.
+- Fixed a chat-list crash caused by delayed search animations after the header is destroyed. Animation callbacks stop accessing detached views and pending animations are cancelled on fragment destruction; normal search transitions are preserved.
+- Android build code 1388; Stable remains unchanged.
+
+## 1.9.4-beta.26
+
+**New Year 2027 campaign**
+- The free numbered tree can be claimed from December 31 through January 14 inclusive (UTC). Client and server dates agree; the database migration preserves issued numbers, signatures and keys.
+- A seasonal announcement in the main chat list shows the animated tree, gift details and a link to the collection. The owner account has a separate one-time preview (available again in decoration settings) without issuing a seal, changing its number or requesting a claim. Other users see the announcement only during the event.
+
+**Seals and access management**
+- Adjacent collection cards align titles, serials, dates and buttons to each field's natural height without truncating long names.
+- Showcase editor scrolling is no longer intercepted by sheet dismissal. Selection and reorder animate without rebuilding rows, and arrows use the active icon pack.
+- The Telegram ID editor and restrict/restore access confirmations use themed Material 3 Expressive sheets with ID validation and a separate confirmation; authorization and signed catalogue checks remain intact.
+
+**Interface**
+- The forwarding search header uses matching top and side spacing, and the forwarding statistics arrow has its own themed surface.
+- The group-call message composer has separate input and send/hide-keyboard action surfaces, even spacing, theme colors and active-pack icons.
+
+- Android build code 1387; Stable remains unchanged. The campaign Worker was updated separately.
+
+## 1.9.4-beta.25
+
+**Profile seals**
+- Orbiting seals now render above the avatar and name rather than behind them.
+- When grabbed, the seal, bubble and particles smoothly grow by 30%, like an NFT gift, and return to normal size on release.
+- Free movement, collisions, rebounds, smooth entry and fading during profile collapse and photo expansion remain intact. Empty space does not intercept touches.
+
+- Android build code 1386; Stable remains unchanged. No Worker deployment is required.
+
+## 1.9.4-beta.24
+
+**Seals and profile**
+- The main verified seal remains beside the name independently of showcase and avatar orbit choices; up to three additional seals can be selected.
+- Avatar seals emerge smoothly from behind the avatar when opening a profile and retract behind it with their bubbles and particles when collapsing it. They also fade out and in with the inline photo expansion and contraction, matching premium background emoji.
+- Seals move freely through the field and under the avatar; inter-seal collisions and wall bounces are preserved.
+- Showcase thumbnails use individual snow, music notes, metallic glints and sparks without additional heavy 3D renderers.
+- Select multiple seals with checkboxes and issue the selected batch with serial validation and confirmation. Fixed scrolling conflicts with swipe-to-dismiss in both grant sheets.
+- Verified non-transferable seals stay in orbit during transfer verification failures; unverified ownership is never substituted. The status distinguishes catalogue mismatch from other verification errors.
+
+**Interface and statistics**
+- The selected photo/video title pill matches the adjacent three-dot button in height, corner radius and theme color.
+- Removed the technical service URL from the consent prompt while retaining the data-processing explanation. The choice is remembered per installation independently of network and account; no repeat prompt after an explicit decision.
+
+- Android build code 1385; Stable remains unchanged. No additional Worker deployment is required.
+
+## 1.9.4-beta.23
+
+**Profiles and seals**
+- Up to eight avatar seals can be selected and ordered independently of the showcase. Tinted translucent bubbles deform elastically on collisions and wall bounces.
+- Collection cards are compact; retries and timeouts preserve verified ownership rather than substituting unverified data.
+- The grant menu shows seal previews, checks occupied serials, and suggests the next available serial.
+- Bulk grant and revoke for eligible seals require explicit confirmation, independent serial validation, and an available #0000 option for the project owner. Ordinary badges are unaffected.
+- Quick profiles inherit the user's public profile styling, including the cover, avatar shape and frame.
+
+**Interface**
+- The voice and round-video player in the chat list now matches the in-chat player as a standalone pill.
+- Fixed disappearing three-dot button backgrounds, rectangular chat-card press highlights, and chat-list jumps when search is hidden.
+- Fixed missing video-viewer header backgrounds in certain entry paths.
+- Four bottom message-menu actions are evenly spaced across the full width, including edge gaps.
+- Decorative settings icon shapes rotate smoothly while pressed and settle on release; glyphs remain upright.
+
+**Statistics**
+- The header and counts are synchronized; automatic loading and retry retain the last verified value.
+- A one-time voluntary statistics consent prompt appears at the first suitable launch after updating. No reporting without consent; declining and disabling remain available.
+
+- Android build code 1384; Stable remains unchanged. The SharedLocalPremium Worker has already been updated for independent avatar-seal selection.
+
+## 1.9.4-beta.22
+
+**Profiles and seals**
+- Fixed endless showcase refresh: manual retries refresh the data, while failures and timeouts no longer leave the screen loading indefinitely.
+- Up to eight selected seals around the avatar use the existing NFT gift physics, including finger dragging, collisions, elastic wall bounces, rotation and individual particles.
+- Claude Orange now renders continuously on the GPU at full size with the original geometry, materials and textures. Removed grain from the previous renders, improved interactive rotation and refreshed miniature previews.
+
+**Chats and stories**
+- New actions in the profile and chat selection menus can be selected by holding the three-dot button and dragging to an action.
+- Restored the mute indicator next to the chat title and gave the community arrow a distinct theme-colored expressive shape.
+- Story access settings, including the album variant, use theme-aware Material 3 Expressive styling without changing visibility rules.
+
+**Calls**
+- The screen sharing backdrop shape is centered and remains visible behind both camera previews.
+- The personal-call participant picker matches the group-call style; speaker, camera and microphone controls use the selected icon pack, and the camera has a single strike-through.
+- The muted microphone banner uses theme colors; the broadcast preview smoothly expands from the camera button and returns to it when dismissed.
+- The connection status pill morphs smoothly and fits the timer and network icon during an active call.
+
+- Android build code 1383; Stable remains unchanged. No additional Worker deployment is required.
+
+## 1.9.4-beta.21
+
+**Profiles and seals**
+- Added the 11th collectible, Claude Orange. The original GLB is preserved byte for byte with unchanged geometry, materials and textures. Interactive viewing uses renders of the original model and a separate orange-gold particle layer. The serial is displayed separately without modifying the model.
+- The grant menu contains just two actions: Grant badge and Grant seal; all seal kinds appear in a separate list.
+- Owners choose and order seals for their public showcase (one row of up to four or two rows of up to eight), or hide the showcase from visitors without losing ownership or preferences.
+- An independent setting lets up to three chosen seals orbit the avatar with highlights, depth scaling and respect for reduced motion.
+- Premium emoji tint in Settings matches the profile; multicolored emoji retain their original colors.
+
+**Stories, chats and calls**
+- Story progress, avatar, controls and footer align with the rounded story card.
+- The community arrow uses a theme-colored Material 3 Expressive shape with a compact muted indicator and no duplicate title marker.
+- Fixed jumping group-call notifications, the speaker button's theme colors and the sheet's top corner radii.
+
+- Public showcase and new seal synchronization require the D1 migration and an updated SharedLocalPremium Worker.
+- Android build code 1382; Stable remains unchanged.
+
+## 1.9.4-beta.20
+
+**Stories**
+- Video and its preview fit the width of the rounded card while preserving aspect ratio. Sound and menu buttons share one pill the height of the avatar.
+- Views and reactions on your own story have a surface, and the forward button matches other stories. The story share search top inset matches its side insets.
+- The volume bar above story progress is straight, theme-colored and aligned to both progress edges; the duration indicator remains wavy.
+
+**Chats and calls**
+- The voice and round-video mini-player uses the actual exteraGram wavy progress implementation with smooth settling; the extra speed-button background is removed. Attribution is retained.
+- Read-receipt menus and reaction strips match the action menu corners and colors. Forward uses the selected icon pack and the expand arrow is no longer clipped.
+- Hashtag search has a redesigned header and centered result count; the pinned-message button stays in place during changes.
+- Fixed overlapping shapes in the broadcast preview and the rounded top edge and spacing during group-call collapse.
+
+**Profiles and seals**
+- Three support tiers: Silver, Gold and Diamond, each with distinctive particles, a thin relief finish and an engraved number. All ten seals have dynamic moving reflections.
+- Reserved personal #0000 for each seal kind, issued only to the project owner through signed self-grants; ordinary numbering starts at 1. A server update is required before issuing the new kinds and #0000.
+- Explicitly saving in Profile Studio automatically sends the necessary linking command to the bot if the account is not linked yet; existing links are reused. Previously private designs are not published without saving.
+
+**Settings**
+- The beta-update switch matches the theme and its rendering is fixed. Card-size and interface-font choices use selected color without redundant checkmarks.
+
+- Android build code 1381; Stable remains unchanged.
+
+## 1.9.4-beta.19
+
+**Chat list and navigation**
+- Pinned chats use a tonal theme color and a shaped M3 Expressive pin badge on the avatar. Previews and timestamps are calmer without changing card sizes.
+- Default dock colors match header buttons; custom colors are preserved. The top search can be hidden while a working search is available in the dock.
+
+**Chats and calls**
+- The voice and round-video mini-player has a wavy progress ring around pause that settles smoothly on pause and completion; the extra speed-button background is removed.
+- Pinned messages and translation share one surface, including when the speech mini-player is present.
+- Fixed swipe-down group-call collapse: the background moves with the screen instead of covering the chat. The broadcast preview back button matches the selected header style; the add-participant sheet has a rounded top and aligned spacing.
+- Call confirmation, microphone permission guidance, and Local Premium linking use themed M3 Expressive bottom sheets; original actions and permission checks are preserved.
+
+**Profiles and seals**
+- The seal showcase is removed from the main Settings screen and retained in profiles. The collection settings offer one row of up to 4 or two rows of up to 8 seals.
+- Saving in Profile Studio automatically publishes the selected cover, shape, frame, palette, crop and star visibility for a linked account. The separate off switch is removed; an unlinked account requires one approved link. Previously private settings are not published until an explicit save. Local Premium synchronization remains separate.
+
+- Android build code 1380; Stable remains unchanged.
+
+## 1.9.4-beta.18
+
+**Settings and startup**
+- Fixed opening Settings when a seal collection is already cached: the list is populated only after the RecyclerView and header are initialized. FAQ is loaded only when search opens; a dock long-press provides a separate Settings entry.
+- Reduced the Material 3 Expressive startup morph indicator and added a circular translucent theme-accent container. The soft glow, seven shapes, and animation settings remain.
+
+**Group calls**
+- Aligned the call header controls and broadcast preview back button. The call background is opaque and uniform, with improved active speaker-icon contrast.
+- Tapping a participant opens a themed bottom profile card with avatar, seals, biography, and available actions; moderation permissions and volume controls are retained.
+- Fixed the add-participant picker: stable header while expanding and scrolling, opaque search and invite-link areas, correct name and avatar spacing, selection, and up-to-date search results. Native audio and video invite actions are preserved.
+
+- Android build code 1379; Stable remains unchanged.
+
+## 1.9.4-beta.17
+
+**Fixes**
+- Fixed a crash when opening Downloads and settings: late FAQ and search responses no longer update a missing or recreated list; valid account data is retained for the current screen.
+- Removed the checkmark and its reserved space from the selected chat folder. The active fill, unread counts, and folder switching are preserved.
+- The Material 3 Expressive startup animation now uses the genuine, larger LoadingIndicator with spring morphing between seven shapes and rotation. The themed glow is preserved, without photos. Classic splash, Off, speed, and system motion restrictions are retained.
+- Restored the previous own-profile appearance priority: avatar-derived colors no longer override the native or chosen Local Premium color. Public profile design writes are verified using the same public read other clients use, with actionable error and resync statuses. Sharing remains optional, with a separate Local Premium color and background emoji sync setting.
+
+- Android build code 1378; Stable remains unchanged.
+
+## 1.9.4-beta.16
+
+**Profiles and collectible seals**
+- Standardized Material 3 Expressive profile-card spacing to 12 dp, including action tiles, collection, music, channel, and information.
+- The collection showcase is available in classic styling, including the owner's profile and settings. It displays up to eight seals in two rows, while preserving the full ownership count and the choice of up to four seals beside the name.
+- Public profile designs are revalidated when opening a profile, including after switching accounts. Fixed selected palette priority and hiding the synthetic Premium star and Local Premium emoji in other users' profiles, chats, and lists. Genuine Telegram statuses and Premium entitlements are unchanged.
+- The Share profile design setting now supports explicitly resyncing an already approved design. Private designs are never published automatically.
+
+**Headers, menus, and calls**
+- In the iOS Saved Messages header, search and view switching replace the right-side avatar and share one background; native actions are preserved.
+- The chat-list background picker now uses Material 3 Expressive with four themed previews and a selection indicator.
+- Group-call header button sizing and spacing are aligned, and the right actions share one background. The leave dialog uses the current theme.
+- Group-call join and invitation-link dialogs now use themed Material bottom sheets. Access checks, microphone settings, and original actions are preserved.
+- Removed the duplicate Hide via @bot signature item from the plugins overflow menu; the setting itself remains available.
+- Card size, motion blur strength, surface style, startup speed, and music player selectors, plus the open-link confirmation, now use themed Material bottom sheets with their original actions.
+- Fixed the right header pill jumping at the end of title collapse. Settings deep links scroll smoothly and center the target card.
+
+**Startup**
+- Restored the regular launcher animation: Material 3 Expressive begins after Android's system splash hands over, shows a visible shape morph, then smoothly reveals the ready chats. Classic splash, Off, and speed settings remain available; lock and system reduced-motion policies are respected.
+
+- Android build code 1377; Stable remains unchanged.
+
+## 1.9.4-beta.15
+
+**Headers and menus**
+- Telegram-style headers use opaque theme-colored surfaces again; the outer and inner gaps follow the selected Telegram geometry.
+- The iOS chat header puts the title and status in an independent central pill, with a separate circular avatar surface matching the back button. Menu actions are preserved.
+- Reworked liquid-menu opening and closing without stretching rows or flashing backgrounds. Chat-selection overflow now participates in the animation.
+
+**Profile appearance**
+- Combine all eight Profile Studio covers, including Material and orbits alongside animated covers. Existing appearance codes remain compatible; new combinations use MLP5.
+- Added separate synchronization of the owner's public profile appearance across materialless clients: shape, frame, crop, palette, covers and Premium star visibility. The owner confirms activation; Local Premium is not required. Requires the updated server.
+- Hidden Premium stars are not displayed to other materialless users supporting the new synchronization; real Premium capabilities are unchanged.
+
+**Settings**
+- Composite switches, nested settings, sliders and previews inherit their section colors. Classic screens remain unchanged.
+**Collectible seals**
+- Select up to four seals for the profile from the showcase, with a selection counter. The main chat seal and ownership checks are unchanged. Older clients see the first three.
+
+**Launch, profiles and media**
+- A Material 3 Expressive launch animation is available with live preview, theme-colored glow and morphing shape. The classic splash and off option remain available.
+- Fixed channel profile cards shifting when action buttons and permissions load: the visible upper card retains its position, while deliberate scrolling to media is preserved.
+- Voice and round-video mini-players smoothly join the pinned-message surface and retract from it. Playback speed, play/pause and close controls remain.
+- Attachment discard and external video fallback confirmations use Material bottom sheets. Safe external access and explicit confirmation are preserved.
+
+**Reactions and profiles**
+- Group chats with custom reactions enabled support device-local visual Premium reactions. Group data is not sent to an external service; Telegram reaction restrictions and private-chat synchronization remain intact.
+- Reaction hearts, edit clocks and read checkmarks align with the ordinary context-menu columns.
+- Premium emoji appear more smoothly as the photo collapses into the avatar shape; header buttons transition between the profile and fullscreen viewer.
+- The gift shortcut beside Message is hidden by default for ordinary profiles. Add a shortcut from the overflow menu, or remove or replace it with a long press.
+
+- Android build code 1376; Stable remains unchanged.
+
+## 1.9.4-beta.14
+
+**Version and changelog**
+- Beta numbers and changelog pages now follow actual published releases rather than maintenance commits. The 1.9.4 history maps Beta 1–13 to their own changes, and this build displays Beta 14 without duplicate v14/v15/v16 pages.
+- Android build code 1375; Stable is unchanged.
+
+**Interface**
+- Improved liquid opening and closing motion for three-dot menus, including chat selection and shared profile, chat, and settings header menus.
+- Redesigned channel-leave and delete confirmations: Material 3 Expressive bottom sheet, equal-width buttons, and a warning and action that change with the delete-for-everyone option. Existing permissions and ownership confirmations remain intact.
+- Channel type settings use separate circular back and confirmation buttons, a centered title plate, and current theme colors.
+- The bottom channel activity-log settings and help controls match the materialless style.
+- The welcome messages editor header is aligned with the other chat screens; the synthetic title no longer displays an unrelated seal.
+- The profile collection fits all seals in a responsive grid without clipping. While ownership is being verified, a sync state replaces the incomplete count.
+- Seal number entry and early participation verification use readable inputs and separate sections while retaining authority checks and eligibility criteria.
+- Improved renewal of signed transferable-seal ownership data to avoid gaps caused by late refreshes. Signature, expiry and actual-owner checks are preserved.
+- Profile Studio supports combinations of up to two different live covers with a joint preview.
+- Added three header formats with visual previews: materialless, Profile Studio and Telegram. Shared headers, profiles, settings and media viewers use the chosen parameters without changing existing actions or theme colors.
+- Removed duplicate dimming at the top and bottom of the closing chat during an interactive back swipe; the preceding screen retains its normal shading.
+- The trusted plugin access confirmation (Hooks and app modification) uses Material 3 Expressive. Clear warnings and explicit consent remain; a stale confirmation or missing host cannot grant access.
+
+## 1.9.4-beta.13
+
+**Collectible seals**
+- Gift, confirmation, incoming and outgoing offer, and receipt windows now use Material 3 Expressive: cards with artwork, serial and date, a readable Telegram ID field, and separate accept and decline actions.
+- Inspect a seal immediately after verified receipt. Fixed the last unpaired collection card collapsing; the seasonal offer remains the first card.
+- The three-seal profile limit message uses the new style.
+
+**Chats**
+- Avatar long press opens the quick profile when Materialless redesigns are enabled, independently of the selected chat header style. Classic mode retains the standard preview.
+- Fluid header-menu animation: the button merges into the growing surface, menu items appear later, and the surface returns to the button on dismissal. Animation preferences and classic mode are preserved.
+
+**Build**
+- Beta 13 includes prior betas; Android build code 1374. Stable is unchanged.
+
+## 1.9.4-beta.12
+
+**First-run setup**
+- Expanded setup wizard with chat list, conversation, profile and settings previews, 40 avatar shapes, 16 send/record button shapes, three avatar positions and additional fonts. Colors follow the theme.
+- Animation studio with 20 settings and five local demonstrations: typing, incoming and outgoing message effects, chat opening wave, message scrolling, list entrance and route transitions.
+- Music player selector with visual comparison of materialless and exteraGram; the standard Telegram player remains available.
+- Configure ordinary or grouped message menus, 24 optional actions and nine swipe actions with ordering, looping, reversal and interactive preview. Changes apply only after explicit setup confirmation.
+
+**Appearance and chats**
+- Per-chat local appearance: palettes, bubble radii, composer shapes and header contours.
+- Animation Studio with four presets and a live sample.
+- Quick profile on avatar long press: photo, name, available information, badges and quick actions.
+
+**Collectible seals**
+- New numbered Pioneer seal for early contributors.
+- Transfer Orbit and the three guitars to another user after recipient acceptance; the serial and issue date stay unchanged. Both participants need an updated client. Older versions can display the previous owner.
+- More colorful New Year tree and smoother guitar edges while rotating.
+
+**Build**
+- Beta 12 includes prior betas; Android build code 1373. Stable is unchanged.
+
+## 1.9.4-beta.11
+
+**Collectible seals**
+- Three new numbered K-ON!-inspired 3D seals: Yui's and Azusa's guitars and Mio's left-handed bass. Reference-matched silhouettes, individual materials, rear engraving, dynamic lighting and musical particles.
+- Free New Year Cookie 2027: December 31 through January 7 inclusive (UTC), one unique serial per verified account. The seal remains owned permanently; grants are signed by the server.
+- Redesigned badge administration with dedicated badge, access and settings tabs, a blocked-user list and access restoration.
+
+**Appearance**
+- Live covers in Profile Studio: northern lights, starry sky, snowfall and iridescent gradients that respond to device tilt. Existing profile decorations are preserved.
+
+**Round video**
+- Gallery videos can be sent as round video messages after cropping and preview, without a separate toggle.
+- Optional extended round-video recording with configurable segment length, total limit and progress. Long recordings are split before sending; chat restrictions are preserved.
+
+**Interface**
+- Redesigned profile music style selection and duplicate sign-in dialogs in Material 3 Expressive.
+
+**Build**
+- Beta 11 includes the previous beta changes. Android build code 1372; Stable is unchanged.
+
+## 1.9.4-beta.10
+
+**Collectible seals**
+- Increased the opening particle burst: stars and snow appear immediately without touch, then continue moving smoothly.
+- All visible 3D seals in the showcase continuously play randomized motions; the tree emits snow even when stationary.
+- Fixed the collection header and spacing, aligned card buttons and removed redundant checkmarks. Selected seals remain color-highlighted.
+
+**Interface**
+- The Add to contacts or Add members card in profiles reacts to pressing without changing its touch area.
+
+**Build**
+- Beta 10 includes the previous beta changes. Android build code 1371; Stable is unchanged.
+
+## 1.9.4-beta.9
+
+**Collectible seals**
+- New collection showcase with interactive 3D previews of the supporter seal, Orbit and tree.
+- Display up to three owned seals on a profile; choose a separate main badge for chats. Preferences synchronize through the verified account without changing the signed ownership catalogue.
+- Ten randomized motions for the supporter seal and Orbit, an opening starburst and varied particle directions with smooth slowdown during interaction.
+- Snow continuously radiates from the tree, even when it is stationary.
+
+**Interface and fixes**
+- Avatar selection opens the preview on the first tap, including repeated gallery entry.
+- Tapping avatar viewer edges uses the same paging animation as swiping.
+- Haptic feedback when opening avatar menus and tapping profile badges.
+- Only the selected Updates card reacts to a press, not the whole screen.
+- Comment search expands and collapses smoothly without jumping or overlapping header text.
+
+**Build**
+- Beta 9 includes the previous beta changes. Android build code 1370; Stable is unchanged.
+
+## 1.9.4-beta.8
+
+**Collectible seals**
+- Five randomized idle animations for the supporter seal and Orbit, without immediate repeats; the tree rotates on opening.
+- Dynamic lighting on the bevels and ring as they rotate; denser snow radiates from the tree’s silhouette.
+
+**Interface and fixes**
+- The Local Premium star visibility preference now applies to the Settings header.
+- Consistent press feedback for Settings, Updates and changelog cards while preserving scrolling and nested actions.
+- Avatar selection opens the preview with one tap; the hidden checkbox no longer intercepts it.
+- The full-screen editor shows available Local Premium emoji packs using the same policy as the regular composer.
+
+**Usage statistics**
+- Optional active-install counts over 24 hours, 7 and 30 days. No data is sent without explicit consent; withdrawing consent removes the installation from the counter.
+- Counts installations, not Telegram accounts: random installation identifier, app version and activity time, without phone number, Telegram ID or chat contents.
+- Settings → materialless → Usage statistics, public aggregates and a Cloudflare Worker + D1.
+
+**Build**
+- Beta 8 includes all changes from Betas 1–7 and Stable 1.9.3. Android build code 1369; Stable is unchanged.
+
+## 1.9.4-beta.7
+
+**Collectible 3D seals**
+- New Year Cookie 2027: an extruded gingerbread tree with green icing, a golden star, ornaments, snowflakes and an engraved year and serial number.
+- Orbit: a faceted violet star with an independently rotating silver ring, sparks and a serial engraved on the reverse.
+- Drag to rotate either seal. Both animate on opening and while idle, interrupt automatic motion on touch and smoothly return to the front after release.
+- Preview them in Settings → materialless → Collectible seals. The owner can manually issue each type from a user's badge menu; serials are unique within each series. Authenticity is verified through the signed catalogue; ordinary badges and the supporter seal are preserved.
+- The seals appear in profiles, messages, chat headers and the chat list; settings and the drawer display the first available numbered seal. Automatic purchases are not connected.
+
+**Fixes**
+- Seal serials now have an inset dark well and shaded/lit inner bevels instead of raised bright text.
+- The Plugins screen search icon uses the active icon pack with the normal fallback.
+
+**Build**
+- Beta 7 includes all changes from Betas 1–6 and Stable 1.9.3. Android build code 1368; Stable is unchanged.
+
+## 1.9.4-beta.6
+
+**3D supporter seal**
+- Redesigned the reverse face: a chocolate flower with a centered engraved number and no duplicate paper plane. Corrected the outline and bevel alignment during rotation.
+- The seal makes a full turn when opened. While idle it occasionally reveals the reverse and returns to the front, varying direction, tilt, speed and pauses.
+- Touching immediately interrupts automatic rotation. After manual rotation, the seal smoothly returns to the front after a brief delay.
+- Added animated stars beside the seal in chats, profiles, chat list, settings, drawer and detail sheet. Particles slow during rotation; effects respect motion and visibility settings.
+- The numbered seal stays alongside ordinary emoji status in the chat list. Profiles, chat list and settings refresh the seal when the verified catalogue changes. Authenticity checks and Telegram warning precedence are preserved. Automatic purchases are not connected yet.
+
+**Build**
+- Beta 6 includes all changes from Betas 1–5 and Stable 1.9.3. Android build code 1367; Stable is unchanged.
+
+## 1.9.4-beta.5
+
+**Numbered 3D supporter seals**
+- Added a branded three-dimensional materialless seal based on the original caramel logo. Drag to rotate it on two axes, with inertia when motion is enabled. Its number is engraved on the back.
+- Tapping an official seal in a message, profile or chat header opens a Material sheet with its serial number, support date and details. Preview it in Settings → materialless → Support the project.
+- The owner can manually issue numbered seals from a user's badge menu. Official status is verified against the signed catalogue; duplicate numbers are not shown as valid. Ordinary badges remain available. Automatic purchases are not connected yet.
+
+**Fixes**
+- Removed an unnecessary forum topic-list refresh on touch-down which could prevent ordinary taps from opening topics. Tap validation during actual row changes remains intact.
+- Added the compatible `elyxcore._plugin_engine` module for zwylib 3.2.1 loading and correct hook-owner lookup during regular and Elyx plugin initialization. Permission checks and isolation remain in place.
+
+**Build**
+- Beta 5 includes all changes from Betas 1–4 and Stable 1.9.3. Android build code 1366; Stable is unchanged.
+
+## 1.9.4-beta.4
+
+**Profiles, media and appearance**
+- Improved collapsed group and channel avatar quality by loading a larger image with the thumbnail as a temporary fallback.
+- Removed dark corners from the mini-player. Media viewing and send-preview headers now use separate buttons and a title pill in the shared materialless palette; the selected-item counter no longer overlaps the title.
+- The music-player style chooser is a centered dialog with the selected option and a Cancel action.
+- Cards and shaped icon backgrounds are consistent within each materialless settings subsection.
+- Press feedback for adding contacts or participants is limited to the action pill.
+
+**Round videos and voice messages**
+- The M3E wave travels smoothly along the entire elapsed portion of the ring during round-video recording and playback. The remaining track is a muted flat arc; the wave straightens on pause or when motion is restricted.
+- The recording send button keeps its normal size and selected shape. Pausing a round video no longer enlarges the button.
+
+**Fixes**
+- Group profiles request the correct linked-channel preview; empty or failed responses no longer leave the gray loading placeholders indefinitely.
+- Fixed unexpected expansion of Media and Saved tabs during profile updates.
+- Disabled plugins can be removed after refreshing the list: the action uses the current registration.
+- Improved plugin installation on filesystems that forbid hard links: supported Android 11+ devices use safe atomic publication without overwriting an unrelated file. If unavailable, the report includes the reason. Compatibility and permission checks remain in place.
+
+**Build**
+- Beta 4 includes previous Betas 1–3 and Stable 1.9.3. Android build code 1365; Stable is unchanged.
+
+## 1.9.4-beta.1
+
+**Stories and sharing**
+- Story progress uses Material 3 Expressive styling: completed segments use the theme accent, upcoming ones are muted, and the active segment is slightly thicker with a smooth wave. The wave straightens on pause and does not advance offscreen or when motion is restricted.
+- Story replies use the microphone only, regardless of the previously selected recording mode in chats. Microphone and send-permission checks are retained.
+- Copy link is now a wide accent button with an icon from the active pack, sentence-case text and safe internal padding in a full-width bottom panel. Sharing and copying behavior is unchanged.
+
+**Round videos, voice and dictation**
+- Locked recording groups delete, a live waveform and timer, pause and send; resume is placed beside the preview player where space allows. Round videos have compact zoom controls, aligned camera actions and a thin themed progress ring.
+- The recording and preview trash icon follows the active icon pack, with centered geometry and theme color. Existing deletion animations, trimming, pausing and previews remain intact.
+- Dictation and live speech input use compact theme-colored surfaces without excess glow. Controls and language selection adapt to the available field width.
+
+**Confirmation dialogs**
+- Contact, profile photo and chat deletion, blocking, logout, clearing local deleted-message history and cancelling forwarding use edge-to-edge Material bottom panels. Side-by-side buttons have equal widths; destructive actions are red.
+- Checkboxes, original warnings, additional confirmations and stale account or target checks are preserved.
+
+**Build**
+- 1.9.4 Beta 1 includes all changes from 1.9.3 Beta 16; Android build code 1362. Stable is unchanged.
+
+## 1.9.4-beta.2
+
+**Chats and composer**
+- Added 15 selectable shapes for send, voice and video-message buttons, with a live preview and the standard option.
+- The full-screen text editor can now also be opened when editing a long message that has already been sent. The existing message is edited without sending a duplicate.
+
+**Round videos and recording**
+- The familiar recording and dictation interface has been restored. Only the trash icon positioning, the red recording dot and the fit of the paused progress strip were corrected.
+- Round-video playback and recording now use a matching Material 3 Expressive progress ring: a moving thematic wave, a subdued remaining track and a straight ring on pause or reduced-motion settings. Original recording and playback controls are unchanged.
+
+**Profiles, calls and sharing**
+- Redesigned the group-call exit confirmation and the profile phone, gift and local-name menus as Material bottom sheets.
+- Moved the expanded-profile photo counter below the image, away from the top menu.
+- Removed the extra dark background behind the Copy link button.
+
+**Build**
+- Beta 2 includes Beta 1's story and confirmation-sheet improvements and all prior 1.9.3 Stable changes. Android build code 1363; Stable is unchanged.
+
+## 1.9.4-beta.3
+
+**Round videos and recording**
+- The entire circular progress track now carries the same traveling Material 3 Expressive wave, during recording and playback. The elapsed and remaining segments retain their own colors and the existing time and seek behavior.
+- The selected composer-button shape now applies to the recording send button too.
+- Increased the distance between the red recording dot and the timer.
+- The recording/preview trash occupies the attachment slot instead of overlapping the paperclip. After the bin animation, the attachment action grows smoothly from the same position; recording, pause, deletion and send actions are unchanged.
+
+**Fullscreen editor**
+- The expand button is recalculated from measured text, including when a long sent message is edited again.
+- Closing an ordinary edit with a link preview exits the edit in one step. The preview can still be removed through its own options.
+- The fullscreen checkmark commits the original edit in one step instead of returning to a second confirmation. Existing link-preview selection and message identity are preserved.
+
+**Profiles and navigation**
+- The profile name, status and badges stay visible and travel smoothly to the left as the avatar expands. The photo counter moves to the right of the name on the same row, with space reserved for long names.
+- The drawer icon uses the active icon pack, including packs that replace the three-dot icon.
+- The chat-list title pill expands and contracts smoothly when the search field moves to its separate row.
+- All profile ID-menu copy-link actions now use the icon from the selected pack.
+
+**Build**
+- Beta 3 includes all previous Beta 2 and Stable 1.9.3 changes. Android build code 1364; Stable is unchanged.

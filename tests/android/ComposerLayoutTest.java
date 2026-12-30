@@ -74,6 +74,7 @@ class ChatActivityEnterView extends FrameLayout {
     int getThemedColor(int key){return Theme.getColor(key);}
     Theme.ResourcesProvider resourcesProvider;
     Theme.ResourcesProvider getPlateResourcesProvider(){return resourcesProvider;}
+    boolean isStories;
     boolean hasForwardPlateInParent(){return false;}
     interface Delegate {void didPressAttachButton();}
     final Delegate delegate=()->this.attachments++;

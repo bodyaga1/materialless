@@ -94,9 +94,8 @@ public class ProfileMusicCard extends FrameLayout implements NotificationCenter.
         this.account = account;
         this.material = material;
         int side = dp(material ? 14 : 12);
-        int top = material ? dp(ownProfile ? 12 : 6) : 0;
-        int bottom = material && !ownProfile ? dp(6) : 0;
-        setPadding(side, top, side, bottom);
+        // The preceding profile card and the following section row supply the gap.
+        setPadding(side, 0, side, 0);
 
         background = new GradientDrawable() {
             @Override

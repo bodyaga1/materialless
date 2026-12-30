@@ -77,6 +77,7 @@ import org.telegram.ui.ActionBar.ThemeDescription;
 import org.telegram.ui.Cells.ChatActionCell;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Cells.CollapseTextCell;
+import org.telegram.ui.Cells.DialogCell;
 import org.telegram.ui.Cells.GraySectionCell;
 import org.telegram.ui.Cells.HeaderCell;
 import org.telegram.ui.Cells.ShadowSectionCell;
@@ -1514,6 +1515,43 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             return;
         }
         child.setPressed(pressed);
+        ButtonBounce bounce = settingsPressBounces.get(child);
+        if (pressed && canAnimateSettingsPress(child)) {
+            if (bounce == null) {
+                bounce = new ButtonBounce(this, 80f / 60f, 1f, .9f);
+                settingsPressBounces.put(child, bounce);
+            }
+            bounce.setPressed(true);
+        } else if (bounce != null) {
+            bounce.setPressed(false);
+        }
+    }
+
+    // Settings section surfaces are painted by the list, not by their row views.
+    // Animate the canvas instead of the view scale so the card, its ripple and
+    // its contents move together without changing touch bounds or nested controls.
+    private final WeakHashMap<View, ButtonBounce> settingsPressBounces = new WeakHashMap<>();
+
+    private boolean canAnimateSettingsPress(View child) {
+        return materialSettings && child.getParent() == this && child.isEnabled()
+                && !(child instanceof app.exteraless.settingslist.ExpressivePreference)
+                && child.getStateListAnimator() == null
+                && shouldClipChildToSection(child) && isVisualSectionItem(child)
+                && getChildAdapterPosition(child) != NO_POSITION
+                && !isInsideForcedSection(getChildAdapterPosition(child))
+                && app.exteraless.appearance.MaterialMotion.enabled();
+    }
+
+    private void transformSettingsPress(Canvas canvas, View child) {
+        ButtonBounce bounce = settingsPressBounces.get(child);
+        if (bounce == null || !canAnimateSettingsPress(child)) return;
+        float scale = bounce.getScale(.06f);
+        if (scale != 1f) {
+            canvas.scale(scale, scale, child.getX() + child.getWidth() * .5f,
+                    child.getY() + child.getHeight() * .5f);
+        } else if (!bounce.isPressed()) {
+            settingsPressBounces.remove(child);
+        }
     }
 
     protected boolean allowSelectChildAtPosition(float x, float y) {
@@ -1857,6 +1895,16 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed, l, t, r, b);
+        // Insertions/removals can move an unchanged row into a differently numbered group
+        // without rebinding it. Refresh only those affected, including recycled rows.
+        if (materialSettings && appliedSettingsGroupSeeds != null) {
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (!Objects.equals(appliedSettingsGroupSeeds.get(child), getSettingsGroupSeed(child))) {
+                    applySettingsStyle(child);
+                }
+            }
+        }
         if (fastScroll != null) {
             selfOnLayout = true;
             int topPadding = fastScroll.usePadding ? getPaddingTop() : fastScroll.topOffset;
@@ -2695,7 +2743,12 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
     /** An attached row can be rebound without another attachment, e.g. when expanding a group. */
     public void applySettingsStyle(View child) {
+        // A newly bound row must not inherit the previous setting's press.
+        settingsPressBounces.remove(child);
         if (!materialSettings) return;
+        if (appliedSettingsGroupSeeds != null) {
+            appliedSettingsGroupSeeds.put(child, getSettingsGroupSeed(child));
+        }
         if (child instanceof HeaderCell header) {
             header.setTextColor(settingsPalette().primary);
         } else if (child instanceof tw.nekomimi.nekogram.ui.cells.HeaderCell header && header.getTextView() != null) {
@@ -2735,6 +2788,12 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     }
 
     @Override public void onChildDetachedFromWindow(View child) {
+        if (settingsPressBounces.containsKey(child) || child instanceof app.exteraless.settingslist.ExpressivePreference) {
+            child.setPressed(false);
+            child.jumpDrawablesToCurrentState();
+        }
+        settingsPressBounces.remove(child);
+        if (appliedSettingsGroupSeeds != null) appliedSettingsGroupSeeds.remove(child);
         if (selectorView == child && highlightedSettingKey != null && removeHighlighSelectionRunnable != null) {
             removeHighlightRow();
         }
@@ -2905,6 +2964,8 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         if (selectorRect.isEmpty() || selectorDrawable == null) {
             return;
         }
+        // Cards draw the native ripple next to their own content, with their actual outline and transform.
+        if (selectorView instanceof DialogCell cell && cell.isCardStyle()) return;
 
         if ((translateSelector == -2 || translateSelector == selectorPosition) && selectorView != null) {
             int bottomPadding;
@@ -2918,6 +2979,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             selectorDrawable.setBounds(selectorRect);
         }
         canvas.save();
+        transformSettingsPress(canvas, selectorView);
         if ((translateSelector == -2 || translateSelector == selectorPosition) && selectorTransformer != null) {
             selectorTransformer.accept(canvas);
         }
@@ -2974,6 +3036,22 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
     private boolean drawChildWithLinkedHighlight(Canvas canvas, View child, long drawingTime) {
         boolean result = super.drawChild(canvas, child, drawingTime);
+        if (drawSelection && child == selectorView && child instanceof DialogCell cell && cell.isCardStyle()
+                && selectorDrawable != null && !selectorRect.isEmpty() && child.getParent() == this
+                && getClickChildPosition(child) == selectorPosition && child.getVisibility() == VISIBLE
+                && child.getAlpha() > 0) {
+            int save = canvas.save();
+            try {
+                canvas.translate(child.getLeft(), child.getTop());
+                canvas.concat(child.getMatrix());
+                if (child.getAlpha() < 1f) {
+                    canvas.saveLayerAlpha(0, 0, child.getWidth(), child.getHeight(), Math.round(child.getAlpha() * 255));
+                }
+                cell.drawCardSelector(canvas, selectorDrawable);
+            } finally {
+                canvas.restoreToCount(save);
+            }
+        }
         if (drawSelection && child == selectorView
                 && child instanceof app.exteraless.settingslist.ExpressivePreference preference
                 && removeHighlighSelectionRunnable != null && highlightPosition != NO_POSITION
@@ -3003,6 +3081,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             int save = canvas.save();
             try {
                 transformScrollAppearance(canvas, child, frame);
+                transformSettingsPress(canvas, child);
                 if (!ignoreClipChild && (sectionsItemDecoration != null || materialSettings)) clipChild(canvas, child);
                 if (frame.alpha < .99f) {
                     canvas.saveLayerAlpha(child.getLeft(), child.getTop(), child.getRight(), child.getBottom(),
@@ -3015,6 +3094,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         }
         if ((sectionsItemDecoration != null || materialSettings) && !ignoreClipChild) {
             canvas.save();
+            transformSettingsPress(canvas, child);
             clipChild(canvas, child);
             boolean r = drawChildWithLinkedHighlight(canvas, child, drawingTime);
             canvas.restore();
@@ -3054,6 +3134,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             rowHighlightPaint.setColor((settingsPalette().primary & 0x00ffffff) | 0x38000000);
             int save = canvas.save();
             canvas.clipRect(getPaddingLeft(), getPaddingTop(), getWidth() - getPaddingRight(), getHeight() - getPaddingBottom());
+            transformSettingsPress(canvas, selectorView);
             clipChild(canvas, selectorView);
             canvas.drawRect(selectorView.getX(), selectorView.getY(), selectorView.getX() + selectorView.getWidth(),
                     selectorView.getY() + selectorView.getHeight(), rowHighlightPaint);
@@ -3878,6 +3959,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     }
 
     public void setSettingsSections(boolean topPadding) {
+        settingsPressBounces.clear();
         materialSettings = materialSettingsEnabled();
         if (!materialSettings) {
             setSections(topPadding);
@@ -3902,6 +3984,37 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
     public boolean hasMaterialSettings() {
         return materialSettings;
+    }
+
+    private int settingsGroupHeaderType;
+    private int[] settingsGroupRowTypes;
+    private WeakHashMap<View, Integer> appliedSettingsGroupSeeds;
+
+    /** Opt in only on materialless preference screens with actual subsection headings. */
+    public void setSettingsGroupTypes(int headerType, int... rowTypes) {
+        settingsGroupHeaderType = headerType;
+        settingsGroupRowTypes = rowTypes;
+        appliedSettingsGroupSeeds = new WeakHashMap<>();
+    }
+
+    public void setUniversalSettingsGroupStyles() {
+        setSettingsGroupTypes(UniversalAdapter.VIEW_TYPE_HEADER,
+                UniversalAdapter.VIEW_TYPE_TEXT, UniversalAdapter.VIEW_TYPE_CHECK,
+                UniversalAdapter.VIEW_TYPE_TEXT_CHECK, UniversalAdapter.VIEW_TYPE_ICON_TEXT_CHECK,
+                UniversalAdapter.VIEW_TYPE_CHECKRIPPLE, UniversalAdapter.VIEW_TYPE_RADIO,
+                UniversalAdapter.VIEW_TYPE_SWITCH, UniversalAdapter.VIEW_TYPE_EXPANDABLE_SWITCH,
+                UniversalAdapter.VIEW_TYPE_TEXT_SETTINGS, UniversalAdapter.VIEW_TYPE_RADIO_2,
+                UniversalAdapter.VIEW_TYPE_CUSTOM, UniversalAdapter.VIEW_TYPE_SLIDE,
+                UniversalAdapter.VIEW_TYPE_INTSLIDE);
+    }
+
+    public int getSettingsGroupSeed(View child) {
+        Adapter adapter = getAdapter();
+        if (!materialSettings || settingsGroupRowTypes == null || adapter == null
+                || child.getParent() != this || Objects.equals(child.getTag(), TAG_NOT_SECTION)) return -1;
+        return app.exteraless.settingslist.SettingsSectionStyle.seedForRow(
+                getChildAdapterPosition(child), adapter.getItemCount(), adapter::getItemViewType,
+                settingsGroupHeaderType, settingsGroupRowTypes);
     }
 
     protected boolean separateSectionHeaders() {
@@ -4225,26 +4338,32 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         if (!setSegmentedSectionRect(child, AndroidUtilities.rectTmp)) return;
         app.exteraless.appearance.ScrollMotion.Frame frame = scrollAppearance(child);
         int materialColor = materialSettings ? getSettingsRowSurface(child, settingsPalette().surface) : 0;
-        if (frame == null) {
+        if (frame == null && !settingsPressBounces.containsKey(child)) {
             drawSegmentedRowSurface(canvas, AndroidUtilities.rectTmp,
                     getSegmentedSectionTopRadius(child, AndroidUtilities.rectTmp),
                     getSegmentedSectionBottomRadius(child, AndroidUtilities.rectTmp), child.getAlpha(), materialColor);
             return;
         }
-        if (frame.alpha <= 0f) return;
+        if (frame != null && frame.alpha <= 0f) return;
         int saved = canvas.save();
         try {
-            transformScrollAppearance(canvas, child, frame);
+            if (frame != null) transformScrollAppearance(canvas, child, frame);
+            transformSettingsPress(canvas, child);
             drawSegmentedRowSurface(canvas, AndroidUtilities.rectTmp,
                     getSegmentedSectionTopRadius(child, AndroidUtilities.rectTmp),
-                    getSegmentedSectionBottomRadius(child, AndroidUtilities.rectTmp), child.getAlpha() * frame.alpha, materialColor);
+                    getSegmentedSectionBottomRadius(child, AndroidUtilities.rectTmp),
+                    child.getAlpha() * (frame == null ? 1f : frame.alpha), materialColor);
         } finally {
             canvas.restoreToCount(saved);
         }
     }
 
     protected int getSettingsRowSurface(View child, int surface) {
-        return surface;
+        Integer seed = appliedSettingsGroupSeeds == null ? null : appliedSettingsGroupSeeds.get(child);
+        if (seed == null || seed < 0) return surface;
+        var colors = settingsPalette();
+        return app.exteraless.settingslist.ExpressiveStyle.mix(surface, colors.settingsAccent(seed),
+                colors.dark ? .21f : .34f);
     }
 
     private void drawSegmentedRowSurface(Canvas canvas, RectF bounds, float top, float bottom, float alpha, int materialColor) {

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OBActionsMenu">Message action menu</string>
+    <string name="OBActionsNotice">Choose a compact icon group or the ordinary list. This sample is illustrative; available actions depend on the chat, message and your permissions.</string>
+    <string name="OBActionsGrouped">Grouped menu</string>
+    <string name="OBActionsOrdinary">Ordinary menu</string>
+    <string name="OBActionsSummary">%1$s · %2$d extra actions · %3$d swipe actions</string>
+    <string name="OBActionsUnavailable">Message actions unavailable</string>
+    <string name="OBActionsShowOptional">Extra menu actions (%1$d selected) ↓</string>
+    <string name="OBActionsHideOptional">Extra menu actions (%1$d selected) ↑</string>
+    <string name="OBActionsSampleMessage">A sample message for trying your menu.</string>
+    <string name="OBActionsSwipe">Swipe actions</string>
+    <string name="OBActionsSwipeNotice">Swipe the sample to try the selector. Add or remove actions and change their order using the arrows. No action will be performed on the sample.</string>
+    <string name="OBActionsSwipeAdd">Add to swipe actions</string>
+    <string name="OBActionsSwipeRemove">Remove from swipe actions</string>
+    <string name="OBActionsMoveUp">Move up</string>
+    <string name="OBActionsMoveDown">Move down</string>
+    <string name="OBActionsShowSwipe">Configure swipe order (%1$d selected) ↓</string>
+    <string name="OBActionsHideSwipe">Hide swipe order (%1$d selected) ↑</string>
+    <string name="OBActionsSwipeStarter">Add reply, copy and forward</string>
+</resources>

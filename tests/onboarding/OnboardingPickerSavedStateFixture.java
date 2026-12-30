@@ -50,12 +50,18 @@ public class OnboardingPickerSavedStateFixture extends SetupBase {
         b.putBoolean("initialDock",false);b.putBoolean("initialCards",false);b.putBoolean("initialMotion",true);b.putBoolean("initialLarge",false);
         b.putInt("style",STYLE_EXPRESSIVE);b.putInt("theme",THEME_DARK);b.putInt("font",2);
         b.putBoolean("dock",true);b.putBoolean("cards",true);b.putBoolean("motion",false);b.putBoolean("large",true);
+        b.putInt("initialAvatarShape",-1);b.putInt("initialComposerShape",-1);b.putInt("initialAvatarPosition",-1);
+        b.putInt("avatarShape",-1);b.putInt("composerShape",-1);b.putInt("avatarPosition",-1);
+        int[] emptyMotion=new int[OnboardingPreferenceDraft.MotionChoices.COUNT];Arrays.fill(emptyMotion,-1);
+        b.putIntArray("initialAnimations",emptyMotion);b.putIntArray("animations",emptyMotion);b.putBoolean("motionExpanded",false);
+        b.putInt("initialPlayerStyle",-1);b.putInt("playerStyle",-1);b.putString("initialMessageActions",null);b.putString("messageActions",null);
         b.putInt("layoutPreset",PRESET_SIGNATURE);b.putBoolean("advancedExpanded",true);b.putInt("previewTab",0);return b;
     }
     static Bundle legacy(boolean pending,boolean active){
         Bundle b=new Bundle();b.putInt(STATE_PAGE,MIGRATE);b.putInt(STATE_REVIEW_EDIT,MIGRATE);
         b.putBoolean(STATE_DIRECT_MIGRATION,true);b.putBoolean(STATE_MIGRATION_HELP,true);
-        Bundle legacyDraft=appearance();legacyDraft.remove("previewTab");b.putBundle(STATE_DRAFT,legacyDraft);b.putInt(STATE_IMPORTED,4);b.putInt(STATE_SKIPPED,2);b.putInt(STATE_FAILED,1);
+        Bundle legacyDraft=appearance();legacyDraft.remove("previewTab");
+        for(String key:new String[]{"initialAvatarShape","initialComposerShape","initialAvatarPosition","avatarShape","composerShape","avatarPosition","initialAnimations","animations","motionExpanded","initialPlayerStyle","playerStyle","initialMessageActions","messageActions"})legacyDraft.remove(key);b.putBundle(STATE_DRAFT,legacyDraft);b.putInt(STATE_IMPORTED,4);b.putInt(STATE_SKIPPED,2);b.putInt(STATE_FAILED,1);
         b.putString(STATE_IMPORT_ID,"test-batch");b.putIntArray(STATE_IMPORT_SEEN,new int[]{2,1,1});
         b.putBoolean(STATE_IMPORT_ACTIVE,active);b.putBoolean(STATE_IMPORT_INTERRUPTED,false);
         b.putBoolean(OLD_PENDING,pending);b.putInt(OLD_CODE,pending?OLD_REQUEST:-1);return b;
@@ -160,7 +166,13 @@ public class OnboardingPickerSavedStateFixture extends SetupBase {
         fresh.restoreSelfArgs(saved);fresh.syncImport();assertSavedCounters(fresh,"restored matching terminal receipt is not historical-lost or double-counted");
         // A live appearance controller's snapshot wins over a stale stored
         // draft, just as ordinary layout recreation before this change.
-        Bundle custom=appearance();custom.putInt("theme",THEME_LIGHT);custom.putInt("previewTab",1);fresh.personalization=new OnboardingPersonalization(OnboardingPersonalization.Draft.fromBundle(custom));
+        Bundle custom=appearance();custom.putInt("theme",THEME_LIGHT);custom.putInt("previewTab",3);custom.putInt("initialAvatarShape",2);custom.putInt("initialComposerShape",0);custom.putInt("initialAvatarPosition",1);
+        custom.putInt("avatarShape",13);custom.putInt("composerShape",26);custom.putInt("avatarPosition",2);
+        int[] initialMotion=custom.getIntArray("initialAnimations"),stagedMotion=custom.getIntArray("animations");
+        initialMotion[OnboardingPreferenceDraft.MotionChoices.TYPE_SPEED]=300;stagedMotion[OnboardingPreferenceDraft.MotionChoices.TYPE_SPEED]=450;
+        custom.putIntArray("initialAnimations",initialMotion);custom.putIntArray("animations",stagedMotion);custom.putBoolean("motionExpanded",true);
+        custom.putInt("initialPlayerStyle",0);custom.putInt("playerStyle",1);custom.putString("initialMessageActions","1:0:");custom.putString("messageActions","1:1:");
+        fresh.personalization=new OnboardingPersonalization(OnboardingPersonalization.Draft.fromBundle(custom));
         Bundle next=new Bundle();fresh.saveSelfArgs(next);
         equal(next.getBundle(STATE_DRAFT),custom,"live personalization snapshot remains authoritative on save");
         OnboardingPickerSavedStateFixture restored=new OnboardingPickerSavedStateFixture(true);restored.restoreSelfArgs(next);
@@ -258,8 +270,13 @@ class Bundle {
     void putBundle(String k,Bundle v){values.put(k,v);}Bundle getBundle(String k){Object v=values.get(k);return v instanceof Bundle?(Bundle)v:null;}
     boolean containsKey(String k){return values.containsKey(k);}
     void remove(String k){values.remove(k);}
-    @Override public boolean equals(Object o){return o instanceof Bundle&&values.equals(((Bundle)o).values);}
-    @Override public int hashCode(){return values.hashCode();}@Override public String toString(){return values.toString();}
+    @Override public boolean equals(Object o){
+        if(!(o instanceof Bundle))return false;
+        Map<String,Object> other=((Bundle)o).values;if(!values.keySet().equals(other.keySet()))return false;
+        for(String key:values.keySet())if(!Objects.deepEquals(values.get(key),other.get(key)))return false;
+        return true;
+    }
+    @Override public int hashCode(){int hash=0;for(Map.Entry<String,Object> e:values.entrySet())hash+=e.getKey().hashCode()^(e.getValue() instanceof int[] a?Arrays.hashCode(a):Objects.hashCode(e.getValue()));return hash;}@Override public String toString(){return values.toString();}
 }
 class InterfaceFonts {static final int DEFAULT=0,LAST_FAMILY=7;}
 class OnboardingPersonalization {
@@ -284,3 +301,5 @@ class OnboardingPluginImport {
 }
 class R {static class string { // RESOURCE_STUBS
 }}
+
+class OnboardingMessageActionsPanel { static boolean valid(String value){return value!=null && value.matches("1:[0-9]+:");} }

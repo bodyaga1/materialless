@@ -8,6 +8,8 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
+import app.exteraless.appearance.ChatHeaderUiHelper;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
@@ -28,13 +30,18 @@ import java.util.ArrayList;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.function.IntUnaryOperator;
+import java.util.function.IntPredicate;
 
 import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.premium.ProfileDesignSync;
+import app.exteraless.premium.SharedLocalPremium;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.TLObject;
+import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -101,9 +108,13 @@ public final class ProfileStudioEditor extends BaseFragment {
         this.actionMask = actionMask;
         this.draft = initial;
         this.apply = apply;
-        inheritedPosition = BuiltInFeatures.profileAvatarPosition();
-        inheritedShape = BuiltInFeatures.profileAvatarShape();
-        inheritedFrame = AvatarFrameStyle.current();
+        PublicProfileDesign design = self && peer instanceof TLRPC.User
+                ? app.exteraless.premium.ProfileDesignSync.ownSnapshot(((TLRPC.User) peer).id)
+                : peer instanceof TLRPC.User ? ProfileStudioSettings.foreignDesign(account, ((TLRPC.User) peer).id) : null;
+        inheritedPosition = design == null ? BuiltInFeatures.profileAvatarPosition()
+                : ProfileStudioStyle.effectivePosition(design.style(), BuiltInFeatures.profileAvatarPosition());
+        inheritedShape = design == null ? BuiltInFeatures.profileAvatarShape() : design.shape();
+        inheritedFrame = design == null ? AvatarFrameStyle.current() : design.frame();
     }
 
     @Override public boolean isSupportEdgeToEdge() { return true; }
@@ -209,42 +220,112 @@ public final class ProfileStudioEditor extends BaseFragment {
     private void createHeader() {
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPaddingRelative(dp(GUTTER), dp(5), dp(GUTTER), dp(7));
+        final int edge = ChatHeaderUiHelper.getEdgeMargin();
+        final int gap = ChatHeaderUiHelper.getLeftGap();
+        final int surface = ChatHeaderUiHelper.getHeaderButtonFillColor(getResourceProvider());
+        final int ink = ChatHeaderUiHelper.getHeaderButtonIconColor(getResourceProvider());
+        final int outline = ChatHeaderUiHelper.getHeaderOutlineColor(getResourceProvider());
+        final int positive = ChatHeaderUiHelper.getHeaderPositiveFillColor(getResourceProvider());
+        final int positiveInk = ChatHeaderUiHelper.getHeaderPositiveIconColor(getResourceProvider());
+        final int titleInk = androidx.core.graphics.ColorUtils.calculateContrast(colors.text | 0xff000000, surface | 0xff000000) >= 4.5
+                ? colors.text : ExpressiveStyle.ink(surface | 0xff000000);
+        header.setPaddingRelative(edge, dp(5), edge, dp(7));
         screen.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
-        ImageView cancel = icon(R.drawable.msg_close, colors.text, 12);
+        ImageView cancel = icon(R.drawable.msg_close, ink, 12);
         cancel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         cancel.setContentDescription(LocaleController.getString(R.string.Cancel));
-        cancel.setBackground(ExpressiveStyle.button(colors.surface, 24, 0));
+        cancel.setBackground(studioHeaderPlate(surface, ink, outline, true));
         cancel.setFocusable(true);
         cancel.setOnClickListener(v -> finishFragment());
         header.addView(cancel, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
-        TextView heading = ExpressiveStyle.label(context, title(), 18, colors.text, true);
+        TextView heading = ExpressiveStyle.label(context, title(), 18, titleInk, true);
         heading.setGravity(Gravity.CENTER);
         heading.setPadding(dp(6), dp(8), dp(6), dp(8));
         heading.setMinHeight(dp(48));
-        heading.setBackground(ExpressiveStyle.shape(colors.surface, 24, 24));
+        heading.setBackground(studioHeaderPlate(surface, titleInk, outline, false));
         ViewCompat.setAccessibilityHeading(heading, true);
         LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(0, -2, 1f);
-        headingParams.setMarginStart(dp(6));
-        headingParams.setMarginEnd(dp(6));
+        headingParams.setMarginStart(gap);
+        headingParams.setMarginEnd(ChatHeaderUiHelper.getRightGap());
         header.addView(heading, headingParams);
 
-        ImageView done = icon(R.drawable.ic_ab_done, ExpressiveStyle.ink(colors.primary), 12);
+        ImageView done = icon(R.drawable.ic_ab_done, positiveInk, 12);
         done.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         done.setContentDescription(LocaleController.getString(R.string.Done));
-        done.setBackground(ExpressiveStyle.button(colors.primary, 24, 0));
+        done.setBackground(studioHeaderPlate(positive, positiveInk, outline, true));
         done.setFocusable(true);
         done.setOnClickListener(v -> {
             if (!committed) {
                 preview.finishPlacementForApply();
                 committed = true;
+                long owner = self && peer instanceof TLRPC.User ? ((TLRPC.User) peer).id : 0;
+                long revision = owner > 0 ? ProfileDesignSync.revision(owner) : 0;
                 apply.accept(draft);
-                finishFragment();
+                // The disclosed Save action authorizes one service-bot link if needed.
+                // The exact saved revision and account still guard publication.
+                if (owner > 0 && UserConfig.getInstance(getCurrentAccount()).getClientUserId() == owner
+                        && ProfileDesignSync.revision(owner) != revision
+                        && ProfileDesignSync.ownSnapshot(owner) != null
+                        && !ProfileDesignSync.pendingRemoval(owner)
+                        && !SharedLocalPremium.hasGiftSession(getCurrentAccount())) {
+                    linkSavedDesign(ProfileDesignSync.review(getCurrentAccount()));
+                } else finishFragment();
             }
         });
         header.addView(done, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        if (self && peer instanceof TLRPC.User user) {
+            String disclosure = ProfileDesignSync.pendingRemoval(user.id)
+                    ? tr("Дизайн сохранится на устройстве до подтверждения прежнего удаления.",
+                         "The design is saved locally until the previous removal is confirmed.")
+                    : tr("Сохранение делает дизайн публичным по Telegram ID: обложка, палитра, форма, рамка, кадрирование и звезда. Фото и чаты не передаются.",
+                         "Saving publishes your cover, palette, shape, frame, crop and star visibility by Telegram ID. Photos and chats are not shared.");
+            if (!ProfileDesignSync.pendingRemoval(user.id)) {
+                // Place the possible bot message first so it is visible even on short screens.
+                disclosure = tr("При необходимости ✓ отправит одну команду служебному боту. ",
+                        "If needed, Save sends one command to the service bot. ") + disclosure;
+                done.setContentDescription(tr("Сохранить и при необходимости привязать аккаунт",
+                        "Save and link account if needed"));
+            }
+            TextView note = ExpressiveStyle.label(context, disclosure, 12, colors.text, false);
+            note.setPaddingRelative(dp(GUTTER), 0, dp(GUTTER), dp(7));
+            note.setMaxLines(3);
+            note.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            note.setContentDescription(disclosure);
+            final String details = disclosure;
+            // Keep the stage usable in short landscape/large font configurations.
+            // Full disclosure is always available without making it a Save confirmation.
+            note.setOnClickListener(v -> showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                    .setTitle(tr("Публикация оформления", "Profile design publication"))
+                    .setMessage(details)
+                    .setPositiveButton(LocaleController.getString(R.string.OK), null).create()));
+            screen.addView(note, new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+
+    private void linkSavedDesign(ProfileDesignSync.Review review) {
+        if (isFinished || getParentActivity() == null
+                || UserConfig.getInstance(review.account()).getClientUserId() != review.owner()) {
+            finishFragment();
+            return;
+        }
+        // The Save tap is the disclosure confirmation. Do not send a second prompt.
+        ProfileDesignSync.confirm(review, ok -> {
+            if (!isFinished && getParentActivity() != null) {
+                if (!ok && UserConfig.getInstance(review.account()).getClientUserId() == review.owner()) {
+                    Toast.makeText(getParentActivity(), tr("Дизайн сохранён. Публикация пока не подтверждена.",
+                            "Design saved. Publication is not yet confirmed."), Toast.LENGTH_LONG).show();
+                }
+                finishFragment();
+            }
+        });
+    }
+
+    private static Drawable studioHeaderPlate(int surface, int ink, int outline, boolean clickable) {
+        GradientDrawable plate = ExpressiveStyle.shape(surface, 24, 24);
+        if (outline != 0) plate.setStroke(dp(1), outline);
+        return clickable ? ExpressiveStyle.ripple(plate, ink) : plate;
     }
 
     private void createTabs(LinearLayout editor) {
@@ -362,16 +443,20 @@ public final class ProfileStudioEditor extends BaseFragment {
 
         section(tr("Обложка", "Cover"));
         if (nativeColor != null) {
-            description(tr("Цвет профиля имеет приоритет. Орнаменты Material и Orbit могут дополнять его.",
-                    "Your profile color takes priority. Material and Orbit ornaments can complement it."));
+            description(tr("Цвет профиля имеет приоритет. Орнаменты и живые обложки могут дополнять его.",
+                    "Your profile color takes priority. Ornaments and live covers can complement it."));
         }
-        grid(new String[]{"Material", tr("Однотонная", "Solid"), tr("Аврора", "Aurora"), tr("Орбиты", "Orbit")},
-                ProfileStudioStyle::cover, ProfileStudioStyle::withCover,
+        grid(new String[]{"Material", tr("Однотонная", "Solid"), tr("Аврора", "Aurora"), tr("Орбиты", "Orbit"),
+                tr("Северное сияние", "Northern lights"), tr("Звёздное небо", "Starry sky"),
+                tr("Снегопад", "Snowfall"), tr("Переливы", "Iridescent")},
+                ProfileStudioStyle::hasCover, ProfileStudioStyle::toggleCover,
                 i -> new CoverSwatch(style -> ProfileStudioStyle.withCover(style, i), false));
 
+        description(tr("Сочетайте любые из восьми фонов и узоров. Нажмите на выбранный ещё раз, чтобы снять его. При отключённых анимациях узоры остаются статичными.",
+                "Combine any of the eight backgrounds and patterns. Tap a selected cover again to remove it. Patterns stay static when animations are disabled."));
         section(tr("Орнаменты на фоне Premium", "Ornaments on Premium covers"));
-        description(tr("Выберите, будут ли узоры Material и Orbit видны вместе с цветом и фоновыми эмодзи профиля. Сам цвет и эмодзи не меняются.",
-                "Choose whether Material and Orbit ornaments appear alongside the profile color and background emoji. The color and emoji stay unchanged."));
+        description(tr("Выберите, будут ли узоры и живые обложки видны вместе с цветом и фоновыми эмодзи профиля. Сам цвет и эмодзи не меняются.",
+                "Choose whether ornaments and live covers appear alongside the profile color and background emoji. The color and emoji stay unchanged."));
         grid(new String[]{tr("Показывать вместе", "Show together"), tr("Скрывать орнаменты", "Hide ornaments")},
                 style -> ProfileStudioStyle.showWithProfileCustomization(style) ? 0 : 1,
                 (style, i) -> ProfileStudioStyle.withProfileCustomization(style, i == 0), null);
@@ -433,7 +518,7 @@ public final class ProfileStudioEditor extends BaseFragment {
         code.setHintTextColor(colors.secondary);
         code.setTextSize(16);
         code.setTextDirection(View.TEXT_DIRECTION_LTR);
-        code.setHint("MLP3-…");
+        code.setHint("MLP3-… / MLP4-… / MLP5-…");
         code.setContentDescription(tr("Код оформления", "Style code"));
         container.addView(code, new LinearLayout.LayoutParams(-1, -2));
         AlertDialog dialog = new AlertDialog.Builder(context, getResourceProvider())
@@ -455,8 +540,13 @@ public final class ProfileStudioEditor extends BaseFragment {
     }
 
     private interface StyleChange { int apply(int style, int index); }
+    private interface StyleSelection { boolean selected(int style, int index); }
 
     private void grid(String[] labels, IntUnaryOperator selection, StyleChange change, IntFunction<View> swatch) {
+        grid(labels, (style, index) -> selection.applyAsInt(style) == index, change, swatch);
+    }
+
+    private void grid(String[] labels, StyleSelection selection, StyleChange change, IntFunction<View> swatch) {
         int columns = context.getResources().getConfiguration().fontScale > 1.35f ? 1 : 2;
         for (int i = 0; i < labels.length; ) {
             LinearLayout row = new LinearLayout(context);
@@ -470,7 +560,7 @@ public final class ProfileStudioEditor extends BaseFragment {
                     continue;
                 }
                 final int index = i++;
-                row.addView(new Choice(labels[index], index, selection, style -> change.apply(style, index),
+                row.addView(new Choice(labels[index], style -> selection.selected(style, index), style -> change.apply(style, index),
                         swatch == null ? null : swatch.apply(index)), params);
             }
         }
@@ -478,13 +568,15 @@ public final class ProfileStudioEditor extends BaseFragment {
 
     private final class Choice extends LinearLayout {
         private final TextView text;
-        private final int key;
-        private final IntUnaryOperator selection;
+        private final IntPredicate selection;
         private final View sample;
 
         Choice(String label, int key, IntUnaryOperator selection, IntUnaryOperator change, View sample) {
+            this(label, style -> selection.applyAsInt(style) == key, change, sample);
+        }
+
+        Choice(String label, IntPredicate selection, IntUnaryOperator change, View sample) {
             super(ProfileStudioEditor.this.context);
-            this.key = key;
             this.selection = selection;
             this.sample = sample;
             setOrientation(VERTICAL);
@@ -506,7 +598,7 @@ public final class ProfileStudioEditor extends BaseFragment {
         }
 
         void refresh() {
-            boolean selected = selection.applyAsInt(draft.style()) == key;
+            boolean selected = selection.test(draft.style());
             setSelected(selected);
             int surface = selected ? colors.hero : colors.surface;
             setBackground(ExpressiveStyle.button(surface, 19, selected ? colors.primary : 0));
