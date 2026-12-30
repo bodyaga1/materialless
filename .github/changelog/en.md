@@ -1,10 +1,12 @@
 ## 1.9.4 v27
 
+- A full-screen New Year welcome appears on the first eligible entry: themed background, snowfall, side confetti bursts, and the 3D tree growing from a star. The gift button opens the collection without automatically issuing a seal. The owner can replay the preview; motion preferences are respected.
 - Fixed a chat-list crash caused by delayed search animations after the header is destroyed. Animation callbacks stop accessing detached views and pending animations are cancelled on fragment destruction; normal search transitions are preserved.
 - Android build code 1388; Stable remains unchanged.
 
 ## 1.9.4-beta.27
 
+- A full-screen New Year welcome appears on the first eligible entry: themed background, snowfall, side confetti bursts, and the 3D tree growing from a star. The gift button opens the collection without automatically issuing a seal. The owner can replay the preview; motion preferences are respected.
 - Fixed a chat-list crash caused by delayed search animations after the header is destroyed. Animation callbacks stop accessing detached views and pending animations are cancelled on fragment destruction; normal search transitions are preserved.
 - Android build code 1388; Stable remains unchanged.
 

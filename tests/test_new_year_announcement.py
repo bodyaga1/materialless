@@ -18,7 +18,7 @@ def test_owner_preview_is_presentation_only_and_account_bound():
     assert 'UserConfig.getInstance(account).getClientUserId() == owner' in ANNOUNCEMENT
     assert 'UserConfig.selectedAccount == account' in ANNOUNCEMENT
     assert '!SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter' in ANNOUNCEMENT
-    assert 'preview ? "preview_2027_" : "seen_2027_"' in ANNOUNCEMENT
+    assert 'preview ? "preview_fullscreen_2027_" : "seen_2027_"' in ANNOUNCEMENT
     assert 'preferences.getBoolean(key, false)' in ANNOUNCEMENT
     assert 'shown != null && shown.isShowing()' in ANNOUNCEMENT
     assert 'preview · no seal is issued' in ANNOUNCEMENT.lower()
@@ -73,3 +73,38 @@ def test_repeatable_preview_is_visible_only_to_owner_and_does_not_change_automat
     assert 'if (!manualPreview && preferences.getBoolean(key, false)) return;' in ANNOUNCEMENT
     assert 'if (app.exteraless.badges.NewYearAnnouncement.canPreview(currentAccount))' in SETTINGS
     assert 'NewYearAnnouncement.showPreview(this)' in SETTINGS
+
+def test_fullscreen_intro_is_same_entry_point_and_uses_native_art_and_confetti():
+    show = java_block(ANNOUNCEMENT, 'private static void show(')
+    assert 'IntroDialog intro = new IntroDialog(fragment, preview)' in show
+    assert 'fragment.showDialog(intro' in show
+    assert 'new SealCollectionActivity(owner)' in show
+    intro = java_block(ANNOUNCEMENT, 'private static final class IntroDialog')
+    assert 'android.R.style.Theme_Black_NoTitleBar' in intro
+    assert 'window.setLayout(-1, -1)' in intro
+    assert 'WindowCompat.setDecorFitsSystemWindows(window, false)' in intro
+    assert 'WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()' in intro
+    assert 'scroll.setFillViewport(true)' in intro
+    assert 'page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f))' in intro
+    assert 'page.addView(footer, new LinearLayout.LayoutParams(-1, -2))' in intro
+    assert 'footer.addView(gift,' in intro and 'footer.addView(close,' in intro
+    assert 'screenHeightDp' in intro
+    assert 'SupporterBadge.Kind.TREE' in intro and 'tree.setContinuousShowcase(true)' in intro
+    assert 'new FireworksOverlay(context)' in intro and 'confetti.start(false)' in intro
+    assert 'new SnowView(context, colors)' in intro
+    assert 'new Button(context)' in intro
+    assert 'if (!motion) return;' in java_block(intro, '@Override protected void onStart()')
+    finish = java_block(intro, 'private void finish(')
+    assert 'if (closing || !isShowing()) return;' in finish
+    assert 'if (!motion || !MaterialMotion.enabled())' in finish
+    assert 'openGift = giftSelected;' in finish
+    assert 'if (isShowing() && !stopped)' in finish
+    assert 'root.animate().alpha(0f)' in finish
+    assert 'tree.animate().scaleX(.12f).scaleY(.12f).alpha(0f)' in finish
+    stop = java_block(intro, '@Override protected void onStop()', after='@Override public void onBackPressed()')
+    assert 'stopped = true;' in stop and 'removeEntrance();' in stop
+    assert 'root.animate().cancel();' in stop and 'tree.animate().cancel();' in stop
+    assert 'star.animate().cancel();' in stop and 'confetti.setVisibility(View.INVISIBLE)' in stop
+    snow = java_block(ANNOUNCEMENT, 'private static final class SnowView')
+    assert 'hasWindowFocus() && getWindowVisibility() == VISIBLE' in snow
+    assert 'if (running) postInvalidateOnAnimation();' in snow
