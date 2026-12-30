@@ -3271,6 +3271,22 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         app.exteraless.badges.BadgesRepository.INSTANCE.removeListener(supporterBadgesChanged);
         AndroidUtilities.cancelRunOnUIThread(resortAfterTopicsLoaded);
         super.onFragmentDestroy();
+        // These frame callbacks can outlive the view and its ActionBar.
+        animatorSearchVisible.cancel();
+        animatorDoneButtonVisible.cancel();
+        animatorSpeedButtonVisible.cancel();
+        animatorShadowVisible.cancel();
+        animatorSearchButtonVisible.cancel();
+        animatorActionModeVisible.cancel();
+        animatorForwardButtonVisible.cancel();
+        animatorFilterTabsVisible.cancel();
+        animatorSearchFilterTabsVisible.cancel();
+        animatorDownloadsButtonVisible.cancel();
+        final AnimatorSet pendingSearchAnimator = searchAnimator;
+        searchAnimator = null;
+        if (pendingSearchAnimator != null) {
+            pendingSearchAnimator.cancel();
+        }
         removeSelectAllObserver();
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
@@ -8236,6 +8252,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     if (searchAnimator != animation) {
                         return;
                     }
+                    if (isFinished || actionBar == null || fragmentView == null) {
+                        searchAnimator = null;
+                        return;
+                    }
                     setDialogsListFrozen(false);
                     if (show) {
                         viewPages[0].listView.hide();
@@ -8381,6 +8401,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void setSearchAnimationProgress(float progress, boolean full) {
+        if (isFinished || actionBar == null) {
+            return;
+        }
         searchAnimationProgress = progress;
         if (headerPlateOn) actionBar.setSearchFactor(progress);
         updateSearchActionBarItemsColors();
@@ -14721,6 +14744,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onFactorChanged(int id, float factor, float fraction, FactorAnimator callee) {
+        if (isFinished || actionBar == null) {
+            return;
+        }
         if (id == ANIMATOR_ID_SEARCH_VISIBLE) {
             checkUi_menuItems();
             checkUi_searchFieldVisibility();
@@ -14757,6 +14783,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onFactorChangeFinished(int id, float finalFactor, FactorAnimator callee) {
+        if (isFinished || actionBar == null) {
+            return;
+        }
         if (id == ANIMATOR_ID_SPEED_BUTTON_VISIBLE && speedItem != null) {
             final AnimatedVectorDrawable drawable = (AnimatedVectorDrawable) speedItem.getIconView().getDrawable();
             if (animatorSpeedButtonVisible.getValue()) {
@@ -14935,6 +14964,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void checkUi_searchFieldStyle() {
+        if (fragmentSearchField == null) {
+            return;
+        }
         final boolean folderStyle = app.exteraless.features.BuiltInFeatures.expressiveSettings();
         fragmentSearchField.setBlurredBackgroundVisibility(folderStyle ? 1f : animatorSearchVisible.getFloatValue());
     }
@@ -14948,6 +14980,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void checkUi_menuItems() {
+        if (isFinished || actionBar == null) {
+            return;
+        }
         checkUi_itemBackButtonVisibility();
         checkUi_itemOptionsVisibility();
         checkUi_itemDownloadsVisibility();
@@ -15127,6 +15162,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void checkUi_itemSearchVisibility() {
+        if (isFinished || actionBar == null) {
+            return;
+        }
         final float factor0 = isSupportSearch() ? 1 : 0;
         final float factor1 = animatorSearchButtonVisible.getFloatValue();
         final float factor2 = 1f - getRightSlidingProgress();

@@ -1,3 +1,13 @@
+## 1.9.4 v27
+
+- Fixed a chat-list crash caused by delayed search animations after the header is destroyed. Animation callbacks stop accessing detached views and pending animations are cancelled on fragment destruction; normal search transitions are preserved.
+- Android build code 1388; Stable remains unchanged.
+
+## 1.9.4-beta.27
+
+- Fixed a chat-list crash caused by delayed search animations after the header is destroyed. Animation callbacks stop accessing detached views and pending animations are cancelled on fragment destruction; normal search transitions are preserved.
+- Android build code 1388; Stable remains unchanged.
+
 ## 1.9.4 v26
 
 **New Year 2027 campaign**
