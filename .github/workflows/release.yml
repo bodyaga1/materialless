@@ -425,6 +425,7 @@ jobs:
           fi
           # Preserve preceding release tags and assets; publication never deletes history.
       - name: Publish release to Telegram
+        id: telegram_delivery
         if: ${{ success() && steps.release.outputs.channel == 'stable' && steps.release.outputs.publish == 'true' && steps.publish_release.outcome == 'success' && steps.publish_release.outputs.published == 'true' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[skip publish]') }}
         # GitHub Release/OTA is already complete. An optional Telegram failure
         # must not turn a published release into a failed build or retry it.
@@ -455,15 +456,18 @@ jobs:
             exit 0
           fi
           if [ -z "${TG_BOT_TOKEN:-}" ] || [ -z "${TG_API_ID:-}" ] || [ -z "${TG_API_HASH:-}" ] || [ -z "${TG_CHAT_ID:-}" ]; then
-            echo "Telegram secrets not configured; delivery skipped"
+            echo "::warning title=Telegram delivery skipped::Required Telegram secrets are not configured"
+            echo "disposition=skipped_credentials" >> "${GITHUB_OUTPUT:-/dev/null}"
             exit 0
           fi
           COMMIT_MESSAGE=$(git log -1 --format=%B)
           export COMMIT_MESSAGE
           if [[ "${COMMIT_MESSAGE,,}" == *"[skip telegram]"* ]]; then
             echo "Telegram delivery skipped by commit request"
+            echo "disposition=skipped_commit" >> "${GITHUB_OUTPUT:-/dev/null}"
             exit 0
           fi
+          echo "disposition=attempting" >> "${GITHUB_OUTPUT:-/dev/null}"
           # Recheck the exact local manifest and the pinned published release.
           SHORT=$(git rev-parse HEAD | cut -c1-7)
           python3 .github/scripts/verify_release_assets.py local \
@@ -488,4 +492,86 @@ jobs:
             --version "$RELEASE_VERSION" --channel "$CHANNEL" --release-url "$RELEASE_URL" \
             --revisions "$REVISIONS_RU" --release-notes "$PUBLISHED_NOTES" \
             --min-android 7.0 --abis arm64-v8a,x86_64 \
-            --banner "$RUNNER_TEMP/telegram-release-banner.png"
+            --banner "$RUNNER_TEMP/telegram-release-banner.png" \
+            --release-id "$RELEASE_ID" --receipt "$RUNNER_TEMP/telegram-delivery/receipt.json"
+
+
+      - name: Upload Telegram delivery receipt
+        id: telegram_receipt
+        if: ${{ always() && steps.release.outputs.channel == 'stable' && steps.publish_release.outputs.published == 'true' && steps.telegram_delivery.outputs.disposition == 'attempting' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: telegram-delivery-${{ steps.publish_release.outputs.release_id }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/telegram-delivery/receipt.json
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Report Telegram delivery
+        if: ${{ always() && steps.release.outputs.channel == 'stable' && steps.publish_release.outputs.published == 'true' }}
+        continue-on-error: true
+        env:
+          DISPOSITION: ${{ steps.telegram_delivery.outputs.disposition }}
+          DELIVERY_OUTCOME: ${{ steps.telegram_delivery.outcome }}
+          RECEIPT_OUTCOME: ${{ steps.telegram_receipt.outcome }}
+          RELEASE_ID: ${{ steps.publish_release.outputs.release_id }}
+          APK_SHA256: ${{ steps.publish_release.outputs.apk_sha256 }}
+          RELEASE_URL: ${{ steps.publish_release.outputs.release_url }}
+        run: |
+          set -euo pipefail
+          echo "### Telegram delivery" >> "$GITHUB_STEP_SUMMARY"
+          echo "GitHub Release and OTA publication are independent of this delivery." >> "$GITHUB_STEP_SUMMARY"
+          case "$DISPOSITION" in
+            skipped_credentials)
+              echo "**SKIPPED:** Telegram secrets are missing. No posts attempted." >> "$GITHUB_STEP_SUMMARY"
+              exit 0 ;;
+            skipped_commit)
+              echo "**SKIPPED:** commit explicitly requested no Telegram delivery." >> "$GITHUB_STEP_SUMMARY"
+              exit 0 ;;
+          esac
+          RECEIPT="$RUNNER_TEMP/telegram-delivery/receipt.json"
+          # Do not expose credentials, API bodies or arbitrary receipt values.
+          if [ -f "$RECEIPT" ] && jq -e --argjson release "$RELEASE_ID" --arg digest "$APK_SHA256" \
+            --arg url "$RELEASE_URL" --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" \
+            'def mid: type == "number" and . > 0 and floor == .;
+            .schema == 1 and .release_id == $release and .release_url == $url and .sha256 == $digest and
+            .run_id == $run and .run_attempt == $attempt and
+            ((.stage == "not_sent" and .banner_id == null and .apk_id == null) or
+             (.stage == "banner_pending" and .banner_id == null and .apk_id == null) or
+             ((.stage == "banner_confirmed" or .stage == "apk_pending") and (.banner_id | mid) and .apk_id == null) or
+             (.stage == "complete" and (.banner_id | mid) and (.apk_id | mid) and .banner_id != .apk_id))' "$RECEIPT" >/dev/null; then
+            STAGE=$(jq -r '.stage' "$RECEIPT")
+            case "$STAGE" in
+              complete)
+                BANNER=$(jq -r '.banner_id' "$RECEIPT")
+                APK=$(jq -r '.apk_id' "$RECEIPT")
+                printf '**CONFIRMED:** [banner](https://t.me/hackrealese/%s), [APK](https://t.me/hackrealese/%s).\n' "$BANNER" "$APK" >> "$GITHUB_STEP_SUMMARY"
+                if [ "$DELIVERY_OUTCOME" != success ]; then
+                  echo "::warning title=Telegram delivery::Both posts confirmed, but the delivery step did not finish normally. Do not resend."
+                fi
+                ;;
+              not_sent)
+                echo "**NOT SENT:** stopped before the first post attempt. Inspect the logs before recovery." >> "$GITHUB_STEP_SUMMARY"
+                ;;
+              banner_confirmed)
+                BANNER=$(jq -r '.banner_id' "$RECEIPT")
+                printf '**PARTIAL:** [banner](https://t.me/hackrealese/%s) confirmed; APK send was not attempted in this run. Manual recovery only after checking the channel and all later attempts.\n' "$BANNER" >> "$GITHUB_STEP_SUMMARY"
+                ;;
+              apk_pending)
+                BANNER=$(jq -r '.banner_id' "$RECEIPT")
+                printf '**UNKNOWN APK:** [banner](https://t.me/hackrealese/%s) confirmed; APK acceptance is unknown. Inspect the channel; do not resend either post automatically.\n' "$BANNER" >> "$GITHUB_STEP_SUMMARY"
+                ;;
+              banner_pending)
+                echo "**UNKNOWN BANNER:** APK not attempted. Inspect the channel; do not resend automatically." >> "$GITHUB_STEP_SUMMARY"
+                ;;
+            esac
+          else
+            STAGE=unknown
+            echo "**UNKNOWN:** no valid delivery receipt. Inspect the channel before any recovery; never retry both posts automatically." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$STAGE" != complete ]; then
+            echo "::error title=Telegram delivery not confirmed::Review the Telegram delivery summary and the channel. The GitHub Release remains published."
+          fi
+          if [ "$RECEIPT_OUTCOME" != success ] || [ "$STAGE" = unknown ]; then
+            echo "::warning title=Telegram receipt unavailable::The receipt may not have been saved or uploaded. Do not infer that nothing was posted."
+            echo "**Receipt unavailable or unverified.** Its absence is not evidence that no posts were sent." >> "$GITHUB_STEP_SUMMARY"
+          fi

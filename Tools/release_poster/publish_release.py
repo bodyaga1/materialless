@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import time
 from typing import Mapping
 from urllib.parse import quote, unquote, urlsplit
 
@@ -72,6 +73,171 @@ class ReleaseLinks:
     source_url: str
     revisions_url: str
     issue_url: str
+
+
+class DeliveryReceipt:
+    """Local, exclusive write-ahead delivery receipt. Never assume a lost reply failed."""
+
+    def __init__(self, path: Path, state: dict):
+        self.path = path
+        self.state = state
+        self._closed = False
+        self.resume_authorized = False
+
+    @staticmethod
+    def _identity(release_id, prepared, settings, run_id, run_attempt):
+        if type(release_id) is not int or release_id <= 0:
+            raise PosterError("A positive pinned GitHub release ID is required for delivery.")
+        if (run_id is None) != (run_attempt is None) or any(
+            type(value) is not int or value <= 0 for value in (run_id, run_attempt) if value is not None
+        ):
+            raise PosterError("Invalid source workflow run identity.")
+        return dict(schema=1, release_id=release_id, release_url=prepared.release_url,
+                    apk_name=prepared.apk.name, size_bytes=prepared.size_bytes,
+                    sha256=prepared.sha256, run_id=run_id, run_attempt=run_attempt,
+                    route_sha256=DeliveryReceipt._route(settings.chat_id, settings.topic_id))
+
+    @staticmethod
+    def _route(chat_id, topic_id):
+        return hashlib.sha256(f"{str(chat_id).casefold()}:{topic_id}".encode()).hexdigest()
+
+    @staticmethod
+    def _lock_path(path):
+        return path.with_name(path.name + ".active")
+
+    @classmethod
+    def _acquire(cls, path):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with cls._lock_path(path).open("x", encoding="utf-8"):
+                pass
+        except OSError:
+            raise PosterError("Delivery receipt is locked or unavailable; do not resend.") from None
+
+    @classmethod
+    def create(cls, path, release_id, prepared, settings, *, run_id=None, run_attempt=None):
+        path = Path(path)
+        state = cls._identity(release_id, prepared, settings, run_id, run_attempt)
+        state.update(stage="not_sent", peer_sha256=None, banner_id=None, apk_id=None)
+        cls._acquire(path)
+        item = cls(path, state)
+        try:
+            with path.open("x", encoding="utf-8") as file:
+                json.dump(state, file, ensure_ascii=True, sort_keys=True)
+                file.write("\n")
+                file.flush()
+                os.fsync(file.fileno())
+            cls._sync_parent(path)
+        except OSError:
+            item.close()
+            raise PosterError("Delivery receipt already exists or could not be created; do not resend.") from None
+        return item
+
+    @classmethod
+    def resume(cls, path, release_id, prepared, settings, *, run_id=None, run_attempt=None,
+               confirmed_banner_id=None):
+        # A local receipt is not a shared ledger. Require an operator who has
+        # checked the actual channel and confirmed the exact banner ID.
+        if type(confirmed_banner_id) is not int or confirmed_banner_id <= 0:
+            raise PosterError("Manual recovery requires confirmation of the missing APK and exact banner message ID.")
+        path = Path(path)
+        identity = cls._identity(release_id, prepared, settings, run_id, run_attempt)
+        cls._acquire(path)
+        item = cls(path, {})
+        try:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 8192:
+                raise ValueError("invalid receipt")
+            state = json.loads(path.read_text(encoding="utf-8"))
+            if type(state) is not dict or set(state) != set(identity) | {
+                "stage", "peer_sha256", "banner_id", "apk_id"
+            }:
+                raise ValueError("invalid receipt")
+            if any(type(state[key]) is not type(value) or state[key] != value for key, value in identity.items()):
+                raise ValueError("different release")
+            if (state["stage"] != "banner_confirmed" or state["apk_id"] is not None
+                    or type(state["banner_id"]) is not int or state["banner_id"] != confirmed_banner_id
+                    or not isinstance(state["peer_sha256"], str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", state["peer_sha256"])):
+                raise ValueError("missing unambiguous recovery checkpoint")
+            item.state = state
+            item.resume_authorized = True
+        except (OSError, UnicodeError, ValueError, TypeError):
+            item.close()
+            raise PosterError("Receipt does not prove a confirmed banner and unattempted APK for this exact release; do not resend.") from None
+        return item
+
+    @staticmethod
+    def _sync_parent(path):
+        # The production runner is Linux. A directory fsync makes the atomic
+        # rename durable on that filesystem; no Windows-only dependency.
+        if hasattr(os, "O_DIRECTORY"):
+            fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self._lock_path(self.path).unlink()
+        except OSError:
+            # A stale lock is safe: never cause a retry after publication.
+            pass
+
+    def _write(self, state):
+        if self._closed:
+            raise PosterError("Delivery receipt is closed; do not resend.")
+        temp_path = None
+        try:
+            if json.loads(self.path.read_text(encoding="utf-8")) != self.state:
+                raise ValueError("receipt changed")
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.path.parent,
+                                             prefix=self.path.name + ".", delete=False) as file:
+                temp_path = Path(file.name)
+                json.dump(state, file, ensure_ascii=True, sort_keys=True)
+                file.write("\n")
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temp_path, self.path)
+            self._sync_parent(self.path)
+        except (OSError, UnicodeError, ValueError):
+            raise PosterError("Could not save delivery checkpoint; inspect the chat before retrying.") from None
+        finally:
+            if temp_path is not None and temp_path.exists():
+                try:
+                    temp_path.unlink()
+                except OSError:
+                    pass
+        self.state = state
+
+    def bind_peer(self, canonical, topic_id=None):
+        peer = self._route(canonical, topic_id)
+        if self.state["peer_sha256"] == peer:
+            return
+        if self.state["stage"] != "not_sent" or self.state["peer_sha256"] is not None:
+            raise PosterError("Delivery destination differs from the original receipt; do not resend.")
+        self._write(dict(self.state, peer_sha256=peer))
+
+    def mark(self, stage, *, banner_id=None, apk_id=None):
+        expected = {"not_sent": "banner_pending", "banner_pending": "banner_confirmed",
+                    "banner_confirmed": "apk_pending", "apk_pending": "complete"}
+        if expected.get(self.state["stage"]) != stage or not self.state["peer_sha256"]:
+            raise PosterError("Invalid delivery checkpoint transition; do not resend.")
+        for message_id, required in ((banner_id, stage == "banner_confirmed"),
+                                     (apk_id, stage == "complete")):
+            if (required and (type(message_id) is not int or message_id <= 0)) or (not required and message_id is not None):
+                raise PosterError("Invalid delivery message ID; do not resend.")
+        if stage == "complete" and apk_id == self.state["banner_id"]:
+            raise PosterError("Duplicate delivery message ID; do not resend.")
+        state = dict(self.state, stage=stage)
+        if banner_id is not None:
+            state["banner_id"] = banner_id
+        if apk_id is not None:
+            state["apk_id"] = apk_id
+        self._write(state)
 
 
 def _chat_id(value: str) -> int | str:
@@ -274,32 +440,67 @@ def prepare_release(args: argparse.Namespace, banner_path: Path) -> PreparedRele
 
 def _bot_call(http, settings: TelegramSettings, method: str, data: dict,
               *, files: dict | None = None) -> dict:
-    try:
-        # requests defaults to zero HTTP retries. Never retry sendPhoto: a
-        # timeout may mean Telegram accepted it but the response was lost.
-        response = http.post(
-            f"https://api.telegram.org/bot{settings.token}/{method}",
-            data=data, files=files, timeout=(15, 120 if files else 30),
-            allow_redirects=False,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        if type(payload) is not dict or payload.get("ok") is not True:
-            raise ValueError("unsuccessful Bot API response")
-        result = payload.get("result")
-        if type(result) is not dict:
-            raise ValueError("invalid Bot API response")
-        return result
-    except Exception:
-        # Requests exception messages can contain the complete bot-token URL.
+    # Only for read-only preflight calls. A send result may have been lost
+    # after Telegram accepted it; never automatically repeat a mutation.
+    read_only = method in {"getChat", "getMe", "getChatMember"}
+    attempts = 3 if read_only else 1
+    from requests.exceptions import ConnectionError as RequestConnectionError, SSLError, Timeout
+
+    for attempt in range(attempts):
+        status, delay = None, 2 ** attempt
+        retry = False
+        try:
+            response = http.post(
+                f"https://api.telegram.org/bot{settings.token}/{method}",
+                data=data, files=files, timeout=(15, 120 if files else 30),
+                allow_redirects=False,
+            )
+            status = getattr(response, "status_code", None)
+            if type(status) is not int or not 100 <= status <= 599:
+                status = None
+            try:
+                payload = response.json()
+            except Exception:
+                payload = None
+            if ((status is None or 200 <= status < 300) and
+                    type(payload) is dict and payload.get("ok") is False
+                    and type(payload.get("error_code")) is int
+                    and 400 <= payload["error_code"] <= 599):
+                status = payload["error_code"]
+            if (status is None or 200 <= status < 300) and type(payload) is dict:
+                result = payload.get("result")
+                if payload.get("ok") is True and type(result) is dict:
+                    response.raise_for_status()
+                    return result
+            retry = status in (408, 429, 500, 502, 503, 504)
+            if status == 429:
+                params = payload.get("parameters") if type(payload) is dict else None
+                retry_after = params.get("retry_after") if type(params) is dict else None
+                # Respect Telegram's specified flood wait, within a bounded
+                # total run. Never retry early when it asks for a long wait.
+                retry = type(retry_after) is int and 0 <= retry_after <= 20
+                if retry:
+                    delay = max(delay, retry_after)
+        except SSLError:
+            retry = False
+        except (RequestConnectionError, Timeout):
+            retry = True
+        except Exception:
+            retry = False
+        if read_only and retry and attempt + 1 < attempts:
+            time.sleep(delay)
+            continue
         if method == "sendPhoto":
             raise PosterError(
                 "Telegram banner send failed or its response was not confirmed. "
                 "APK was NOT posted; inspect the chat manually before retrying."
             ) from None
+        reason = f"HTTP/API {status}" if status is not None and status >= 400 else "transport/response error"
         raise PosterError(
-            "Telegram getChat failed. Verify the destination and the bot's channel membership."
+            f"Telegram {method} failed ({reason}); no new posts were sent. "
+            "Verify bot credentials, destination and channel permissions."
         ) from None
+    raise AssertionError("unreachable")
 
 
 def _bot_chat(http, settings: TelegramSettings) -> dict:
@@ -310,8 +511,21 @@ def _bot_chat(http, settings: TelegramSettings) -> dict:
         raise PosterError("Telegram destination must be a channel or supergroup.")
     if isinstance(settings.chat_id, int) and settings.chat_id != canonical:
         raise PosterError("Bot API returned a different chat ID than requested.")
+    if isinstance(settings.chat_id, str):
+        username = chat.get("username")
+        if not isinstance(username, str) or ("@" + username).casefold() != settings.chat_id.casefold():
+            raise PosterError("Bot API returned a different channel username than requested.")
     if settings.topic_id is not None and chat.get("is_forum") is not True:
         raise PosterError("A topic ID was configured but the Telegram destination is not a forum.")
+    if chat["type"] == "channel":
+        bot = _bot_call(http, settings, "getMe", {})
+        bot_id = bot.get("id")
+        if type(bot_id) is not int or bot_id <= 0 or bot.get("is_bot") is not True:
+            raise PosterError("Telegram getMe did not identify a bot; no posts were sent.")
+        member = _bot_call(http, settings, "getChatMember", {"chat_id": canonical, "user_id": bot_id})
+        if not (member.get("status") == "creator" or
+                (member.get("status") == "administrator" and member.get("can_post_messages") is True)):
+            raise PosterError("Telegram bot cannot post in the channel; no posts were sent.")
     return chat
 
 
@@ -342,10 +556,17 @@ async def _mtproto_peer(client, chat: dict, get_peer_id):
 
 
 async def publish_posts(settings: TelegramSettings, prepared: PreparedRelease, *,
-                        http, client, get_peer_id) -> tuple[int, int]:
+                        http, client, get_peer_id, receipt: DeliveryReceipt | None = None) -> tuple[int, int]:
     """Resolve both transports and upload first; send a banner then a silent APK."""
-    chat = _bot_chat(http, settings)
     try:
+        if receipt is not None and (
+            receipt.state["stage"] not in {"not_sent", "banner_confirmed"}
+            or (receipt.state["stage"] == "banner_confirmed" and not receipt.resume_authorized)
+        ):
+            raise PosterError("Receipt does not permit delivery; inspect the chat before retrying.")
+        chat = _bot_chat(http, settings)
+        if receipt is not None:
+            receipt.bind_peer(chat["id"], settings.topic_id)
         try:
             await client.start(bot_token=settings.token)
         except Exception:
@@ -386,31 +607,49 @@ async def publish_posts(settings: TelegramSettings, prepared: PreparedRelease, *
             data["message_thread_id"] = settings.topic_id
             document_options["reply_to"] = settings.topic_id
 
-        try:
-            with prepared.banner.open("rb") as photo:
-                response = _bot_call(
-                    http, settings, "sendPhoto", data,
-                    files={"photo": (prepared.banner.name, photo, "image/png")},
+        if receipt is not None and receipt.state["stage"] == "banner_confirmed":
+            # Never repeat a confirmed banner. The trusted receipt proves the
+            # APK send was not started; preflight also confirmed the same peer.
+            photo_id = receipt.state["banner_id"]
+        else:
+            try:
+                with prepared.banner.open("rb") as photo:
+                    if receipt is not None:
+                        receipt.mark("banner_pending")
+                    response = _bot_call(
+                        http, settings, "sendPhoto", data,
+                        files={"photo": (prepared.banner.name, photo, "image/png")},
+                    )
+            except OSError:
+                raise PosterError("Could not read the generated banner; no banner or APK was posted.") from None
+            photo_id = response.get("message_id")
+            result_chat = response.get("chat")
+            if (type(photo_id) is not int or photo_id <= 0 or type(result_chat) is not dict
+                    or type(result_chat.get("id")) is not int or result_chat["id"] != chat["id"]):
+                raise PosterError(
+                    "Telegram banner result did not confirm both the message ID and destination. "
+                    "APK was NOT posted; inspect the chat manually before retrying."
                 )
-        except OSError:
-            raise PosterError("Could not read the generated banner; no banner or APK was posted.") from None
-        photo_id = response.get("message_id")
-        if type(photo_id) is not int or photo_id <= 0:
-            raise PosterError(
-                "Telegram banner result had no confirmed message ID. "
-                "APK was NOT posted; inspect the chat manually before retrying."
-            )
-
+            print(f"Telegram banner confirmed: message_id={photo_id}.", flush=True)
+            if receipt is not None:
+                receipt.mark("banner_confirmed", banner_id=photo_id)
+        if receipt is not None:
+            receipt.mark("apk_pending")
         try:
             message = await client.send_file(peer, uploaded, **document_options)
             document_id = getattr(message, "id", None)
-            if type(document_id) is not int or document_id <= 0:
-                raise ValueError("missing document message ID")
+            result_peer_id = get_peer_id(getattr(message, "peer_id", None))
+            if (type(document_id) is not int or document_id <= 0 or document_id == photo_id
+                    or type(result_peer_id) is not int or result_peer_id != chat["id"]):
+                raise ValueError("unconfirmed document message ID or destination")
         except Exception:
             raise PosterError(
                 f"Telegram banner was posted (message ID {photo_id}), but the APK post failed "
                 "or its response was not confirmed. Inspect the chat manually; do not resend the banner."
             ) from None
+        print(f"Telegram APK confirmed: message_id={document_id}.", flush=True)
+        if receipt is not None:
+            receipt.mark("complete", apk_id=document_id)
         return photo_id, document_id
     finally:
         try:
@@ -420,7 +659,8 @@ async def publish_posts(settings: TelegramSettings, prepared: PreparedRelease, *
             pass
 
 
-async def _publish_live(settings: TelegramSettings, prepared: PreparedRelease) -> tuple[int, int]:
+async def _publish_live(settings: TelegramSettings, prepared: PreparedRelease,
+                        receipt: DeliveryReceipt) -> tuple[int, int]:
     # Lazy imports mean --dry-run and intentionally skipped builds never load
     # a transport, start an account session, or make Telegram requests.
     try:
@@ -439,7 +679,7 @@ async def _publish_live(settings: TelegramSettings, prepared: PreparedRelease) -
                 request_retries=0, flood_sleep_threshold=0, connection_retries=1,
             )
             return await publish_posts(settings, prepared, http=http, client=client,
-                                       get_peer_id=utils.get_peer_id)
+                                       get_peer_id=utils.get_peer_id, receipt=receipt)
     except PosterError:
         raise
     except Exception:
@@ -466,6 +706,14 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--min-android", default="7.0")
     command.add_argument("--abis", default="arm64-v8a,x86_64")
     command.add_argument("--dry-run", action="store_true", help="Render and print captions without Telegram")
+    command.add_argument("--release-id", type=int, help="Pinned GitHub release ID (required for live Stable)")
+    command.add_argument("--receipt", type=Path, help="Exclusive local delivery receipt (required for live Stable)")
+    command.add_argument("--resume-confirmed-banner", action="store_true",
+                         help="Resume ONLY from a trusted banner_confirmed receipt; never resend banner")
+    command.add_argument("--receipt-run-id", type=int, help="Original workflow run ID for a trusted resume")
+    command.add_argument("--receipt-run-attempt", type=int, help="Original workflow attempt for a trusted resume")
+    command.add_argument("--confirm-missing-apk-after-banner", type=int,
+                         help="Manual operator confirmation: APK absent in the live channel after this exact banner ID")
     return command
 
 
@@ -474,14 +722,37 @@ def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None)
     env = os.environ if env is None else env
     try:
         settings = None
+        if args.resume_confirmed_banner:
+            if env.get("GITHUB_ACTIONS", "").lower() == "true" and not args.dry_run:
+                raise PosterError("Live recovery is manual-only; never use a copied receipt from another CI runner.")
+            if not args.dry_run and (
+                type(args.confirm_missing_apk_after_banner) is not int or args.confirm_missing_apk_after_banner <= 0
+            ):
+                raise PosterError("Inspect the live channel, then confirm the missing APK after the exact banner ID.")
+        elif args.confirm_missing_apk_after_banner is not None:
+            raise PosterError("Missing APK confirmation is only valid for a manual recovery.")
         if not args.dry_run:
             if "[skip telegram]" in env.get("COMMIT_MESSAGE", "").lower():
                 print("Telegram delivery skipped by commit request.")
                 return 0
+            if args.channel != "stable":
+                print("Telegram delivery skipped: enabled only for Stable releases.")
+                return 0
             settings = telegram_settings(env, args.channel)
             if settings is None:
+                if args.resume_confirmed_banner:
+                    raise PosterError("Cannot resume delivery without configured Telegram credentials.")
                 print("Telegram delivery skipped: required secrets are not configured.")
                 return 0
+        if args.banner is not None and args.receipt is not None:
+            same = args.banner.resolve() == args.receipt.resolve()
+            if not same:
+                try:
+                    same = args.banner.samefile(args.receipt)
+                except OSError:
+                    pass
+            if same:
+                raise PosterError("Banner output must not overwrite the delivery receipt.")
         with tempfile.TemporaryDirectory(prefix="materialless-release-poster-") as directory:
             prepared = prepare_release(args, args.banner or Path(directory) / "banner.png")
             if args.dry_run:
@@ -490,8 +761,39 @@ def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None)
                 print("\nAPK caption:\n" + prepared.apk_caption)
             else:
                 assert settings is not None
-                banner_id, document_id = asyncio.run(_publish_live(settings, prepared))
-                print(f"Telegram release published: banner={banner_id}, APK={document_id}.")
+                if args.receipt is None or args.release_id is None:
+                    raise PosterError("Live Stable delivery requires --release-id and --receipt.")
+                if any(args.receipt.resolve() == source.resolve() for source in
+                       (prepared.apk, prepared.banner, args.revisions, args.release_notes,
+                        args.base, args.bold_font, args.extra_bold_font) if source is not None):
+                    raise PosterError("Delivery receipt must not overwrite publication input files.")
+                if args.resume_confirmed_banner:
+                    if not args.receipt_run_id or not args.receipt_run_attempt:
+                        raise PosterError("Resume requires the original trusted workflow run ID and attempt.")
+                    receipt = DeliveryReceipt.resume(
+                        args.receipt, args.release_id, prepared, settings,
+                        run_id=args.receipt_run_id, run_attempt=args.receipt_run_attempt,
+                        confirmed_banner_id=args.confirm_missing_apk_after_banner,
+                    )
+                    print("Manual recovery: use only the sole controlled receipt; copies do not share a lock. "
+                          "If delivery is uncertain, stop rather than repeat.", file=sys.stderr)
+                else:
+                    if args.receipt_run_id is not None or args.receipt_run_attempt is not None:
+                        raise PosterError("Original workflow run inputs are only valid for a resume.")
+                    try:
+                        run_id = int(env["GITHUB_RUN_ID"]) if env.get("GITHUB_RUN_ID") else None
+                        run_attempt = int(env["GITHUB_RUN_ATTEMPT"]) if env.get("GITHUB_RUN_ATTEMPT") else None
+                        if env.get("GITHUB_ACTIONS") == "true" and (run_id is None or run_attempt is None):
+                            raise ValueError("missing workflow identity")
+                    except ValueError:
+                        raise PosterError("Invalid workflow run identity.") from None
+                    receipt = DeliveryReceipt.create(args.receipt, args.release_id, prepared, settings,
+                                                     run_id=run_id, run_attempt=run_attempt)
+                try:
+                    banner_id, document_id = asyncio.run(_publish_live(settings, prepared, receipt))
+                    print(f"Telegram release published: banner={banner_id}, APK={document_id}.")
+                finally:
+                    receipt.close()
         return 0
     except PosterError as error:
         print(f"Release poster: {error}", file=sys.stderr)
