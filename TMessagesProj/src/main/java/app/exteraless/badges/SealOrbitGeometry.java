@@ -150,8 +150,8 @@ final class SealOrbitGeometry {
             }
         }
         // A few inexpensive solver passes keep eight elastic bodies in the visible lane.
-        // The avatar is drawn above this layer, but is not a physical obstacle.
-        // A held seal can pass freely underneath it; only seals and walls collide.
+        // The portrait is not a physical obstacle. A held seal freely crosses
+        // it; only seals and walls collide.
         for (int iteration = 0; iteration < 4; iteration++) {
             for (int i = 0; i < count; i++) {
                 ProfileGiftOrbit.Body a = bodies[i];

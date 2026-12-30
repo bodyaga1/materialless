@@ -12,6 +12,7 @@ import android.view.ViewGroup;
 
 import app.exteraless.appearance.MaterialMotion;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Stars.ProfileGiftOrbit;
 
 import java.util.ArrayList;
@@ -31,6 +32,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
     private final SealOrbitGeometry geometry = new SealOrbitGeometry();
     private final Paint bubblePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final ProfileGiftOrbit.Body[] bodies = new ProfileGiftOrbit.Body[SealOrbitGeometry.MAX_SEALS];
+    private final AnimatedFloat[] press = new AnimatedFloat[SealOrbitGeometry.MAX_SEALS];
     private List<SupporterBadge> seals = Collections.emptyList();
     private final BadgesRepository.Listener listener = this::refresh;
     private boolean active, ready, photoTransition;
@@ -54,7 +56,10 @@ public final class ProfileSealOrbitView extends ViewGroup {
         setClickable(false);
         setFocusable(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        for (int i = 0; i < bodies.length; i++) bodies[i] = new ProfileGiftOrbit.Body();
+        for (int i = 0; i < bodies.length; i++) {
+            bodies[i] = new ProfileGiftOrbit.Body();
+            press[i] = new AnimatedFloat(0f, this);
+        }
     }
 
     public boolean hasActiveSealTouch() { return held >= 0; }
@@ -101,8 +106,10 @@ public final class ProfileSealOrbitView extends ViewGroup {
                     if (next.contains(seals.get(i))) continue;
                     removeViewAt(i);
                     System.arraycopy(bodies, i + 1, bodies, i, bodies.length - i - 1);
+                    System.arraycopy(press, i + 1, press, i, press.length - i - 1);
                     System.arraycopy(geometry.bubbles, i + 1, geometry.bubbles, i, geometry.bubbles.length - i - 1);
                     bodies[bodies.length - 1] = new ProfileGiftOrbit.Body();
+                    press[press.length - 1] = new AnimatedFloat(0f, this);
                     geometry.bubbles[geometry.bubbles.length - 1] = new SealOrbitGeometry.Bubble();
                 }
                 seals = next;
@@ -163,7 +170,10 @@ public final class ProfileSealOrbitView extends ViewGroup {
         frame = 0;
         geometry.resetBubbles();
         finishTouch(false, false);
-        for (int i = 0; i < getChildCount(); i++) getChildAt(i).setVisibility(INVISIBLE);
+        for (int i = 0; i < getChildCount(); i++) {
+            press[i].force(0f);
+            getChildAt(i).setVisibility(INVISIBLE);
+        }
     }
 
     @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
@@ -254,7 +264,10 @@ public final class ProfileSealOrbitView extends ViewGroup {
             View model = getChildAt(i);
             ProfileGiftOrbit.Body body = bodies[i];
             // Clamp the whole renderer, including particles, not just its emblem.
-            float scale = 2 * body.radius * radiusScale / Math.max(1, model.getWidth());
+            // The native NFT gifts grow by 30% on a finger-down. Keep that
+            // visual response independent of the shared collision solver.
+            float scale = 2 * body.radius * radiusScale * (1f + .30f * press[i].set(i == held, !motion || !ready))
+                    / Math.max(1, model.getWidth());
             model.setTranslationX(SealOrbitGeometry.collapseCoordinate(cx, geometry.centerX, body.x, collapse) - model.getWidth() / 2f);
             model.setTranslationY(SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, body.y, collapse) - model.getHeight() / 2f);
             model.setScaleX(scale);
@@ -265,12 +278,13 @@ public final class ProfileSealOrbitView extends ViewGroup {
         canvas.save();
         canvas.clipRect(left, top, right, bottom);
         // All tinted shells are below the real 3D models and their particles.
-        // Never scale the artwork or change its circular hit target.
+        // The shell and renderer scale together; physical radius is unchanged.
         for (int i = 0; i < count; i++) {
             ProfileGiftOrbit.Body body = bodies[i];
             drawBubble(canvas, body, geometry.bubbles[i], seals.get(i).kind, alpha,
                     SealOrbitGeometry.collapseCoordinate(cx, geometry.centerX, body.x, collapse),
-                    SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, body.y, collapse), radiusScale);
+                    SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, body.y, collapse),
+                    getChildAt(i).getScaleX() * getChildAt(i).getWidth() / (2 * body.radius));
         }
         super.dispatchDraw(canvas);
         canvas.restore();
@@ -315,10 +329,14 @@ public final class ProfileSealOrbitView extends ViewGroup {
     }
 
     private int hit(float x, float y) {
-        if (!ready || !canRender()) return -1;
+        if (!ready || !canRender()
+                || x < dpf2(12) || x > getWidth() - dpf2(12)
+                || y < headerTop + dpf2(3) || y > Math.min(contentBottom + dpf2(24), getHeight())) return -1;
         for (int i = getChildCount() - 1; i >= 0; i--) {
             ProfileGiftOrbit.Body body = bodies[i];
-            if (Math.hypot(x - body.x, y - body.y) <= body.radius) return i;
+            View model = getChildAt(i);
+            float radius = model.getWidth() * model.getScaleX() * .5f;
+            if (body.placed && Math.hypot(x - body.x, y - body.y) <= radius) return i;
         }
         return -1;
     }
@@ -338,9 +356,11 @@ public final class ProfileSealOrbitView extends ViewGroup {
             pointer = event.getPointerId(0);
             downX = event.getX(); downY = event.getY();
             offsetX = bodies[index].x - downX; offsetY = bodies[index].y - downY;
+            bodies[index].vx = bodies[index].vy = 0;
             velocity = VelocityTracker.obtain();
             velocity.addMovement(event);
             if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            invalidate();
             return true;
         }
         if (held < 0) return false;

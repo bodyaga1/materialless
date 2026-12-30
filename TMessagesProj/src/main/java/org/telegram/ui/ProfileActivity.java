@@ -6513,14 +6513,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         avatarContainer2.addView(storyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         // Hit-test only actual orbiting seals; empty space is handled by the portrait/story.
-        // Draw below the portrait so seals disappear behind its actual frame on collapse.
+        // Seals are above the portrait/name, with the same collapse/fade towards its center.
         if (expressiveProfile != null && userId > 0 && !isTopic && !isSettings() && currentEncryptedChat == null) {
             sealOrbitView = new app.exteraless.badges.ProfileSealOrbitView(context, userId, avatarContainer, resourcesProvider, badge -> {
                 TLRPC.User user = getMessagesController().getUser(userId);
                 if (!isFinished && user != null) app.exteraless.badges.SupporterSheet.show(this, user, badge);
             });
-            avatarContainer2.addView(sealOrbitView, avatarContainer2.indexOfChild(avatarGooey),
-                    LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            avatarContainer2.addView(sealOrbitView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         }
         if (expressiveProfile != null) {
             ratingView.bringToFront();

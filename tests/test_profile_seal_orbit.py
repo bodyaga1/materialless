@@ -138,7 +138,10 @@ public class OrbitProbe {
 
 
 def test_live_profile_layer_routes_only_seal_touches_and_real_models():
-    assert 'avatarContainer2.addView(sealOrbitView, avatarContainer2.indexOfChild(avatarGooey),' in PROFILE
+    assert 'avatarContainer2.addView(sealOrbitView, LayoutHelper.createFrame' in PROFILE
+    assert PROFILE.index('avatarContainer2.addView(avatarGooey,') < PROFILE.index('avatarContainer2.addView(sealOrbitView')
+    assert PROFILE.index('avatarContainer2.addView(nameTextView,') < PROFILE.index('avatarContainer2.addView(sealOrbitView')
+    assert PROFILE.index('avatarContainer2.addView(storyView,') < PROFILE.index('avatarContainer2.addView(sealOrbitView')
     assert PROFILE.index('avatarContainer2.addView(sealOrbitView') < PROFILE.index('ratingView.bringToFront()')
     assert 'sealOrbitView.hasActiveSealTouch()' in PROFILE
     assert 'setClickable(false)' in RENDERER and 'IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS' in RENDERER
@@ -213,3 +216,18 @@ def test_bubbles_tinted_and_drawn_below_unmodified_models():
     assert 'canvas.rotate(bubble.angle)' in bubble and 'bubble.along()' in bubble and 'bubble.across()' in bubble
     assert 'setAlpha(Math.round(72 * alpha))' in bubble
     assert 'geometry.resetBubbles()' in java_block(RENDERER, 'private void hideBodiesForCollapse()')
+
+def test_seal_grab_uses_nft_press_scale_without_changing_physics():
+    draw = java_block(RENDERER, 'protected void dispatchDraw(Canvas canvas)')
+    assert '1f + .30f * press[i].set(i == held, !motion || !ready)' in draw
+    assert 'getChildAt(i).getScaleX() * getChildAt(i).getWidth() / (2 * body.radius)' in draw
+    assert 'geometry.step(bodies, count, held < 0 ? null : bodies[held]' in draw
+    touch = java_block(RENDERER, 'public boolean dispatchTouchEvent(MotionEvent event)')
+    assert 'getChildAt(index).setTranslationZ(dp(2))' in touch
+    assert 'bodies[index].vx = bodies[index].vy = 0' in touch
+    assert touch.index('held = index') < touch.index('invalidate();')
+    finish = java_block(RENDERER, 'private void finishTouch(')
+    assert 'held = -1' in finish and 'setTranslationZ(0)' in finish
+    assert 'press[i].force(0f)' in java_block(RENDERER, 'private void hideBodiesForCollapse()')
+    assert 'System.arraycopy(press' in java_block(RENDERER, 'private void refresh()')
+    assert 'model.getWidth() * model.getScaleX() * .5f' in java_block(RENDERER, 'private int hit(')

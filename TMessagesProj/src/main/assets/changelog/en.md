@@ -1398,6 +1398,15 @@
 
 - Android build code 1385; Stable remains unchanged. No additional Worker deployment is required.
 
+## 1.9.4-beta.25
+
+**Profile seals**
+- Orbiting seals now render above the avatar and name rather than behind them.
+- When grabbed, the seal, bubble and particles smoothly grow by 30%, like an NFT gift, and return to normal size on release.
+- Free movement, collisions, rebounds, smooth entry and fading during profile collapse and photo expansion remain intact. Empty space does not intercept touches.
+
+- Android build code 1386; Stable remains unchanged. No Worker deployment is required.
+
 ## 1.9.4-beta.24
 
 **Seals and profile**
