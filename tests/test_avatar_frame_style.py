@@ -167,7 +167,9 @@ def test_picker_keeps_draft_until_apply_and_has_localized_labels():
     assert "draft = AvatarFrameValues.DEFAULT;" in source
     assert "ImageLocation.getForUserOrChat(account, user" in source
     assert source.index("setCurrentAccount(account)") < source.index("preview.setImage(")
-    assert "AvatarPhotoCrop.read()" in source and "AvatarPhotoCrop.apply(canvas, photoCrop" in source
+    assert "PublicProfileDesign own = app.exteraless.premium.ProfileDesignSync.own(account)" in source
+    assert "AvatarPhotoCropValues photoCrop = AvatarPhotoCropValues.decode(own.crop())" in source
+    assert "AvatarPhotoCrop.apply(canvas, photoCrop" in source
     available = []
     for locale in ("values", "values-ru-rRU"):
         resources = ET.parse(MAIN / "res" / locale / "profile_avatar_frame.xml")
