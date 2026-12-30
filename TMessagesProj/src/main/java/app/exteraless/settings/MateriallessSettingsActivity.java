@@ -246,6 +246,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 () -> presentFragment(new SectionAnimationSettingsActivity()));
         toggle("profileDropdownMotion", tr("Анимация открытия профилей", "Profile opening animation"), R.drawable.msg_openprofile,
                 BuiltInFeatures::profileDropdownMotion, () -> BuiltInFeatures.setBool(BuiltInFeatures.PROFILE_DROPDOWN_MOTION, !BuiltInFeatures.profileDropdownMotion()));
+        toggle("settingsCardCollapse", tr("Сворачивание карточки настроек", "Collapsing settings card"), R.drawable.msg_openprofile,
+                BuiltInFeatures::settingsCardCollapse, () -> BuiltInFeatures.setBool(BuiltInFeatures.SETTINGS_CARD_COLLAPSE, !BuiltInFeatures.settingsCardCollapse()));
         toggle("scrollAppear", tr("Появление карточек при прокрутке", "Card appearance on scroll"), R.drawable.msg_list,
                 BuiltInFeatures::scrollAppear, () -> BuiltInFeatures.setBool(BuiltInFeatures.SCROLL_APPEAR, !BuiltInFeatures.scrollAppear()));
         link("scrollAnimationEditor", tr("Редактор анимаций списков", "List animation editor"),
@@ -538,7 +540,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         link("updates", tr("Обновления", "Updates"), tr("Версия, загрузка и список изменений", "Version, download and changelog"),
                 R.drawable.msg_download, () -> presentFragment(new MateriallessUpdateActivity()));
         link("supporter", tr("Поддержать проект", "Support the project"),
-                tr("Номерная 3D-печать materialless", "Numbered materialless 3D seal"), R.drawable.msg_emoji_gem,
+                tr("Четыре номерные печати за звёзды", "Four numbered seals for Stars"), R.drawable.msg_emoji_gem,
                 () -> app.exteraless.badges.SupporterSheet.showSelf(this));
         link("collectibleSeals", tr("Коллекционные печати", "Collectible seals"),
                 tr("Моя коллекция, витрина и главная печать", "My collection, showcase and main seal"), R.drawable.msg_emoji_gem,
@@ -1195,6 +1197,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         boolean publicDesignPresent = remaining.remove("profilePublicDesign");
         boolean splashStylePresent = remaining.remove("splashStyle");
         boolean dockSearchOnlyPresent = remaining.remove("dialogsDockSearchOnly");
+        boolean settingsCardCollapsePresent = remaining.remove("settingsCardCollapse");
         if (!remaining.isEmpty()) {
             ArrayList<Integer> positions = new ArrayList<>(actual.keySet());
             Collections.sort(positions);
@@ -1211,7 +1214,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             stable.put(offset, "splashStyle");
             offset++;
         }
-        if (dockSearchOnlyPresent) stable.put(offset, "dialogsDockSearchOnly");
+        if (dockSearchOnlyPresent) stable.put(offset++, "dialogsDockSearchOnly");
+        if (settingsCardCollapsePresent) stable.put(offset, "settingsCardCollapse");
         return stable;
     }
 

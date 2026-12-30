@@ -1398,6 +1398,14 @@
 
 - Android build code 1385; Stable remains unchanged. No additional Worker deployment is required.
 
+## 1.9.4-beta.28
+
+- The main settings card collapses in two stages: first the avatar, name and background emoji smoothly shrink or fade, then the action row and card background. Scrolling back reverses the sequence; the Settings title stays unchanged. A toggle is available in Appearance and navigation → Motion and transitions.
+- Fixed the cropped ghost button in landscape.
+- Fixed overlapping story controls, reply field spacing and paid-message price display; existing send checks remain intact.
+- Support the project now lists four numbered seals with 3D previews: regular — 15 ⭐, silver — 25 ⭐, gold — 50 ⭐, diamond — 100 ⭐. Gift instructions point to project owner @letzlarp; seals are granted after manual verification.
+- Android build code 1389; Stable is unchanged.
+
 ## 1.9.4-beta.27
 
 - A full-screen New Year welcome appears on the first eligible entry: themed background, snowfall, side confetti bursts, and the 3D tree growing from a star. The gift button opens the collection without automatically issuing a seal. The owner can replay the preview; motion preferences are respected.

@@ -21560,6 +21560,11 @@ public class ChatActivityEnterView extends FrameLayout implements
         emojiButton.setAlpha(emojiButtonPaddingAlpha * emojiButtonAlpha * (1f - emojiHidden));
     }
 
+    /** Same native hint, including the paid-message amount and stealth countdown. */
+    public CharSequence getStoryReplyHint() {
+        return TextUtils.isEmpty(overrideHint2) ? overrideHint : TextUtils.concat(overrideHint, " ", overrideHint2);
+    }
+
     public void setOverrideHint(CharSequence overrideHint) {
         setOverrideHint(overrideHint, false);
     }

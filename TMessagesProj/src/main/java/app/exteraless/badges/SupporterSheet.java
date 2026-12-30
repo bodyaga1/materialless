@@ -20,7 +20,6 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.Components.LayoutHelper;
@@ -35,11 +34,7 @@ public final class SupporterSheet extends BottomSheet {
     private final ExpressiveStyle style;
 
     public static void showSelf(BaseFragment fragment) {
-        if (fragment == null) return;
-        TLRPC.User self = UserConfig.getInstance(fragment.getCurrentAccount()).getCurrentUser();
-        SupporterBadge badge = self == null || self.scam || self.fake || self.verified
-                ? null : BadgesRepository.INSTANCE.supporterOf(self.id);
-        show(fragment, self, badge);
+        showCatalogue(fragment, true);
     }
 
     public static void showOwned(BaseFragment fragment, long displayId) {
@@ -68,43 +63,131 @@ public final class SupporterSheet extends BottomSheet {
 
     /** Preview the collection without falsely claiming ownership. */
     public static void showCollection(BaseFragment fragment) {
+        showCatalogue(fragment, false);
+    }
+
+    private static void showCatalogue(BaseFragment fragment, boolean supportOnly) {
         if (fragment == null || fragment.isFinished || fragment.isRemovingFromStack()
                 || fragment.getParentActivity() == null) return;
         ExpressiveActionSheet sheet = new ExpressiveActionSheet(fragment.getParentActivity(),
-                fragment.getResourceProvider(), tr("Коллекционные печати", "Collectible seals"));
-        sheet.addSubtitle(tr("Фирменные коллекционные печати materialless", "Signature materialless collectible seals"));
+                fragment.getResourceProvider(), supportOnly ? tr("Поддержать проект", "Support the project")
+                : tr("Коллекционные печати", "Collectible seals"));
+        sheet.prioritizeContentScrolling();
+        sheet.addSubtitle(supportOnly
+                ? tr("Выбери фирменную печать за звёзды. Отправь подарок владельцу в Telegram, а команда выдаст печать вручную после проверки.",
+                    "Choose a signature seal for Stars. Send the owner a Telegram gift; the team issues the seal manually after verifying it.")
+                : tr("Фирменные коллекционные печати materialless", "Signature materialless collectible seals"));
         Context context = fragment.getParentActivity();
         ExpressiveStyle colors = new ExpressiveStyle(fragment.getResourceProvider());
         final int account = fragment.getCurrentAccount();
-        for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
+        final long sender = UserConfig.getInstance(account).getClientUserId();
+        TLRPC.User self = UserConfig.getInstance(account).getCurrentUser();
+        boolean own = self != null && !self.scam && !self.fake && !self.verified;
+        Iterable<SupporterBadge.Kind> kinds = supportOnly ? SupporterOffers.KINDS
+                : java.util.Arrays.asList(SupporterBadge.Kind.values());
+        for (SupporterBadge.Kind kind : kinds) {
             LinearLayout row = new LinearLayout(context);
-            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            row.setLayoutDirection(org.telegram.messenger.LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
             row.setPaddingRelative(dp(12), dp(10), dp(12), dp(10));
             row.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(
                     ExpressiveStyle.mix(colors.surface, colors.primary, .09f), 24, 24), colors.text));
             ImageView image = new ImageView(context);
-            image.setImageBitmap(SupporterSealDrawable.artwork(context, kind));
+            image.setImageBitmap(SupporterSealDrawable.thumbnail(context, kind));
             image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             row.addView(image, LayoutHelper.createLinear(66, 66));
             LinearLayout labels = new LinearLayout(context);
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.setPaddingRelative(dp(14), 0, 0, 0);
             labels.addView(ExpressiveStyle.label(context, kindName(kind), 17, colors.text, true));
-            labels.addView(ExpressiveStyle.label(context, kind == SupporterBadge.Kind.TREE
-                    ? tr("Новогодняя серия", "New Year collection")
-                    : kind == SupporterBadge.Kind.PIONEER ? tr("За раннее участие", "Early participation")
-                    : kind.isGuitar() ? tr("Коллекция K-ON!", "K-ON! collection")
-                    : kind == SupporterBadge.Kind.CLAUDE_ORANGE ? tr("Коллекционная печать", "Collectible seal")
-                    : kind == SupporterBadge.Kind.ORBIT ? tr("Печать сообщества", "Community collectible")
-                    : tr("Печать поддержки", "Supporter seal"), 14, colors.secondary, false));
+            final int price = SupporterOffers.price(kind);
+            if (price > 0) {
+                TextView priceLabel = ExpressiveStyle.label(context, price + " ⭐", 16,
+                        ExpressiveStyle.ink(colors.primary), true);
+                priceLabel.setPaddingRelative(dp(12), dp(5), dp(12), dp(5));
+                priceLabel.setBackground(ExpressiveStyle.shape(colors.primary, 20, 20));
+                labels.addView(priceLabel, LayoutHelper.createLinear(-2, -2, Gravity.START, 0, 5, 0, 0));
+                if (own && BadgesRepository.INSTANCE.collectibleOf(sender, kind.displayId) != null) {
+                    labels.addView(ExpressiveStyle.label(context, tr("Уже в твоей коллекции", "Already in your collection"),
+                            13, colors.secondary, false), LayoutHelper.createLinear(-1, -2, 0, 4, 0, 0));
+                }
+            } else {
+                labels.addView(ExpressiveStyle.label(context, kind == SupporterBadge.Kind.TREE
+                        ? tr("Новогодняя серия", "New Year collection")
+                        : kind == SupporterBadge.Kind.PIONEER ? tr("За раннее участие", "Early participation")
+                        : kind.isGuitar() ? tr("Коллекция K-ON!", "K-ON! collection")
+                        : kind == SupporterBadge.Kind.CLAUDE_ORANGE ? tr("Коллекционная печать", "Collectible seal")
+                        : tr("Печать сообщества", "Community collectible"), 14, colors.secondary, false));
+            }
             row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
             row.setOnClickListener(v -> {
+                if (sheet.isDismissed() || !sameAccount(fragment, account, sender)) return;
                 sheet.dismiss();
-                if (fragment.getCurrentAccount() == account) showKind(fragment, kind);
+                showKind(fragment, kind);
             });
             sheet.addContentView(row);
         }
         fragment.showDialog(sheet);
+    }
+
+    private static boolean sameAccount(BaseFragment fragment, int account, long sender) {
+        return fragment != null && !fragment.isFinished && !fragment.isRemovingFromStack()
+                && fragment.getParentActivity() != null && fragment.getCurrentAccount() == account
+                && UserConfig.selectedAccount == account
+                && UserConfig.getInstance(account).getClientUserId() == sender;
+    }
+
+    private static boolean isOwnerProfile(TLRPC.User user) {
+        return user != null && user.id == SupporterOffers.OWNER_ID && !user.min && !user.bot
+                && !user.scam && !user.fake && !UserObject.isDeleted(user);
+    }
+
+    /** A public username can change. Fetch it through Telegram, but navigate only to the pinned ID. */
+    private static void openSupportOwner(BaseFragment fragment, int account, long sender) {
+        if (!sameAccount(fragment, account, sender) || sender == SupporterOffers.OWNER_ID) return;
+        MessagesController controller = MessagesController.getInstance(account);
+        TLRPC.User user = controller.getUser(SupporterOffers.OWNER_ID);
+        if (isOwnerProfile(user)) {
+            controller.openChatOrProfileWith(user, null, fragment, 0, false);
+            return;
+        }
+        controller.getUserNameResolver().resolve(SupporterOffers.OWNER_USERNAME, null, true, peerId -> {
+            if (!sameAccount(fragment, account, sender) || fragment.isPaused()) return;
+            TLRPC.User resolved = peerId != null && peerId == SupporterOffers.OWNER_ID
+                    ? controller.getUser(peerId) : null;
+            if (isOwnerProfile(resolved)) {
+                controller.openChatOrProfileWith(resolved, null, fragment, 0, false);
+            } else {
+                ExpressiveActionSheet sheet = ExpressiveActionSheet.createIconConfirmation(
+                        fragment.getParentActivity(), fragment.getResourceProvider(),
+                        tr("Профиль владельца не подтверждён", "Owner profile not verified"), R.drawable.msg_info,
+                        tr("Открой официальный канал @oppochatt и уточни контакт владельца (Telegram ID " + SupporterOffers.OWNER_ID
+                                + "). Не отправляй подарок на другой аккаунт.",
+                            "Open the official @oppochatt channel and check the owner's contact (Telegram ID " + SupporterOffers.OWNER_ID
+                                + "). Do not send a gift to another account."),
+                        tr("Отмена", "Cancel"), tr("Открыть канал", "Open channel"),
+                        () -> {
+                            if (sameAccount(fragment, account, sender)) controller.openByUserName("oppochatt", fragment, 1);
+                        });
+                fragment.showDialog(sheet);
+            }
+        });
+    }
+
+    private static String supportInstructions(SupporterBadge.Kind kind) {
+        int price = SupporterOffers.price(kind);
+        String owner = "@" + SupporterOffers.OWNER_USERNAME;
+        String name = kindName(kind);
+        return tr("Открой профиль владельца " + owner + " (ID " + SupporterOffers.OWNER_ID
+                        + "), отправь обычный подарок Telegram за " + price
+                        + " ⭐ и напиши «" + name + "» в сообщении к подарку. Не скрывай отправителя. "
+                        + "Команда проверит подарок и выдаст печать вручную. Если подарка нужной стоимости нет, сначала уточни условия у владельца.",
+                "Open " + owner + "'s profile (ID " + SupporterOffers.OWNER_ID
+                        + "), send a regular Telegram gift worth " + price
+                        + " ⭐ and write “" + name + "” in the gift message. Don't hide the sender. "
+                        + "The team will verify the gift and issue the seal manually. If that gift price is unavailable, contact the owner before sending.");
     }
 
     private static void showKind(BaseFragment fragment, SupporterBadge.Kind kind) {
@@ -197,7 +280,8 @@ public final class SupporterSheet extends BottomSheet {
         TextView hint = centered(context, tr("Проведи пальцем, чтобы вращать", "Drag to rotate"), 12, style.secondary, false);
         content.addView(hint, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 12));
 
-        boolean supporter = kind == SupporterBadge.Kind.SUPPORTER || kind.isSupporterTier();
+        final int supportPrice = SupporterOffers.price(kind);
+        boolean supporter = supportPrice > 0;
         TextView serial = centered(context, badge == null ? kindName(kind)
                 : (kind == SupporterBadge.Kind.SUPPORTER ? tr("Печать ", "Seal ") : kindName(kind) + " ") + badge.label(),
                 16, ExpressiveStyle.ink(style.primary), true);
@@ -221,7 +305,7 @@ public final class SupporterSheet extends BottomSheet {
                     tr("Получена ", "Received ")) + date, 14, style.secondary, false),
                     LayoutHelper.createLinear(-1, -2, 0, 0, 0, 14));
         }
-        TextView subtitle = centered(context, supporter ? tr("Значок поддержки проекта", "A badge of support") :
+        TextView subtitle = centered(context, supporter ? supportPrice + " ⭐ · " + tr("Значок поддержки проекта", "A badge of support") :
                 kind == SupporterBadge.Kind.TREE ? tr("Новогодняя серия 2027", "New Year 2027 collection") :
                         kind == SupporterBadge.Kind.PIONEER ? tr("За раннее участие", "Early participation") :
                         kind.isGuitar() ? tr("Коллекция K-ON!", "K-ON! collection") : kind == SupporterBadge.Kind.CLAUDE_ORANGE ? tr("Коллекционная печать", "Collectible seal") : tr("Печать сообщества", "Community collectible"), 17, style.text, true);
@@ -231,8 +315,8 @@ public final class SupporterSheet extends BottomSheet {
         perk(content, R.drawable.msg_palette, tr("Объёмный дизайн", "Three-dimensional design"),
                 tr("Вращай фирменную печать и рассматривай её с любой стороны.", "Rotate the signature seal to see it from every side."), false, false);
         if (supporter) {
-            perk(content, R.drawable.msg_info, tr("Поддержка разработки", "Support development"),
-                    tr("Печать отмечает твой вклад в развитие клиента.", "The seal recognizes your contribution to the client."), false, true);
+            perk(content, R.drawable.msg_info, tr("Как получить", "How to get it") + " · " + supportPrice + " ⭐",
+                    supportInstructions(kind), false, true);
         } else {
             perk(content, R.drawable.msg_info, tr("Коллекционная серия", "Collectible series"),
                     kind == SupporterBadge.Kind.TREE
@@ -248,26 +332,19 @@ public final class SupporterSheet extends BottomSheet {
                                 : tr("Печать для тестировщиков и участников сообщества, выдаётся командой проекта.", "A seal for testers and community contributors, issued by the project team."), false, true);
         }
 
-        TextView action = centered(context, supporter ? tr("Поддержать проект", "Support the project") : tr("Закрыть", "Close"), 16, ExpressiveStyle.ink(style.primary), true);
+        final int account = fragment.getCurrentAccount();
+        final long sender = UserConfig.getInstance(account).getClientUserId();
+        boolean canSupport = supporter && sender != 0 && sender != SupporterOffers.OWNER_ID
+                && BadgesRepository.INSTANCE.collectibleOf(sender, kind.displayId) == null;
+        TextView action = centered(context, canSupport ? tr("Открыть профиль владельца", "Open owner's profile")
+                : tr("Закрыть", "Close"), 16, ExpressiveStyle.ink(style.primary), true);
         action.setMinimumHeight(dp(54));
         action.setPadding(dp(12), dp(12), dp(12), dp(12));
         action.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(style.primary, 40, 40), ExpressiveStyle.ink(style.primary)));
-        final int account = fragment.getCurrentAccount();
         action.setOnClickListener(v -> {
-            if (isDismissed() || fragment.isFinished || fragment.isRemovingFromStack() || fragment.getCurrentAccount() != account) return;
+            if (isDismissed() || !sameAccount(fragment, account, sender)) return;
             dismiss();
-            if (!supporter) return;
-            // The project already has this channel; never imply that an unconfigured payment is available.
-            new AlertDialog.Builder(context, fragment.getResourceProvider())
-                    .setTitle(tr("Поддержать materialless", "Support materialless"))
-                    .setMessage(tr("Автоматическая покупка печати пока не подключена. Информация о запуске поддержки будет в канале проекта.",
-                            "Automatic seal purchases are not available yet. Support launch information will be in the project channel."))
-                    .setPositiveButton(tr("Открыть канал", "Open channel"), (d, w) -> {
-                        if (!fragment.isFinished && !fragment.isRemovingFromStack() && fragment.getCurrentAccount() == account) {
-                            MessagesController.getInstance(account).openByUserName("oppochatt", fragment, 1);
-                        }
-                    })
-                    .setNegativeButton(org.telegram.messenger.LocaleController.getString(R.string.Cancel), null).show();
+            if (canSupport) openSupportOwner(fragment, account, sender);
         });
         root.addView(action, LayoutHelper.createLinear(-1, -2, 0, 12, 0, 0));
         setCustomView(root);

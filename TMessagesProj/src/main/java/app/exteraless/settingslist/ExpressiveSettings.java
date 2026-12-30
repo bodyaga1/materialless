@@ -154,6 +154,7 @@ public final class ExpressiveSettings {
     private final Tile tilePlugins;
     private final FrameLayout[] slots = new FrameLayout[2];
     private int topSpacePx;
+    private float identityCollapse, actionsCollapse;
 
     private final LinearLayout aboutSurface;
     private final Badge aboutBadge;
@@ -202,11 +203,12 @@ public final class ExpressiveSettings {
             @Override
             protected void onDraw(Canvas canvas) {
                 if (patternEmoji.isEmpty() || avatarView == null || avatarView.getWidth() == 0) return;
-                float x = avatarView.getX();
-                float y = avatarView.getY();
-                portrait.set(x, y, x + avatarView.getWidth(), y + avatarView.getHeight());
+                float sx = avatarView.getScaleX(), sy = avatarView.getScaleY();
+                float x = avatarView.getX() + avatarView.getPivotX() * (1f - sx);
+                float y = avatarView.getY() + avatarView.getPivotY() * (1f - sy);
+                portrait.set(x, y, x + avatarView.getWidth() * sx, y + avatarView.getHeight() * sy);
                 StarGiftPatterns.drawProfileAnimatedPattern(canvas, patternEmoji, getWidth(),
-                        getHeight() * .66f, 1f, portrait, 1f);
+                        getHeight() * .66f, 1f - identityCollapse, portrait, 1f);
             }
 
             @Override
@@ -375,7 +377,7 @@ public final class ExpressiveSettings {
         press(aboutSurface);
 
         layoutAvatar(BuiltInFeatures.profileAvatarPosition(), false);
-        AvatarPositionDrag.attach(avatarView, cardSurface, avatarView::isShown,
+        AvatarPositionDrag.attach(avatarView, cardSurface, () -> identityCollapse == 0f && avatarView.isShown(),
                 () -> avatarPosition, this::avatarTargetCenterX, position -> {
                     if (profileAccount < 0 || profileOwner <= 0 || org.telegram.messenger.UserConfig.getInstance(profileAccount).getClientUserId() != profileOwner) return;
                     BuiltInFeatures.setProfileAvatarPosition(position);
@@ -475,6 +477,52 @@ public final class ExpressiveSettings {
         }
         if (!firstLayout) applyProfileActionColors();
         profilePattern.invalidate();
+    }
+
+    /** Scroll-driven two-stage morph. Keep the row's measured height stable for RecyclerView. */
+    public void setCollapseOffset(float offset) {
+        float height = cardSurface.getHeight();
+        float hidden = Math.max(0f, offset - cardSurface.getTop());
+        // Finish the portrait/name phase before the action row reaches the header.
+        float split = Math.max(1f, Math.min(height - 1f, column.getTop() + buttons.getTop() - dp(16)));
+        float identity = height > 0 ? collapseStage(hidden, 0f, split) : 0f;
+        float actions = height > 0 ? collapseStage(hidden, split, height) : 0f;
+        if (identityCollapse != identity) {
+            boolean wasExpanded = identityCollapse == 0f;
+            identityCollapse = identity;
+            // Do not fight the normal press-scale animator during scroll.
+            if (wasExpanded && identity > 0f) avatarView.setStateListAnimator(null);
+            avatarView.setScaleX(1f - .65f * identity);
+            avatarView.setScaleY(1f - .65f * identity);
+            avatarView.setTranslationY(-dp(18) * identity);
+            avatarView.setAlpha(1f - identity);
+            avatarView.setVisibility(identity == 1f ? View.INVISIBLE : View.VISIBLE);
+            if (identity == 0f && !wasExpanded) press(avatarView);
+            collapseText(nameView, identity);
+            collapseText(subView, identity);
+            profilePattern.invalidate();
+        }
+        if (actionsCollapse != actions) {
+            actionsCollapse = actions;
+            buttons.setScaleX(1f - .18f * actions);
+            buttons.setScaleY(1f - .18f * actions);
+            buttons.setTranslationY(-dp(12) * actions);
+            cardSurface.setAlpha(1f - actions);
+            cardSurface.setVisibility(actions == 1f ? View.INVISIBLE : View.VISIBLE);
+        }
+    }
+
+    private static void collapseText(View view, float progress) {
+        view.setAlpha(1f - progress);
+        view.setScaleX(1f - .12f * progress);
+        view.setScaleY(1f - .12f * progress);
+        view.setTranslationY(-dp(12) * progress);
+        view.setVisibility(progress == 1f ? View.INVISIBLE : View.VISIBLE);
+    }
+
+    static float collapseStage(float offset, float start, float end) {
+        float t = Math.max(0f, Math.min(1f, (offset - start) / Math.max(1f, end - start)));
+        return t * t * (3f - 2f * t);
     }
 
     private static void press(View v) {

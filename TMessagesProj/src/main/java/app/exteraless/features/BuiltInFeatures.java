@@ -106,6 +106,7 @@ public final class BuiltInFeatures {
     public static final String MATERIAL_MOTION = "material_motion";
     public static final String SPRING_NAVIGATION = "spring_navigation";
     public static final String PROFILE_DROPDOWN_MOTION = "profile_dropdown_motion";
+    public static final String SETTINGS_CARD_COLLAPSE = "settings_card_collapse";
     public static final String CENTERED_PROFILE = "centered_profile";
     public static final String PROFILE_AVATAR_POSITION = "profile_avatar_position";
     public static final String PROFILE_AVATAR_SHAPE = "profile_avatar_shape";
@@ -165,6 +166,7 @@ public final class BuiltInFeatures {
 
     public static boolean materialMotion() { return redesignsEnabled() && bool(MATERIAL_MOTION, true); }
     public static boolean springNavigation() { return bool(SPRING_NAVIGATION, true); }
+    public static boolean settingsCardCollapse() { return bool(SETTINGS_CARD_COLLAPSE, true); }
     public static boolean profileDropdownMotion() { return redesignsEnabled() && bool(PROFILE_DROPDOWN_MOTION, true); }
     /** Physical positions: left and right remain literal in RTL. Old side layouts retain START. */
     public static int profileAvatarPosition() {

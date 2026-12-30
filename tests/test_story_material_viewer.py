@@ -181,8 +181,8 @@ def test_material_story_layout_and_reply(tmp_path):
           p.chatActivityEnterView.popup=true;check(!p.showMaterialCollapsedReply());p.chatActivityEnterView.popup=false;
           p.chatActivityEnterView.waiting=true;check(!p.showMaterialCollapsedReply());p.chatActivityEnterView.waiting=false;
           p.isRecording=true;check(!p.showMaterialCollapsedReply());p.isRecording=false;
-          p.starsPriceBlocked=5;check(!p.showMaterialCollapsedReply());p.starsPriceBlocked=0;
-          p.stealthModeIsActive=true;check(!p.showMaterialCollapsedReply());p.stealthModeIsActive=false;
+          p.starsPriceBlocked=5;check(p.showMaterialCollapsedReply());p.starsPriceBlocked=0;
+          p.stealthModeIsActive=true;check(p.showMaterialCollapsedReply());p.stealthModeIsActive=false;
           p.shareButton.visibility=View.GONE;check(p.materialActionsWidth()==64);
           p.allowed=false;check(!p.showMaterialCollapsedReply());
         }

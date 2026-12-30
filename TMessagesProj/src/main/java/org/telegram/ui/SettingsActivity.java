@@ -404,6 +404,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 // the place of the avatar in the list also changes without scroll: item animations, adapter updates
                 updateAvatarHide();
                 watchListPadding();
+                updateExpressiveCardCollapse();
                 super.dispatchDraw(canvas);
                 glassEngine.invalidate();
                 if (!hasMainTabs) {
@@ -1074,6 +1075,20 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         cameraButton.setTranslationX(translationX + dp(60) * scale);
         cameraButton.setTranslationY(centerY - size * scale / 2f + dp(60) * scale);
         avatarGooey.setHideProgress(1f - shown);
+    }
+
+    /** Follow the actual list position, including insets and adapter/layout changes, not accumulated dy. */
+    private void updateExpressiveCardCollapse() {
+        if (expressive == null || listView == null || searchItem == null) return;
+        View card = expressive.profileBlock;
+        if (!app.exteraless.features.BuiltInFeatures.settingsCardCollapse()
+                || !app.exteraless.appearance.MaterialMotion.enabled()
+                || searchItem.isSearchFieldVisible2() || !card.isAttachedToWindow()
+                || listView.findContainingItemView(card) == null) {
+            expressive.setCollapseOffset(0f);
+            return;
+        }
+        expressive.setCollapseOffset(plateBottomPx() - listView.getY() - getListItemTop(card));
     }
 
     private float avatarHideCenterY, avatarHideScale, avatarHideShown = -1;

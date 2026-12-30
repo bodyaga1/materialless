@@ -3329,6 +3329,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
 
             @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                if (cornerButton != null && cornerButton.getParent() == this) {
+                    // Rotation changes the toolbar height without recreating the corner button.
+                    // Match the native menu circles' vertical bounds on every measure.
+                    FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) cornerButton.getLayoutParams();
+                    params.bottomMargin = getExtraHeight() + (getCurrentActionBarHeight() + params.height) / 2 - params.height;
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            }
+
+            @Override
             protected boolean shouldClipChild(View child) {
                 return super.shouldClipChild(child) || child == doneItem || child == cornerButton;
             }
@@ -3744,7 +3755,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 return true;
             });
             actionBar.addView(cornerButton, LayoutHelper.createFrameMarginPx(46, 46, Gravity.BOTTOM | Gravity.LEFT,
-                    ChatHeaderUiHelper.getEdgeMargin(), 0, 0, (ActionBar.getCurrentActionBarHeight() - dp(46)) / 2));
+                    ChatHeaderUiHelper.getEdgeMargin(), 0, 0, 0));
             cornerButton.updateColors();
         }
         if (onlySelect) {

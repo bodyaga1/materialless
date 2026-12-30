@@ -191,9 +191,15 @@ public final class InputPlate {
         return width - (1080f - coordinate) * scale;
     }
 
+    // Story viewers own their reply shape, controls and keyboard animation. Never
+    // let the chat plate reposition their native composer or draw a second footer.
+    private static boolean supports(ChatActivityEnterView view) {
+        return enabled() && view != null && !view.isStories && !view.hasForwardPlateInParent();
+    }
+
     /** Подложка разложила кнопки в этой панели (не панель пересылки). */
     public static boolean styled(ChatActivityEnterView view) {
-        if (!enabled() || view == null) {
+        if (!supports(view)) {
             return false;
         }
         State st = existing(view);
@@ -439,7 +445,7 @@ public final class InputPlate {
 
     /** Родную заливку панели не рисуем, пока работает подложка: иначе она перекроет подложку. */
     public static boolean skipNativeBackground(ChatActivityEnterView view) {
-        if (!enabled()) {
+        if (!supports(view)) {
             return false;
         }
         State st = existing(view);
@@ -448,7 +454,7 @@ public final class InputPlate {
 
     /** Вызывается из ChatActivityEnterView в тех же местах, что хуки плагина. */
     public static void onHook(ChatActivityEnterView view) {
-        if (!enabled() || view == null || view.hasForwardPlateInParent()) {
+        if (!supports(view)) {
             return;
         }
         try {
@@ -642,7 +648,7 @@ public final class InputPlate {
     // ------------------------------------------------------------------ подложка
 
     public static void apply(ChatActivityEnterView view) {
-        if (!enabled() || view == null || view.hasForwardPlateInParent()) {
+        if (!supports(view)) {
             return;
         }
         try {
@@ -726,7 +732,7 @@ public final class InputPlate {
 
     /** Подложка с блюром рисуется перед детьми; вызывается из начала dispatchDraw. */
     public static void drawPlate(ChatActivityEnterView view, Canvas canvas) {
-        if (!enabled() || canvas == null || view == null || view.hasForwardPlateInParent()) {
+        if (canvas == null || !supports(view)) {
             return;
         }
         State st = existing(view);
@@ -1168,7 +1174,7 @@ public final class InputPlate {
 
     /** Только геометрия (сдвиги и масштаб). Дёшево, вызывается каждый кадр. */
     public static void place(ChatActivityEnterView view) {
-        if (!enabled()) {
+        if (!supports(view)) {
             return;
         }
         State st = existing(view);

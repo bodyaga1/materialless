@@ -429,7 +429,9 @@ public class SaveHeaderTest {
         style = style[style.index('public final class PlateStyle'):].replace('public final class', 'static final class', 1)
         style = style[:style.index('    public static Drawable header(')] + style[style.index('    public PlateStyle('):]
         factory = source[source.index('    public static void setGlassFactory('):source.index('    /** Цвет поверхности')]
-        self.run_java("InputPlateBlurTest", harness.replace("// PRODUCTION_DRAW", style + factory + draw))
+        from java_source import java_block
+        supports = java_block(source, "private static boolean supports(")
+        self.run_java("InputPlateBlurTest", harness.replace("// PRODUCTION_DRAW", style + factory + supports + draw))
 
     def test_anonymous_sticker_upload_does_not_mutate_cached_metadata(self):
         source = (JAVA / "app/exteraless/features/UnlinkedStickers.java").read_text(encoding="utf-8")
@@ -596,6 +598,7 @@ public class SaveHeaderTest {
                 "org/telegram/messenger/NotificationCenter.java": "package org.telegram.messenger;public class NotificationCenter {public static int localFolderIconsChanged=1;public static NotificationCenter getInstance(int a){return new NotificationCenter();}public void postNotificationName(int id){}}",
                 "org/telegram/messenger/MediaDataController.java": "package org.telegram.messenger;public class MediaDataController {public static MediaDataController getInstance(int a){return new MediaDataController();}public void buildShortcuts(){}}",
                 "android/os/Build.java": 'package android.os;public class Build {public static final class VERSION {public static int SDK_INT=37;}public static String MANUFACTURER="Nothing";}',
+                "app/exteraless/badges/NewYearAnnouncement.java": "package app.exteraless.badges;public class NewYearAnnouncement {public static boolean canPreview(int account){return false;}public static void showPreview(Object fragment){throw new AssertionError(\"Non-owner preview\");}}",
                 "app/exteraless/settingslist/ExpressiveChoiceSheet.java": """
 package app.exteraless.settingslist;
 import java.util.function.IntConsumer;

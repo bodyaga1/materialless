@@ -151,3 +151,69 @@ class DialogHeaderProbe {
     path.write_text(fixture)
     subprocess.run(['javac', str(path)], check=True)
     subprocess.run(['java', '-cp', str(tmp_path), 'DialogHeaderProbe'], check=True)
+
+
+def test_corner_circle_tracks_toolbar_on_rotation(tmp_path):
+    if not shutil.which('java'):
+        pytest.skip('JDK required')
+    action_bar = java_block(DIALOGS, 'public ActionBar createActionBar(')
+    measure = java_block(action_bar, 'protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec)')
+    # Exercise the actual measure override, including a reused button after rotation.
+    source = '''
+class CornerCircleProbe {
+    static class FrameLayout {
+        static class LayoutParams { int height, bottomMargin; }
+    }
+    static class Corner {
+        Object parent;
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams();
+        Object getParent(){return parent;}
+        FrameLayout.LayoutParams getLayoutParams(){return lp;}
+    }
+    static class BaseBar {
+        int height, extra, calls;
+        int getCurrentActionBarHeight(){return height;}
+        int getExtraHeight(){return extra;}
+        protected void onMeasure(int width, int height){calls++;}
+    }
+    static class DialogBar extends BaseBar {
+        Corner cornerButton;
+''' + measure + '''
+    }
+    static void check(boolean b){if(!b)throw new AssertionError();}
+    static int dp(float d, float density){return (int)Math.ceil(d*density);}
+    public static void main(String[] args) {
+        for (float density:new float[]{1,1.25f,1.5f,2,2.625f,3.5f}) {
+            DialogBar bar=new DialogBar();
+            bar.cornerButton=new Corner();
+            bar.cornerButton.parent=bar;
+            bar.cornerButton.lp.height=dp(46,density);
+            for(int status:new int[]{0,dp(24,density),dp(48,density)}) {
+                for(int orientation:new int[]{56,48,58,48,56}) {
+                    bar.height=dp(orientation,density);
+                    for(int extra:new int[]{0,dp(12,density)}) {
+                        bar.extra=extra;
+                        bar.onMeasure(1000,1000);
+                        int size=bar.cornerButton.lp.height;
+                        int barBottom=status+bar.height+extra;
+                        int top=barBottom-size-bar.cornerButton.lp.bottomMargin;
+                        int menuTop=barBottom-extra-(bar.height+size)/2;
+                        check(top==menuTop && top>=status && top+size<=barBottom-extra);
+                    }
+                }
+            }
+            check(bar.calls==30);
+            bar.cornerButton.parent=new Object();
+            bar.cornerButton.lp.bottomMargin=123;
+            bar.onMeasure(1000,1000);
+            check(bar.cornerButton.lp.bottomMargin==123 && bar.calls==31);
+            bar.cornerButton=null;
+            bar.onMeasure(1000,1000);
+            check(bar.calls==32);
+        }
+    }
+}
+'''
+    probe = tmp_path / 'CornerCircleProbe.java'
+    probe.write_text(source)
+    subprocess.run(['java', str(probe)], check=True, timeout=30)
