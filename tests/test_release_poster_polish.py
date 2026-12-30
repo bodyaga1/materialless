@@ -59,9 +59,9 @@ class CaptionPolishTest(unittest.TestCase):
         for now, expected in (
             (datetime(2026,12,28,23,59,tzinfo=utc), "standard"),
             (datetime(2026,12,29,tzinfo=utc), "new-year"),
-            (datetime(2027,1,7,23,59,tzinfo=utc), "new-year"),
+            (datetime(2027,1,7,23,59,tzinfo=utc), "christmas"),
             (datetime(2027,1,8,tzinfo=utc), "standard"),
-            (datetime(2028,1,1,tzinfo=utc), "standard"),
+            (datetime(2028,1,1,tzinfo=utc), "new-year"),
         ):
             with self.subTest(now=now):
                 self.assertEqual(resolve_theme("auto", now=now), expected)

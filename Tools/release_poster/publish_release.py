@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 from dataclasses import dataclass
-from datetime import datetime, timezone
 import hashlib
 import json
 import logging
@@ -26,20 +25,10 @@ VERSION = re.compile(
 )
 
 
-NEW_YEAR_START = datetime(2026, 12, 29, tzinfo=timezone.utc)
-NEW_YEAR_END = datetime(2027, 1, 8, tzinfo=timezone.utc)
-
-
-def resolve_theme(theme: str, *, now: datetime | None = None) -> str:
-    """Seasonal release artwork and caption accent share one UTC decision."""
-    if theme in {"standard", "new-year"}:
-        return theme
-    if theme != "auto":
-        raise ValueError("Unknown banner theme")
-    now = datetime.now(timezone.utc) if now is None else now
-    if now.tzinfo is None:
-        raise ValueError("The season comparison requires a timezone")
-    return "new-year" if NEW_YEAR_START <= now < NEW_YEAR_END else "standard"
+if __package__:
+    from .seasonal_calendar import THEME_TEMPLATES, parse_published_at, resolve_theme
+else:
+    from seasonal_calendar import THEME_TEMPLATES, parse_published_at, resolve_theme
 
 
 class PosterError(Exception):
@@ -368,8 +357,8 @@ def verify_apk(apk: Path, expected_digest: str) -> tuple[int, str]:
 
 def prepare_release(args: argparse.Namespace, banner_path: Path) -> PreparedRelease:
     links = release_links(args.release_url, args.version, args.channel)
-    theme = resolve_theme(getattr(args, "theme", "auto"))
-    base_path = args.base or HERE / ("banner_new_year.png" if theme == "new-year" else "banner_base.png")
+    theme = resolve_theme(getattr(args, "theme", "auto"), now=getattr(args, "published_at", None))
+    base_path = args.base or HERE / THEME_TEMPLATES[theme]
     size, digest = verify_apk(args.apk, args.sha256)
     revisions = _read_markdown(args.revisions, "Russian revision notes")
     release_notes = (
@@ -392,7 +381,8 @@ def prepare_release(args: argparse.Namespace, banner_path: Path) -> PreparedRele
 
         photo = build_photo_caption(
             args.version, args.channel, revisions, links.release_url, links.revisions_url,
-            links.issue_url, release_notes=release_notes, seasonal=theme == "new-year",
+            links.issue_url, release_notes=release_notes,
+            seasonal=args.base is None and theme in {"new-year", "christmas"},
         )
         document = build_apk_caption(
             args.version, args.channel, args.apk.name, size, digest, args.min_android, abis
@@ -698,8 +688,10 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--sha256", required=True)
     command.add_argument("--release-notes", type=Path)
     command.add_argument("--banner", type=Path, help="PNG output (otherwise a temporary file)")
-    command.add_argument("--theme", choices=("auto", "standard", "new-year"), default="auto",
+    command.add_argument("--theme", choices=("auto", *THEME_TEMPLATES), default="auto",
                          help="Use the UTC seasonal artwork automatically or select a template")
+    command.add_argument("--published-at", type=parse_published_at,
+                         help="Verified GitHub publication timestamp (ISO 8601 with timezone; required for live CI)")
     command.add_argument("--base", type=Path, help="Override the selected banner template")
     command.add_argument("--bold-font", type=Path, help="Override the Bold font")
     command.add_argument("--extra-bold-font", type=Path, help="Override the ExtraBold font")
@@ -744,6 +736,9 @@ def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None)
                     raise PosterError("Cannot resume delivery without configured Telegram credentials.")
                 print("Telegram delivery skipped: required secrets are not configured.")
                 return 0
+        if (not args.dry_run and env.get("GITHUB_ACTIONS", "").lower() == "true"
+                and args.published_at is None):
+            raise PosterError("Live GitHub Actions delivery requires verified --published-at.")
         if args.banner is not None and args.receipt is not None:
             same = args.banner.resolve() == args.receipt.resolve()
             if not same:

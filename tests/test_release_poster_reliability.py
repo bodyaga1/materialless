@@ -312,7 +312,8 @@ def test_live_beta_is_skipped_before_file_or_transport_access(tmp_path,capsys):
 
 def cli_args(bundle, notes):
     return ["--apk",str(bundle.apk),"--sha256",bundle.sha256,"--version","1.9.4 v1",
-            "--channel","stable","--release-url",bundle.release_url,"--revisions",str(notes)]
+            "--channel","stable","--release-url",bundle.release_url,"--revisions",str(notes),
+            "--published-at","2026-12-30T19:13:00Z"]
 
 
 def cli_env():

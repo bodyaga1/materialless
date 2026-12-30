@@ -84,7 +84,8 @@ def test_telegram_step_passes_only_pinned_inputs(tmp_path):
         release_url = 'https://github.com/owner/repo/releases/tag/' + tag
         response = folder / 'response.json'
         payload = dict(id=42, draft=False, tag_name=tag, html_url=release_url,
-                       prerelease=channel == 'beta', body='## ' + version + '\n- Exact notes')
+                       prerelease=channel == 'beta', body='## ' + version + '\n- Exact notes',
+                       published_at='2027-12-29T00:00:00Z')
         response.write_text(json.dumps(payload))
         calls = folder / 'calls.log'
         apk = 'output/materialless-v1.9.4' + suffix + '-abcdef0-1348.apk'
@@ -109,11 +110,14 @@ def test_telegram_step_passes_only_pinned_inputs(tmp_path):
         assert logged[2] == '-m pip install --quiet -r Tools/release_poster/requirements.txt'
         assert logged[3].startswith('Tools/release_poster/publish_release.py ')
         for pair in ('--apk '+apk, '--sha256 '+digest, '--version '+version, '--channel '+channel,
-                     '--release-url '+release_url, '--revisions notes/revisions-ru.md'):
+                     '--release-url '+release_url, '--revisions notes/revisions-ru.md',
+                     '--published-at '+payload['published_at']):
             assert pair in logged[3]
         assert (folder / 'telegram-published-notes.md').read_text() == payload['body']+'\n'
         # If the pinned release is a draft or has changed channels, no send is attempted.
-        for bad in (dict(payload, draft=True), dict(payload, prerelease=not payload['prerelease'])):
+        for bad in (dict(payload, draft=True), dict(payload, prerelease=not payload['prerelease']),
+                    dict(payload, published_at=None), dict(payload, published_at=""),
+                    dict(payload, published_at="2027-12-29T00:00:00")):
             response.write_text(json.dumps(bad))
             calls.unlink()
             result = subprocess.run(['bash','-c',telegram_step()['run']], cwd=folder, env=env,

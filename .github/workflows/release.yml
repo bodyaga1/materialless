@@ -484,12 +484,15 @@ jobs:
           # advertise an APK/assets set that no longer matches GitHub.
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" | jq -s '.' | \
             python3 .github/scripts/verify_release_assets.py check --manifest "$RUNNER_TEMP/verified-release-assets.json"
+          # Preserve the release's original artwork if delivery is recovered later.
+          PUBLISHED_AT=$(jq -er '.published_at | select(type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))' "$PUBLISHED_JSON")
           PUBLISHED_NOTES="$RUNNER_TEMP/telegram-published-notes.md"
           jq -r '.body // ""' "$PUBLISHED_JSON" > "$PUBLISHED_NOTES"
           python3 -m pip install --quiet -r Tools/release_poster/requirements.txt
           python3 Tools/release_poster/publish_release.py \
             --apk "$VERIFIED_APK" --sha256 "$APK_SHA256" \
             --version "$RELEASE_VERSION" --channel "$CHANNEL" --release-url "$RELEASE_URL" \
+            --published-at "$PUBLISHED_AT" \
             --revisions "$REVISIONS_RU" --release-notes "$PUBLISHED_NOTES" \
             --min-android 7.0 --abis arm64-v8a,x86_64 \
             --banner "$RUNNER_TEMP/telegram-release-banner.png" \
