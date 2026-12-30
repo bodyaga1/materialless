@@ -4,9 +4,9 @@
 
 # materialless
 
-Telegram для Android с оформлением Material, настраиваемой навигацией и плагинами exteraless.
+Неофициальный Telegram-клиент для Android с Material 3 Expressive, персонализацией профиля, настраиваемой навигацией и плагинами exteraless.
 
-[Скачать APK](https://github.com/bodyaga1/materialless/releases) · [Сообщить об ошибке](https://github.com/bodyaga1/materialless/issues) · [Telegram](https://t.me/oppochatt)
+[Стабильная версия](https://github.com/bodyaga1/materialless/releases/latest) · [Бета-версии](https://github.com/bodyaga1/materialless/releases) · [Сообщить об ошибке](https://github.com/bodyaga1/materialless/issues) · [Telegram](https://t.me/oppochatt)
 
 [English](#english)
 
@@ -16,32 +16,45 @@ Telegram для Android с оформлением Material, настраивае
 
 materialless — форк [exteraless](https://github.com/exteraless/exteraless), основанного на
 [NagramX](https://github.com/risin42/NagramX). Изменения этого форка сосредоточены на интерфейсе:
-карточках настроек, навигации, шапке чатов, поле ввода и анимациях.
+Material 3 Expressive, навигации, профилях, списке чатов, поле ввода, мультимедиа, звонках и анимациях.
 
 Проект развивается. Совместимость отдельных плагинов и работа новых элементов интерфейса
 могут отличаться между устройствами.
 
 | Параметр | Значение |
 | --- | --- |
-| Android | 7.0 и новее, `minSdk 24` |
+| Android | 7.0 и новее, `minSdk 24`, `targetSdk 36` |
 | Архитектуры | `arm64-v8a`, `x86_64` |
 | Имя пакета | `com.materialless.app` |
 | Python для плагинов | 3.11, модифицированный runtime Chaquopy |
 
 ## Возможности
 
-- Оформление Material 3 и Monet, круглые кнопки шапки и подложки поля ввода.
-- Плавающая панель навигации: порядок кнопок, подписи, размеры, формы и цвета.
-- Стиль Material 3 Expressive для настроек: профиль, плитки разделов и строка обновлений.
-- Единый раздел materialless: оформление, чаты, уведомления, приватность и история,
-  плагины и общие параметры клиента.
-- Настройка списка: группировка, разделители, порядок пунктов и скрытие отдельных разделов.
-- Анимации сообщений и текста, быстрый выбор стикеров, уведомления внутри приложения.
-- Плагины exteraless: `.plugin`, `.elyx`, `.eaf`, журнал активности, разрешения,
-  импорт и экспорт, отключение плагинов после повторных сбоев.
-- Плеер Material 3 с очередью и текстами песен, режим призрака, сохранение удалённых
-  сообщений и истории правок — возможности унаследованы от основы.
-- Проверка обновлений через GitHub, выбор частоты проверки и заметки по версиям.
+Ниже — возможности актуальной ветки [beta](https://github.com/bodyaga1/materialless/tree/beta).
+Стабильные выпуски могут содержать не все перечисленные функции; подробности в заметках релизов.
+
+| Раздел | Что умеет materialless |
+| --- | --- |
+| **Интерфейс** | Material 3 Expressive и Monet, три стиля шапок, карточки чатов и настроек, настраиваемые цвета, фигуры, шрифты, иконпаки и анимации. |
+| **Навигация** | Плавающая нижняя панель, настраиваемые кнопки, подписи и порядок, группировка настроек, поиск и интерактивный мастер первого запуска. |
+| **Профили** | Студия профиля: форма, рамка и положение аватара, цвета и живые обложки, публичное оформление и быстрый профиль в чате. |
+| **Коллекционные печати** | Нумерованные 3D-печати со своими эффектами, отдельный выбор и порядок витрины, скрытие витрины, до восьми интерактивных печатей вокруг аватара. Передача доступна для подходящих подтверждённых печатей. |
+| **Чаты** | Настраиваемые действия свайпом, оформление конкретных чатов, полноэкранный редактор сообщений, реакции и меню действий. |
+| **Медиа и звонки** | Выбор плеера materialless или exteraGram, голосовые и круглые видеосообщения, переработанные истории и панели звонков. |
+| **Плагины** | Форматы `.plugin`, `.elyx`, `.eaf`, журнал активности, разрешения, импорт/экспорт и отключение после повторных сбоев. |
+| **Обновления** | GitHub Stable/Beta, автопроверка и подробная история версий. |
+
+Возможности режима призрака, сохранения удалённых сообщений и истории правок унаследованы от основы.
+Подробнее: [музыкальный плеер](https://github.com/bodyaga1/materialless/blob/beta/docs/exteragram-music-player.md),
+[круглые видеосообщения](https://github.com/bodyaga1/materialless/blob/beta/docs/native-round-video.md),
+[приватный аккаунт бота](https://github.com/bodyaga1/materialless/blob/beta/docs/bot-privacy.md).
+
+**Статистика активных установок (Beta).** Участие добровольное. Счётчик использует случайный код
+установки, версию клиента и время активности, а не Telegram ID, номер телефона, контакты или сообщения.
+Cloudflare обрабатывает сетевой адрес при соединении; сам счётчик его не хранит.
+Управлять согласием и удалением данных можно в настройках статистики.
+[Описание реализации и приватности](https://github.com/bodyaga1/materialless/blob/beta/server/active-installs/README.md).
+
 
 Часть функций включается отдельно: **Настройки → Настройки materialless**.
 Настройки exteraless и AyuGram находятся внутри этого раздела и сгруппированы по назначению.
@@ -61,13 +74,17 @@ materialless — форк [exteraless](https://github.com/exteraless/exteraless)
 Обновление поверх установленной версии требует того же имени пакета и ключа подписи.
 APK, собранный со своим ключом, не заменит установленную сборку с другой подписью.
 
-Изменения версий: [на русском](TMessagesProj/src/main/assets/changelog/ru.md)
-и [на английском](TMessagesProj/src/main/assets/changelog/en.md).
+Актуальные изменения: [RU](https://github.com/bodyaga1/materialless/blob/beta/.github/changelog/ru.md) ·
+[EN](https://github.com/bodyaga1/materialless/blob/beta/.github/changelog/en.md).
+Внутри APK есть история изменений; в Assets соответствующего релиза также публикуются файлы ревизий.
+
+Stable — рекомендованный канал для повседневного использования. Beta — предварительные сборки,
+в которых появляются новые функции и могут встречаться визуальные или функциональные ошибки.
 
 ## Сборка
 
 Нужны JDK 21, Python 3.11 и Android SDK. Версии инструментов заданы в Gradle:
-SDK 37, Build Tools 36.0.0, NDK 27.2.12479018 и CMake 3.31.6 или новее.
+SDK 37, targetSdk 36, Build Tools 36.0.0, NDK 27.2.12479018 и CMake 3.31.6 или новее.
 Нативная сборка также запускает Bash-скрипты; для неё используйте Linux или WSL.
 В Windows размещайте проект в каталоге без кириллицы, например `C:/src/materialless`.
 
@@ -105,6 +122,9 @@ CHAQUOPY_BUILD_PYTHON=/path/to/python3.11
 Для своего Firebase-проекта замените `TMessagesProj/google-services.json` конфигурацией
 для пакета `com.materialless.app`. При необходимости задайте `MAPS_API_KEY` и `GLYPH_API_KEY`
 в `local.properties` или переменных окружения.
+
+Для сборок Beta счётчик активных установок по умолчанию выключен без заданного HTTPS-адреса
+`MATERIALLESS_ACTIVE_INSTALLS_URL`. Подробнее — [конфигурация сервиса](https://github.com/bodyaga1/materialless/blob/beta/server/active-installs/README.md).
 
 ### 3. APK
 
@@ -173,10 +193,10 @@ workflow на проверенном коммите с тем же канало�
 - `LOCAL_PROPERTIES` — содержимое `local.properties` в base64.
 - `RELEASE_KEYSTORE` — файл ключа в base64.
 
-После успешной новой публикации Stable или Beta в Telegram отправляются баннер
-с изменениями и проверенный APK отдельным тихим сообщением. Отправка выполняется
-только при наличии `TG_BOT_TOKEN`, `TG_API_ID`, `TG_API_HASH` и `TG_CHAT_ID`; они не
-нужны для получения артефакта в Actions. Шаблон, шрифты, маршрутизация по каналам и
+В актуальной Beta-ветке автопубликация в Telegram настроена только для Stable:
+баннер и проверенный APK отправляются в [канал обновлений](https://t.me/hackrealese).
+Beta доступна через GitHub и встроенные обновления. Для рассылки нужны секреты бота и Telegram API;
+они не требуются для получения артефакта в Actions. Шаблон, шрифты, маршрутизация по каналам и
 темам, офлайн-проверка и восстановление описаны в [инструкции release_poster](Tools/release_poster/README.md).
 `[skip telegram]` оставляет опубликованный релиз доступным через GitHub/OTA без рассылки.
 
@@ -234,19 +254,33 @@ python3 -m pytest tests/ -q
 Исправление потери черновика при цитировании основано на [патче Inugram](https://github.com/teidesu/inugram/blob/4a379d80cb78e65a090f17e041c540ffe8161b06/patches/bugfix/cross-chat-reply-draft-loss.patch), [лицензия MIT](licenses/Inugram-MIT.txt).
 Сохранение поиска при выборе участников также адаптировано из [патча Inugram](https://github.com/teidesu/inugram/blob/4a379d80cb78e65a090f17e041c540ffe8161b06/patches/feature/keep-search-peer-select.patch) (MIT).
 
-Лицензия репозитория — [GNU GPL v3](LICENSE). Для сторонних компонентов действуют их лицензии.
+Лицензия репозитория — [GNU GPL v3](LICENSE). Для сторонних компонентов действуют их лицензии, включая [дополнительные условия exteraGram](ADDITIONAL_TERMS.exteragram.md). Проект не является официальным приложением Telegram.
 
 ## English
 
 **materialless** is a Telegram client for Android, forked from
-[exteraless](https://github.com/exteraless/exteraless) and NagramX. It adds Material styling,
-configurable navigation, an Expressive settings screen, composer panels and message animations.
-It also includes exteraless plugins, its music player and other inherited features.
+[exteraless](https://github.com/exteraless/exteraless) and NagramX. It is an unofficial
+Telegram client with Material 3 Expressive, configurable navigation, profile customization,
+media tools and exteraless plugins.
+
+The features listed below describe the current [beta branch](https://github.com/bodyaga1/materialless/tree/beta).
+Stable releases may not contain all of them.
+
+- **Interface:** Material 3 Expressive, Monet, three header styles, chat and settings cards, icon packs, fonts, shapes and animation preferences.
+- **Navigation:** customizable floating navigation, grouped settings, search and interactive onboarding.
+- **Profiles:** Profile Studio, avatar shapes, frames and placement, live covers, public profile styling and quick profiles in chats.
+- **Collectible seals:** numbered 3D collectibles with individual particles, independent ordered showcase and up to eight draggable seals around the avatar. The showcase can be hidden; transfers are available for eligible verified seals.
+- **Chats and media:** message swipe actions, per-chat styling, full-screen composer, redesigned stories and call controls, Materialless/exteraGram player selection and native round-video features.
+- **Plugins:** exteraless formats, permission controls, logs, import/export and failure recovery.
+- **Updates:** Stable/Beta via GitHub, automatic checks and version history.
+
+**Optional active-install statistics (Beta):** a random installation code, client version and activity time are used for approximate counts. No Telegram ID, phone number, contacts or messages are collected. Cloudflare processes network addresses during connections; the counter does not store them. Participation is voluntary and can be changed in settings. [Privacy and implementation](https://github.com/bodyaga1/materialless/blob/beta/server/active-installs/README.md).
 
 - Android 7.0+, `arm64-v8a` and `x86_64`.
 - Package: `com.materialless.app`.
-- [Downloads](https://github.com/bodyaga1/materialless/releases),
-  [release notes](TMessagesProj/src/main/assets/changelog/en.md),
+- [Stable download](https://github.com/bodyaga1/materialless/releases/latest),
+  [all releases and betas](https://github.com/bodyaga1/materialless/releases),
+  [current release notes](https://github.com/bodyaga1/materialless/blob/beta/.github/changelog/en.md),
   [issues](https://github.com/bodyaga1/materialless/issues).
 - Some features are optional: open **Settings → materialless settings**.
 - All client options, including inherited exteraless and AyuGram features, are grouped there by purpose.
@@ -255,7 +289,7 @@ It also includes exteraless plugins, its music player and other inherited featur
   or turn on **Group header buttons** to give adjacent header buttons a shared background.
 
 For installation, open [Releases](https://github.com/bodyaga1/materialless/releases) and choose
-`materialless-v…apk` under **Assets** in the latest Stable release (`vX.Y.Z`), or a Beta pre-release if you deliberately want that channel.
+`materialless-v…apk` under **Assets** in the latest Stable release (`vX.Y.Z`), or a Beta pre-release if you deliberately want that channel. Betas may contain unfinished features and visual regressions.
 
 Build with JDK 21, Python 3.11 and the Android SDK versions listed above.
 Clone `https://github.com/bodyaga1/materialless.git` with recursive submodules.
@@ -279,6 +313,7 @@ Beta prerelease. By default, Beta uses the source `appVersionName` if it is
 already the next patch after the highest Stable tag; otherwise it uses the next
 patch of the newer source or Stable version (or of the source if no Stable tag
 exists). Set `beta_base` explicitly for a different version train.
+The current Beta branch publishes Stable releases to Telegram when configured; Beta APKs are distributed through GitHub and in-app updates.
 The workflow resumes a draft only when all existing assets
 match the verified local files exactly (name, size, SHA-256). A new build of the
 same commit may produce different APK bytes, including its build timestamp.
