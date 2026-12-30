@@ -35,7 +35,10 @@ class GalleryPosition {
  }
  static class Bar extends View{View back=new View();View getBackButton(){return back;}}
  Bar actionBar=new Bar();View selectedMenuItem=new View(),motionItem=new View(),motionHint=new View();
- boolean menuShowed,storyMediaPicker;int avatarPicker;float galleryMenuSheetTranslationY;
+ boolean menuShowed,storyMediaPicker;int avatarPicker,selectionAlignments;float galleryMenuSheetTranslationY;
+ // Selection title has a separate geometry contract in test_gallery_header_menu_fade.
+ // Record its invocation while exercising the actual menu position math.
+ void alignGallerySelectionHeader(){selectionAlignments++;}
  METHOD
  static void near(float v,float target,String label){if(Math.abs(target-v)>.001)throw new AssertionError(label+": "+v+" != "+target);}
  public static void main(String[] args){
@@ -45,6 +48,7 @@ class GalleryPosition {
    p.selectedMenuItem.top=status;p.selectedMenuItem.height=p.selectedMenuItem.width=48;
    p.selectedMenuItem.left=390-48-2*padding-10;
    if(!p.alignGalleryMenuToHeader())throw new AssertionError("No alignment");
+   if(p.selectionAlignments!=1)throw new AssertionError("Selection title wasn't aligned with the menu");
    float y=p.actionBar.getY()+status+row/2f, x=p.actionBar.getX()+p.actionBar.width-10-23;
    near(p.selectedMenuItem.getY()+24,y,"Double status inset or pan drift");
    near(p.selectedMenuItem.getX()+24,x,"Right edge must mirror the actionbar, not the sheet double padding");
@@ -52,12 +56,14 @@ class GalleryPosition {
    p.menuShowed=true;p.galleryMenuSheetTranslationY=180+pan;
    for(float fade:new float[]{0f,.2f,.5f,.8f,1f,.8f,.2f,0f}){
     p.actionBar.alpha=fade;
+    int previousAlignments=p.selectionAlignments;
     if(!p.alignGalleryMenuToHeader())throw new AssertionError("No selected-menu alignment");
+    if(p.selectionAlignments!=previousAlignments+1)throw new AssertionError("Selection header not kept in sync");
     near(p.selectedMenuItem.getY(),AndroidUtilities.lerp(status+p.galleryMenuSheetTranslationY,y-24,fade),"Selected-menu drag interpolation");
    }
   }
   GalleryPosition p=new GalleryPosition();p.selectedMenuItem.translationY=13;p.selectedMenuItem.translationX=7;BuiltInFeatures.material=false;
-  if(p.alignGalleryMenuToHeader()||p.selectedMenuItem.translationY!=13||p.selectedMenuItem.translationX!=7)throw new AssertionError("Legacy gallery changed");
+  if(p.alignGalleryMenuToHeader()||p.selectedMenuItem.translationY!=13||p.selectedMenuItem.translationX!=7||p.selectionAlignments!=0)throw new AssertionError("Legacy gallery changed");
  }
 }'''.replace('METHOD',method)
     run(tmp_path,'GalleryPosition',code)
@@ -84,7 +90,7 @@ class ReactionMotion {
  static class SharedConfig{static boolean enabled=true;static boolean animationsEnabled(){return enabled;}}
  static class CubicBezierInterpolator{static Object EASE_OUT_QUINT=new Object();}
  static class OvershootInterpolator{OvershootInterpolator(float f){}}
- static Object TRANSITION_PROGRESS_VALUE=new Object();Object reactionColors=new Object();boolean animatePopup;float transitionProgress=1,alpha;
+ static Object TRANSITION_PROGRESS_VALUE=new Object();Object reactionColors=new Object();boolean compactMessageMenu=true,animatePopup;float transitionProgress=1,alpha;
  ObjectAnimator enterAnimator;Locker notificationsLocker=new Locker();ArrayList<Float> parentProgress=new ArrayList<>();
  static boolean allowSmoothEnterTransition(){return true;}
  void setAlpha(float a){alpha=a;}void setTransitionProgress(float p){transitionProgress=p;parentProgress.add(p);}
@@ -92,17 +98,18 @@ class ReactionMotion {
  public static void main(String[] args){
   ReactionMotion view=new ReactionMotion();view.startEnterAnimation(true);ObjectAnimator first=ObjectAnimator.last;
   if(first.from!=0||first.to!=1||view.transitionProgress!=0||!view.animatePopup||view.notificationsLocker.locks!=1)throw new AssertionError("Menu must begin at zero, not .87");
-  if(first.duration<200)throw new AssertionError("Abrupt duration");
+  if(first.duration!=280)throw new AssertionError("Compact reveal duration changed");
   first.tick(.4f);if(view.transitionProgress<=0||view.transitionProgress>=1)throw new AssertionError("Missing intermediate frame");
   view.startEnterAnimation(true);if(first.running||view.notificationsLocker.locks!=1)throw new AssertionError("Interrupted animation leaked lock");
   ObjectAnimator.last.end();if(view.transitionProgress!=1||view.notificationsLocker.locks!=0||view.enterAnimator!=null)throw new AssertionError("Animation did not finish cleanly");
   view.startEnterAnimation(true);ObjectAnimator.last.tick(.5f);view.startCloseAnimation();
-  if(view.transitionProgress!=.5f||view.notificationsLocker.locks!=1)throw new AssertionError("Close snapped or retained enter lock");
+  if(view.transitionProgress!=.5f||view.notificationsLocker.locks!=1||ObjectAnimator.last.duration!=220)throw new AssertionError("Close snapped, timing changed or retained enter lock");
   ObjectAnimator.last.end();if(view.transitionProgress!=0||view.notificationsLocker.locks!=0)throw new AssertionError("Close did not finish");
   MaterialMotion.enabled=false;view.startEnterAnimation(true);if(view.transitionProgress!=1||view.notificationsLocker.locks!=0)throw new AssertionError("Reduced motion must snap without locking");
   view.startCloseAnimation();if(view.transitionProgress!=0||view.notificationsLocker.locks!=0)throw new AssertionError("Reduced close locked");
   MaterialMotion.enabled=true;SharedConfig.enabled=false;view.startEnterAnimation(true);if(view.notificationsLocker.locks!=0)throw new AssertionError("Disabled system animations locked notifications");
-  SharedConfig.enabled=true;view.reactionColors=null;view.startEnterAnimation(true);if(ObjectAnimator.last.duration!=250)throw new AssertionError("Legacy reveal timing changed");ObjectAnimator.last.end();
+  SharedConfig.enabled=true;view.compactMessageMenu=false;view.startEnterAnimation(true);if(ObjectAnimator.last.duration!=250)throw new AssertionError("Legacy reveal timing changed");ObjectAnimator.last.end();
+  view.compactMessageMenu=true;view.reactionColors=null;view.startEnterAnimation(true);if(ObjectAnimator.last.duration!=280)throw new AssertionError("Compact timing must not depend on reaction colors");ObjectAnimator.last.end();
  }
 }'''.replace('METHOD',method)
     run(tmp_path,'ReactionMotion',code)

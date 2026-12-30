@@ -324,7 +324,12 @@ public class ProfileGiftOrbitTest {
         self.assertIn("* menuBackingAlpha(m)", overlay)
         self.assertIn("glass != null && glassAlpha > 0f", overlay)
         draw = java_block(source[source.index("public boolean hasOnlyExpressiveActions("):], "protected void dispatchDraw(")
-        self.assertIn("if (!segmentedOnly) backgroundDrawable.draw(canvas)", draw)
+        # Bottom chat preview supplies its own tile/sheet backing; ordinary
+        # custom popup content retains its existing nonsegmented backing.
+        self.assertIn("if (!segmentedOnly && !bottomChatPreview) backgroundDrawable.draw(canvas)", draw)
+        bottom = java_block(source, "public void setBottomChatPreview()")
+        self.assertIn("bottomChatPreview = true", bottom)
+        self.assertIn("setBackground(null)", bottom)
         self.assertIn("backgroundDrawable.setAlpha(segmentedOnly ? 0", draw)
         self.assertIn("hasExpressiveActions()", draw)
         row_draw = java_block(source, "protected boolean drawChild(Canvas canvas, View child, long drawingTime)")

@@ -43,6 +43,7 @@ class Canvas {
 class View {
     RecyclerListView parent; int position=5, alphaVisibility=0; float alpha=1f;
     boolean enabled=true,pressed,visualSection=true,forced;
+    int drawableJumps;
     Object animator;
     int getLeft(){return 11;} int getTop(){return 31;}
     float getX(){return getLeft();} float getY(){return getTop();}
@@ -54,7 +55,13 @@ class View {
     RecyclerListView getParent(){return parent;}
     boolean isEnabled(){return enabled;} Object getStateListAnimator(){return animator;}
     void setPressed(boolean p){pressed=p;}
+    void jumpDrawablesToCurrentState(){drawableJumps++;}
 }
+class DialogCell extends View {
+    boolean isCardStyle(){return true;}
+    void drawCardSelector(Canvas c,Drawable d){c.events.add("card-selector");}
+}
+class Rect {boolean empty; boolean isEmpty(){return empty;}}
 class ButtonBounce {
     boolean pressed;
     ButtonBounce(RecyclerListView list,float enter,float release,float overshoot){}
@@ -120,14 +127,16 @@ class RecyclerListView extends RecyclerView {
     SettingsPalette settingsPalette(){return new SettingsPalette();}
     Drawable selectorDrawable=new Drawable(); Object resourcesProvider="local-theme",sectionsItemDecoration;
     Object onItemLongClickListener,onItemClickListenerExtended; ScrollMotion materialScroll;
-    View selectorView; RecyclerView.ViewHolder holder; int highlightPosition=NO_POSITION; String highlightedSettingKey;
+    View selectorView; RecyclerView.ViewHolder holder; int highlightPosition=NO_POSITION;
+    int selectorPosition=NO_POSITION; final Rect selectorRect=new Rect(); String highlightedSettingKey;
     Runnable removeHighlighSelectionRunnable; IntReturnCallback pendingHighlightPosition; int pendingHighlightDuration;
     ScrollMotion.Frame nextFrame;
     RecyclerView.ViewHolder findViewHolderForAdapterPosition(int pos){return holder!=null&&holder.itemView.position==pos?holder:null;}
     int getChildAdapterPosition(View v){return v.position;}
+    int getClickChildPosition(View v){return v.position;}
     int getPaddingTop(){return 0;} int getPaddingBottom(){return 0;} int getHeight(){return 800;}
-    void positionSelector(int p,View child,boolean h,float x,float y,boolean link){selectorView=child;}
-    void positionSelector(int p,View child){selectorView=child;}
+    void positionSelector(int p,View child,boolean h,float x,float y,boolean link){positionSelector(p,child);}
+    void positionSelector(int p,View child){selectorView=child;selectorPosition=p;selectorRect.empty=false;}
     int[] getDrawableStateForSelector(){return new int[]{};} void invalidateDrawable(Drawable d){} void invalidate(){}
     boolean hasPendingAdapterUpdates(){return pending;}
     void invalidateTapBindings(View child){} ScrollMotion.Frame scrollAppearance(View child){return nextFrame;}
@@ -165,8 +174,14 @@ class RecyclerListView extends RecyclerView {
         expect(c.events.contains("translate:0.0:7.0") && c.events.contains("scale:0.9:0.9:161.0:61.0") && c.events.contains("layer:128") && c.events.contains("parent-clip"),"scroll entrance transforms shared");
         expect(c.events.indexOf("layer:128")<c.events.indexOf("row") && c.events.indexOf("row")<c.events.indexOf(expected),"draw inside same entrance alpha layer");
         list.nextFrame.alpha=0f;expect(outline(list.frame(row)).isEmpty(),"fully hidden entrance does not draw");list.nextFrame=null;
-        list.onChildDetachedFromWindow(row);row.parent=list;expect(outline(list.frame(row)).isEmpty(),"recycled/re-attached holder cannot inherit old highlight");
+        row.pressed=true;int jumps=row.drawableJumps;
+        list.onChildDetachedFromWindow(row);
+        expect(!row.pressed&&row.drawableJumps==jumps+1,"detach clears pressed ripple immediately");
+        row.parent=list;expect(outline(list.frame(row)).isEmpty(),"recycled/re-attached holder cannot inherit old highlight");
         list.select(row);list.removeHighlighSelectionRunnable.run();expect(outline(list.frame(row)).isEmpty(),"timeout clears key and outline");
+        DialogCell dialog=new DialogCell();dialog.parent=list;list.positionSelector(dialog.position,dialog);
+        c=list.frame(dialog);expect(c.events.contains("card-selector")&&outline(c).isEmpty(),"dialog card selector remains distinct from setting outline");
+        dialog.position++;c=list.frame(dialog);expect(!c.events.contains("card-selector"),"rebound dialog cannot inherit old card selector");
         View ordinary=new View();ordinary.parent=list;list.selectorView=ordinary;c=new Canvas();list.drawSelector(c);expect(c.events.contains("ordinary-selector"),"ordinary list retains selector");
         // Settings cards whose backgrounds are drawn separately must press as one surface + text,
         // never modify hit boxes (no view matrix changes), and not take animation from another row.
@@ -253,7 +268,13 @@ def test_expressive_settings_uses_shared_premium_name_visibility_and_independent
     assert "SharedLocalPremium.showNameStar(user)" in profile
     assert "MessagesController.getInstance(account).isPremiumUser(user)" not in profile
     assert "nameView.setRightDrawable(statusEmoji.isEmpty() ? null : statusEmoji)" in profile
-    assert profile.index("if (badge != null)") < profile.index("SharedLocalPremium.showNameStar(user)")
+    # Visual NFT decorations were retired; the real emoji status still
+    # takes precedence over the shared premium star and the supporter seal
+    # continues to occupy the independent second drawable.
+    assert "MateriallessGifts" not in profile
+    assert profile.index("if (status != 0)") < profile.index("else if (SharedLocalPremium.showNameStar(user))")
+    assert "statusEmoji.set(status, false)" in profile
+    assert "nameView.setRightDrawable2(null)" in profile
     assert profile.index("nameView.setRightDrawable(statusEmoji.isEmpty() ? null : statusEmoji)") < profile.index("nameView.setRightDrawable2(supporterSeal)")
 
 

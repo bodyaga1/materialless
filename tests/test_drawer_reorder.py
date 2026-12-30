@@ -18,10 +18,15 @@ def reorder_classes(tmp_path_factory):
     editor=EDITOR.read_text(encoding='utf-8')
     # Keep production snapshot classes/fields intact; only host view construction
     # is replaced. Expose the stable divider list to the test for identity checks.
-    fields=editor[editor.index('    private static final int ID_TABLET_MODE'):editor.index('    @Override\n    public View createView')]
-    fields=fields.replace('    private UniversalRecyclerView listView;','').replace('    private ActionBarMenuItem resetItem;','')
+    # The linked-settings scroll Route and BaseFragment lifecycle callbacks
+    # are separate Android UI boundaries, not drawer snapshot/state. Retain the
+    # real constants and every drawer state class/field; the fixture supplies
+    # the synthetic listView and lifecycle used by the real reorder methods.
+    fields=editor[editor.index('    private static final int ID_TABLET_MODE'):editor.index('    private UniversalRecyclerView listView;')]
+    fields+=editor[editor.index('    private final ArrayList<Integer> stableDividerIds'):editor.index('    @Override\n    public View createView')]
     fields=fields.replace('private final ArrayList<Integer> stableDividerIds','final ArrayList<Integer> stableDividerIds')
     methods='\n'.join(java_block(editor,name) for name in ('private void fillItems(', 'private void addMenuSections(', 'private MenuSectionSnapshot addMenuSection(', 'private UItem createMenuItem(', 'private void beginMenuReorder(', 'private void finishMenuReorder(', 'private void rejectMenuReorder(', 'private void onReordered('))
+    assert 'linkedRow' not in methods, 'drawer methods must not silently lose a linked-row dependency'
     create=java_block(editor,'public View createView(')
     recreate_init=create[create.index('{')+1:create.index('        actionBar.setBackButtonImage')]
     fill_callback=create[create.index('new UniversalRecyclerView(this,')+len('new UniversalRecyclerView(this,'):create.index(', this::onItemClick, this::onItemLongClick)')]

@@ -44,7 +44,8 @@ def test_default_and_backup_registration():
     assert backup.count('"dialogs_dock_search_only"') == 2
     settings = (ROOT / 'app/exteraless/settings/MateriallessSettingsActivity.java').read_text()
     assert 'toggle("dialogsDockSearchOnly"' in settings
-    assert 'stable.put(offset, "dialogsDockSearchOnly")' in settings
+    assert 'boolean dockSearchOnlyPresent = remaining.remove("dialogsDockSearchOnly")' in settings
+    assert 'if (dockSearchOnlyPresent) stable.put(offset++, "dialogsDockSearchOnly")' in settings
 
 
 def test_actual_dock_availability(tmp_path):

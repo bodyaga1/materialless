@@ -9,7 +9,8 @@ def test_add_action_uses_only_inset_pill_ripple():
     expressive = (ROOT / "app/exteraless/settingslist/ExpressiveProfile.java").read_text()
     list_view = (ROOT / "org/telegram/ui/Components/RecyclerListView.java").read_text()
     add = java_block(expressive, "private View addAction(")
-    assert 'outer.setPadding(dp(14), dp(2), dp(14), dp(6))' in add
+    assert 'outer.setPadding(dp(14), 0, dp(14), 0)' in add
+    assert 'outer.setBackground' not in add
     assert 'bar.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(bg, 24, 24), ink))' in add
     assert 'bar.setDuplicateParentStateEnabled(true)' in add
     assert 'position == addMemberRow || position == addToContactsRow) ? Color.TRANSPARENT : null' in profile

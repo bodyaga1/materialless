@@ -52,7 +52,7 @@ class FakeBot:
         self.calls.append(("sendPhoto", data, files["photo"][0], files["photo"][1].read()))
         if self.fail_photo:
             raise OSError("request failed with secret " + SECRETS["TG_BOT_TOKEN"])
-        return FakeResponse({"ok": True, "result": {"message_id": 41}})
+        return FakeResponse({"ok": True, "result": {"message_id": 41, "chat": {"id": -1001234567890}}})
 
 
 class FakeClient:
@@ -83,7 +83,7 @@ class FakeClient:
         self.calls.append(("sendFile", peer.peer_id, uploaded, kwargs))
         if self.fail_file:
             raise RuntimeError(SECRETS["TG_API_HASH"])
-        return SimpleNamespace(id=42)
+        return SimpleNamespace(id=42, peer_id=SimpleNamespace(peer_id=-1001234567890))
 
     async def disconnect(self):
         self.calls.append(("disconnect",))
@@ -109,6 +109,13 @@ class ReleasePosterTransportTests(unittest.TestCase):
             "--release-url", "https://github.com/bodyaga1/materialless/releases/tag/1.9.4-beta.2",
             "--revisions", str(self.revisions), "--sha256", self.digest,
         ]
+
+    def stable_args(self):
+        args = self.args()
+        args[args.index("--version") + 1] = "1.9.4"
+        args[args.index("--channel") + 1] = "stable"
+        args[args.index("--release-url") + 1] = "https://github.com/bodyaga1/materialless/releases/tag/v1.9.4"
+        return args
 
     def bundle(self):
         return poster.PreparedRelease(
@@ -146,20 +153,20 @@ class ReleasePosterTransportTests(unittest.TestCase):
         env = dict(SECRETS)
         del env["TG_API_HASH"]
         with redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(poster.main(self.args(), env=env), 0)
+            self.assertEqual(poster.main(self.stable_args(), env=env), 0)
         self.assertIn("skipped", output.getvalue().lower())
 
     def test_skip_marker_is_case_insensitive(self):
         self.apk.unlink()
         with redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(poster.main(self.args(), env=dict(
+            self.assertEqual(poster.main(self.stable_args(), env=dict(
                 SECRETS, COMMIT_MESSAGE="fix\n[SKIP TELEGRAM]")), 0)
         self.assertIn("skipped", output.getvalue().lower())
 
     def test_mismatched_hash_fails_without_network(self):
         self.apk.write_bytes(b"tampered")
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as error:
-            self.assertEqual(poster.main(self.args(), env=SECRETS), 1)
+            self.assertEqual(poster.main(self.stable_args(), env=SECRETS), 1)
         self.assertIn("SHA-256", error.getvalue())
 
     def test_send_two_ordered_posts_and_same_topic_with_single_notification(self):
