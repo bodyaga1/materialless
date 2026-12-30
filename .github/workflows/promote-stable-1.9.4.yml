@@ -1,0 +1,39 @@
+name: Promote materialless 1.9.4 to Stable (one-time)
+on:
+  push:
+    branches:
+      - release/promote-1.9.4
+    paths:
+      - '.github/workflows/promote-stable-1.9.4.yml'
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: promote-stable-1.9.4
+  cancel-in-progress: false
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPECTED_SHA: 12e83efb75c99e9c8af4e2e2877ccf950b9ee52c
+      EXPECTED_TREE: b315ae2ea21e5c4493d7ffba00c27868f518c988
+      BETA_SHA: 6f9bdf42dc26a7a47316e139922c8696dbdb4750
+      TAG: v1.9.4
+    steps:
+      - name: Confirm exact validated Stable source
+        run: |
+          set -euo pipefail
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_SHA" ]
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$EXPECTED_SHA" --jq .tree.sha)" = "$EXPECTED_TREE" ]
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/1.9.4-beta.29" --jq .object.sha)" = "$BETA_SHA" ]
+          gh api "repos/$GITHUB_REPOSITORY/compare/$BETA_SHA...$EXPECTED_SHA" | jq -e '.status == "ahead"' >/dev/null
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v1.9.3 ]
+          # Do not publish over an existing tag or release.
+          [ "$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" | jq -cs --arg tag "$TAG" 'map(.[]) | map(select(.tag_name == $tag or ((.draft == true) and ((.body // "") | contains("<!-- materialless-release-tag:v1.9.4 -->"))))) | length')" = 0 ]
+      - name: Dispatch the existing verified Stable workflow
+        run: |
+          set -euo pipefail
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_SHA" ]
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f publish=true -f beta=false
+          echo "Stable build requested for $EXPECTED_SHA; release.yml verifies signer, assets and draft identity."
