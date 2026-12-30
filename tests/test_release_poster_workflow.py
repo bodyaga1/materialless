@@ -78,7 +78,13 @@ def test_telegram_step_passes_only_pinned_inputs(tmp_path):
         bin_dir.mkdir()
         (bin_dir / 'git').write_text('#!/bin/sh\nif [ "$1" = log ]; then echo ordinary; else echo abcdef012345; fi\n')
         (bin_dir / 'python3').write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\nif [ "$2" = check ]; then cat >/dev/null; fi\n')
-        (bin_dir / 'gh').write_text('#!/bin/sh\nif [ "$1 $2" = "api repos/owner/repo/releases/42" ]; then cat "$FAKE_RESPONSE"; elif [ "$1 $2 $3" = "api --paginate repos/owner/repo/releases/42/assets?per_page=100" ]; then echo "[]"; else exit 99; fi\n')
+        (bin_dir / 'gh').write_text('#!/bin/sh\n'
+            'if [ "$1 $2" = "api repos/owner/repo/releases/42" ]; then cat "$FAKE_RESPONSE"; '
+            'elif [ "$1 $2 $3" = "api --paginate repos/owner/repo/releases/42/assets?per_page=100" ]; then echo "[]"; '
+            'elif [ "$1 $2 $3" = "api --paginate repos/owner/repo/releases?per_page=100" ]; then '
+            'cat "$FAKE_HISTORY"; if [ "${HISTORY_FAIL:-0}" = 1 ]; then exit 7; fi; '
+            'else exit 99; fi\n')
+        (bin_dir / 'rm').write_text('#!/bin/sh\nif [ "${CLEANUP_FAIL:-0}" = 1 ]; then exit 7; fi\nexec /bin/rm "$@"\n')
         for f in bin_dir.iterdir():
             f.chmod(0o755)
         release_url = 'https://github.com/owner/repo/releases/tag/' + tag
@@ -87,11 +93,16 @@ def test_telegram_step_passes_only_pinned_inputs(tmp_path):
                        prerelease=channel == 'beta', body='## ' + version + '\n- Exact notes',
                        published_at='2027-12-29T00:00:00Z')
         response.write_text(json.dumps(payload))
+        history = folder / 'history-pages.json'
+        anchor = dict(id=504401088,draft=False,prerelease=False,published_at='2026-12-30T19:13:36Z',
+                      body='PRIVATE_BODY_MUST_NOT_BE_COPIED')
+        history.write_text(json.dumps([anchor])+'\n'+json.dumps([payload])+'\n')
         calls = folder / 'calls.log'
         apk = 'output/materialless-v1.9.4' + suffix + '-abcdef0-1348.apk'
         digest = 'a' * 64
         env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ['PATH'],
-                   CALLS=str(calls), FAKE_RESPONSE=str(response), TG_BOT_TOKEN='dummy', TG_API_ID='1',
+                   CALLS=str(calls), FAKE_RESPONSE=str(response), FAKE_HISTORY=str(history),
+                   TG_BOT_TOKEN='dummy', TG_API_ID='1',
                    TG_API_HASH='dummy', TG_CHAT_ID='-1001', GITHUB_REPOSITORY='owner/repo',
                    RELEASE_TAG=tag, RELEASE_ID='42', RUNNER_TEMP=str(folder), RELEASE_VERSION=version,
                    RELEASE_URL=release_url, CHANNEL=channel, VERSION_BASE='1.9.4', VERSION_SUFFIX=suffix,
@@ -111,9 +122,36 @@ def test_telegram_step_passes_only_pinned_inputs(tmp_path):
         assert logged[3].startswith('Tools/release_poster/publish_release.py ')
         for pair in ('--apk '+apk, '--sha256 '+digest, '--version '+version, '--channel '+channel,
                      '--release-url '+release_url, '--revisions notes/revisions-ru.md',
-                     '--published-at '+payload['published_at']):
+                     '--published-at '+payload['published_at'],
+                     '--release-history '+str(folder / 'telegram-release-history.json')):
             assert pair in logged[3]
         assert (folder / 'telegram-published-notes.md').read_text() == payload['body']+'\n'
+        history_path = folder / 'telegram-release-history.json'
+        projected = json.loads(history_path.read_text())
+        fields = ('id','published_at','draft','prerelease')
+        assert projected == [{key: row[key] for key in fields} for row in (anchor,payload)]
+        assert 'PRIVATE_BODY_MUST_NOT_BE_COPIED' not in history_path.read_text()
+        # Failure after a partial history page must not skip or duplicate the post.
+        calls.unlink()
+        failed_history = subprocess.run(['bash','-c',telegram_step()['run']], cwd=folder,
+                                        env=dict(env,HISTORY_FAIL='1'), text=True,capture_output=True)
+        assert failed_history.returncode == 0, failed_history.stderr
+        assert not history_path.exists()
+        assert 'Release history unavailable' in failed_history.stdout
+        assert 'PRIVATE_BODY_MUST_NOT_BE_COPIED' not in failed_history.stdout + failed_history.stderr
+        published_calls = [line for line in calls.read_text().splitlines() if line.startswith('Tools/release_poster/publish_release.py ')]
+        assert len(published_calls) == 1
+        assert '--release-history' not in published_calls[0]
+        # Even if the workspace cannot delete a partial file, never pass it to the publisher.
+        calls.unlink()
+        cleanup_failed = subprocess.run(['bash','-c',telegram_step()['run']], cwd=folder,
+            env=dict(env,HISTORY_FAIL='1',CLEANUP_FAIL='1'), text=True,capture_output=True)
+        assert cleanup_failed.returncode == 0, cleanup_failed.stderr
+        assert history_path.exists()
+        assert 'Release history unavailable' in cleanup_failed.stdout
+        published_calls = [line for line in calls.read_text().splitlines() if line.startswith('Tools/release_poster/publish_release.py ')]
+        assert len(published_calls) == 1
+        assert '--release-history' not in published_calls[0]
         # If the pinned release is a draft or has changed channels, no send is attempted.
         for bad in (dict(payload, draft=True), dict(payload, prerelease=not payload['prerelease']),
                     dict(payload, published_at=None), dict(payload, published_at=""),

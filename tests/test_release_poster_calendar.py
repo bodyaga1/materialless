@@ -109,25 +109,33 @@ def prepared_args(tmp_path):
     ]
 
 
-@pytest.mark.parametrize("value,template,snowflake", [
-    ("2027-12-25T11:00:00Z", "banner_christmas.png", True),
-    ("2027-02-06T11:00:00Z", "banner_lunar_new_year.png", False),
-    ("2027-02-14T11:00:00Z", "banner_valentine.png", False),
-    ("2027-03-08T11:00:00Z", "banner_spring.png", False),
-    ("2027-04-01T11:00:00Z", "banner_april_fools.png", False),
-    ("2027-05-02T11:00:00Z", "banner_easter.png", False),
-    ("2027-10-31T11:00:00Z", "banner_halloween.png", False),
-    ("2027-12-31T11:00:00Z", "banner_new_year.png", True),
-    ("2027-11-14T11:00:00Z", "banner_base.png", False),
+@pytest.mark.parametrize("value,theme,snowflake", [
+    ("2027-12-25T11:00:00Z", "christmas", True),
+    ("2027-02-06T11:00:00Z", "lunar-new-year", False),
+    ("2027-02-14T11:00:00Z", "valentine", False),
+    ("2027-03-08T11:00:00Z", "spring", False),
+    ("2027-04-01T11:00:00Z", "april-fools", False),
+    ("2027-05-02T11:00:00Z", "easter", False),
+    ("2027-10-31T11:00:00Z", "halloween", False),
+    ("2027-12-31T11:00:00Z", "new-year", True),
+    ("2027-11-14T11:00:00Z", "standard", False),
 ])
-def test_prepare_release_uses_pinned_artwork(prepared_args, tmp_path, value, template, snowflake):
+def test_prepare_release_uses_pinned_artwork(prepared_args, tmp_path, value, theme, snowflake):
+    from Tools.release_poster.premium_holiday import generate_premium_banner
+    from Tools.release_poster.generate_banner import generate_banner
     args = poster.parser().parse_args(prepared_args + ["--published-at", value, "--dry-run"])
     result = poster.prepare_release(args, tmp_path / "preview.png")
-    with Image.open(result.banner) as rendered, Image.open(ASSETS / template) as base:
+    expected = tmp_path / "expected.png"
+    if theme == "standard":
+        # No verified history snapshot was passed; ordinary fallback must be exact.
+        generate_banner(args.version, args.channel, expected, base_path=ASSETS / "banner_base.png")
+    else:
+        generate_premium_banner(args.version, args.channel, expected, theme)
+    assert result.banner.read_bytes() == expected.read_bytes()
+    with Image.open(result.banner) as rendered:
         assert rendered.format == "PNG"
-        assert rendered.size == base.size == (1440,810)
-        right = (720,0,1440,810)
-        assert not ImageChops.difference(rendered.convert("RGB").crop(right), base.convert("RGB").crop(right)).getbbox()
+        assert rendered.size == (1440,810)
+        rendered.verify()
     assert ("❄️" in result.photo_caption) == snowflake
     assert "Проверка исходного текста." in result.photo_caption
 

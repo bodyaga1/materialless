@@ -71,6 +71,7 @@ class CaptionPolishTest(unittest.TestCase):
     def test_explicit_standard_and_new_year_use_separate_production_templates(self):
         from PIL import Image, ImageChops
         from publish_release import parser, prepare_release
+        from premium_holiday import generate_premium_banner
 
         templates = ROOT / "Tools" / "release_poster"
         regular = templates / "banner_base.png"
@@ -92,14 +93,19 @@ class CaptionPolishTest(unittest.TestCase):
                         "--revisions", str(notes), "--dry-run", "--theme", theme,
                     ])
                     result = prepare_release(args, path / f"{theme}.png")
-                    with Image.open(result.banner) as rendered, Image.open(template) as base:
-                        self.assertEqual(rendered.size, base.size)
-                        self.assertEqual(rendered.format, "PNG")
-                        width, height = base.size
-                        right = (width // 2, 0, width, height)
-                        self.assertIsNone(ImageChops.difference(
-                            rendered.convert("RGB").crop(right), base.convert("RGB").crop(right)
-                        ).getbbox())
+                    if theme == "new-year":
+                        expected = path / "direct-premium.png"
+                        generate_premium_banner("1.9.3 v14", "stable", expected, theme)
+                        self.assertEqual(result.banner.read_bytes(), expected.read_bytes())
+                    else:
+                        with Image.open(result.banner) as rendered, Image.open(template) as base:
+                            self.assertEqual(rendered.size, base.size)
+                            self.assertEqual(rendered.format, "PNG")
+                            width, height = base.size
+                            right = (width // 2, 0, width, height)
+                            self.assertIsNone(ImageChops.difference(
+                                rendered.convert("RGB").crop(right), base.convert("RGB").crop(right)
+                            ).getbbox())
                     self.assertEqual("❄️" in result.photo_caption, theme == "new-year")
         self.assertEqual(before, hashlib.sha256(regular.read_bytes()).hexdigest())
 

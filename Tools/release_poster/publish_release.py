@@ -355,6 +355,80 @@ def verify_apk(apk: Path, expected_digest: str) -> tuple[int, str]:
     return size, actual
 
 
+def _validate_rendered_banner(banner_path: Path, *, expected_size: tuple[int, int] | None = None) -> None:
+    from PIL import Image
+
+    with Image.open(banner_path) as image:
+        if image.format != "PNG":
+            raise PosterError("Banner generator did not produce PNG.")
+        width, height = image.size
+        if expected_size is not None and image.size != expected_size:
+            raise PosterError("Banner generator produced unexpected artwork dimensions.")
+        if (not width or not height or width + height > 10000
+                or max(width, height) > 20 * min(width, height)):
+            raise PosterError("Banner dimensions exceed Telegram sendPhoto limits.")
+        image.verify()
+    if not 0 < banner_path.stat().st_size <= 10 * 1024**2:
+        raise PosterError("Banner exceeds Telegram sendPhoto's 10 MiB size limit.")
+    with Image.open(banner_path) as image:
+        image.load()
+
+
+def _render_selected_banner(args, theme: str, base_path: Path, banner_path: Path,
+                            generate_banner) -> None:
+    """Choose seasonal premium art before the optional ordinary Stable sequence."""
+    if args.base is None and theme != "standard":
+        from PIL import Image
+        try:
+            if __package__:
+                from .premium_holiday import generate_premium_banner
+            else:
+                from premium_holiday import generate_premium_banner
+            generate_premium_banner(
+                args.version, args.channel, banner_path, theme,
+                bold_path=args.bold_font, extra_bold_path=args.extra_bold_font,
+            )
+            _validate_rendered_banner(banner_path, expected_size=(1440, 810))
+            return
+        except (ImportError, OSError, ValueError, PosterError, Image.DecompressionBombError):
+            print("Premium seasonal artwork unavailable; using the original seasonal banner.", file=sys.stderr)
+
+    published_at = getattr(args, "published_at", None)
+    if (args.base is None and theme == "standard" and args.channel == "stable"
+            and getattr(args, "theme", "auto") == "auto" and published_at is not None):
+        try:
+            if __package__:
+                from .monument_weekly import generate_weekly_banner, key_for_index
+                from .weekly_rotation import read_rotation_index
+            else:
+                from monument_weekly import generate_weekly_banner, key_for_index
+                from weekly_rotation import read_rotation_index
+
+            index = read_rotation_index(
+                getattr(args, "release_history", None), getattr(args, "release_id", None), published_at
+            )
+            group, variation = key_for_index(index)
+            generate_weekly_banner(
+                args.version, args.channel, banner_path, group, variation,
+                bold_path=args.bold_font, extra_bold_path=args.extra_bold_font,
+                fallback_to_default=False,
+            )
+            _validate_rendered_banner(banner_path, expected_size=(1440, 810))
+            return
+        except Exception:
+            # Decorative selection must never block a valid release post. Do
+            # not print exceptions: they may contain paths or sensitive settings.
+            print("Weekly artwork unavailable; using the original standard banner.", file=sys.stderr)
+
+    # Explicit base or standard uses the original renderer, which also serves
+    # as the exact previous-artwork fallback for either optional series.
+    generate_banner(
+        args.version, args.channel, banner_path, base_path=base_path,
+        bold_path=args.bold_font, extra_bold_path=args.extra_bold_font,
+    )
+    _validate_rendered_banner(banner_path)
+
+
 def prepare_release(args: argparse.Namespace, banner_path: Path) -> PreparedRelease:
     links = release_links(args.release_url, args.version, args.channel)
     theme = resolve_theme(getattr(args, "theme", "auto"), now=getattr(args, "published_at", None))
@@ -399,29 +473,19 @@ def prepare_release(args: argparse.Namespace, banner_path: Path) -> PreparedRele
         args.bold_font or HERE / "PlusJakartaSans-Bold.ttf",
         args.extra_bold_font or HERE / "PlusJakartaSans-ExtraBold.ttf",
     ]
-    if any(path is not None and banner_path.resolve() == path.resolve() for path in source_paths):
-        raise PosterError("Banner output must not overwrite a release input file.")
+    resolved_banner = banner_path.resolve()
+    protected_paths = [*source_paths, getattr(args, "release_history", None), *HERE.glob("banner_*.png")]
+    artwork_dirs = (HERE / "weekly_art", HERE / "premium_holiday_art")
+    if (any(resolved_banner.is_relative_to(directory.resolve()) for directory in artwork_dirs)
+            or any(path is not None and resolved_banner == path.resolve() for path in protected_paths)):
+        raise PosterError("Banner output must not overwrite a release input file or bundled artwork.")
     # Report missing resources before Pillow tries to open them. The diagnostic
     # names a file, but cannot include Telegram credentials or request URLs.
     for path in source_paths[3:]:
         if not path.is_file():
             raise PosterError(f"Missing banner asset: {path.name}")
     try:
-        generate_banner(
-            args.version, args.channel, banner_path, base_path=base_path,
-            bold_path=args.bold_font, extra_bold_path=args.extra_bold_font,
-        )
-        from PIL import Image
-        with Image.open(banner_path) as image:
-            if image.format != "PNG":
-                raise PosterError("Banner generator did not produce PNG.")
-            width, height = image.size
-            if (not width or not height or width + height > 10000
-                    or max(width, height) > 20 * min(width, height)):
-                raise PosterError("Banner dimensions exceed Telegram sendPhoto limits.")
-            image.verify()
-        if not 0 < banner_path.stat().st_size <= 10 * 1024**2:
-            raise PosterError("Banner exceeds Telegram sendPhoto's 10 MiB size limit.")
+        _render_selected_banner(args, theme, base_path, banner_path, generate_banner)
     except (OSError, ValueError, TypeError):
         raise PosterError("Could not render a valid PNG banner; check the template and fonts.") from None
     return PreparedRelease(args.apk, banner_path, size, digest, photo, document,
@@ -689,9 +753,11 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--release-notes", type=Path)
     command.add_argument("--banner", type=Path, help="PNG output (otherwise a temporary file)")
     command.add_argument("--theme", choices=("auto", *THEME_TEMPLATES), default="auto",
-                         help="Use the UTC seasonal artwork automatically or select a template")
+                         help="Use calendar-priority seasonal or ordered weekly artwork, or select a template")
     command.add_argument("--published-at", type=parse_published_at,
                          help="Verified GitHub publication timestamp (ISO 8601 with timezone; required for live CI)")
+    command.add_argument("--release-history", type=Path,
+                         help="Optional verified projected GitHub release history JSON for ordered artwork")
     command.add_argument("--base", type=Path, help="Override the selected banner template")
     command.add_argument("--bold-font", type=Path, help="Override the Bold font")
     command.add_argument("--extra-bold-font", type=Path, help="Override the ExtraBold font")
@@ -760,7 +826,7 @@ def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None)
                     raise PosterError("Live Stable delivery requires --release-id and --receipt.")
                 if any(args.receipt.resolve() == source.resolve() for source in
                        (prepared.apk, prepared.banner, args.revisions, args.release_notes,
-                        args.base, args.bold_font, args.extra_bold_font) if source is not None):
+                        args.base, args.bold_font, args.extra_bold_font, args.release_history) if source is not None):
                     raise PosterError("Delivery receipt must not overwrite publication input files.")
                 if args.resume_confirmed_banner:
                     if not args.receipt_run_id or not args.receipt_run_attempt:
