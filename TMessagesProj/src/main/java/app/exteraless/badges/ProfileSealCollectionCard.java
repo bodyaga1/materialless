@@ -21,17 +21,21 @@ import java.util.List;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static app.exteraless.appearance.FloatingDockConfig.tr;
 
-/** Unanimated thumbnails in the profile; full mesh rendering is reserved for the collection. */
+/** Static artwork with lightweight native particles; full mesh rendering is reserved for the collection. */
 public final class ProfileSealCollectionCard extends LinearLayout {
     private static final int MAX_COLUMNS = 4;
     private final LinearLayout card;
     private final SealPreview seals;
     private final TextView subtitle;
+    private final Theme.ResourcesProvider resourcesProvider;
     private String confirmedSubtitle;
+    private long boundOwner;
+    private List<SupporterBadge> boundThumbnails = List.of();
     private final Runnable refreshListener = this::updateStatus;
 
     public ProfileSealCollectionCard(Context context, Theme.ResourcesProvider provider, boolean material) {
         super(context);
+        resourcesProvider = provider;
         setOrientation(VERTICAL);
         int side = dp(material ? 14 : 12);
         // Preceding action/section row contributes the leading gap.
@@ -71,15 +75,15 @@ public final class ProfileSealCollectionCard extends LinearLayout {
         BadgesRepository repo = BadgesRepository.INSTANCE;
         SealShowcases.Choice choice = SealShowcases.choice(owner);
         List<SupporterBadge> visible = repo.showcaseOf(owner);
+        boundOwner = owner;
+        boundThumbnails = visible;
         confirmedSubtitle = choice == null ? collection.size() + " / " + SupporterBadge.Kind.values().length
                     + " · " + (main == null ? tr("Коллекционные печати", "Collectible seals") : SupporterSheet.kindName(main.kind))
                 : visible.isEmpty() ? tr("Печати не выбраны", "No seals selected")
                 : visible.size() + " · " + tr("Печати на витрине", "Seals on showcase");
         updateStatus();
         for (SupporterBadge badge : visible) {
-            ImageView image = new ImageView(getContext());
-            image.setImageBitmap(SupporterSealDrawable.artwork(getContext(), badge.kind));
-            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            View image = SupporterSealView.thumbnail(getContext(), badge.kind, resourcesProvider);
             image.setContentDescription(SupporterSheet.kindName(badge.kind) + " " + badge.label());
             seals.addView(image, new ViewGroup.LayoutParams(-2, -2));
         }
@@ -104,7 +108,17 @@ public final class ProfileSealCollectionCard extends LinearLayout {
     private void updateStatus() {
         if (confirmedSubtitle == null) return;
         BadgesRepository repo = BadgesRepository.INSTANCE;
-        if (!repo.transferOwnershipReady() || !repo.showcaseReady()) {
+        // The signed catalogue can still confirm non-transferable seals (including
+        // serial zero) when transfer proof retrieval is unavailable. Do not claim
+        // the complete collection, or disclose counts from a stale/hidden showcase.
+        if (!repo.transferOwnershipReady() && repo.showcaseReady()
+                && SealShowcases.state() != SealShowcases.State.FAILED
+                && !boundThumbnails.isEmpty() && boundThumbnails.equals(repo.showcaseOf(boundOwner))) {
+            subtitle.setText(boundThumbnails.size() + " · " + tr("Печати на витрине", "Seals on showcase")
+                    + " · " + (SealTransferLedger.readFailed()
+                        ? tr("Проверка передач недоступна", "Transfer verification unavailable")
+                        : tr("Проверяем передачи…", "Checking transfers…")));
+        } else if (!repo.transferOwnershipReady() || !repo.showcaseReady()) {
             subtitle.setText(SealTransferLedger.readFailed() || SealShowcases.state() == SealShowcases.State.FAILED
                     ? tr("Не удалось обновить коллекцию", "Could not refresh collection")
                     : tr("Проверяем коллекцию…", "Checking collection…"));

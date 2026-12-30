@@ -74,7 +74,8 @@ def test_collection_tiles_keep_actions_immediately_after_date():
     assert "✓" not in tile
     assert 'profile.setSelected(inProfile)' in tile and 'toggleProfile(badge)' in tile
     assert 'tr("В профиле", "In profile")' in tile
-    assert 'profile.setContentDescription(inProfile ? tr("Убрать из профиля"' in tile
+    assert 'inProfile ? tr("Убрать из профиля"' in tile
+    assert 'if (!main) profile.setOnClickListener(v -> toggleProfile(badge))' in tile
 
 
 def test_unpaired_received_seal_preserves_half_width_without_stretching():
@@ -247,8 +248,11 @@ def test_fourth_profile_seal_is_not_a_legacy_catalogue_or_chat_slot():
     profile = (JAVA / "org/telegram/ui/ProfileActivity.java").read_text()
     premium = (JAVA / "app/exteraless/premium/SharedLocalPremium.java").read_text()
     assert "MAX_BADGES = 3" in repo and "MAX_PROFILE_SEALS = 4" in repo
-    assert "Math.min(MAX_BADGES, owned.size())" in java_block(repo, "public synchronized List<SupporterBadge> profileCollectionOf")
-    assert "owned.contains(badge)" in repo and "result.size() == MAX_PROFILE_SEALS" in repo
+    selection = java_block(repo, "public synchronized List<SupporterBadge> profileCollectionOf")
+    assert "selected == null ? MAX_BADGES : MAX_PROFILE_SEALS" in selection
+    assert "owned.contains(badge)" in selection and "result.size() == limit" in selection
+    assert "SealPreferences.preferred(id)" in selection and "result.add(0, main)" in selection
+    assert "SealShowcases" not in selection and "orbitSealsOf" not in selection
     assert "visibleBadges(result, MAX_BADGES)" in java_block(repo, "public synchronized List<BadgeDTO> displayBadgesOf")
     assert "profile ? PROFILE_MAX : MAX" in drawable
     assert "this(parent, sizePx, cacheType, false)" in drawable

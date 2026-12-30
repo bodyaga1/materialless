@@ -45,7 +45,9 @@ def test_prompt_only_on_unlocked_settled_chat_list_once():
     assert "owner.showDialog(sheet, d ->" in consent
     assert "setConsent" not in consent[consent.index("owner.showDialog(sheet, d ->"):]
     assert "Без Telegram ID, номера телефона, контактов и переписок" in consent
-    assert "BuildConfig.ACTIVE_INSTALLS_URL" in consent
+    assert "BuildConfig.ACTIVE_INSTALLS_URL" not in ui
+    assert 'tr("Сервер: ", "Server: ")' not in ui
+    assert "Cloudflare обрабатывает сетевой адрес" in consent
 
 
 def test_counts_card_and_voluntary_privacy_controls():

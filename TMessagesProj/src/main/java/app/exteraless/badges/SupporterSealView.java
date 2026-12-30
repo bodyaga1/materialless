@@ -45,7 +45,8 @@ final class SupporterSealView extends FrameLayout {
     private final float[] outline;
     private final SupporterBadge.Kind kind;
     private final boolean guitar;
-    private final boolean miniature;
+    private final boolean miniature, thumbnailOnly;
+    private final RectF thumbnailBounds = new RectF();
     private final boolean supporterTier;
     private final boolean smoothEdge;
     private final float[] meshDepth;
@@ -123,8 +124,19 @@ final class SupporterSealView extends FrameLayout {
     }
 
     SupporterSealView(Context context, SupporterBadge badge, SupporterBadge.Kind kind, Theme.ResourcesProvider resourcesProvider, boolean miniature) {
+        this(context, badge, kind, resourcesProvider, miniature, false);
+    }
+
+    /** Static front artwork with the exact native per-kind particles, no mesh or rotating model. */
+    static SupporterSealView thumbnail(Context context, SupporterBadge.Kind kind, Theme.ResourcesProvider resourcesProvider) {
+        return new SupporterSealView(context, null, kind, resourcesProvider, true, true);
+    }
+
+    private SupporterSealView(Context context, SupporterBadge badge, SupporterBadge.Kind kind,
+                             Theme.ResourcesProvider resourcesProvider, boolean miniature, boolean thumbnailOnly) {
         super(context);
         this.miniature = miniature;
+        this.thumbnailOnly = thumbnailOnly;
         setWillNotDraw(false);
         this.kind = kind;
         guitar = kind == SupporterBadge.Kind.GUITAR_YUI || kind == SupporterBadge.Kind.GUITAR_MIO
@@ -145,22 +157,22 @@ final class SupporterSealView extends FrameLayout {
             case CLAUDE_ORANGE -> new float[]{-1f,-.79f, 1f,-.79f, 1f,.79f, -1f,.79f};
         };
         N = outline.length / 2;
-        guitarEdge = smoothEdge ? new GuitarEdgeGeometry(outline) : null;
-        guitarVertices = smoothEdge ? new float[RINGS * N * 2] : null;
-        guitarColors = smoothEdge ? new int[RINGS * N] : null;
-        guitarTriangles = smoothEdge ? new short[(RINGS - 1) * N * 6] : null;
-        rings = new float[RINGS][N * 3];
-        sideOrder = new int[N * (RINGS - 1)];
-        depth = new float[sideOrder.length];
-        shade = new int[sideOrder.length];
-        bitmap = SupporterSealDrawable.artwork(context, kind);
-        backside = SupporterSealDrawable.backside(context, kind);
-        claudeFrames = kind == SupporterBadge.Kind.CLAUDE_ORANGE ? new ClaudeOrangeFrames(this, bitmap, backside) : null;
+        guitarEdge = smoothEdge && !thumbnailOnly ? new GuitarEdgeGeometry(outline) : null;
+        guitarVertices = smoothEdge && !thumbnailOnly ? new float[RINGS * N * 2] : null;
+        guitarColors = smoothEdge && !thumbnailOnly ? new int[RINGS * N] : null;
+        guitarTriangles = smoothEdge && !thumbnailOnly ? new short[(RINGS - 1) * N * 6] : null;
+        rings = thumbnailOnly ? null : new float[RINGS][N * 3];
+        sideOrder = thumbnailOnly ? null : new int[N * (RINGS - 1)];
+        depth = thumbnailOnly ? null : new float[sideOrder.length];
+        shade = thumbnailOnly ? null : new int[sideOrder.length];
+        bitmap = thumbnailOnly ? SupporterSealDrawable.thumbnail(context, kind) : SupporterSealDrawable.artwork(context, kind);
+        backside = thumbnailOnly ? null : SupporterSealDrawable.backside(context, kind);
+        claudeFrames = !thumbnailOnly && kind == SupporterBadge.Kind.CLAUDE_ORANGE ? new ClaudeOrangeFrames(this, bitmap, backside) : null;
         // Large Claude seals render the original mesh directly on the GPU.
         // Orbit miniatures reuse the tiny atlas to avoid extra EGL contexts.
         claudeModel = claudeFrames != null && !miniature ? new ClaudeOrangeModelView(context, this::invalidate) : null;
         if (claudeModel != null) addView(claudeModel, new FrameLayout.LayoutParams(-1, -1));
-        frontReflection = bitmap == null || claudeFrames != null ? null : new SealReflection(bitmap, kind);
+        frontReflection = thumbnailOnly || bitmap == null || claudeFrames != null ? null : new SealReflection(bitmap, kind);
         rearReflection = backside == null || claudeFrames != null ? null : new SealReflection(backside, kind);
         number = badge == null ? null : badge.label();
         // A bounded reusable field: small twinkles, not a second animated GL object.
@@ -171,13 +183,13 @@ final class SupporterSealView extends FrameLayout {
         };
         snowSteadyCount = miniature ? (count >= 90 ? 22 : count >= 50 ? 16 : 12)
                 : count >= 90 ? 72 : count >= 50 ? 52 : 32;
-        snowCount = snowSteadyCount + (miniature ? 12 : count >= 90 ? 80 : count >= 50 ? 56 : 36);
+        snowCount = snowSteadyCount + (thumbnailOnly ? 0 : miniature ? 12 : count >= 90 ? 80 : count >= 50 ? 56 : 36);
         snowOrigins = new float[snowCount * 3];
         snowAge = new float[snowCount];
         Arrays.fill(snowAge, -1f);
         stars = kind == SupporterBadge.Kind.TREE ? null : new SupporterSealGeometry.StarField(
                 miniature ? (count >= 90 ? 22 : count >= 50 ? 16 : 12) : count >= 90 ? 110 : count >= 50 ? 76 : 44,
-                miniature ? 16 : count >= 90 ? 150 : count >= 50 ? 100 : 60);
+                thumbnailOnly ? 0 : miniature ? 16 : count >= 90 ? 150 : count >= 50 ? 100 : 60);
         // Thin, tapered four-point stars like the existing status sparkles.
         starGlyph.moveTo(0f, -1f);
         starGlyph.lineTo(.18f, -.18f);
@@ -216,10 +228,10 @@ final class SupporterSealView extends FrameLayout {
         if (bitmap != null) {
             source[2] = source[4] = bitmap.getWidth();
             source[5] = source[7] = bitmap.getHeight();
-            if (claudeFrames == null && (number != null || kind == SupporterBadge.Kind.TREE)) prepareEngraving(bitmap.getWidth(), bitmap.getHeight());
+            if (!thumbnailOnly && claudeFrames == null && (number != null || kind == SupporterBadge.Kind.TREE)) prepareEngraving(bitmap.getWidth(), bitmap.getHeight());
         }
-        setClickable(true);
-        setFocusable(true);
+        setClickable(!thumbnailOnly);
+        setFocusable(!thumbnailOnly);
         setContentDescription(FloatingDockConfig.tr("Объёмная печать materialless. Проведи пальцем, чтобы вращать.",
                 "Three-dimensional materialless seal. Drag to rotate."));
     }
@@ -263,7 +275,7 @@ final class SupporterSealView extends FrameLayout {
     }
 
     private boolean canAutoRotate() {
-        return isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE
+        return !thumbnailOnly && isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE
                 && MaterialMotion.enabled() && getLocalVisibleRect(visibleRect) && velocity == null;
     }
 
@@ -397,6 +409,7 @@ final class SupporterSealView extends FrameLayout {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
+        if (thumbnailOnly) return false;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 removeCallbacks(returnToFront);
@@ -467,10 +480,11 @@ final class SupporterSealView extends FrameLayout {
             velocity = null;
         }
         dragging = false;
-        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+        if (!thumbnailOnly && getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
     }
 
     @Override public boolean performClick() {
+        if (thumbnailOnly) return false;
         super.performClick();
         removeCallbacks(returnToFront);
         returnPending = false;
@@ -491,6 +505,10 @@ final class SupporterSealView extends FrameLayout {
             drawSnowflakes(canvas, extent);
             if (celebration) drawCelebration(canvas, extent);
         } else drawParticles(canvas);
+        if (thumbnailOnly) {
+            drawThumbnail(canvas, extent);
+            return;
+        }
         if (claudeFrames != null) {
             if (claudeModel == null || claudeModel.hasFailed()) {
                 claudeFrames.draw(canvas, yaw, pitch, extent);
@@ -603,6 +621,13 @@ final class SupporterSealView extends FrameLayout {
         paint.setColor(mixShade(guitarEdgeColor(front ? 0 : RINGS - 1),
                 geometry.normalLight(0f, 0f, front ? 1f : -1f)));
         canvas.drawPath(path, paint);
+    }
+
+    private void drawThumbnail(Canvas canvas, float extent) {
+        final float half = extent * .40f;
+        final float cx = getWidth() * .5f, cy = getHeight() * .5f;
+        thumbnailBounds.set(cx - half, cy - half, cx + half, cy + half);
+        canvas.drawBitmap(bitmap, null, thumbnailBounds, paint);
     }
 
     /** Wood/lacquer transitions smoothly from the rounded face lip to the
@@ -774,7 +799,7 @@ final class SupporterSealView extends FrameLayout {
 
     private void wakeAmbient() {
         if (ambientVisible()) {
-            if (ambientTime == 0 && (kind == SupporterBadge.Kind.ORBIT || LiteMode.isEnabled(LiteMode.FLAG_PARTICLES))) {
+            if (ambientTime == 0 && ((kind == SupporterBadge.Kind.ORBIT && !thumbnailOnly) || LiteMode.isEnabled(LiteMode.FLAG_PARTICLES))) {
                 invalidate();
             }
             maybeScheduleIdleTurn();
@@ -792,7 +817,7 @@ final class SupporterSealView extends FrameLayout {
 
     private void updateAmbient() {
         boolean particlesEnabled = LiteMode.isEnabled(LiteMode.FLAG_PARTICLES);
-        if (!ambientVisible() || kind != SupporterBadge.Kind.ORBIT && !particlesEnabled) {
+        if (!ambientVisible() || (kind != SupporterBadge.Kind.ORBIT || thumbnailOnly) && !particlesEnabled) {
             if (ambientTime != 0) resetAmbient();
             return;
         }

@@ -495,7 +495,7 @@ public class SnowClockProbe {
     final float[] Z = {SupporterSealGeometry.HALF_DEPTH,.065f,-.065f,-SupporterSealGeometry.HALF_DEPTH};
     final SupporterSealGeometry geometry = new SupporterSealGeometry();
     final SupporterSealGeometry.StarField stars = null;
-    boolean automaticMotion;
+    boolean automaticMotion, thumbnailOnly;
     final Paint ambientPaint = new Paint();
     long ambientTime;
     float ambientPhase, ambientElapsed, ambientSpeed = 1f;
@@ -662,7 +662,7 @@ class AmbientWakeProbe {
  static class LiteMode { static final int FLAG_PARTICLES=1;static boolean enabled=true;
      static boolean isEnabled(int f){return enabled;} }
  SupporterBadge.Kind kind=SupporterBadge.Kind.SUPPORTER;
- boolean visible; int invalidates,idles,resets;long ambientTime;
+ boolean visible, thumbnailOnly; int invalidates,idles,resets;long ambientTime;
  boolean ambientVisible(){return visible;}
  void invalidate(){invalidates++;}
  void maybeScheduleIdleTurn(){idles++;}
@@ -679,6 +679,9 @@ class AmbientWakeProbe {
   p.visible=false;p.wakeAmbient();check(p.resets==1&&p.ambientTime==0);
   p.visible=true;p.wakeAmbient();check(p.invalidates==2);
   LiteMode.enabled=false;p.wakeAmbient();check(p.invalidates==2);
+  p.kind=SupporterBadge.Kind.ORBIT;p.wakeAmbient();check(p.invalidates==3);
+  p.thumbnailOnly=true;p.wakeAmbient();check(p.invalidates==3);
+  LiteMode.enabled=true;p.wakeAmbient();check(p.invalidates==4);
  }
 }
 """.replace("WAKE", wake))

@@ -43,3 +43,19 @@ def test_relayout_and_selection_keep_menu_in_correct_surface():
     assert "AndroidUtilities.lerp(galleryMenuSheetTranslationY, headerTranslation, headerFactor)" in align
     assert "actionBar.getX() + actionBar.getMeasuredWidth()" in align
     assert "selectedMenuItem.getLeft()" in align
+
+
+def test_selected_media_title_matches_menu_capsule_without_changing_other_pickers():
+    selection = java_block(SOURCE, "private void alignGallerySelectionHeader()")
+    assert "avatarPicker == 0 && !storyMediaPicker && !isPhotoPicker && !isPollAttach" in selection
+    assert "int height = material ? dp(48) : LayoutHelper.WRAP_CONTENT" in selection
+    assert "int right = material ? edge + dp(47) + gap : dp(21)" in selection
+    assert "Theme.createRoundRectDrawable(dp(23), fill)" in selection
+    assert "getHeaderButtonFillColor(resourcesProvider)" in selection
+    assert "dp(48) - dp(46) - inset" in selection
+    assert "selectedMenuItem.getY() - headerView.getTop()" in selection
+    assert "1f - actionBar.getAlpha()" in selection
+    assert "lp.height != height || lp.leftMargin != left || lp.rightMargin != right" in selection
+    assert "alignGallerySelectionHeader()" in java_block(SOURCE, "private boolean alignGalleryMenuToHeader()")
+    position = java_block(SOURCE, "private void updateSelectedPosition(int idx)")
+    assert position.index("headerView.setTranslationY(Math.max") < position.index("alignGallerySelectionHeader()")

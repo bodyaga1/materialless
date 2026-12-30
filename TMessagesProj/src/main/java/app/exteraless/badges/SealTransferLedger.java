@@ -122,6 +122,13 @@ final class SealTransferLedger {
         AndroidUtilities.cancelRunOnUIThread(read.timeout);
         long now = SystemClock.elapsedRealtime();
         Verified value = current;
+        // A genuine signed response for a different catalogue is not the
+        // same as a malformed/invalid signature. Retain the ownership gate
+        // while requesting the matching catalogue, and explain the actual state.
+        if (!ready && "unverified".equals(error) && value != null && value.valid(now)
+                && !BadgesRepository.INSTANCE.transferOwnershipReady()) {
+            error = "catalogue_mismatch";
+        }
         setReadFailed(!ready, error);
         if (ready && value != null && value.valid(now)) {
             failures = 0;

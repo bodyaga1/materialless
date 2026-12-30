@@ -17,7 +17,6 @@ import java.util.Date;
 import app.exteraless.settingslist.ExpressiveActionSheet;
 import app.exteraless.settingslist.ExpressiveStyle;
 import app.exteraless.stats.ActiveInstallStats;
-import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -68,9 +67,6 @@ public final class MateriallessStatsActivity extends BaseFragment {
                 "All features remain available either way. You can change your choice and request data deletion in Statistics."), 14, palette.secondary, false);
         choiceNote.setPadding(0, dp(8), 0, dp(4));
         sheet.addContentView(choiceNote);
-        TextView source = ExpressiveStyle.label(context, tr("Сервер: ", "Server: ") + BuildConfig.ACTIVE_INSTALLS_URL,
-                12, palette.secondary, false);
-        sheet.addContentView(source);
         LinearLayout actions = new LinearLayout(context);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         int fill = ExpressiveStyle.mix(palette.surface, palette.primary, .12f);

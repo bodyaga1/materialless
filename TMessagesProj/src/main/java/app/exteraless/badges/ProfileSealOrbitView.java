@@ -14,6 +14,7 @@ import app.exteraless.appearance.MaterialMotion;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Stars.ProfileGiftOrbit;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
@@ -32,11 +33,11 @@ public final class ProfileSealOrbitView extends ViewGroup {
     private final ProfileGiftOrbit.Body[] bodies = new ProfileGiftOrbit.Body[SealOrbitGeometry.MAX_SEALS];
     private List<SupporterBadge> seals = Collections.emptyList();
     private final BadgesRepository.Listener listener = this::refresh;
-    private boolean active, ready;
-    private float headerTop, contentBottom, titleTop, reveal;
-    private int position;
+    private boolean active, ready, photoTransition;
+    private float headerTop, contentBottom, expandedBottom, expandedX, expandedY, expandedSize, reveal, photoAlpha = 1f;
     private long frame;
     private double seconds;
+    private float entryElapsed;
     private int pointer = -1, held = -1;
     private float downX, downY, offsetX, offsetY;
     private boolean dragging;
@@ -67,19 +68,48 @@ public final class ProfileSealOrbitView extends ViewGroup {
         invalidate();
     }
 
-    public void setGeometry(float headerTop, float contentBottom, float titleTop, int position, float reveal) {
+    public void setGeometry(float headerTop, float contentBottom, float expandedBottom,
+                            float expandedX, float expandedY, float expandedSize, float reveal,
+                            float photoAlpha, boolean photoTransition) {
         this.headerTop = headerTop;
         this.contentBottom = contentBottom;
-        this.titleTop = titleTop;
-        this.position = position;
+        this.expandedBottom = expandedBottom;
+        this.expandedX = expandedX;
+        this.expandedY = expandedY;
+        this.expandedSize = expandedSize;
         this.reveal = reveal;
-        if (reveal <= 0) hideBodies();
+        this.photoAlpha = photoAlpha;
+        this.photoTransition = photoTransition;
+        if (SealOrbitGeometry.collapseProgress(reveal) <= 0 || photoAlpha <= 0f) hideBodiesForCollapse();
+        else if (reveal < 1f || photoTransition) {
+            ready = false;
+            finishTouch(false, false);
+        }
         invalidate();
     }
 
     private void refresh() {
         List<SupporterBadge> next = BadgesRepository.INSTANCE.orbitSealsOf(peer);
         if (!seals.equals(next)) {
+            // Proof expiry may remove only transferable seals. Keep the
+            // confirmed survivors in their existing positions and animation.
+            ArrayList<SupporterBadge> survivors = new ArrayList<>(seals);
+            survivors.retainAll(next);
+            if (!next.isEmpty() && survivors.equals(next)) {
+                finishTouch(false, false);
+                for (int i = seals.size() - 1; i >= 0; i--) {
+                    if (next.contains(seals.get(i))) continue;
+                    removeViewAt(i);
+                    System.arraycopy(bodies, i + 1, bodies, i, bodies.length - i - 1);
+                    System.arraycopy(geometry.bubbles, i + 1, geometry.bubbles, i, geometry.bubbles.length - i - 1);
+                    bodies[bodies.length - 1] = new ProfileGiftOrbit.Body();
+                    geometry.bubbles[geometry.bubbles.length - 1] = new SealOrbitGeometry.Bubble();
+                }
+                seals = next;
+                requestLayout();
+                invalidate();
+                return;
+            }
             hideBodies();
             seals = next;
             removeAllViews();
@@ -124,6 +154,11 @@ public final class ProfileSealOrbitView extends ViewGroup {
     }
 
     private void hideBodies() {
+        entryElapsed = 0;
+        hideBodiesForCollapse();
+    }
+
+    private void hideBodiesForCollapse() {
         ready = false;
         frame = 0;
         geometry.resetBubbles();
@@ -148,15 +183,35 @@ public final class ProfileSealOrbitView extends ViewGroup {
         }
     }
 
+    private boolean hasRenderableSeals() {
+        return active && !seals.isEmpty() && isAttachedToWindow() && isShown()
+                && getWindowVisibility() == VISIBLE;
+    }
+
+    /** Recheck a cached transferable selection before using it, even before
+     * the ledger's expiry notification has reached the listener. */
+    private void refreshExpiredOwnership() {
+        for (SupporterBadge seal : seals) {
+            if (SealTransferProof.transferable(seal) && !BadgesRepository.INSTANCE.transferOwnershipReady()) {
+                refresh(); // repository is authoritative; never locally infer any ownership
+                return;
+            }
+        }
+    }
+
     private boolean canRender() {
-        return active && reveal > 0 && !seals.isEmpty() && isAttachedToWindow() && isShown()
-                && getWindowVisibility() == VISIBLE && avatar.isShown() && avatar.getAlpha() > 0
-                && BadgesRepository.INSTANCE.transferOwnershipReady();
+        return hasRenderableSeals() && SealOrbitGeometry.collapseProgress(reveal) > 0 && photoAlpha > 0f
+                && avatar.isShown() && avatar.getAlpha() > 0;
     }
 
     @Override protected void dispatchDraw(Canvas canvas) {
-        if (!canRender()) {
+        refreshExpiredOwnership();
+        if (!hasRenderableSeals()) {
             hideBodies();
+            return;
+        }
+        if (!canRender()) {
+            hideBodiesForCollapse();
             return;
         }
         float width = avatar.getWidth() * avatar.getScaleX();
@@ -166,28 +221,45 @@ public final class ProfileSealOrbitView extends ViewGroup {
         // lane beside a left/right portrait made eight bodies illegibly small.
         float top = headerTop + dpf2(3), bottom = Math.min(contentBottom + dpf2(24), getHeight());
         int count = getChildCount();
-        if (Math.min(width, height) < dpf2(56) || !geometry.fit(avatar.getX(), avatar.getY(), width, height,
-                left, top, right, bottom, dpf2(24), dpf2(2), count)) {
+        // Keep the solver in the open cover's space. Shrinking the playfield
+        // while scrolling used to make fit() fail and instantly hide all seals.
+        // The large gallery photo is not the orbit's portrait. Keep the
+        // normal cover geometry while fading, or its growing bounds shift the
+        // spring targets and make the ornaments jump/move with the gallery.
+        boolean useLiveAvatar = reveal >= 1f && !photoTransition;
+        float fitX = useLiveAvatar ? avatar.getX() : expandedX;
+        float fitY = useLiveAvatar ? avatar.getY() : expandedY;
+        float fitW = useLiveAvatar ? width : expandedSize;
+        float fitH = useLiveAvatar ? height : expandedSize;
+        if (bottom <= top || !geometry.fit(fitX, fitY, fitW, fitH, left, top, right,
+                Math.min(expandedBottom + dpf2(24), getHeight()), dpf2(24), dpf2(2), count)) {
             hideBodies();
             return;
         }
-        ready = true;
+        float cx = photoTransition ? geometry.centerX : avatar.getX() + width * .5f;
+        float cy = photoTransition ? geometry.centerY : avatar.getY() + height * .5f;
         boolean motion = MaterialMotion.enabled();
         long now = SystemClock.uptimeMillis();
         float elapsed = motion && frame != 0 ? Math.min(.032f, Math.max(0, now - frame) / 1000f) : 0f;
         frame = motion ? now : 0;
         if (motion) seconds = (seconds + elapsed) % SealOrbitGeometry.PERIOD_SECONDS;
+        entryElapsed = motion ? Math.min(.36f, entryElapsed + elapsed) : .36f;
+        float entry = SealOrbitGeometry.entryProgress(entryElapsed);
+        float collapse = SealOrbitGeometry.collapseProgress(reveal) * entry;
+        ready = reveal >= 1f && entry >= 1f && !photoTransition;
+        float radiusScale = .35f + .65f * collapse;
+        float alpha = collapse * avatar.getAlpha() * photoAlpha;
         geometry.step(bodies, count, held < 0 ? null : bodies[held], seconds, elapsed, motion);
         for (int i = 0; i < count; i++) {
             View model = getChildAt(i);
             ProfileGiftOrbit.Body body = bodies[i];
             // Clamp the whole renderer, including particles, not just its emblem.
-            float scale = 2 * body.radius / Math.max(1, model.getWidth());
-            model.setTranslationX(body.x - model.getWidth() / 2f);
-            model.setTranslationY(body.y - model.getHeight() / 2f);
+            float scale = 2 * body.radius * radiusScale / Math.max(1, model.getWidth());
+            model.setTranslationX(SealOrbitGeometry.collapseCoordinate(cx, geometry.centerX, body.x, collapse) - model.getWidth() / 2f);
+            model.setTranslationY(SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, body.y, collapse) - model.getHeight() / 2f);
             model.setScaleX(scale);
             model.setScaleY(scale);
-            model.setAlpha(reveal * avatar.getAlpha());
+            model.setAlpha(alpha);
             model.setVisibility(VISIBLE);
         }
         canvas.save();
@@ -195,8 +267,10 @@ public final class ProfileSealOrbitView extends ViewGroup {
         // All tinted shells are below the real 3D models and their particles.
         // Never scale the artwork or change its circular hit target.
         for (int i = 0; i < count; i++) {
-            drawBubble(canvas, bodies[i], geometry.bubbles[i], seals.get(i).kind,
-                    reveal * avatar.getAlpha());
+            ProfileGiftOrbit.Body body = bodies[i];
+            drawBubble(canvas, body, geometry.bubbles[i], seals.get(i).kind, alpha,
+                    SealOrbitGeometry.collapseCoordinate(cx, geometry.centerX, body.x, collapse),
+                    SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, body.y, collapse), radiusScale);
         }
         super.dispatchDraw(canvas);
         canvas.restore();
@@ -220,13 +294,14 @@ public final class ProfileSealOrbitView extends ViewGroup {
     }
 
     private void drawBubble(Canvas canvas, ProfileGiftOrbit.Body body, SealOrbitGeometry.Bubble bubble,
-                            SupporterBadge.Kind kind, float alpha) {
+                            SupporterBadge.Kind kind, float alpha, float x, float y, float scale) {
         // The largest stretched extent, including stroke, stays within the
         // physical body. The shell can squash without pushing through walls.
         float radius = body.radius * .89f;
         float rx = radius * bubble.along(), ry = radius * bubble.across();
         canvas.save();
-        canvas.translate(body.x, body.y);
+        canvas.translate(x, y);
+        canvas.scale(scale, scale);
         canvas.rotate(bubble.angle);
         bubblePaint.setColor(bubbleColor(kind));
         bubblePaint.setStyle(Paint.Style.FILL);
@@ -249,6 +324,10 @@ public final class ProfileSealOrbitView extends ViewGroup {
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        // If a proof expired during a gesture, release the cached touch safely.
+        boolean hadTouch = held >= 0;
+        refreshExpiredOwnership();
+        if (hadTouch && held < 0 && event.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             finishTouch(false, false);

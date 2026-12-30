@@ -169,8 +169,8 @@ public final class SealCollectionActivity extends BaseFragment {
         content.addView(countLabel, ExpressiveStyle.row(-1, -2, 0, 6));
         addRefreshRow(context);
         if (own()) {
-            TextView info = ExpressiveStyle.label(context, tr("В чатах видна главная печать. В профиле можно носить до четырёх одновременно. Выбирай кнопкой «В профиле». Выбор сохраняется для аккаунта.",
-                    "Your main seal appears in chats. Wear up to four using the In profile button. Choices are saved for your account."), 14, colors.secondary, false);
+            TextView info = ExpressiveStyle.label(context, tr("Главная печать видна в чатах и рядом с именем в профиле. Можно добавить ещё до трёх печатей. Выбор витрины и печатей вокруг аватара независим.",
+                    "Your main seal appears in chats and beside your profile name. Add up to three more seals. Showcase and avatar orbit choices are independent."), 14, colors.secondary, false);
             content.addView(info, ExpressiveStyle.row(-1, -2, 0, 10));
             slotLabel = ExpressiveStyle.label(context, tr("В профиле: ", "In profile: ")
                     + (transferReady ? profile.size() + " / " + BadgesRepository.MAX_PROFILE_SEALS
@@ -299,8 +299,9 @@ public final class SealCollectionActivity extends BaseFragment {
             case "http_403" -> tr("Печати: доступ к серверу отклонён", "Seals: server access denied");
             case "transfer_unavailable" -> tr("Печати: сервис владения недоступен", "Seals: ownership service unavailable");
             case "catalogue_unavailable" -> tr("Печати: каталог недоступен", "Seals: catalogue unavailable");
+            case "catalogue_mismatch" -> tr("Печати: версии каталога не совпали", "Seals: catalogue versions differ");
             case "server" -> tr("Печати: ошибка сервера", "Seals: server error");
-            default -> tr("Владение не подтверждено", "Ownership not verified");
+            default -> tr("Передаваемые печати не подтверждены", "Transferable seals not verified");
         };
     }
 
@@ -649,12 +650,13 @@ public final class SealCollectionActivity extends BaseFragment {
                 tile.addView(wear, ExpressiveStyle.row(-1, -2, 0, 6));
             }
             boolean inProfile = shownProfile.contains(badge);
-            TextView profile = button(context, inProfile ? tr("В профиле", "In profile") :
+            TextView profile = button(context, main ? tr("Главная · в профиле", "Main · in profile") : inProfile ? tr("В профиле", "In profile") :
                     tr("В профиль", "Wear in profile"), inProfile);
             profile.setSelected(inProfile);
-            profile.setContentDescription(inProfile ? tr("Убрать из профиля", "Remove from profile") :
+            profile.setContentDescription(main ? tr("Главная печать всегда в профиле", "Main seal stays in profile") : inProfile ? tr("Убрать из профиля", "Remove from profile") :
                     tr("Добавить в профиль", "Add to profile"));
-            profile.setOnClickListener(v -> toggleProfile(badge));
+            if (!main) profile.setOnClickListener(v -> toggleProfile(badge));
+            else profile.setClickable(false);
             tile.addView(profile, ExpressiveStyle.row(-1, -2, 0, 6));
             if (SealTransferProof.configured() && SealTransferProof.transferable(badge) && transferUi != null) {
                 TextView gift = button(context, tr("Подарить", "Gift"), false);
@@ -704,6 +706,7 @@ public final class SealCollectionActivity extends BaseFragment {
         if (busy || !own() || peer() == null || !badge.equals(BadgesRepository.INSTANCE.collectibleOf(owner, badge.kind.displayId))) return;
         withSession(() -> {
             if (!transferReadyForChoice() || busy || !own() || peer() == null || !badge.equals(BadgesRepository.INSTANCE.collectibleOf(owner, badge.kind.displayId))) return;
+            if (badge.equals(BadgesRepository.INSTANCE.firstCollectible(owner))) return;
             ArrayList<SupporterBadge> selected = new ArrayList<>(BadgesRepository.INSTANCE.profileCollectionOf(owner));
             if (!selected.remove(badge)) {
                 if (selected.size() >= BadgesRepository.MAX_PROFILE_SEALS) {

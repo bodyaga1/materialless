@@ -58,6 +58,16 @@ public class Harness {
         check(s.id.equals("new"), "new explicit grant");
         check(s.complete(false, "old", t) == s, "stale earlier token ignored");
         check(InstallStatsState.fresh().decline().id == null, "declining generates nothing");
+        java.io.File marker = InstallStatsState.promptMarker(new java.io.File(args[0]));
+        check(InstallStatsState.fresh().needsConsentPrompt(marker), "no marker on a new installation");
+        check(!InstallStatsState.promptRecorded(marker), "showing the dialog cannot record a choice");
+        InstallStatsState.rememberPromptChoice(marker);
+        check(marker.length() == 0 && InstallStatsState.promptRecorded(marker), "only empty choice marker is stored");
+        check(!InstallStatsState.fresh().needsConsentPrompt(marker), "new process/changed origin doesn't repeat prompt");
+        check(!InstallStatsState.fresh().eligible(t, true), "choice marker cannot grant reporting");
+        check(InstallStatsState.fresh().grant("manual").eligible(t, true), "marker does not block manual opt-in");
+        InstallStatsState.rememberPromptChoice(marker);
+        check(InstallStatsState.promptRecorded(marker), "idempotent marker creation");
     }
 }
 """
@@ -66,7 +76,7 @@ public class Harness {
             source = path / "Harness.java"
             source.write_text(harness)
             subprocess.run(["javac", "-d", temp, str(PACKAGE / "InstallStatsState.java"), str(source)], check=True)
-            subprocess.run(["java", "-cp", temp, "app.exteraless.stats.Harness"], check=True)
+            subprocess.run(["java", "-cp", temp, "app.exteraless.stats.Harness", temp], check=True)
 
     def test_network_and_consent_boundaries(self):
         source = (PACKAGE / "ActiveInstallStats.java").read_text()
@@ -97,6 +107,8 @@ public class Harness {
             "state.complete(deletion, id",
             "heartbeatCall.cancel()",
             "revocation.createNewFile()",
+            "state.needsConsentPrompt(promptMarker)",
+            "InstallStatsState.rememberPromptChoice(promptMarker)",
         ):
             self.assertIn(required, source)
         for forbidden in ("UserConfig", "SharedPreferences", "Settings.Secure", "FileLog", "android_id", "TelegramId"):

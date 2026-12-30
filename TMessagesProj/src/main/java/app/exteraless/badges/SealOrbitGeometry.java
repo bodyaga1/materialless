@@ -8,7 +8,6 @@ final class SealOrbitGeometry {
     static final double PERIOD_SECONDS = 12.0;
     float centerX, centerY, radiusX, radiusY, halfSize;
     float left, right, top, bottom;
-    private final ProfileGiftOrbit.Body portrait = new ProfileGiftOrbit.Body();
     final Bubble[] bubbles = new Bubble[MAX_SEALS];
 
     SealOrbitGeometry() {
@@ -105,17 +104,29 @@ final class SealOrbitGeometry {
         float halfX = (right - left) * .5f - gap;
         float halfY = (bottom - top) * .5f - gap;
         float available = Math.min(halfX, halfY);
-        portrait.x = centerX;
-        portrait.y = centerY;
-        portrait.radius = Math.min(width, height) * .24f;
-        portrait.vx = portrait.vy = 0;
         // Scale crowded miniature models to fit a collision lane, rather than clipping
         // models offscreen or hiding arbitrary members of the owner's ordered selection.
         float packing = count <= 2 ? 2f : 1f + 1f / (float) Math.sin(Math.PI / count);
-        halfSize = Math.min(maxHalfSize, Math.min(available * .94f / packing, (available - portrait.radius) * .48f));
+        halfSize = Math.min(maxHalfSize, available * .94f / packing);
         radiusX = Math.min(width * 1.15f, halfX - halfSize);
         radiusY = Math.min(height * .62f, halfY - halfSize);
-        return halfSize >= gap * 3f && radiusX >= portrait.radius + halfSize && radiusY >= portrait.radius + halfSize;
+        return halfSize >= gap * 3f && radiusX > 0 && radiusY > 0;
+    }
+
+    /** Same open/closed interval as profile premium-emoji backgrounds, eased continuously. */
+    static float collapseProgress(float diff) {
+        float t = Math.max(0f, Math.min(1f, (diff / .85f - .2f) / .8f));
+        return t * t * (3f - 2f * t);
+    }
+
+    /** Entry has its own clock: a delayed ownership proof or tab switch starts at zero. */
+    static float entryProgress(float elapsedSeconds) {
+        float t = Math.max(0f, Math.min(1f, elapsedSeconds / .36f));
+        return t * t * (3f - 2f * t);
+    }
+
+    static float collapseCoordinate(float avatarCenter, float openCenter, float coordinate, float progress) {
+        return avatarCenter + (coordinate - openCenter) * progress;
     }
 
     double phase(double seconds, int index, int count) {
@@ -139,7 +150,8 @@ final class SealOrbitGeometry {
             }
         }
         // A few inexpensive solver passes keep eight elastic bodies in the visible lane.
-        // The portrait acts as an immovable obstacle so the central avatar tap stays accessible.
+        // The avatar is drawn above this layer, but is not a physical obstacle.
+        // A held seal can pass freely underneath it; only seals and walls collide.
         for (int iteration = 0; iteration < 4; iteration++) {
             for (int i = 0; i < count; i++) {
                 ProfileGiftOrbit.Body a = bodies[i];
@@ -147,8 +159,6 @@ final class SealOrbitGeometry {
                     if (motion) contact(a, bodies[j], bubbles[i], bubbles[j]);
                     ProfileGiftOrbit.collide(a, bodies[j], held);
                 }
-                if (motion) contact(a, portrait, bubbles[i], null);
-                ProfileGiftOrbit.collide(a, portrait, portrait);
                 if (motion) wallContact(a, bubbles[i]);
                 a.contain(left, right, top, bottom);
             }

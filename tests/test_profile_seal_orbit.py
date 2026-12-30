@@ -37,10 +37,15 @@ public class OrbitProbe {
                 for (ProfileGiftOrbit.Body a : bodies) {
                     check(Float.isFinite(a.x) && Float.isFinite(a.y));
                     check(a.x-a.radius>=l-.02 && a.x+a.radius<=r+.02 && a.y-a.radius>=t-.02 && a.y+a.radius<=b+.02);
-                    // The lane's solid avatar obstacle keeps body centers away from the face.
-                    check(Math.hypot((a.x-g.centerX)/s, (a.y-g.centerY)/s) >= .24);
                 }
             }
+            // The held seal freely crosses the avatar center and never bounces off its frame.
+            ProfileGiftOrbit.Body across=bodies[0];
+            float midX=Math.max(l+across.radius,Math.min(r-across.radius,g.centerX));
+            float midY=Math.max(t+across.radius,Math.min(b-across.radius,g.centerY));
+            across.x=midX; across.y=midY;
+            g.step(bodies,count,across,0,.016f,true);
+            check(Math.abs(across.x-midX)<.01 && Math.abs(across.y-midY)<.01);
             g.step(bodies,count,null,0,0,false);
             for (ProfileGiftOrbit.Body a : bodies) check(a.vx==0 && a.vy==0);
         }
@@ -57,6 +62,29 @@ public class OrbitProbe {
                 fit((w-inset-s)*d,y*d,s*d,12*d,3*d,(w-12)*d,158*d,d);
             }
         }
+        // Scroll-linked collapse is reversible and follows the actual moving
+        // avatar even while the solver's full-size playfield remains fixed.
+        for (int step=0;step<=100;step++) {
+            float diff=step/100f;
+            float progress=SealOrbitGeometry.collapseProgress(diff);
+            float actualCenter=210*diff+65*(1-diff);
+            float position=SealOrbitGeometry.collapseCoordinate(actualCenter,210,310,progress);
+            check(position>=actualCenter && position<=actualCenter+100);
+            if(step>0) check(progress>=SealOrbitGeometry.collapseProgress((step-1)/100f));
+            if(step<=17) check(Math.abs(position-actualCenter)<.001f);
+            if(step>=85) check(Math.abs(position-actualCenter-100)<.001f);
+            for (float dx : new float[]{-180,-50,0,50,180}) {
+                float x=SealOrbitGeometry.collapseCoordinate(actualCenter,210,210+dx,progress);
+                check(Math.abs(x-actualCenter)<=Math.abs(dx)+.001f);
+            }
+        }
+        // Entry is slow enough to remain visible, eased and exact at the endpoints.
+        check(SealOrbitGeometry.entryProgress(0)==0 && SealOrbitGeometry.entryProgress(.36f)==1);
+        for(int i=1;i<=360;i++) {
+            float prev=SealOrbitGeometry.entryProgress((i-1)/1000f), next=SealOrbitGeometry.entryProgress(i/1000f);
+            check(next>=prev && next-prev<.005f);
+        }
+        check(SealOrbitGeometry.entryProgress(.09f)<.2f && SealOrbitGeometry.entryProgress(.27f)>.8f);
         SealOrbitGeometry g=new SealOrbitGeometry();
         check(!g.fit(0,0,20,20,0,11,10,12,24,2,8));
         // The visual shell follows both bodies' actual contact normal while
@@ -110,7 +138,7 @@ public class OrbitProbe {
 
 
 def test_live_profile_layer_routes_only_seal_touches_and_real_models():
-    assert PROFILE.index('avatarContainer2.addView(storyView') < PROFILE.index('avatarContainer2.addView(sealOrbitView')
+    assert 'avatarContainer2.addView(sealOrbitView, avatarContainer2.indexOfChild(avatarGooey),' in PROFILE
     assert PROFILE.index('avatarContainer2.addView(sealOrbitView') < PROFILE.index('ratingView.bringToFront()')
     assert 'sealOrbitView.hasActiveSealTouch()' in PROFILE
     assert 'setClickable(false)' in RENDERER and 'IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS' in RENDERER
@@ -119,28 +147,69 @@ def test_live_profile_layer_routes_only_seal_touches_and_real_models():
     assert 'model.setContinuousShowcase(true)' in RENDERER
     assert 'addListener(listener)' in java_block(RENDERER, 'protected void onAttachedToWindow()')
     assert 'removeListener(listener)' in java_block(RENDERER, 'protected void onDetachedFromWindow()')
-    render = java_block(RENDERER, 'private boolean canRender()')
-    assert 'transferOwnershipReady()' in render and 'isShown()' in render and 'active' in render
+    render = java_block(RENDERER, 'private boolean hasRenderableSeals()')
+    assert 'transferOwnershipReady()' not in render and 'isShown()' in render and 'active' in render
+    expiry = java_block(RENDERER, 'private void refreshExpiredOwnership()')
+    assert 'SealTransferProof.transferable(seal)' in expiry and 'transferOwnershipReady()' in expiry
+    assert 'refresh();' in expiry
+    refresh = java_block(RENDERER, 'private void refresh()')
+    assert 'BadgesRepository.INSTANCE.orbitSealsOf(peer)' in refresh
+    assert 'survivors.retainAll(next)' in refresh and 'survivors.equals(next)' in refresh
+    assert refresh.index('removeViewAt(i)') < refresh.index('hideBodies()')
+    assert 'System.arraycopy(bodies' in refresh and 'System.arraycopy(geometry.bubbles' in refresh
     draw = java_block(RENDERER, 'protected void dispatchDraw(Canvas canvas)')
+    assert draw.index('refreshExpiredOwnership()') < draw.index('if (!hasRenderableSeals())')
     assert 'MaterialMotion.enabled()' in draw and 'geometry.step(bodies' in draw and 'super.dispatchDraw(canvas)' in draw
     assert 'if (motion) postInvalidateOnAnimation()' in draw
     touch = java_block(RENDERER, 'public boolean dispatchTouchEvent(MotionEvent event)')
+    assert touch.index('refreshExpiredOwnership()') < touch.index('int action')
+    assert 'if (hadTouch && held < 0' in touch
     assert 'if (index < 0) return false' in touch and 'requestDisallowInterceptTouchEvent(true)' in touch
     assert 'velocity.computeCurrentVelocity' in touch and 'finishTouch(true, !dragging)' in touch
-    hide = java_block(RENDERER, 'private void hideBodies()')
+    hide = java_block(RENDERER, 'private void hideBodiesForCollapse()')
     assert 'finishTouch(false, false)' in hide and 'setVisibility(INVISIBLE)' in hide
     assert 'sealOrbitView.setActive(fullyVisible && !isPaused() && !profilePhotoViewerOpen)' in java_block(PROFILE, 'private void updateCoverMotion()')
     geometry = java_block(PROFILE, 'private void updateActionsPosition()')
-    assert 'photo || searchMode || openAnimationInProgress || profileAvatarLayoutAnimator != null' in geometry
-    assert 'sealOrbitView.setGeometry(newTop, bottom - dp(74), nameTextView.getY(), profileTextPosition(), reveal)' in geometry
+    assert 'searchMode || openAnimationInProgress || profileAvatarLayoutAnimator != null' in geometry
+    assert 'photo || searchMode' not in geometry
+    assert 'ExpressiveProfile.photoPatternAlpha(currentExpandAnimatorValue)' in geometry
+    assert 'expandedTop, size, reveal, photoAlpha, photo)' in geometry
+    assert 'sealOrbitView.setGeometry(newTop, bottom - dp(74), expandedBottom,' in geometry
+    assert '? 0f : calculateHeaderExtraDiff()' in geometry
+    assert 'ExpressiveProfile.portraitLeft(width, size, profileAvatarPosition)' in geometry
+    assert 'ready = reveal >= 1f && entry >= 1f && !photoTransition' in draw
+    assert 'boolean useLiveAvatar = reveal >= 1f && !photoTransition' in draw
+    assert 'float alpha = collapse * avatar.getAlpha() * photoAlpha;' in draw
+    assert 'photoTransition ? geometry.centerX' in draw and 'photoTransition ? geometry.centerY' in draw
+    assert 'entryElapsed = motion ? Math.min(.36f, entryElapsed + elapsed) : .36f' in draw
+    assert 'collapseProgress(reveal) * entry' in draw
+    assert 'entryElapsed = 0' in java_block(RENDERER, 'private void hideBodies()')
+    assert 'entryElapsed' not in hide
+    assert 'hideBodies()' in java_block(RENDERER, 'private void refresh()')
+    assert 'hideBodies()' in java_block(RENDERER, 'public void setActive(boolean value)')
+    assert 'hideBodiesForCollapse()' in java_block(RENDERER, 'public void setGeometry(')
+    assert 'if (!hasRenderableSeals())' in draw
+    assert 'geometry.fit(fitX, fitY, fitW, fitH' in draw
+    assert 'Math.min(expandedBottom + dpf2(24), getHeight())' in draw
+    assert 'collapseCoordinate(cx, geometry.centerX, body.x, collapse)' in draw
+    assert 'collapseCoordinate(cy, geometry.centerY, body.y, collapse)' in draw
+    assert 'radiusScale = .35f + .65f * collapse' in draw
+    setter = java_block(RENDERER, 'public void setGeometry(')
+    assert 'else if (reveal < 1f || photoTransition)' in setter and 'finishTouch(false, false)' in setter
+    assert 'photoAlpha <= 0f) hideBodiesForCollapse()' in setter
+    can_render = java_block(RENDERER, 'private boolean canRender()')
+    assert 'photoAlpha > 0f' in can_render and 'avatar.isShown()' in can_render
+    # The actual animation callback drives the geometry every frame.
+    assert 'updateActionsPosition()' in java_block(PROFILE, 'private void setAvatarExpandProgress(')
 
 def test_bubbles_tinted_and_drawn_below_unmodified_models():
     draw = java_block(RENDERER, 'protected void dispatchDraw(Canvas canvas)')
-    assert draw.index('canvas.clipRect(left, top, right, bottom)') < draw.index('drawBubble(canvas, bodies[i]') < draw.index('super.dispatchDraw(canvas)')
+    assert draw.index('canvas.clipRect(left, top, right, bottom)') < draw.index('drawBubble(canvas, body,') < draw.index('super.dispatchDraw(canvas)')
     assert 'model.setScaleX(scale)' in draw and 'model.setScaleY(scale)' in draw
     color = java_block(RENDERER, 'private static int bubbleColor(')
     assert color.count('case ') == 11
     bubble = java_block(RENDERER, 'private void drawBubble(')
+    assert 'canvas.translate(x, y)' in bubble and 'canvas.scale(scale, scale)' in bubble
     assert 'canvas.rotate(bubble.angle)' in bubble and 'bubble.along()' in bubble and 'bubble.across()' in bubble
     assert 'setAlpha(Math.round(72 * alpha))' in bubble
-    assert 'geometry.resetBubbles()' in java_block(RENDERER, 'private void hideBodies()')
+    assert 'geometry.resetBubbles()' in java_block(RENDERER, 'private void hideBodiesForCollapse()')

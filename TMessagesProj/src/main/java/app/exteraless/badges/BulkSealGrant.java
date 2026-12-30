@@ -39,14 +39,27 @@ final class BulkSealGrant {
     private final CheckBoxCell approval;
     private CheckBoxCell evidence;
     private final TextView message, confirm;
+    private final boolean explicitSelection;
+    private final boolean blockedSelection;
     private List<SupporterBadge> staged;
     private boolean publishing;
 
     private record NumberRow(SupporterBadge.Kind kind, EditTextBoldCursor field, TextView error) {}
 
     static void show(BaseFragment f, Context context, int account, long operator, long id) {
+        show(f, context, account, operator, id, null);
+    }
+
+    static void showSelected(BaseFragment f, Context context, int account, long operator, long id,
+                             List<SupporterBadge.Kind> selected) {
+        if (selected == null || selected.isEmpty()) return;
+        show(f, context, account, operator, id, List.copyOf(selected));
+    }
+
+    private static void show(BaseFragment f, Context context, int account, long operator, long id,
+                             List<SupporterBadge.Kind> selected) {
         if (!BadgeGrant.sameGrantContext(f, context, account, operator, id)) return;
-        BulkSealGrant dialog = new BulkSealGrant(f, context, account, operator, id);
+        BulkSealGrant dialog = new BulkSealGrant(f, context, account, operator, id, selected);
         BadgesRepository.Listener listener = dialog::update;
         if (f.showDialog(dialog.sheet, d -> dialog.repo.removeListener(listener)) != null) {
             dialog.repo.addListener(listener);
@@ -56,14 +69,18 @@ final class BulkSealGrant {
 
     private static String tr(String ru, String en) { return FloatingDockConfig.tr(ru, en); }
 
-    private BulkSealGrant(BaseFragment f, Context context, int account, long operator, long id) {
+    private BulkSealGrant(BaseFragment f, Context context, int account, long operator, long id,
+                          List<SupporterBadge.Kind> selected) {
         fragment = f;
         this.context = context;
         this.account = account;
         this.operator = operator;
         target = id;
+        explicitSelection = selected != null;
         colors = new ExpressiveStyle(f.getResourceProvider());
-        sheet = new ExpressiveActionSheet(context, f.getResourceProvider(), tr("Выдать все печати", "Issue all seals"), true);
+        sheet = new ExpressiveActionSheet(context, f.getResourceProvider(), explicitSelection
+                ? tr("Выдать выбранные печати", "Issue selected seals") : tr("Выдать все печати", "Issue all seals"), true);
+        sheet.prioritizeContentScrolling();
         sheet.addSubtitle(BadgeGrant.title(f, id) + " · Telegram ID " + id);
         sheet.addContentView(ExpressiveStyle.label(context, tr(
                 "У каждого вида свой свободный номер. Можно изменить номера перед выдачей. Уже имеющиеся печати не заменяются.",
@@ -73,6 +90,7 @@ final class BulkSealGrant {
         int free = BadgesRepository.MAX_BADGES - BadgesRepository.legacyBadgeCount(repo.get(id));
         ArrayList<String> skipped = new ArrayList<>();
         for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
+            if (explicitSelection && !selected.contains(kind)) continue;
             int number = kind == SupporterBadge.Kind.TREE && NewYearClaims.configured()
                     ? 0 : repo.nextFreeSealNumber(kind);
             BadgesRepository.SealGrantStatus status = kind == SupporterBadge.Kind.TREE && NewYearClaims.configured() && id != operator
@@ -99,6 +117,7 @@ final class BulkSealGrant {
                 });
             }
         }
+        blockedSelection = explicitSelection && rows.size() != selected.size();
         if (target == operator && !rows.isEmpty()) {
             TextView useZero = ExpressiveStyle.label(context, tr("Поставить доступные номера #0000", "Use available #0000 serials"),
                     15, colors.primary, true);
@@ -202,10 +221,13 @@ final class BulkSealGrant {
     /** Validate every visible selection before showing or executing the confirmation. */
     private List<SupporterBadge> plan() {
         ArrayList<SupporterBadge> result = new ArrayList<>();
-        boolean valid = true;
+        boolean valid = !blockedSelection;
         int free = BadgesRepository.MAX_BADGES - BadgesRepository.legacyBadgeCount(repo.get(target));
         for (NumberRow row : rows) {
-            if (row.kind == SupporterBadge.Kind.PIONEER && !pioneerConfirmed()) continue;
+            if (row.kind == SupporterBadge.Kind.PIONEER && !pioneerConfirmed()) {
+                if (explicitSelection) valid = false;
+                continue;
+            }
             int number;
             try { number = BadgeGrant.sealNumber(row.field.getText().toString()); }
             catch (IllegalArgumentException ex) { number = -1; }
@@ -236,7 +258,8 @@ final class BulkSealGrant {
         if (staged != null || publishing) return;
         List<SupporterBadge> selected = plan();
         int count = selected == null ? 0 : selected.size();
-        message.setText(selected == null ? tr("Проверь номера и доступность печатей.", "Check serial numbers and eligibility.")
+        message.setText(blockedSelection ? tr("Не все выбранные печати доступны. Вернись к выбору.", "Not all selected seals are eligible. Return to selection.")
+                : selected == null ? tr("Проверь номера, доступность печатей и подтверждение раннего участия, если выбран «Первопроходец».", "Check serial numbers, eligibility and early participation evidence if Pioneer is selected.")
                 : count == 0 ? tr("Нет доступных печатей для выдачи.", "No eligible seals to issue.")
                 : tr("Будет выдано: ", "Will issue: ") + count);
         confirm.setText(tr("Выдать", "Issue") + (count > 0 ? " · " + count : ""));

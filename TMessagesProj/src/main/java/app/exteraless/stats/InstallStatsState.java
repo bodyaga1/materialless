@@ -1,5 +1,8 @@
 package app.exteraless.stats;
 
+import java.io.File;
+import java.io.IOException;
+
 /** Local, installation-scoped state. All transitions are guarded by the caller's lock. */
 final class InstallStatsState {
     static final long DAY = 24 * 60 * 60 * 1000L;
@@ -28,6 +31,32 @@ final class InstallStatsState {
 
     boolean needsConsentPrompt() {
         return promptVersion < PROMPT_VERSION && !pending();
+    }
+
+    boolean needsConsentPrompt(File marker) {
+        return needsConsentPrompt() && !promptRecorded(marker);
+    }
+
+    /** The installation-only marker records that a choice was made, never what choice. */
+    static File promptMarker(File directory) {
+        return new File(directory, "active_installs.prompt_" + PROMPT_VERSION);
+    }
+
+    static boolean promptRecorded(File marker) {
+        try {
+            return marker.isFile();
+        } catch (SecurityException ignored) {
+            return false;
+        }
+    }
+
+    static void rememberPromptChoice(File marker) {
+        try {
+            // Atomic creation of an empty file: no identifier, no account, no network.
+            if (!promptRecorded(marker)) marker.createNewFile();
+        } catch (IOException | SecurityException ignored) {
+            // The same version is also recorded in the atomic consent state.
+        }
     }
 
     private InstallStatsState recordChoice() {

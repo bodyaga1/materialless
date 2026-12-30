@@ -26,7 +26,7 @@ def test_both_grant_entry_points_use_themed_numeric_sheet_and_preserve_explicit_
     assert "if (kind == SupporterBadge.Kind.TREE && NewYearClaims.configured() && operator != id) continue;" in picker
     assert "openSealPrompt(f, context, account, operator, id, kind)" in picker
     assert "SupporterSealDrawable.thumbnail(context, kind)" in picker
-    assert "sheet.addPreviewAction(SupporterSheet.kindName(kind), preview," in picker
+    assert "sheet.addSelectablePreviewAction(SupporterSheet.kindName(kind), preview," in picker
     assert "preview.setFilterBitmap(true)" in picker
     typed_rows = java_block(picker, "for (SupporterBadge.Kind kind : SupporterBadge.Kind.values())")
     assert "R.drawable.msg_gift_premium" not in typed_rows and "R.drawable.msg_emoji_gem" not in typed_rows
@@ -159,7 +159,23 @@ def test_two_choice_menu_routes_every_kind_and_rechecks_original_account(tmp_pat
                 Object getResourceProvider(){return null;}
                 void showDialog(ExpressiveActionSheet s){sheet=s;}
             }
+            static class TextView {
+                String text;
+                boolean enabled = true;
+                void setText(String s){text=s;}
+                void setEnabled(boolean v){enabled=v;}
+                void setAlpha(float v){}
+            }
+            static class CheckBox {
+                java.util.function.BiConsumer<CheckBox,Boolean> listener;
+                void setOnCheckedChangeListener(java.util.function.BiConsumer<CheckBox,Boolean> l){listener=l;}
+                void setChecked(boolean value){listener.accept(this,value);}
+            }
             static class ExpressiveActionSheet {
+                Map<CharSequence,CheckBox> checks=new LinkedHashMap<>();
+                TextView selectedAction;
+                boolean scrolling;
+                void prioritizeContentScrolling(){scrolling=true;}
                 Map<CharSequence,Runnable> items=new LinkedHashMap<>();
                 Map<CharSequence,BitmapDrawable> previews=new LinkedHashMap<>();
                 ExpressiveActionSheet(Context c,Object resources,CharSequence title){}
@@ -168,9 +184,17 @@ def test_two_choice_menu_routes_every_kind_and_rechecks_original_account(tmp_pat
                     if(items.put(title,action)!=null)throw new AssertionError("Duplicate action");
                 }
                 void addPrimaryAction(CharSequence title,int icon,Runnable action){addAction(title,icon,false,action);}
-                void addPreviewAction(CharSequence title,BitmapDrawable preview,Runnable action) {
+                CheckBox addSelectablePreviewAction(CharSequence title,BitmapDrawable preview,Runnable action) {
                     if(previews.put(title,preview)!=null)throw new AssertionError("Duplicate preview");
                     addAction(title,0,false,action);
+                    CheckBox box=new CheckBox();
+                    checks.put(title,box);
+                    return box;
+                }
+                TextView addSelectionAction(CharSequence title,int icon,Runnable action) {
+                    selectedAction=new TextView();
+                    addAction(title,icon,false,action);
+                    return selectedAction;
                 }
             }
             static class R {static class drawable { static final int msg_emoji_gem=1,msg_gift_premium=2,msg_delete=3; }}
@@ -197,7 +221,12 @@ def test_two_choice_menu_routes_every_kind_and_rechecks_original_account(tmp_pat
             static int revoked;
             static class BulkSealGrant {
                 static void show(BaseFragment f, Context c, int account, long operator, long id){target=id;bulk++;}
+                static void showSelected(BaseFragment f, Context c, int account, long operator,long id,List<SupporterBadge.Kind> kinds){
+                    target=id; selectedBulk=List.copyOf(kinds); selectedCalls++;
+                }
             }
+            static List<SupporterBadge.Kind> selectedBulk;
+            static int selectedCalls;
             static int bulk;
             static class NewYearClaims {
                 static boolean enabled=false;
@@ -226,7 +255,9 @@ def test_two_choice_menu_routes_every_kind_and_rechecks_original_account(tmp_pat
                 for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
                     show(f,99);
                     f.sheet.items.get("Выдать печать").run();
-                    check(f.sheet.items.size()==SupporterBadge.Kind.values().length+1);
+                    check(f.sheet.items.size()==SupporterBadge.Kind.values().length+2);
+                    check(f.sheet.scrolling && !f.sheet.selectedAction.enabled);
+                    check(f.sheet.checks.size()==SupporterBadge.Kind.values().length);
                     check(f.sheet.previews.size()==SupporterBadge.Kind.values().length);
                     f.sheet.items.get("Выдать все печати").run();
                     check(bulk>0 && target==99);
@@ -237,6 +268,27 @@ def test_two_choice_menu_routes_every_kind_and_rechecks_original_account(tmp_pat
                     if(kind==SupporterBadge.Kind.PIONEER)check(pioneer==1&&selected==null);
                     else check(pioneer==0&&selected==kind);
                 }
+                show(f,99); f.sheet.items.get("Выдать печать").run();
+                ExpressiveActionSheet chooser=f.sheet;
+                chooser.items.get("Выдать выбранные").run();
+                check(selectedCalls==0);
+                chooser.checks.get("ORBIT").setChecked(true);
+                chooser.checks.get("PIONEER").setChecked(true);
+                check(chooser.selectedAction.enabled && chooser.selectedAction.text.endsWith(" · 2"));
+                check(f.sheet==chooser && selectedCalls==0);
+                chooser.items.get("Выдать выбранные").run();
+                check(selectedCalls==1 && target==99 && Set.copyOf(selectedBulk).equals(Set.of(SupporterBadge.Kind.ORBIT, SupporterBadge.Kind.PIONEER)));
+                chooser.checks.get("PIONEER").setChecked(false);
+                chooser.items.get("Выдать выбранные").run();
+                check(selectedCalls==2 && selectedBulk.equals(List.of(SupporterBadge.Kind.ORBIT)));
+                UserConfig.operator=12345;
+                chooser.items.get("Выдать выбранные").run();
+                check(selectedCalls==2);
+                UserConfig.operator=54321;
+                chooser.checks.get("ORBIT").setChecked(false);
+                check(!chooser.selectedAction.enabled);
+                chooser.items.get("Выдать выбранные").run();
+                check(selectedCalls==2);
                 BadgesRepository.canRevoke=true;
                 show(f,99); f.sheet.items.get("Выдать печать").run();
                 check(f.sheet.items.containsKey("Забрать все печати"));
@@ -246,7 +298,7 @@ def test_two_choice_menu_routes_every_kind_and_rechecks_original_account(tmp_pat
                 NewYearClaims.enabled=true;
                 show(f,99);
                 f.sheet.items.get("Выдать печать").run();
-                check(!f.sheet.items.containsKey("TREE"));
+                check(!f.sheet.items.containsKey("TREE") && !f.sheet.checks.containsKey("TREE"));
                 show(f,54321);
                 f.sheet.items.get("Выдать печать").run();
                 check(f.sheet.items.containsKey("TREE"));
@@ -319,3 +371,34 @@ def test_bulk_grant_has_explicit_confirmation_and_atomic_publication():
     batch = java_block(repo, "public synchronized boolean grantAllSeals(")
     assert batch.index("checkBulkSealGrant") < batch.index("entries.put")
     assert batch.count("edited();") == 1
+
+
+def test_picker_and_bulk_editor_scroll_via_native_nested_scroll_without_parent_interception():
+    sheet = (ROOT / "app/exteraless/settingslist/ExpressiveActionSheet.java").read_text()
+    bottom_sheet = (ROOT / "org/telegram/ui/ActionBar/BottomSheet.java").read_text()
+    policy = java_block(sheet, "public void prioritizeContentScrolling(")
+    assert "setCanDismissWithSwipe(false)" in policy
+    assert "scroll.setNestedScrollingEnabled(true)" in policy
+    intercept = java_block(bottom_sheet, "public boolean onInterceptTouchEvent(MotionEvent event)")
+    assert "if (canDismissWithSwipe() || canSwipeToBack(event))" in intercept
+    nested = java_block(bottom_sheet, "public void onNestedScroll(@NonNull View target")
+    assert "if (dyUnconsumed != 0)" in nested and "currentTranslation -= dyUnconsumed" in nested
+    assert "sheet.prioritizeContentScrolling()" in java_block(SOURCE, "private static void openSealPicker(")
+    bulk = (ROOT / "app/exteraless/badges/BulkSealGrant.java").read_text()
+    assert "sheet.prioritizeContentScrolling()" in bulk
+
+
+def test_subset_batch_does_not_silently_issue_unselected_or_skip_selected_pioneer():
+    source = (ROOT / "app/exteraless/badges/BulkSealGrant.java").read_text()
+    assert "if (explicitSelection && !selected.contains(kind)) continue;" in source
+    assert "blockedSelection = explicitSelection && rows.size() != selected.size()" in source
+    plan = java_block(source, "private List<SupporterBadge> plan()")
+    assert "boolean valid = !blockedSelection;" in plan
+    assert "if (explicitSelection) valid = false;" in plan
+    assert "return valid ? List.copyOf(result) : null;" in plan
+    sheet = (ROOT / "app/exteraless/settingslist/ExpressiveActionSheet.java").read_text()
+    row = java_block(sheet, "public CheckBox addSelectablePreviewAction(")
+    assert "addPreviewAction(title, preview, action)" in row
+    assert "Gravity.END | Gravity.CENTER_VERTICAL" in row
+    assert "item.addView(check" in row
+    assert "dismiss()" not in row

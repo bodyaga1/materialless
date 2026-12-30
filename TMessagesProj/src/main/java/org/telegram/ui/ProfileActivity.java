@@ -6513,13 +6513,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         avatarContainer2.addView(storyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         // Hit-test only actual orbiting seals; empty space is handled by the portrait/story.
-        // Rating and native NFT gifts retain their existing priority above this layer.
+        // Draw below the portrait so seals disappear behind its actual frame on collapse.
         if (expressiveProfile != null && userId > 0 && !isTopic && !isSettings() && currentEncryptedChat == null) {
             sealOrbitView = new app.exteraless.badges.ProfileSealOrbitView(context, userId, avatarContainer, resourcesProvider, badge -> {
                 TLRPC.User user = getMessagesController().getUser(userId);
                 if (!isFinished && user != null) app.exteraless.badges.SupporterSheet.show(this, user, badge);
             });
-            avatarContainer2.addView(sealOrbitView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            avatarContainer2.addView(sealOrbitView, avatarContainer2.indexOfChild(avatarGooey),
+                    LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         }
         if (expressiveProfile != null) {
             ratingView.bringToFront();
@@ -13657,9 +13658,18 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     openAnimationInProgress ? avatarAnimationProgress : 1f);
             if (giftsView != null) giftsView.setMaterialRow(newTop, bottom - dp(74), photo);
             if (sealOrbitView != null) {
-                float reveal = photo || searchMode || openAnimationInProgress || profileAvatarLayoutAnimator != null
-                        ? 0f : Utilities.clamp01((calculateHeaderExtraDiff() - .8f) / .2f);
-                sealOrbitView.setGeometry(newTop, bottom - dp(74), nameTextView.getY(), profileTextPosition(), reveal);
+                float reveal = searchMode || openAnimationInProgress || profileAvatarLayoutAnimator != null
+                        ? 0f : calculateHeaderExtraDiff();
+                // Inline gallery expansion uses the same continuously animated
+                // opacity as the premium emoji background, independently of scroll.
+                float photoAlpha = ExpressiveProfile.photoPatternAlpha(currentExpandAnimatorValue);
+                int width = listView.getMeasuredWidth();
+                float size = profileAvatarSize(width);
+                float expandedTop = lerp(ExpressiveProfile.portraitTop(width, newTop, getHeaderOnlyExtraHeight(), 1f),
+                        ExpressiveProfile.centeredPortraitTop(newTop), profileCenteredAmount());
+                float expandedBottom = newTop + getHeaderOnlyExtraHeight() + getActionRowSpace() + searchTransitionOffset - dp(74);
+                sealOrbitView.setGeometry(newTop, bottom - dp(74), expandedBottom,
+                        ExpressiveProfile.portraitLeft(width, size, profileAvatarPosition), expandedTop, size, reveal, photoAlpha, photo);
             }
         }
 

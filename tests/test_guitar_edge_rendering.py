@@ -106,7 +106,7 @@ public class GuitarRenderProbe extends ProbeView {
     static class ClaudeModel { boolean hasFailed(){return false;} boolean isReady(){return true;} void pose(float y,float p){} }
     final ClaudeModel claudeModel=null;
     final ClaudeFrames claudeFrames=null;
-    final boolean celebration=false;
+    final boolean celebration=false, thumbnailOnly=false;
     float yaw,pitch;
     int faces;
     GuitarRenderProbe(Kind kind,float[] outline){
@@ -122,6 +122,7 @@ public class GuitarRenderProbe extends ProbeView {
     void drawSnowflakes(Canvas c,float e){}
     void drawCelebration(Canvas c,float e){}
     void drawParticles(Canvas c){}
+    void drawThumbnail(Canvas c,float e){throw new AssertionError("guitar used static thumbnail");}
     void buildOrbit(){}
     void drawOrbit(Canvas c,Path p,boolean b){}
     void drawFace(Canvas c,boolean front){faces++;require(front==(geometry.frontFacing()>0),"face orientation");}

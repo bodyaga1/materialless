@@ -53,7 +53,7 @@ public final class ActiveInstallStats {
             .build();
 
     private static AtomicFile file;
-    private static File revocation;
+    private static File revocation, promptMarker;
     private static InstallStatsState state;
     private static boolean dirty, foreground, queued, countsQueued;
     private static final long COUNTS_TTL_MS = TimeUnit.MINUTES.toMillis(5);
@@ -92,7 +92,7 @@ public final class ActiveInstallStats {
 
     public static boolean needsConsentPrompt() {
         synchronized (LOCK) {
-            return isAvailable() && load() && state.needsConsentPrompt();
+            return isAvailable() && load() && state.needsConsentPrompt(promptMarker);
         }
     }
 
@@ -122,6 +122,8 @@ public final class ActiveInstallStats {
                 dirty = true;
                 try {
                     revocation.createNewFile();
+                    // A durable refusal can be remembered even if the state write fails.
+                    if (revocation.isFile()) InstallStatsState.rememberPromptChoice(promptMarker);
                 } catch (Exception ignored) {
                     // A successful atomic state write also durably revokes consent.
                 }
@@ -174,8 +176,15 @@ public final class ActiveInstallStats {
         if (context == null) return false;
         file = new AtomicFile(new File(context.getNoBackupFilesDir(), "active_installs.json"));
         revocation = new File(context.getNoBackupFilesDir(), "active_installs.revoked");
+        promptMarker = InstallStatsState.promptMarker(context.getNoBackupFilesDir());
         try {
             JSONObject json = new JSONObject(new String(file.readFully(), StandardCharsets.UTF_8));
+            // Preserve a previously recorded choice even if the analytics origin changes.
+            // The marker suppresses the migration prompt only; it is NEVER authorization.
+            int promptVersion = json.optInt("promptVersion", 0);
+            if (promptVersion >= InstallStatsState.PROMPT_VERSION) {
+                InstallStatsState.rememberPromptChoice(promptMarker);
+            }
             // An ID and consent must not migrate to a different analytics operator.
             if (!ORIGIN.equals(json.getString("origin"))) {
                 state = InstallStatsState.fresh();
@@ -189,7 +198,6 @@ public final class ActiveInstallStats {
                     || success < 0 || attempt < 0) return false;
             // The old prompted flag was set before the sheet actually appeared.
             // Every legacy installation is offered the current consent text once.
-            int promptVersion = json.optInt("promptVersion", 0);
             state = new InstallStatsState(consent, Math.max(0, promptVersion), id, success, attempt);
             if (revocation.exists() && state.consent != 0) {
                 state = state.revoked();
@@ -223,6 +231,11 @@ public final class ActiveInstallStats {
             if (!java.util.Arrays.equals(data, file.readFully())) return false;
             state = next;
             dirty = false;
+            // Synchronously persist the UI decision after the durable state write,
+            // before scheduling any heartbeat or deletion request.
+            if (next.promptVersion >= InstallStatsState.PROMPT_VERSION) {
+                InstallStatsState.rememberPromptChoice(promptMarker);
+            }
             return true;
         } catch (Exception ignored) {
             if (out != null) file.failWrite(out);

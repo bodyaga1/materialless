@@ -415,15 +415,25 @@ public final class BadgesRepository {
         return SealShowcases.visible(owned, SealShowcases.choice(id));
     }
 
-    /** Up to four explicitly selected profile seals; the legacy default remains three. */
+    /** The verified main seal stays beside the name, independently of the showcase and orbit. */
     public synchronized List<SupporterBadge> profileCollectionOf(long id) {
         List<SupporterBadge> owned = collectionOf(id);
+        if (owned.isEmpty()) return Collections.emptyList();
+        SupporterBadge main = SealPreferences.preferred(id);
+        if (!owned.contains(main)) main = owned.get(0);
         List<SupporterBadge> selected = SealPreferences.visibleProfile(id);
-        if (selected == null) return Collections.unmodifiableList(new ArrayList<>(owned.subList(0, Math.min(MAX_BADGES, owned.size()))));
+        int limit = selected == null ? MAX_BADGES : MAX_PROFILE_SEALS;
+        if (selected == null) selected = owned;
         ArrayList<SupporterBadge> result = new ArrayList<>();
+        // Preserve the saved order when the main seal already fits; otherwise
+        // reserve its slot without treating orbit/showcase preferences as ownership.
         for (SupporterBadge badge : selected) {
             if (owned.contains(badge) && !result.contains(badge)) result.add(badge);
-            if (result.size() == MAX_PROFILE_SEALS) break;
+            if (result.size() == limit) break;
+        }
+        if (!result.contains(main)) {
+            result.add(0, main);
+            if (result.size() > limit) result.remove(result.size() - 1);
         }
         return Collections.unmodifiableList(result);
     }

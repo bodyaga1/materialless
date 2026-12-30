@@ -13,6 +13,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import android.widget.CheckBox;
 
 import app.exteraless.appearance.FloatingDockConfig;
 import app.exteraless.settingslist.ExpressiveActionSheet;
@@ -92,16 +95,40 @@ public final class BadgeGrant {
         if (!sameGrantContext(f, context, account, operator, id)) return;
         ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, f.getResourceProvider(),
                 tr("Выдать печать", "Issue seal"));
+        sheet.prioritizeContentScrolling();
         sheet.addSubtitle(title(f, id));
         sheet.addPrimaryAction(tr("Выдать все печати", "Issue all seals"), R.drawable.msg_gift_premium,
                 () -> BulkSealGrant.show(f, context, account, operator, id));
+        EnumSet<SupporterBadge.Kind> selection = EnumSet.noneOf(SupporterBadge.Kind.class);
+        ArrayList<CheckBox> checks = new ArrayList<>();
+        ArrayList<SupporterBadge.Kind> kinds = new ArrayList<>();
         for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
             if (kind == SupporterBadge.Kind.TREE && NewYearClaims.configured() && operator != id) continue;
             BitmapDrawable preview = new BitmapDrawable(context.getResources(), SupporterSealDrawable.thumbnail(context, kind));
             preview.setFilterBitmap(true);
-            sheet.addPreviewAction(SupporterSheet.kindName(kind), preview,
-                    () -> openSealPrompt(f, context, account, operator, id, kind));
+            checks.add(sheet.addSelectablePreviewAction(SupporterSheet.kindName(kind), preview,
+                    () -> openSealPrompt(f, context, account, operator, id, kind)));
+            kinds.add(kind);
         }
+        TextView issueSelected = sheet.addSelectionAction(tr("Выдать выбранные", "Issue selected"), R.drawable.msg_gift_premium, () -> {
+            if (!selection.isEmpty() && sameGrantContext(f, context, account, operator, id)) {
+                BulkSealGrant.showSelected(f, context, account, operator, id, List.copyOf(selection));
+            }
+        });
+        Runnable updateSelection = () -> {
+            issueSelected.setText(tr("Выдать выбранные", "Issue selected") + " · " + selection.size());
+            issueSelected.setEnabled(!selection.isEmpty());
+            issueSelected.setAlpha(selection.isEmpty() ? .45f : 1f);
+        };
+        for (int i = 0; i < checks.size(); i++) {
+            SupporterBadge.Kind kind = kinds.get(i);
+            checks.get(i).setOnCheckedChangeListener((button, checked) -> {
+                if (checked) selection.add(kind);
+                else selection.remove(kind);
+                updateSelection.run();
+            });
+        }
+        updateSelection.run();
         BadgesRepository.Entry shown = BadgesRepository.INSTANCE.get(id);
         if (!BadgesRepository.INSTANCE.revocableSeals(shown).isEmpty()) {
             sheet.addAction(tr("Забрать все печати", "Revoke all seals"), R.drawable.msg_delete, true, () -> {

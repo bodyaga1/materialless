@@ -16,11 +16,11 @@ def test_profile_preview_entry_keeps_full_collection_and_card_action():
     assert "presentFragment(new app.exteraless.badges.SealCollectionActivity(userId))" in profile
     bind = java_block(CARD, "public void bind(")
     assert "seals.removeAllViews()" in bind and "for (SupporterBadge badge : visible)" in bind
-    assert "SupporterSealDrawable.artwork(getContext(), badge.kind)" in bind
-    assert "ImageView.ScaleType.FIT_CENTER" in bind and "image.setContentDescription" in bind
+    assert "SupporterSealView.thumbnail(getContext(), badge.kind, resourcesProvider)" in bind
+    assert "image.setContentDescription" in bind
     assert "card.setOnClickListener(v -> open.run())" in bind
     assert "MaterialMotion.pressCard(card, false)" in CARD
-    assert "SupporterSealView" not in CARD
+    assert "new SupporterSealView" not in CARD
     assert "seals = new SealPreview(context)" in CARD
     assert "repo.showcaseOf(owner)" in bind
     assert "MAX_COLUMNS = 4" in CARD
@@ -323,3 +323,45 @@ class ShowcaseChoice {
 """)
     subprocess.run([javac, str(probe)], check=True, timeout=30)
     subprocess.run([java, "-cp", str(tmp_path), "ShowcaseChoice"], check=True, timeout=30)
+
+
+def test_preview_effects_reuse_native_particles_without_mesh_or_touch_capture():
+    view = (JAVA / "app/exteraless/badges/SupporterSealView.java").read_text()
+    factory = java_block(view, "static SupporterSealView thumbnail(")
+    assert "resourcesProvider, true, true" in factory
+    ctor = java_block(view, "private SupporterSealView(Context")
+    for guard in ("thumbnailOnly ? SupporterSealDrawable.thumbnail(context, kind)",
+                  "thumbnailOnly ? null : new float[RINGS][N * 3]",
+                  "thumbnailOnly ? null : SupporterSealDrawable.backside(context, kind)",
+                  "!thumbnailOnly && kind == SupporterBadge.Kind.CLAUDE_ORANGE",
+                  "thumbnailOnly || bitmap == null",
+                  "setClickable(!thumbnailOnly)", "setFocusable(!thumbnailOnly)",
+                  "thumbnailOnly ? 0 : miniature"):
+        assert guard in ctor
+    draw = java_block(view, "protected void onDraw(Canvas canvas)")
+    assert draw.index("updateAmbient()") < draw.index("drawSnowflakes(canvas, extent)")
+    assert draw.index("else drawParticles(canvas)") < draw.index("if (thumbnailOnly)")
+    thumb_branch = java_block(draw, "if (thumbnailOnly)")
+    assert "drawThumbnail(canvas, extent)" in thumb_branch and "return;" in thumb_branch
+    assert draw.index("if (thumbnailOnly)") < draw.index("if (claudeFrames != null)")
+    assert "canvas.drawBitmap(bitmap, null, thumbnailBounds, paint)" in java_block(view, "private void drawThumbnail(")
+    particles = java_block(view, "private void drawParticles(")
+    for symbol in ("GUITAR_YUI", "GUITAR_MIO", "noteGlyph", "CLAUDE_ORANGE", "SUPPORTER_SILVER",
+                   "SUPPORTER_GOLD", "SUPPORTER_DIAMOND", "drawSupporterParticle"):
+        assert symbol in particles
+    assert "!thumbnailOnly" in java_block(view, "private boolean canAutoRotate()")
+    assert "if (thumbnailOnly) return false;" in java_block(view, "public boolean onTouchEvent(")
+    assert "MaterialMotion.enabled()" in java_block(view, "private boolean ambientVisible()")
+    assert "getLocalVisibleRect(visibleRect)" in java_block(view, "private boolean ambientVisible()")
+    assert "(kind != SupporterBadge.Kind.ORBIT || thumbnailOnly) && !particlesEnabled" in java_block(view, "private void updateAmbient()")
+    assert "removeOnPreDrawListener(ambientWakeup)" in java_block(view, "protected void onDetachedFromWindow()")
+
+
+def test_partial_status_only_counts_current_verified_visible_seals():
+    status = java_block(CARD, "private void updateStatus()")
+    assert "!repo.transferOwnershipReady() && repo.showcaseReady()" in status
+    assert "SealShowcases.state() != SealShowcases.State.FAILED" in status
+    assert "boundThumbnails.equals(repo.showcaseOf(boundOwner))" in status
+    assert "boundThumbnails.size()" in status
+    assert "Проверка передач недоступна" in status
+    assert "Проверяем передачи…" in status

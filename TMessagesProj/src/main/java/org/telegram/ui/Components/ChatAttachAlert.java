@@ -5878,7 +5878,47 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         selectedMenuItem.setTranslationX(centerX - selectedMenuItem.getLeft() - selectedMenuItem.getMeasuredWidth() / 2f);
         if (motionItem != null) motionItem.setTranslationY(selectedMenuItem.getTranslationY());
         if (motionHint != null) motionHint.setTranslationY(selectedMenuItem.getTranslationY());
+        alignGallerySelectionHeader();
         return true;
+    }
+
+    private boolean gallerySelectionCapsule;
+    private int gallerySelectionFill;
+
+    /** The selection title and its adjacent menu share one height, radius and theme. */
+    private void alignGallerySelectionHeader() {
+        if (headerView == null || selectedView == null || mediaPreviewView == null || selectedMenuItem == null
+                || !(headerView.getLayoutParams() instanceof FrameLayout.LayoutParams lp)) return;
+        boolean material = app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && avatarPicker == 0 && !storyMediaPicker && !isPhotoPicker && !isPollAttach;
+        int edge = app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
+        int gap = app.exteraless.appearance.ChatHeaderUiHelper.getRightGap();
+        int height = material ? dp(48) : LayoutHelper.WRAP_CONTENT;
+        int left = material ? edge : dp(23);
+        int right = material ? edge + dp(47) + gap : dp(21);
+        if (lp.height != height || lp.leftMargin != left || lp.rightMargin != right) {
+            lp.height = height;
+            lp.leftMargin = left;
+            lp.rightMargin = right;
+            headerView.setLayoutParams(lp);
+        }
+        int fill = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider);
+        if (material != gallerySelectionCapsule || material && gallerySelectionFill != fill) {
+            gallerySelectionCapsule = material;
+            gallerySelectionFill = fill;
+            int inset = (dp(48) - dp(46)) / 2;
+            headerView.setBackground(material ? new InsetDrawable(
+                    Theme.createRoundRectDrawable(dp(23), fill), 0, inset, 0, dp(48) - dp(46) - inset) : null);
+            selectedView.setPaddingRelative(material ? dp(16) : 0, 0, material ? dp(12) : 0, 0);
+            mediaPreviewView.setPaddingRelative(material ? dp(16) : 0, 0, material ? dp(12) : 0, 0);
+        }
+        if (material) {
+            // Both are siblings: use the menu's actual translated bounds, not
+            // an independent fixed title offset. Its visible circle is 46dp.
+            headerView.setTranslationY(selectedMenuItem.getY() - headerView.getTop());
+            if (headerView.getBackground() != null) headerView.getBackground().setAlpha(
+                    Math.round(255f * (1f - actionBar.getAlpha())));
+        }
     }
 
     private void styleGalleryMenu() {
@@ -6098,6 +6138,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         }
         baseSelectedTextViewTranslationY = scrollOffset - dp(25 + finalMove * moveProgress) + offset + currentPanTranslationY + swapOffset - topCommentContainer.getMeasuredHeight() * topCommentContainer.getAlpha();
         headerView.setTranslationY(Math.max(currentPanTranslationY, baseSelectedTextViewTranslationY));
+        alignGallerySelectionHeader();
         topCommentContainer.setTranslationY(Math.max(ActionBar.getCurrentActionBarHeight() + currentPanTranslationY, baseSelectedTextViewTranslationY + dp(26) * headerView.getAlpha() + dp(8)));
         if (captionAbove) {
             updateCommentTextViewPosition();

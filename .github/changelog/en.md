@@ -1,3 +1,35 @@
+## 1.9.4 v24
+
+**Seals and profile**
+- The main verified seal remains beside the name independently of showcase and avatar orbit choices; up to three additional seals can be selected.
+- Avatar seals emerge smoothly from behind the avatar when opening a profile and retract behind it with their bubbles and particles when collapsing it. They also fade out and in with the inline photo expansion and contraction, matching premium background emoji.
+- Seals move freely through the field and under the avatar; inter-seal collisions and wall bounces are preserved.
+- Showcase thumbnails use individual snow, music notes, metallic glints and sparks without additional heavy 3D renderers.
+- Select multiple seals with checkboxes and issue the selected batch with serial validation and confirmation. Fixed scrolling conflicts with swipe-to-dismiss in both grant sheets.
+- Verified non-transferable seals stay in orbit during transfer verification failures; unverified ownership is never substituted. The status distinguishes catalogue mismatch from other verification errors.
+
+**Interface and statistics**
+- The selected photo/video title pill matches the adjacent three-dot button in height, corner radius and theme color.
+- Removed the technical service URL from the consent prompt while retaining the data-processing explanation. The choice is remembered per installation independently of network and account; no repeat prompt after an explicit decision.
+
+- Android build code 1385; Stable remains unchanged. No additional Worker deployment is required.
+
+## 1.9.4-beta.24
+
+**Seals and profile**
+- The main verified seal remains beside the name independently of showcase and avatar orbit choices; up to three additional seals can be selected.
+- Avatar seals emerge smoothly from behind the avatar when opening a profile and retract behind it with their bubbles and particles when collapsing it. They also fade out and in with the inline photo expansion and contraction, matching premium background emoji.
+- Seals move freely through the field and under the avatar; inter-seal collisions and wall bounces are preserved.
+- Showcase thumbnails use individual snow, music notes, metallic glints and sparks without additional heavy 3D renderers.
+- Select multiple seals with checkboxes and issue the selected batch with serial validation and confirmation. Fixed scrolling conflicts with swipe-to-dismiss in both grant sheets.
+- Verified non-transferable seals stay in orbit during transfer verification failures; unverified ownership is never substituted. The status distinguishes catalogue mismatch from other verification errors.
+
+**Interface and statistics**
+- The selected photo/video title pill matches the adjacent three-dot button in height, corner radius and theme color.
+- Removed the technical service URL from the consent prompt while retaining the data-processing explanation. The choice is remembered per installation independently of network and account; no repeat prompt after an explicit decision.
+
+- Android build code 1385; Stable remains unchanged. No additional Worker deployment is required.
+
 ## 1.9.4 v23
 
 **Profiles and seals**

@@ -4,6 +4,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
 import android.content.res.Resources;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -12,6 +13,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.ScrollView;
@@ -28,6 +30,7 @@ import tw.nekomimi.nekogram.ui.icons.IconsResources;
 /** Grouped, scrollable profile actions. Each callback runs after the sheet is dismissed. */
 public final class ExpressiveActionSheet extends BottomSheet {
     private final LinearLayout card;
+    private final ScrollView scroll;
     private final ArrayList<View> actions = new ArrayList<>();
     private final ArrayList<Integer> actionStyles = new ArrayList<>();
     private final ExpressiveStyle colors;
@@ -64,11 +67,18 @@ public final class ExpressiveActionSheet extends BottomSheet {
             heading.setTypeface(Typeface.DEFAULT_BOLD);
             card.addView(heading, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 16));
         }
-        ScrollView scroll = new ScrollView(context);
+        scroll = new ScrollView(context);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(card);
         setCustomView(scroll);
+    }
+
+    /** Native nested scrolling consumes the gesture first. Only the unused drag
+     * at the top reaches BottomSheet, so scrolling back up cannot dismiss it. */
+    public void prioritizeContentScrolling() {
+        setCanDismissWithSwipe(false);
+        scroll.setNestedScrollingEnabled(true);
     }
 
     /** A themed, accessible confirmation with the same equal-width actions as the other sheets. */
@@ -217,6 +227,36 @@ public final class ExpressiveActionSheet extends BottomSheet {
         row.setCompoundDrawablePadding(dp(16));
         preview.setBounds(0, 0, dp(32), dp(32));
         row.setCompoundDrawablesRelative(preview, null, null, null);
+    }
+
+    /** Two independent hit targets: the artwork/label opens one item, the
+     * trailing checkbox selects it without running the action or dismissing. */
+    public CheckBox addSelectablePreviewAction(CharSequence title, Drawable preview, Runnable action) {
+        addPreviewAction(title, preview, action);
+        int index = actions.size() - 1;
+        TextView row = (TextView) actions.get(index);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) row.getLayoutParams();
+        FrameLayout item = new FrameLayout(getContext());
+        item.setBackground(row.getBackground());
+        row.setBackground(null);
+        row.setPaddingRelative(dp(16), dp(12), dp(60), dp(12));
+        card.removeView(row);
+        card.addView(item, lp);
+        item.addView(row, LayoutHelper.createFrame(-1, -2f));
+        item.setAddStatesFromChildren(true);
+        actions.set(index, item);
+        CheckBox check = new CheckBox(getContext());
+        check.setButtonTintList(ColorStateList.valueOf(colors.primary));
+        check.setContentDescription(title);
+        check.setPaddingRelative(dp(14), 0, 0, 0);
+        item.addView(check, LayoutHelper.createFrame(56, -1, Gravity.END | Gravity.CENTER_VERTICAL));
+        return check;
+    }
+
+    /** Return the actual action to allow live count and disabled-state updates. */
+    public TextView addSelectionAction(CharSequence title, int icon, Runnable action) {
+        addPrimaryAction(title, icon, action);
+        return (TextView) actions.get(actions.size() - 1);
     }
 
     public void addPrimaryAction(CharSequence title, int icon, Runnable action) {

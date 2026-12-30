@@ -31,7 +31,7 @@ final class SealPreferences {
     }
 
     static List<SupporterBadge> visibleProfile(long owner) {
-        return profileChoices.get(owner); // null = default all; empty = hide all
+        return profileChoices.get(owner); // null = default selection; empty = only the main seal
     }
 
     private static List<SupporterBadge> parseProfile(JSONArray array) {

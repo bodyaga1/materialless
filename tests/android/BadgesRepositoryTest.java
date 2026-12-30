@@ -263,6 +263,10 @@ class BadgesRepositoryTest {
             catalogueRead.respond(503,"offline");
             catalogueRead.worker.join(2000);
             assert !repo.transferOwnershipReady();
+            waitFor(() -> {
+                try {return !loading.getBoolean(null);} catch (Exception e) {throw new RuntimeException(e);}
+            });
+            assert failed.getBoolean(null) && error.get(null).equals("catalogue_mismatch");
             // The matching authoritative catalogue arrives; the tombstoned
             // seal remains absent and no former owner is restored.
             Object matching=snapshotCtor.newInstance(base,201L,15,true,entries);
@@ -587,13 +591,14 @@ class BadgesRepositoryTest {
             var profileChoices = preferenceClass.getDeclaredField("profileChoices");
             profileChoices.setAccessible(true);
             profileChoices.set(null, Map.of(12L, List.of(orbit, support), 13L, List.of(tree)));
-            assert repo.profileCollectionOf(12).equals(List.of(orbit, support));
+            assert repo.profileCollectionOf(12).equals(List.of(tree, orbit, support));
             assert repo.profileBadgesOf(12).stream().map(b -> b.getDocumentId()).toList()
-                    .equals(List.of(orbit.kind.displayId, support.kind.displayId));
+                    .equals(List.of(tree.kind.displayId, orbit.kind.displayId, support.kind.displayId));
             assert repo.firstCollectible(12).equals(tree);
             assert repo.profileCollectionOf(13).isEmpty();
             profileChoices.set(null, Map.of(12L, List.of()));
-            assert repo.profileBadgesOf(12).isEmpty() && repo.displayBadgesOf(12).size() == 1;
+            assert repo.profileCollectionOf(12).equals(List.of(tree));
+            assert repo.profileBadgesOf(12).get(0).getDocumentId() == tree.kind.displayId && repo.displayBadgesOf(12).size() == 1;
             profileChoices.set(null, Map.of(12L, List.of(support, tree, orbit)));
             assert repo.collectionOf(12).size() == 3;
             assert repo.firstCollectible(13) == null && repo.collectionOf(13).isEmpty();
@@ -750,8 +755,8 @@ class BadgesRepositoryTest {
             assert repo.displayBadgesOf(15).get(0).getDocumentId() == owned.get(5).kind.displayId;
             var profileChoices = preferenceClass.getDeclaredField("profileChoices");
             profileChoices.setAccessible(true);
-            // The first three remain the default. A verified owner can explicitly
-            // select four in any order, independently of the single main chat seal.
+            // A verified owner can explicitly select four in any order;
+            // the main seal always has a slot beside the profile name.
             var four = List.of(owned.get(3), owned.get(0), owned.get(4), owned.get(5));
             var parseProfile = preferenceClass.getDeclaredMethod("parseProfile", JSONArray.class);
             parseProfile.setAccessible(true);
@@ -767,6 +772,8 @@ class BadgesRepositoryTest {
             assert repo.firstCollectible(15).equals(owned.get(5));
             assert repo.displayBadgesOf(15).size() == 1;
             assert repo.profileCollectionOf(16).isEmpty();
+            profileChoices.set(null, Map.of(15L, owned.subList(0, 4)));
+            assert repo.profileCollectionOf(15).equals(List.of(owned.get(5), owned.get(0), owned.get(1), owned.get(2)));
             // Incorrect serial cannot appear even in a four-slot preference.
             var wrongSerial = new SupporterBadge(owned.get(3).kind, 999999, date);
             profileChoices.set(null, Map.of(15L, List.of(wrongSerial, owned.get(0), owned.get(4), owned.get(5))));
@@ -823,7 +830,7 @@ class BadgesRepositoryTest {
             assert repo.profileBadgesOf(17).stream().map(b -> b.getDocumentId()).toList()
                     .equals(List.of(guitars.get(2).kind.displayId, guitars.get(0).kind.displayId, guitars.get(1).kind.displayId));
             profileChoices.set(null, Map.of(17L, List.of()));
-            assert repo.profileBadgesOf(17).stream().map(b -> b.getDocumentId()).toList().equals(List.of(101L, 102L, 103L));
+            assert repo.profileBadgesOf(17).stream().map(b -> b.getDocumentId()).toList().equals(List.of(guitars.get(2).kind.displayId, 101L, 102L));
             return;
         }
         if (scenario.equals("pioneer-catalogue")) {
