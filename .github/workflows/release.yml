@@ -55,6 +55,8 @@ jobs:
           actual = {a['name']:(a['id'],a['size'],a['digest']) for a in data['assets']}
           assert actual == expected
           (directory / 'release-notes.md').write_text(data['body'], encoding='utf-8')
+          # Editorial summary for the Telegram caption only; full published notes stay intact.
+          (directory / 'telegram-preview-ru.md').write_text("## 1.9.4 v1\n\n**Профили и Новый год**\n- Номерные 3D-печати, орбита аватара и студия профиля.\n- Бесплатная номерная ёлочка: 31 декабря — 14 января (UTC).\n\n**Чаты и интерфейс**\n- Живой предпросмотр чата без отметки прочтения.\n- Обновлены топики, свайпы и редактор длинных сообщений.\n- Новый дизайн подарков и коллекций, улучшены истории и медиа.\n\n**Приватность и стабильность**\n- Добровольная статистика без Telegram ID и сообщений.\n- Исправлены сбои интерфейса и анимаций.\n", encoding='utf-8')
           print('Pinned published Stable release and three asset identities verified.')
           PY
           gh release download v1.9.4 --repo bodyaga1/materialless --dir "$D" --pattern 'materialless-v1.9.4-12e83ef-1391.apk' --pattern 'revisions-ru.md' --pattern 'revisions-en.md'
@@ -71,7 +73,7 @@ jobs:
             --sha256 6ce8a9c1727e13b93899092cb022c31e9d55d91351354d68c47af1e5000eed26 \
             --version '1.9.4 v1' --channel stable \
             --release-url 'https://github.com/bodyaga1/materialless/releases/tag/v1.9.4' \
-            --revisions "$D/revisions-ru.md" --release-notes "$D/release-notes.md" \
+            --revisions "$D/telegram-preview-ru.md" --release-notes "$D/release-notes.md" \
             --min-android 7.0 --abis arm64-v8a,x86_64 \
             --banner "$D/banner.png" --dry-run
       - name: Send the verified Stable release exactly once
@@ -96,7 +98,7 @@ jobs:
             --sha256 6ce8a9c1727e13b93899092cb022c31e9d55d91351354d68c47af1e5000eed26 \
             --version '1.9.4 v1' --channel stable \
             --release-url 'https://github.com/bodyaga1/materialless/releases/tag/v1.9.4' \
-            --revisions "$D/revisions-ru.md" --release-notes "$D/release-notes.md" \
+            --revisions "$D/telegram-preview-ru.md" --release-notes "$D/release-notes.md" \
             --min-android 7.0 --abis arm64-v8a,x86_64 \
             --banner "$D/banner.png" | tee "$D/delivery.log"
           grep -Eq '^Telegram release published: banner=[1-9][0-9]*, APK=[1-9][0-9]*\.$' "$D/delivery.log"
