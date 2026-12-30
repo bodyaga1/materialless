@@ -246,10 +246,10 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
         if (containerView != null) containerView.invalidate();
     }
 
-    /** Match the visible top of the story search pill to its actual side inset.
+    /** Match the visible top of the share search pill to its actual side inset.
      * Keep the header and its touch targets in their existing layout positions. */
     private int getSheetHeaderOverhang() {
-        if (!materialShareLink || storyItem == null || switchView != null
+        if (!materialShareLink || switchView != null
                 || searchView == null || searchView.getHeight() <= 0) return dp(13);
         final int side = searchView.getLeft() + searchView.getPaddingLeft();
         final int top = searchView.getTop() + searchView.getPaddingTop();
@@ -1565,12 +1565,17 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
                         sharesCountLayout = new LinearLayout(context);
                         sharesCountLayout.setOrientation(LinearLayout.HORIZONTAL);
                         sharesCountLayout.setGravity(Gravity.CENTER_VERTICAL);
-                        ThemeBind.selectorBackground(sharesCountLayout, Theme.createRadSelectorDrawable(getThemedColor(darkTheme ? Theme.key_voipgroup_listSelector : Theme.key_listSelector), 20, 20), null, ThemeBind.of(darkTheme ? Theme.key_voipgroup_listSelector : Theme.key_listSelector), resourcesProvider);
+                        int statsInk = 0;
                         if (materialFooter != null) {
+                            app.exteraless.settingslist.ExpressiveStyle palette = new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider);
+                            statsInk = app.exteraless.settingslist.ExpressiveStyle.ink(palette.surface);
+                            sharesCountLayout.setBackground(app.exteraless.settingslist.ExpressiveStyle.button(palette.surface, 40, 0));
+                            ScaleStateListAnimator.apply(sharesCountLayout);
                             LinearLayout.LayoutParams statsParams = new LinearLayout.LayoutParams(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT);
                             statsParams.setMarginStart(dp(8));
                             materialFooter.addView(sharesCountLayout, statsParams);
                         } else {
+                            ThemeBind.selectorBackground(sharesCountLayout, Theme.createRadSelectorDrawable(getThemedColor(darkTheme ? Theme.key_voipgroup_listSelector : Theme.key_listSelector), 20, 20), null, ThemeBind.of(darkTheme ? Theme.key_voipgroup_listSelector : Theme.key_listSelector), resourcesProvider);
                             pickerBottomLayout.addView(sharesCountLayout, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.RIGHT | Gravity.CENTER_VERTICAL));
                         }
                         sharesCountLayout.setOnClickListener(v -> {
@@ -1583,13 +1588,21 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
 
                         ImageView imageView = new ImageView(context);
                         imageView.setImageResource(R.drawable.share_arrow);
-                        ThemeBind.colorFilter(imageView, darkTheme ? Theme.key_voipgroup_listeningText : Theme.key_dialogTextBlue2, resourcesProvider, PorterDuff.Mode.MULTIPLY);
+                        if (materialFooter != null) {
+                            imageView.setColorFilter(statsInk, PorterDuff.Mode.SRC_IN);
+                        } else {
+                            ThemeBind.colorFilter(imageView, darkTheme ? Theme.key_voipgroup_listeningText : Theme.key_dialogTextBlue2, resourcesProvider, PorterDuff.Mode.MULTIPLY);
+                        }
                         sharesCountLayout.addView(imageView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER_VERTICAL, 20, 0, 0, 0));
 
                         TextView textView = new TextView(context);
                         textView.setText(String.format("%d", messageObject.messageOwner.forwards));
                         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-                        ThemeBind.textColor(textView, darkTheme ? Theme.key_voipgroup_listeningText : Theme.key_dialogTextBlue2, resourcesProvider);
+                        if (materialFooter != null) {
+                            textView.setTextColor(statsInk);
+                        } else {
+                            ThemeBind.textColor(textView, darkTheme ? Theme.key_voipgroup_listeningText : Theme.key_dialogTextBlue2, resourcesProvider);
+                        }
                         textView.setGravity(Gravity.CENTER_VERTICAL);
                         textView.setTypeface(AndroidUtilities.bold());
                         sharesCountLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER_VERTICAL, 8, 0, 20, 0));
@@ -1904,7 +1917,7 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
         if (pickerBottomLayout != null) {
             if (materialShareLink) {
                 // The share sheet and its existing scroll fade already paint the surface.
-                // Leave the footer transparent so only the accent capsule is visible.
+                // Leave the footer transparent so the individual action capsules are visible.
                 pickerBottomLayout.setBackground(null);
                 pickerBottomLayout.setPadding(dp(16), dp(6), dp(16), dp(6));
             } else if (app.exteraless.features.BuiltInFeatures.redesignsEnabled()) {

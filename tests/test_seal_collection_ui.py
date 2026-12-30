@@ -67,7 +67,8 @@ def test_collection_tiles_keep_actions_immediately_after_date():
     tile = java_block(screen, "private LinearLayout makeTile(")
     assert 'new SealGridRow(context)' in render
     assert 'new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1)' in render
-    assert 'if (!main) name.setMinLines(2)' in tile
+    assert 'name.setGravity(main ? Gravity.CENTER : Gravity.TOP | Gravity.CENTER_HORIZONTAL)' in tile
+    assert 'name.setMinLines' not in tile and 'name.setMaxLines' not in tile
     assert 'new LinearLayout.LayoutParams(0, 0, 1f)' not in tile
     assert tile.index('tile.addView(date,') < tile.index('TextView details = button')
     assert 'tile.addView(details, ExpressiveStyle.row(-1, -2, 0, 10))' in tile
@@ -109,7 +110,7 @@ class GridRowProbe {
     }
     static class View {
         static final int VISIBLE=0,GONE=8;
-        static class LayoutParams {int height=-2;}
+        static class LayoutParams {static final int WRAP_CONTENT=-2; int height=WRAP_CONTENT;}
         int width,height,naturalHeight,visibility=VISIBLE;
         final LayoutParams lp=new LayoutParams();
         View(int naturalHeight){this.naturalHeight=naturalHeight;}
@@ -117,55 +118,85 @@ class GridRowProbe {
         LayoutParams getLayoutParams(){return lp;}
         int getMeasuredWidth(){return width;}
         int getMeasuredHeight(){return height;}
+        void forceLayout(){}
         void measure(int widthSpec,int heightSpec){
             width=MeasureSpec.getSize(widthSpec);
             height=MeasureSpec.getMode(heightSpec)==MeasureSpec.EXACTLY?MeasureSpec.getSize(heightSpec):naturalHeight;
         }
     }
     static class LinearLayout extends View {
-        static final int HORIZONTAL=0;
+        static final int HORIZONTAL=0, VERTICAL=1;
         final ArrayList<View> children=new ArrayList<>();
         boolean baseline=true;
-        int measuredMode;
+        int orientation=VERTICAL, measuredMode;
         LinearLayout(Context c){super(0);}
-        void setOrientation(int o){if(o!=HORIZONTAL)throw new AssertionError();}
+        void setOrientation(int o){orientation=o;}
         void setBaselineAligned(boolean b){baseline=b;}
         int getChildCount(){return children.size();}
         View getChildAt(int i){return children.get(i);}
+        @Override void measure(int ws,int hs){onMeasure(ws,hs);}
         protected void onMeasure(int ws,int hs){
             measuredMode=MeasureSpec.getMode(hs);
             width=MeasureSpec.getSize(ws);height=0;
-            // Horizontal weighted children are assigned their column width by
-            // the platform. This stub models natural child measurement only;
-            // the subclass being exercised is the actual production code.
+            // Stub only the native weighted-column and vertical slot measurement;
+            // production SealGridRow below contains the alignment implementation.
             for(View v:children)if(v.visibility!=GONE){
-                v.measure(MeasureSpec.makeMeasureSpec((width-8)/2,MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
-                height=Math.max(height,v.height);
+                int childWidth=orientation==HORIZONTAL?(width-8)/2:width;
+                int childHeight=v.lp.height;
+                v.measure(MeasureSpec.makeMeasureSpec(childWidth,MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(Math.max(0,childHeight),childHeight>=0?MeasureSpec.EXACTLY:MeasureSpec.UNSPECIFIED));
+                height=orientation==HORIZONTAL?Math.max(height,v.height):height+v.height;
             }
             if(measuredMode==MeasureSpec.EXACTLY)height=MeasureSpec.getSize(hs);
         }
     }
 """ + row + """
     static void check(boolean b){if(!b)throw new AssertionError();}
+    static LinearLayout tile(int... heights) {
+        LinearLayout layout=new LinearLayout(new Context());
+        for(int h:heights) layout.children.add(new View(h));
+        return layout;
+    }
+    static void assertSlots(LinearLayout a, LinearLayout b){
+        for(int i=1;i<Math.min(a.getChildCount(),b.getChildCount());i++){
+            check(a.getChildAt(i).height==b.getChildAt(i).height);
+        }
+    }
     public static void main(String[] args){
-        // empty, one with placeholder, pairs of unequal titles, huge fonts,
-        // narrow and wide layouts, both measurement passes of fillViewport.
         for(int w:new int[]{240,320,400,768})for(int count=0;count<=2;count++)
-        for(int natural:new int[]{180,310,495})for(int mode=0;mode<=2;mode++){
+        for(int mode=0;mode<=2;mode++){
             SealGridRow row=new SealGridRow(new Context());
-            if(count>0)row.children.add(new View(natural));
+            // Different fields can be tallest in each card: name in one,
+            // date or action in the other, plus an optional gift at the end.
+            LinearLayout gold=tile(130,30,17,20,48,48,48);
+            LinearLayout diamond=tile(130,60,17,12,70,48,48,48);
+            if(count>0)row.children.add(gold);
             if(count==1){View spacer=new View(0);spacer.lp.height=0;row.children.add(spacer);}
-            if(count==2)row.children.add(new View(natural+73));
+            if(count==2)row.children.add(diamond);
             row.onMeasure(MeasureSpec.makeMeasureSpec(w,1),MeasureSpec.makeMeasureSpec(900,mode));
             check(!row.baseline&&row.measuredMode==MeasureSpec.UNSPECIFIED);
-            int expected=count==0?0:count==1?natural:natural+73;
+            int expected=count==0?0:count==1?341:441;
             check(row.height==expected);
             if(count>0)check(row.children.get(0).height==expected);
             if(count==1)check(row.children.get(1).height==0);
-            if(count==2)check(row.children.get(1).height==expected);
-            row.onMeasure(MeasureSpec.makeMeasureSpec(w,1),MeasureSpec.makeMeasureSpec(2000,1));
-            check(row.height==expected);
+            if(count==2){
+                check(row.children.get(1).height==expected);
+                assertSlots(gold,diamond);
+                check(gold.getChildAt(1).height==60 && diamond.getChildAt(3).height==20);
+                check(gold.getChildAt(4).height==70);
+                // Simulate width/font changes: previously fixed heights must shrink
+                // back to the fresh natural maxima and not retain stale space.
+                diamond.getChildAt(1).naturalHeight=20;
+                gold.getChildAt(3).naturalHeight=10;
+                diamond.getChildAt(4).naturalHeight=48;
+                row.onMeasure(MeasureSpec.makeMeasureSpec(w+80,1),MeasureSpec.makeMeasureSpec(2000,1));
+                assertSlots(gold,diamond);
+                check(gold.getChildAt(1).height==30 && diamond.getChildAt(3).height==12);
+                check(gold.getChildAt(4).height==48 && row.height==381);
+            } else {
+                row.onMeasure(MeasureSpec.makeMeasureSpec(w,1),MeasureSpec.makeMeasureSpec(2000,1));
+                check(row.height==expected);
+            }
         }
     }
 }
@@ -258,3 +289,26 @@ def test_fourth_profile_seal_is_not_a_legacy_catalogue_or_chat_slot():
     assert "this(parent, sizePx, cacheType, false)" in drawable
     assert "CACHE_TYPE_KEYBOARD, true)" in java_block(profile, "private Drawable getBadgeDrawable")
     assert '"&profile_limit=4"' in premium
+
+
+def test_showcase_scroll_and_motion_keep_keyed_rows_and_use_pack_arrows():
+    source = (JAVA / "app/exteraless/badges/SealCollectionActivity.java").read_text()
+    chooser = java_block(source, "private void editShowcase()")
+    assert 'sheet.prioritizeContentScrolling()' in chooser
+    assert 'editor.removeAllViews()' not in chooser and 'sealRows.removeAllViews()' not in chooser
+    assert 'HashMap<SupporterBadge, ShowcaseRow> keyedRows' in chooser
+    assert 'sealRows.bringChildToFront(keyedRows.get(order.get(j)).view())' in chooser
+    assert 'MaterialMotion.enabled()' in chooser
+    assert 'new ChangeBounds()' in chooser and 'TransitionManager.beginDelayedTransition(editor, transition)' in chooser
+    assert 'TransitionManager.endTransitions(editor)' in chooser
+    assert 'if (index < 0 || target < 0 || target >= activeSelection.size()) return;' in chooser
+    assert 'row.up().setEnabled(index > 0)' in chooser
+    assert 'row.down().setEnabled(index >= 0 && index + 1 < activeSelection.size())' in chooser
+    assert 'scrollTo(' not in chooser and 'setScrollY(' not in chooser
+    assert 'new IconsResources(resources)' in chooser
+    arrow = java_block(source, "private ImageView reorderArrow(")
+    assert 'icons.getDrawable(R.drawable.ic_upward).mutate()' in arrow
+    assert 'arrow.setRotation(direction < 0 ? 0f : 180f)' in arrow
+    assert 'arrow.setContentDescription' in arrow
+    assert '"↑"' not in chooser and '"↓"' not in chooser
+    assert chooser.index('if (!save[0]) return') < chooser.index('SealShowcases.select(account, owner')

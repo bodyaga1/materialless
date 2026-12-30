@@ -3,10 +3,14 @@ package app.exteraless.settings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
+import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -28,6 +32,7 @@ import app.exteraless.badges.BadgesRepository;
 import app.exteraless.badges.SupporterBadge;
 import app.exteraless.badges.SupporterSheet;
 import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.settingslist.ExpressiveActionSheet;
 import app.exteraless.settingslist.ExpressiveStyle;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
@@ -43,6 +48,7 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
+import org.telegram.ui.Components.EditTextBoldCursor;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
@@ -738,46 +744,150 @@ public class BadgesAdminActivity extends BaseFragment {
                     "The owner's key and shared catalog settings are required"));
             return;
         }
-        prompt(tr("Telegram ID пользователя", "Telegram user ID"), "", false, input -> {
-            long userId;
-            try {
-                userId = Long.parseLong(input.trim());
-            } catch (NumberFormatException e) {
-                userId = 0;
-            }
-            if (!BadgesRepository.validClientUserId(userId)) {
-                toast(false, tr("Введи числовой Telegram ID", "Enter a numeric Telegram ID"));
-                return;
-            }
-            if (userId == getUserConfig().getClientUserId()) {
-                toast(false, tr("Выбери другой аккаунт", "Select another account"));
-                return;
-            }
-            confirmClientAccess(userId);
+        final Context context = getParentActivity();
+        final int account = currentAccount;
+        final long operator = getUserConfig().getClientUserId();
+        String title = tr("Telegram ID пользователя", "Telegram user ID");
+        if (!materialDashboard) {
+            prompt(title, "", false, input -> {
+                if (context != getParentActivity() || account != currentAccount
+                        || operator != getUserConfig().getClientUserId()) return;
+                long userId = parseClientAccessId(input);
+                if (!BadgesRepository.validClientUserId(userId)) {
+                    toast(false, tr("Введи числовой Telegram ID", "Enter a numeric Telegram ID"));
+                } else if (userId == operator) {
+                    toast(false, tr("Выбери другой аккаунт", "Select another account"));
+                } else {
+                    confirmClientAccess(userId);
+                }
+            });
+            return;
+        }
+        ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, getResourceProvider(), title, true);
+        ExpressiveStyle colors = new ExpressiveStyle(getResourceProvider());
+        EditTextBoldCursor input = new EditTextBoldCursor(sheet.getContext());
+        input.setTextColor(colors.text);
+        input.setHintTextColor(colors.secondary);
+        input.setCursorColor(colors.primary);
+        input.setTextSize(17);
+        input.setHint(tr("Числовой Telegram ID", "Numeric Telegram ID"));
+        input.setContentDescription(title);
+        input.setSingleLine(true);
+        // A numeric keyboard must not strip/truncate a pasted ID into another valid account.
+        input.setInputType(InputType.TYPE_CLASS_TEXT);
+        input.setRawInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+        input.setTextDirection(View.TEXT_DIRECTION_LTR);
+        input.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        input.setMinHeight(dp(56));
+        input.setPaddingRelative(dp(16), dp(12), dp(16), dp(12));
+        GradientDrawable field = ExpressiveStyle.shape(ExpressiveStyle.mix(colors.surface, colors.primary, .05f), 20, 20);
+        field.setStroke(dp(1), colors.outline);
+        input.setBackground(field);
+        input.setOnFocusChangeListener((v, focused) -> field.setStroke(dp(focused ? 2 : 1), focused ? colors.primary : colors.outline));
+        sheet.addContentView(input);
+        String guidance = tr("Введи ID аккаунта, чтобы управлять его доступом к materialless.",
+                "Enter the account ID to manage its access to materialless.");
+        TextView hint = ExpressiveStyle.label(sheet.getContext(), guidance, 14, colors.secondary, false);
+        hint.setPaddingRelative(dp(4), 0, dp(4), dp(4));
+        sheet.addContentView(hint);
+        final long[] selected = {0};
+        TextView next = sheet.addConfirmationButtons(tr("Отмена", "Cancel"), tr("Далее", "Next"), false, () -> {
+            if (context != getParentActivity() || account != currentAccount || operator != getUserConfig().getClientUserId()
+                    || !ready() || !BadgesConfig.canPublishClientAccess()) return;
+            long userId = parseClientAccessId(input.getText().toString());
+            if (!BadgesRepository.validClientUserId(userId) || userId == operator) return;
+            selected[0] = userId;
+            AndroidUtilities.hideKeyboard(input);
+        });
+        Runnable updateInput = () -> {
+            String value = input.getText().toString().trim();
+            long userId = parseClientAccessId(value);
+            boolean valid = BadgesRepository.validClientUserId(userId) && userId != operator;
+            String message = value.isEmpty() || valid ? guidance : userId == operator
+                    ? tr("Выбери другой аккаунт", "Select another account")
+                    : tr("Введи числовой Telegram ID", "Enter a numeric Telegram ID");
+            hint.setText(message);
+            hint.setTextColor(value.isEmpty() || valid ? colors.secondary : getThemedColor(Theme.key_text_RedRegular));
+            next.setEnabled(valid);
+            next.setAlpha(valid ? 1f : .45f);
+        };
+        input.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { updateInput.run(); }
+        });
+        input.setOnEditorActionListener((v, id, event) -> {
+            if (id != EditorInfo.IME_ACTION_NEXT) return false;
+            if (next.isEnabled()) next.performClick();
+            return true;
+        });
+        updateInput.run();
+        // Wait until the keyboard and first sheet are dismissed; cancellation never advances.
+        showDialog(sheet, d -> {
+            AndroidUtilities.hideKeyboard(input);
+            if (selected[0] == 0) return;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (context == getParentActivity() && account == currentAccount && operator == getUserConfig().getClientUserId()
+                        && ready() && BadgesConfig.canPublishClientAccess()) confirmClientAccess(selected[0]);
+            });
         });
     }
 
+    private static long parseClientAccessId(String input) {
+        try {
+            return Long.parseLong(input.trim());
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
     private void confirmClientAccess(long userId) {
+        if (!ready() || !BadgesConfig.canPublishClientAccess()
+                || !BadgesRepository.validClientUserId(userId) || userId == getUserConfig().getClientUserId()) return;
+        final Context context = getParentActivity();
+        final int account = currentAccount;
+        final long operator = getUserConfig().getClientUserId();
         BadgesRepository repository = BadgesRepository.INSTANCE;
         boolean deny = !repository.hasClientAccessRestriction(userId);
         String action = deny ? tr("Ограничить доступ", "Restrict access") : tr("Вернуть доступ", "Restore access");
-        showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+        String description = deny
+                ? tr("ID будет записан в публичный каталог ограничений materialless.",
+                        "This ID will be recorded in the public materialless access catalog.")
+                : tr("ID будет удалён из публичного каталога ограничений materialless.",
+                        "This ID will be removed from the public materialless access catalog.");
+        Runnable confirm = () -> {
+            if (context != getParentActivity() || account != currentAccount || operator != getUserConfig().getClientUserId()
+                    || !ready() || !BadgesConfig.canPublishClientAccess() || userId == getUserConfig().getClientUserId()) return;
+            if (repository.hasClientAccessRestriction(userId) == deny) {
+                toast(false, tr("Список изменился. Выбери пользователя ещё раз.", "The list changed. Select the user again."));
+                update();
+                return;
+            }
+            repository.setClientAccessDenied(userId, deny);
+            publish(tr("Доступ обновлён", "Access updated"));
+        };
+        if (materialDashboard) {
+            ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, getResourceProvider(), action);
+            ExpressiveStyle colors = new ExpressiveStyle(getResourceProvider());
+            TextView target = ExpressiveStyle.label(sheet.getContext(), userTitle(userId), 17, colors.text, true);
+            target.setPaddingRelative(dp(16), dp(16), dp(16), dp(16));
+            target.setBackground(ExpressiveStyle.shape(ExpressiveStyle.mix(colors.surface, colors.primary, .09f), 24, 24));
+            sheet.addContentView(target);
+            TextView message = ExpressiveStyle.label(sheet.getContext(), description + "\n\n" +
+                    tr("Изменение действует только в materialless, не в Telegram.",
+                            "This change applies only to materialless, not Telegram."), 14, colors.secondary, false);
+            message.setPaddingRelative(dp(4), dp(4), dp(4), dp(4));
+            sheet.addContentView(message);
+            sheet.addConfirmationButtons(tr("Отмена", "Cancel"), action, deny, confirm);
+            showDialog(sheet);
+            return;
+        }
+        showDialog(new AlertDialog.Builder(context, getResourceProvider())
                 .setTitle(action)
-                .setMessage(deny
-                        ? tr("ID будет записан в публичный каталог ограничений materialless.",
-                                "This ID will be recorded in the public materialless access catalog.") + "\n\n" + userTitle(userId)
-                        : userTitle(userId))
+                .setMessage(deny ? description + "\n\n" + userTitle(userId) : userTitle(userId))
                 .setNegativeButton(tr("Отмена", "Cancel"), null)
-                .setPositiveButton(action, (dialog, which) -> {
-                    if (!ready() || !BadgesConfig.canPublishClientAccess() || userId == getUserConfig().getClientUserId()) return;
-                    if (repository.hasClientAccessRestriction(userId) == deny) {
-                        toast(false, tr("Список изменился. Выбери пользователя ещё раз.", "The list changed. Select the user again."));
-                        update();
-                        return;
-                    }
-                    repository.setClientAccessDenied(userId, deny);
-                    publish(tr("Доступ обновлён", "Access updated"));
-                }).create());
+                .setPositiveButton(action, (dialog, which) -> confirm.run()).create());
     }
 
     private void giveBadge() {

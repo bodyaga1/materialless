@@ -360,7 +360,7 @@ function sealKind(caption) {
 
 // A separate campaign-only P-256 issuer; never use the offline catalogue key.
 const newYearStart = Date.parse("2026-12-31T00:00:00Z");
-const newYearEnd = Date.parse("2027-01-08T00:00:00Z");
+const newYearEnd = Date.parse("2027-01-15T00:00:00Z");
 function newYearState(env, timestamp) {
   return { server_time: timestamp, starts_at: newYearStart, ends_at: newYearEnd,
     configured: Boolean(env.NEW_YEAR_ISSUER_PKCS8) };

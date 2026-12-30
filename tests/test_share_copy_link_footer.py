@@ -26,6 +26,11 @@ def test_material_copy_link_layout_uses_active_icon_theme_and_safe_insets():
     assert 'setCompoundDrawablesRelative(icon, null, null, null)' in button
     assert 'materialFooter.addView(pickerTextView, new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1f))' in build
     assert 'materialFooter.addView(sharesCountLayout, statsParams)' in build
+    assert 'sharesCountLayout.setBackground(app.exteraless.settingslist.ExpressiveStyle.button(palette.surface, 40, 0))' in build
+    assert 'statsInk = app.exteraless.settingslist.ExpressiveStyle.ink(palette.surface)' in build
+    assert 'imageView.setColorFilter(statsInk, PorterDuff.Mode.SRC_IN)' in build
+    assert 'textView.setTextColor(statsInk)' in build
+    assert 'fragment2.presentFragment(new MessageStatisticActivity(messageObject))' in build
     assert 'pickerBottomLayout.setVisibility(GONE)' in build
     assert 'bottomMargin += dp(timestampFooterOffsetDp())' in s
     assert 'copyLink(context);' in build and 'PhotoViewer.getInstance().closePhoto(true, false)' in build

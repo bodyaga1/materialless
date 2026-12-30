@@ -161,6 +161,7 @@ import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.CheckBoxSquare;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.EditTextBoldCursor;
+import org.telegram.ui.Components.EditTextCaption;
 import org.telegram.ui.Components.EditTextEmoji;
 import org.telegram.ui.Components.EmojiView;
 import org.telegram.ui.Components.FillLastGridLayoutManager;
@@ -288,6 +289,10 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     private final RLottieImageView muteButtonIcon;
     private final ImageView expandOrMinimizeButton;
 
+    private static final int CALL_COMPOSER_SIDE = 14;
+    private static final int CALL_COMPOSER_ACTION = 48;
+    private static final int CALL_COMPOSER_GAP = 6;
+    private static final int CALL_COMPOSER_BOTTOM = 6;
     private final Paint callMessageEnterContainerBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final FrameLayout callMessageEnterContainer;
     private final FrameLayout callMessageEnterUnderContainer;
@@ -5690,6 +5695,30 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             }
         };
         callMessageEnterView.includeNavigationBar = true;
+        if (materialCallPalette != null) {
+            // Keep the native emoji/input logic; align the field with the separate
+            // action capsule and mirror the leading emoji affordance in RTL.
+            callMessageEnterView.setMinimumHeight(dp(CALL_COMPOSER_ACTION));
+            final EditTextCaption input = callMessageEnterView.getEditText();
+            final boolean rtl = LocaleController.isRTL;
+            input.setMinHeight(dp(CALL_COMPOSER_ACTION));
+            input.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+            input.setGravity(Gravity.CENTER_VERTICAL | (rtl ? Gravity.RIGHT : Gravity.LEFT));
+            input.setPadding(rtl ? dp(10) : 0, dp(11), rtl ? 0 : dp(10), dp(12));
+            input.setTextColor(materialCallPalette.foreground());
+            input.setHintTextColor(ColorUtils.blendARGB(materialCallPalette.surface(), materialCallPalette.foreground(), .72f));
+            input.setCursorColor(materialCallPalette.highlight());
+            FrameLayout.LayoutParams textParams = (FrameLayout.LayoutParams) input.getLayoutParams();
+            textParams.leftMargin = rtl ? 0 : dp(CALL_COMPOSER_ACTION);
+            textParams.rightMargin = rtl ? dp(CALL_COMPOSER_ACTION) : 0;
+            textParams.gravity = Gravity.CENTER_VERTICAL | (rtl ? Gravity.RIGHT : Gravity.LEFT);
+            input.setLayoutParams(textParams);
+            ImageView emoji = (ImageView) callMessageEnterView.getEmojiButton();
+            FrameLayout.LayoutParams emojiParams = (FrameLayout.LayoutParams) emoji.getLayoutParams();
+            emojiParams.gravity = Gravity.BOTTOM | (rtl ? Gravity.RIGHT : Gravity.LEFT);
+            emoji.setLayoutParams(emojiParams);
+            emoji.setColorFilter(materialCallPalette.foreground(), PorterDuff.Mode.SRC_IN);
+        }
         callMessageEnterView.setFilters(new InputFilter[]{
             new InputFilter.LengthFilter(maxGroupCallMessageLength)
         });
@@ -5752,9 +5781,13 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                 if (materialCallPalette != null) {
                     backgroundPaint.setColor(materialCallPalette.background());
                     canvas.drawRect(tmpRect, backgroundPaint);
-                    tmpRect3.inset(dp(6), dp(2));
+                    // Paint only the input's measured bounds, not the action
+                    // slot. The two capsules retain a clear, even gap.
+                    tmpRect3.left = callMessageEnterContainer.getX() + callMessageEnterView.getLeft();
+                    tmpRect3.right = tmpRect3.left + callMessageEnterView.getMeasuredWidth();
                     backgroundPaint.setColor(materialCallPalette.surface());
-                    canvas.drawRoundRect(tmpRect3, dp(26), dp(26), backgroundPaint);
+                    float radius = Math.max(0, Math.min(dp(24), tmpRect3.height() / 2f));
+                    canvas.drawRoundRect(tmpRect3, radius, radius, backgroundPaint);
                 } else if (Build.VERSION.SDK_INT >= 29 && renderNodeBlur != null && canvas.isHardwareAccelerated()) {
                     backgroundPaint.setColor(0xFF1c2229);
                     canvas.drawRect(tmpRect, backgroundPaint);
@@ -5793,11 +5826,17 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             }
         };
 
-        callMessageEnterContainer.addView(callMessageEnterView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM, 0, 0, 48, 0));
-        callMessageEnterContainer.addView(limitTextView, LayoutHelper.createFrame(52, 16, Gravity.RIGHT | Gravity.BOTTOM, 0, 0, 0, 32));
+        final boolean materialComposer = materialCallPalette != null;
+        final boolean composerRtl = materialComposer && LocaleController.isRTL;
+        final int actionGravity = (composerRtl ? Gravity.LEFT : Gravity.RIGHT) | Gravity.BOTTOM;
+        final int actionSlot = materialComposer ? CALL_COMPOSER_ACTION + CALL_COMPOSER_GAP : 48;
+        callMessageEnterContainer.addView(callMessageEnterView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
+                Gravity.BOTTOM, composerRtl ? actionSlot : 0, 0, composerRtl ? 0 : actionSlot, 0));
+        callMessageEnterContainer.addView(limitTextView, LayoutHelper.createFrame(52, 16, actionGravity, 0, 0, 0, 32));
         limitTextView.setTranslationY(-dp(20));
 
-        containerView.addView(callMessageEnterContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM));
+        containerView.addView(callMessageEnterContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM,
+                materialComposer ? CALL_COMPOSER_SIDE : 0, 0, materialComposer ? CALL_COMPOSER_SIDE : 0, materialComposer ? CALL_COMPOSER_BOTTOM : 0));
 
 
         callMessageHideButton = new ImageView(context);
@@ -5823,15 +5862,22 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             sendGroupCallMessage(toSend);
         });
 
-        if (materialCallPalette != null) {
-            MaterialCallStyle.topButton(callMessageHideButton, materialCallPalette);
-            callMessageSendButton.setBackground(new android.graphics.drawable.InsetDrawable(
-                    MaterialCallStyle.control(24, materialCallPalette.highlight(), materialCallPalette.onHighlight()), dp(4)));
-            callMessageSendButton.setColorFilter(materialCallPalette.onHighlight());
-            callMessageHideButton.setColorFilter(materialCallPalette.foreground());
+        if (materialComposer) {
+            android.content.res.Resources resources = context.getResources();
+            tw.nekomimi.nekogram.ui.icons.IconsResources icons = resources instanceof tw.nekomimi.nekogram.ui.icons.IconsResources
+                    ? (tw.nekomimi.nekogram.ui.icons.IconsResources) resources : new tw.nekomimi.nekogram.ui.icons.IconsResources(resources);
+            callMessageHideButton.setImageDrawable(icons.getDrawable(R.drawable.ic_upward).mutate());
+            callMessageHideButton.setRotation(180f);
+            callMessageSendButton.setImageDrawable(icons.getDrawable(R.drawable.ic_send).mutate());
+            callMessageHideButton.setBackground(MaterialCallStyle.control(24, materialCallPalette.surface(), materialCallPalette.foreground()));
+            callMessageSendButton.setBackground(MaterialCallStyle.control(24, materialCallPalette.highlight(), materialCallPalette.onHighlight()));
+            callMessageSendButton.setColorFilter(materialCallPalette.onHighlight(), PorterDuff.Mode.SRC_IN);
+            callMessageHideButton.setColorFilter(materialCallPalette.foreground(), PorterDuff.Mode.SRC_IN);
         }
-        callMessageEnterContainer.addView(callMessageHideButton, LayoutHelper.createFrame(48, 48, Gravity.RIGHT | Gravity.BOTTOM));
-        callMessageEnterContainer.addView(callMessageSendButton, LayoutHelper.createFrame(48, 48, Gravity.RIGHT | Gravity.BOTTOM));
+        callMessageHideButton.setContentDescription(getString(R.string.Close));
+        callMessageSendButton.setContentDescription(getString(R.string.SendMessage));
+        callMessageEnterContainer.addView(callMessageHideButton, LayoutHelper.createFrame(CALL_COMPOSER_ACTION, CALL_COMPOSER_ACTION, actionGravity));
+        callMessageEnterContainer.addView(callMessageSendButton, LayoutHelper.createFrame(CALL_COMPOSER_ACTION, CALL_COMPOSER_ACTION, actionGravity));
 
 
 
@@ -11204,6 +11250,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         }
 
         if (id == ANIMATOR_ID_MESSAGE_INPUT_HEIGHT) {
+            if (materialCallPalette != null) checkGroupCallUiPositions_ReactionsLayout();
             checkGroupCallUiPositions_MessagesList();
             callMessageEnterUnderContainer.invalidate();
             callMessageEnterView.invalidate();
@@ -11235,7 +11282,9 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     private void checkGroupCallUiPositions_ReactionsLayout() {
         if (reactionsContainerLayout != null) {
             final float y1 = -windowInsetsStateHolder.getAnimatedMaxBottomInset() + containerView.getPaddingBottom();
-            final float y2 = -animatorMessageIsEmpty.getFloatValue() * dp(64);
+            final float reactionOffset = materialCallPalette == null ? dp(64)
+                    : Math.max(dp(CALL_COMPOSER_ACTION), animatorMessageInputHeight.getFactor()) + dp(CALL_COMPOSER_BOTTOM + 10);
+            final float y2 = -animatorMessageIsEmpty.getFloatValue() * reactionOffset;
 
             reactionsContainerLayout.setTranslationY(y1 + y2);
         }
@@ -11264,7 +11313,8 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         final float heightOfKeyboard = windowInsetsStateHolder.getAnimatedMaxBottomInset() - containerView.getPaddingBottom();
         final float reactionsLayoutHeight = dp(68) * animatorMessageIsEmpty.getFloatValue();
 
-        final float imeOffset = -(heightOfKeyboard + heightOfInputView + reactionsLayoutHeight + dp(10));
+        final float imeOffset = -(heightOfKeyboard + heightOfInputView + reactionsLayoutHeight + dp(10)
+                + (materialCallPalette == null ? 0 : dp(CALL_COMPOSER_BOTTOM)));
         final float defaultOffset;
 
         if (isTabletMode) {

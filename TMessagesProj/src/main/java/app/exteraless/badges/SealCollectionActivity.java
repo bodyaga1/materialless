@@ -1,6 +1,11 @@
 package app.exteraless.badges;
 
 import android.content.Context;
+import android.content.res.Resources;
+import android.transition.ChangeBounds;
+import android.transition.Fade;
+import android.transition.TransitionManager;
+import android.transition.TransitionSet;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -28,8 +33,11 @@ import app.exteraless.appearance.MaterialMotion;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
+
+import tw.nekomimi.nekogram.ui.icons.IconsResources;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static app.exteraless.appearance.FloatingDockConfig.tr;
@@ -265,9 +273,42 @@ public final class SealCollectionActivity extends BaseFragment {
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
-            // ScrollView.fillViewport may measure the outer vertical list twice.
-            // Measure this horizontally weighted row at natural height both times.
-            super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            // ScrollView.fillViewport can measure the list twice. Recompute
+            // every text slot from its natural height at the actual column width.
+            // Never retain an aligned height after rotation or font-scale changes.
+            LinearLayout first = getChildCount() == 2 && getChildAt(0) instanceof LinearLayout
+                    ? (LinearLayout) getChildAt(0) : null;
+            LinearLayout second = getChildCount() == 2 && getChildAt(1) instanceof LinearLayout
+                    ? (LinearLayout) getChildAt(1) : null;
+            if (first != null && second != null) {
+                resetSlots(first);
+                resetSlots(second);
+            }
+            int natural = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            super.onMeasure(widthSpec, natural);
+            if (first != null && second != null) {
+                boolean changed = false;
+                // Grid tiles share these ordered slots: art (fixed height), name,
+                // serial, date, detail and other actions. Optional actions are last.
+                for (int i = 1; i < Math.min(first.getChildCount(), second.getChildCount()); i++) {
+                    View a = first.getChildAt(i);
+                    View b = second.getChildAt(i);
+                    int height = Math.max(a.getMeasuredHeight(), b.getMeasuredHeight());
+                    if (a.getMeasuredHeight() != height) {
+                        a.getLayoutParams().height = height;
+                        a.forceLayout();
+                        first.forceLayout();
+                        changed = true;
+                    }
+                    if (b.getMeasuredHeight() != height) {
+                        b.getLayoutParams().height = height;
+                        b.forceLayout();
+                        second.forceLayout();
+                        changed = true;
+                    }
+                }
+                if (changed) super.onMeasure(widthSpec, natural);
+            }
             int rowHeight = getMeasuredHeight();
             for (int i = 0; i < getChildCount(); i++) {
                 View child = getChildAt(i);
@@ -275,6 +316,17 @@ public final class SealCollectionActivity extends BaseFragment {
                 if (child.getMeasuredHeight() != rowHeight) {
                     child.measure(MeasureSpec.makeMeasureSpec(child.getMeasuredWidth(), MeasureSpec.EXACTLY),
                             MeasureSpec.makeMeasureSpec(rowHeight, MeasureSpec.EXACTLY));
+                }
+            }
+        }
+
+        private void resetSlots(LinearLayout tile) {
+            for (int i = 1; i < tile.getChildCount(); i++) {
+                View slot = tile.getChildAt(i);
+                if (slot.getLayoutParams().height != LinearLayout.LayoutParams.WRAP_CONTENT) {
+                    slot.getLayoutParams().height = LinearLayout.LayoutParams.WRAP_CONTENT;
+                    slot.forceLayout();
+                    tile.forceLayout();
                 }
             }
         }
@@ -371,6 +423,7 @@ public final class SealCollectionActivity extends BaseFragment {
         boolean[] editingOrbit = {false};
         ExpressiveActionSheet sheet = new ExpressiveActionSheet(getParentActivity(), getResourceProvider(),
                 tr("Мои печати", "My seals"));
+        sheet.prioritizeContentScrolling();
         sheet.addSubtitle(tr("Настрой витрину и печати вокруг аватара отдельно. Выбранные печати увидят другие пользователи materialless.",
                 "Choose showcase and avatar orbit seals separately. Other materialless users will see your selections."));
         Context context = sheet.getContext();
@@ -378,122 +431,164 @@ public final class SealCollectionActivity extends BaseFragment {
         editor.setOrientation(LinearLayout.VERTICAL);
         sheet.addContentView(editor);
         Runnable[] redraw = new Runnable[1];
+        LinearLayout modes = new LinearLayout(context);
+        TextView[] modeButtons = new TextView[2];
+        for (int i = 0; i < 2; i++) {
+            final boolean orbitMode = i == 1;
+            TextView mode = modeButtons[i] = button(context, orbitMode ? tr("Вокруг аватара", "Around avatar")
+                    : tr("Витрина", "Showcase"), false);
+            mode.setOnClickListener(v -> { editingOrbit[0] = orbitMode; redraw[0].run(); });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
+            if (i > 0) params.setMarginStart(dp(6));
+            modes.addView(mode, params);
+        }
+        editor.addView(modes, ExpressiveStyle.row(-1, -2, 0, 10));
+        TextView orbitChoice = button(context, "", false);
+        orbitChoice.setOnClickListener(v -> { orbit[0] = !orbit[0]; redraw[0].run(); });
+        editor.addView(orbitChoice, ExpressiveStyle.row(-1, -2, 0, 8));
+        TextView orbitHint = ExpressiveStyle.label(context, tr("До восьми печатей будут летать вокруг аватара. Этот список не зависит от числа рядов и видимости витрины.",
+                "Up to eight seals fly around your avatar. This list is independent of showcase rows and visibility."), 14, colors.secondary, false);
+        editor.addView(orbitHint, ExpressiveStyle.row(-1, -2, 4, 8));
+        TextView separate = button(context, tr("Использовать отдельный выбор", "Use separate selection"), false);
+        separate.setOnClickListener(v -> { explicitOrbit[0] = true; redraw[0].run(); });
+        editor.addView(separate, ExpressiveStyle.row(-1, -2, 0, 8));
+
+        TextView visibility = button(context, "", false);
+        visibility.setOnClickListener(v -> { hidden[0] = !hidden[0]; redraw[0].run(); });
+        editor.addView(visibility, ExpressiveStyle.row(-1, -2, 0, 8));
+        // Visibility is independent from the staged selection, so hiding
+        // and restoring never clears an ordered showcase.
+        TextView visibilityHint = ExpressiveStyle.label(context, tr("Витрина не будет видна ни тебе, ни другим. Здесь её можно включить обратно.",
+                "The showcase is hidden for you and others. You can show it again here."), 14, colors.secondary, false);
+        editor.addView(visibilityHint, ExpressiveStyle.row(-1, -2, 4, 8));
+        LinearLayout rowOptions = new LinearLayout(context);
+        TextView[] rowButtons = new TextView[2];
+        for (int i = 1; i <= 2; i++) {
+            final int count = i;
+            TextView option = rowButtons[i - 1] = button(context, i == 1 ? tr("1 ряд · 4", "1 row · 4") : tr("2 ряда · 8", "2 rows · 8"), false);
+            option.setOnClickListener(v -> {
+                if (selection.size() > count * SealShowcases.COLUMNS) return;
+                rows[0] = count;
+                redraw[0].run();
+            });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
+            if (i > 1) params.setMarginStart(dp(6));
+            rowOptions.addView(option, params);
+        }
+        editor.addView(rowOptions, ExpressiveStyle.row(-1, -2, 0, 10));
+        TextView selectedCount = ExpressiveStyle.label(context, "", 14, colors.secondary, true);
+        editor.addView(selectedCount, ExpressiveStyle.row(-1, -2, 4, 8));
+
+        LinearLayout sealRows = new LinearLayout(context);
+        sealRows.setOrientation(LinearLayout.VERTICAL);
+        editor.addView(sealRows, ExpressiveStyle.row(-1, -2, 0, 0));
+        Resources resources = getParentActivity().getResources();
+        IconsResources icons = resources instanceof IconsResources ? (IconsResources) resources : new IconsResources(resources);
+        HashMap<SupporterBadge, ShowcaseRow> keyedRows = new HashMap<>();
+        for (SupporterBadge badge : owned) {
+            LinearLayout row = new LinearLayout(context);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            ImageView art = new ImageView(context);
+            art.setImageBitmap(SupporterSealDrawable.artwork(context, badge.kind));
+            art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(art, new LinearLayout.LayoutParams(dp(42), dp(42)));
+            String name = SupporterSheet.kindName(badge.kind);
+            TextView toggle = button(context, name, false);
+            toggle.setOnClickListener(v -> {
+                boolean orbitMode = editingOrbit[0];
+                ArrayList<SupporterBadge> activeSelection = orbitMode ? orbitSelection : selection;
+                int limit = (orbitMode ? 2 : rows[0]) * SealShowcases.COLUMNS;
+                if (!activeSelection.contains(badge) && activeSelection.size() >= limit) return;
+                if (orbitMode) explicitOrbit[0] = true;
+                if (!activeSelection.remove(badge) && activeSelection.size() < limit) activeSelection.add(badge);
+                redraw[0].run();
+            });
+            row.addView(toggle, new LinearLayout.LayoutParams(0, -2, 1));
+            ImageView up = reorderArrow(context, icons, name, -1);
+            ImageView down = reorderArrow(context, icons, name, 1);
+            for (ImageView move : new ImageView[]{up, down}) {
+                final int dir = move == up ? -1 : 1;
+                move.setOnClickListener(v -> {
+                    boolean orbitMode = editingOrbit[0];
+                    ArrayList<SupporterBadge> activeSelection = orbitMode ? orbitSelection : selection;
+                    int index = activeSelection.indexOf(badge);
+                    int target = index + dir;
+                    if (index < 0 || target < 0 || target >= activeSelection.size()) return;
+                    if (orbitMode) explicitOrbit[0] = true;
+                    java.util.Collections.swap(activeSelection, activeSelection.indexOf(badge), target);
+                    redraw[0].run();
+                });
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(48), dp(48));
+                params.setMarginStart(dp(4));
+                row.addView(move, params);
+            }
+            sealRows.addView(row, ExpressiveStyle.row(-1, -2, 0, 4));
+            keyedRows.put(badge, new ShowcaseRow(row, toggle, up, down));
+        }
         redraw[0] = () -> {
-            editor.removeAllViews();
+            if (editor.isLaidOut()) {
+                if (MaterialMotion.enabled()) {
+                    TransitionSet transition = new TransitionSet()
+                            .setOrdering(TransitionSet.ORDERING_TOGETHER)
+                            .addTransition(new ChangeBounds()).addTransition(new Fade());
+                    transition.setDuration(MaterialMotion.duration(220));
+                    transition.setInterpolator(MaterialMotion.easing(MaterialMotion.ROUTE_EASING));
+                    TransitionManager.beginDelayedTransition(editor, transition);
+                } else {
+                    TransitionManager.endTransitions(editor);
+                }
+            }
             if (!explicitOrbit[0]) {
                 orbitSelection.clear();
                 orbitSelection.addAll(selection);
             }
-            LinearLayout modes = new LinearLayout(context);
-            for (int i = 0; i < 2; i++) {
-                final boolean orbitMode = i == 1;
-                TextView mode = button(context, orbitMode ? tr("Вокруг аватара", "Around avatar")
-                        : tr("Витрина", "Showcase"), editingOrbit[0] == orbitMode);
-                mode.setSelected(editingOrbit[0] == orbitMode);
-                mode.setOnClickListener(v -> { editingOrbit[0] = orbitMode; redraw[0].run(); });
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
-                if (i > 0) params.setMarginStart(dp(6));
-                modes.addView(mode, params);
+            boolean orbitMode = editingOrbit[0];
+            updateSelectionButton(modeButtons[0], modeButtons[0].getText(), !orbitMode, true);
+            updateSelectionButton(modeButtons[1], modeButtons[1].getText(), orbitMode, true);
+            orbitChoice.setVisibility(orbitMode ? View.VISIBLE : View.GONE);
+            orbitHint.setVisibility(orbitMode ? View.VISIBLE : View.GONE);
+            separate.setVisibility(orbitMode && !explicitOrbit[0] ? View.VISIBLE : View.GONE);
+            visibility.setVisibility(orbitMode ? View.GONE : View.VISIBLE);
+            visibilityHint.setVisibility(!orbitMode && hidden[0] ? View.VISIBLE : View.GONE);
+            rowOptions.setVisibility(orbitMode ? View.GONE : View.VISIBLE);
+            updateSelectionButton(orbitChoice, orbit[0] ? tr("Печати вокруг аватара · Вкл.", "Seals around avatar · On")
+                    : tr("Печати вокруг аватара · Выкл.", "Seals around avatar · Off"), orbit[0], true);
+            updateSelectionButton(visibility, hidden[0] ? tr("Витрина скрыта · Показать", "Showcase hidden · Show")
+                    : tr("Витрина видна · Скрыть", "Showcase visible · Hide"), !hidden[0], true);
+            for (int i = 1; i <= 2; i++) {
+                TextView option = rowButtons[i - 1];
+                updateSelectionButton(option, option.getText(), rows[0] == i, selection.size() <= i * SealShowcases.COLUMNS);
             }
-            editor.addView(modes, ExpressiveStyle.row(-1, -2, 0, 10));
-            if (editingOrbit[0]) {
-                TextView orbitChoice = button(context, orbit[0] ? tr("Печати вокруг аватара · Вкл.", "Seals around avatar · On")
-                        : tr("Печати вокруг аватара · Выкл.", "Seals around avatar · Off"), orbit[0]);
-                orbitChoice.setSelected(orbit[0]);
-                orbitChoice.setOnClickListener(v -> {
-                    orbit[0] = !orbit[0];
-                    redraw[0].run();
-                });
-                editor.addView(orbitChoice, ExpressiveStyle.row(-1, -2, 0, 8));
-                editor.addView(ExpressiveStyle.label(context, tr("До восьми печатей будут летать вокруг аватара. Этот список не зависит от числа рядов и видимости витрины.",
-                        "Up to eight seals fly around your avatar. This list is independent of showcase rows and visibility."), 14, colors.secondary, false),
-                        ExpressiveStyle.row(-1, -2, 4, 8));
-                if (!explicitOrbit[0]) {
-                    TextView separate = button(context, tr("Использовать отдельный выбор", "Use separate selection"), false);
-                    separate.setOnClickListener(v -> { explicitOrbit[0] = true; redraw[0].run(); });
-                    editor.addView(separate, ExpressiveStyle.row(-1, -2, 0, 8));
-                }
-            } else {
-                TextView visibility = button(context, hidden[0] ? tr("Витрина скрыта · Показать", "Showcase hidden · Show")
-                        : tr("Витрина видна · Скрыть", "Showcase visible · Hide"), !hidden[0]);
-                visibility.setSelected(!hidden[0]);
-                visibility.setOnClickListener(v -> {
-                    hidden[0] = !hidden[0];
-                    redraw[0].run();
-                });
-                editor.addView(visibility, ExpressiveStyle.row(-1, -2, 0, 8));
-                // Visibility is independent from the staged selection, so hiding
-                // and restoring never clears an ordered showcase.
-                if (hidden[0]) {
-                    editor.addView(ExpressiveStyle.label(context, tr("Витрина не будет видна ни тебе, ни другим. Здесь её можно включить обратно.",
-                            "The showcase is hidden for you and others. You can show it again here."), 14, colors.secondary, false),
-                            ExpressiveStyle.row(-1, -2, 4, 8));
-                }
-                LinearLayout rowOptions = new LinearLayout(context);
-                for (int i = 1; i <= 2; i++) {
-                    final int count = i;
-                    TextView option = button(context, i == 1 ? tr("1 ряд · 4", "1 row · 4") : tr("2 ряда · 8", "2 rows · 8"), rows[0] == i);
-                    option.setSelected(rows[0] == i);
-                    option.setEnabled(selection.size() <= i * SealShowcases.COLUMNS);
-                    option.setAlpha(option.isEnabled() ? 1f : .45f);
-                    option.setOnClickListener(v -> { rows[0] = count; redraw[0].run(); });
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
-                    if (i > 1) params.setMarginStart(dp(6));
-                    rowOptions.addView(option, params);
-                }
-                editor.addView(rowOptions, ExpressiveStyle.row(-1, -2, 0, 10));
-            }
-            final boolean orbitMode = editingOrbit[0];
-            final ArrayList<SupporterBadge> activeSelection = orbitMode ? orbitSelection : selection;
-            final int limit = (orbitMode ? 2 : rows[0]) * SealShowcases.COLUMNS;
-            TextView selectedCount = ExpressiveStyle.label(context,
-                    (orbitMode ? tr("Вокруг аватара: ", "Around avatar: ") : tr("На витрине: ", "On showcase: "))
-                            + activeSelection.size() + " / " + limit,
-                    14, colors.secondary, true);
-            editor.addView(selectedCount, ExpressiveStyle.row(-1, -2, 4, 8));
-            // Selected seals are rendered first in *exactly* the public order;
-            // controls are explicit and accessible, not dependent on drag precision.
+
+            ArrayList<SupporterBadge> activeSelection = orbitMode ? orbitSelection : selection;
+            int limit = (orbitMode ? 2 : rows[0]) * SealShowcases.COLUMNS;
+            selectedCount.setText((orbitMode ? tr("Вокруг аватара: ", "Around avatar: ") : tr("На витрине: ", "On showcase: "))
+                    + activeSelection.size() + " / " + limit);
+            // Keep the same keyed rows attached; changing sibling order lets
+            // ChangeBounds move them instead of rebuilding artwork/focus or resetting scroll.
             ArrayList<SupporterBadge> order = new ArrayList<>(activeSelection);
             for (SupporterBadge badge : owned) if (!order.contains(badge)) order.add(badge);
-            for (SupporterBadge badge : order) {
-                int index = activeSelection.indexOf(badge);
-                LinearLayout row = new LinearLayout(context);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                ImageView art = new ImageView(context);
-                art.setImageBitmap(SupporterSealDrawable.artwork(context, badge.kind));
-                art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                row.addView(art, new LinearLayout.LayoutParams(dp(42), dp(42)));
-                String name = SupporterSheet.kindName(badge.kind);
-                TextView toggle = button(context, (index >= 0 ? (index + 1) + ". " : "+ ") + name, index >= 0);
-                toggle.setSelected(index >= 0);
-                toggle.setContentDescription((index >= 0 ? tr("Скрыть ", "Hide ") : tr("Показать ", "Show ")) + name);
-                toggle.setEnabled(index >= 0 || activeSelection.size() < limit);
-                toggle.setAlpha(toggle.isEnabled() ? 1f : .55f);
-                toggle.setOnClickListener(v -> {
-                    if (orbitMode) explicitOrbit[0] = true;
-                    if (!activeSelection.remove(badge) && activeSelection.size() < limit) activeSelection.add(badge);
-                    redraw[0].run();
-                });
-                row.addView(toggle, new LinearLayout.LayoutParams(0, -2, 1));
-                if (index >= 0) {
-                    for (int dir : new int[]{-1, 1}) {
-                        TextView move = button(context, dir < 0 ? "↑" : "↓", false);
-                        move.setContentDescription((dir < 0 ? tr("Выше: ", "Move up: ") : tr("Ниже: ", "Move down: ")) + name);
-                        int target = index + dir;
-                        move.setEnabled(target >= 0 && target < activeSelection.size());
-                        move.setAlpha(move.isEnabled() ? 1f : .45f);
-                        move.setOnClickListener(v -> {
-                            if (orbitMode) explicitOrbit[0] = true;
-                            java.util.Collections.swap(activeSelection, activeSelection.indexOf(badge), target);
-                            redraw[0].run();
-                        });
-                        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(48), -2);
-                        params.setMarginStart(dp(4));
-                        row.addView(move, params);
-                    }
+            for (int i = 0; i < order.size(); i++) {
+                if (sealRows.getChildAt(i) != keyedRows.get(order.get(i)).view()) {
+                    for (int j = i; j < order.size(); j++) sealRows.bringChildToFront(keyedRows.get(order.get(j)).view());
+                    break;
                 }
-                editor.addView(row, ExpressiveStyle.row(-1, -2, 0, 4));
+            }
+            for (SupporterBadge badge : order) {
+                ShowcaseRow row = keyedRows.get(badge);
+                int index = activeSelection.indexOf(badge);
+                String name = SupporterSheet.kindName(badge.kind);
+                updateSelectionButton(row.toggle(), (index >= 0 ? (index + 1) + ". " : "+ ") + name,
+                        index >= 0, index >= 0 || activeSelection.size() < limit);
+                row.toggle().setContentDescription((index >= 0 ? tr("Скрыть ", "Hide ") : tr("Показать ", "Show ")) + name);
+                row.toggle().setAlpha(row.toggle().isEnabled() ? 1f : .55f);
+                row.up().setVisibility(index >= 0 ? View.VISIBLE : View.GONE);
+                row.down().setVisibility(index >= 0 ? View.VISIBLE : View.GONE);
+                row.up().setEnabled(index > 0);
+                row.down().setEnabled(index >= 0 && index + 1 < activeSelection.size());
+                row.up().setAlpha(row.up().isEnabled() ? 1f : .45f);
+                row.down().setAlpha(row.down().isEnabled() ? 1f : .45f);
             }
         };
         redraw[0].run();
@@ -520,6 +615,34 @@ public final class SealCollectionActivity extends BaseFragment {
         });
     }
 
+    private record ShowcaseRow(LinearLayout view, TextView toggle, ImageView up, ImageView down) {}
+
+    private ImageView reorderArrow(Context context, IconsResources icons, String name, int direction) {
+        ImageView arrow = new ImageView(context);
+        arrow.setImageDrawable(icons.getDrawable(R.drawable.ic_upward).mutate());
+        arrow.setRotation(direction < 0 ? 0f : 180f);
+        int color = ExpressiveStyle.mix(colors.surface, colors.primary, .12f);
+        int ink = ExpressiveStyle.ink(color);
+        arrow.setColorFilter(ink);
+        arrow.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        arrow.setPadding(dp(12), dp(12), dp(12), dp(12));
+        arrow.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(color, 24, 24), ink));
+        arrow.setContentDescription((direction < 0 ? tr("Выше: ", "Move up: ") : tr("Ниже: ", "Move down: ")) + name);
+        arrow.setFocusable(true);
+        MaterialMotion.pressCard(arrow, false);
+        return arrow;
+    }
+
+    private void updateSelectionButton(TextView button, CharSequence label, boolean selected, boolean enabled) {
+        if (!TextUtils.equals(button.getText(), label)) button.setText(label);
+        if (button.isSelected() != selected) {
+            button.setSelected(selected);
+            styleButton(button, selected);
+        }
+        button.setEnabled(enabled);
+        button.setAlpha(enabled ? 1f : .45f);
+    }
+
     private void addNewYearGift(Context context, NewYearClaims.State state) {
         LinearLayout tile = new LinearLayout(context);
         tile.setOrientation(LinearLayout.VERTICAL);
@@ -539,10 +662,10 @@ public final class SealCollectionActivity extends BaseFragment {
         tile.addView(title, new LinearLayout.LayoutParams(-1, -2));
         String description = switch (state) {
             case UPCOMING -> tr("Подарок откроется 31 декабря в 00:00 UTC.", "The gift opens December 31 at 00:00 UTC.");
-            case OPEN -> tr("Бесплатно, один номер на аккаунт. Успей забрать до конца 7 января (UTC). Ёлочка останется у тебя навсегда. Номер печати и ID владельца будут видны в materialless.",
-                    "Free, one numbered seal per account. Claim by the end of January 7 (UTC). Keep your tree forever. The seal number and owner ID will be visible in materialless.");
-            case CLOSED -> tr("Выдача завершилась 7 января. Уже полученные ёлочки остаются в коллекции. Если подарок не отобразился после получения, восстанови его здесь.",
-                    "The event ended January 7. Previously claimed trees stay in your collection. Recover your tree here if it did not appear after claiming.");
+            case OPEN -> tr("Бесплатно, один номер на аккаунт. Успей забрать до конца 14 января (UTC). Ёлочка останется у тебя навсегда. Номер печати и ID владельца будут видны в materialless.",
+                    "Free, one numbered seal per account. Claim by the end of January 14 (UTC). Keep your tree forever. The seal number and owner ID will be visible in materialless.");
+            case CLOSED -> tr("Выдача завершилась 14 января. Уже полученные ёлочки остаются в коллекции. Если подарок не отобразился после получения, восстанови его здесь.",
+                    "The event ended January 14. Previously claimed trees stay in your collection. Recover your tree here if it did not appear after claiming.");
             case UNAVAILABLE -> tr("Подарок пока недоступен. Проверь подключение и повтори проверку.", "The gift is not available right now. Check your connection and try again.");
             default -> tr("Проверяем доступность новогоднего подарка.", "Checking New Year gift availability.");
         };
@@ -629,17 +752,16 @@ public final class SealCollectionActivity extends BaseFragment {
                 + " · " + tr("Нажми для просмотра, проведи для вращения", "Tap to view, drag to rotate"));
         tile.addView(seal, new LinearLayout.LayoutParams(-1, dp(main ? 196 : 130)));
         TextView name = ExpressiveStyle.label(context, SupporterSheet.kindName(badge.kind), main ? 20 : 16, colors.text, true);
-        name.setGravity(Gravity.CENTER);
-        if (!main) name.setMinLines(2);
+        name.setGravity(main ? Gravity.CENTER : Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         tile.addView(name, new LinearLayout.LayoutParams(-1, -2));
         TextView serial = ExpressiveStyle.label(context, badge.label(), 15, colors.primary, true);
-        serial.setGravity(Gravity.CENTER);
+        serial.setGravity(main ? Gravity.CENTER : Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         tile.addView(serial, ExpressiveStyle.row(-1, -2, 0, 4));
         TextView date = ExpressiveStyle.label(context, badge.since.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)), 12, colors.secondary, false);
-        date.setGravity(Gravity.CENTER);
+        date.setGravity(main ? Gravity.CENTER : Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         tile.addView(date, ExpressiveStyle.row(-1, -2, 0, 4));
-        // Keep actions immediately after the content. The row can equalize its
-        // two card backgrounds without stretching this vertical content.
+        // The row aligns corresponding fields and actions, keeping buttons
+        // directly after the date rather than pushing them to the viewport bottom.
         TextView details = button(context, tr("Рассмотреть", "View seal"), false);
         details.setOnClickListener(v -> open.run());
         tile.addView(details, ExpressiveStyle.row(-1, -2, 0, 10));
@@ -677,9 +799,16 @@ public final class SealCollectionActivity extends BaseFragment {
         text.setGravity(Gravity.CENTER);
         text.setMinHeight(dp(48));
         text.setPadding(dp(8), dp(8), dp(8), dp(8));
-        text.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(color, 24, 24), ExpressiveStyle.ink(color)));
+        styleButton(text, primary);
         MaterialMotion.pressCard(text, false);
         return text;
+    }
+
+    private void styleButton(TextView text, boolean primary) {
+        int color = primary ? colors.primary : ExpressiveStyle.mix(colors.surface, colors.primary, .12f);
+        int ink = ExpressiveStyle.ink(color);
+        text.setTextColor(ink);
+        text.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(color, 24, 24), ink));
     }
 
     private boolean transferReadyForChoice() {

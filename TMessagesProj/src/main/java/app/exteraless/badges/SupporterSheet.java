@@ -237,8 +237,8 @@ public final class SupporterSheet extends BottomSheet {
             perk(content, R.drawable.msg_info, tr("Коллекционная серия", "Collectible series"),
                     kind == SupporterBadge.Kind.TREE
                             ? (NewYearClaims.configured()
-                                ? tr("Бесплатная памятная печать. Выдача с 31 декабря по 7 января (UTC), владение навсегда.",
-                                    "A free commemorative seal. Claim from December 31 to January 7 (UTC), keep it forever.")
+                                ? tr("Бесплатная памятная печать. Выдача с 31 декабря по 14 января (UTC), владение навсегда.",
+                                    "A free commemorative seal. Claim from December 31 to January 14 (UTC), keep it forever.")
                                 : tr("Памятная печать к Новому году. Выдаётся командой проекта.", "A New Year commemorative seal, issued by the project team."))
                             : kind == SupporterBadge.Kind.PIONEER
                                 ? tr("Персональная непередаваемая печать. Команда выдаёт её вручную после проверки датированного доказательства участия именно этого аккаунта в ранних версиях materialless по условиям проекта. Анонимная статистика и самоотчёт не подтверждают право на печать.", "A personal nontransferable seal. The team grants it manually after reviewing dated evidence of this account's participation in early materialless versions under the project's eligibility rules. Anonymous statistics and self-reports do not establish eligibility.")

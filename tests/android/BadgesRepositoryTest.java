@@ -1023,7 +1023,11 @@ class BadgesRepositoryTest {
             assert verify.invoke(null, new JSONObject(row.toString()).put("telegram_user_id", 38), issuer[0]) == null;
             assert verify.invoke(null, new JSONObject(row.toString()).put("serial", 3), issuer[0]) == null;
             assert verify.invoke(null, new JSONObject(row.toString()).put("issued_on", "2027-01-01"), issuer[0]) == null;
-            for (String invalidDate : List.of("2026-12-30", "2027-01-08", "2026-12-28")) {
+            for (String validDate : List.of("2027-01-07", "2027-01-08", "2027-01-14")) {
+                assert verify.invoke(null, new JSONObject(row.toString()).put("issued_on", validDate)
+                        .put("signature", BadgesCrypto.sign(issuer[1], "materialless-new-year-2027-v1\n37\n2\n" + validDate)), issuer[0]) != null;
+            }
+            for (String invalidDate : List.of("2026-12-30", "2027-01-15", "2026-12-28")) {
                 assert verify.invoke(null, new JSONObject(row.toString()).put("issued_on", invalidDate)
                         .put("signature", BadgesCrypto.sign(issuer[1], "materialless-new-year-2027-v1\n37\n2\n" + invalidDate)), issuer[0]) == null;
             }
@@ -1032,6 +1036,24 @@ class BadgesRepositoryTest {
             assert verify.invoke(null, new JSONObject(row.toString()).put("signature",
                     BadgesCrypto.sign(issuer[1], "materialless-badges-v1\n37\n2\n" + date)), issuer[0]) == null;
             Class<?> claims = Class.forName("app.exteraless.badges.NewYearClaims");
+            var campaignStart = claims.getDeclaredField("START");
+            var campaignEnd = claims.getDeclaredField("END");
+            campaignStart.setAccessible(true);
+            campaignEnd.setAccessible(true);
+            long start = java.time.Instant.parse("2026-12-31T00:00:00Z").toEpochMilli();
+            long end = java.time.Instant.parse("2027-01-15T00:00:00Z").toEpochMilli();
+            assert campaignStart.getLong(null) == start && campaignEnd.getLong(null) == end;
+            var updateStatus = claims.getDeclaredMethod("updateStatus", JSONObject.class);
+            updateStatus.setAccessible(true);
+            var serverTime = claims.getDeclaredField("serverTime");
+            serverTime.setAccessible(true);
+            updateStatus.invoke(null, new JSONObject().put("starts_at", start)
+                    .put("ends_at", java.time.Instant.parse("2027-01-08T00:00:00Z").toEpochMilli())
+                    .put("server_time", start).put("configured", true));
+            assert serverTime.getLong(null) == 0; // stale Worker deadline is not trusted
+            updateStatus.invoke(null, new JSONObject().put("starts_at", start).put("ends_at", end)
+                    .put("server_time", start).put("configured", true));
+            assert serverTime.getLong(null) == start;
             var merge = claims.getDeclaredMethod("merge", List.class, boolean.class);
             merge.setAccessible(true);
             assert Boolean.TRUE.equals(merge.invoke(null, List.of(grant), false));

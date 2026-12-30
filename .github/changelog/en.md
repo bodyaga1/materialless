@@ -1,3 +1,37 @@
+## 1.9.4 v26
+
+**New Year 2027 campaign**
+- The free numbered tree can be claimed from December 31 through January 14 inclusive (UTC). Client and server dates agree; the database migration preserves issued numbers, signatures and keys.
+- A seasonal announcement in the main chat list shows the animated tree, gift details and a link to the collection. The owner account has a separate one-time preview (available again in decoration settings) without issuing a seal, changing its number or requesting a claim. Other users see the announcement only during the event.
+
+**Seals and access management**
+- Adjacent collection cards align titles, serials, dates and buttons to each field's natural height without truncating long names.
+- Showcase editor scrolling is no longer intercepted by sheet dismissal. Selection and reorder animate without rebuilding rows, and arrows use the active icon pack.
+- The Telegram ID editor and restrict/restore access confirmations use themed Material 3 Expressive sheets with ID validation and a separate confirmation; authorization and signed catalogue checks remain intact.
+
+**Interface**
+- The forwarding search header uses matching top and side spacing, and the forwarding statistics arrow has its own themed surface.
+- The group-call message composer has separate input and send/hide-keyboard action surfaces, even spacing, theme colors and active-pack icons.
+
+- Android build code 1387; Stable remains unchanged. The campaign Worker was updated separately.
+
+## 1.9.4-beta.26
+
+**New Year 2027 campaign**
+- The free numbered tree can be claimed from December 31 through January 14 inclusive (UTC). Client and server dates agree; the database migration preserves issued numbers, signatures and keys.
+- A seasonal announcement in the main chat list shows the animated tree, gift details and a link to the collection. The owner account has a separate one-time preview (available again in decoration settings) without issuing a seal, changing its number or requesting a claim. Other users see the announcement only during the event.
+
+**Seals and access management**
+- Adjacent collection cards align titles, serials, dates and buttons to each field's natural height without truncating long names.
+- Showcase editor scrolling is no longer intercepted by sheet dismissal. Selection and reorder animate without rebuilding rows, and arrows use the active icon pack.
+- The Telegram ID editor and restrict/restore access confirmations use themed Material 3 Expressive sheets with ID validation and a separate confirmation; authorization and signed catalogue checks remain intact.
+
+**Interface**
+- The forwarding search header uses matching top and side spacing, and the forwarding statistics arrow has its own themed surface.
+- The group-call message composer has separate input and send/hide-keyboard action surfaces, even spacing, theme colors and active-pack icons.
+
+- Android build code 1387; Stable remains unchanged. The campaign Worker was updated separately.
+
 ## 1.9.4 v25
 
 **Profile seals**

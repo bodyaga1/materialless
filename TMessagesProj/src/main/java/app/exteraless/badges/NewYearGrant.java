@@ -10,7 +10,7 @@ final class NewYearGrant {
     // An empty pin disables the feature and never trusts server responses.
     static final String ISSUER_PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEskiOzKetxt7gmbs91qM/PiktsXClbER+cQTwytTkZdBRaX9AOL8zBld/GPQWBV3WGfammOYrBWu9B/Y3kCqVVA==";
     static final LocalDate FIRST_DAY = LocalDate.of(2026, 12, 31);
-    static final LocalDate LAST_DAY = LocalDate.of(2027, 1, 7);
+    static final LocalDate LAST_DAY = LocalDate.of(2027, 1, 14);
     final long owner;
     final SupporterBadge badge;
     final String signature;

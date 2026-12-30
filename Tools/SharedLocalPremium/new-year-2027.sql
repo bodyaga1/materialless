@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS ml_new_year_claims (
     telegram_user_id INTEGER NOT NULL UNIQUE CHECK(telegram_user_id > 0 AND telegram_user_id < 4503599627370496),
     issued_on TEXT NOT NULL CHECK(
         (serial = 1 AND telegram_user_id = 5714769221 AND issued_on = '2026-12-28')
-        OR (serial >= 2 AND issued_on BETWEEN '2026-12-31' AND '2027-01-07')
+        OR (serial >= 2 AND issued_on BETWEEN '2026-12-31' AND '2027-01-14')
     )
 );
 INSERT OR IGNORE INTO ml_new_year_claims (serial, telegram_user_id, issued_on)

@@ -403,6 +403,15 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         checkUnreadCount(true);
 
         showAccountChangeHint();
+        maybeShowNewYearAnnouncement();
+    }
+
+    private void maybeShowNewYearAnnouncement() {
+        AndroidUtilities.runOnUIThread(() -> {
+            if (getCurrentVisibleFragment() == dialogsActivity) {
+                app.exteraless.badges.NewYearAnnouncement.maybeShow(this);
+            }
+        }, 650);
     }
 
     private void checkContactsTabBadge() {
@@ -1350,6 +1359,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (getParentActivity() instanceof LaunchActivity) {
             ((LaunchActivity) getParentActivity()).maybeOpenOnboardingCloud(this);
         }
+        maybeShowNewYearAnnouncement();
     }
 
     @Override

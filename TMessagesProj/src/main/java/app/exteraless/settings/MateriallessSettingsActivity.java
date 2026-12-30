@@ -350,6 +350,11 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 R.drawable.msg_autodelete, this::chooseSplashSpeed);
         toggle("newYearHat", tr("Новогодняя шапочка", "New Year hat"), R.drawable.msg_emoji_smiles,
                 NewYearHat::enabled, () -> NewYearHat.setEnabled(!NewYearHat.enabled()));
+        if (app.exteraless.badges.NewYearAnnouncement.canPreview(currentAccount)) {
+            link("newYearAnnouncementPreview", tr("Предпросмотр новогоднего объявления", "Preview New Year announcement"),
+                    tr("Тест без выдачи печати", "Test without issuing a seal"), R.drawable.msg_emoji_smiles,
+                    () -> app.exteraless.badges.NewYearAnnouncement.showPreview(this));
+        }
         toggle("hatTilt", tr("Наклонить шапочку вправо", "Tilt the hat to the right"), R.drawable.msg_emoji_smiles,
                 NewYearHat::tilted, () -> NewYearHat.setTilted(!NewYearHat.tilted()));
         toggle("selectionGarland", tr("Гирлянда на названии и при выборе чатов", "Title and chat selection lights"), R.drawable.deproko_baseline_lamp_filled_24,
@@ -1156,7 +1161,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     "separateMediaActions", "groupHeaderButtons", "headerPlate"},
             {"dialogsSearchLeft", "dialogsGhostButton", "floatingDock", "floatingDockSettings",
                     "materialSettingsListSwitch", "materialSettingsList", "hideShortcuts"},
-            {"splashSpeed", "newYearHat", "hatTilt", "selectionGarland", "hideUnusedSettings"}
+            {"splashSpeed", "newYearHat", "newYearAnnouncementPreview", "hatTilt", "selectionGarland", "hideUnusedSettings"}
     };
 
     @Override

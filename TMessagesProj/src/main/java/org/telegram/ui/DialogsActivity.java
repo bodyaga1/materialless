@@ -7972,6 +7972,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onBecomeFullyVisible() {
         super.onBecomeFullyVisible();
+        if (isMainFolderList() && searchString == null) {
+            AndroidUtilities.runOnUIThread(() -> {
+                if (isMainFolderList() && searchString == null && !searching) {
+                    app.exteraless.badges.NewYearAnnouncement.maybeShow(this);
+                }
+            }, 600);
+        }
         if (isArchive()) {
             SharedPreferences preferences = MessagesController.getGlobalMainSettings();
             boolean showArchiveHint = preferences.getBoolean("archivehint", true);

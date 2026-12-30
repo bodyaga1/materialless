@@ -1,4 +1,4 @@
-"""Story ShareAlert's header surface starts one actual pill inset above the pill."""
+"""ShareAlert's header surface starts one actual pill inset above the pill."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -60,7 +60,8 @@ def test_story_surface_gap_exact_at_multiple_densities_and_offsets(tmp_path):
                     }
                 }
                 p.materialShareLink=false;check(p.getSheetHeaderOverhang()==dp(13));
-                p.materialShareLink=true;p.storyItem=null;check(p.getSheetHeaderOverhang()==dp(13));
+                p.materialShareLink=true;p.storyItem=null;
+                check(p.getSheetHeaderOverhang()==Math.max(0,p.searchView.left+p.searchView.paddingLeft-p.searchView.top-p.searchView.paddingTop));
                 p.storyItem=new Object();p.switchView=new Object();check(p.getSheetHeaderOverhang()==dp(13));
                 p.switchView=null;p.searchView.height=0;check(p.getSheetHeaderOverhang()==dp(13));
                 p.searchView=null;check(p.getSheetHeaderOverhang()==dp(13));

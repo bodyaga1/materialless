@@ -9,7 +9,7 @@ import org.telegram.messenger.UserConfig;
 
 import app.exteraless.premium.SharedLocalPremium;
 
-import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -21,8 +21,8 @@ import java.util.concurrent.Executors;
 /** Append-only signed New Year grants. Presentation preferences and unsigned network rows never confer ownership. */
 final class NewYearClaims {
     enum State { UNKNOWN, UPCOMING, OPEN, CLOSED, UNAVAILABLE }
-    private static final long START = Instant.parse("2026-12-31T00:00:00Z").toEpochMilli();
-    private static final long END = Instant.parse("2027-01-08T00:00:00Z").toEpochMilli();
+    private static final long START = NewYearGrant.FIRST_DAY.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
+    private static final long END = NewYearGrant.LAST_DAY.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
     private static final String CACHE = "new_year_2027_verified_grants";
     private static final long REFRESH_MS = 5 * 60_000L;
     private static final ExecutorService verification = Executors.newSingleThreadExecutor();
