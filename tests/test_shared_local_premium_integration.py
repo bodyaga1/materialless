@@ -384,8 +384,8 @@ public class SharedLocalPremiumIntegrationTest {
        if(mode.equals("designReadBlocked")){code=403; response="{}";}
        else if(row==null){code=404;response="{}";}else response=row;
       }
-      else if(path.equals("/v1/gifts/review401")){code=401;response="{}";}
-      else if(path.startsWith("/v1/gifts/")) response="{\\"ok\\":true}";
+      else if(path.equals("/v1/seals/transfers/inbox")){code=401;response="{}";}
+      else if(path.startsWith("/v1/seals/")) response="{\\"ok\\":true}";
       else throw new AssertionError("Unexpected path "+path);
       return code;
     }
@@ -410,7 +410,7 @@ public class SharedLocalPremiumIntegrationTest {
  static final String AP="/v1/me/appearance";
  static void drainWrites(int account)throws Exception{
   boolean[] flushed={false};
-  SharedLocalPremium.requestGifts(account,"/v1/gifts/drain",new JSONObject(),true,(data,error)->flushed[0]=true);
+  SharedLocalPremium.selectSeal(account,new JSONObject(),(data,error)->flushed[0]=true);
   pump(()->flushed[0]);
  }
  static void checkLocalNameDecoration(){
@@ -492,7 +492,7 @@ public class SharedLocalPremiumIntegrationTest {
   expect(ProfileDesignSync.remote(F).equals(ProfileDesignSync.ownSnapshot(F)),"independent public viewer receives exact owner snapshot");
   mode="designReadBlocked";completed[0]=false;
   ProfileDesignSync.republish(0,F,ok->{completed[0]=true;result[0]=ok;});pump(()->completed[0]);
-  expect(!result[0]&&ProfileDesignSync.pending(F)&&ProfileDesignSync.lastFailure(F).equals("blocked")&&SharedLocalPremium.hasGiftSession(0),"blocked public GET cannot revoke gift session");
+  expect(!result[0]&&ProfileDesignSync.pending(F)&&ProfileDesignSync.lastFailure(F).equals("blocked")&&SharedLocalPremium.hasGiftSession(0),"blocked public GET cannot revoke authorization session");
   mode="ack";
   int before=count("PUT","/v1/me/profile-design");
   completed[0]=false;ProfileDesignSync.republish(0,F,ok->{completed[0]=true;result[0]=ok;});pump(()->completed[0]);
@@ -630,7 +630,7 @@ public class SharedLocalPremiumIntegrationTest {
    SharedLocalPremium.linkForGifts(0,ok->{completed[0]=true;result[0]=ok;});
    pump(()->completed[0]&&!SharedLocalPremium.busy(A));
    expect(result[0]&&SharedLocalPremium.pendingRevocation(A),"false JSON acknowledgment stays pending");
-   expect(ConnectionsManager.commands==1&&count("PUT",AP)==0&&SharedLocalPremium.hasGiftSession(0),"gift-only relink did not publish");
+   expect(ConnectionsManager.commands==1&&count("PUT",AP)==0&&SharedLocalPremium.hasGiftSession(0),"session-only relink did not publish");
    mode="empty";completed[0]=false;SharedLocalPremium.retryRevocation(0,ok->{completed[0]=true;result[0]=ok;});
    pump(()->completed[0]);
    expect(result[0]&&!SharedLocalPremium.pendingRevocation(A),"confirmed empty DELETE clears pending");
@@ -654,13 +654,13 @@ public class SharedLocalPremiumIntegrationTest {
    SharedLocalPremium.activateAfterOptIn(1,ok->{});
    expect(putStarted.await(3,TimeUnit.SECONDS),"block writes with B PUT");
    completed[0]=false;String original=prefs.getString("token_"+A,"");
-   SharedLocalPremium.requestGifts(0,"/v1/gifts/test",new JSONObject(),true,(data,error)->{
+   SharedLocalPremium.selectSealShowcase(0,new JSONObject(),(data,error)->{
     completed[0]=true;expect("unauthorized".equals(error),"account-change result");
    });
    UserConfig.getInstance(0).setUser(404);
    putRelease.countDown();pump(()->completed[0]&&!SharedLocalPremium.busy(B));
    expect(original.equals(prefs.getString("token_"+A,"")),"local mismatch must not erase A's valid token");
-   expect(count("POST","/v1/gifts/test")==0,"no request after account switch");
+   expect(count("POST","/v1/seals/showcases/me")==0,"no request after account switch");
    // Actual dialog disclosure is bound to the exact session across click and the writes queue.
    UserConfig.getInstance(0).setUser(A);NekoConfig.localPremium.setConfigBool(true);known(A,"review-token-A",false);
    org.telegram.ui.ActionBar.BaseFragment fragment=new org.telegram.ui.ActionBar.BaseFragment();
@@ -685,7 +685,7 @@ public class SharedLocalPremiumIntegrationTest {
    expect(putStarted.await(3,TimeUnit.SECONDS),"hold writes before reviewed activation");
    fragment.dialog.confirm();expect(SharedLocalPremium.busy(A),"reviewed activation queued");
    boolean[] denied={false};
-   SharedLocalPremium.requestGifts(0,"/v1/gifts/review401",null,true,(data,error)->denied[0]=true);
+   SharedLocalPremium.requestSealTransfers(0,"inbox",null,(data,error)->denied[0]=true);
    pump(()->denied[0]);expect(!SharedLocalPremium.hasGiftSession(0),"actual 401 clears reviewed token");
    putRelease.countDown();pump(()->completed[0]&&!SharedLocalPremium.busy(B));
    expect(!result[0]&&count("POST","/v1/link/start")==beforeStarts&&ConnectionsManager.commands==beforeCommands,

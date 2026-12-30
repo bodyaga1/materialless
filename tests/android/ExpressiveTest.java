@@ -429,9 +429,12 @@ public class ExpressiveTest extends Instrumentation {
         LinearLayout page=new LinearLayout(context);page.setOrientation(LinearLayout.VERTICAL);
         GiftRow gifts=new GiftRow(context,p);gifts.setMaterialRow(0,dp(134),false);page.addView(gifts,-1,dp(134));
         FrameLayout pills=new FrameLayout(context);ProfileMusicView music=new ProfileMusicView(context,null);
-        ProfileBalanceView balance=new ProfileBalanceView(context,null);music.setTrailingView(balance);music.setMaterialStyle(p.colors);
-        music.setText("Fjord"," — Лунный свет");balance.setBalance(1234500000000L);music.updatePosition(dp(4),dp(48));
-        pills.addView(music,-1,-2);pills.addView(balance,-1,-2);page.addView(pills,-1,dp(48));
+        ProfileBalanceView balance=new ProfileBalanceView(context,null);
+        ProfileMusicView seals=new ProfileMusicView(context,null,R.drawable.msg_emoji_gem);
+        seals.setVisibility(View.GONE);
+        music.setTrailingView(seals);seals.setTrailingView(balance);music.setMaterialStyle(p.colors);
+        music.setText("Fjord"," — Лунный свет");seals.setText("Печати 8","");balance.setBalance(1234500000000L);music.updatePosition(dp(4),dp(48));
+        pills.addView(music,-1,-2);pills.addView(seals,-1,-2);pills.addView(balance,-1,-2);page.addView(pills,-1,dp(48));
         FrameLayout address=new FrameLayout(context);address.setBackground(ExpressiveStyle.shape(p.colors.surface,22,22));
         ProfileLocationCell cell=new ProfileLocationCell(context,null);cell.setMaterialStyle();address.addView(cell,-1,-2);
         p.decorateDetail(address,R.drawable.msg_info,82);
@@ -449,20 +452,28 @@ public class ExpressiveTest extends Instrumentation {
         rating.setGravity(Gravity.CENTER);rating.setBackground(ExpressiveStyle.shape(p.colors.hero,22,22));
         pills.addView(rating,new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.LEFT|Gravity.CENTER_VERTICAL));
         int[] releases={0};rating.setOnTouchListener((v,e)->{if(e.getAction()==MotionEvent.ACTION_UP)releases[0]++;return true;});
-        for(int bits:new int[]{3,2,1,0,3}){
+        int[] sealTaps={0};seals.setOnClickListener(v->sealTaps[0]++);
+        for(int bits:new int[]{3,2,1,0,3,5,6,4}){
             music.setVisibility((bits&1)==0?View.GONE:View.VISIBLE);
             balance.setVisibility((bits&2)==0?View.GONE:View.VISIBLE);
+            seals.setVisibility((bits&4)==0?View.GONE:View.VISIBLE);
             rating.setTranslationX(music.levelLeft(width));
             layout(pills,width,dp(48));
             save(pills,"level-"+bits+"-"+id,dp(48));
             RectF level=new RectF(rating.getX(),0,rating.getX()+rating.getWidth(),dp(48));
             check(level.left>=0&&level.right<=width,"level offscreen "+level);
-            for(ProfileMusicView pill:new ProfileMusicView[]{music,balance}){
+            for(ProfileMusicView pill:new ProfileMusicView[]{music,balance,seals}){
                 if(pill.getVisibility()!=View.VISIBLE)continue;
                 RectF area=new RectF();pill.getButtonBoundsOnScreen(area);
                 check(!RectF.intersects(area,level)&&area.left>=0&&area.right<=width,"pill overlap "+area+level);
                 check(LocaleController.isRTL ? area.left>=level.right : area.right<=level.left,"level direction");
                 if(pill==balance){int n=taps[0];touch(pills,area.centerX(),area.centerY(),area.centerX());check(n+1==taps[0],"Gram not reachable");}
+                if(pill==seals){int n=sealTaps[0];touch(pills,area.centerX(),area.centerY(),area.centerX());check(n+1==sealTaps[0],"Showcase not reachable");}
+                for(ProfileMusicView other:new ProfileMusicView[]{music,balance,seals}){
+                    if(other==pill||other.getVisibility()!=View.VISIBLE)continue;
+                    RectF otherArea=new RectF();other.getButtonBoundsOnScreen(otherArea);
+                    check(!RectF.intersects(area,otherArea),"compact pills overlap "+area+otherArea);
+                }
             }
             int n=releases[0];touch(pills,level.centerX(),level.centerY(),level.centerX());check(n+1==releases[0],"level touch missed");
         }

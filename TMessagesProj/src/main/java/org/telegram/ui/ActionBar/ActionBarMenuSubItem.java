@@ -215,6 +215,49 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
         }
     }
 
+    /** Only the avatar chat preview uses these self-contained action tiles. */
+    void configureBottomPreviewTile(boolean primary, boolean destructive, boolean compact) {
+        app.exteraless.settingslist.ExpressiveStyle colors = new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider);
+        int fill = primary ? colors.primary : app.exteraless.settingslist.ExpressiveStyle.mix(
+                colors.surface, destructive ? getThemedColor(Theme.key_text_RedRegular) : colors.primary,
+                destructive ? .20f : .10f);
+        int ink = app.exteraless.settingslist.ExpressiveStyle.ink(fill);
+        if (destructive) {
+            final int red = getThemedColor(Theme.key_text_RedRegular);
+            if (ColorUtils.calculateContrast(red | 0xff000000, fill | 0xff000000) >= 4.5) ink = red;
+        }
+        setTextColor(ink);
+        setIconColor(ink);
+        setBackground(app.exteraless.settingslist.ExpressiveStyle.ripple(
+                app.exteraless.settingslist.ExpressiveStyle.shape(fill, primary || destructive ? 40 : 22, primary || destructive ? 40 : 22), ink));
+        setStateListAnimator(null);
+        setMinimumWidth(0);
+        textView.setTypeface(AndroidUtilities.bold());
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        textView.setSingleLine(false);
+        textView.setMaxLines(3);
+        textView.setEllipsize(TextUtils.TruncateAt.END);
+        textView.setPadding(0, 0, 0, 0);
+        final float fontScale = Math.max(1f, getResources().getConfiguration().fontScale);
+        if (compact) {
+            setPadding(dp(14), dp(8), dp(14), dp(8));
+            imageView.setLayoutParams(LayoutHelper.createFrame(28, 28, Gravity.TOP | Gravity.START));
+            textView.setGravity(Gravity.TOP | Gravity.START);
+            textView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.START, 0, 30, 0, 0));
+            setItemHeight(46 + Math.round(48 * fontScale));
+        } else {
+            setPadding(dp(16), dp(4), dp(16), dp(4));
+            imageView.setLayoutParams(LayoutHelper.createFrame(32, 40, Gravity.CENTER_VERTICAL | Gravity.START));
+            textView.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            FrameLayout.LayoutParams label = new FrameLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL | Gravity.START);
+            label.setMarginStart(dp(44));
+            textView.setLayoutParams(label);
+            textView.setMaxLines(2);
+            setItemHeight(Math.max(52, 16 + Math.round(36 * fontScale)));
+        }
+        setContentDescription(textView.getText());
+    }
+
     public void setItemHeight(int itemHeight) {
         this.itemHeight = itemHeight;
     }

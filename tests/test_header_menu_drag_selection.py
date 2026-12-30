@@ -15,7 +15,7 @@ SELECTOR = (JAVA / 'org/telegram/ui/ActionBar/MenuDragSelection.java').read_text
 def test_real_header_entries_and_native_listener_routes():
     profile = (JAVA / 'org/telegram/ui/ProfileActivity.java').read_text()
     dialogs = (JAVA / 'org/telegram/ui/DialogsActivity.java').read_text()
-    for tag in ('give_badge', 'materialless_gifts', 'profile_studio'):
+    for tag in ('give_badge', 'pin_profile_gift_shortcut', 'profile_studio'):
         assert f'otherItem.addSubItem({tag},' in profile
     assert 'otherItem.addSubItem(select_all,' in dialogs
     assert 'optionsItem.setOnLongClickListener' in dialogs and 'showItemOptions();' in dialogs

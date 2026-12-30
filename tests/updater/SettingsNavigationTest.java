@@ -82,6 +82,8 @@ public class SettingsNavigationTest {
         static final String SPRING_NAVIGATION="spring_navigation";
         static boolean springNavigation(){return values.getOrDefault(SPRING_NAVIGATION,true);}
         static boolean profileDropdownMotion(){return values.getOrDefault(PROFILE_DROPDOWN_MOTION,true);}
+        static final String SETTINGS_CARD_COLLAPSE="settings_card_collapse";
+        static boolean settingsCardCollapse(){return values.getOrDefault(SETTINGS_CARD_COLLAPSE,true);}
         static final String CENTERED_PROFILE="centered_profile";
         static int avatarPosition=1;
         static int profileAvatarPosition(){return avatarPosition;}
@@ -376,6 +378,7 @@ public class SettingsNavigationTest {
         if (redesign) expected.put(offset++, "profilePublicDesign");
         if (redesign) expected.put(offset++, "splashStyle");
         if (redesign) expected.put(offset++, "dialogsDockSearchOnly");
+        if (redesign) expected.put(offset++, "settingsCardCollapse");
         expect(screen.getSearchRows().equals(expected), "visual grouping changed legacy search GUID offsets");
         for (String key : expected.values()) {
             expect(key.equals(screen.rows.get(screen.rowMap.get(key)).key), "deep link no longer points to visible row: " + key);
@@ -432,7 +435,7 @@ public class SettingsNavigationTest {
                                 if (expressive) expected.addAll(List.of("profileStudio", "centeredProfile", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette"));
                                 expected.add("profilePublicDesign");
                                 expected.addAll(List.of("@Motion and transitions", "animationStudio", "materialMotion", "springNavigation",
-                                        "sectionAnimationEditor", "profileDropdownMotion", "scrollAppear", "scrollAnimationEditor"));
+                                        "sectionAnimationEditor", "profileDropdownMotion", "settingsCardCollapse", "scrollAppear", "scrollAnimationEditor"));
                                 if (sdk >= 31) expected.addAll(List.of("scrollBlur", "scrollBlurStrength"));
                                 expected.addAll(List.of("@Surfaces and chats", "headerStyle", "plateStyle", "headerSurface", "headerPlate",
                                         "headerPlateBlur", "chatHeaderStackBlur", "groupHeaderButtons", "bottomSurface", "inputPlate", "composerButtonShape", "inputPlateBlur",
@@ -449,7 +452,7 @@ public class SettingsNavigationTest {
                                     + ", expressive=" + expressive + ", cards=" + cards + ": " + actual);
                             // Direct case-insensitive links must resolve before presentation, but never invent a gated row.
                             for (String key : List.of("inputPlate", "customAccents", "centeredProfile", "chatBackdrop",
-                                    "scrollBlur", "hideUnusedSettings", "musicPlayerStyle", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette", "profileStudio", "dialogsDockSearchOnly")) {
+                                    "scrollBlur", "hideUnusedSettings", "musicPlayerStyle", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette", "profileStudio", "dialogsDockSearchOnly", "settingsCardCollapse")) {
                                 boolean available = screen.rowMap.containsKey(key);
                                 MateriallessSettingsActivity destination =
                                         MateriallessSettingsActivity.forRow(key.toUpperCase(Locale.ROOT));
@@ -613,6 +616,12 @@ public class SettingsNavigationTest {
         expect(!BuiltInFeatures.profileDropdownMotion() && BuiltInFeatures.scrollAppear(), "profile animation has its own preference");
         appearance.open("profileDropdownMotion");
         expect(BuiltInFeatures.profileDropdownMotion(), "profile animation can be restored");
+        expect(appearance.find("settingsCardCollapse").checked.getAsBoolean(), "settings card collapse defaults on");
+        appearance.open("settingsCardCollapse");
+        appearance.updateRows();
+        expect(!BuiltInFeatures.settingsCardCollapse() && BuiltInFeatures.profileDropdownMotion(), "collapse is independent");
+        appearance.open("settingsCardCollapse");
+        expect(BuiltInFeatures.settingsCardCollapse(), "collapse can be restored");
         boolean expressiveBeforeProfileCheck = BuiltInFeatures.expressiveSettings();
         BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, true);
         appearance.updateRows();

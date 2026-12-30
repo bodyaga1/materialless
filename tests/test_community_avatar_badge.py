@@ -47,6 +47,7 @@ def test_avatar_badge_placement_exercises_production_draw_entry_point(tmp_path):
     draw = java_block(CELL, 'private void drawExpressiveCommunityBadge(')
     source = '''class CommunityBadgeProbe {
         static class Canvas {}
+        static class AndroidUtilities { static float lerp(float a,float b,float t){return a+(b-a)*t;} }
         static class RectF {
             float left=0, right=52, top=0, bottom=52;
             float width(){return right-left;}
@@ -76,10 +77,15 @@ def test_avatar_badge_placement_exercises_production_draw_entry_point(tmp_path):
                 p.chat.flags2 = star ? 2048 : 0; p.premiumBlockedT.p = lock ? 1 : 0;
                 p.showTtl=status; p.rightFragmentOpenedProgress=rail?1:0; p.pinned=pinned;
                 p.checkBox.p=checked?1:0;
-                p.drawExpressiveCommunityBadge(new Canvas(),new RectF(),rail);
-                boolean upper=star||lock||(!rtl&&status)||rail;
-                boolean left=upper&&rtl&&pinned&&(status||checked);
-                check(X==(left?6:46)); check(Y==(upper?8:44));
+                for (int step=0;step<=20;step++) {
+                  p.rightFragmentOpenedProgress=rail?step/20f:0;
+                  p.drawExpressiveCommunityBadge(new Canvas(),new RectF(),rail);
+                  boolean forced=star||lock||(!rtl&&status);
+                  float t=forced?1:p.rightFragmentOpenedProgress;
+                  boolean opposite=rtl&&pinned&&(status||checked);
+                  check(Math.abs(X-(46-40*(opposite?t:0)))<.001f);
+                  check(Math.abs(Y-(44-36*t))<.001f);
+                }
                 check(COLOR==p.cardRenderedColor);
                 // Single square badge leaves room for the opposite pin and row boundaries.
                 float half=10*.92f;

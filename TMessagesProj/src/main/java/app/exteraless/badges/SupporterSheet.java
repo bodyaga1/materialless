@@ -5,6 +5,8 @@ import static app.exteraless.appearance.FloatingDockConfig.tr;
 
 import android.content.Context;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -23,6 +25,8 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Stars.StarsIntroActivity;
 
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
@@ -32,6 +36,9 @@ import java.util.Objects;
 public final class SupporterSheet extends BottomSheet {
     private final LinearLayout root;
     private final ExpressiveStyle style;
+    private int blankSwipePointer = -1;
+    private float blankDownX, blankDownY;
+    private boolean blankDragging, blankSwipeOwned;
 
     public static void showSelf(BaseFragment fragment) {
         showCatalogue(fragment, true);
@@ -104,7 +111,7 @@ public final class SupporterSheet extends BottomSheet {
             labels.addView(ExpressiveStyle.label(context, kindName(kind), 17, colors.text, true));
             final int price = SupporterOffers.price(kind);
             if (price > 0) {
-                TextView priceLabel = ExpressiveStyle.label(context, price + " ⭐", 16,
+                TextView priceLabel = ExpressiveStyle.label(context, StarsIntroActivity.replaceStarsWithPlain(price + " ⭐", .8f), 16,
                         ExpressiveStyle.ink(colors.primary), true);
                 priceLabel.setPaddingRelative(dp(12), dp(5), dp(12), dp(5));
                 priceLabel.setBackground(ExpressiveStyle.shape(colors.primary, 20, 20));
@@ -146,9 +153,10 @@ public final class SupporterSheet extends BottomSheet {
 
     /** A public username can change. Fetch it through Telegram, but navigate only to the pinned ID. */
     private static void openSupportOwner(BaseFragment fragment, int account, long sender) {
-        if (!sameAccount(fragment, account, sender) || sender == SupporterOffers.OWNER_ID) return;
+        if (!sameAccount(fragment, account, sender) || sender == 0) return;
         MessagesController controller = MessagesController.getInstance(account);
-        TLRPC.User user = controller.getUser(SupporterOffers.OWNER_ID);
+        TLRPC.User user = sender == SupporterOffers.OWNER_ID
+                ? UserConfig.getInstance(account).getCurrentUser() : controller.getUser(SupporterOffers.OWNER_ID);
         if (isOwnerProfile(user)) {
             controller.openChatOrProfileWith(user, null, fragment, 0, false);
             return;
@@ -176,18 +184,20 @@ public final class SupporterSheet extends BottomSheet {
         });
     }
 
-    private static String supportInstructions(SupporterBadge.Kind kind) {
+    private static String[] supportInstructions(SupporterBadge.Kind kind) {
         int price = SupporterOffers.price(kind);
         String owner = "@" + SupporterOffers.OWNER_USERNAME;
         String name = kindName(kind);
-        return tr("Открой профиль владельца " + owner + " (ID " + SupporterOffers.OWNER_ID
-                        + "), отправь обычный подарок Telegram за " + price
-                        + " ⭐ и напиши «" + name + "» в сообщении к подарку. Не скрывай отправителя. "
-                        + "Команда проверит подарок и выдаст печать вручную. Если подарка нужной стоимости нет, сначала уточни условия у владельца.",
-                "Open " + owner + "'s profile (ID " + SupporterOffers.OWNER_ID
-                        + "), send a regular Telegram gift worth " + price
-                        + " ⭐ and write “" + name + "” in the gift message. Don't hide the sender. "
-                        + "The team will verify the gift and issue the seal manually. If that gift price is unavailable, contact the owner before sending.");
+        return new String[] {
+                tr("Отправь " + owner + " обычный подарок Telegram за " + price
+                        + " ⭐. Если такой стоимости нет, сначала уточни у владельца.",
+                        "Send " + owner + " a regular Telegram gift worth " + price
+                        + " ⭐. If that price is unavailable, contact the owner first."),
+                tr("В сообщении к подарку укажи «" + name + "». Не скрывай отправителя.",
+                        "Write “" + name + "” in the gift message. Don't hide the sender."),
+                tr("После проверки подарка команда вручную выдаст номерную печать в твою коллекцию.",
+                        "After verifying the gift, the team will manually grant your numbered seal.")
+        };
     }
 
     private static void showKind(BaseFragment fragment, SupporterBadge.Kind kind) {
@@ -235,6 +245,7 @@ public final class SupporterSheet extends BottomSheet {
         setOverlayNavBarColor(style.surface);
         containerView = new FrameLayout(context);
         containerView.setBackground(ExpressiveStyle.shape(style.surface, 32, 0));
+        setAllowNestedScroll(false); // content scrolling must never drag the parent sheet
 
         root = new LinearLayout(context) {
             private final BadgesRepository.Listener listener = () -> {
@@ -257,12 +268,11 @@ public final class SupporterSheet extends BottomSheet {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(16), dp(12), dp(16), dp(12));
 
+        FrameLayout gripArea = new FrameLayout(context);
         View grip = new View(context);
         grip.setBackground(ExpressiveStyle.shape(style.outline, 4, 4));
-        LinearLayout.LayoutParams gripParams = new LinearLayout.LayoutParams(dp(32), dp(4));
-        gripParams.gravity = Gravity.CENTER_HORIZONTAL;
-        gripParams.bottomMargin = dp(8);
-        root.addView(grip, gripParams);
+        gripArea.addView(grip, LayoutHelper.createFrame(32, 4, Gravity.CENTER_HORIZONTAL | Gravity.TOP));
+        root.addView(gripArea, LayoutHelper.createLinear(-1, 24));
 
         ScrollView scroll = new ScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
@@ -305,7 +315,7 @@ public final class SupporterSheet extends BottomSheet {
                     tr("Получена ", "Received ")) + date, 14, style.secondary, false),
                     LayoutHelper.createLinear(-1, -2, 0, 0, 0, 14));
         }
-        TextView subtitle = centered(context, supporter ? supportPrice + " ⭐ · " + tr("Значок поддержки проекта", "A badge of support") :
+        TextView subtitle = centered(context, supporter ? StarsIntroActivity.replaceStarsWithPlain(supportPrice + " ⭐ · " + tr("Значок поддержки проекта", "A badge of support"), .85f) :
                 kind == SupporterBadge.Kind.TREE ? tr("Новогодняя серия 2027", "New Year 2027 collection") :
                         kind == SupporterBadge.Kind.PIONEER ? tr("За раннее участие", "Early participation") :
                         kind.isGuitar() ? tr("Коллекция K-ON!", "K-ON! collection") : kind == SupporterBadge.Kind.CLAUDE_ORANGE ? tr("Коллекционная печать", "Collectible seal") : tr("Печать сообщества", "Community collectible"), 17, style.text, true);
@@ -313,10 +323,17 @@ public final class SupporterSheet extends BottomSheet {
         perk(content, R.drawable.msg_emoji_gem, tr("Номерная печать", "Numbered seal"),
                 tr("Персональный значок рядом с именем, видимый в materialless.", "A personal badge beside your name, visible in materialless."), true, false);
         perk(content, R.drawable.msg_palette, tr("Объёмный дизайн", "Three-dimensional design"),
-                tr("Вращай фирменную печать и рассматривай её с любой стороны.", "Rotate the signature seal to see it from every side."), false, false);
+                tr("Вращай фирменную печать и рассматривай её с любой стороны.", "Rotate the signature seal to see it from every side."), false, supporter);
         if (supporter) {
-            perk(content, R.drawable.msg_info, tr("Как получить", "How to get it") + " · " + supportPrice + " ⭐",
-                    supportInstructions(kind), false, true);
+            content.addView(centered(context, tr("Как получить", "How to get it"), 20, style.text, true),
+                    LayoutHelper.createLinear(-1, -2, 0, 20, 0, 12));
+            String[] instructions = supportInstructions(kind);
+            perk(content, R.drawable.msg_gift_premium, tr("Сделать пожертвование", "Make a donation"),
+                    StarsIntroActivity.replaceStarsWithPlain(instructions[0], .7f), true, false);
+            perk(content, R.drawable.msg_send, tr("Указать печать", "Specify the seal"),
+                    instructions[1], false, false);
+            perk(content, R.drawable.msg_emoji_gem, tr("Получить печать", "Receive your seal"),
+                    instructions[2], false, true);
         } else {
             perk(content, R.drawable.msg_info, tr("Коллекционная серия", "Collectible series"),
                     kind == SupporterBadge.Kind.TREE
@@ -334,9 +351,8 @@ public final class SupporterSheet extends BottomSheet {
 
         final int account = fragment.getCurrentAccount();
         final long sender = UserConfig.getInstance(account).getClientUserId();
-        boolean canSupport = supporter && sender != 0 && sender != SupporterOffers.OWNER_ID
-                && BadgesRepository.INSTANCE.collectibleOf(sender, kind.displayId) == null;
-        TextView action = centered(context, canSupport ? tr("Открыть профиль владельца", "Open owner's profile")
+        boolean canSupport = supporter && sender != 0;
+        TextView action = centered(context, canSupport ? tr("Пожертвовать", "Donate")
                 : tr("Закрыть", "Close"), 16, ExpressiveStyle.ink(style.primary), true);
         action.setMinimumHeight(dp(54));
         action.setPadding(dp(12), dp(12), dp(12), dp(12));
@@ -347,7 +363,89 @@ public final class SupporterSheet extends BottomSheet {
             if (canSupport) openSupportOwner(fragment, account, sender);
         });
         root.addView(action, LayoutHelper.createLinear(-1, -2, 0, 12, 0, 0));
+        // Only the handle and empty margins may own a sheet-closing gesture.
+        // ScrollView and the 3D model retain their entire touch rectangles.
+        root.setOnTouchListener((v, event) -> handleBlankSwipe(event, scroll, action));
         setCustomView(root);
+    }
+
+    private static boolean containsTouch(View view, float x, float y) {
+        return x >= view.getLeft() && x < view.getRight() && y >= view.getTop() && y < view.getBottom();
+    }
+
+    private boolean handleBlankSwipe(MotionEvent event, View scroll, View action) {
+        if (isDismissed()) return false;
+        int type = event.getActionMasked();
+        if (type == MotionEvent.ACTION_DOWN) {
+            blankSwipePointer = -1;
+            blankDragging = false;
+            blankSwipeOwned = false;
+            if (event.getPointerCount() != 1 || containsTouch(scroll, event.getX(), event.getY())
+                    || containsTouch(action, event.getX(), event.getY())
+                    || containerView.getTranslationY() > dp(2)) return false;
+            containerView.animate().cancel();
+            blankSwipeOwned = true;
+            blankSwipePointer = event.getPointerId(0);
+            blankDownX = event.getRawX();
+            blankDownY = event.getRawY();
+            return true;
+        }
+        if (!blankSwipeOwned) return false;
+        // A rejected gesture still belongs to the blank area until the finger lifts.
+        if (blankSwipePointer < 0) {
+            if (type == MotionEvent.ACTION_UP || type == MotionEvent.ACTION_CANCEL) blankSwipeOwned = false;
+            return true;
+        }
+        if (type == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1
+                || event.getPointerId(0) != blankSwipePointer) {
+            finishBlankSwipe(false);
+            if (type == MotionEvent.ACTION_CANCEL) blankSwipeOwned = false;
+            return true;
+        }
+        float dx = event.getRawX() - blankDownX;
+        float dy = event.getRawY() - blankDownY;
+        int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        if (type == MotionEvent.ACTION_MOVE) {
+            if (!blankDragging && Math.max(Math.abs(dx), Math.abs(dy)) > slop) {
+                if (dy <= slop || dy < Math.abs(dx) * 1.5f) {
+                    finishBlankSwipe(false);
+                    return true;
+                }
+                blankDragging = true;
+            }
+            if (blankDragging) {
+                containerView.setTranslationY(Math.max(0, Math.min(containerView.getHeight(), dy - slop)));
+                onContainerViewTranslation();
+                getContainer().invalidate();
+            }
+            return true;
+        }
+        if (type == MotionEvent.ACTION_UP) {
+            blankSwipeOwned = false;
+            finishBlankSwipe(blankDragging && dy >= dp(72) && dy > Math.abs(dx) * 1.5f);
+            return true;
+        }
+        return true;
+    }
+
+    private void finishBlankSwipe(boolean close) {
+        blankSwipePointer = -1;
+        blankDragging = false;
+        if (close) {
+            dismiss();
+        } else if (containerView.getTranslationY() > 0) {
+            containerView.animate().translationY(0).setDuration(180)
+                    .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
+                    .setUpdateListener(a -> {
+                        onContainerViewTranslation();
+                        getContainer().invalidate();
+                    }).start();
+        }
+    }
+
+    @Override public void dismiss() {
+        if (containerView != null) containerView.animate().cancel();
+        super.dismiss();
     }
 
     @Override public int getLeftInset() { return 0; }
@@ -364,7 +462,7 @@ public final class SupporterSheet extends BottomSheet {
         return label;
     }
 
-    private void perk(LinearLayout content, int res, String title, String subtitle, boolean first, boolean last) {
+    private void perk(LinearLayout content, int res, String title, CharSequence subtitle, boolean first, boolean last) {
         Context context = content.getContext();
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);

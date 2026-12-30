@@ -72,7 +72,6 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.AlertDialog;
-import org.telegram.ui.ActionBar.AlertDialogDecor;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
@@ -121,9 +120,6 @@ import me.vkryl.android.animator.BoolAnimator;
 import tw.nekomimi.nekogram.NekoConfig;
 
 public class ProfileGiftsContainer extends FrameLayout implements NotificationCenter.NotificationCenterDelegate {
-    private org.json.JSONArray materiallessDecorations;
-    private boolean materiallessDecorationsLoading;
-    private static final int OPEN_MATERIALLESS_COLLECTION = -7634;
 
 
     private final BaseFragment fragment;
@@ -665,18 +661,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
             if (list == null)
                 return;
-            boolean showDecorations = parent.list == list && !list.hasFilters() && !reordering && parent.hasMateriallessDecorations();
             if (list.hasFilters() && list.gifts.isEmpty() && list.endReached && !list.loading)
                 return;
-            if (showDecorations) {
-                items.add(UItem.asButton(OPEN_MATERIALLESS_COLLECTION, R.drawable.msg_gift_premium,
-                        app.exteraless.gifts.GiftCollectionActivity.title()));
-                for (int i = 0; i < Math.min(6, parent.materiallessDecorations.length()); i++) {
-                    org.json.JSONObject gift = parent.materiallessDecorations.optJSONObject(i);
-                    if (gift != null) items.add(app.exteraless.gifts.VisualGiftProfileCard.Factory.item(gift));
-                }
-            }
-            final int spanCount = showDecorations ? 3 : Math.max(1, list.totalCount == 0 ? 3 : Math.min(3, list.totalCount));
+            final int spanCount = Math.max(1, list.totalCount == 0 ? 3 : Math.min(3, list.totalCount));
             if (list != null) {
                 int spanCountLeft = 3;
                 for (TL_stars.SavedStarGift userGift : list.gifts) {
@@ -728,10 +715,6 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
         public void onItemClick(UItem item, View view, int position, float x, float y) {
             if (list == null) return;
-            if (item.id == OPEN_MATERIALLESS_COLLECTION || item.object instanceof org.json.JSONObject) {
-                parent.fragment.presentFragment(new app.exteraless.gifts.GiftCollectionActivity(parent.dialogId));
-                return;
-            }
             if (item.object instanceof TL_stars.SavedStarGift) {
                 final TL_stars.SavedStarGift userGift = (TL_stars.SavedStarGift) item.object;
                 if (reordering) {
@@ -1032,10 +1015,16 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                     return false;
                 }
                 o.setGravity(Gravity.RIGHT);
-                o.setBlur(true);
                 o.allowMoveScrim();
-                final int min = Math.min(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y);
-                o.animateToSize(min - dp(32), (int) (min * .6f));
+                if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+                    // The native gift preview and its actions share one compact, centered width.
+                    o.setBlur(true, false);
+                    o.useCompactGiftPreview(savedStarGift.gift instanceof TL_stars.TL_starGiftUnique);
+                } else {
+                    o.setBlur(true);
+                    final int min = Math.min(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y);
+                    o.animateToSize(min - dp(32), (int) (min * .6f));
+                }
                 o.hideScrimUnder();
                 o.forceBottom(true);
                 o.show();
@@ -1466,28 +1455,6 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
         updateColors();
         updateTabsShown(false);
-        loadMateriallessDecorations();
-    }
-
-    public boolean hasMateriallessDecorations() {
-        return materiallessDecorations != null && materiallessDecorations.length() > 0;
-    }
-
-    protected void onMateriallessDecorationPresenceChanged() {}
-
-    public void loadMateriallessDecorations() {
-        if (dialogId <= 0 || materiallessDecorationsLoading) return;
-        materiallessDecorationsLoading = true;
-        app.exteraless.premium.SharedLocalPremium.requestGifts(currentAccount, "/v1/gifts/users/" + dialogId,
-                null, false, (result, error) -> {
-                    materiallessDecorationsLoading = false;
-                    if (result == null || fragment.isFinished) return;
-                    boolean hadDecorations = hasMateriallessDecorations();
-                    materiallessDecorations = result.optJSONArray("gifts");
-                    Page page = getCurrentPage();
-                    if (page != null) page.update(false);
-                    if (hadDecorations != hasMateriallessDecorations()) onMateriallessDecorationPresenceChanged();
-                });
     }
 
     public void updateTabsShown(boolean animated) {
@@ -2054,24 +2021,21 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
     private void openEnterNameAlert(String editing, Utilities.Callback<String> whenDone) {
         final Context context = getContext();
+        final boolean expressive = app.exteraless.features.BuiltInFeatures.expressiveSettings();
 
         Activity activity = AndroidUtilities.findActivity(context);
         View currentFocus = activity != null ? activity.getCurrentFocus() : null;
-        final boolean adaptive = false;
         AlertDialog[] dialog = new AlertDialog[1];
-        AlertDialog.Builder builder;
-        if (adaptive) {
-            builder = new AlertDialogDecor.Builder(context, resourcesProvider);
-        } else {
-            builder = new AlertDialog.Builder(context, resourcesProvider);
-        }
+        AlertDialog.Builder builder = expressive ? null : new AlertDialog.Builder(context, resourcesProvider);
         TextView[] positiveButton = new TextView[1];
 
-        if (editing != null) {
-            builder.setTitle(getString(R.string.Gift2EditCollectionNameTitle));
-        } else {
-            builder.setTitle(getString(R.string.Gift2NewCollectionTitle));
-            builder.setMessage(getString(R.string.Gift2NewCollectionText));
+        if (builder != null) {
+            if (editing != null) {
+                builder.setTitle(getString(R.string.Gift2EditCollectionNameTitle));
+            } else {
+                builder.setTitle(getString(R.string.Gift2NewCollectionTitle));
+                builder.setMessage(getString(R.string.Gift2NewCollectionText));
+            }
         }
         final int MAX_LENGTH = 12;
         EditTextCaption editText = new EditTextCaption(context, resourcesProvider) {
@@ -2105,7 +2069,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                 super.dispatchDraw(canvas);
 
                 limit.setTextColor(limitColor.set(Theme.getColor(limitCount < 0 ? Theme.key_text_RedRegular : Theme.key_dialogSearchHint, resourcesProvider)));
-                limit.setBounds(getScrollX(), 0, getScrollX() + getWidth(), getHeight());
+                limit.setBounds(getScrollX(), 0, getScrollX() + getWidth() - (expressive ? dp(14) : 0), getHeight());
                 limit.draw(canvas);
             }
         };
@@ -2168,10 +2132,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             }
         });
 
+        editText.setText(editing);
+        if (expressive) {
+            openMaterialCollectionName(editText, editing, MAX_LENGTH, whenDone, currentFocus);
+            return;
+        }
+
         LinearLayout container = new LinearLayout(context);
         container.setOrientation(LinearLayout.VERTICAL);
-
-        editText.setText(editing);
         container.addView(editText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 0, 24, 10));
         builder.makeCustomMaxHeight();
         builder.setView(container);
@@ -2211,6 +2179,85 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             positiveButton[0] = (TextView) button;
         }
         editText.setSelection(editText.getText().length());
+    }
+
+    private void openMaterialCollectionName(EditTextCaption editText, String editing, int maxLength,
+                                              Utilities.Callback<String> whenDone, View currentFocus) {
+        final Context context = getContext();
+        final long sender = UserConfig.getInstance(currentAccount).getClientUserId();
+        final app.exteraless.settingslist.ExpressiveActionSheet sheet =
+                new app.exteraless.settingslist.ExpressiveActionSheet(context, resourcesProvider,
+                        getString(editing == null ? R.string.Gift2NewCollectionTitle : R.string.Gift2EditCollectionNameTitle), true);
+        sheet.prioritizeContentScrolling();
+        if (editing == null) sheet.addSubtitle(getString(R.string.Gift2NewCollectionText));
+        final app.exteraless.settingslist.ExpressiveStyle colors =
+                new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider);
+        editText.setDrawLine(false);
+        editText.setTextColor(colors.text);
+        editText.setHintColor(colors.secondary);
+        editText.setCursorColor(colors.primary);
+        editText.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        editText.setMinHeight(dp(56));
+        // Reserve the trailing physical space used by the existing character counter.
+        editText.setPadding(dp(16), dp(12), dp(42), dp(12));
+        final android.graphics.drawable.GradientDrawable field = app.exteraless.settingslist.ExpressiveStyle.shape(
+                app.exteraless.settingslist.ExpressiveStyle.mix(colors.surface, colors.primary, .06f), 20, 20);
+        field.setStroke(dp(1), colors.outline);
+        editText.setBackground(field);
+        editText.setOnFocusChangeListener((v, focused) ->
+                field.setStroke(dp(focused ? 2 : 1), focused ? colors.primary : colors.outline));
+        editText.setContentDescription(getString(R.string.Gift2NewCollectionHint));
+        sheet.addContentView(editText);
+        final TextView confirm = sheet.addConfirmationButtons(getString(R.string.Cancel),
+                getString(editing == null ? R.string.Create : R.string.Edit), false, null);
+        final boolean[] submitted = {false};
+        Runnable update = () -> {
+            int length = editText.getText().length();
+            boolean valid = length > 0 && length <= maxLength && !submitted[0];
+            confirm.setEnabled(valid);
+            confirm.setAlpha(valid ? 1f : .45f);
+        };
+        editText.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { update.run(); }
+        });
+        confirm.setOnClickListener(v -> {
+            if (sheet.isDismissed() || submitted[0] || fragment.isFinished || !collections.isMine()
+                    || sender == 0 || fragment.getCurrentAccount() != currentAccount || UserConfig.selectedAccount != currentAccount
+                    || UserConfig.getInstance(currentAccount).getClientUserId() != sender) return;
+            final String text = editText.getText().toString();
+            if (text.isEmpty() || text.length() > maxLength) {
+                AndroidUtilities.shakeView(editText);
+                return;
+            }
+            submitted[0] = true;
+            update.run();
+            AndroidUtilities.hideKeyboard(editText);
+            try { whenDone.run(text); } finally { sheet.dismiss(); }
+        });
+        editText.setOnEditorActionListener((v, id, event) -> {
+            if (id != EditorInfo.IME_ACTION_DONE) return false;
+            if (confirm.isEnabled()) confirm.performClick();
+            else AndroidUtilities.shakeView(editText);
+            return true;
+        });
+        update.run();
+        if (currentMenu != null && currentMenu.actionBarPopupWindow != null) {
+            currentMenu.actionBarPopupWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+        }
+        sheet.setOnDismissListener(d -> {
+            AndroidUtilities.hideKeyboard(editText);
+            if (currentFocus != null && currentFocus.isAttachedToWindow()) currentFocus.requestFocus();
+        });
+        sheet.setOnShowListener(d -> {
+            editText.requestFocus();
+            editText.setSelection(editText.getText().length());
+            editText.post(() -> {
+                if (!sheet.isDismissed() && editText.isAttachedToWindow()) AndroidUtilities.showKeyboard(editText);
+            });
+        });
+        sheet.show();
     }
 
     public void createCollection() {

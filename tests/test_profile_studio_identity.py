@@ -75,17 +75,6 @@ def test_actual_identity_and_premium_guard(tmp_path):
             public static Appearance appearance(long id){return id==20?new Appearance():null;}
         """ + java_block(premium, "public static TLRPC.EmojiStatus nameStatus(TLRPC.User user)")
         + java_block(premium, "public static boolean showNameStar(TLRPC.User user)") + "}")
-    add("org/json/JSONObject.java", """package org.json;public class JSONObject {
-        public String optString(String k){return k.equals("title")?"Gift":"";}
-        public String optString(String k,String fallback){return "💎";}
-    }""")
-    add("app/exteraless/gifts/MateriallessGifts.java", """package app.exteraless.gifts;
-        import org.telegram.tgnet.TLRPC;import org.json.JSONObject;
-        public class MateriallessGifts {
-            public static long giftPeer;public static int requestedAccount=-1;public static boolean cached=true;
-            public static JSONObject badge(long id){return id==giftPeer?new JSONObject():null;}
-            public static TLRPC.Document cachedArtwork(int account,JSONObject gift){requestedAccount=account;return cached?new TLRPC.Document(888):null;}
-        }""")
     add("app/exteraless/badges/MultiBadgeDrawable.java", "package app.exteraless.badges;public class MultiBadgeDrawable {public static final int MAX=3, PROFILE_MAX=4;}")
     add("com/exteragram/messenger/api/dto/BadgeDTO.java", """package com.exteragram.messenger.api.dto;
         public class BadgeDTO {final long id;public String label;public BadgeDTO(long id,String label){this.id=id;this.label=label;}
@@ -97,7 +86,7 @@ def test_actual_identity_and_premium_guard(tmp_path):
         public List<BadgeDTO> getProfileBadges(TLObject obj){reads++;return List.of(first,new BadgeDTO(112,"Second"),new BadgeDTO(113,"Third"),new BadgeDTO(114,"Extra"));}}""")
     add("app/exteraless/settingslist/IdentityProbe.java", """package app.exteraless.settingslist;
         import org.telegram.tgnet.TLRPC;
-        import app.exteraless.premium.SharedLocalPremium;import app.exteraless.gifts.MateriallessGifts;
+        import app.exteraless.premium.SharedLocalPremium;
         import com.exteragram.messenger.badges.BadgesController;import tw.nekomimi.nekogram.NekoConfig;
         class IdentityProbe {
             static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
@@ -127,10 +116,9 @@ def test_actual_identity_and_premium_guard(tmp_path):
                 own.scam=true;id=ProfileStudioIdentity.resolve(2,own,null);
                 check(id.warning()==0&&!id.verified()&&id.badges().isEmpty(),"scam supersedes verified");
                 own.scam=false;own.verified=false;
-                MateriallessGifts.giftPeer=10;
+                own.emoji_status=status(42);
                 id=ProfileStudioIdentity.resolve(2,own,null);
-                check(id.gift()&&id.giftArtwork().id==888&&id.status()==0&&!id.premiumStar()&&MateriallessGifts.requestedAccount==2,"gift precedence and original account");
-                MateriallessGifts.cached=false;check(ProfileStudioIdentity.resolve(2,own,null).giftFallback().equals("💎"),"actual cached gift fallback");
+                check(id.status()==42&&!id.premiumStar()&&id.badges().size()==4,"native/local emoji status remains alongside supporter badges");
                 TLRPC.User peer=new TLRPC.User();peer.id=20;id=ProfileStudioIdentity.resolve(1,peer,null);
                 check(id.pattern()==777&&id.status()==778,"other peer's cached shared decoration");
                 peer.premium=true;SharedLocalPremium.remoteHidden=true;

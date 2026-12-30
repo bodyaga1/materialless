@@ -1635,20 +1635,52 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
 
         private Text title, subtitle;
         private final Rect cardBackgroundPadding = new Rect();
+        private final Rect previewOriginalBounds = new Rect();
+        private final Path previewClip = new Path();
+
         public void customDraw(View view, Canvas canvas, float width, float height, float progress) {
+            customDraw(view, canvas, width, height, progress, false);
+        }
+
+        public void customDrawPreview(View view, Canvas canvas, float width, float height, float progress) {
+            customDraw(view, canvas, width, height, progress, true);
+        }
+
+        private void customDraw(View view, Canvas canvas, float width, float height, float progress, boolean compact) {
             canvas.save();
-            canvas.scale(getScaleX(), getScaleY(), width / 2.0f, height / 2.0f);
+            canvas.scale(compact ? lerp(getScaleX(), 1f, progress) : getScaleX(),
+                    compact ? lerp(getScaleY(), 1f, progress) : getScaleY(), width / 2.0f, height / 2.0f);
 
             final TL_stars.TL_starGiftUnique gift = getUniqueStarGift();
-            final float topPadding = gift != null ? dp(63) * progress : 0;
+            final float captionScale = compact ? GiftPreviewGeometry.captionScale(height, AndroidUtilities.density) : 1f;
+            final float topPadding = gift != null ? dp(63) * progress * captionScale : 0;
+            if (compact) {
+                // Clip all visible content (including the original patterned backdrop and serial ribbon).
+                final float insetX = dp(3.33f) * (1f - progress), insetY = dp(4) * (1f - progress);
+                final float radius = Math.min(lerp(dp(11), dp(28), progress),
+                        Math.max(0, Math.min(width - insetX * 2, height - insetY * 2) / 2f));
+                previewClip.rewind();
+                previewClip.addRoundRect(insetX, insetY, width - insetX, height - insetY, radius, radius, Path.Direction.CW);
+                canvas.clipPath(previewClip);
+                cardBackground.copyBounds(previewOriginalBounds);
+            }
 
             cardBackground.setBounds(0, 0, (int) width, (int) height);
-            cardBackground.draw(canvas, progress);
+            cardBackground.draw(canvas, progress, compact ? progress : 0f);
+            if (compact) cardBackground.setBounds(previewOriginalBounds);
             cardBackground.getPadding(cardBackgroundPadding);
 
-            final float imageSize = lerp(dp(80), dp(120), progress);
-            imageView.getImageReceiver().setImageCoords((width - imageSize) / 2f, (height - topPadding - imageSize) / 2f, imageSize, imageSize);
-            imageView.getImageReceiver().draw(canvas);
+            final ImageReceiver receiver = imageView.getImageReceiver();
+            final float originalX = receiver.getImageX(), originalY = receiver.getImageY(),
+                    originalWidth = receiver.getImageWidth(), originalHeight = receiver.getImageHeight();
+            final float artWidth = compact && avatarView.getVisibility() == View.VISIBLE && width < dp(180)
+                    ? Math.max(1f, width - dp(60) * progress) : width;
+            final float imageSize = compact
+                    ? GiftPreviewGeometry.artSize(artWidth, height, topPadding, lerp(dp(80), dp(112), progress), dp(8) * progress)
+                    : lerp(dp(80), dp(120), progress);
+            receiver.setImageCoords((width - imageSize) / 2f, (height - topPadding - imageSize) / 2f, imageSize, imageSize);
+            receiver.draw(canvas);
+            if (compact) receiver.setImageCoords(originalX, originalY, originalWidth, originalHeight);
             if (imageView.getImageReceiver().isLottieRunning()) {
                 view.invalidate();
             }
@@ -1664,7 +1696,8 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
 
             if (pinnedView.getVisibility() == View.VISIBLE && pinnedView.getAlpha() > 0) {
                 canvas.save();
-                canvas.translate(cardBackgroundPadding.left + dp(2), cardBackgroundPadding.top + dp(2));
+                canvas.translate(compact ? lerp(cardBackgroundPadding.left + dp(2), dp(14), progress) : cardBackgroundPadding.left + dp(2),
+                        compact ? lerp(cardBackgroundPadding.top + dp(2), dp(14), progress) : cardBackgroundPadding.top + dp(2));
                 canvas.saveLayerAlpha(0, 0, pinnedView.getWidth(), pinnedView.getHeight(), (int) (0xFF * pinnedView.getAlpha()), Canvas.ALL_SAVE_FLAG);
                 pinnedView.draw(canvas);
                 canvas.restore();
@@ -1673,15 +1706,19 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
 
             if (avatarView.getVisibility() == View.VISIBLE && avatarView.getAlpha() > 0) {
                 canvas.save();
-                canvas.translate(cardBackgroundPadding.left + dp(2), cardBackgroundPadding.top + dp(2));
+                canvas.translate(compact ? lerp(cardBackgroundPadding.left + dp(2), dp(14), progress) : cardBackgroundPadding.left + dp(2),
+                        compact ? lerp(cardBackgroundPadding.top + dp(2), dp(14), progress) : cardBackgroundPadding.top + dp(2));
                 avatarView.draw(canvas);
                 canvas.restore();
             }
 
             if (ribbon.getVisibility() == View.VISIBLE && ribbon.getAlpha() > 0) {
                 canvas.save();
-                canvas.translate(width - dp(1), dp(2));
-                final float s = lerp(1.0f, 1.25f, progress);
+                canvas.translate(width - (compact ? lerp(dp(1), dp(8), progress) : dp(1)),
+                        compact ? lerp(dp(2), dp(8), progress) : dp(2));
+                final float ribbonScale = compact
+                        ? Math.min(1.15f, Math.max(.25f, (height - dp(12)) / Math.max(1, ribbon.getHeight()))) : 1.25f;
+                final float s = lerp(1.0f, ribbonScale, progress);
                 canvas.scale(s, s);
                 canvas.translate(-ribbon.getWidth(), 0);
                 ribbon.draw(canvas);
@@ -1696,13 +1733,21 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                     subtitle = new Text(LocaleController.formatPluralStringComma("Gift2CollectionNumber", gift.num), 13);
                 }
 
+                // Keep the native labels and serial, scaling the footer as a group only
+                // when the preview is shorter than it would be in a normal portrait window.
+                final int captionColor = compact && cardBackground.backdrop != null
+                        ? app.exteraless.settingslist.ExpressiveStyle.ink(cardBackground.backdrop.edge_color | 0xff000000)
+                        : Color.WHITE;
+                canvas.save();
+                canvas.scale(captionScale, captionScale, width / 2f, height);
                 title
-                    .ellipsize(width - dp(8))
-                    .draw(canvas, (width - title.getWidth()) / 2.0f, height - dp(40) - title.getHeight() / 2.0f + dp(50) * (1f - progress), 0xFFFFFFFF, progress);
+                    .ellipsize(Math.max(1, (width - dp(compact ? 24 : 8)) / captionScale))
+                    .draw(canvas, (width - title.getWidth()) / 2.0f, height - dp(40) - title.getHeight() / 2.0f + dp(50) * (1f - progress), captionColor, progress);
 
                 subtitle
-                    .ellipsize(width - dp(8))
-                    .draw(canvas, (width - subtitle.getWidth()) / 2.0f, height - dp(19) - subtitle.getHeight() / 2.0f + dp(50) * (1f - progress), 0xFFFFFFFF, .6f * progress);
+                    .ellipsize(Math.max(1, (width - dp(compact ? 24 : 8)) / captionScale))
+                    .draw(canvas, (width - subtitle.getWidth()) / 2.0f, height - dp(19) - subtitle.getHeight() / 2.0f + dp(50) * (1f - progress), captionColor, (compact ? .85f : .6f) * progress);
+                canvas.restore();
             }
 
             if (priceLayout != null && priceLayout.getVisibility() == View.VISIBLE) {
@@ -2070,31 +2115,6 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                 return gift.id;
             }
             return 0;
-        }
-
-        public void setDecorationArtwork(TL_stars.StarGift artwork, Drawable placeholder, CharSequence label) {
-            if (artwork != null) {
-                setSticker(artwork.getDocument(), artwork);
-                cardBackground.setBackdrop(findAttribute(artwork.attributes, TL_stars.starGiftAttributeBackdrop.class));
-                cardBackground.setPattern(findAttribute(artwork.attributes, TL_stars.starGiftAttributePattern.class));
-            } else {
-                setSticker(null, null);
-                imageView.setImageDrawable(placeholder);
-                cardBackground.setBackdrop(null);
-                cardBackground.setPattern(null);
-            }
-            ribbon.setVisibility(GONE);
-            tonOnlySaleView.setVisibility(GONE);
-            imageView.setTranslationY(-dp(10));
-            priceView.setText(label);
-            priceView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
-            priceView.setVisibility(VISIBLE);
-            priceBackground.setBackground(Theme.createRoundRectDrawable(dp(12), Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider)));
-            FrameLayout.LayoutParams priceParams = (FrameLayout.LayoutParams) priceLayout.getLayoutParams();
-            priceParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            priceParams.topMargin = 0;
-            priceParams.bottomMargin = dp(7);
-            priceLayout.setLayoutParams(priceParams);
         }
 
         private TL_stars.SavedStarGift lastUserGift;
@@ -3228,6 +3248,11 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
         private int themedPaintColor;
 
         public void draw(@NonNull Canvas canvas, float largerParticlesAlpha) {
+            draw(canvas, largerParticlesAlpha, 0f);
+        }
+
+        /** Preview styling is local to this draw: the recycled grid cell keeps its native surface. */
+        private void draw(Canvas canvas, float largerParticlesAlpha, float previewProgress) {
             if (paint.getColor() == themedPaintColor) {
                 // follow theme changes while the fill still is the theme color set in the constructor
                 final int color = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
@@ -3237,8 +3262,12 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
             }
             Rect bounds = getBounds();
             final float selected = animatedSelected.set(this.selected);
+            final float corner = lerp(r, dp(28), previewProgress);
             rect.set(bounds);
-            if (withPadding) rect.inset(dp(PADDING_HORIZONTAL_DP), dp(PADDING_VERTICAL_DP));
+            if (withPadding) rect.inset(dp(PADDING_HORIZONTAL_DP) * (1f - previewProgress),
+                    dp(PADDING_VERTICAL_DP) * (1f - previewProgress));
+            final float drawRadius = Math.min(corner, Math.max(0, Math.min(rect.width(), rect.height()) / 2f));
+            final int originalColor = paint.getColor();
             if (backdrop != null) {
                 final int radius = lerp(Math.min(bounds.width(), bounds.height()), Math.max(bounds.width(), bounds.height()), 0.35f) / 2;
                 if (gradient == null || gradientRadius != radius) {
@@ -3250,15 +3279,20 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                 paint.setShader(gradient);
             } else {
                 paint.setShader(null);
+                if (previewProgress > 0) {
+                    int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
+                    int surface = app.exteraless.settingslist.ExpressiveStyle.mix(originalColor | 0xff000000, accent, .10f);
+                    paint.setColor(ColorUtils.blendARGB(originalColor, surface, previewProgress));
+                }
             }
 
             final int shadowColor = Theme.getColor(Theme.key_dialogCardShadow, resourcesProvider);
             final int filledColor = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
-            final boolean canUseShared = r == dp(11)
+            final boolean canUseShared = previewProgress == 0f && r == dp(11)
                 && shadowColor == Theme.getColor(Theme.key_dialogCardShadow)
                 && filledColor == Theme.getColor(Theme.key_windowBackgroundWhite);
 
-            checkShadow(withShadow && !canUseShared);
+            checkShadow(withShadow && !canUseShared && previewProgress == 0f);
             if (canUseShared) {
                 if (staticSharedBackgroundDrawables == null) {
                     staticSharedBackgroundDrawables = new SharedBackgroundDrawables();
@@ -3271,7 +3305,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                         DrawableUtils.setBoundsIncreasePadding(d, AndroidUtilities.rectTmp2);
                         d.draw(canvas);
                     }
-                    canvas.drawRoundRect(rect, r, r, paint);
+                    canvas.drawRoundRect(rect, drawRadius, drawRadius, paint);
                 } else {
                     final Drawable d;
                     if (withShadow) {
@@ -3283,14 +3317,14 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                     d.draw(canvas);
                 }
             } else {
-                canvas.drawRoundRect(rect, r, r, paint);
+                canvas.drawRoundRect(rect, drawRadius, drawRadius, paint);
             }
 
             final boolean clip = strokeColors != null || backdrop != null && !pattern.isEmpty();
             if (clip) {
                 canvas.save();
                 clipPath.rewind();
-                clipPath.addRoundRect(rect, r, r, Path.Direction.CW);
+                clipPath.addRoundRect(rect, drawRadius, drawRadius, Path.Direction.CW);
                 canvas.clipPath(clipPath);
             }
             if (strokeColors != null) {
@@ -3305,7 +3339,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                 strokeGradient.setLocalMatrix(strokeGradientMatrix);
                 strokePaint.setShader(strokeGradient);
                 strokePaint.setStrokeWidth(dp(4.66f));
-                canvas.drawRoundRect(rect, r, r, strokePaint);
+                canvas.drawRoundRect(rect, drawRadius, drawRadius, strokePaint);
             }
             if (backdrop != null && !pattern.isEmpty()) {
                 int color = backdrop.pattern_color | 0xFF000000;
@@ -3368,7 +3402,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                     AndroidUtilities.rectTmp.set(rect);
                     final float b = lerp(-dpf2(2.33f), dpf2(3.33f), selected);
                     AndroidUtilities.rectTmp.inset(b, b);
-                    final float r = lerp(this.r, dpf2(7.33f), selected);
+                    final float r = lerp(drawRadius, dpf2(7.33f), selected);
                     canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, selectedPaint);
                 } else if (selectionStyle == 1) {
                     selectedPaint.setColor(selectedColor != null ? selectedColor : Theme.getColor(selectedColorKey, resourcesProvider));
@@ -3376,10 +3410,11 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                     AndroidUtilities.rectTmp.set(rect);
                     final float b = lerp(0, dpf2(3) / 2.0f, selected);
                     AndroidUtilities.rectTmp.inset(b, b);
-                    final float r = lerp(this.r, dpf2(10), selected);
+                    final float r = lerp(drawRadius, dpf2(10), selected);
                     canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, selectedPaint);
                 }
             }
+            if (previewProgress > 0 && backdrop == null) paint.setColor(originalColor);
         }
 
         public int selectedColorKey = Theme.key_windowBackgroundWhite;

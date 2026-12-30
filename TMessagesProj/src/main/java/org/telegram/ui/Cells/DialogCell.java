@@ -606,7 +606,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     /** Карточка Expressive: ставит адаптер; рисуется скруглённая плитка вместо разделителя. */
     public boolean cardStyle;
-    private boolean cardFirst, cardLast, cardChecked;
+    private boolean cardFirst, cardLast, cardChecked, forumRailSelected;
+    public void setForumRailSelected(boolean selected) {
+        if (forumRailSelected != selected) {
+            forumRailSelected = selected;
+            invalidate();
+        }
+    }
     private float cardLeadingRoundness;
 
     public void setCardLeadingStyle(float roundness) {
@@ -4440,9 +4446,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         final float compactWidth = inForumRail ? getCompactRowWidth() : getMeasuredWidth();
         final float rowWidth = AndroidUtilities.lerp(getMeasuredWidth(), compactWidth, rightFragmentOpenedProgress);
         if (isCardStyle()) {
-            rect.set(0, 0, rowWidth, getMeasuredHeight());
+            rect.set(0, 0, rowWidth, AndroidUtilities.lerp(getMeasuredHeight(), getCollapsedHeight(), rightFragmentOpenedProgress));
             rect.offset(0, -translateY + collapseOffset);
-            final float selected = cardSelection.set(cardChecked);
+            float selected = cardSelection.set(cardChecked);
             final int cardColor = hasCardPin() ? ChatCardStyle.pinnedCardColor(resourcesProvider)
                     : ChatCardStyle.cardColor(resourcesProvider);
             final int selectedColor = selected == 0 ? cardColor : hasCardPin()
@@ -4450,6 +4456,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     : ColorUtils.blendARGB(cardColor,
                             Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider), 0.13f);
             cardRenderedColor = ColorUtils.blendARGB(cardColor, selectedColor, selected);
+            if (forumRailSelected && inForumRail) {
+                selected = Math.max(selected, rightFragmentOpenedProgress);
+                cardRenderedColor = ColorUtils.blendARGB(cardRenderedColor,
+                        ChatCardStyle.pinnedSelectionColor(ChatCardStyle.pinnedCardColor(resourcesProvider), resourcesProvider), rightFragmentOpenedProgress);
+            }
             if (cardSelectorOutline == null) cardSelectorOutline = new Path();
             cardSelectorClipTop = clipArchive ? getMeasuredHeight() * (1f - archivePullProgress) : 0;
             cardSelectorClipBottom = getMeasuredHeight();
@@ -5491,11 +5502,12 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         // of painting over it; in RTL a pin can already use the opposite upper corner.
         final boolean statusOccupied = showTtl || ttlProgress > 0f || onlineProgress > 0f || chatCallProgress > 0f;
         final boolean upper = chat != null && (chat.flags2 & 2048) != 0 || premiumBlockedT.get() > 0f
-                || !LocaleController.isRTL && statusOccupied || inForumRail && rightFragmentOpenedProgress > 0f;
-        final boolean onLeft = upper && LocaleController.isRTL && hasCardPin()
+                || !LocaleController.isRTL && statusOccupied;
+        final float rail = inForumRail ? rightFragmentOpenedProgress : 0f;
+        final boolean opposite = LocaleController.isRTL && hasCardPin()
                 && (statusOccupied || checkBox != null && checkBox.getProgress() > 0f);
-        final float x = onLeft ? avatar.left + dp(6) : avatar.right - dp(6);
-        final float y = upper ? avatar.top + dp(8) : avatar.bottom - dp(8);
+        final float y = AndroidUtilities.lerp(avatar.bottom - dp(8), avatar.top + dp(8), upper ? 1f : rail);
+        final float x = AndroidUtilities.lerp(avatar.right - dp(6), avatar.left + dp(6), opposite ? (upper ? 1f : rail) : 0f);
         communityArrowDrawable.drawDialogBadge(canvas, x, y, cardRenderedColor, resourcesProvider);
     }
 
@@ -6096,7 +6108,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     @Override
     public boolean performAccessibilityAction(int action, Bundle arguments) {
         if (action == R.id.acc_action_chat_preview && parentFragment != null) {
-            parentFragment.showChatPreview(this);
+            parentFragment.showChatPreview(this, true);
             return true;
         }
         return super.performAccessibilityAction(action, arguments);

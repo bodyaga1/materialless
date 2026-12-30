@@ -22,17 +22,25 @@ def test_support_menu_lists_preview_and_manual_terms():
     assert "supportOnly ? SupporterOffers.KINDS" in menu
     assert "SupporterBadge.Kind.values()" in menu
     assert "SupporterSealDrawable.thumbnail(context, kind)" in menu
-    assert "SupporterOffers.price(kind)" in menu and 'price + " ⭐"' in menu
+    assert "SupporterOffers.price(kind)" in menu and 'StarsIntroActivity.replaceStarsWithPlain(price + " ⭐", .8f)' in menu
     assert "if (price > 0)" in menu and "Уже в твоей коллекции" in menu
     assert "выдаст печать вручную после проверки" in menu
     assert "sameAccount(fragment, account, sender)" in menu
     assert "showKind(fragment, kind)" in menu
     assert "collectibleOf(self.id, kind.displayId)" in java_block(SHEET, "private static void showKind")
     detail = java_block(SHEET, "private SupporterSheet(")
-    assert 'supportPrice + " ⭐' in detail
+    assert 'StarsIntroActivity.replaceStarsWithPlain(supportPrice + " ⭐' in detail
+    assert "StarsIntroActivity.replaceStarsWithPlain(instructions[0], .7f)" in detail
+    assert "CharSequence subtitle" in java_block(SHEET, "private void perk(")
+    native = (ROOT / "TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsIntroActivity.java").read_text()
+    plain = java_block(native, "public static SpannableStringBuilder replaceStarsWithPlain(boolean ton, CharSequence cs, float scale, ColoredImageSpan[] spanArr)")
+    assert "R.drawable.star_small_inner" in plain and "span.recolorDrawable = false" in plain
     assert "supportInstructions(kind)" in detail
     assert "SupporterSealView(context, badge, kind" in detail
-    assert "collectibleOf(sender, kind.displayId) == null" in detail
+    assert "boolean canSupport = supporter && sender != 0;" in detail
+    assert 'tr("Пожертвовать", "Donate")' in detail
+    assert "instructions[0]" in detail and "instructions[1]" in detail and "instructions[2]" in detail
+    assert "setAllowNestedScroll(false)" in detail and "handleBlankSwipe(event, scroll, action)" in detail
     assert "openSupportOwner(fragment, account, sender)" in detail
     assert "BadgeGrant" not in detail and "NewYearClaims.claim" not in detail
     callback = java_block(SHEET, "private static void openSupportOwner")
@@ -52,7 +60,7 @@ def test_real_offer_prices_copy_and_contact_guards(tmp_path):
         "private static boolean sameAccount",
         "private static boolean isOwnerProfile",
         "private static void openSupportOwner",
-        "private static String supportInstructions",
+        "private static String[] supportInstructions",
     ))
     program = r'''
 package app.exteraless.badges;
@@ -76,6 +84,7 @@ public class SupportOfferProbe {
         long sender = 123;
         static UserConfig getInstance(int a) { return conf; }
         long getClientUserId() { return sender; }
+        TLRPC.User getCurrentUser() { return new TLRPC.User(sender); }
     }
     static class BaseFragment {
         boolean isFinished, removing, paused;
@@ -139,8 +148,10 @@ public class SupportOfferProbe {
             expect(SupporterOffers.price(kind)==prices[i],"exact Stars amount");
             for(boolean locale:new boolean[]{false,true}){
                 ru=locale;
-                String copy=supportInstructions(kind);
-                expect(copy.contains("@letzlarp") && copy.contains("5714769221"),"confirmed recipient");
+                String[] steps=supportInstructions(kind);
+                expect(steps.length==3,"three clear steps");
+                String copy=String.join(" ",steps);
+                expect(copy.contains("@letzlarp") && !copy.contains("5714769221"),"clean recipient copy; ID verified separately");
                 expect(copy.contains(prices[i]+" ⭐") && copy.contains(kindName(kind)),"selected product and price");
                 expect(copy.contains(ru?"вручную":"manually"),"manual fulfilment disclosure");
                 expect(copy.contains(ru?"Не скрывай":"Don't hide"),"sender visibility");
@@ -196,7 +207,7 @@ public class SupportOfferProbe {
         reset(); f=new BaseFragment();c=MessagesController.instance;
         UserConfig.conf.sender=id;
         openSupportOwner(f,0,id);
-        expect(c.resolver.callback==null && c.opened==null,"no self-payment path");
+        expect(c.resolver.callback==null && c.opened!=null && c.opened.id==id,"owner can preview own verified profile; no payment is sent");
     }
 }
 '''.replace("// METHODS", methods)

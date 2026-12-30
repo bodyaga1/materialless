@@ -10,6 +10,10 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import app.exteraless.appearance.ChatCardStyle;
+import app.exteraless.appearance.MaterialMotion;
 import android.util.Log;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
@@ -50,6 +54,24 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
     boolean isPaused;
     public int fragmentViewPadding;
     private boolean replaceAnimationInProgress;
+    private BaseFragment openingTransitionFragment;
+    private final Path topicPanelClip = new Path();
+    private final RectF topicPanelBounds = new RectF();
+    private final float[] topicPanelRadii = new float[8];
+
+    private boolean expressiveTopics() {
+        return currentFragment instanceof TopicsFragment && ChatCardStyle.enabled();
+    }
+
+    private void configureOpenAnimator(ValueAnimator animator) {
+        if (expressiveTopics()) {
+            animator.setDuration(MaterialMotion.enabled() ? 320 : 0);
+            animator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+        } else {
+            animator.setDuration(250);
+            animator.setInterpolator(CubicBezierInterpolator.DEFAULT);
+        }
+    }
     INavigationLayout navigationLayout;
 
     public RightSlidingDialogContainer(@NonNull Context context) {
@@ -57,7 +79,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
     }
 
     public void presentFragment(INavigationLayout navigationLayout, BaseFragment fragment) {
-        if (isPaused) {
+        if (isPaused || expressiveTopics() && (openAnimator != null || replaceAnimationInProgress)) {
             return;
         }
         this.navigationLayout = navigationLayout;
@@ -104,17 +126,18 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                 openAnimationStarted(true);
                 updateOpenAnimationProgress();
                 fragment.onTransitionAnimationStart(true, false);
+                openingTransitionFragment = fragment;
                 openAnimator.addUpdateListener(animation -> {
+                    if (animation != openAnimator) return;
                     openedProgress = (float) animation.getAnimatedValue();
                     updateOpenAnimationProgress();
                 });
                 openAnimator.addListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(Animator animation) {
-                        if (openAnimator == null) {
-                            return;
-                        }
+                        if (animation != openAnimator) return;
                         openAnimator = null;
+                        openingTransitionFragment = null;
                         notificationsLocker.unlock();
                         fragment.onTransitionAnimationEnd(true, false);
                         openedProgress = 1f;
@@ -122,9 +145,8 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                         openAnimationFinished(false);
                     }
                 });
-                openAnimator.setDuration(250);
-                openAnimator.setInterpolator(CubicBezierInterpolator.DEFAULT);
-                openAnimator.setStartDelay(SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_HIGH ? 50 : 150);
+                configureOpenAnimator(openAnimator);
+                if (!expressiveTopics()) openAnimator.setStartDelay(SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_HIGH ? 50 : 150);
                 openAnimator.start();
             }
 
@@ -204,6 +226,10 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                 oldFragment.getFragmentView().setTranslationX(width * 0.6f * p);
             }
             oldFragment.setPreviewOpenedProgress(1f - p);
+            if (expressiveTopics() && oldFragment.getActionBar() != null) {
+                oldFragment.getActionBar().setAlpha(1f - p);
+                oldFragment.getActionBar().setTranslationX(-AndroidUtilities.dp(12) * p);
+            }
         }
 
         if (currentFragment != null) {
@@ -212,6 +238,10 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                 currentFragment.getFragmentView().setTranslationX(width * (1f - p));
             }
             currentFragment.setPreviewReplaceProgress(p);
+            if (expressiveTopics() && currentFragment.getActionBar() != null) {
+                currentFragment.getActionBar().setAlpha(p);
+                currentFragment.getActionBar().setTranslationX(AndroidUtilities.dp(16) * (1f - p));
+            }
         }
     }
 
@@ -225,6 +255,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         }
         if (currentActionBarView != null) {
             currentActionBarView.setTranslationX(AndroidUtilities.dp(48) * (1f - openedProgress));
+            currentActionBarView.setAlpha(expressiveTopics() ? openedProgress : 1f);
         }
         if (currentFragment != null) {
             currentFragment.setPreviewOpenedProgress(openedProgress);
@@ -262,10 +293,24 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         return currentFragment != null;
     }
 
+    private void cancelOpeningForGesture() {
+        if (!expressiveTopics() || openAnimator == null) return;
+        ValueAnimator previous = openAnimator;
+        openAnimator = null;
+        previous.cancel();
+        if (openingTransitionFragment != null) {
+            BaseFragment fragment = openingTransitionFragment;
+            openingTransitionFragment = null;
+            notificationsLocker.unlock();
+            fragment.onTransitionAnimationEnd(true, false);
+        }
+    }
+
     public void finishPreview() {
         if (!isOpenned) {
             return;
         }
+        cancelOpeningForGesture();
         openAnimationStarted(false);
         finishPreviewInernal();
     }
@@ -290,15 +335,14 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         notificationsLocker.lock();
         openAnimator = ValueAnimator.ofFloat(openedProgress, 0);
         openAnimator.addUpdateListener(animation -> {
+            if (animation != openAnimator) return;
             openedProgress = (float) animation.getAnimatedValue();
             updateOpenAnimationProgress();
         });
         openAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
-                if (openAnimator == null) {
-                    return;
-                }
+                if (animation != openAnimator) return;
                 openAnimator = null;
                 openedProgress = 0;
                 updateOpenAnimationProgress();
@@ -315,8 +359,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
 
             }
         });
-        openAnimator.setDuration(250);
-        openAnimator.setInterpolator(CubicBezierInterpolator.DEFAULT);
+        configureOpenAnimator(openAnimator);
         openAnimator.start();
     }
 
@@ -398,21 +441,19 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                     } else {
                         openAnimator = ValueAnimator.ofFloat(openedProgress, 1f);
                         openAnimator.addUpdateListener(animation -> {
+                            if (animation != openAnimator) return;
                             openedProgress = (float) animation.getAnimatedValue();
                             updateOpenAnimationProgress();
                         });
                         openAnimator.addListener(new AnimatorListenerAdapter() {
                             @Override
                             public void onAnimationEnd(Animator animation) {
-                                if (openAnimator == null) {
-                                    return;
-                                }
+                                if (animation != openAnimator) return;
                                 openAnimator = null;
                                 openAnimationFinished(true);
                             }
                         });
-                        openAnimator.setDuration(250);
-                        openAnimator.setInterpolator(CubicBezierInterpolator.DEFAULT);
+                        configureOpenAnimator(openAnimator);
                         openAnimator.start();
                     }
                 }
@@ -440,6 +481,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         maybeStartTracking = false;
         startedTracking = true;
         startedTrackingX = (int) ev.getX();
+        cancelOpeningForGesture();
         openAnimationStarted(false);
     }
 
@@ -500,6 +542,19 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
         if (child == currentActionBarView && currentActionBarView.getActionMode() != null && currentActionBarView.getActionMode().getAlpha() == 1f) {
             return true;
+        }
+        if (expressiveTopics() && child == currentFragmentView && openedProgress > 0f && openedProgress < 1f) {
+            // Only the moving leading edge is rounded; no gaps at the settled panel boundary.
+            topicPanelBounds.set(child.getX(), child.getY(), child.getX() + child.getWidth(), child.getY() + child.getHeight());
+            float radius = AndroidUtilities.dp(24) * (1f - openedProgress);
+            topicPanelRadii[0] = topicPanelRadii[1] = topicPanelRadii[6] = topicPanelRadii[7] = radius;
+            topicPanelClip.rewind();
+            topicPanelClip.addRoundRect(topicPanelBounds, topicPanelRadii, Path.Direction.CW);
+            int save = canvas.save();
+            canvas.clipPath(topicPanelClip);
+            boolean result = super.drawChild(canvas, child, drawingTime);
+            canvas.restoreToCount(save);
+            return result;
         }
         return super.drawChild(canvas, child, drawingTime);
     }

@@ -365,9 +365,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
         if (expressive != null) {
             expressive.setCoverActive(true);
-            app.exteraless.gifts.MateriallessGifts.loadBadge(currentAccount, getUserConfig().getClientUserId(), () -> {
-                if (expressive != null && !isFinished && !isPaused()) setInfo();
-            });
+            updateExpressiveCardCollapse();
         }
     }
 
@@ -404,7 +402,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 // the place of the avatar in the list also changes without scroll: item animations, adapter updates
                 updateAvatarHide();
                 watchListPadding();
-                updateExpressiveCardCollapse();
                 super.dispatchDraw(canvas);
                 glassEngine.invalidate();
                 if (!hasMainTabs) {
@@ -497,6 +494,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, this::onLongClick) {
             @Override
+            protected void dispatchDraw(Canvas canvas) {
+                // A hardware-accelerated scroll may reuse the outer frame's display list.
+                updateExpressiveCardCollapse();
+                super.dispatchDraw(canvas);
+            }
+
+            @Override
             protected int getSettingsRowSurface(View child, int surface) {
                 return child instanceof SettingCell cell ? cell.tintSurface(surface) : surface;
             }
@@ -513,6 +517,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                 updateActionBarVisible();
                 updateAvatarHide();
+                updateExpressiveCardCollapse();
                 if (listView.scrollingByUser) {
                     AndroidUtilities.hideKeyboard(fragmentView);
                 }
@@ -752,6 +757,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             scheduleItemsUpdate(true);
         }
         if (expressive != null) expressive.setCoverActive(!isPaused());
+        updateExpressiveCardCollapse();
     }
 
     /** Создаёт или убирает Expressive-шапку по переключателю в настройках materialless. */
@@ -1081,14 +1087,16 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private void updateExpressiveCardCollapse() {
         if (expressive == null || listView == null || searchItem == null) return;
         View card = expressive.profileBlock;
+        // This is a direct scroll transform, not a time-based Material animation.
+        // Its explicit switch is authoritative, even in Lite Mode.
         if (!app.exteraless.features.BuiltInFeatures.settingsCardCollapse()
-                || !app.exteraless.appearance.MaterialMotion.enabled()
                 || searchItem.isSearchFieldVisible2() || !card.isAttachedToWindow()
                 || listView.findContainingItemView(card) == null) {
             expressive.setCollapseOffset(0f);
             return;
         }
-        expressive.setCollapseOffset(plateBottomPx() - listView.getY() - getListItemTop(card));
+        // Both positions are in list coordinates. Insets, overscan and tab translations cancel out.
+        expressive.setCollapseOffset(listView.getPaddingTop() + expressive.getTopSpaceHeight() - getListItemTop(card));
     }
 
     private float avatarHideCenterY, avatarHideScale, avatarHideShown = -1;

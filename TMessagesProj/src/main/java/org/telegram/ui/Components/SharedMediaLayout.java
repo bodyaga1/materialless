@@ -2360,12 +2360,6 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
 
             giftsContainer = new ProfileGiftsContainer(profileActivity, context, profileActivity.getCurrentAccount(), ((ProfileActivity) profileActivity).getDialogId(), resourcesProvider, iBlur3FactoryLiquidGlass) {
                 @Override
-                protected void onMateriallessDecorationPresenceChanged() {
-                    SharedMediaLayout.this.updateTabs(true);
-                    SharedMediaLayout.this.onMateriallessGiftPresenceChanged();
-                }
-
-                @Override
                 protected int processColor(int color) {
                     return SharedMediaLayout.this.processColor(color);
                 }
@@ -6759,7 +6753,6 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
     private long giftsLastHash;
     private boolean wasReordering;
     private int firstTab = -1;
-    protected void onMateriallessGiftPresenceChanged() {}
 
     public void updateTabs(boolean animated) {
         if (scrollSlidingTextTabStrip == null) {
@@ -6776,8 +6769,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         boolean hasBotPreviews = user != null && user.bot && !user.bot_can_edit && (userInfo != null && userInfo.bot_info != null && userInfo.bot_info.has_preview_medias) && !hasEditBotPreviews;
         boolean hasStories = (DialogObject.isUserDialog(dialog_id) || DialogObject.isChatDialog(dialog_id)) && !DialogObject.isEncryptedDialog(dialog_id) && (userInfo != null && userInfo.stories_pinned_available || info != null && info.stories_pinned_available || isStoriesView()) && includeStories();
         hasStories = !NaConfig.INSTANCE.getDisableStories().Bool() && hasStories;
-        boolean hasGifts = giftsContainer != null && (giftsContainer.hasMateriallessDecorations() ||
-                userInfo != null && userInfo.stargifts_count > 0 || info != null && info.stargifts_count > 0);
+        boolean hasGifts = giftsContainer != null && (userInfo != null && userInfo.stargifts_count > 0 || info != null && info.stargifts_count > 0);
         final TLRPC.ProfileTab main_tab = info != null ? info.main_tab : userInfo != null ? userInfo.main_tab : null;
         int changed = 0;
         if (wasReordering != scrollSlidingTextTabStrip.isReordering()) {

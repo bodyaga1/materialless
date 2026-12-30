@@ -872,11 +872,6 @@ public final class SharedLocalPremium {
         void done(JSONObject data, String error);
     }
 
-    public static void requestGifts(int account, String path, JSONObject body, boolean authenticated, GiftResult result) {
-        if (!path.startsWith("/v1/gifts/")) throw new IllegalArgumentException("Invalid gift path");
-        requestForAccount(account, path, body, authenticated, result);
-    }
-
     public static void requestSealPreferences(int account, long after, GiftResult result) {
         requestForAccount(account, "/v1/seals/preferences?after=" + after + "&profile_limit=4", null, false, result);
     }

@@ -8,12 +8,13 @@
 
 package org.telegram.ui;
 
-import app.exteraless.gifts.GiftCollectionActivity;
-import app.exteraless.gifts.MateriallessGifts;
 
 import app.exteraless.premium.SharedLocalPremium;
 import app.exteraless.premium.ProfileDesignSync;
 import app.exteraless.settingslist.PublicProfileDesign;
+import app.exteraless.appearance.ProfileCompactPills;
+
+import static app.exteraless.appearance.FloatingDockConfig.tr;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
@@ -647,6 +648,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
     private MessagesController.SavedMusicList savedMusicList;
     private ProfileMusicView musicView;
+    private ProfileMusicView sealPillView;
     private ProfileBalanceView balanceView;
     private AnimatedStatusView animatedStatusView;
     private AvatarImageView avatarImage;
@@ -864,7 +866,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private final static int enable_no_forwards = 46;
     private final static int disable_no_forwards = 47;
     private final static int send_money = 48;
-    private final static int materialless_gifts = 9502;
     private final static int edit_local_emoji_status = 9503;
     private final static int view_profile_photo = 9504;
     private final static int profile_studio = 9505;
@@ -1003,6 +1004,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int membersSectionRow;
     private boolean hasMusic;
     private boolean hasMusicCard;
+    private boolean hasSealPill;
     private boolean hasBalance;
 
     private int sharedMediaRow;
@@ -3374,8 +3376,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 //                        return;
 //                    }
                     presentFragment(new PeerColorActivity(0).startOnProfile().setOnApplied(ProfileActivity.this));
-                } else if (id == materialless_gifts) {
-                    presentFragment(new GiftCollectionActivity(userId));
                 } else if (id == give_badge) {
                     app.exteraless.badges.BadgeGrant.show(ProfileActivity.this, userId != 0 ? userId : -chatId);
                 } else if (id == copy_link_profile) {
@@ -4166,12 +4166,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
 
             @Override
-            protected void onMateriallessGiftPresenceChanged() {
-                updateRowsIds();
-                if (listAdapter != null) listAdapter.notifyDataSetChanged();
-            }
-
-            @Override
             protected void onReorderingChanged() {
                 updateHeaderItems(true);
             }
@@ -4315,7 +4309,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (userId == 0 || imageUpdater == null || myProfile) {
             musicView = new ProfileMusicView(context, resourcesProvider);
             balanceView = new ProfileBalanceView(context, resourcesProvider);
-            musicView.setTrailingView(balanceView);
+            if (expressiveProfile != null) {
+                sealPillView = new ProfileMusicView(context, resourcesProvider, R.drawable.msg_emoji_gem);
+                sealPillView.setVisibility(View.GONE);
+                sealPillView.setOnClickListener(v -> openSealCollection());
+                sealPillView.setOnLongClickListener(v -> {
+                    showSealPillDesignDialog();
+                    return true;
+                });
+                musicView.setTrailingView(sealPillView);
+                sealPillView.setTrailingView(balanceView);
+            } else {
+                musicView.setTrailingView(balanceView);
+            }
             if (expressiveProfile != null) musicView.setMaterialStyle(expressiveProfile.colors);
             if (buttonsGlass != null) {
                 musicView.setGlassFactory(buttonsGlass.actionsFactory);
@@ -4332,7 +4338,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             musicView.setOnClickListener(v -> openSavedMusic());
             musicView.setOnLongClickListener(v -> {
-                showProfileMusicDesignDialog();
+                showProfileMusicLayoutDialog();
                 return true;
             });
 
@@ -5990,7 +5996,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
                 if (expressiveProfile != null && child == actionsView) return false;
                 if (expressiveProfile != null
-                        && (child == expressiveProfile.primary || child == musicView || child == balanceView || child == ratingView)) {
+                        && (child == expressiveProfile.primary || child == musicView || child == sealPillView || child == balanceView || child == ratingView)) {
                     if (dropdownControlsAlpha <= 0f) return false;
                     int save = canvas.save();
                     if (!isPulledDown && currentExpandAnimatorValue == 0f) {
@@ -6022,7 +6028,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 // Only auxiliary photo descriptions fade during expansion. The real title,
                 // status and badges stay visible as the same views move to the photo anchor.
                 final float alpha = (label && !movingTitle ? headerTitlesAlpha * photoTitleAlpha : headerTitlesAlpha) * placementAlpha;
-                if (alpha < 1f && child != actionsView && child != musicView && child != balanceView
+                if (alpha < 1f && child != actionsView && child != musicView && child != sealPillView && child != balanceView
                         && (expressiveProfile == null || child != expressiveProfile.primary)) {
                     if (alpha <= 0f) {
                         return false;
@@ -6320,6 +6326,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         if (musicView != null) {
             avatarContainer2.addView(musicView, LayoutHelper.createFrame(-1, -1));
+            if (sealPillView != null) avatarContainer2.addView(sealPillView, LayoutHelper.createFrame(-1, -1));
             avatarContainer2.addView(balanceView, LayoutHelper.createFrame(-1, -1));
         }
         avatarImage.setAvatarsViewPager(avatarsViewPager);
@@ -7366,7 +7373,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (userId != 0 && imageUpdater != null && !myProfile)
             return 0;
         // Reserve the card gap and balance the row's 8dp top / 14dp bottom padding.
-        return getActionRowSpace() + dp(withPills && (hasMusic || hasBalance) ? (expressiveProfile != null ? 48 : 25) : 0);
+        return getActionRowSpace() + dp(withPills && (hasMusic || hasBalance || hasSealPill) ? (expressiveProfile != null ? 48 : 25) : 0);
     }
 
     private boolean hasMaterialLevel() {
@@ -7473,19 +7480,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void onGiftPermiumClicked() {
-        TLRPC.User recipient = userId > 0 ? getMessagesController().getUser(userId) : null;
-        if (recipient != null && !recipient.bot && recipient.id != getUserConfig().getClientUserId()) {
-            final int account = currentAccount;
-            final long owner = getUserConfig().getClientUserId(), peer = userId;
-            app.exteraless.gifts.VisualGiftSheet.choose(getContext(), account, recipient, getResourceProvider(),
-                    this::openTelegramGiftSheet, null, () -> !isFinished && currentAccount == account
-                            && userId == peer && getUserConfig().getClientUserId() == owner);
-        } else {
-            openTelegramGiftSheet();
-        }
-    }
-
-    private void openTelegramGiftSheet() {
         if (userInfo != null && UserObject.areGiftsDisabled(userInfo)) {
             BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
             if (lastFragment != null) {
@@ -11510,11 +11504,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         sharedAppearanceVisible = true;
         refreshSharedAppearance(true);
-        if (userId > 0) {
-            MateriallessGifts.loadBadge(currentAccount, userId, () -> {
-                if (!isFinished && fragmentView != null) updateProfileData(false);
-            });
-        }
         updateCoverMotion();
         if (miniPlayer != null) {
             miniPlayer.update(true);
@@ -11532,7 +11521,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         if (sharedMediaLayout != null) {
             sharedMediaLayout.onResume();
-            if (sharedMediaLayout.giftsContainer != null) sharedMediaLayout.giftsContainer.loadMateriallessDecorations();
         }
         invalidateIsInLandscapeMode();
         if (listAdapter != null) {
@@ -12773,6 +12761,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         balanceDividerRow = -1;
         hasMusic = false;
         hasMusicCard = false;
+        hasSealPill = false;
         hasBalance = userId != 0 && userInfo != null && userInfo.wallet_card != null
                 && (imageUpdater == null || myProfile);
 
@@ -12820,17 +12809,25 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         if (userId != 0) {
             TLRPC.User user = getMessagesController().getUser(userId);
-            if (userInfo != null && userInfo.saved_music != null && (imageUpdater == null || myProfile)) {
-                if (app.exteraless.appearance.AppearanceConfig.profileMusicCard()
-                        && app.exteraless.nowplaying.NowPlayingController.shouldShowCard(userInfo.saved_music)) {
-                    hasMusicCard = true;
-                } else {
-                    hasMusic = true;
-                }
+            final boolean hasSealCollection = user != null && !user.scam && !user.fake && !user.verified
+                    && shouldShowSealCollection();
+            final boolean hasSavedMusic = userInfo != null && userInfo.saved_music != null
+                    && (imageUpdater == null || myProfile);
+            final boolean prefersCompactMusic = !app.exteraless.appearance.AppearanceConfig.profileMusicCard();
+            if (expressiveProfile != null && (imageUpdater == null || myProfile)) {
+                ProfileCompactPills.Selection selection = ProfileCompactPills.select(hasSavedMusic,
+                        hasSealCollection, hasBalance, prefersCompactMusic, compactPillChoice());
+                hasMusic = selection.music();
+                hasMusicCard = hasSavedMusic && !hasMusic;
+                hasSealPill = selection.showcase();
+            } else if (hasSavedMusic) {
+                hasMusicCard = !prefersCompactMusic
+                        && app.exteraless.nowplaying.NowPlayingController.shouldShowCard(userInfo.saved_music);
+                hasMusic = !hasMusicCard;
             }
 
             if (emptyRow < 0 && emptyRow2 < 0) {
-                if (hasMusic || hasBalance || peerColor != null || actionsView == null) {
+                if (hasMusic || hasBalance || hasSealPill || peerColor != null || actionsView == null) {
                     emptyRow2 = rowCount++;
                 } else {
                     emptyRow = rowCount++;
@@ -12838,7 +12835,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
 
             if (user != null && !user.scam && !user.fake && !user.verified
-                    && shouldShowSealCollection()) {
+                    && hasSealCollection && !hasSealPill) {
                 sealCollectionRow = rowCount++;
             }
 
@@ -13086,13 +13083,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     reportDividerRow = rowCount++;
                 }
 
-                boolean hasMateriallessGifts = sharedMediaLayout != null && sharedMediaLayout.giftsContainer != null &&
-                        sharedMediaLayout.giftsContainer.hasMateriallessDecorations();
                 if (myProfile && NaConfig.INSTANCE.getDisableStories().Bool()) {
-                    if (hasMateriallessGifts || userInfo != null && userInfo.stargifts_count > 0) {
+                    if (userInfo != null && userInfo.stargifts_count > 0) {
                         sharedMediaRow = rowCount++;
                     }
-                } else if (hasMateriallessGifts || hasMedia || (user != null && user.bot && user.bot_can_edit && user.bot_has_main_app) || userInfo != null && userInfo.common_chats_count != 0 || myProfile) {
+                } else if (hasMedia || (user != null && user.bot && user.bot_can_edit && user.bot_has_main_app) || userInfo != null && userInfo.common_chats_count != 0 || myProfile) {
                     sharedMediaRow = rowCount++;
                 } else if (lastSectionRow == -1 && needSendMessage) {
                     sendMessageRow = rowCount++;
@@ -13102,7 +13097,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
         } else if (isTopic) {
             if (emptyRow < 0 && emptyRow2 < 0) {
-                if (hasMusic || hasBalance || peerColor != null || actionsView == null) {
+                if (hasMusic || hasBalance || hasSealPill || peerColor != null || actionsView == null) {
                     emptyRow2 = rowCount++;
                 } else {
                     emptyRow = rowCount++;
@@ -13125,7 +13120,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } else if (chatId != 0) {
 
             if (emptyRow < 0 && emptyRow2 < 0) {
-                if (hasMusic || hasBalance || peerColor != null || actionsView == null) {
+                if (hasMusic || hasBalance || hasSealPill || peerColor != null || actionsView == null) {
                     emptyRow2 = rowCount++;
                 } else {
                     emptyRow = rowCount++;
@@ -13339,6 +13334,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 musicView.setMusicDocument(userInfo.saved_music);
             }
             musicView.setVisibility(hasMusic ? View.VISIBLE : View.GONE);
+            if (sealPillView != null) {
+                sealPillView.setVisibility(hasSealPill ? View.VISIBLE : View.GONE);
+                if (hasSealPill) {
+                    int count = app.exteraless.badges.BadgesRepository.INSTANCE.showcaseOf(userId).size();
+                    String caption = tr("Печати", "Seals");
+                    sealPillView.setText(caption + (count > 0 ? " " + count : ""), "");
+                    sealPillView.setContentDescription(app.exteraless.badges.SealCollectionActivity.title()
+                            + (count > 0 ? " · " + count : ""));
+                }
+                sealPillView.invalidate();
+            }
             if (hasBalance) {
                 balanceView.setBalance(userInfo.wallet_card.balance);
             }
@@ -13350,6 +13356,87 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (expressiveProfile != null && fragmentView != null && previousHeaderExtraHeight != getHeaderExtraHeight()) {
             fragmentView.requestLayout();
         }
+    }
+
+    private String compactPillKey() {
+        return "materialless_profile_compact_pills_" + getUserConfig().getClientUserId() + "_" + userId;
+    }
+
+    private int compactPillChoice() {
+        if (userId <= 0 || getUserConfig().getClientUserId() <= 0) return 0;
+        return MessagesController.getGlobalMainSettings().getInt(compactPillKey(), 0);
+    }
+
+    private void storeCompactPillChoice(int choice) {
+        if (userId <= 0 || getUserConfig().getClientUserId() <= 0) return;
+        MessagesController.getGlobalMainSettings().edit().putInt(compactPillKey(), choice).apply();
+    }
+
+    private boolean canOpenSealCollection() {
+        TLRPC.User owner = getMessagesController().getUser(userId);
+        return owner != null && !owner.scam && !owner.fake && !owner.verified && shouldShowSealCollection();
+    }
+
+    private void openSealCollection() {
+        if (!isFinished && canOpenSealCollection()) {
+            presentFragment(new app.exteraless.badges.SealCollectionActivity(userId));
+        }
+    }
+
+    private void showSealPillDesignDialog() {
+        if (expressiveProfile == null || getParentActivity() == null || isFinished
+                || !canOpenSealCollection()) return;
+        final boolean compact = hasSealPill;
+        final int account = currentAccount;
+        final long owner = getUserConfig().getClientUserId(), peer = getDialogId();
+        app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                getParentActivity(), resourcesProvider, tr("Витрина печатей", "Seal showcase"));
+        sheet.addSubtitle(compact
+                ? tr("Вернуть большую карточку витрины в профиль.", "Restore the full showcase card in the profile.")
+                : hasBalance && hasMusic
+                    ? tr("Свернуть витрину в шапку. Плеер развернётся в карточку, чтобы оставить место для Gram.",
+                            "Collapse the showcase into the header. Music expands to a card to keep room for Gram.")
+                    : tr("Свернуть витрину в компактную плашку в шапке профиля.", "Collapse the showcase into a compact profile header pill."));
+        sheet.addConfirmationButtons(getString(R.string.Cancel),
+                compact ? tr("Развернуть", "Expand") : tr("Свернуть", "Collapse"), false, () -> {
+                    if (isFinished || getParentActivity() == null || currentAccount != account
+                            || getUserConfig().getClientUserId() != owner || getDialogId() != peer
+                            || hasSealPill != compact || !canOpenSealCollection()) return;
+                    storeCompactPillChoice(ProfileCompactPills.chooseShowcase(compactPillChoice(), !compact));
+                    updateListAnimated(false);
+                    needLayout(true);
+                });
+        showDialog(sheet);
+    }
+
+    private void showProfileMusicLayoutDialog() {
+        if (expressiveProfile == null || userId <= 0) {
+            showProfileMusicDesignDialog();
+            return;
+        }
+        if (getParentActivity() == null || userInfo == null || userInfo.saved_music == null) return;
+        final boolean card = hasMusicCard;
+        final int account = currentAccount;
+        final long owner = getUserConfig().getClientUserId(), peer = getDialogId();
+        final boolean previousPreference = app.exteraless.appearance.AppearanceConfig.profileMusicCard();
+        app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                getParentActivity(), resourcesProvider, getString(R.string.OEProfileMusicDesign));
+        sheet.addSubtitle(card && hasBalance && hasSealPill
+                ? tr("Свернуть плеер в шапку. Витрина развернётся в карточку, чтобы оставить место для Gram.",
+                        "Collapse music into the header. The showcase expands to a card to keep room for Gram.")
+                : getString(card ? R.string.OEProfileMusicUseOfficialInfo : R.string.OEProfileMusicUseCardInfo));
+        sheet.addConfirmationButtons(getString(R.string.Cancel),
+                getString(card ? R.string.OEProfileMusicUseOfficial : R.string.OEProfileMusicUseCard), false, () -> {
+                    if (isFinished || getParentActivity() == null || currentAccount != account
+                            || getUserConfig().getClientUserId() != owner || getDialogId() != peer
+                            || userInfo == null || userInfo.saved_music == null || hasMusicCard != card
+                            || app.exteraless.appearance.AppearanceConfig.profileMusicCard() != previousPreference) return;
+                    if (card) storeCompactPillChoice(ProfileCompactPills.chooseMusic(compactPillChoice()));
+                    app.exteraless.appearance.AppearanceConfig.profileMusicCard.setConfigBool(!card);
+                    updateListAnimated(false);
+                    needLayout(true);
+                });
+        showDialog(sheet);
     }
 
     private void showProfileMusicDesignDialog() {
@@ -13489,11 +13576,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         return botVerificationDrawable;
     }
 
-    private boolean wearingMateriallessGift;
-    private String materiallessGiftIcon;
-    private String pendingGiftModel;
-    private Drawable materiallessGiftFallback;
-
     private void ensureEmojiStatusDrawable() {
         if (emojiStatusDrawable == null) {
             emojiStatusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(nameTextView, AndroidUtilities.dp(24), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD);
@@ -13501,32 +13583,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 emojiStatusDrawable.attach();
             }
         }
-    }
-
-    private Drawable getMateriallessGiftDrawable(org.json.JSONObject gift) {
-        ensureEmojiStatusDrawable();
-        emojiStatusGiftId = null;
-        emojiStatusDrawable.setParticles(false, false);
-        String slug = MateriallessGifts.artworkKey(gift);
-        TLRPC.Document document = MateriallessGifts.cachedArtwork(currentAccount, gift);
-        if (document != null) {
-            emojiStatusDrawable.set(AnimatedEmojiDrawable.make(currentAccount, AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD, document), true);
-        } else {
-            String icon = gift.optString("icon", "🎁");
-            if (!icon.equals(materiallessGiftIcon)) {
-                materiallessGiftIcon = icon;
-                materiallessGiftFallback = MateriallessGifts.icon(icon, dp(24));
-            }
-            emojiStatusDrawable.set(materiallessGiftFallback, false);
-            if (!slug.isEmpty() && !slug.equals(pendingGiftModel)) {
-                pendingGiftModel = slug;
-                MateriallessGifts.loadArtworkDocument(currentAccount, gift, ready -> {
-                    if (ready != null && !isFinished && fragmentView != null) updateProfileData(false);
-                });
-            }
-        }
-        emojiStatusDrawable.setColor(null);
-        return emojiStatusDrawable;
     }
 
     private Drawable getEmojiStatusDrawable(TLRPC.EmojiStatus emojiStatus, boolean switchable, boolean animated) {
@@ -13622,7 +13678,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         final int color = ColorUtils.blendARGB(ColorUtils.blendARGB(fromColor, 0xffffffff, progress), getThemedColor(Theme.key_player_actionBarTitle), Math.max(mediaHeaderAnimationProgress, headerBlurFactor));
         if (emojiStatusDrawable != null) {
-            emojiStatusDrawable.setColor(wearingMateriallessGift ? null : color);
+            emojiStatusDrawable.setColor(color);
         }
         if (botVerificationDrawable != null) {
             botVerificationDrawable.setColor(ColorUtils.blendARGB(ColorUtils.blendARGB(fromColor, 0x99ffffff, progress), getThemedColor(Theme.key_player_actionBarTitle), mediaHeaderAnimationProgress));
@@ -13679,7 +13735,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             actionsView.updatePosition(listView.getMeasuredWidth(), dp(74));
         } else {
             actionsView.clipHeight = -1;
-            float bottom = extraHeight + newTop - dp(hasMusic || hasBalance ? 25 : 0);
+            float bottom = extraHeight + newTop - dp(hasMusic || hasBalance || hasSealPill ? 25 : 0);
             float height = Math.min(dp(74), bottom - newTop);
             actionsView.updatePosition(bottom - height, height);
         }
@@ -13920,15 +13976,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     nameTextViewRightDrawable2ContentDescription = null;
                 }
                 TLRPC.EmojiStatus displayStatus = SharedLocalPremium.nameStatus(user);
-                org.json.JSONObject giftBadge = MateriallessGifts.badge(userId);
-                wearingMateriallessGift = giftBadge != null;
                 nameTextView.setRightDrawableOnClick(null);
-                if (wearingMateriallessGift) {
-                    rightIconIsStatus = true;
-                    nameTextView.setRightDrawable(getMateriallessGiftDrawable(giftBadge));
-                    nameTextViewRightDrawableContentDescription = GiftCollectionActivity.title() + " · " + giftBadge.optString("title");
-                    nameTextView.setRightDrawableOnClick(v -> presentFragment(new GiftCollectionActivity(userId)));
-                } else if (!MessagesController.isSupportUser(user) && DialogObject.getEmojiStatusDocumentId(displayStatus) != 0) {
+                if (!MessagesController.isSupportUser(user) && DialogObject.getEmojiStatusDocumentId(displayStatus) != 0) {
                     rightIconIsStatus = true;
                     nameTextView.setRightDrawable(getEmojiStatusDrawable(displayStatus, true, true));
                     nameTextViewRightDrawableContentDescription = LocaleController.getString(R.string.AccDescrPremium);
@@ -13950,12 +13999,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (rightIconIsStatus || rightIconIsPremium) {
                     nameTextView.setRightDrawableOutside(true);
                 }
-                if (!wearingMateriallessGift && user.self && getMessagesController().isPremiumUser(user)) {
+                if (user.self && getMessagesController().isPremiumUser(user)) {
                     nameTextView.setRightDrawableOnClick(v -> {
                         showStatusSelect();
                     });
                 }
-                if (!wearingMateriallessGift && !user.self && getMessagesController().isPremiumUser(user)) {
+                if (!user.self && getMessagesController().isPremiumUser(user)) {
                     final SimpleTextView textView = nameTextView;
                     nameTextView.setRightDrawableOnClick(v -> {
                         if (user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible) {
@@ -14817,10 +14866,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             otherItem.addSubItem(give_badge, R.drawable.msg_gift_premium, app.exteraless.appearance.FloatingDockConfig.tr("Выдать бейдж", "Give a badge"));
         }
 
-        final TLRPC.User giftProfileUser = userId > 0 ? getMessagesController().getUser(userId) : null;
-        if (otherItem != null && giftProfileUser != null && !giftProfileUser.bot && !giftProfileUser.deleted) {
-            otherItem.addSubItem(materialless_gifts, R.drawable.msg_gift_premium, GiftCollectionActivity.title());
-        }
         if (expressiveProfile != null && canOpenProfileStudio()) {
             otherItem.addSubItem(profile_studio, R.drawable.msg_customize, ProfileStudioEditor.title());
         }
@@ -15715,7 +15760,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 case VIEW_TYPE_MUSIC: {
                     ProfileMusicCard card = new ProfileMusicCard(mContext, resourcesProvider, currentAccount, expressiveProfile != null, myProfile);
                     card.setOnCardClickListener(ProfileActivity.this::openSavedMusic);
-                    card.setOnCardLongClickListener(ProfileActivity.this::showProfileMusicDesignDialog);
+                    card.setOnCardLongClickListener(ProfileActivity.this::showProfileMusicLayoutDialog);
                     view = card;
                     view.setTag(RecyclerListView.TAG_NOT_SECTION);
                     break;
@@ -16814,15 +16859,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 case VIEW_TYPE_BOT_APP:
                     break;
                 case VIEW_TYPE_SEAL_COLLECTION:
-                    ((app.exteraless.badges.ProfileSealCollectionCard) holder.itemView).bind(
-                            userId, app.exteraless.badges.BadgesRepository.INSTANCE.collectionOf(userId),
+                    app.exteraless.badges.ProfileSealCollectionCard sealCard =
+                            (app.exteraless.badges.ProfileSealCollectionCard) holder.itemView;
+                    sealCard.bind(userId, app.exteraless.badges.BadgesRepository.INSTANCE.collectionOf(userId),
                             app.exteraless.badges.BadgesRepository.INSTANCE.firstCollectible(userId),
-                            () -> {
-                                TLRPC.User owner = getMessagesController().getUser(userId);
-                                if (owner != null && !owner.scam && !owner.fake && !owner.verified
-                                        && shouldShowSealCollection())
-                                    presentFragment(new app.exteraless.badges.SealCollectionActivity(userId));
-                            });
+                            ProfileActivity.this::openSealCollection);
+                    sealCard.setOnCardLongClickListener(expressiveProfile != null
+                            && (imageUpdater == null || myProfile) ? ProfileActivity.this::showSealPillDesignDialog : null);
                     break;
                 case VIEW_TYPE_MUSIC:
                     if (userInfo != null && userInfo.saved_music != null) {

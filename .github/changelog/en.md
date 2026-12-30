@@ -1,3 +1,25 @@
+## 1.9.4 v29
+
+- Long-pressing a chat-list avatar opens a bottom sheet with a live scrollable conversation, square action tiles, and separate open and delete buttons. Previewing does not mark messages as read; native actions and delete confirmation are retained.
+- Long-press the seal showcase to collapse it into a compact profile pill. Without Gram, both the showcase and player can be compact; with Gram, one remains expanded.
+- Top, bottom and side topic navigation, transitions and the topic list use Material 3 Expressive styling. The community arrow moves smoothly; the header and Join button have been refreshed.
+- Fixed main settings card collapse during scrolling. About and Update hero cards now morph their shapes smoothly without a circular backing.
+- Support seals feature redesigned claim instructions, native Telegram Stars icons and a donation button linking to @letzlarp. Swipe down on blank space to dismiss the seal preview without interrupting scrolling or rotation.
+- Native ordinary and collectible Telegram gift previews have consistent rounded corners, compact artwork and equal-width action menus. Collection creation and renaming use a themed M3E sheet.
+- Removed the separate materialless visual NFT feature; native Telegram gifts and numbered seals remain intact.
+- Android build code 1390; Stable is unchanged.
+
+## 1.9.4-beta.29
+
+- Long-pressing a chat-list avatar opens a bottom sheet with a live scrollable conversation, square action tiles, and separate open and delete buttons. Previewing does not mark messages as read; native actions and delete confirmation are retained.
+- Long-press the seal showcase to collapse it into a compact profile pill. Without Gram, both the showcase and player can be compact; with Gram, one remains expanded.
+- Top, bottom and side topic navigation, transitions and the topic list use Material 3 Expressive styling. The community arrow moves smoothly; the header and Join button have been refreshed.
+- Fixed main settings card collapse during scrolling. About and Update hero cards now morph their shapes smoothly without a circular backing.
+- Support seals feature redesigned claim instructions, native Telegram Stars icons and a donation button linking to @letzlarp. Swipe down on blank space to dismiss the seal preview without interrupting scrolling or rotation.
+- Native ordinary and collectible Telegram gift previews have consistent rounded corners, compact artwork and equal-width action menus. Collection creation and renaming use a themed M3E sheet.
+- Removed the separate materialless visual NFT feature; native Telegram gifts and numbered seals remain intact.
+- Android build code 1390; Stable is unchanged.
+
 ## 1.9.4 v28
 
 - The main settings card collapses in two stages: first the avatar, name and background emoji smoothly shrink or fade, then the action row and card background. Scrolling back reverses the sequence; the Settings title stays unchanged. A toggle is available in Appearance and navigation → Motion and transitions.

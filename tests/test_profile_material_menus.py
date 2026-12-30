@@ -8,7 +8,6 @@ from java_source import java_block
 
 ROOT = Path(__file__).resolve().parents[1] / 'TMessagesProj/src/main/java'
 PROFILE = (ROOT / 'org/telegram/ui/ProfileActivity.java').read_text()
-GIFT = (ROOT / 'app/exteraless/gifts/VisualGiftSheet.java').read_text()
 SHEET = (ROOT / 'app/exteraless/settingslist/ExpressiveActionSheet.java').read_text()
 
 
@@ -28,14 +27,20 @@ class ProfileMaterialMenus(unittest.TestCase):
         self.assertIn('!TextUtils.equals(phone, current.phone)', phone)
         self.assertIn('showDialog(sheet)', phone)
 
-    def test_gift_routes_are_not_replaced(self):
-        choose = java_block(GIFT, 'public static void choose(Context context, int account, TLRPC.User recipient, Theme.ResourcesProvider colors,\n                              Runnable openTelegram, Runnable onSent, java.util.function.BooleanSupplier stillCurrent)')
-        self.assertIn('openTelegram.run()', choose)
-        self.assertIn('new VisualGiftSheet(context, account, recipient, colors, onSent).show()', choose)
-        self.assertIn('!stillCurrent.getAsBoolean()', choose)
-        self.assertIn('getClientUserId() != sender', choose)
-        self.assertIn('sheet.addAction', choose)
-        self.assertIn('new AlertDialog.Builder(context, colors)', choose)
+    def test_gift_routes_are_native_telegram_only(self):
+        profile = java_block(PROFILE, 'private void onGiftPermiumClicked()')
+        self.assertIn('UserObject.areGiftsDisabled(userInfo)', profile)
+        self.assertIn('new GiftSheet', profile)
+        chat = (ROOT / 'org/telegram/ui/ChatActivity.java').read_text()
+        gift = java_block(chat, 'case OPTION_GIFT:')
+        self.assertIn('new GiftSheet(getContext(), currentAccount, getDialogId(), null, null)', gift)
+        recipient = (ROOT / 'org/telegram/ui/Gifts/GiftRecipientSheet.java').read_text()
+        pick = java_block(recipient, 'private void onUserClick(TLRPC.User user)')
+        self.assertIn('new StarsIntroActivity.GiftStarsSheet', pick)
+        self.assertIn('openTelegramGifts(user)', pick)
+        open_gift = java_block(recipient, 'private void openTelegramGifts(TLRPC.User user)')
+        self.assertIn('UserObject.areGiftsDisabled(user.id)', open_gift)
+        self.assertIn('new GiftSheet(getContext(), currentAccount, user.id, options, this::dismiss)', open_gift)
 
     def test_alias_restore_persists_only_after_save(self):
         alias = java_block(PROFILE, 'private void setUserAlias()')

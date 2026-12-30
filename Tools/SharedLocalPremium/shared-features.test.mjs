@@ -5,24 +5,16 @@ import { test } from "node:test";
 
 const source = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 const { default: worker } = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
-const schema = readFileSync(new URL("./gifts.sql", import.meta.url), "utf8");
-const adminSchema = readFileSync(new URL("./gifts-admin.sql", import.meta.url), "utf8");
-const chatSchema = readFileSync(new URL("./gifts-chat.sql", import.meta.url), "utf8");
-const freshId = () => crypto.randomUUID();
 
 function database() {
     const sqlite = new DatabaseSync(":memory:");
     sqlite.exec("CREATE TABLE sessions (token_hash TEXT, telegram_user_id INTEGER)");
-    sqlite.exec(schema);
-    sqlite.exec(schema);
     const sealSchema = readFileSync(new URL("./seal-preferences.sql", import.meta.url), "utf8");
     sqlite.exec(sealSchema);
     sqlite.exec(sealSchema);
     const showcaseSchema = readFileSync(new URL("./seal-showcases.sql", import.meta.url), "utf8");
     sqlite.exec(showcaseSchema);
     sqlite.exec(showcaseSchema);
-    sqlite.exec(chatSchema);
-    sqlite.exec(chatSchema);
     const reactionsSchema = readFileSync(new URL("./reactions.sql", import.meta.url), "utf8");
     sqlite.exec(reactionsSchema);
     sqlite.exec(reactionsSchema);
@@ -58,7 +50,7 @@ async function setup() {
         const hash = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(tokens[id]))).toString("hex");
         sqlite.prepare("INSERT INTO sessions VALUES (?, ?)").run(hash, id);
     }
-    async function call(path, id = 0, body, service = "gifts") {
+    async function call(path, id = 0, body, service = "seals") {
         const response = await worker.fetch(new Request("https://worker.test/v1/" + service + "/" + path, {
             method: body ? "POST" : "GET",
             headers: id ? { Authorization: "Bearer " + tokens[id] } : {},
@@ -66,213 +58,48 @@ async function setup() {
         }), { DB });
         return { status: response.status, ...(await response.json()) };
     }
-    async function operate(id, kind, fields = {}, operation_id = freshId()) {
-        return call("operate", id, { kind, operation_id, ...fields });
-    }
-    return { sqlite, DB, call, operate };
+    return { sqlite, DB, call };
 }
 
-test("unlimited gifts, verified owners, replay-safe transfers and badge removal", async () => {
-    const { call, operate } = await setup();
-    assert.equal((await operate(0, "mint", { model: "comet" })).status, 401);
-    assert.equal((await operate(1, "credit", { target: 1, credit: 5000 })).status, 400);
-    const mintId = freshId();
-    for (let i = 0; i < 2; i++) {
-        assert.equal((await operate(1, "mint", { model: "comet", title: "Test", source_slug: "Gift-5" }, mintId)).ok, true);
+test("retired visual gift routes cannot read or mutate any database", async () => {
+    const { call } = await setup();
+    for (const [path, body] of [
+        ["catalog", undefined], ["users/1", undefined], ["chat/2", undefined],
+        ["me", undefined], ["operate", {kind: "mint", operation_id: "bad"}],
+        ["give", {target: 2}],
+    ]) {
+        for (const account of [0, 1]) {
+            assert.equal((await call(path, account, body, "gifts")).status, 404);
+        }
     }
-    assert.equal((await operate(1, "mint", { model: "comet" })).ok, true);
-    const owner = await call("users/1");
-    assert.equal(owner.gifts.length, 2);
-    const gift = owner.gifts.find(g => g.title === "Test").id;
-    assert.equal((await operate(2, "send", { gift, target: 1 })).error, "not_owner");
-    assert.equal((await operate(1, "wear", { gift })).ok, true);
-    assert.equal((await call("users/1?badge=1")).badge.id, gift);
-    const move = freshId();
-    assert.equal((await operate(1, "send", { gift, target: 2 }, move)).ok, true);
-    assert.equal((await operate(1, "send", { gift, target: 2 }, move)).ok, true);
-    assert.equal((await call("users/1?badge=1")).badge, null);
-    assert.equal((await call("users/2")).gifts[0].owner_id, 2);
-    assert.equal((await operate(2, "wear", { gift })).ok, true);
-    assert.equal((await operate(2, "remove")).ok, true);
-    assert.equal((await call("users/2?badge=1")).badge, null);
 });
 
-test("limited edition, points and history update together with one welcome grant", async () => {
-    const { sqlite, call, operate } = await setup();
-    sqlite.prepare("UPDATE ml_gift_models SET edition_size = 1 WHERE id = 'aurora'").run();
-    const purchase = freshId();
-    assert.equal((await operate(1, "buy", { model: "aurora" }, purchase)).ok, true);
-    assert.equal((await operate(1, "buy", { model: "aurora" }, purchase)).ok, true);
-    assert.equal((await operate(2, "buy", { model: "aurora" })).error, "sold_out");
-    assert.equal((await operate(2, "buy", { model: "prism" })).error, "insufficient_points");
-    const balance = await call("me", 1);
-    assert.equal(balance.balance, 40);
-    assert.deepEqual(balance.history.map(row => row.delta), [-60, 100]);
-    assert.equal((await call("me", 2)).balance, 100);
-    const sold = (await call("users/1")).gifts[0];
-    assert.equal(sold.edition_number, 1);
-    assert.equal(sold.edition_size, 1);
-    assert.equal((await call("users/2")).gifts.length, 0);
-});
-
-test("public collections can be paged without repeating gifts", async () => {
-    const { call, operate } = await setup();
-    for (let i = 0; i < 33; i++) assert.equal((await operate(1, "mint", { model: "moon" })).ok, true);
-    const first = await call("users/1");
-    const rest = await call("users/1?before=" + first.before);
-    assert.equal(first.gifts.length, 30);
-    assert.equal(rest.gifts.length, 3);
-    assert.equal(new Set([...first.gifts, ...rest.gifts].map(g => g.id)).size, 33);
-    assert.equal(rest.before, null);
-});
-
-test("decorations are delivered free, atomically, and appear in both private chat histories", async () => {
-    const { sqlite, call, operate } = await setup();
-    sqlite.prepare("UPDATE ml_gift_models SET edition_size = 1 WHERE id = 'aurora'").run();
-    await call("me", 1);
-    const request = { operation_id: freshId(), target: 2, model: "aurora" };
-    assert.equal((await call("give", 0, request)).status, 401);
-    assert.equal((await call("give", 1, { ...request, target: 1 })).error, "bad_recipient");
-    for (let attempt = 0; attempt < 2; attempt++) {
-        assert.equal((await call("give", 1, request)).ok, true);
-    }
-    assert.equal((await call("give", 1, { ...request, operation_id: freshId() })).error, "sold_out");
-    assert.equal((await call("me", 1)).balance, 100);
-    assert.equal((await call("users/1")).gifts.length, 0);
-    const collection = (await call("users/2")).gifts;
-    assert.equal(collection.length, 1);
-    assert.equal(collection[0].owner_id, 2);
-    assert.equal(collection[0].edition_number, 1);
-    assert.equal((await call("chat/2", 0)).status, 401);
-    assert.deepEqual((await call("chat/2", 3)).gifts, []);
-    assert.deepEqual((await call("chat/2", 1)).gifts, (await call("chat/1", 2)).gifts);
-    assert.equal((await call("chat/1", 2)).gifts[0].sender_id, 1);
-    assert.equal((await call("chat/1", 2)).gifts.length, 1);
-
-    const base = { operation_id: freshId(), target: 2, telegram_gift_id: "9223372036854775807", title: "Gift" };
-    assert.equal((await call("give", 1, { ...base, telegram_gift_id: "9223372036854775808" })).error, "bad_decoration");
-    assert.equal((await call("give", 1, base)).ok, true);
-    const gift = (await call("chat/1", 2)).gifts[0];
-    assert.equal(gift.telegram_gift_id, base.telegram_gift_id);
-    assert.equal(gift.source_slug, null);
-    assert.equal((await operate(2, "send", { gift: gift.id, target: 3 })).ok, true);
-    assert.equal((await call("chat/2", 3)).gifts[0].id, gift.id);
-    assert.equal((await call("chat/1", 2)).gifts[0].sender_id, 1);
-    assert.equal((await call("users/3")).gifts[0].owner_id, 3);
-});
-
-test("private bot admin authorizes each operation and shares balances and editions with the store", async t => {
-    const { sqlite, DB, call, operate } = await setup();
-    sqlite.exec(adminSchema);
-    sqlite.exec(adminSchema);
-    const admin = 5712345678;
-    const env = { DB, TELEGRAM_WEBHOOK_SECRET: "test-secret", GIFT_ADMIN_TELEGRAM_ID: String(admin) };
+test("old visual gift bot actions are ignored but account linking is intact", async t => {
+    const { sqlite, DB } = await setup();
+    const env = { DB, TELEGRAM_WEBHOOK_SECRET: "test-secret", GIFT_ADMIN_TELEGRAM_ID: "2" };
     const replies = [];
     t.mock.method(globalThis, "fetch", async (url, options) => {
         assert.ok(url.endsWith("/sendMessage"));
         replies.push(JSON.parse(options.body));
         return Response.json({ ok: true });
     });
-
-    let messageId = 0;
-    async function send(text, {
-        user = admin, chat = user, type = "private", secret = env.TELEGRAM_WEBHOOK_SECRET, id = ++messageId,
-    } = {}) {
+    function send(text, user = 2, secret = env.TELEGRAM_WEBHOOK_SECRET) {
         return worker.fetch(new Request("https://worker.test/telegram/webhook", {
             method: "POST",
             headers: { "X-Telegram-Bot-Api-Secret-Token": secret },
-            body: JSON.stringify({ message: { text, message_id: id, from: { id: user }, chat: { id: chat, type } } }),
+            body: JSON.stringify({ message: { text, message_id: 1, from: { id: user }, chat: { id: user, type: "private" } } }),
         }), env);
     }
-
-    async function draft(action, details) {
-        assert.equal((await send(action)).status, 200);
-        assert.deepEqual(replies.at(-1).reply_markup.keyboard, [["Отмена"]]);
-        assert.equal((await send(details)).status, 200);
-        const reply = replies.at(-1);
-        assert.equal(reply.chat_id, admin);
-        const confirmation = reply.reply_markup.keyboard[0][0];
-        assert.match(confirmation, /^Подтвердить /);
-        return confirmation;
+    assert.equal((await send("/admin", 2, "wrong")).status, 403);
+    for (const text of ["/admin", "Начислить баллы", "Создать серию", "Выдать лимитку", "Подтвердить old"]) {
+        assert.equal((await send(text)).status, 200);
     }
-
-    assert.equal((await send("/admin", { secret: "wrong" })).status, 403);
-    await send("/admin", { user: 2 });
-    await send("/admin", { type: "group" });
-    await send("/admin", { chat: 2 });
-    delete env.GIFT_ADMIN_TELEGRAM_ID;
-    await send("/admin");
     assert.equal(replies.length, 0);
-    env.GIFT_ADMIN_TELEGRAM_ID = String(admin);
-    await send("/admin");
-    assert.match(replies.at(-1).text, /Управление подарками/);
-    assert.deepEqual(replies.at(-1).reply_markup.keyboard, [["Начислить баллы", "Выдать лимитку"], ["Создать серию"]]);
-    const menuReplies = replies.length;
-    await send("/transfergift https://t.me/nft/Snow-12 222");
-    await send("Передать Telegram " + freshId());
-    assert.equal(replies.length, menuReplies);
-    const businessUpdate = await worker.fetch(new Request("https://worker.test/telegram/webhook", {
-        method: "POST",
-        headers: { "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET },
-        body: JSON.stringify({ business_connection: { id: "stock", is_enabled: true, user: { id: admin } } }),
-    }), env);
-    assert.equal(businessUpdate.status, 200);
-    assert.equal(replies.length, menuReplies);
-    await send("Начислить баллы", { user: 2 });
-    assert.equal(sqlite.prepare("SELECT count(*) AS total FROM ml_gift_admin_drafts").get().total, 0);
     sqlite.exec("CREATE TABLE link_requests (code TEXT, telegram_user_id INTEGER, expires_at INTEGER, confirmed INTEGER)");
     sqlite.exec("INSERT INTO link_requests VALUES ('test-link', 2, unixepoch() + 300, 0)");
-    await send("/start test-link", { user: 2 });
+    await send("/start test-link", 2);
     assert.equal(sqlite.prepare("SELECT confirmed FROM link_requests").get().confirmed, 1);
     assert.equal(replies.at(-1).chat_id, 2);
-
-    const credit = await draft("Начислить баллы", "2 250");
-    await send(credit, { user: 2 });
-    assert.equal((await call("me", 2)).balance, 100);
-    await Promise.all([send(credit), send(credit)]);
-    assert.equal((await call("me", 2)).balance, 350);
-    assert.deepEqual((await call("me", 2)).history.map(row => row.delta), [250, 100]);
-
-    const cancelled = await draft("Начислить баллы", "2 300");
-    await send("Отмена");
-    const next = await draft("Начислить баллы", "2 400");
-    await send(cancelled);
-    assert.equal((await call("me", 2)).balance, 350);
-    sqlite.exec("UPDATE ml_gift_admin_drafts SET expires_at = unixepoch() - 1");
-    await send(next);
-    assert.equal((await call("me", 2)).balance, 350);
-
-    const create = await draft("Создать серию", "snow | Снежная ночь | https://t.me/nft/Snow-12 | 50 | 2");
-    await send(create);
-    await send(create);
-    const model = (await call("catalog")).models.find(row => row.id === "snow");
-    assert.equal(model.edition_size, 2);
-    assert.equal(model.price, 50);
-    assert.equal(model.source_slug, "Snow-12");
-    assert.equal(model.icon, "🎁");
-    await send(await draft("Создать серию", "snow | Другая | Moon-31 | 75 | 3"));
-    assert.match(replies.at(-1).text, /код уже занят/);
-
-    const issue = await draft("Выдать лимитку", "snow 2");
-    await send(issue, { user: 2 });
-    assert.equal((await call("users/2")).gifts.length, 0);
-    await send(issue);
-    await send(issue);
-    const received = (await call("users/2")).gifts;
-    assert.equal(received.length, 1);
-    assert.equal(received[0].edition_number, 1);
-    assert.equal(received[0].owner_id, 2);
-    assert.equal(received[0].maker_id, admin);
-    assert.equal(received[0].source_slug, "Snow-12");
-    assert.equal((await call("me", 2)).balance, 350);
-    assert.equal((await operate(1, "buy", { model: "snow" })).ok, true);
-    assert.equal((await call("users/1")).gifts[0].edition_number, 2);
-    await send(await draft("Выдать лимитку", "snow 2"));
-    assert.match(replies.at(-1).text, /Тираж закончился/);
-    assert.equal((await call("users/2")).gifts.length, 1);
-    assert.equal((await operate(2, "wear", { gift: received[0].id })).ok, true);
-    assert.equal((await operate(2, "send", { gift: received[0].id, target: 1 })).ok, true);
-    assert.equal((await call("users/1")).gifts.length, 2);
 });
 
 test("local reactions are private to the two linked accounts and can be replaced or removed", async () => {

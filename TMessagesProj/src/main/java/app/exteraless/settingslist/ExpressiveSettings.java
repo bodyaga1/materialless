@@ -50,7 +50,6 @@ import java.util.ArrayList;
 
 import app.exteraless.appearance.FloatingDockConfig;
 import app.exteraless.features.BuiltInFeatures;
-import app.exteraless.gifts.MateriallessGifts;
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.premium.SharedLocalPremium;
 import app.exteraless.premium.ProfileDesignSync;
@@ -128,11 +127,9 @@ public final class ExpressiveSettings {
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable statusEmoji;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable supporterSeal;
     private MessagesController.PeerColor profileColor;
-    private boolean statusEmojiGift;
     private int avatarPaletteSeed, avatarPaletteGeneration;
     private final AvatarPalette avatarPalette;
     private int profilePatternColor;
-    private String pendingGiftArtwork;
     private final TextView subView;
     private final FrameLayout cameraButton;
     private final ImageView cameraIcon;
@@ -482,9 +479,10 @@ public final class ExpressiveSettings {
     /** Scroll-driven two-stage morph. Keep the row's measured height stable for RecyclerView. */
     public void setCollapseOffset(float offset) {
         float height = cardSurface.getHeight();
-        float hidden = Math.max(0f, offset - cardSurface.getTop());
-        // Finish the portrait/name phase before the action row reaches the header.
-        float split = Math.max(1f, Math.min(height - 1f, column.getTop() + buttons.getTop() - dp(16)));
+        float hidden = Math.max(0f, offset);
+        // Compress the identity while it is still visible, not after it has already
+        // scrolled under the header. The action row starts its own stage afterwards.
+        float split = Math.max(1f, Math.min(height - 1f, (column.getTop() + buttons.getTop()) * .72f));
         float identity = height > 0 ? collapseStage(hidden, 0f, split) : 0f;
         float actions = height > 0 ? collapseStage(hidden, split, height) : 0f;
         if (identityCollapse != identity) {
@@ -494,7 +492,7 @@ public final class ExpressiveSettings {
             if (wasExpanded && identity > 0f) avatarView.setStateListAnimator(null);
             avatarView.setScaleX(1f - .65f * identity);
             avatarView.setScaleY(1f - .65f * identity);
-            avatarView.setTranslationY(-dp(18) * identity);
+            avatarView.setTranslationY(dp(8) * identity);
             avatarView.setAlpha(1f - identity);
             avatarView.setVisibility(identity == 1f ? View.INVISIBLE : View.VISIBLE);
             if (identity == 0f && !wasExpanded) press(avatarView);
@@ -504,8 +502,8 @@ public final class ExpressiveSettings {
         }
         if (actionsCollapse != actions) {
             actionsCollapse = actions;
-            buttons.setScaleX(1f - .18f * actions);
-            buttons.setScaleY(1f - .18f * actions);
+            buttons.setScaleX(1f - .28f * actions);
+            buttons.setScaleY(1f - .28f * actions);
             buttons.setTranslationY(-dp(12) * actions);
             cardSurface.setAlpha(1f - actions);
             cardSurface.setVisibility(actions == 1f ? View.INVISIBLE : View.VISIBLE);
@@ -535,8 +533,16 @@ public final class ExpressiveSettings {
         topSpacePx = px;
     }
 
+    private int getTopSpaceDp() {
+        return topSpacePx > 0 ? Math.max(4, Math.round(topSpacePx / AndroidUtilities.density)) : titleHeightDp;
+    }
+
+    public int getTopSpaceHeight() {
+        return dp(getTopSpaceDp());
+    }
+
     public void addTo(ArrayList<UItem> items) {
-        final int topDp = topSpacePx > 0 ? Math.max(4, Math.round(topSpacePx / AndroidUtilities.density)) : titleHeightDp;
+        final int topDp = getTopSpaceDp();
         items.add(UItem.asCustomShadow(titleBlock, topDp));
         items.add(UItem.asCustomShadow(profileBlock, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -596,7 +602,6 @@ public final class ExpressiveSettings {
     public void setProfile(int account, TLRPC.User user, CharSequence subtitle, String version) {
         setTexts(UserObject.getUserName(user), subtitle, version);
         final long owner = user == null ? 0 : user.id;
-        if (profileAccount != account || profileOwner != owner) pendingGiftArtwork = null;
         profileAccount = account;
         profileOwner = owner;
 
@@ -611,34 +616,11 @@ public final class ExpressiveSettings {
         profilePattern.invalidate();
 
         statusEmoji.setCurrentAccount(account);
-        final var badge = user == null ? null : MateriallessGifts.badge(user.id);
-        statusEmojiGift = badge != null;
-        if (!statusEmojiGift) pendingGiftArtwork = null;
         final TLRPC.EmojiStatus nameStatus = SharedLocalPremium.nameStatus(user);
         final long status = DialogObject.getEmojiStatusDocumentId(nameStatus);
-        statusEmoji.setParticles(badge == null && status != 0
+        statusEmoji.setParticles(status != 0
                 && nameStatus instanceof TLRPC.TL_emojiStatusCollectible, false);
-        if (badge != null) {
-            final TLRPC.Document artwork = MateriallessGifts.cachedArtwork(account, badge);
-            if (artwork != null) {
-                statusEmoji.set(AnimatedEmojiDrawable.make(account, AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD, artwork), false);
-            } else {
-                statusEmoji.set(MateriallessGifts.icon(badge.optString("icon", "🎁"), dp(24)), false);
-                final String slug = MateriallessGifts.artworkKey(badge);
-                if (!slug.isEmpty() && !slug.equals(pendingGiftArtwork)) {
-                    pendingGiftArtwork = slug;
-                    MateriallessGifts.loadArtworkDocument(account, badge, ready -> {
-                        if (profileAccount == account && profileOwner == user.id && statusEmojiGift
-                                && slug.equals(pendingGiftArtwork)) pendingGiftArtwork = null;
-                        if (ready != null && profileAccount == account && profileOwner == user.id && statusEmojiGift
-                                && MateriallessGifts.artworkKey(MateriallessGifts.badge(user.id)).equals(slug)) {
-                            statusEmoji.set(AnimatedEmojiDrawable.make(account, AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD, ready), false);
-                            applyStatusEmojiColor();
-                        }
-                    });
-                }
-            }
-        } else if (status != 0) {
+        if (status != 0) {
             statusEmoji.set(status, false);
         } else if (SharedLocalPremium.showNameStar(user)) {
             statusEmoji.set(context.getDrawable(R.drawable.msg_premium_prolfilestar).mutate(), false);
@@ -669,7 +651,7 @@ public final class ExpressiveSettings {
     private void applyStatusEmojiColor() {
         final int ink = profileColor == null ? colors.get(Theme.key_profile_verifiedBackground)
                 : ColorUtils.blendARGB(profileColor.getStoryColor1(Theme.isCurrentThemeDark()), 0xffffffff, .25f);
-        statusEmoji.setColor(statusEmojiGift ? null : ink);
+        statusEmoji.setColor(ink);
         nameView.invalidate();
     }
 

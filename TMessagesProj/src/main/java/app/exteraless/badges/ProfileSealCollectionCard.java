@@ -91,6 +91,14 @@ public final class ProfileSealCollectionCard extends LinearLayout {
         card.setOnClickListener(v -> open.run());
     }
 
+    public void setOnCardLongClickListener(Runnable listener) {
+        card.setOnLongClickListener(listener == null ? null : v -> {
+            listener.run();
+            return true;
+        });
+        card.setLongClickable(listener != null);
+    }
+
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         SealShowcases.addListener(refreshListener);

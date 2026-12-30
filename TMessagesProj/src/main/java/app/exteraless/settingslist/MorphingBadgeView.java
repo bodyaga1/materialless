@@ -1,107 +1,118 @@
 package app.exteraless.settingslist;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
+import android.view.ContextThemeWrapper;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 
-import app.exteraless.appearance.MaterialMotion;
-import org.telegram.ui.Components.CubicBezierInterpolator;
+import com.google.android.material.loadingindicator.LoadingIndicator;
+import com.google.android.material.loadingindicator.LoadingIndicatorDrawable;
 
-/** A stable-size icon surface whose outline morphs without replacing its view or background. */
+import app.exteraless.appearance.MaterialMotion;
+
+/** The native Material loading morph behind a stationary hero icon, without its circular plate. */
 public final class MorphingBadgeView extends FrameLayout {
-    public static final int IDLE = 0, CHECKING = 1, AVAILABLE = 2;
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path path = new Path();
-    private final float[] from = new float[96], radii = new float[96], target = new float[96];
-    private ValueAnimator animator;
-    private int status = -1;
-    private boolean ambient;
+    private final LoadingIndicator indicator;
+    private final LoadingIndicatorDrawable drawable;
+    private final Paint staticPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path staticPath = new Path();
+    private final Rect visibleRect = new Rect();
+    private final ViewTreeObserver.OnScrollChangedListener scrollListener = this::syncMorph;
+    private ViewTreeObserver observer;
+    private boolean animating;
+    private int size, color;
 
     public MorphingBadgeView(Context context) {
         super(context);
         setWillNotDraw(false);
-        setStatus(IDLE, false);
+        // Same Material 1.14 shape sequence as ExpressiveLaunchView.
+        indicator = new LoadingIndicator(new ContextThemeWrapper(context,
+                com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar));
+        indicator.setContainerColor(Color.TRANSPARENT);
+        drawable = indicator.getDrawable();
+        drawable.setVisible(false, false, false);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
     public void setColor(int color) {
-        paint.setColor(color | 0xff000000);
+        int opaque = color | 0xff000000;
+        if (this.color == opaque) return;
+        this.color = opaque;
+        staticPaint.setColor(opaque);
+        indicator.setIndicatorColor(opaque);
         invalidate();
     }
 
-    public void setAmbient(boolean value) { ambient = value; invalidate(); }
-
-    public void setStatus(int next, boolean animate) {
-        if (status == next) return;
-        status = next;
-        if (animator != null) animator.cancel();
-        System.arraycopy(radii, 0, from, 0, radii.length);
-        for (int i = 0; i < target.length; i++) {
-            double angle = 2 * Math.PI * i / target.length;
-            target[i] = radius(next, angle);
-        }
-        if (!animate || !isAttachedToWindow() || !MaterialMotion.enabled()) {
-            System.arraycopy(target, 0, radii, 0, radii.length);
-            invalidate();
-            return;
-        }
-        animator = ValueAnimator.ofFloat(0, 1);
-        animator.setDuration(200);
-        animator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-        animator.addUpdateListener(a -> interpolate((float) a.getAnimatedValue()));
-        animator.start();
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        size = Math.max(0, Math.round(Math.min(w, h) * .96f));
+        if (size == 0) return;
+        indicator.setIndicatorSize(size);
+        indicator.setContainerWidth(size);
+        indicator.setContainerHeight(size);
+        int left = (w - size) / 2, top = (h - size) / 2;
+        drawable.setBounds(left, top, left + size, top + size);
+        ProfileAvatarShape.write(staticPath, 48, left, top, size, size, 0f, 0f);
+        syncMorph();
     }
 
-    static float radius(int state, double angle) {
-        return (float) (.84 + (state == CHECKING ? .11 : .075)
-                * Math.cos((state == AVAILABLE ? 12 : state == CHECKING ? 10 : 8) * angle));
-    }
-
-    private void interpolate(float progress) {
-        for (int i = 0; i < radii.length; i++) radii[i] = from[i] + (target[i] - from[i]) * progress;
+    private void syncMorph() {
+        if (drawable == null) return;
+        boolean next = size > 0 && isAttachedToWindow() && isShown()
+                && getWindowVisibility() == VISIBLE && hasWindowFocus()
+                && getLocalVisibleRect(visibleRect) && MaterialMotion.enabled();
+        if (animating == next) return;
+        animating = next;
+        drawable.setVisible(next, false, next);
         invalidate();
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        drawable.setCallback(this);
+        observer = getViewTreeObserver();
+        observer.addOnScrollChangedListener(scrollListener);
+        syncMorph();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        if (observer != null && observer.isAlive()) observer.removeOnScrollChangedListener(scrollListener);
+        observer = null;
+        animating = false;
+        drawable.setVisible(false, false, false);
+        drawable.setCallback(null);
+        super.onDetachedFromWindow();
+    }
+
+    @Override public void onVisibilityAggregated(boolean visible) {
+        super.onVisibilityAggregated(visible);
+        syncMorph();
     }
 
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
-        if (visibility != VISIBLE && animator != null) {
-            animator.cancel();
-            System.arraycopy(target, 0, radii, 0, radii.length);
-        }
-        if (visibility == VISIBLE) invalidate();
+        syncMorph();
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused) invalidate();
+        syncMorph();
     }
 
-    @Override protected void onDetachedFromWindow() {
-        if (animator != null) animator.cancel();
-        animator = null;
-        System.arraycopy(target, 0, radii, 0, radii.length);
-        super.onDetachedFromWindow();
+    @Override protected boolean verifyDrawable(Drawable who) {
+        return who == drawable || super.verifyDrawable(who);
     }
 
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        float cx = getWidth() / 2f, cy = getHeight() / 2f, size = Math.min(cx, cy);
-        boolean spin = ambient && MaterialMotion.enabled() && isShown()
-                && getWindowVisibility() == VISIBLE && hasWindowFocus();
-        int saved = canvas.save();
-        if (spin) canvas.rotate((android.os.SystemClock.uptimeMillis() % 16000L) * .0225f, cx, cy);
-        path.rewind();
-        for (int i = 0; i < radii.length; i++) {
-            double angle = 2 * Math.PI * i / radii.length - Math.PI / 2;
-            float x = cx + size * radii[i] * (float) Math.cos(angle);
-            float y = cy + size * radii[i] * (float) Math.sin(angle);
-            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
-        }
-        path.close();
-        canvas.drawPath(path, paint);
-        canvas.restoreToCount(saved);
-        if (spin) postInvalidateDelayed(32);
+        syncMorph();
+        if (animating) drawable.draw(canvas);
+        else if (size > 0) canvas.drawPath(staticPath, staticPaint);
     }
 }

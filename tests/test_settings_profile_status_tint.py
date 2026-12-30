@@ -16,11 +16,12 @@ def test_settings_rebind_and_theme_refresh_use_status_tint():
     assert 'expressive.setProfile(currentAccount, user, sb, getVersionName())' in entry
     assert 'expressive.applyColors()' in entry
     bind = java_block(SETTINGS, 'public void setProfile(')
-    assert 'statusEmojiGift = badge != null' in bind
+    assert 'SharedLocalPremium.nameStatus(user)' in bind
+    assert 'statusEmoji.setParticles(status != 0' in bind
     assert bind.index('statusEmoji.set(status, false)') < bind.rindex('applyStatusEmojiColor()')
     assert bind.index('msg_premium_prolfilestar') < bind.rindex('applyStatusEmojiColor()')
     assert bind.index('applyStatusEmojiColor();', bind.index('statusEmoji.set(status, false)')) < bind.index('nameView.setRightDrawable(')
-    assert 'profileAccount == account && profileOwner == user.id && statusEmojiGift' in bind
+    assert 'statusEmojiGift' not in bind
     assert 'applyStatusEmojiColor()' in java_block(SETTINGS, 'public void applyColors()')
     # The real renderer only applies color filters to text-color/default status emoji.
     animated = (JAVA / 'org/telegram/ui/Components/AnimatedEmojiDrawable.java').read_text()
@@ -65,7 +66,6 @@ public class TintProbe {
     static class View {int redraws; void invalidate(){redraws++;}}
     PeerColor profileColor, peerColor;
     ColorSource colors=new ColorSource();
-    boolean statusEmojiGift, wearingMateriallessGift;
     View nameView=new View();
     Status statusEmoji=new Status(), emojiStatusDrawable=new Status(), animatedStatusView=new Status();
     Status botVerificationDrawable, badgeDrawable;
@@ -84,9 +84,8 @@ public class TintProbe {
         p.profileColor=p.peerColor=new PeerColor();
         Theme.dark=true; p.check(ColorUtils.blendARGB(0xffec6a8b,0xffffffff,.25f));
         Theme.dark=false; p.check(ColorUtils.blendARGB(0xffb71b44,0xffffffff,.25f));
-        p.statusEmojiGift=p.wearingMateriallessGift=true; p.check(null);
-        p.statusEmojiGift=p.wearingMateriallessGift=false; p.check(ColorUtils.blendARGB(0xffb71b44,0xffffffff,.25f));
-        if(p.nameView.redraws!=6) throw new AssertionError("theme refresh must invalidate name");
+        p.peerColor=p.profileColor=null; p.check(0xff00aaff);
+        if(p.nameView.redraws!=5) throw new AssertionError("theme refresh must invalidate name");
     }
 }
 ''')

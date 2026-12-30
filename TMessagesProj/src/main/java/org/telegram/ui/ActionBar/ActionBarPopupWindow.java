@@ -199,6 +199,8 @@ public class ActionBarPopupWindow extends PopupWindow {
         public boolean clipChildren;
         public boolean swipeBackGravityRight;
         public boolean swipeBackGravityBottom;
+        public boolean bottomChatPreview;
+        private int bottomChatPreviewSurface;
 
         private OnDispatchKeyEventListener mOnDispatchKeyEventListener;
         private float backScaleX = 1;
@@ -353,7 +355,7 @@ public class ActionBarPopupWindow extends PopupWindow {
 
                 @Override
                 protected void dispatchDraw(Canvas canvas) {
-                    drawExpressiveSurfaces = hasExpressiveActions();
+                    drawExpressiveSurfaces = !bottomChatPreview && hasExpressiveActions();
                     if (!drawExpressiveSurfaces) {
                         super.dispatchDraw(canvas);
                         return;
@@ -384,7 +386,7 @@ public class ActionBarPopupWindow extends PopupWindow {
 
                 @Override
                 protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                    boolean expressive = hasExpressiveActions();
+                    boolean expressive = !bottomChatPreview && hasExpressiveActions();
                     for (int i = 0; i < getChildCount(); i++) {
                         View child = getChildAt(i);
                         if (!isMenuSpacer(child)) continue;
@@ -469,6 +471,70 @@ public class ActionBarPopupWindow extends PopupWindow {
         @Nullable
         public PopupSwipeBackLayout getSwipeBack() {
             return swipeBackLayout;
+        }
+
+        public void setBottomChatPreview() {
+            bottomChatPreview = true;
+            bottomChatPreviewSurface = new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider).surface;
+            ThemeBind.clear(this);
+            setBackground(null);
+            if (swipeBackLayout != null) swipeBackLayout.setForegroundOnGlass(true);
+            setPadding(0, 0, 0, 0);
+            linearLayout.getLayoutParams().width = LayoutHelper.MATCH_PARENT;
+            if (scrollView != null) scrollView.getLayoutParams().width = LayoutHelper.MATCH_PARENT;
+            if (swipeBackLayout != null) swipeBackLayout.getLayoutParams().width = LayoutHelper.MATCH_PARENT;
+        }
+
+        static boolean bottomPreviewUsesTwoColumns(int width, int minimumWidth, float fontScale) {
+            return width >= minimumWidth && fontScale < 1.65f;
+        }
+
+        static boolean bottomPreviewCompactTile(int index, int count, boolean twoColumns) {
+            return twoColumns && index > 0 && index < count - 1
+                    && !(index == count - 2 && (count - 2) % 2 != 0);
+        }
+
+        public void layoutBottomChatPreviewTiles(int width) {
+            final ArrayList<ActionBarMenuSubItem> items = new ArrayList<>();
+            for (int i = 0; i < linearLayout.getChildCount(); i++) {
+                if (linearLayout.getChildAt(i) instanceof ActionBarMenuSubItem) {
+                    items.add((ActionBarMenuSubItem) linearLayout.getChildAt(i));
+                }
+            }
+            linearLayout.removeAllViews();
+            final boolean twoColumns = bottomPreviewUsesTwoColumns(width, dp(280), getResources().getConfiguration().fontScale);
+            LinearLayout row = null;
+            int column = 0;
+            for (int i = 0; i < items.size(); i++) {
+                final ActionBarMenuSubItem item = items.get(i);
+                final boolean primary = i == 0;
+                final boolean destructive = i == items.size() - 1;
+                final boolean compact = bottomPreviewCompactTile(i, items.size(), twoColumns);
+                item.configureBottomPreviewTile(primary, destructive, compact);
+                if (!compact) {
+                    row = null;
+                    column = 0;
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT);
+                    lp.topMargin = i == 0 ? 0 : dp(6);
+                    linearLayout.addView(item, lp);
+                    continue;
+                }
+                if (column == 0) {
+                    row = new LinearLayout(getContext());
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT);
+                    lp.topMargin = dp(6);
+                    linearLayout.addView(row, lp);
+                }
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f);
+                if (column == 1) lp.setMarginStart(dp(6));
+                row.addView(item, lp);
+                column = (column + 1) % 2;
+            }
+        }
+
+        public int bottomChatPreviewSurface() {
+            return bottomChatPreviewSurface;
         }
 
         public View getMenuContent() {
@@ -807,7 +873,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                         AndroidUtilities.lerp(rect, AndroidUtilities.rectTmp2, reactionsEnterProgress, AndroidUtilities.rectTmp2);
                     }
                     backgroundDrawable.setBounds(AndroidUtilities.rectTmp2);
-                    if (!segmentedOnly) backgroundDrawable.draw(canvas);
+                    if (!segmentedOnly && !bottomChatPreview) backgroundDrawable.draw(canvas);
                     if (clipChildren) {
                         AndroidUtilities.rectTmp2.left += bgPaddings.left;
                         AndroidUtilities.rectTmp2.top += bgPaddings.top;

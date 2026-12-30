@@ -61,6 +61,12 @@ def generate(out):
                  'updater/ChangelogEntries', 'updater/ReleaseChangelog', 'updater/ChangelogSections', 'updater/ExpressiveChangelog', 'updater/ChangelogActivity'):
         base = 'org/telegram/ui/' if path.startswith(('Components/', 'Business/', 'ActionBar/')) else 'app/exteraless/'
         code = source(base + path + '.java')
+        if path == 'settingslist/MorphingBadgeView':
+            # This isolated APK tests layout, not the library's animation engine.
+            # The production build uses the actual Material 1.14 LoadingIndicator;
+            # keep the native-shaped static contour in this no-Material-resources fixture.
+            code = re.sub(r'^import com.google.android.material.loadingindicator.*;\n', '', code, flags=re.M)
+            code = code.replace('new LoadingIndicator(new ContextThemeWrapper(context,\n                com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar))', 'new LoadingIndicator(context)')
         if path == 'settings/MaterialFontsActivity':
             code = code.replace('new AlertDialog.Builder(getParentActivity(), getResourceProvider())',
                                 'new android.app.AlertDialog.Builder(getParentActivity())')
@@ -95,6 +101,32 @@ def generate(out):
         code = code.replace('R.string.BusinessProfileLocation','-2').replace('R.string.AddToContacts','-1')
         write(path.split('/')[1], re.sub(r'R\.string\.\w+', '1', code))
 
+    write('HeroLoadingLayoutFixture', '''import android.content.Context;
+import android.graphics.*;
+import android.graphics.drawable.Drawable;
+class LoadingIndicator {
+    private final LoadingIndicatorDrawable drawable = new LoadingIndicatorDrawable();
+    LoadingIndicator(Context context) {}
+    void setContainerColor(int color) {}
+    void setIndicatorColor(int color) { drawable.paint.setColor(color); drawable.invalidateSelf(); }
+    void setIndicatorSize(int size) {}
+    void setContainerWidth(int width) {}
+    void setContainerHeight(int height) {}
+    LoadingIndicatorDrawable getDrawable() { return drawable; }
+}
+class LoadingIndicatorDrawable extends Drawable {
+    final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Path path = new Path();
+    boolean setVisible(boolean visible, boolean restart, boolean animate) { return super.setVisible(visible,restart); }
+    public void draw(Canvas canvas) {
+        Rect b=getBounds();
+        ProfileAvatarShape.write(path,48,b.left,b.top,b.width(),b.height(),0,0);
+        canvas.drawPath(path,paint);
+    }
+    public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+    public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); }
+    public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+}''')
     resources = source('tw/nekomimi/nekogram/ui/icons/IconsResources.java')
     resources = re.sub(r'^(?:package |import (?:androidx|app.exteraless|xyz.nextalone)\.).*$', '', resources, flags=re.M)
     write('IconsResources', resources.replace('@Nullable', ''))
@@ -111,7 +143,7 @@ def generate(out):
     probe = (ROOT/'tests/android/HeaderCapture.java').read_text(encoding='utf-8')
     write('HeaderCapture', probe.replace('// DOWNSAMPLED', java_block(fade, 'public interface GlassFadeDownsampledSource').replace('@NonNull ', '')))
     write('ProfilePhoto', photo_probe())
-    icons.update(('msg_customize', 'msg_theme', 'msg_notifications', 'msg_edit', 'msg_log', 'msg_calendar', 'outline_header_qr_24', 'ic_ab_other'))
+    icons.update(('msg_customize', 'msg_theme', 'msg_notifications', 'msg_edit', 'msg_log', 'msg_calendar', 'outline_header_qr_24', 'ic_ab_other', 'msg_emoji_gem'))
     fonts = out / 'assets/fonts'
     fonts.mkdir(parents=True)
     for lang in ('ru', 'en'):
@@ -391,13 +423,6 @@ class SimpleTextView extends android.widget.TextView {
     SimpleTextView(android.content.Context context){super(context);}
     void setDrawablePadding(int padding){setCompoundDrawablePadding(padding);}
     void setRightDrawable(android.graphics.drawable.Drawable drawable){setCompoundDrawablesWithIntrinsicBounds(null,null,drawable,null);}
-}
-class MateriallessGifts {
-    static org.json.JSONObject badge(long id){return null;}
-    static TLRPC.Document cachedArtwork(int account,org.json.JSONObject badge){return null;}
-    static android.graphics.drawable.Drawable icon(String icon,int size){return null;}
-    static String artworkKey(org.json.JSONObject badge){return "";}
-    static void loadArtworkDocument(int account,org.json.JSONObject badge,java.util.function.Consumer<TLRPC.Document> callback){}
 }
 class PeerColorActivity {static int adaptProfileEmojiColor(int color){return color;}}
 class StarGiftPatterns {

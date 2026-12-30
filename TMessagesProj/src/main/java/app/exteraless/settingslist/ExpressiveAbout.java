@@ -497,15 +497,14 @@ public final class ExpressiveAbout {
 
         Badge(int iconRes, int tone) {
             if (badges.isEmpty()) {
-                MorphingBadgeView morph = new MorphingBadgeView(context);
-                morph.setAmbient(true);
-                view = morph;
+                view = new MorphingBadgeView(context);
             } else {
                 view = new FrameLayout(context);
                 view.setDuplicateParentStateEnabled(true);
             }
             seed = iconRes + tone * 31;
             icon = ExpressiveAbout.this.icon(iconRes);
+            if (view instanceof MorphingBadgeView) icon.setPadding(dp(17), dp(17), dp(17), dp(17));
             view.addView(icon, fl(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
                     Gravity.CENTER, 0, 0, 0, 0));
         }

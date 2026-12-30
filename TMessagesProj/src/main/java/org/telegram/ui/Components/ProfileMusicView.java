@@ -50,6 +50,7 @@ public class ProfileMusicView extends View {
     private final PorterDuffColorFilter filterColorBlack = new PorterDuffColorFilter(Color.BLACK, PorterDuff.Mode.SRC_IN);
 
     private Text author, title;
+    private boolean hasTitle;
     private ProfileMusicView trailingView;
     private ProfileMusicView leadingView;
     private app.exteraless.settingslist.ExpressiveStyle material;
@@ -75,16 +76,17 @@ public class ProfileMusicView extends View {
     /** The rating has its own touch target after the last visible pill. */
     public float levelLeft(int width) {
         float space = Math.max(0, width - dp(64) - dp(48));
-        ProfileMusicView last = trailingView != null && trailingView.getVisibility() == VISIBLE ? trailingView : this;
-        if (last.getVisibility() != VISIBLE) return (width - dp(44)) / 2f;
-        boolean both = getVisibility() == VISIBLE && last != this;
-        float total = last.getPillWidth(both ? space / 2f : space);
-        if (both) total += dp(6) + getPillWidth(Math.max(0, space - total - dp(6)));
+        ProfileMusicView first = firstVisiblePill(), last = lastVisiblePill();
+        if (last == null) return (width - dp(44)) / 2f;
+        boolean both = first != last;
+        float gap = Math.min(dp(6), space);
+        float total = last.getPillWidth(both ? Math.max(0, (space - gap) / 2f) : space);
+        if (both) total += gap + first.getPillWidth(Math.max(0, space - total - gap));
         float left = (width - dp(48) + total) / 2f + dp(4);
         return LocaleController.isRTL ? width - left - dp(44) : left;
     }
 
-    // The two pills share a centered row and the same profile/blur animation state.
+    // All possible pills share the same profile/blur animation state; at most two are visible.
     public void setTrailingView(ProfileMusicView view) {
         trailingView = view;
         view.leadingView = this;
@@ -112,10 +114,14 @@ public class ProfileMusicView extends View {
     private final ButtonBounce bounce = new ButtonBounce(this);
 
     public ProfileMusicView(Context context, Theme.ResourcesProvider resourcesProvider) {
+        this(context, resourcesProvider, R.drawable.files_music);
+    }
+
+    public ProfileMusicView(Context context, Theme.ResourcesProvider resourcesProvider, int iconRes) {
         super(context);
         this.resourcesProvider = resourcesProvider;
 
-        icon = context.getResources().getDrawable(R.drawable.files_music).mutate();
+        icon = context.getResources().getDrawable(iconRes).mutate();
 
         arrowPaint.setStyle(Paint.Style.STROKE);
         arrowPaint.setStrokeCap(Paint.Cap.ROUND);
@@ -258,6 +264,7 @@ public class ProfileMusicView extends View {
     public void setText(CharSequence author, CharSequence title) {
         this.author = new Text(author, isMaterial() ? 13 : 11, AndroidUtilities.bold());
         this.title = new Text(title, isMaterial() ? 13 : 11);
+        hasTitle = !TextUtils.isEmpty(title);
 
         setContentDescription(getString(R.string.AccDescrProfileMusic) + " " + author + " — " + title);
     }
@@ -294,7 +301,8 @@ public class ProfileMusicView extends View {
         invalidate();
     }
 
-    private boolean longPressed;
+    private boolean longPressed, ownsTouch;
+    private float downX, downY;
     private final Runnable longPressRunnable = () -> {
         if (bounce.isPressed()) {
             longPressed = true;
@@ -306,40 +314,50 @@ public class ProfileMusicView extends View {
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         final float alpha = Utilities.clamp01(currentHeight / dp(21));
-        if (alpha <= 0 || getAlpha() <= 0) {
+        if (alpha <= 0 || getAlpha() <= 0 || getVisibility() != VISIBLE) {
             bounce.setPressed(false);
             removeCallbacks(longPressRunnable);
+            ownsTouch = false;
             return false;
         }
         boolean inside = isMaterial() ? event.getX() >= rect.left && event.getX() <= rect.right
                 && event.getY() >= 0 && event.getY() <= getHeight() : rect.contains(event.getX(), event.getY());
-        if (event.getAction() == MotionEvent.ACTION_DOWN) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
             longPressed = false;
+            ownsTouch = inside;
+            downX = event.getX();
+            downY = event.getY();
             bounce.setPressed(inside);
-            if (bounce.isPressed() && isLongClickable()) {
+            if (inside && isLongClickable()) {
                 postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
             }
-        } else if (event.getAction() == MotionEvent.ACTION_MOVE && bounce.isPressed()) {
-            if (!inside) {
+            return ownsTouch;
+        }
+        if (!ownsTouch) return false;
+        if (action == MotionEvent.ACTION_MOVE && bounce.isPressed()) {
+            int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+            if (!inside || Math.hypot(event.getX() - downX, event.getY() - downY) > slop) {
                 bounce.setPressed(false);
                 removeCallbacks(longPressRunnable);
             }
-        } else if (event.getAction() == MotionEvent.ACTION_CANCEL) {
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
             bounce.setPressed(false);
             removeCallbacks(longPressRunnable);
-        } else if (event.getAction() == MotionEvent.ACTION_UP) {
+        } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) {
             removeCallbacks(longPressRunnable);
-            if (inside && bounce.isPressed() && !longPressed) {
+            if (action == MotionEvent.ACTION_UP && inside && bounce.isPressed() && !longPressed) {
                 performClick();
             }
             bounce.setPressed(false);
+            ownsTouch = false;
         }
-        return bounce.isPressed() || longPressed;
+        return true;
     }
 
     protected float getContentWidth(float maxWidth) {
         final float textWidth = Math.max(0, maxWidth - dp(16) - dp(16.6f) - dp(8));
-        this.author.ellipsize(textWidth / 2f);
+        this.author.ellipsize(hasTitle ? textWidth / 2f : textWidth);
         this.title.ellipsize(Math.max(0, textWidth - this.author.getWidth()));
         return dp(16.6f) + this.author.getWidth() + this.title.getWidth() + dp(8);
     }
@@ -362,13 +380,26 @@ public class ProfileMusicView extends View {
         canvas.drawPath(arrowPath, arrowPaint);
     }
 
-    private boolean hasVisibleCompanion() {
-        ProfileMusicView companion = trailingView != null ? trailingView : leadingView;
-        return companion != null && companion.getVisibility() == VISIBLE;
+    private ProfileMusicView firstVisiblePill() {
+        ProfileMusicView root = this;
+        while (root.leadingView != null) root = root.leadingView;
+        for (ProfileMusicView v = root; v != null; v = v.trailingView) {
+            if (v.getVisibility() == VISIBLE) return v;
+        }
+        return null;
+    }
+
+    private ProfileMusicView lastVisiblePill() {
+        ProfileMusicView root = this;
+        while (root.trailingView != null) root = root.trailingView;
+        for (ProfileMusicView v = root; v != null; v = v.leadingView) {
+            if (v.getVisibility() == VISIBLE) return v;
+        }
+        return null;
     }
 
     private float getPillWidth(float maxWidth) {
-        return dp(16) + getContentWidth(maxWidth);
+        return Math.min(Math.max(0, maxWidth), dp(16) + getContentWidth(maxWidth));
     }
 
     @Override
@@ -390,15 +421,23 @@ public class ProfileMusicView extends View {
 
         float containerWidth;
         float left;
-        if (hasVisibleCompanion()) {
-            ProfileMusicView leading = leadingView != null ? leadingView : this;
-            ProfileMusicView trailing = trailingView != null ? trailingView : this;
-            // Reserve the balance first so long song titles cannot push it offscreen.
-            float trailingWidth = trailing.getPillWidth(maxWidth / 2f);
-            float leadingWidth = leading.getPillWidth(Math.max(0, maxWidth - trailingWidth - dp(6)));
-            left = (rowWidth - leadingWidth - dp(6) - trailingWidth) / 2f;
-            containerWidth = leadingView != null ? trailingWidth : leadingWidth;
-            if (leadingView != null) left += leadingWidth + dp(6);
+        ProfileMusicView leading = firstVisiblePill(), trailing = lastVisiblePill();
+        final boolean both = leading != null && trailing != null && leading != trailing;
+        // The resolver enforces two visible slots. During a transient rebind, never
+        // let a third retained child paint or hit-test on top of either slot.
+        if (both && this != leading && this != trailing) {
+            rect.setEmpty();
+            if (glass != null) glass.setAlpha(0);
+            return;
+        }
+        if (both) {
+            // Reserve the trailing wallet or showcase before allocating room to the song.
+            float gap = Math.min(dp(6), maxWidth);
+            float trailingWidth = trailing.getPillWidth(Math.max(0, (maxWidth - gap) / 2f));
+            float leadingWidth = leading.getPillWidth(Math.max(0, maxWidth - trailingWidth - gap));
+            left = (rowWidth - leadingWidth - gap - trailingWidth) / 2f;
+            containerWidth = this == trailing ? trailingWidth : leadingWidth;
+            if (this == trailing) left += leadingWidth + gap;
         } else {
             containerWidth = getPillWidth(maxWidth);
             left = (rowWidth - containerWidth) / 2f;
@@ -407,7 +446,7 @@ public class ProfileMusicView extends View {
         if (isMaterial()) {
             if (LocaleController.isRTL) left = getWidth() - left - containerWidth;
             float extra = Math.max(0f, Math.min(dp(16), maxWidth - containerWidth));
-            if (hasVisibleCompanion() || reserveLevel) extra = 0;
+            if (both || reserveLevel) extra = 0;
             rect.set(left - extra / 2f, dp(6), left + containerWidth + extra / 2f, getHeight() - dp(6));
         } else {
             rect.set(left, dp(10), left + containerWidth, dp(10) + dp(17) * alpha);
@@ -467,6 +506,7 @@ public class ProfileMusicView extends View {
 
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(longPressRunnable);
+        ownsTouch = false;
         bounce.setPressed(false);
         super.onDetachedFromWindow();
     }

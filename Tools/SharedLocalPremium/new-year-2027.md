@@ -50,4 +50,4 @@ An authenticated POST derives ownership from the existing bot session, never a b
 
 Publishing a signature uses a separate auto-increment cursor. Interrupted allocation may be retried after closing and publish behind no cursor, without opening new claims. Public signed grants remain accessible after closing and even if the signer is unavailable, and the Android cache rechecks signatures before displaying offline ownership. Keep the two DB tables and published signatures indefinitely.
 
-Run `node --test Tools/SharedLocalPremium/new-year-2027.test.mjs Tools/SharedLocalPremium/gifts.test.mjs` for concurrent retries, expiry edges, signatures, legacy reservations and unrelated route regressions. Use the Android badge test suite and compile the final pinned candidate before publication.
+Run `node --test Tools/SharedLocalPremium/new-year-2027.test.mjs Tools/SharedLocalPremium/shared-features.test.mjs` for concurrent retries, expiry edges, signatures, legacy reservations and unrelated route regressions. Use the Android badge test suite and compile the final pinned candidate before publication.

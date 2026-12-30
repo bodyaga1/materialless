@@ -48,7 +48,6 @@ import java.util.function.IntConsumer;
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.badges.MultiBadgeDrawable;
 import app.exteraless.features.BuiltInFeatures;
-import app.exteraless.gifts.MateriallessGifts;
 import xyz.nextalone.nagram.NaConfig;
 
 /** The real profile header and a representative row of its actions, bound only to the editor draft. */
@@ -192,19 +191,15 @@ public final class ProfileStudioPreview extends ViewGroup {
             addNameDecoration(image, botEmoji, LocaleController.getString(R.string.AccDescrVerified));
         }
         nameRow.addView(name, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        if (identity.gift() || identity.status() != 0 || identity.premiumStar()) {
+        if (identity.status() != 0 || identity.premiumStar()) {
             ImageView image = new ImageView(context);
             statusEmoji = emoji(image, account, dp(24), cache);
-            if (identity.gift()) {
-                if (identity.giftArtwork() != null) statusEmoji.set(identity.giftArtwork(), false);
-                else statusEmoji.set(MateriallessGifts.icon(identity.giftFallback(), dp(24)), false);
-            } else if (identity.status() != 0) {
+            if (identity.status() != 0) {
                 statusEmoji.set(identity.status(), false);
             } else {
                 statusEmoji.set(ContextCompat.getDrawable(context, R.drawable.msg_premium_liststar).mutate(), false);
             }
-            addNameDecoration(image, statusEmoji, identity.gift() ? identity.giftName()
-                    : LocaleController.getString(R.string.AccDescrPremium));
+            addNameDecoration(image, statusEmoji, LocaleController.getString(R.string.AccDescrPremium));
         }
         if (identity.warning() >= 0) {
             warningDrawable = new ScamDrawable(11, identity.warning());
@@ -292,7 +287,7 @@ public final class ProfileStudioPreview extends ViewGroup {
         boolean dark = Theme.isCurrentThemeDark();
         int ink = nativeColor == null ? Theme.getColor(Theme.key_profile_verifiedBackground, provider)
                 : ColorUtils.blendARGB(nativeColor.getStoryColor1(dark), Color.WHITE, .25f);
-        if (statusEmoji != null) statusEmoji.setColor(identity.gift() ? null : ink);
+        if (statusEmoji != null) statusEmoji.setColor(ink);
         if (botEmoji != null) botEmoji.setColor(ink);
         if (badges != null) badges.setColor(ink);
         if (pattern != null) pattern.setColor(patternColor());

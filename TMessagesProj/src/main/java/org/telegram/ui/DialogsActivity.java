@@ -160,6 +160,7 @@ import org.telegram.tgnet.tl.TL_chatlists;
 import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.tgnet.tl.TL_stories;
 import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.ActionBarLayout;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
@@ -1969,15 +1970,15 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             canvas.save();
             if (rightFragmentOpenedProgress > 0) {
                 canvas.clipRect(0, 0, AndroidUtilities.lerp(getMeasuredWidth(), dp(RightSlidingDialogContainer.getRightPaddingSize()), rightFragmentOpenedProgress), getMeasuredHeight());
-                paint.setColor(getThemedColor(Theme.key_chats_pinnedOverlay));
-                paint.setAlpha((int) (paint.getAlpha() * rightFragmentOpenedProgress));
-                canvas.drawRect(0, 0, dp(RightSlidingDialogContainer.getRightPaddingSize()), getMeasuredHeight(), paint);
-
-
-                int alpha = Theme.dividerPaint.getAlpha();
-                Theme.dividerPaint.setAlpha((int) (rightFragmentOpenedProgress * alpha));
-                canvas.drawRect(dp(RightSlidingDialogContainer.getRightPaddingSize()), 0, dp(RightSlidingDialogContainer.getRightPaddingSize()) - 1, getMeasuredHeight(), Theme.dividerPaint);
-                Theme.dividerPaint.setAlpha(alpha);
+                if (!app.exteraless.appearance.ChatCardStyle.enabled()) {
+                    paint.setColor(getThemedColor(Theme.key_chats_pinnedOverlay));
+                    paint.setAlpha((int) (paint.getAlpha() * rightFragmentOpenedProgress));
+                    canvas.drawRect(0, 0, dp(RightSlidingDialogContainer.getRightPaddingSize()), getMeasuredHeight(), paint);
+                    int alpha = Theme.dividerPaint.getAlpha();
+                    Theme.dividerPaint.setAlpha((int) (rightFragmentOpenedProgress * alpha));
+                    canvas.drawRect(dp(RightSlidingDialogContainer.getRightPaddingSize()) - 1, 0, dp(RightSlidingDialogContainer.getRightPaddingSize()), getMeasuredHeight(), Theme.dividerPaint);
+                    Theme.dividerPaint.setAlpha(alpha);
+                }
             }
 
             int maxSupportedViewsPosition = Integer.MIN_VALUE;
@@ -2020,6 +2021,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     int position = getChildAdapterPosition(view);
                     dialogCell.setCardLeadingStyle(position == 1 ? hiddenFraction : 0f);
                     dialogCell.setRightFragmentOpenedProgress(rightFragmentOpenedProgress);
+                    dialogCell.setForumRailSelected(dialogCell.getDialogId() == rightSlidingDialogContainer.getCurrentFragmetDialogId());
                     if (AndroidUtilities.isTablet()) {
                         dialogCell.setDialogSelected(dialogCell.getDialogId() == openedDialogId.dialogId);
                     }
@@ -2108,7 +2110,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     selectorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 }
                 selectorPaint.setColor(getThemedColor(Theme.key_featuredStickers_addButton));
-                canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(4), dp(4), selectorPaint);
+                if (!selectedCell.isCardStyle()) canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(4), dp(4), selectorPaint);
                 canvas.restore();
             } else {
                 lastDrawSelectorY = Integer.MIN_VALUE;
@@ -2137,6 +2139,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         dialogCell.buildLayout();
                         dialogCell.isTransitionSupport = true;
                         dialogCell.setRightFragmentOpenedProgress(rightFragmentOpenedProgress);
+                        dialogCell.setForumRailSelected(dialogCell.getDialogId() == rightSlidingDialogContainer.getCurrentFragmetDialogId());
 
                         int restoreCount = canvas.save();
                         if (position > maxSupportedViewsPosition) {
@@ -6034,7 +6037,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     }
                 }
                 if (actionBar.getBackButton() != null) {
-                    actionBar.getBackButton().setAlpha(progress == 1f ? 0f : 1f);
+                    actionBar.getBackButton().setAlpha(app.exteraless.appearance.ChatCardStyle.enabled() ? 1f - progress : progress == 1f ? 0f : 1f);
                 }
 
                 if (folderId != 0 || communityId != 0) {
@@ -8990,7 +8993,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (!actionBar.isActionModeShowed() && !AndroidUtilities.isTablet() && !onlySelect && view instanceof DialogCell && !getMessagesController().isForum(((DialogCell) view).getDialogId()) && !rightSlidingDialogContainer.hasFragment()) {
             DialogCell cell = (DialogCell) view;
             if (cell.isPointInsideAvatar(x, y)) {
-                return showChatPreview(cell);
+                return showChatPreview(cell, true);
             }
         }
         if (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment()) {
@@ -9157,7 +9160,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     public boolean showChatPreview(DialogCell cell) {
+        return showChatPreview(cell, false);
+    }
+
+    public boolean showChatPreview(DialogCell cell, boolean avatarPreview) {
         final boolean isCommunityCell = cell.isDialogCommunity();
+        final boolean bottomPreview = avatarPreview && !isCommunityCell && !onlySelect
+                && parentLayout instanceof ActionBarLayout && BuiltInFeatures.expressiveSettings();
         if (isCommunityCell) {
         //    return false;
         }
@@ -9312,9 +9321,21 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         final BaseFragment[] previewActivity = new BaseFragment[1];
         previewMenu[0] = new ActionBarPopupWindow.ActionBarPopupWindowLayout(getParentActivity(), R.drawable.popup_fixed_alert4, getResourceProvider(), flags);
+        if (bottomPreview) {
+            previewMenu[0].setBottomChatPreview();
+            ActionBarMenuSubItem openItem = new ActionBarMenuSubItem(getParentActivity(), true, false);
+            openItem.setTextAndIcon(LocaleController.getString(R.string.SavedOpenChatNoCaps), R.drawable.msg_discussion);
+            openItem.setOnClickListener(v -> parentLayout.expandPreviewFragment());
+            previewMenu[0].addView(openItem);
+        }
+
 
         if (hasFolders) {
             foldersMenu[0] = previewMenu[0].addViewToSwipeBack(foldersMenuView);
+            if (bottomPreview) {
+                foldersMenuView.getLayoutParams().width = ViewGroup.LayoutParams.MATCH_PARENT;
+                scrollViewForBottomPreview(foldersMenuView);
+            }
             ActionBarMenuSubItem addToFolderItem = new ActionBarMenuSubItem(getParentActivity(), true, false);
             addToFolderItem.setTextAndIcon(LocaleController.getString(R.string.FilterAddTo), R.drawable.msg_addfolder);
             addToFolderItem.setMinimumWidth(160);
@@ -9323,7 +9344,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             );
             previewMenu[0].addView(addToFolderItem);
             previewMenu[0].getSwipeBack().setOnHeightUpdateListener(height -> {
-                if (previewActivity[0] == null || previewActivity[0].getFragmentView() == null || !previewActivity[0].isInPreviewMode()) {
+                if (bottomPreview || previewActivity[0] == null || previewActivity[0].getFragmentView() == null || !previewActivity[0].isInPreviewMode()) {
                     return;
                 }
                 ViewGroup.LayoutParams lp = previewActivity[0].getFragmentView().getLayoutParams();
@@ -9511,6 +9532,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
 
+        if (bottomPreview) {
+            previewMenu[0].layoutBottomChatPreviewTiles(((ActionBarLayout) parentLayout).getMeasuredWidth() - dp(32));
+        }
         if (isCommunityCell) {
             if (searchString != null) {
                 getNotificationCenter().postNotificationName(NotificationCenter.closeChats);
@@ -9533,7 +9557,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             prepareBlurBitmap();
             parentLayout.setHighlightActionButtons(true);
             final ChatActivity chatActivity1 = new ChatActivity(args);
-            if (AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y) {
+            chatActivity1.bottomAvatarPreview = bottomPreview;
+            if (!bottomPreview && AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y) {
                 presentFragmentAsPreview(previewActivity[0] = chatActivity1);
             } else {
                 presentFragmentAsPreviewWithMenu(previewActivity[0] = chatActivity1, previewMenu[0]);
@@ -9548,6 +9573,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             return true;
         }
         return false;
+    }
+
+    private static void scrollViewForBottomPreview(LinearLayout menu) {
+        menu.getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
+        for (int i = 0; i < menu.getChildCount(); i++) {
+            View child = menu.getChildAt(i);
+            if (child instanceof ScrollView) {
+                child.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            }
+        }
     }
 
     private void updateFloatingButtonVisibility(boolean animated) {
