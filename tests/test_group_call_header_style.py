@@ -171,3 +171,25 @@ def test_nested_swipe_collapse_only_moves_bounded_sheet_not_hangup():
     group_dismiss = java_block(CALL, "public void dismiss()")
     assert "super.dismiss();" in group_dismiss
     assert "hangUp" not in group_dismiss and "processOnLeave" not in group_dismiss
+
+
+def test_recorded_audio_route_bulletin_uses_fixed_header_not_legacy_moving_sheet_anchor():
+    # The video shows the actual route toggle, not system notifications.
+    on_create = java_block(CALL, "protected void onCreate(Bundle savedInstanceState)")
+    assert "lp.gravity = Gravity.TOP;" in on_create
+    assert "topBulletinContainer.addOnLayoutChangeListener" in on_create
+    anchor = java_block(CALL, "private void updateTopBulletinY()")
+    expressive = anchor.split("if (usesOpaqueGroupBackdrop()) {", 1)[1].split("return;", 1)[0]
+    assert "containerView.getY() + actionBar.getY() + actionBar.getHeight()" in expressive
+    assert "topBulletinContainer.getTop()" in expressive
+    assert "getHeight()" not in expressive.replace("actionBar.getHeight()", "")
+    assert "scrollOffsetY" not in expressive
+    assert "setTop(" not in expressive
+    assert "if (usesOpaqueGroupBackdrop()) return true;" in java_block(CALL, "private boolean isBulletinTop()")
+    click = java_block(CALL, "speakerButton.setOnClickListener(view ->")
+    assert "setAudioOutputValue(newValue)" in click
+    assert "BulletinFactory.of(topBulletinContainer, resourcesProvider)" in click
+    assert ".show(isBulletinTop());" in click
+    assert "speakerButton.setBackgroundColor(soundButtonColor, soundButtonColorChecked);" in CALL
+    assert "cameraButton.setBackgroundColor(soundButtonColor, soundButtonColorChecked);" in CALL
+    assert "speakerButton.setContrastTintView(speakerImageView, materialCallPalette)" in CALL

@@ -4,10 +4,12 @@ import android.content.Context;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.telegram.messenger.R;
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -18,9 +20,7 @@ import org.telegram.ui.Components.SectionsScrollView;
 import app.exteraless.premium.SharedLocalPremium;
 import app.exteraless.settingslist.ExpressiveStyle;
 import app.exteraless.settingslist.ExpressiveActionSheet;
-import app.exteraless.settingslist.ExpressiveChoiceSheet;
 import app.exteraless.features.BuiltInFeatures;
-import org.telegram.ui.Components.AlertsCreator;
 import app.exteraless.appearance.MaterialMotion;
 
 import java.time.format.DateTimeFormatter;
@@ -39,7 +39,9 @@ public final class SealCollectionActivity extends BaseFragment {
     private ExpressiveStyle colors;
     private boolean busy;
     private boolean shownTransferReady;
-    private boolean shownCompactShowcase;
+    private boolean shownShowcaseReady;
+    private boolean shownShowcaseEditable;
+    private SealShowcases.Choice shownShowcase;
     private SealTransferUi transferUi;
     private NewYearClaims.State shownCampaignState;
     private List<SupporterBadge> shown = java.util.Collections.emptyList();
@@ -63,6 +65,7 @@ public final class SealCollectionActivity extends BaseFragment {
         if (!super.onFragmentCreate()) return false;
         BadgesRepository.INSTANCE.addListener(listener);
         SealPreferences.refresh();
+        SealShowcases.refresh();
         NewYearClaims.refresh();
         SealTransferLedger.refresh();
         transferUi = new SealTransferUi(this, owner);
@@ -107,6 +110,7 @@ public final class SealCollectionActivity extends BaseFragment {
 
     @Override public void onResume() {
         super.onResume();
+        SealShowcases.refresh();
         NewYearClaims.refresh();
         SealTransferLedger.refresh();
         render(false);
@@ -115,15 +119,23 @@ public final class SealCollectionActivity extends BaseFragment {
     private void render(boolean force) {
         if (content == null || isFinished) return;
         TLRPC.User peer = peer();
-        List<SupporterBadge> collection = peer == null ? java.util.Collections.emptyList() : BadgesRepository.INSTANCE.collectionOf(owner);
-        SupporterBadge main = peer == null ? null : BadgesRepository.INSTANCE.firstCollectible(owner);
+        List<SupporterBadge> collection = peer == null ? java.util.Collections.emptyList()
+                : own() || SealShowcases.ready() && !SealShowcases.editable() ? BadgesRepository.INSTANCE.collectionOf(owner)
+                    : BadgesRepository.INSTANCE.showcaseOf(owner);
+        SupporterBadge main = peer == null || !own() ? null : BadgesRepository.INSTANCE.firstCollectible(owner);
+        SealShowcases.Choice showcaseChoice = SealShowcases.choice(owner);
+        boolean showcaseReady = SealShowcases.ready();
+        boolean showcaseEditable = SealShowcases.editable();
         List<SupporterBadge> profile = peer == null ? java.util.Collections.emptyList() : BadgesRepository.INSTANCE.profileCollectionOf(owner);
         NewYearClaims.State campaignState = NewYearClaims.state();
         boolean transferReady = BadgesRepository.INSTANCE.transferOwnershipReady();
         if (!force && collection.equals(shown) && Objects.equals(main, shownMain) && profile.equals(shownProfile)
                 && campaignState == shownCampaignState && transferReady == shownTransferReady
-                && shownCompactShowcase == BuiltInFeatures.compactSealShowcase()) return;
-        shownCompactShowcase = BuiltInFeatures.compactSealShowcase();
+                && shownShowcaseReady == showcaseReady && shownShowcaseEditable == showcaseEditable
+                && Objects.equals(shownShowcase, showcaseChoice)) return;
+        shownShowcase = showcaseChoice;
+        shownShowcaseReady = showcaseReady;
+        shownShowcaseEditable = showcaseEditable;
         shownCampaignState = campaignState;
         shownTransferReady = transferReady;
         shown = collection;
@@ -134,10 +146,11 @@ public final class SealCollectionActivity extends BaseFragment {
         TextView heading = ExpressiveStyle.label(context, own() ? tr("Моя коллекция", "My collection")
                 : peer == null ? title() : UserObject.getUserName(peer), 26, colors.text, true);
         content.addView(heading, new LinearLayout.LayoutParams(-1, -2));
-        TextView count = ExpressiveStyle.label(context, peer != null && !transferReady
+        TextView count = ExpressiveStyle.label(context, peer != null && (!transferReady || !own() && !showcaseReady)
                 ? tr("Проверяем коллекцию…", "Checking collection…")
-                : collection.size() + " / " + SupporterBadge.Kind.values().length
-                + " · " + tr("Полученные печати", "Collected seals"), 15, colors.secondary, false);
+                : own() ? collection.size() + " / " + SupporterBadge.Kind.values().length
+                    + " · " + tr("Полученные печати", "Collected seals")
+                    : collection.size() + " · " + tr("Печати на витрине", "Seals on showcase"), 15, colors.secondary, false);
         content.addView(count, ExpressiveStyle.row(-1, -2, 0, 6));
         if (own()) {
             TextView info = ExpressiveStyle.label(context, tr("В чатах видна главная печать. В профиле можно носить до четырёх одновременно. Выбирай кнопкой «В профиле». Выбор сохраняется для аккаунта.",
@@ -147,9 +160,11 @@ public final class SealCollectionActivity extends BaseFragment {
                     + (transferReady ? profile.size() + " / " + BadgesRepository.MAX_PROFILE_SEALS
                     : tr("проверяем…", "checking…")), 15, colors.text, true);
             content.addView(slots, ExpressiveStyle.row(-1, -2, 0, 8));
-            TextView showcase = button(context, tr("Витрина профилей", "Profile showcases") + " · "
-                    + (shownCompactShowcase ? tr("1 ряд", "1 row") : tr("2 ряда", "2 rows")), false);
-            showcase.setOnClickListener(v -> chooseShowcaseRows());
+            int rows = showcaseChoice == null ? 2 : showcaseChoice.rows();
+            TextView showcase = button(context, tr("Настроить витрину", "Edit showcase") + " · "
+                    + (showcaseChoice != null && showcaseChoice.hidden() ? tr("Скрыта", "Hidden")
+                        : rows == 1 ? tr("1 ряд", "1 row") : tr("2 ряда", "2 rows")), false);
+            showcase.setOnClickListener(v -> editShowcase());
             content.addView(showcase, ExpressiveStyle.row(-1, -2, 0, 8));
         }
         if (SealTransferProof.configured() && peer != null) {
@@ -172,7 +187,10 @@ public final class SealCollectionActivity extends BaseFragment {
             addNewYearGift(context, campaignState);
         }
         if (collection.isEmpty()) {
-            content.addView(ExpressiveStyle.label(context, tr("Пока нет полученных печатей", "No seals collected yet"), 18, colors.text, true),
+            content.addView(ExpressiveStyle.label(context, !own() && !showcaseReady
+                    ? tr("Загружаем витрину…", "Loading showcase…")
+                    : own() ? tr("Пока нет полученных печатей", "No seals collected yet")
+                    : tr("Витрина пуста", "Showcase is empty"), 18, colors.text, true),
                     ExpressiveStyle.row(-1, -2, 0, 20));
         } else {
             // Hero first, remaining seals in a compact two-column grid.
@@ -210,24 +228,143 @@ public final class SealCollectionActivity extends BaseFragment {
         }
     }
 
-    private void chooseShowcaseRows() {
-        if (isFinished || !own() || getParentActivity() == null) return;
-        String title = tr("Витрина профилей", "Profile showcases");
-        String[] names = {tr("1 ряд · до 4 печатей", "1 row · up to 4 seals"),
-                tr("2 ряда · до 8 печатей", "2 rows · up to 8 seals")};
-        int selected = BuiltInFeatures.compactSealShowcase() ? 0 : 1;
-        final int account = currentAccount;
-        java.util.function.IntConsumer choose = index -> {
-            if (isFinished || currentAccount != account || !own() || index < 0 || index >= names.length) return;
-            BuiltInFeatures.setBool(BuiltInFeatures.COMPACT_SEAL_SHOWCASE, index == 0);
-            render(false);
-        };
-        if (BuiltInFeatures.expressiveSettings()) {
-            showDialog(ExpressiveChoiceSheet.create(getParentActivity(), getResourceProvider(), title, names, selected, choose));
-        } else {
-            showDialog(AlertsCreator.createSingleChoiceDialog(getParentActivity(), names, title, selected,
-                    (dialog, index) -> choose.accept(index)));
+    private void editShowcase() {
+        if (isFinished || busy || !own() || peer() == null || getParentActivity() == null || !transferReadyForChoice()) return;
+        if (!SealShowcases.editable()) {
+            SealShowcases.refresh(true);
+            showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                    .setTitle(tr("Витрина пока недоступна", "Showcase is not available yet"))
+                    .setMessage(tr("Проверь подключение и повтори попытку. Твой выбор не изменён.",
+                            "Check your connection and try again. Your choices are unchanged."))
+                    .setPositiveButton("OK", null).create());
+            return;
         }
+        List<SupporterBadge> owned = BadgesRepository.INSTANCE.collectionOf(owner);
+        SealShowcases.Choice choice = SealShowcases.choice(owner);
+        int[] rows = {choice != null ? choice.rows() : BuiltInFeatures.compactSealShowcase() ? 1 : 2};
+        boolean[] hidden = {choice != null && choice.hidden()};
+        boolean[] orbit = {choice != null && choice.orbit()};
+        ArrayList<SupporterBadge> selection = new ArrayList<>(SealShowcases.selectedOwned(owned, choice));
+        if (selection.size() > rows[0] * SealShowcases.COLUMNS)
+            selection.subList(rows[0] * SealShowcases.COLUMNS, selection.size()).clear();
+        ExpressiveActionSheet sheet = new ExpressiveActionSheet(getParentActivity(), getResourceProvider(),
+                tr("Моя витрина", "My showcase"));
+        sheet.addSubtitle(tr("Выбери печати и их порядок. Это увидят другие пользователи materialless. Печати вне витрины останутся в твоей коллекции.",
+                "Choose the seals and their order. Other materialless users will see this showcase. Hidden seals remain in your collection."));
+        Context context = sheet.getContext();
+        LinearLayout editor = new LinearLayout(context);
+        editor.setOrientation(LinearLayout.VERTICAL);
+        sheet.addContentView(editor);
+        Runnable[] redraw = new Runnable[1];
+        redraw[0] = () -> {
+            editor.removeAllViews();
+            TextView visibility = button(context, hidden[0] ? tr("Витрина скрыта · Показать", "Showcase hidden · Show")
+                    : tr("Витрина видна · Скрыть", "Showcase visible · Hide"), !hidden[0]);
+            visibility.setSelected(!hidden[0]);
+            visibility.setOnClickListener(v -> {
+                hidden[0] = !hidden[0];
+                redraw[0].run();
+            });
+            editor.addView(visibility, ExpressiveStyle.row(-1, -2, 0, 8));
+            // Visibility is independent from the staged selection, so hiding
+            // and restoring never clears an ordered showcase.
+            if (hidden[0]) {
+                editor.addView(ExpressiveStyle.label(context, tr("Витрина не будет видна ни тебе, ни другим. Здесь её можно включить обратно.",
+                        "The showcase is hidden for you and others. You can show it again here."), 14, colors.secondary, false),
+                        ExpressiveStyle.row(-1, -2, 4, 8));
+            }
+            TextView orbitChoice = button(context, orbit[0] ? tr("Печати вокруг аватара · Вкл.", "Seals around avatar · On")
+                    : tr("Печати вокруг аватара · Выкл.", "Seals around avatar · Off"), orbit[0]);
+            orbitChoice.setSelected(orbit[0]);
+            orbitChoice.setOnClickListener(v -> {
+                orbit[0] = !orbit[0];
+                redraw[0].run();
+            });
+            editor.addView(orbitChoice, ExpressiveStyle.row(-1, -2, 0, 8));
+            editor.addView(ExpressiveStyle.label(context, tr("Первые три выбранные печати будут вращаться вокруг аватара. Эта настройка не зависит от видимости витрины.",
+                    "The first three selected seals will orbit your avatar. This setting is independent of showcase visibility."), 14, colors.secondary, false),
+                    ExpressiveStyle.row(-1, -2, 4, 8));
+            LinearLayout rowOptions = new LinearLayout(context);
+            for (int i = 1; i <= 2; i++) {
+                final int count = i;
+                TextView option = button(context, i == 1 ? tr("1 ряд · 4", "1 row · 4") : tr("2 ряда · 8", "2 rows · 8"), rows[0] == i);
+                option.setSelected(rows[0] == i);
+                option.setEnabled(selection.size() <= i * SealShowcases.COLUMNS);
+                option.setAlpha(option.isEnabled() ? 1f : .45f);
+                option.setOnClickListener(v -> { rows[0] = count; redraw[0].run(); });
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
+                if (i > 1) params.setMarginStart(dp(6));
+                rowOptions.addView(option, params);
+            }
+            editor.addView(rowOptions, ExpressiveStyle.row(-1, -2, 0, 10));
+            TextView selectedCount = ExpressiveStyle.label(context,
+                    tr("На витрине: ", "On showcase: ") + selection.size() + " / " + rows[0] * SealShowcases.COLUMNS,
+                    14, colors.secondary, true);
+            editor.addView(selectedCount, ExpressiveStyle.row(-1, -2, 4, 8));
+            // Selected seals are rendered first in *exactly* the public order;
+            // controls are explicit and accessible, not dependent on drag precision.
+            ArrayList<SupporterBadge> order = new ArrayList<>(selection);
+            for (SupporterBadge badge : owned) if (!order.contains(badge)) order.add(badge);
+            for (SupporterBadge badge : order) {
+                int index = selection.indexOf(badge);
+                LinearLayout row = new LinearLayout(context);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                ImageView art = new ImageView(context);
+                art.setImageBitmap(SupporterSealDrawable.artwork(context, badge.kind));
+                art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                row.addView(art, new LinearLayout.LayoutParams(dp(42), dp(42)));
+                String name = SupporterSheet.kindName(badge.kind);
+                TextView toggle = button(context, (index >= 0 ? (index + 1) + ". " : "+ ") + name, index >= 0);
+                toggle.setSelected(index >= 0);
+                toggle.setContentDescription((index >= 0 ? tr("Скрыть ", "Hide ") : tr("Показать ", "Show ")) + name);
+                toggle.setEnabled(index >= 0 || selection.size() < rows[0] * SealShowcases.COLUMNS);
+                toggle.setAlpha(toggle.isEnabled() ? 1f : .55f);
+                toggle.setOnClickListener(v -> {
+                    if (!selection.remove(badge) && selection.size() < rows[0] * SealShowcases.COLUMNS) selection.add(badge);
+                    redraw[0].run();
+                });
+                row.addView(toggle, new LinearLayout.LayoutParams(0, -2, 1));
+                if (index >= 0) {
+                    for (int dir : new int[]{-1, 1}) {
+                        TextView move = button(context, dir < 0 ? "↑" : "↓", false);
+                        move.setContentDescription((dir < 0 ? tr("Выше: ", "Move up: ") : tr("Ниже: ", "Move down: ")) + name);
+                        int target = index + dir;
+                        move.setEnabled(target >= 0 && target < selection.size());
+                        move.setAlpha(move.isEnabled() ? 1f : .45f);
+                        move.setOnClickListener(v -> {
+                            java.util.Collections.swap(selection, selection.indexOf(badge), target);
+                            redraw[0].run();
+                        });
+                        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(48), -2);
+                        params.setMarginStart(dp(4));
+                        row.addView(move, params);
+                    }
+                }
+                editor.addView(row, ExpressiveStyle.row(-1, -2, 0, 4));
+            }
+        };
+        redraw[0].run();
+        boolean[] save = {false};
+        sheet.addConfirmationButtons(tr("Отмена", "Cancel"), tr("Сохранить", "Save"), false, () -> save[0] = true);
+        final int account = currentAccount;
+        showDialog(sheet, d -> {
+            if (!save[0]) return;
+            final List<SupporterBadge> selected = List.copyOf(selection);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (isFinished || isRemovingFromStack() || currentAccount != account || !own()) return;
+                withSession(() -> {
+                    if (isFinished || busy || currentAccount != account || !own() || peer() == null || !transferReadyForChoice()) return;
+                    busy = true;
+                    SealShowcases.select(account, owner, rows[0], selected, hidden[0], orbit[0], (data, error) -> {
+                        busy = false;
+                        if (isFinished || currentAccount != account || !own()) return;
+                        if (data == null) showError();
+                        else render(false);
+                    });
+                });
+            });
+        });
     }
 
     private void addNewYearGift(Context context, NewYearClaims.State state) {
@@ -448,8 +585,8 @@ public final class SealCollectionActivity extends BaseFragment {
                 .setTitle(tr("Подключить коллекцию", "Connect collection"))
                 .setMessage(claiming ? tr("Чтобы выдать один подарок на аккаунт, materialless подтвердит этот аккаунт через служебного бота. Номер печати и ID владельца будут видны в materialless.",
                         "To issue one gift per account, materialless verifies this account through its service bot. The seal number and owner ID will be visible in materialless.")
-                        : tr("Чтобы выбор был виден всем, materialless отправит одну команду служебному боту с этого аккаунта. Будет опубликован только выбор печатей для чатов и профиля.",
-                        "To share your seals, materialless sends one command to its service bot from this account. Only the choice of seals for chats and profile is published."))
+                        : tr("Чтобы выбор был виден всем, materialless отправит одну команду служебному боту с этого аккаунта. Будет опубликован только выбор печатей для чатов, профиля или витрины.",
+                        "To share your seals, materialless sends one command to its service bot from this account. Only the choice of seals for chats, profile or showcase is published."))
                 .setPositiveButton(tr("Подключить", "Connect"), (dialog, which) -> {
                     if (busy || !own() || peer() == null) return;
                     busy = true;

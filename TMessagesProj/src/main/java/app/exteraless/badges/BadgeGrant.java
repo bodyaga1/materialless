@@ -59,29 +59,11 @@ public final class BadgeGrant {
             final int account = f.getCurrentAccount();
             final long operator = UserConfig.getInstance(account).getClientUserId();
             ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, f.getResourceProvider(), title(f, id));
-            sheet.addAction(tr("Обычные бейджи", "Manage badges"), R.drawable.msg_emoji_gem, false, () -> {
+            sheet.addAction(tr("Выдать бейдж", "Issue badge"), R.drawable.msg_emoji_gem, false, () -> {
                 if (sameGrantContext(f, context, account, operator, id)) openBadges(f, id);
             });
-            sheet.addAction(tr("Выдать печать поддержки", "Issue supporter seal"), R.drawable.msg_gift_premium, false,
-                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.SUPPORTER));
-            sheet.addAction(tr("Выдать серебряную печать поддержки", "Issue silver supporter seal"), R.drawable.msg_gift_premium, false,
-                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.SUPPORTER_SILVER));
-            sheet.addAction(tr("Выдать золотую печать поддержки", "Issue gold supporter seal"), R.drawable.msg_gift_premium, false,
-                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.SUPPORTER_GOLD));
-            sheet.addAction(tr("Выдать алмазную печать поддержки", "Issue diamond supporter seal"), R.drawable.msg_gift_premium, false,
-                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.SUPPORTER_DIAMOND));
-            if (!NewYearClaims.configured() || operator == id) sheet.addAction(tr("Выдать ёлочку 2027", "Issue New Year tree 2027"), R.drawable.msg_gift_premium, false,
-                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.TREE));
-            sheet.addAction(tr("Выдать «Орбиту»", "Issue Orbit"), R.drawable.msg_emoji_gem, false,
-                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.ORBIT));
-            sheet.addAction(tr("Выдать гитару Юи", "Issue Yui's guitar"), R.drawable.msg_gift_premium, false,
-                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.GUITAR_YUI));
-            sheet.addAction(tr("Выдать бас Мио", "Issue Mio's bass"), R.drawable.msg_gift_premium, false,
-                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.GUITAR_MIO));
-            sheet.addAction(tr("Выдать гитару Адзусы", "Issue Azusa's guitar"), R.drawable.msg_gift_premium, false,
-                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.GUITAR_AZUSA));
-            sheet.addAction(tr("Выдать «Первопроходца»", "Issue Pioneer seal"), R.drawable.msg_emoji_gem, false,
-                    () -> openSealPrompt(f, context, account, operator, id, SupporterBadge.Kind.PIONEER));
+            sheet.addAction(tr("Выдать печать", "Issue seal"), R.drawable.msg_gift_premium, false,
+                    () -> openSealPicker(f, context, account, operator, id));
             f.showDialog(sheet);
             return;
         }
@@ -99,6 +81,21 @@ public final class BadgeGrant {
         return operator > 0 && context == f.getParentActivity() && f.getCurrentAccount() == account
                 && UserConfig.getInstance(account).getClientUserId() == operator && ready(f)
                 && BadgesConfig.canPublishClientAccess() && BadgesRepository.validClientUserId(id);
+    }
+
+    private static void openSealPicker(BaseFragment f, Context context, int account, long operator, long id) {
+        if (!sameGrantContext(f, context, account, operator, id)) return;
+        ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, f.getResourceProvider(),
+                tr("Выдать печать", "Issue seal"));
+        sheet.addSubtitle(title(f, id));
+        for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
+            if (kind == SupporterBadge.Kind.TREE && NewYearClaims.configured() && operator != id) continue;
+            int icon = kind == SupporterBadge.Kind.ORBIT || kind == SupporterBadge.Kind.PIONEER
+                    ? R.drawable.msg_emoji_gem : R.drawable.msg_gift_premium;
+            sheet.addAction(SupporterSheet.kindName(kind), icon, false,
+                    () -> openSealPrompt(f, context, account, operator, id, kind));
+        }
+        f.showDialog(sheet);
     }
 
     private static void openSealPrompt(BaseFragment f, Context context, int account, long operator, long id, SupporterBadge.Kind kind) {
@@ -202,6 +199,7 @@ public final class BadgeGrant {
             case GUITAR_MIO -> tr("Номер баса Мио", "Mio's bass number");
             case GUITAR_AZUSA -> tr("Номер гитары Адзусы", "Azusa's guitar number");
             case PIONEER -> tr("Номер «Первопроходца»", "Pioneer seal number");
+            case CLAUDE_ORANGE -> tr("Номер печати Claude Orange", "Claude Orange seal number");
             case SUPPORTER_SILVER -> tr("Номер серебряной печати", "Silver supporter seal number");
             case SUPPORTER_GOLD -> tr("Номер золотой печати", "Gold supporter seal number");
             case SUPPORTER_DIAMOND -> tr("Номер алмазной печати", "Diamond supporter seal number");

@@ -59,6 +59,7 @@ public final class SupporterSealDrawable extends Drawable {
                 case GUITAR_MIO -> back ? R.drawable.materialless_badge_guitar_mio_back : R.drawable.materialless_badge_guitar_mio;
                 case GUITAR_AZUSA -> back ? R.drawable.materialless_badge_guitar_azusa_back : R.drawable.materialless_badge_guitar_azusa;
                 case PIONEER -> back ? R.drawable.materialless_badge_pioneer_back : R.drawable.materialless_badge_pioneer;
+                case CLAUDE_ORANGE -> back ? R.drawable.materialless_badge_claude_orange_back : R.drawable.materialless_badge_claude_orange;
                 case SUPPORTER_SILVER -> back ? R.drawable.materialless_badge_supporter_silver_back : R.drawable.materialless_badge_supporter_silver;
                 case SUPPORTER_GOLD -> back ? R.drawable.materialless_badge_supporter_gold_back : R.drawable.materialless_badge_supporter_gold;
                 case SUPPORTER_DIAMOND -> back ? R.drawable.materialless_badge_supporter_diamond_back : R.drawable.materialless_badge_supporter_diamond;
@@ -130,6 +131,7 @@ public final class SupporterSealDrawable extends Drawable {
                 case GUITAR_MIO -> 0xffc0d8f6;
                 case GUITAR_AZUSA -> 0xffffa7ba;
                 case PIONEER -> 0xffffd78d;
+                case CLAUDE_ORANGE -> 0xffffb16d;
                 case SUPPORTER_SILVER -> 0xffc7ccd5;
                 case SUPPORTER_GOLD -> 0xffffd678;
                 case SUPPORTER_DIAMOND -> 0xffb7eaff;

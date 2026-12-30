@@ -18,6 +18,9 @@ function database() {
     const sealSchema = readFileSync(new URL("./seal-preferences.sql", import.meta.url), "utf8");
     sqlite.exec(sealSchema);
     sqlite.exec(sealSchema);
+    const showcaseSchema = readFileSync(new URL("./seal-showcases.sql", import.meta.url), "utf8");
+    sqlite.exec(showcaseSchema);
+    sqlite.exec(showcaseSchema);
     sqlite.exec(chatSchema);
     sqlite.exec(chatSchema);
     const reactionsSchema = readFileSync(new URL("./reactions.sql", import.meta.url), "utf8");
@@ -420,4 +423,96 @@ test("zero and all supporter tiers are authenticated preferences, not grants", a
     assert.equal((await call("me", 1, { caption: silver }, "seals")).ok, true);
     assert.deepEqual((await call("preferences?profile_limit=4",0,null,"seals")).preferences[0],
         {telegram_user_id:1, caption:silver, profile:[diamond,gold,silver,prefix+" · Orbit"]});
+});
+
+test("ordered showcase is account-bound, empty differs from absent, and equipped seals remain independent", async () => {
+    const { call, sqlite } = await setup();
+    const prefix = "materialless Supporter #0001 · 2026-12-29 · ";
+    const seals = ["Orbit", "Pioneer", "GuitarMio", "GuitarYui", "GuitarAzusa", "SupporterDiamond", "SupporterGold", "SupporterSilver"].map(kind => prefix + kind);
+    assert.deepEqual((await call("showcases", 0, null, "seals")).showcases, []);
+    assert.equal((await call("showcases/me", 0, { rows: 1, captions: [seals[0]] }, "seals")).status, 401);
+    assert.equal((await call("showcases/me", 1, { rows: 2, captions: seals, owner: 2 }, "seals")).status, 400);
+    for (const body of [
+        { rows: 0, captions: [] },
+        { rows: "2", captions: [] },
+        { rows: 1, captions: seals },
+        { rows: 2, captions: [...seals, prefix + "NewYear2027"] },
+        { rows: 2, captions: [seals[0], seals[0].replace("#0001", "#0002")] },
+        { rows: 2, captions: [seals[0] + "\n"] },
+        { rows: 2, captions: {} },
+    ]) assert.equal((await call("showcases/me", 1, body, "seals")).status, 400);
+    assert.equal((await call("me", 1, { profile: [seals[1], seals[0]] }, "seals")).ok, true);
+    assert.equal((await call("me", 1, { caption: seals[1] }, "seals")).ok, true);
+    const reverse = [...seals].reverse();
+    assert.deepEqual(await call("showcases/me", 1, { rows: 2, captions: reverse }, "seals"),
+        { status: 200, ok: true, rows: 2, captions: reverse, hidden: false, orbit: false });
+    assert.equal((await call("showcases/me", 2, { rows: 1, captions: [] }, "seals")).ok, true);
+    assert.deepEqual((await call("showcases", 0, null, "seals")).showcases,
+        [{telegram_user_id: 1, rows: 2, captions: reverse, hidden: false, orbit: false}, {telegram_user_id: 2, rows: 1, captions: [], hidden: false, orbit: false}]);
+    assert.deepEqual((await call("preferences?profile_limit=4", 0, null, "seals")).preferences,
+        [{telegram_user_id: 1, caption: seals[1], profile: [seals[1], seals[0]]}]);
+    // Malformed historical preference stays hidden, not converted to default "all".
+    sqlite.prepare("INSERT INTO ml_seal_showcases (telegram_user_id, rows, captions) VALUES (?, ?, ?)").run(3, 2, "{");
+    assert.deepEqual((await call("showcases?after=2", 0, null, "seals")).showcases,
+        [{telegram_user_id: 3, rows: 2, captions: [], hidden: true, orbit: false}]);
+});
+
+test("showcase pages fit Android response bounds even with all long captions", async () => {
+    const { call, sqlite } = await setup();
+    const prefix = "materialless Supporter #999999999 · 9999-12-31 · ";
+    const eight = ["Orbit", "Pioneer", "GuitarMio", "GuitarYui", "GuitarAzusa", "SupporterDiamond", "SupporterGold", "SupporterSilver"].map(kind => prefix + kind);
+    const insert = sqlite.prepare("INSERT INTO ml_seal_showcases (telegram_user_id, rows, captions) VALUES (?, ?, ?)");
+    for (let i = 1; i <= 61; i++) insert.run(4500000000000000 + i, 2, JSON.stringify(eight));
+    const page = await call("showcases?after=0", 0, null, "seals");
+    assert.equal(page.showcases.length, 60);
+    assert.ok(Buffer.byteLength(JSON.stringify({ showcases: page.showcases, after: page.after }), "utf8") < 65536);
+    assert.equal(page.after, 4500000000000060);
+    const last = await call("showcases?after=" + page.after, 0, null, "seals");
+    assert.deepEqual(last.showcases, [{ telegram_user_id: 4500000000000061, rows: 2, captions: eight, hidden: false, orbit: false }]);
+    assert.equal(last.after, null);
+});
+
+test("showcase visibility is explicit, account-bound and does not erase ordered selections", async () => {
+    const { call } = await setup();
+    const prefix = "materialless Supporter #0001 · 2026-12-29 · ";
+    const selected = [prefix+"GuitarMio", prefix+"Orbit"];
+    assert.equal((await call("showcases/me", 0, { rows: 1, captions: selected, hidden: true }, "seals")).status, 401);
+    assert.equal((await call("showcases/me", 1, { rows: 1, captions: selected, hidden: "true" }, "seals")).status, 400);
+    assert.equal((await call("showcases/me", 1, { rows: 1, captions: selected, hidden: true, owner: 2 }, "seals")).status, 400);
+    assert.deepEqual(await call("showcases/me", 1, { rows: 1, captions: selected, hidden: true }, "seals"),
+        {status: 200, ok: true, rows: 1, captions: selected, hidden: true, orbit: false});
+    assert.equal((await call("showcases/me", 2, { rows: 1, captions: selected, hidden: false, orbit: false }, "seals")).ok, true);
+    assert.equal((await call("showcases/me", 1, { rows: 1, captions: selected }, "seals")).hidden, true);
+    assert.deepEqual((await call("showcases", 0, null, "seals")).showcases,
+        [{telegram_user_id: 1, rows: 1, captions: selected, hidden: true, orbit: false}, {telegram_user_id: 2, rows: 1, captions: selected, hidden: false, orbit: false}]);
+    assert.deepEqual(await call("showcases/me", 1, { rows: 1, captions: selected, hidden: false }, "seals"),
+        {status: 200, ok: true, rows: 1, captions: selected, hidden: false, orbit: false});
+    assert.equal((await call("showcases", 0, null, "seals")).showcases[0].hidden, false);
+});
+
+test("avatar seal orbit is an independent opt-in, not ownership or showcase visibility", async () => {
+    const { call } = await setup();
+    const prefix = "materialless Supporter #0001 · 2026-12-29 · ";
+    const selected = [prefix+"GuitarMio", prefix+"Orbit"];
+    assert.equal((await call("showcases/me", 0, { rows: 1, captions: selected, orbit: true }, "seals")).status, 401);
+    assert.equal((await call("showcases/me", 1, { rows: 1, captions: selected, orbit: 1 }, "seals")).status, 400);
+    const set = await call("showcases/me", 1, { rows: 1, captions: selected, orbit: true, hidden: true }, "seals");
+    assert.equal(set.orbit, true);
+    assert.equal(set.hidden, true);
+    assert.equal((await call("showcases/me", 1, { rows: 1, captions: selected, hidden: false }, "seals")).orbit, true);
+    assert.equal((await call("showcases/me", 1, { rows: 1, captions: selected, orbit: false }, "seals")).orbit, false);
+    assert.deepEqual((await call("showcases", 0, null, "seals")).showcases,
+        [{telegram_user_id: 1, rows: 1, captions: selected, hidden: false, orbit: false}]);
+});
+
+test("Claude Orange is an independent numbered seal for profile and showcase", async () => {
+    const { call } = await setup();
+    const prefix = "materialless Supporter #0000 · 2026-12-29 · ";
+    const claude = prefix + "ClaudeOrange";
+    const other = prefix + "Orbit";
+    assert.equal((await call("me", 1, { caption: claude }, "seals")).ok, true);
+    assert.deepEqual(await call("showcases/me", 1, { rows: 1, captions: [claude, other], orbit: true }, "seals"),
+        {status:200, ok:true, rows:1, captions:[claude, other], hidden:false, orbit:true});
+    assert.equal((await call("showcases/me", 1, { rows: 1, captions: [claude, claude.replace("#0000", "#0001")] }, "seals")).status, 400);
+    assert.equal((await call("showcases", 0, null, "seals")).showcases[0].captions[0], claude);
 });

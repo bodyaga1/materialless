@@ -125,6 +125,7 @@ public final class ExpressiveSettings {
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable statusEmoji;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable supporterSeal;
     private MessagesController.PeerColor profileColor;
+    private boolean statusEmojiGift;
     private int avatarPaletteSeed, avatarPaletteGeneration;
     private final AvatarPalette avatarPalette;
     private int profilePatternColor;
@@ -543,8 +544,10 @@ public final class ExpressiveSettings {
 
     public void setProfile(int account, TLRPC.User user, CharSequence subtitle, String version) {
         setTexts(UserObject.getUserName(user), subtitle, version);
+        final long owner = user == null ? 0 : user.id;
+        if (profileAccount != account || profileOwner != owner) pendingGiftArtwork = null;
         profileAccount = account;
-        profileOwner = user == null ? 0 : user.id;
+        profileOwner = owner;
 
         profileColor = ExpressiveProfile.userColor(account, user, null);
         studioStyle = user == null ? ProfileStudioStyle.DEFAULT : ProfileStudioSettings.read(account, user.id);
@@ -558,6 +561,8 @@ public final class ExpressiveSettings {
 
         statusEmoji.setCurrentAccount(account);
         final var badge = user == null ? null : MateriallessGifts.badge(user.id);
+        statusEmojiGift = badge != null;
+        if (!statusEmojiGift) pendingGiftArtwork = null;
         final TLRPC.EmojiStatus nameStatus = SharedLocalPremium.nameStatus(user);
         final long status = DialogObject.getEmojiStatusDocumentId(nameStatus);
         statusEmoji.setParticles(badge == null && status != 0
@@ -572,8 +577,12 @@ public final class ExpressiveSettings {
                 if (!slug.isEmpty() && !slug.equals(pendingGiftArtwork)) {
                     pendingGiftArtwork = slug;
                     MateriallessGifts.loadArtworkDocument(account, badge, ready -> {
-                        if (ready != null && MateriallessGifts.artworkKey(MateriallessGifts.badge(user.id)).equals(slug)) {
+                        if (profileAccount == account && profileOwner == user.id && statusEmojiGift
+                                && slug.equals(pendingGiftArtwork)) pendingGiftArtwork = null;
+                        if (ready != null && profileAccount == account && profileOwner == user.id && statusEmojiGift
+                                && MateriallessGifts.artworkKey(MateriallessGifts.badge(user.id)).equals(slug)) {
                             statusEmoji.set(AnimatedEmojiDrawable.make(account, AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD, ready), false);
+                            applyStatusEmojiColor();
                         }
                     });
                 }
@@ -585,8 +594,7 @@ public final class ExpressiveSettings {
         } else {
             statusEmoji.set((Drawable) null, false);
         }
-        statusEmoji.setColor(badge == null && statusEmoji.getDrawable() != null
-                && !(statusEmoji.getDrawable() instanceof AnimatedEmojiDrawable) ? profilePatternColor : null);
+        applyStatusEmojiColor();
         nameView.setRightDrawable(statusEmoji.isEmpty() ? null : statusEmoji);
 
         supporterSeal.setCurrentAccount(account);
@@ -603,6 +611,15 @@ public final class ExpressiveSettings {
             nameView.setRightDrawable2(null);
             nameView.setRightDrawable2OnClick(null);
         }
+    }
+
+    // Use the collapsed profile name's status tint, not the cover-pattern ink.
+    // AnimatedEmojiDrawable applies this only to colorable/text-color emoji; artwork retains its colors.
+    private void applyStatusEmojiColor() {
+        final int ink = profileColor == null ? colors.get(Theme.key_profile_verifiedBackground)
+                : ColorUtils.blendARGB(profileColor.getStoryColor1(Theme.isCurrentThemeDark()), 0xffffffff, .25f);
+        statusEmoji.setColor(statusEmojiGift ? null : ink);
+        nameView.invalidate();
     }
 
     // ---------------------------------------------------------------- цвета
@@ -637,6 +654,7 @@ public final class ExpressiveSettings {
         profilePatternColor = profileColor != null && profileColor.patternColor != 0
                 ? profileColor.patternColor : PeerColorActivity.adaptProfileEmojiColor(cardBg);
         patternEmoji.setColor(profilePatternColor);
+        applyStatusEmojiColor();
         nameView.setTextColor(onCard);
         subView.setTextColor(onCard);
         avatarView.setFrameThemeAccent(colors.get(Theme.key_featuredStickers_addButton));

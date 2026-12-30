@@ -108,14 +108,14 @@ class StoryVolumeProbe {
             peer.storyContainer.parent=page;page.parent=pager;pager.parent=p.parent;
             peer.storyContainer.left=dp(8);peer.storyContainer.top=dp(20);peer.storyContainer.width=dp(344);
             p.alignTo(peer);
-            near(p.storyLeft,dp(8)+dp(12));near(p.storyRight,dp(8)+dp(344)-dp(12));
+            near(p.storyLeft,dp(8));near(p.storyRight,dp(8)+dp(344));
             near(p.translationY,dp(20)-dp(7)-dp(2));
             // Narrow centered pager, horizontal scrolling and self-view scale.
             pager.left=dp(30);pager.top=dp(10);pager.matrix.scale=.8f;
             pager.matrix.tx=dp(4);pager.scrollX=dp(300);page.left=dp(300);
             p.alignTo(peer);
-            near(p.storyLeft,(dp(8)+dp(12))*.8f+dp(30)+dp(4));
-            near(p.storyRight,(dp(8)+dp(344)-dp(12))*.8f+dp(30)+dp(4));
+            near(p.storyLeft,(dp(8))*.8f+dp(30)+dp(4));
+            near(p.storyRight,(dp(8)+dp(344))*.8f+dp(30)+dp(4));
             near(p.translationY,dp(20)*.8f+dp(10)-dp(7)-dp(2));
             float l=p.storyLeft,r=p.storyRight;
             Canvas canvas=new Canvas();

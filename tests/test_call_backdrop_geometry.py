@@ -40,6 +40,11 @@ def test_native_group_swipe_draws_rounded_top_without_moving_controls_or_hanging
     assert "getPaddingTop()" in draw and "getPaddingLeft()" in draw
     assert "groupSheetCompactTop(progress, buttonTop, edge)" in draw
     assert "collapsingGroupClip.addRoundRect(" in draw
+    assert "float right = getWidth() - left" in draw
+    assert "backgroundPaddingLeft" in draw
+    assert "getPaddingLeft() - left" in draw
+    assert "collapsingGroupBounds.set(left, top, right, getHeight())" in draw
+    assert "groupSheetCornerRadius(getTranslationY(), top, right - left, getHeight())" in draw
     assert "canvas.clipPath(collapsingGroupClip)" in draw
     assert "canvas.restoreToCount(save)" in draw
     assert "super.draw(canvas)" in draw
@@ -59,6 +64,7 @@ def test_compact_sheet_top_continuous_across_density_header_preset_and_partial_r
     methods = "\n".join(java_block(STYLE, name) for name in (
         "public static float groupSheetCollapseProgress(",
         "public static float groupSheetCompactTop(",
+        "public static float groupSheetCornerRadius(",
     ))
     src = tmp_path / "CallCollapseProbe.java"
     src.write_text("""
@@ -84,6 +90,13 @@ class CallCollapseProbe {
                     if(y>=Math.max(dp(16),status))check(Math.abs((buttonTop-top)-Math.min(buttonTop,side))<.001f);
                     // Reversing a swipe evaluates the identical function at every offset.
                     check(top==groupSheetCompactTop(groupSheetCollapseProgress(y,status),buttonTop,side));
+                    for(float width : new float[]{dp(120),dp(360),dp(700)}) {
+                        float radius=groupSheetCornerRadius(y,top,width,dp(560));
+                        check(radius>=0 && radius<=dp(28));
+                        check(radius<=y+top && radius<=width/2 && radius<=dp(560)-top);
+                        if(y>=dp(28)) check(radius==dp(28));
+                        if(y==0)check(radius==0);
+                    }
                     lastTop=top;
                 }
             }

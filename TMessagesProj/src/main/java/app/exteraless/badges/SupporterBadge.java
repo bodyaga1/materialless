@@ -20,7 +20,8 @@ public final class SupporterBadge {
         PIONEER(Long.MIN_VALUE + 200, " · Pioneer"),
         SUPPORTER_GOLD(Long.MIN_VALUE + 201, " · SupporterGold"),
         SUPPORTER_DIAMOND(Long.MIN_VALUE + 202, " · SupporterDiamond"),
-        SUPPORTER_SILVER(Long.MIN_VALUE + 203, " · SupporterSilver");
+        SUPPORTER_SILVER(Long.MIN_VALUE + 203, " · SupporterSilver"),
+        CLAUDE_ORANGE(Long.MIN_VALUE + 204, " · ClaudeOrange");
 
         public final long displayId;
         private final String suffix;
@@ -45,7 +46,7 @@ public final class SupporterBadge {
     }
 
     private static final String PREFIX = "materialless Supporter #";
-    private static final Pattern CAPTION = Pattern.compile("^materialless Supporter #([0-9]{4,9}) · ([0-9]{4}-[0-9]{2}-[0-9]{2})(?: · (NewYear2027|Orbit|GuitarYui|GuitarMio|GuitarAzusa|Pioneer|SupporterGold|SupporterDiamond|SupporterSilver))?$");
+    private static final Pattern CAPTION = Pattern.compile("^materialless Supporter #([0-9]{4,9}) · ([0-9]{4}-[0-9]{2}-[0-9]{2})(?: · (NewYear2027|Orbit|GuitarYui|GuitarMio|GuitarAzusa|Pioneer|SupporterGold|SupporterDiamond|SupporterSilver|ClaudeOrange))?$");
     public final Kind kind;
     public final int number;
     public final LocalDate since;

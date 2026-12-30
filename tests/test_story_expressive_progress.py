@@ -93,7 +93,7 @@ class StoryProgressProbe {
         for(float d:new float[]{1f,1.25f,2.625f,3.5f}){
             density=d;
             StoryProgressProbe renderer=new StoryProgressProbe();Canvas c=new Canvas();View v=new View();
-            int screen=Math.round(360*d),side=Math.round(12*d);
+            int screen=Math.round(360*d),side=0;
             renderer.drawMaterial(c,screen,side,1,.5f,3,1f,0f,false,true,v,ACCENT,MUTED);
             check(c.marks.size()==4&&v.redraws==0);
             Mark viewed=c.marks.get(0),remain=c.marks.get(1),fill=c.marks.get(2),future=c.marks.get(3);
@@ -124,20 +124,20 @@ class StoryProgressProbe {
         StoryProgressProbe p=new StoryProgressProbe();Canvas c=new Canvas();View v=new View();
         for(int i=0;i<15;i++){
             SystemClock.now+=16;c.reset();
-            p.drawMaterial(c,360,12,0,.7f,1,1f,0f,true,true,v,ACCENT,MUTED);
+            p.drawMaterial(c,360,0,0,.7f,1,1f,0f,true,true,v,ACCENT,MUTED);
         }
         check(p.waveAmount==1f&&p.wavePhase>0f&&c.marks.get(1).path&&v.redraws==15);
         float phase=p.wavePhase;int redraws=v.redraws;
         for(int i=0;i<20;i++){
             SystemClock.now+=16;c.reset();
-            p.drawMaterial(c,360,12,0,.7f,1,1f,0f,false,true,v,ACCENT,MUTED);
+            p.drawMaterial(c,360,0,0,.7f,1,1f,0f,false,true,v,ACCENT,MUTED);
         }
         check(p.wavePhase==phase&&p.waveAmount==0f&&!c.marks.get(1).path&&v.redraws>redraws&&v.redraws<redraws+20);
         redraws=v.redraws;
-        SystemClock.now+=100;c.reset();p.drawMaterial(c,360,12,0,.7f,1,1f,0f,true,false,v,ACCENT,MUTED);
+        SystemClock.now+=100;c.reset();p.drawMaterial(c,360,0,0,.7f,1,1f,0f,true,false,v,ACCENT,MUTED);
         check(v.redraws==redraws&&p.wavePhase==0f);
         MaterialMotion.on=false;
-        SystemClock.now+=100;c.reset();p.drawMaterial(c,360,12,0,.7f,1,1f,0f,true,true,v,ACCENT,MUTED);
+        SystemClock.now+=100;c.reset();p.drawMaterial(c,360,0,0,.7f,1,1f,0f,true,true,v,ACCENT,MUTED);
         check(v.redraws==redraws&&p.waveAmount==0f&&!c.marks.get(1).path);
     }
 }

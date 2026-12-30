@@ -64,6 +64,7 @@ final class SupporterSealView extends View {
     private final int[] shade;
     private final Bitmap bitmap, backside;
     private final SealReflection frontReflection, rearReflection;
+    private final ClaudeOrangeFrames claudeFrames;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Path path = new Path();
     private final Path engraving = new Path(), engravingShadow = new Path(), engravingHighlight = new Path();
@@ -132,6 +133,7 @@ final class SupporterSealView extends View {
             case GUITAR_AZUSA -> CollectibleGuitarOutline.AZUSA;
             case PIONEER -> CollectiblePioneerOutline.OUTLINE;
             case SUPPORTER, SUPPORTER_SILVER, SUPPORTER_GOLD, SUPPORTER_DIAMOND -> SupporterSealGeometry.OUTLINE;
+            case CLAUDE_ORANGE -> new float[]{-1f,-.79f, 1f,-.79f, 1f,.79f, -1f,.79f};
         };
         N = outline.length / 2;
         guitarEdge = smoothEdge ? new GuitarEdgeGeometry(outline) : null;
@@ -144,8 +146,9 @@ final class SupporterSealView extends View {
         shade = new int[sideOrder.length];
         bitmap = SupporterSealDrawable.artwork(context, kind);
         backside = SupporterSealDrawable.backside(context, kind);
-        frontReflection = bitmap == null ? null : new SealReflection(bitmap, kind);
-        rearReflection = backside == null ? null : new SealReflection(backside, kind);
+        claudeFrames = kind == SupporterBadge.Kind.CLAUDE_ORANGE ? new ClaudeOrangeFrames(this, bitmap, backside) : null;
+        frontReflection = bitmap == null || claudeFrames != null ? null : new SealReflection(bitmap, kind);
+        rearReflection = backside == null || claudeFrames != null ? null : new SealReflection(backside, kind);
         number = badge == null ? null : badge.label();
         // A bounded reusable field: small twinkles, not a second animated GL object.
         int count = switch (SharedConfig.getDevicePerformanceClass()) {
@@ -198,7 +201,7 @@ final class SupporterSealView extends View {
         if (bitmap != null) {
             source[2] = source[4] = bitmap.getWidth();
             source[5] = source[7] = bitmap.getHeight();
-            if (number != null || kind == SupporterBadge.Kind.TREE) prepareEngraving(bitmap.getWidth(), bitmap.getHeight());
+            if (claudeFrames == null && (number != null || kind == SupporterBadge.Kind.TREE)) prepareEngraving(bitmap.getWidth(), bitmap.getHeight());
         }
         setClickable(true);
         setFocusable(true);
@@ -223,6 +226,7 @@ final class SupporterSealView extends View {
 
     @Override protected void onDetachedFromWindow() {
         getViewTreeObserver().removeOnPreDrawListener(ambientWakeup);
+        if (claudeFrames != null) claudeFrames.release();
         if (celebration) {
             animate().cancel();
             setScaleX(1f);
@@ -276,7 +280,7 @@ final class SupporterSealView extends View {
         float direction = random.nextBoolean() ? 1f : -1f;
         // Every collectible (including the tree) starts with a full turn.
         // On idle, choose a different motion rather than looping one animation.
-        int styleCount = kind == SupporterBadge.Kind.TREE
+        int styleCount = kind == SupporterBadge.Kind.TREE || claudeFrames != null
                 ? SupporterSealGeometry.CLASSIC_SHOWCASE_COUNT : SupporterSealGeometry.SHOWCASE_COUNT;
         int style;
         if (intro) {
@@ -466,6 +470,10 @@ final class SupporterSealView extends View {
             drawSnowflakes(canvas, extent);
             if (celebration) drawCelebration(canvas, extent);
         } else drawParticles(canvas);
+        if (claudeFrames != null) {
+            claudeFrames.draw(canvas, yaw, pitch, extent);
+            return;
+        }
         canvas.save();
         canvas.translate(getWidth() / 2f, getHeight() / 2f);
         canvas.scale(extent * .37f, extent * .37f);
@@ -908,6 +916,8 @@ final class SupporterSealView extends View {
                 default -> 0xffff9caf;
             };
             color = ColorUtils.blendARGB(color, instrumentColor, .68f);
+        } else if (kind == SupporterBadge.Kind.CLAUDE_ORANGE) {
+            color = ColorUtils.blendARGB(color, 0xffffab6b, .84f);
         } else if (kind == SupporterBadge.Kind.PIONEER) {
             color = ColorUtils.blendARGB(color, 0xffffd78d, .72f);
         } else if (kind == SupporterBadge.Kind.SUPPORTER_SILVER) {

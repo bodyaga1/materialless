@@ -1330,6 +1330,38 @@
 
 - Android build code 1381; Stable remains unchanged.
 
+**Profiles and seals**
+- Added the 11th collectible, Claude Orange. The original GLB is preserved byte for byte with unchanged geometry, materials and textures. Interactive viewing uses renders of the original model and a separate orange-gold particle layer. The serial is displayed separately without modifying the model.
+- The grant menu contains just two actions: Grant badge and Grant seal; all seal kinds appear in a separate list.
+- Owners choose and order seals for their public showcase (one row of up to four or two rows of up to eight), or hide the showcase from visitors without losing ownership or preferences.
+- An independent setting lets up to three chosen seals orbit the avatar with highlights, depth scaling and respect for reduced motion.
+- Premium emoji tint in Settings matches the profile; multicolored emoji retain their original colors.
+
+**Stories, chats and calls**
+- Story progress, avatar, controls and footer align with the rounded story card.
+- The community arrow uses a theme-colored Material 3 Expressive shape with a compact muted indicator and no duplicate title marker.
+- Fixed jumping group-call notifications, the speaker button's theme colors and the sheet's top corner radii.
+
+- Public showcase and new seal synchronization require the D1 migration and an updated SharedLocalPremium Worker.
+- Android build code 1382; Stable remains unchanged.
+
+## 1.9.4-beta.21
+
+**Profiles and seals**
+- Added the 11th collectible, Claude Orange. The original GLB is preserved byte for byte with unchanged geometry, materials and textures. Interactive viewing uses renders of the original model and a separate orange-gold particle layer. The serial is displayed separately without modifying the model.
+- The grant menu contains just two actions: Grant badge and Grant seal; all seal kinds appear in a separate list.
+- Owners choose and order seals for their public showcase (one row of up to four or two rows of up to eight), or hide the showcase from visitors without losing ownership or preferences.
+- An independent setting lets up to three chosen seals orbit the avatar with highlights, depth scaling and respect for reduced motion.
+- Premium emoji tint in Settings matches the profile; multicolored emoji retain their original colors.
+
+**Stories, chats and calls**
+- Story progress, avatar, controls and footer align with the rounded story card.
+- The community arrow uses a theme-colored Material 3 Expressive shape with a compact muted indicator and no duplicate title marker.
+- Fixed jumping group-call notifications, the speaker button's theme colors and the sheet's top corner radii.
+
+- Public showcase and new seal synchronization require the D1 migration and an updated SharedLocalPremium Worker.
+- Android build code 1382; Stable remains unchanged.
+
 ## 1.9.4-beta.20
 
 **Stories**

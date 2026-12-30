@@ -12,35 +12,43 @@ def test_material_story_layout_and_reply(tmp_path):
     viewer = (ROOT / "StoryViewer.java").read_text()
     lines = (ROOT / "StoryLinesDrawable.java").read_text()
     like = (ROOT / "StoriesLikeButton.java").read_text()
-    assert "layoutParams.leftMargin = layoutParams.rightMargin = dp(8)" in source
+    assert "layoutParams.leftMargin = layoutParams.rightMargin = materialEdge" in source
     assert "return useMaterialStoryLayout() ? 32 : 10" in source
     assert "final int reserve = dp(materialActions || ownActions ? 92 : 64)" in source
     assert "top + viewPagerHeight + dp(12)" in source
-    assert "replyParams.leftMargin = dp(16)" in source
-    assert "replyParams.rightMargin = dp(16) + materialActionsWidth()" in source
+    assert "replyParams.leftMargin = materialEdge" in source
+    assert "replyParams.rightMargin = materialEdge + materialActionsWidth()" in source
     assert "share.width = share.height = dp(actions ? 56 : 40)" in source
-    assert "share.rightMargin = dp(actions ? 8 : 0)" in source
+    assert "share.rightMargin = rtl ? 0 : gap" in source
     assert "materialReplyAttach, LayoutHelper.createFrame(56, 56" in source
     assert "if (showMaterialCollapsedReply()) openAttachMenu()" in source
     assert "chatActivityEnterView.openKeyboard()" in java_block(source, "private void createMaterialReplyView()")
     assert "if (showMaterialCollapsedReply()) return true" in source
     assert "if (showMaterialCollapsedReply()) return false" in source
-    assert "view instanceof PeerStoriesView" in lines and "dp(material ? 12 : 5)" in lines and "dpf2(material ? 4 : 2)" in lines
+    assert "view instanceof PeerStoriesView" in lines and "dp(material ? 0 : 5)" in lines and "dpf2(material ? 4 : 2)" in lines
     assert "setMaterialOutlineColor" in like and "sharedResources.likeDrawableFilled" in like
     assert "float fit = storyVideoScale(getMeasuredWidth(), cardHeight, renderer.getWidth(), renderer.getHeight()," in source
     assert "imageReceiver.setAspectFit(material);" in source
     assert "canvas.drawRoundRect(left, top, right, top + optionsIconView.getHeight(), radius, radius, storyHeaderSurface)" in source
-    assert "params.rightMargin = dp(allowShare ? 16 + 56 + 8 : 16)" in source
+    assert "params.rightMargin = edge + (allowShare ? dp(56) + dp(8) : 0)" in source
     assert "share.width = share.height = dp(own ? 56 : 40)" in source
     assert "selfView.setBackground(own ? Theme.createSimpleSelectorRoundRectDrawable(dp(28), storyTones.surface" in source
     assert "areas.width = video ? cardWidth" in source
+    assert "int cardWidth = Math.max(1, width - 2 * materialEdge)" in source
+    assert "avatarParams.leftMargin = dp(material ? 0 : 12)" in source
+    assert "more.rightMargin = dp(material ? 0 : 2)" in source
+    assert "mute.rightMargin = dp(material ? 40 : 42)" in source
+    assert "privacy.rightMargin = mute.rightMargin" in source
+    assert "((LayoutParams) bottomActionsLinearLayout.getLayoutParams()).rightMargin = materialStory ? materialEdge : dp(4)" in source
+    assert "params.leftMargin = edge" in source
+    assert "share.leftMargin = rtl ? gap : 0" in source
     assert "setStoryCardImageCoords(material, cardTop, cardHeight, getMeasuredWidth())" in source
     assert "clipMaterialStoryMedia(canvas)" in source
     assert "materialMediaClip.addRoundRect(0, getStoryMediaTop()," in source
     assert "canvas.restoreToCount(mediaTransformSave);" in source
     assert "canvas.clipRect(0, storyContainer.getTop() + getStoryMediaBottom() + dp(12), getWidth(), materialReplyBounds.top);" in source
     assert "enterParams.leftMargin = enterParams.rightMargin = margin" in source
-    assert "int margin = dp(useMaterialReplyMorph() ? 16 : 7)" in source
+    assert "int margin = useMaterialReplyMorph() ? materialEdge : dp(7)" in source
     assert "page.getStoryMediaTop()" in viewer and "page.getStoryMediaBottom()" in viewer
     assert "canvas.restoreToCount(mediaClipSave); // header is outside the media card" in source
     assert "canvas.translate(storyAreasView.getLeft(), storyAreasView.getTop())" in source
@@ -53,6 +61,7 @@ def test_material_story_layout_and_reply(tmp_path):
     if not javac or not java:
         pytest.skip("JDK required")
     geometry = java_block(source, "if (materialStory) {\n            top = dp(4)")
+    edge = next(line for line in source.splitlines() if "final int materialEdge =" in line)
     action_width = java_block(source, "private int materialActionsWidth()")
     reply = java_block(source, "private boolean showMaterialCollapsedReply()")
     top_inset = java_block(viewer, "int getRemainingStoryTopInset()")
@@ -103,7 +112,7 @@ def test_material_story_layout_and_reply(tmp_path):
         boolean useMaterialStoryReply(){return allowed;}
         int[] measure(int width,int heightWithKeyboard){
             int top=0,viewPagerHeight=0; boolean materialStory=true;LayoutParams layoutParams=new LayoutParams();
-    ''' + geometry + '''
+    ''' + edge + geometry + '''
             return new int[]{top,viewPagerHeight,layoutParams.leftMargin,layoutParams.rightMargin,
               storyAreasView.lp.width,storyAreasView.lp.height};
         }
@@ -114,6 +123,10 @@ def test_material_story_layout_and_reply(tmp_path):
           int[] r=p.measure(390,972);
           check(r[0]==36&&r[1]==844&&r[2]==8&&r[3]==8);
           check(r[4]==374&&r[5]==665);
+          for (int width=1;width<600;width++) {
+            int[] n=p.measure(width,972);
+            check(n[2]==n[3] && n[4]==width-n[2]-n[3] && n[4]>=1);
+          }
           p.aspect=9f/16f;
           for(int width: new int[]{280,320,344,374,480,600}) {
             for(int height: new int[]{320,560,640,760,980}) {

@@ -620,6 +620,17 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private TextPaint cardNamePaint, cardMessagePaint, cardTimePaint;
     private int cardRenderedColor;
 
+    private boolean hasLinkedCommunityBadge() {
+        return drawAvatar && !insideCommunityList && !drawCommunityAvatar && isDialogCell && !isDialogFolder()
+                && (chat != null && chat.linked_community_id != 0 || user != null && user.linked_community_id != 0);
+    }
+
+    private boolean useCommunityMuteBadge() {
+        // Keep topic override icons and hidden-member indicators in the native title slot.
+        return isCardStyle() && hasLinkedCommunityBadge() && dialogsType != 2 && !isTopic
+                && !drawUnmute && !isHiddenInCommunity;
+    }
+
     private boolean hasCardPin() {
         return isCardStyle() && getIsPinned() && currentDialogFolderId == 0 && !isFolderCell();
     }
@@ -2616,7 +2627,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
 
         nameAdditionalsForChannelSubscriber = 0;
-        final boolean reserveMuteSlot = (dialogMuted || isHiddenInCommunity || drawUnmute || dialogMutedProgress > 0) && !drawVerified && drawScam == 0;
+        final boolean reserveMuteSlot = !useCommunityMuteBadge() && (dialogMuted || isHiddenInCommunity || drawUnmute || dialogMutedProgress > 0) && !drawVerified && drawScam == 0;
         if (drawPremium && emojiStatus.getDrawable() != null) {
             int w = dp(6 + 24 + 6) + extraBadgeCount * dp(22);
             if (reserveMuteSlot) {
@@ -3111,7 +3122,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 if (nameLayoutEllipsizeByGradient) {
                     widthpx = Math.min(nameWidth, widthpx);
                 }
-                if ((dialogMuted || drawUnmute || dialogMutedProgress > 0) && !drawVerified && drawScam == 0) {
+                if (reserveMuteSlot) {
                     if (drawPremium) {
                         nameMuteLeft = (int) (nameLeft + (nameWidth - widthpx - left) - dp(24));
                         nameMutedIconLeft = nameMuteLeft - extraBadgeCount * dp(22) - dp(6) - Theme.dialogs_muteDrawable.getIntrinsicWidth();
@@ -4856,7 +4867,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
             }
             boolean drawMuted = drawUnmute || dialogMuted || isHiddenInCommunity;
-            if (dialogsType != 2 && (drawMuted || dialogMutedProgress > 0) && !drawVerified && drawScam == 0) {
+            if (useCommunityMuteBadge()) {
+                dialogMutedProgress = drawMuted ? 1f : 0f;
+            } else if (dialogsType != 2 && (drawMuted || dialogMutedProgress > 0) && !drawVerified && drawScam == 0) {
                 if (drawMuted && dialogMutedProgress != 1f) {
                     dialogMutedProgress += 16 / 150f;
                     if (dialogMutedProgress > 1f) {
@@ -5207,19 +5220,14 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 storyParams.forceState = s;
             }
 
-            if (!insideCommunityList && (chat != null && chat.linked_community_id != 0 || user != null && user.linked_community_id != 0) && !drawCommunityAvatar && isDialogCell && !isDialogFolder()) {
+            if (hasLinkedCommunityBadge() && !isCardStyle()) {
                 final float ccx = storyParams.originalAvatarRect.centerX() + dp(20.33f);
                 final float ccy = storyParams.originalAvatarRect.centerY() + dp(19);
                 if (communityArrowDrawable == null) {
                     communityArrowDrawable = new CommunityArrowDrawable();
                 }
-
                 DrawableUtils.setBounds(communityArrowDrawable, ccx, ccy, Gravity.CENTER);
-                canvas.drawCircle(
-                    communityArrowDrawable.getBounds().exactCenterX(),
-                    communityArrowDrawable.getBounds().exactCenterY(),
-                    dp(8), Theme.fillingPaint(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider)));
-
+                canvas.drawCircle(ccx, ccy, dp(8), Theme.fillingPaint(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider)));
                 communityArrowDrawable.draw(canvas);
             }
         }
@@ -5232,6 +5240,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             if (drawAvatarOverlays(canvas)) {
                 needInvalidate = true;
             }
+        }
+        // Match the native linked-community affordance even while StoryViewer temporarily hides
+        // the avatar image during its shared transition, so the moved mute status isn't lost.
+        if (hasLinkedCommunityBadge() && isCardStyle()) {
+            drawExpressiveCommunityBadge(canvas, avatarRect, inForumRail);
+        }
+        if (avatarImage.getVisible()) {
             if (drawAvatar && hasCardPin()) {
                 drawCardPin(canvas, avatarRect, inForumRail);
             }
@@ -5453,6 +5468,22 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     private int starBgColor;
     private Drawable starFg, starBg;
+
+    private void drawExpressiveCommunityBadge(Canvas canvas, RectF avatar, boolean inForumRail) {
+        if (avatar.width() <= 0f) return;
+        if (communityArrowDrawable == null) communityArrowDrawable = new CommunityArrowDrawable();
+        // The native presence/TTL/call indicator may cover the bottom corner. Keep both instead
+        // of painting over it; in RTL a pin can already use the opposite upper corner.
+        final boolean statusOccupied = showTtl || ttlProgress > 0f || onlineProgress > 0f || chatCallProgress > 0f;
+        final boolean upper = chat != null && (chat.flags2 & 2048) != 0 || premiumBlockedT.get() > 0f
+                || !LocaleController.isRTL && statusOccupied || inForumRail && rightFragmentOpenedProgress > 0f;
+        final boolean onLeft = upper && LocaleController.isRTL && hasCardPin()
+                && (statusOccupied || checkBox != null && checkBox.getProgress() > 0f);
+        final float x = onLeft ? avatar.left + dp(6) : avatar.right - dp(6);
+        final float y = upper ? avatar.top + dp(8) : avatar.bottom - dp(8);
+        communityArrowDrawable.drawDialogBadge(canvas, x, y, onLeft, useCommunityMuteBadge() && dialogMuted,
+                cardRenderedColor, resourcesProvider);
+    }
 
     private void drawCardPin(Canvas canvas, RectF avatar, boolean inForumRail) {
         // Preview selection uses a different checkbox placement; leave the checkmark unobscured.
@@ -6912,7 +6943,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
 
         private long calcStateHash() {
-            long hash = (dialogMuted ? 1 : 0) | (drawUnmute ? 2 : 0) | (twoLinesForName ? 4 : 0) | (showTopicIconInName ? 8 : 0) | (SharedConfig.useThreeLinesLayout ? 16 : 0);
+            long hash = (dialogMuted ? 1 : 0) | (drawUnmute ? 2 : 0) | (twoLinesForName ? 4 : 0) | (showTopicIconInName ? 8 : 0) | (SharedConfig.useThreeLinesLayout ? 16 : 0) | (useCommunityMuteBadge() ? 32 : 0);
             hash = MediaDataController.calcHash(hash, customMessage == null ? 0 : customMessage.hashCode());
             hash = MediaDataController.calcHash(hash, titleOverride == null ? 0 : titleOverride.hashCode());
             if (message != null) {

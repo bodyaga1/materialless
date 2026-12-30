@@ -879,6 +879,14 @@ public final class SharedLocalPremium {
         requestForAccount(account, "/v1/seals/preferences?after=" + after + "&profile_limit=4", null, false, result);
     }
 
+    public static void requestSealShowcases(int account, long after, GiftResult result) {
+        requestForAccount(account, "/v1/seals/showcases?after=" + after, null, false, result);
+    }
+
+    public static void selectSealShowcase(int account, JSONObject body, GiftResult result) {
+        requestForAccount(account, "/v1/seals/showcases/me", body, true, result);
+    }
+
     public static void selectSeal(int account, JSONObject body, GiftResult result) {
         requestForAccount(account, "/v1/seals/me", body, true, result);
     }

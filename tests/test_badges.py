@@ -96,6 +96,10 @@ public class UserConfig {
     public long getClientUserId() { return clientUserId; }
 }
 ''',
+        'app/exteraless/features/BuiltInFeatures.java': '''
+package app.exteraless.features;
+public class BuiltInFeatures { public static boolean compactSealShowcase() { return false; } }
+''',
         'app/exteraless/premium/SharedLocalPremium.java': '''
 package app.exteraless.premium;
 import org.json.JSONObject;
@@ -103,6 +107,8 @@ public class SharedLocalPremium {
     public interface GiftResult { void done(JSONObject data, String error); }
     public static void requestSealPreferences(int account, long after, GiftResult result) { result.done(null, "offline"); }
     public static void selectSeal(int account, JSONObject body, GiftResult result) { result.done(null, "offline"); }
+    public static void requestSealShowcases(int account, long after, GiftResult result) { result.done(null, "offline"); }
+    public static void selectSealShowcase(int account, JSONObject body, GiftResult result) { result.done(null, "offline"); }
     public static void requestNewYearGrants(int account, long after, GiftResult result) { result.done(null, "offline"); }
     public static void claimNewYearGrant(int account, GiftResult result) { result.done(null, "offline"); }
     public static boolean captureProof;
@@ -163,7 +169,7 @@ public class BadgesController {
     test_transfer = out / 'app/exteraless/badges/SealTransferProof.java'
     test_transfer.write_text(re.sub(r'(ISSUER_PUBLIC_KEY = )"[^"]*";', r'\1"";', transfer.read_text()))
     sources = [JAVA / 'app/exteraless/badges' / f'{name}.java'
-               for name in ('BadgesConfig', 'BadgesCrypto', 'BadgesRepository', 'SupporterBadge', 'SealPreferences', 'NewYearClaims', 'SealTransferLedger')]
+               for name in ('BadgesConfig', 'BadgesCrypto', 'BadgesRepository', 'SupporterBadge', 'SealPreferences', 'SealShowcases', 'NewYearClaims', 'SealTransferLedger')]
     sources.extend(JAVA / 'com/exteragram/messenger' / f'{name}.java' for name in (
         'api/dto/BadgeDTO', 'api/model/ProfileStatus', 'badges/source/BadgeInfo', 'badges/source/ApiBadgeSource'))
     subprocess.run(['javac', '-encoding', 'UTF-8', '-cp', jars[-1], '-d', out, *out.rglob('*.java'),

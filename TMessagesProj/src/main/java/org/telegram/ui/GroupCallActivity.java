@@ -2433,7 +2433,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                                         AndroidUtilities.runOnUIThread(() -> {
                                             setAudioOutputValue(newValue);
 
-                                            BulletinFactory.of(topBulletinContainer, new DarkBlueThemeResourcesProvider())
+                                            BulletinFactory.of(topBulletinContainer, resourcesProvider)
                                                 .createSimpleBulletin(getContext().getResources().getDrawable(getAudioOutputToastIcon(newValue)).mutate(), getAudioOutputToastText(newValue))
                                                 .show(isBulletinTop());
                                         });
@@ -2977,11 +2977,15 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                         buttonTop = actionBar.getY() + back.getY() + (back.getHeight() - diameter) / 2f;
                     }
                     float progress = MaterialCallStyle.groupSheetCollapseProgress(getTranslationY(), getPaddingTop());
-                    float edge = getPaddingLeft() + app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
+                    // BottomSheet includes off-screen shadow padding in its measured width.
+                    // Clip at the visible sheet edges, just like the add-participant sheet.
+                    float left = Math.min(backgroundPaddingLeft, Math.max(0f, (getWidth() - 1f) / 2f));
+                    float right = getWidth() - left;
+                    float edge = Math.max(0f, getPaddingLeft() - left) + app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
                     float top = Math.min(getHeight() - 1f, MaterialCallStyle.groupSheetCompactTop(progress, buttonTop, edge));
-                    float radius = Math.min(dp(28) * progress, Math.min(getWidth() / 2f, getHeight() - top));
+                    float radius = MaterialCallStyle.groupSheetCornerRadius(getTranslationY(), top, right - left, getHeight());
                     collapsingGroupRadii[0] = collapsingGroupRadii[1] = collapsingGroupRadii[2] = collapsingGroupRadii[3] = radius;
-                    collapsingGroupBounds.set(0, top, getWidth(), getHeight());
+                    collapsingGroupBounds.set(left, top, right, getHeight());
                     collapsingGroupClip.rewind();
                     collapsingGroupClip.addRoundRect(collapsingGroupBounds, collapsingGroupRadii, Path.Direction.CW);
                     int save = canvas.save();
@@ -4230,7 +4234,13 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                         flipButton.setBackgroundColor(soundButtonColor, soundButtonColorChecked);
                         int leaveColor = materialCallPalette == null ? Theme.getColor(Theme.key_voipgroup_leaveButton) : materialCallPalette.endCall();
                         leaveButton.setBackgroundColor(leaveColor, leaveColor);
-                        speakerButton.setBackgroundColor(soundButtonColorChecked, activeColor);
+                        // Use the same tonal toggle states as the adjacent controls.
+                        // A separate full-highlight surface made the speaker look like a primary action.
+                        if (materialCallPalette != null && !isRtmpStream()) {
+                            speakerButton.setBackgroundColor(soundButtonColor, soundButtonColorChecked);
+                        } else {
+                            speakerButton.setBackgroundColor(soundButtonColorChecked, activeColor);
+                        }
                     }
 
                     boolean showWaves = false;
@@ -4582,7 +4592,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             AndroidUtilities.runOnUIThread(() -> {
                 setAudioOutputValue(newValue);
 
-                BulletinFactory.of(topBulletinContainer, new DarkBlueThemeResourcesProvider())
+                BulletinFactory.of(topBulletinContainer, resourcesProvider)
                     .createSimpleBulletin(getContext().getResources().getDrawable(getAudioOutputToastIcon(newValue)).mutate(), getAudioOutputToastText(newValue))
                     .show(isBulletinTop());
             });
@@ -10083,6 +10093,16 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        // A bottom-gravity WRAP_CONTENT container moves each time bulletin height changes.
+        // Anchor material call bulletins to the top once, before their first animation.
+        if (materialCallPalette != null && !isRtmpStream() && topBulletinContainer != null) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) topBulletinContainer.getLayoutParams();
+            lp.gravity = Gravity.TOP;
+            topBulletinContainer.setLayoutParams(lp);
+            topBulletinContainer.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> updateTopBulletinY());
+            updateTopBulletinY();
+        }
+
         parentActivity.addOnUserLeaveHintListener(onUserLeaveHintListener);
     }
 
@@ -10882,8 +10902,8 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                 final TL_phone.exportedGroupCallInvite r = (TL_phone.exportedGroupCallInvite) res;
                 CallLogActivity.showCallLinkSheet(getContext(), currentAccount, req.call, r.link, resourcesProvider, false, call != null && call.call != null && call.call.creator);
             } else if (err != null) {
-                BulletinFactory.of(topBulletinContainer, new DarkBlueThemeResourcesProvider())
-                    .showForError(err);
+                BulletinFactory.of(topBulletinContainer, resourcesProvider)
+                    .showForError(err, isBulletinTop());
             }
         }));
     }
@@ -10973,6 +10993,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     }
 
     private boolean isBulletinTop() {
+        if (usesOpaqueGroupBackdrop()) return true;
         final int offset = dp(74);
         float top = scrollOffsetY - offset;
         float moveProgress = 0;
@@ -10984,7 +11005,14 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     }
 
     private void updateTopBulletinY() {
-        if (topBulletinContainer == null) return;
+        if (topBulletinContainer == null || containerView == null || actionBar == null) return;
+        if (usesOpaqueGroupBackdrop()) {
+            // Fixed header anchor, independent of list scrolling or notification height.
+            // Include the sheet's translation so the toast follows it during a swipe.
+            topBulletinContainer.setTranslationY(containerView.getY() + actionBar.getY() + actionBar.getHeight()
+                    - topBulletinContainer.getTop());
+            return;
+        }
         int offset = dp(74);
         float top = scrollOffsetY - offset;
         float moveProgress = 0;

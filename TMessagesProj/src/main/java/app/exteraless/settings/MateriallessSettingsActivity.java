@@ -536,7 +536,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 tr("Номерная 3D-печать materialless", "Numbered materialless 3D seal"), R.drawable.msg_emoji_gem,
                 () -> app.exteraless.badges.SupporterSheet.showSelf(this));
         link("collectibleSeals", tr("Коллекционные печати", "Collectible seals"),
-                tr("Моя коллекция и главная печать", "My collection and main seal"), R.drawable.msg_emoji_gem,
+                tr("Моя коллекция, витрина и главная печать", "My collection, showcase and main seal"), R.drawable.msg_emoji_gem,
                 () -> presentFragment(new app.exteraless.badges.SealCollectionActivity(getUserConfig().getClientUserId())));
         link("about", tr("О приложении", "About"), "materialless", R.drawable.msg_info,
                 () -> presentFragment(new MateriallessAboutActivity()));

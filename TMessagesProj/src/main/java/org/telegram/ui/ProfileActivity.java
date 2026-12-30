@@ -479,6 +479,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 //    private ProfileMetaballView metaball;
     private FrameLayout avatarContainer;
     private FrameLayout avatarContainer2;
+    private app.exteraless.badges.ProfileSealOrbitView sealOrbitView;
     private ProfileActionsView actionsView;
     private ExpressiveProfile expressiveProfile;
     private AvatarPhotoCropValues avatarPhotoCrop = AvatarPhotoCropValues.DEFAULT;
@@ -5906,6 +5907,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (moved && profileAvatarDrag != null) {
                     if (storyView != null) storyView.invalidate();
                     if (giftsView != null) giftsView.invalidate();
+                    if (sealOrbitView != null) sealOrbitView.invalidate();
                     if (topView != null && topView.hasEmoji) topView.invalidate();
                     updateMaterialRatingPosition();
                 }
@@ -6072,6 +6074,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         avatarGooey = new ProfileGooeyView(context);
         avatarGooey.addView(avatarContainer, LayoutHelper.createFrame(100, 100, Gravity.TOP | Gravity.LEFT));
         avatarContainer2.addView(avatarGooey, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        // Passive seal orbit is above the portrait rim but below later title, level,
+        // story, action and gift overlays. It never owns a touch target.
+        sealOrbitView = null;
+        if (expressiveProfile != null && userId > 0 && !isTopic && !isSettings() && currentEncryptedChat == null) {
+            sealOrbitView = new app.exteraless.badges.ProfileSealOrbitView(context, userId, avatarContainer, resourcesProvider);
+            avatarContainer2.addView(sealOrbitView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        }
 //        avatarContainer2.addView(avatarContainer, LayoutHelper.createFrame(100, 100, Gravity.TOP | Gravity.LEFT, 64, 0, 0, 0));
         avatarImage = new AvatarImageView(context) {
             private final Path mask = new Path();
@@ -11464,7 +11473,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private boolean shouldShowSealCollection() {
         if (userId <= 0) return false;
         app.exteraless.badges.BadgesRepository badges = app.exteraless.badges.BadgesRepository.INSTANCE;
+        if (badges.showcaseHidden(userId)) {
+            if (lastKnownSealCollectionOwner == userId) lastKnownSealCollectionOwner = 0;
+            return false;
+        }
         if (!badges.collectionOf(userId).isEmpty()) {
+            if (!badges.showcaseReady()) return false;
+            if (userId != getUserConfig().getClientUserId() && badges.showcaseReady()
+                    && badges.transferOwnershipReady() && badges.showcaseOf(userId).isEmpty()) {
+                lastKnownSealCollectionOwner = 0;
+                return false;
+            }
             lastKnownSealCollectionOwner = userId;
             return true;
         }
@@ -13633,6 +13652,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             expressiveProfile.position(newTop, bottom, photo,
                     openAnimationInProgress ? avatarAnimationProgress : 1f);
             if (giftsView != null) giftsView.setMaterialRow(newTop, bottom - dp(74), photo);
+            if (sealOrbitView != null) {
+                float reveal = photo || searchMode || openAnimationInProgress || profileAvatarLayoutAnimator != null
+                        ? 0f : Utilities.clamp01((calculateHeaderExtraDiff() - .8f) / .2f);
+                sealOrbitView.setGeometry(newTop, bottom - dp(74), nameTextView.getY(), profileTextPosition(), reveal);
+            }
         }
 
         if (openAnimationInProgress && playProfileAnimation == 2 && avatarContainer != null) {
@@ -16778,7 +16802,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     break;
                 case VIEW_TYPE_SEAL_COLLECTION:
                     ((app.exteraless.badges.ProfileSealCollectionCard) holder.itemView).bind(
-                            app.exteraless.badges.BadgesRepository.INSTANCE.collectionOf(userId),
+                            userId, app.exteraless.badges.BadgesRepository.INSTANCE.collectionOf(userId),
                             app.exteraless.badges.BadgesRepository.INSTANCE.firstCollectible(userId),
                             () -> {
                                 TLRPC.User owner = getMessagesController().getUser(userId);
@@ -18387,6 +18411,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             profilePhotoViewerOpen = false;
         }
         if (expressiveProfile != null) expressiveProfile.cover.setActive(fullyVisible && !isPaused() && !profilePhotoViewerOpen);
+        if (sealOrbitView != null) sealOrbitView.setActive(fullyVisible && !isPaused() && !profilePhotoViewerOpen);
     }
 
     @Override

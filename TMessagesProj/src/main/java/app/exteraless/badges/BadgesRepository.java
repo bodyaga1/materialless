@@ -66,11 +66,16 @@ public final class BadgesRepository {
         return seal != null && seal.kind.isSupporterTier();
     }
 
+    private static boolean isClaudeOrange(Badge badge) {
+        SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
+        return seal != null && seal.kind == SupporterBadge.Kind.CLAUDE_ORANGE;
+    }
+
     /** Legacy ordinary/collectible slots remain independent from dedicated seal records. */
     public static int legacyBadgeCount(Entry entry) {
         if (entry == null) return 0;
         int count = 0;
-        for (Badge badge : entry.badges) if (!isGuitar(badge) && !isPioneer(badge) && !isSupporterTier(badge)) count++;
+        for (Badge badge : entry.badges) if (!isGuitar(badge) && !isPioneer(badge) && !isSupporterTier(badge) && !isClaudeOrange(badge)) count++;
         return count;
     }
 
@@ -120,6 +125,12 @@ public final class BadgesRepository {
 
     private static final long SUPPORTER_TIER_BASE = Long.MIN_VALUE + 4 * CLIENT_USER_ID_LIMIT;
 
+    private static final long CLAUDE_ORANGE_BASE = Long.MIN_VALUE + 5 * CLIENT_USER_ID_LIMIT;
+
+    private static boolean isClaudeOrangeRecord(long id) {
+        return id >= CLAUDE_ORANGE_BASE && id < CLAUDE_ORANGE_BASE + CLIENT_USER_ID_LIMIT;
+    }
+
     private static boolean isSupporterTierRecord(long id) {
         return id >= SUPPORTER_TIER_BASE && id < SUPPORTER_TIER_BASE + CLIENT_USER_ID_LIMIT;
     }
@@ -133,11 +144,11 @@ public final class BadgesRepository {
     }
 
     private static boolean isOverflowRecord(long id) {
-        return isGuitarRecord(id) || isPioneerRecord(id) || isSupporterTierRecord(id);
+        return isGuitarRecord(id) || isPioneerRecord(id) || isSupporterTierRecord(id) || isClaudeOrangeRecord(id);
     }
 
     private static long overflowOwner(long id) {
-        return id - (isSupporterTierRecord(id) ? SUPPORTER_TIER_BASE : isPioneerRecord(id) ? PIONEER_BASE : OVERFLOW_BASE);
+        return id - (isClaudeOrangeRecord(id) ? CLAUDE_ORANGE_BASE : isSupporterTierRecord(id) ? SUPPORTER_TIER_BASE : isPioneerRecord(id) ? PIONEER_BASE : OVERFLOW_BASE);
     }
 
     private static boolean isInternalRecord(long id) {
@@ -173,6 +184,7 @@ public final class BadgesRepository {
                 }
             }
             SealPreferences.refresh();
+            SealShowcases.refresh();
             NewYearClaims.refresh();
             SealTransferLedger.refresh();
             AndroidUtilities.runOnUIThread(this, 30_000);
@@ -197,6 +209,7 @@ public final class BadgesRepository {
         }
         refresh(null);
         SealPreferences.refresh();
+        SealShowcases.refresh();
         NewYearClaims.refresh();
         SealTransferLedger.refresh();
         AndroidUtilities.runOnUIThread(autoTick, 30_000);
@@ -381,6 +394,27 @@ public final class BadgesRepository {
         return Collections.unmodifiableList(result);
     }
 
+    public boolean showcaseReady() { return SealShowcases.ready(); }
+
+    public boolean showcaseHidden(long owner) {
+        SealShowcases.Choice choice = SealShowcases.choice(owner);
+        return choice != null && choice.hidden();
+    }
+
+    public synchronized List<SupporterBadge> orbitSealsOf(long id) {
+        List<SupporterBadge> owned = collectionOf(id);
+        SealShowcases.Choice choice = SealShowcases.choice(id);
+        if (!SealShowcases.ready() || choice == null || !choice.orbit()) return Collections.emptyList();
+        List<SupporterBadge> selected = SealShowcases.selectedOwned(owned, choice);
+        return Collections.unmodifiableList(new ArrayList<>(selected.subList(0, Math.min(3, selected.size()))));
+    }
+
+    public synchronized List<SupporterBadge> showcaseOf(long id) {
+        List<SupporterBadge> owned = collectionOf(id);
+        if (!SealShowcases.ready()) return Collections.emptyList();
+        return SealShowcases.visible(owned, SealShowcases.effectiveChoice(id, owned));
+    }
+
     /** Up to four explicitly selected profile seals; the legacy default remains three. */
     public synchronized List<SupporterBadge> profileCollectionOf(long id) {
         List<SupporterBadge> owned = collectionOf(id);
@@ -482,7 +516,7 @@ public final class BadgesRepository {
         if (NewYearClaims.configured() && supporter.kind == SupporterBadge.Kind.TREE
                 && (supporter.number != 0 || NewYearClaims.owned(id) != null)) return false;
         Entry old = entries.get(id);
-        if (!supporter.kind.isGuitar() && supporter.kind != SupporterBadge.Kind.PIONEER && !supporter.kind.isSupporterTier() && legacyBadgeCount(old) >= MAX_BADGES) return false;
+        if (!supporter.kind.isGuitar() && supporter.kind != SupporterBadge.Kind.PIONEER && !supporter.kind.isSupporterTier() && supporter.kind != SupporterBadge.Kind.CLAUDE_ORANGE && legacyBadgeCount(old) >= MAX_BADGES) return false;
         for (Entry entry : entries.values()) {
             for (Badge badge : entry.badges) {
                 SupporterBadge existing = SupporterBadge.parse(badge.documentId, badge.text);
@@ -810,7 +844,7 @@ public final class BadgesRepository {
         for (Entry entry : parsed.values()) {
             if (isInternalRecord(entry.id)) continue;
             ArrayList<Badge> legacy = new ArrayList<>(entry.badges);
-            legacy.removeIf(badge -> isGuitar(badge) || isPioneer(badge) || isSupporterTier(badge));
+            legacy.removeIf(badge -> isGuitar(badge) || isPioneer(badge) || isSupporterTier(badge) || isClaudeOrange(badge));
             if (legacy.isEmpty()) merged.remove(entry.id);
             else if (legacy.size() != entry.badges.size()) merged.put(entry.id, new Entry(entry.id, legacy));
         }
@@ -823,9 +857,10 @@ public final class BadgesRepository {
             ArrayList<Badge> list = base == null ? new ArrayList<>() : new ArrayList<>(base.badges);
             boolean pioneerRecord = isPioneerRecord(entry.id);
             boolean tierRecord = isSupporterTierRecord(entry.id);
-            if (pioneerRecord && entry.badges.size() != 1 || tierRecord && entry.badges.size() > MAX_BADGES) continue;
+            boolean claudeRecord = isClaudeOrangeRecord(entry.id);
+            if ((pioneerRecord || claudeRecord) && entry.badges.size() != 1 || tierRecord && entry.badges.size() > MAX_BADGES) continue;
             for (Badge badge : entry.badges) {
-                if (tierRecord ? isSupporterTier(badge) : pioneerRecord ? isPioneer(badge) : isGuitar(badge)) list.add(badge);
+                if (claudeRecord ? isClaudeOrange(badge) : tierRecord ? isSupporterTier(badge) : pioneerRecord ? isPioneer(badge) : isGuitar(badge)) list.add(badge);
             }
             if (!list.isEmpty()) merged.put(owner, new Entry(owner, list));
         }
@@ -877,9 +912,10 @@ public final class BadgesRepository {
             ArrayList<Badge> guitars = new ArrayList<>();
             ArrayList<Badge> pioneers = new ArrayList<>();
             ArrayList<Badge> tiers = new ArrayList<>();
-            for (Badge badge : entry.badges) (isSupporterTier(badge) ? tiers : isPioneer(badge) ? pioneers : isGuitar(badge) ? guitars : legacy).add(badge);
-            if (legacy.size() > MAX_BADGES || guitars.size() > MAX_BADGES || pioneers.size() > 1 || tiers.size() > MAX_BADGES
-                    || (!guitars.isEmpty() || !pioneers.isEmpty() || !tiers.isEmpty()) && !validClientUserId(entry.id)) throw new IOException("invalid badge capacity");
+            ArrayList<Badge> claude = new ArrayList<>();
+            for (Badge badge : entry.badges) (isClaudeOrange(badge) ? claude : isSupporterTier(badge) ? tiers : isPioneer(badge) ? pioneers : isGuitar(badge) ? guitars : legacy).add(badge);
+            if (legacy.size() > MAX_BADGES || guitars.size() > MAX_BADGES || pioneers.size() > 1 || tiers.size() > MAX_BADGES || claude.size() > 1
+                    || (!guitars.isEmpty() || !pioneers.isEmpty() || !tiers.isEmpty() || !claude.isEmpty()) && !validClientUserId(entry.id)) throw new IOException("invalid badge capacity");
             if (!legacy.isEmpty()) wire.put(entry.id, new Entry(entry.id, legacy));
             if (!guitars.isEmpty()) {
                 long recordId = OVERFLOW_BASE + entry.id;
@@ -888,6 +924,10 @@ public final class BadgesRepository {
             if (!tiers.isEmpty()) {
                 long recordId = SUPPORTER_TIER_BASE + entry.id;
                 wire.put(recordId, new Entry(recordId, tiers));
+            }
+            if (!claude.isEmpty()) {
+                long recordId = CLAUDE_ORANGE_BASE + entry.id;
+                wire.put(recordId, new Entry(recordId, claude));
             }
             if (!pioneers.isEmpty()) {
                 long recordId = PIONEER_BASE + entry.id;

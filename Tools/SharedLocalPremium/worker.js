@@ -346,7 +346,7 @@ async function gifts(request, env, url) {
 
 // Only a Telegram-linked account can set its own presentation preference.
 // Clients must still verify the selected caption against the signed ownership catalogue.
-const sealCaption = /^materialless Supporter #([0-9]{4,9}) · ([0-9]{4}-[0-9]{2}-[0-9]{2})(?: · (NewYear2027|Orbit|GuitarYui|GuitarMio|GuitarAzusa|Pioneer|SupporterGold|SupporterDiamond|SupporterSilver))?$/;
+const sealCaption = /^materialless Supporter #([0-9]{4,9}) · ([0-9]{4}-[0-9]{2}-[0-9]{2})(?: · (NewYear2027|Orbit|GuitarYui|GuitarMio|GuitarAzusa|Pioneer|SupporterGold|SupporterDiamond|SupporterSilver|ClaudeOrange))?$/;
 function sealKind(caption) {
   if (typeof caption !== "string") return null;
   const match = sealCaption.exec(caption);
@@ -446,6 +446,54 @@ function readSealProfile(value, limit) {
     const kinds = profile.map(sealKind);
     return kinds.includes(null) || new Set(kinds).size !== kinds.length ? null : profile.slice(0, limit);
   } catch { return null; }
+}
+
+function validShowcase(rows, captions) {
+  if ((rows !== 1 && rows !== 2) || !Array.isArray(captions) || captions.length > rows * 4) return false;
+  const kinds = captions.map(sealKind);
+  return !kinds.includes(null) && new Set(kinds).size === kinds.length;
+}
+
+async function sealShowcases(request, env, url) {
+  if (request.method === "GET" && url.pathname === "/v1/seals/showcases") {
+    const after = Number(url.searchParams.get("after") || 0);
+    if (after !== 0 && !validUserId(after)) return json({ error: "bad_cursor" }, 400);
+    // Keep even maximum-length eight-seal pages within the Android 64KiB limit.
+    const { results } = await env.DB.prepare(
+      "SELECT telegram_user_id, rows, captions, hidden, orbit FROM ml_seal_showcases WHERE telegram_user_id > ? ORDER BY telegram_user_id LIMIT 61"
+    ).bind(after).all();
+    const page = results.slice(0, 60);
+    return json({
+      showcases: page.map(row => {
+        let captions;
+        try { captions = JSON.parse(row.captions); } catch { captions = null; }
+        // Corrupt historical preferences must not expose hidden seals.
+        const valid = validShowcase(row.rows, captions);
+        return { telegram_user_id: row.telegram_user_id, rows: valid ? row.rows : 2,
+          hidden: row.hidden === 1 || !valid, orbit: valid && row.orbit === 1, captions: valid ? captions : [] };
+      }),
+      after: results.length > 60 ? page.at(-1).telegram_user_id : null
+    });
+  }
+  if (request.method !== "POST" || url.pathname !== "/v1/seals/showcases/me") return json({ error: "not_found" }, 404);
+  const owner = Number(await userFromToken(request, env));
+  if (!validUserId(owner)) return json({ error: "unauthorized" }, 401);
+  const body = await request.json();
+  const hasHidden = body && Object.hasOwn(body, "hidden");
+  const hasOrbit = body && Object.hasOwn(body, "orbit");
+  if (!body || Object.keys(body).length !== 2 + Number(hasHidden) + Number(hasOrbit)
+      || hasHidden && typeof body.hidden !== "boolean" || hasOrbit && typeof body.orbit !== "boolean"
+      || !validShowcase(body.rows, body.captions)) {
+    return json({ error: "bad_showcase" }, 400);
+  }
+  const hidden = hasHidden ? Number(body.hidden) : null;
+  const orbit = hasOrbit ? Number(body.orbit) : null;
+  const stored = await env.DB.prepare(
+    "INSERT INTO ml_seal_showcases (telegram_user_id, rows, captions, hidden, orbit) VALUES (?, ?, ?, COALESCE(?, 0), COALESCE(?, 0)) " +
+    "ON CONFLICT(telegram_user_id) DO UPDATE SET rows = excluded.rows, captions = excluded.captions, " +
+    "hidden = COALESCE(?, ml_seal_showcases.hidden), orbit = COALESCE(?, ml_seal_showcases.orbit) RETURNING hidden, orbit"
+  ).bind(owner, body.rows, JSON.stringify(body.captions), hidden, orbit, hidden, orbit).first();
+  return json({ ok: true, rows: body.rows, captions: body.captions, hidden: stored.hidden === 1, orbit: stored.orbit === 1 });
 }
 
 async function sealPreferences(request, env, url) {
@@ -861,6 +909,7 @@ export default {
       if (path.startsWith("/v1/gifts/")) return await gifts(request, env, url);
       if (path === "/v1/seals/new-year" || path === "/v1/seals/new-year/claim") return await newYearClaim(request, env, url);
       if (path.startsWith("/v1/seals/transfers/")) return await sealTransfers(request, env, url);
+      if (path === "/v1/seals/showcases" || path === "/v1/seals/showcases/me") return await sealShowcases(request, env, url);
       if (path.startsWith("/v1/seals/")) return await sealPreferences(request, env, url);
 
       // Разовая установка вебхука

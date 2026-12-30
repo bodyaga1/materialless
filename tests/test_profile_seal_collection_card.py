@@ -1,4 +1,4 @@
-"""Profile collection preview lays out every issued seal without running the mesh renderer."""
+"""Profile collection preview lays out the selected, owned seals without running the mesh renderer."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,14 +15,14 @@ def test_profile_preview_entry_keeps_full_collection_and_card_action():
     assert "BadgesRepository.INSTANCE.collectionOf(userId)," in profile
     assert "presentFragment(new app.exteraless.badges.SealCollectionActivity(userId))" in profile
     bind = java_block(CARD, "public void bind(")
-    assert "seals.removeAllViews()" in bind and "for (SupporterBadge badge : collection.subList(0, Math.min(collection.size(), limit)))" in bind
+    assert "seals.removeAllViews()" in bind and "for (SupporterBadge badge : visible)" in bind
     assert "SupporterSealDrawable.artwork(getContext(), badge.kind)" in bind
     assert "ImageView.ScaleType.FIT_CENTER" in bind and "image.setContentDescription" in bind
     assert "card.setOnClickListener(v -> open.run())" in bind
     assert "MaterialMotion.pressCard(card, false)" in CARD
     assert "SupporterSealView" not in CARD
     assert "seals = new SealPreview(context)" in CARD
-    assert "MAX_COLUMNS * (BuiltInFeatures.compactSealShowcase() ? 1 : 2)" in bind
+    assert "repo.showcaseOf(owner)" in bind
     assert "MAX_COLUMNS = 4" in CARD
     assert 'collection.size() + " / "' in bind
     # The classic profile constructs and binds the card just like Expressive.
@@ -137,7 +137,7 @@ def test_pending_proof_preserves_collection_entry_without_claiming_count(tmp_pat
     screen = (JAVA / 'app/exteraless/badges/SealCollectionActivity.java').read_text()
     bind = java_block(CARD, 'public void bind(')
     assert 'transferOwnershipReady()' in bind and 'Проверяем коллекцию…' in bind
-    assert 'peer != null && !transferReady' in screen and 'Проверяем коллекцию…' in screen
+    assert 'peer != null && (!transferReady || !own() && !showcaseReady)' in screen and 'Проверяем коллекцию…' in screen
     method = java_block(profile, 'private boolean shouldShowSealCollection(').replace('app.exteraless.badges.BadgesRepository', 'BadgesRepository')
     javac, java = shutil.which('javac'), shutil.which('java')
     if not javac or not java:
@@ -148,22 +148,35 @@ import java.util.List;
 public class CollectionCheck {
     static class BadgesRepository {
         static final BadgesRepository INSTANCE = new BadgesRepository();
-        boolean ready = true, owned;
+        boolean ready = true, owned, showcaseReady, empty, hidden;
         List<Integer> collectionOf(long id) { return owned ? List.of(1) : List.of(); }
         boolean transferOwnershipReady() { return ready; }
+        boolean showcaseReady() { return showcaseReady; }
+        boolean showcaseHidden(long id) { return hidden; }
+        List<Integer> showcaseOf(long id) { return empty || hidden ? List.of() : collectionOf(id); }
     }
+    static class UserConfig { long getClientUserId() { return 100; } }
+    UserConfig getUserConfig() { return new UserConfig(); }
     long userId = 1, lastKnownSealCollectionOwner;
     ''' + method + '''
     static void expect(boolean b) { if (!b) throw new AssertionError(); }
     public static void main(String[] args) {
         CollectionCheck p = new CollectionCheck(); BadgesRepository data = BadgesRepository.INSTANCE;
         expect(!p.shouldShowSealCollection());
-        data.owned = true; expect(p.shouldShowSealCollection());
+        data.owned = true; expect(!p.shouldShowSealCollection()); // no frame showing a previously hidden showcase before refresh
+        data.showcaseReady = true; expect(p.shouldShowSealCollection());
         data.owned = false; data.ready = false; expect(p.shouldShowSealCollection());
         p.userId = 2; expect(!p.shouldShowSealCollection()); // no rows for an unrelated peer
         p.userId = 1; expect(p.shouldShowSealCollection());
         data.ready = true; expect(!p.shouldShowSealCollection()); // verified transfer/revocation
         data.ready = false; expect(!p.shouldShowSealCollection()); // cannot resurrect a lost collection
+        data.ready = true; data.owned = true; data.showcaseReady = true; data.empty = true;
+        expect(!p.shouldShowSealCollection()); // empty selection hidden for visitors
+        p.userId = 100; expect(p.shouldShowSealCollection()); // owner can configure an empty selection
+        data.empty = false; data.hidden = true;
+        expect(!p.shouldShowSealCollection()); // explicit hide removes own card too
+        p.userId = 1; expect(!p.shouldShowSealCollection());
+        data.hidden = false; expect(p.shouldShowSealCollection()); // restore shows existing selection
     }
 }
 ''')
@@ -209,83 +222,90 @@ def test_profile_card_spacing_and_settings_routes():
     assert "SupporterSheet.showOwned(this, ids[index])" in classic_name
 
 
-def test_showcase_choice_executes_real_callbacks_and_preview_limit(tmp_path):
+def test_showcase_editor_stages_until_explicit_save_and_preserves_backup_seed():
     screen = (JAVA / "app/exteraless/badges/SealCollectionActivity.java").read_text()
-    features = (JAVA / "app/exteraless/features/BuiltInFeatures.java").read_text()
     backup = (JAVA / "tw/nekomimi/nekogram/helpers/SettingsBackupPolicy.java").read_text()
-    chooser = java_block(screen, "private void chooseShowcaseRows()")
-    getter = java_block(features, "public static boolean compactSealShowcase()")
+    chooser = java_block(screen, "private void editShowcase()")
     bind = java_block(CARD, "public void bind(")
-    assert 'showcase.setOnClickListener(v -> chooseShowcaseRows())' in screen
-    assert '&& shownCompactShowcase == BuiltInFeatures.compactSealShowcase()' in screen
+    assert 'showcase.setOnClickListener(v -> editShowcase())' in screen
+    assert 'Objects.equals(shownShowcase, showcaseChoice)' in screen
     assert '"compact_seal_showcase"' in backup[backup.index("CLOUD_FEATURE_BOOL"):backup.index("CLOUD_FEATURE_INT")]
     assert '"compact_seal_showcase"' in backup[backup.index("Set<String> FEATURES"):backup.index("Set<String> MAIN_BOOL")]
-    assert "collection.size()" in bind and "limit" in bind
-    limit = bind[bind.index("final int limit"):bind.index("for (SupporterBadge")]
-    assert 'Math.min(collection.size(), limit)' in bind
+    assert 'choice != null ? choice.rows() : BuiltInFeatures.compactSealShowcase() ? 1 : 2' in chooser
+    assert 'selection.size() <= i * SealShowcases.COLUMNS' in chooser
+    assert 'Collections.swap(selection, selection.indexOf(badge), target)' in chooser
+    assert 'new ArrayList<>(selection)' in chooser
+    assert 'SealShowcases.selectedOwned(owned, choice)' in chooser
+    assert 'hidden[0] = !hidden[0]' in chooser
+    assert 'orbit[0] = !orbit[0]' in chooser
+    assert chooser.index('if (!save[0]) return') < chooser.index('SealShowcases.select(account, owner, rows[0], selected, hidden[0], orbit[0]')
+    assert chooser.index('currentAccount != account || !own()') < chooser.index('SealShowcases.select(account')
+    assert 'repo.showcaseOf(owner)' in bind
+    render = java_block(screen, "private void render(boolean force)")
+    assert 'own() || SealShowcases.ready() && !SealShowcases.editable() ? BadgesRepository.INSTANCE.collectionOf(owner)' in render
+    assert 'BadgesRepository.INSTANCE.showcaseOf(owner)' in render
+    assert 'SupporterBadge main = peer == null || !own() ? null' in render
+
+
+def test_ordered_showcase_only_displays_current_owned_captions(tmp_path):
     javac, java = shutil.which("javac"), shutil.which("java")
     if not javac or not java:
         pytest.skip("JDK required")
+    source = (JAVA / "app/exteraless/badges/SealShowcases.java").read_text()
+    visible = java_block(source, "static List<SupporterBadge> visible(") + java_block(source, "static List<SupporterBadge> selectedOwned(")
+    repo = (JAVA / "app/exteraless/badges/BadgesRepository.java").read_text()
+    orbit = java_block(repo, "public synchronized List<SupporterBadge> orbitSealsOf(")
     probe = tmp_path / "ShowcaseChoice.java"
-    probe.write_text('''
-import java.util.function.IntConsumer;
+    probe.write_text("""
+import java.util.*;
 class ShowcaseChoice {
-    static final int MAX_COLUMNS=4;
-    static String tr(String ru,String en){return ru;}
-    static class ApplicationLoader {static Object applicationContext=new Object();}
-    static class BuiltInFeatures {
-        static final String COMPACT_SEAL_SHOWCASE="compact_seal_showcase";
-        static Object setting=null; static int writes; static boolean material;
-        static boolean expressiveSettings(){return material;}
-        static boolean bool(String key,boolean def){return setting==null?def:(Boolean)setting;}
-        static void setBool(String key,boolean v){setting=v;writes++;}
-    ''' + getter + '''
+    static final int COLUMNS=4;
+    record SupporterBadge(int number) {}
+    record Choice(int rows,List<SupporterBadge> captions,boolean hidden,boolean orbit) {}
+    """+visible+"""
+    static class SealShowcases {
+        static boolean ready = true;
+        static Choice current;
+        static boolean ready(){return ready;}
+        static Choice choice(long id){return current;}
+        static List<SupporterBadge> selectedOwned(List<SupporterBadge> owned,Choice choice){return ShowcaseChoice.selectedOwned(owned,choice);}
     }
-    static class ExpressiveChoiceSheet {
-        static Object create(Object a,Object b,String title,String[] names,int selected,IntConsumer action){
-            check(BuiltInFeatures.material); return new Choice(names,selected,action);
-        }
-    }
-    interface NativeClick {void click(Object d,int value);}
-    static class AlertsCreator {
-        static Object createSingleChoiceDialog(Object a,String[] names,String title,int selected,NativeClick click){
-            check(!BuiltInFeatures.material);return new Choice(names,selected,i->click.click(null,i));
-        }
-    }
-    record Choice(String[] names,int selected,IntConsumer callback){}
-    Choice shown;
-    int currentAccount=1,renders;
-    boolean isFinished,own=true;
-    boolean own(){return own;}
-    Object getParentActivity(){return new Object();}
-    Object getResourceProvider(){return new Object();}
-    void showDialog(Object dialog){shown=(Choice)dialog;}
-    void render(boolean force){renders++;}
-    '''+chooser+'''
-    int previewCount(int owned){'''+limit+''' return Math.min(owned,limit);}
+    List<SupporterBadge> ownerSeals;
+    List<SupporterBadge> collectionOf(long id){return ownerSeals;}
+    """+orbit.replace("SealShowcases.Choice", "Choice")+"""
     static void check(boolean yes){if(!yes)throw new AssertionError();}
-    public static void main(String[] args){
-        ShowcaseChoice p=new ShowcaseChoice();
-        for(boolean m:new boolean[]{false,true}){
-            BuiltInFeatures.material=m; BuiltInFeatures.setting=null;
-            p.chooseShowcaseRows(); check(p.shown.selected()==1); check(p.shown.names().length==2);
-            check(p.previewCount(7)==7 && p.previewCount(9)==8);
-            int writes=BuiltInFeatures.writes, renders=p.renders;
-            // cancel: chooser opened, no preference written.
-            check(BuiltInFeatures.writes==writes);
-            p.shown.callback().accept(0);
-            check(BuiltInFeatures.writes==writes+1 && p.renders==renders+1);
-            check(p.previewCount(3)==3 && p.previewCount(7)==4);
-            p.chooseShowcaseRows(); check(p.shown.selected()==0);
-            p.currentAccount++; p.shown.callback().accept(1); check(p.previewCount(7)==4);
-            p.chooseShowcaseRows(); p.own=false; p.shown.callback().accept(1); check(p.previewCount(7)==4);
-            p.own=true; p.chooseShowcaseRows(); p.isFinished=true; p.shown.callback().accept(1); check(p.previewCount(7)==4);
-            p.isFinished=false; p.chooseShowcaseRows(); p.shown.callback().accept(1);
-            check(p.previewCount(7)==7 && p.previewCount(0)==0);
-        }
-        BuiltInFeatures.setting="malformed";check(p.previewCount(9)==8);
+    public static void main(String[] args) {
+        ArrayList<SupporterBadge> owned=new ArrayList<>();
+        for(int i=1;i<=10;i++)owned.add(new SupporterBadge(i));
+        check(visible(owned,null).equals(owned.subList(0,8)));
+        check(visible(owned,new Choice(1,List.of(),false,false)).isEmpty());
+        List<SupporterBadge> staged=List.of(owned.get(9),owned.get(0),owned.get(2),owned.get(7));
+        check(visible(owned,new Choice(1,staged,false,false)).equals(staged));
+        check(visible(owned,new Choice(1,List.of(new SupporterBadge(10)),false,false)).get(0)==owned.get(9));
+        List<SupporterBadge> reordered=List.of(owned.get(7),owned.get(9),owned.get(2),owned.get(0));
+        check(visible(owned,new Choice(1,reordered,false,false)).equals(reordered));
+        Choice hidden = new Choice(1,reordered,true,false);
+        check(visible(owned,hidden).isEmpty());
+        check(selectedOwned(owned,hidden).equals(reordered));
+        List<SupporterBadge> reduced=new ArrayList<>(owned);
+        reduced.remove(owned.get(9));
+        check(visible(reduced,new Choice(1,reordered,false,false)).equals(List.of(owned.get(7),owned.get(2),owned.get(0))));
+        check(visible(owned,new Choice(1,List.of(owned.get(9),owned.get(9),new SupporterBadge(100),owned.get(1)),false,false)).equals(List.of(owned.get(9),owned.get(1))));
+        check(visible(owned,new Choice(1,owned,false,false)).size()==4);
+        check(visible(owned,new Choice(2,owned,false,false)).size()==8);
+        ShowcaseChoice repo = new ShowcaseChoice();
+        repo.ownerSeals=owned;
+        check(repo.orbitSealsOf(1).isEmpty());
+        SealShowcases.current = new Choice(1,reordered,true,false);
+        check(repo.orbitSealsOf(1).isEmpty());
+        SealShowcases.current = new Choice(1,reordered,true,true);
+        check(repo.orbitSealsOf(1).equals(reordered.subList(0,3)));
+        repo.ownerSeals=reduced;
+        check(repo.orbitSealsOf(1).equals(List.of(owned.get(7),owned.get(2),owned.get(0))));
+        SealShowcases.ready=false;
+        check(repo.orbitSealsOf(1).isEmpty());
     }
 }
-''')
+""")
     subprocess.run([javac, str(probe)], check=True, timeout=30)
     subprocess.run([java, "-cp", str(tmp_path), "ShowcaseChoice"], check=True, timeout=30)

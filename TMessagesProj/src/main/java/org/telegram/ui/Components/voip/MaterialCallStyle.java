@@ -74,6 +74,9 @@ public final class MaterialCallStyle {
             sparseIntArray.put(Theme.key_windowBackgroundWhiteBlueIcon, colors.highlight());
             sparseIntArray.put(Theme.key_windowBackgroundWhiteBlueButton, colors.highlight());
             sparseIntArray.put(Theme.key_actionBarDefaultSubmenuBackground, colors.surface());
+            sparseIntArray.put(Theme.key_undo_background, colors.surface() | 0xff000000);
+            sparseIntArray.put(Theme.key_undo_infoColor, contrastControlInk(colors.surface(), colors));
+            sparseIntArray.put(Theme.key_undo_cancelColor, contrastControlInk(colors.surface(), colors));
         }
     }
 
@@ -228,6 +231,12 @@ public final class MaterialCallStyle {
 
     public static float groupSheetCompactTop(float progress, float buttonTop, float sideEdge) {
         return Math.max(0f, buttonTop - sideEdge) * Math.max(0f, Math.min(1f, progress));
+    }
+
+    /** Match the 28dp top corners of the call participant picker once exposed.
+     * Their radius grows only within the revealed sheet and its actual bounds. */
+    public static float groupSheetCornerRadius(float translationY, float top, float width, float height) {
+        return Math.max(0f, Math.min(dp(28), Math.min(translationY + top, Math.min(width / 2f, height - top))));
     }
 
     static int sourceTitle(int source, boolean compact) {

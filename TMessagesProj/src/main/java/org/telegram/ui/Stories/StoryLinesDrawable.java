@@ -27,9 +27,9 @@ import app.exteraless.appearance.MaterialMotion;
 
 public class StoryLinesDrawable {
 
-    /** Both the story duration and volume overlay use the exact same inner edge. */
+    /** The material duration and volume overlay span the story card; classic keeps its inset. */
     static int horizontalInset(boolean material) {
-        return dp(material ? 12 : 5);
+        return dp(material ? 0 : 5);
     }
 
     private final View view;

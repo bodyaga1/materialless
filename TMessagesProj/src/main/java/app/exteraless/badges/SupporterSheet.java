@@ -58,6 +58,7 @@ public final class SupporterSheet extends BottomSheet {
             case GUITAR_MIO -> tr("Бас Мио", "Mio's bass");
             case GUITAR_AZUSA -> tr("Гитара Адзусы", "Azusa's guitar");
             case PIONEER -> tr("Первопроходец", "Pioneer");
+            case CLAUDE_ORANGE -> tr("Claude Orange", "Claude Orange");
             case SUPPORTER_SILVER -> tr("Серебряная печать поддержки", "Silver supporter seal");
             case SUPPORTER_GOLD -> tr("Золотая печать поддержки", "Gold supporter seal");
             case SUPPORTER_DIAMOND -> tr("Алмазная печать поддержки", "Diamond supporter seal");
@@ -93,6 +94,7 @@ public final class SupporterSheet extends BottomSheet {
                     ? tr("Новогодняя серия", "New Year collection")
                     : kind == SupporterBadge.Kind.PIONEER ? tr("За раннее участие", "Early participation")
                     : kind.isGuitar() ? tr("Коллекция K-ON!", "K-ON! collection")
+                    : kind == SupporterBadge.Kind.CLAUDE_ORANGE ? tr("Коллекционная печать", "Collectible seal")
                     : kind == SupporterBadge.Kind.ORBIT ? tr("Печать сообщества", "Community collectible")
                     : tr("Печать поддержки", "Supporter seal"), 14, colors.secondary, false));
             row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
@@ -222,7 +224,7 @@ public final class SupporterSheet extends BottomSheet {
         TextView subtitle = centered(context, supporter ? tr("Значок поддержки проекта", "A badge of support") :
                 kind == SupporterBadge.Kind.TREE ? tr("Новогодняя серия 2027", "New Year 2027 collection") :
                         kind == SupporterBadge.Kind.PIONEER ? tr("За раннее участие", "Early participation") :
-                        kind.isGuitar() ? tr("Коллекция K-ON!", "K-ON! collection") : tr("Печать сообщества", "Community collectible"), 17, style.text, true);
+                        kind.isGuitar() ? tr("Коллекция K-ON!", "K-ON! collection") : kind == SupporterBadge.Kind.CLAUDE_ORANGE ? tr("Коллекционная печать", "Collectible seal") : tr("Печать сообщества", "Community collectible"), 17, style.text, true);
         content.addView(subtitle, LayoutHelper.createLinear(-1, -2, 0, 4, 0, 12));
         perk(content, R.drawable.msg_emoji_gem, tr("Номерная печать", "Numbered seal"),
                 tr("Персональный значок рядом с именем, видимый в materialless.", "A personal badge beside your name, visible in materialless."), true, false);
@@ -242,6 +244,7 @@ public final class SupporterSheet extends BottomSheet {
                                 ? tr("Персональная непередаваемая печать. Команда выдаёт её вручную после проверки датированного доказательства участия именно этого аккаунта в ранних версиях materialless по условиям проекта. Анонимная статистика и самоотчёт не подтверждают право на печать.", "A personal nontransferable seal. The team grants it manually after reviewing dated evidence of this account's participation in early materialless versions under the project's eligibility rules. Anonymous statistics and self-reports do not establish eligibility.")
                             : kind.isGuitar()
                                 ? tr("Музыкальная коллекция, вдохновлённая K-ON! Выдаётся командой проекта.", "A musical collection inspired by K-ON!, issued by the project team.")
+                                : kind == SupporterBadge.Kind.CLAUDE_ORANGE ? tr("Коллекционная печать Claude Orange. Выдаётся командой проекта.", "Claude Orange collectible, issued by the project team.")
                                 : tr("Печать для тестировщиков и участников сообщества, выдаётся командой проекта.", "A seal for testers and community contributors, issued by the project team."), false, true);
         }
 

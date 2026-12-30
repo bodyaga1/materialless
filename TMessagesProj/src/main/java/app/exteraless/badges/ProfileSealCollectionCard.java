@@ -15,7 +15,6 @@ import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.settingslist.ExpressiveStyle;
 import app.exteraless.settingslist.ExpressiveProfile;
 import app.exteraless.appearance.AppearanceConfig;
-import app.exteraless.features.BuiltInFeatures;
 
 import java.util.List;
 
@@ -65,22 +64,25 @@ public final class ProfileSealCollectionCard extends LinearLayout {
         MaterialMotion.pressCard(card, false);
     }
 
-    public void bind(List<SupporterBadge> collection, SupporterBadge main, Runnable open) {
+    public void bind(long owner, List<SupporterBadge> collection, SupporterBadge main, Runnable open) {
         seals.removeAllViews();
-        // A missing signed overlay means the complete count is unknown, not that
-        // four valid collectibles were revoked. Show only verified thumbnails.
-        subtitle.setText(!BadgesRepository.INSTANCE.transferOwnershipReady()
+        BadgesRepository repo = BadgesRepository.INSTANCE;
+        SealShowcases.Choice choice = SealShowcases.choice(owner);
+        List<SupporterBadge> visible = repo.showcaseOf(owner);
+        subtitle.setText(!repo.transferOwnershipReady() || !repo.showcaseReady()
                 ? tr("Проверяем коллекцию…", "Checking collection…")
-                : collection.size() + " / " + SupporterBadge.Kind.values().length
-                + " · " + (main == null ? tr("Коллекционные печати", "Collectible seals") : SupporterSheet.kindName(main.kind)));
-        final int limit = MAX_COLUMNS * (BuiltInFeatures.compactSealShowcase() ? 1 : 2);
-        for (SupporterBadge badge : collection.subList(0, Math.min(collection.size(), limit))) {
+                : choice == null ? collection.size() + " / " + SupporterBadge.Kind.values().length
+                    + " · " + (main == null ? tr("Коллекционные печати", "Collectible seals") : SupporterSheet.kindName(main.kind))
+                : visible.isEmpty() ? tr("Печати не выбраны", "No seals selected")
+                : visible.size() + " · " + tr("Печати на витрине", "Seals on showcase"));
+        for (SupporterBadge badge : visible) {
             ImageView image = new ImageView(getContext());
             image.setImageBitmap(SupporterSealDrawable.artwork(getContext(), badge.kind));
             image.setScaleType(ImageView.ScaleType.FIT_CENTER);
             image.setContentDescription(SupporterSheet.kindName(badge.kind) + " " + badge.label());
             seals.addView(image, new ViewGroup.LayoutParams(-2, -2));
         }
+        seals.setVisibility(visible.isEmpty() ? GONE : VISIBLE);
         card.setOnClickListener(v -> open.run());
     }
 
