@@ -51,6 +51,8 @@ public final class SharedLocalPremium {
     // Expiring public ownership proofs must not queue behind a burst of profile
     // reads. The transfer ledger allows only one proof read at a time.
     private static final ExecutorService sealProofReads = Executors.newSingleThreadExecutor();
+    // Public showcase refresh should not wait behind arbitrary profile/gift reads.
+    private static final ExecutorService sealShowcaseReads = Executors.newSingleThreadExecutor();
     // Profile and subscription state below is accessed on the UI thread.
     private static final Object intentLock = new Object();
     private static final String APPEARANCE_REVIEW_EPOCH = "appearance_review_epoch";
@@ -918,7 +920,8 @@ public final class SharedLocalPremium {
             return;
         }
         ExecutorService executor = !authenticated && "/v1/seals/transfers/proof".equals(path)
-                ? sealProofReads : body == null ? reads : writes;
+                ? sealProofReads : !authenticated && path.startsWith("/v1/seals/showcases?")
+                ? sealShowcaseReads : body == null ? reads : writes;
         executor.execute(() -> {
             JSONObject data = null;
             String error = null;

@@ -38,28 +38,22 @@ public class CommunityArrowDrawable extends Drawable {
     private boolean drawCircle;
     private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Path badgeShape;
-    private Drawable muteDrawable;
-    private int badgeInk;
-    private boolean badgeInkSet;
 
     public CommunityArrowDrawable() {
-        refreshIcons(false);
+        refreshIcons();
     }
 
-    private void refreshIcons(boolean muted) {
+    private void refreshIcons() {
         final long generation = IconPackManager.getInstance().getCacheGeneration();
         final int pack = BaseIconPacks.getSelected();
-        if (arrowDrawable != null && generation == iconGeneration && pack == iconPack && (!muted || muteDrawable != null)) return;
+        if (arrowDrawable != null && generation == iconGeneration && pack == iconPack) return;
         final Resources resources = ApplicationLoader.applicationContext.getResources();
         final IconsResources icons = resources instanceof IconsResources ? (IconsResources) resources : new IconsResources(resources);
         arrowDrawable = icons.getDrawable(R.drawable.settings_arrow).mutate();
-        muteDrawable = muted ? icons.getDrawable(R.drawable.list_mute).mutate() : null;
         iconGeneration = generation;
         iconPack = pack;
         lastColorSet = false;
-        badgeInkSet = false;
         arrowDrawable.setAlpha(alpha);
-        if (muteDrawable != null) muteDrawable.setAlpha(alpha);
     }
 
     private void tintArrow(int color) {
@@ -83,7 +77,7 @@ public class CommunityArrowDrawable extends Drawable {
         final int bgColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
         final int iconColor = Theme.getColor(Theme.key_windowBackgroundWhite);
 
-        refreshIcons(false);
+        refreshIcons();
         tintArrow(iconColor);
 
 
@@ -98,40 +92,26 @@ public class CommunityArrowDrawable extends Drawable {
         canvas.restore();
     }
 
-    /** The dialog-list affordance, using a cookie silhouette and a single optional mute glyph. */
-    public void drawDialogBadge(Canvas canvas, float x, float y, boolean onLeft, boolean muted,
-                                int surface, Theme.ResourcesProvider provider) {
-        final int fill = ColorUtils.setAlphaComponent(Theme.getColor(muted
-                ? Theme.key_chats_unreadCounterMuted : Theme.key_chats_unreadCounter, provider), 255);
+    /** The dialog-list arrow uses a soft-square M3 silhouette, distinct from the pin's cookie. */
+    public void drawDialogBadge(Canvas canvas, float x, float y, int surface, Theme.ResourcesProvider provider) {
+        final int fill = ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_chats_unreadCounter, provider), 255);
         final int ink = ChatCardStyle.pinnedBadgeInk(fill, provider);
         if (badgeShape == null) {
             badgeShape = new Path();
-            ExpressiveSettings.cookie(badgeShape, 0, 0, dpf2(9.5f), 6, .091f);
+            // Reuse Materialless's soft-square settings shape. No pill or pin-style lobes.
+            ExpressiveSettings.sectionIconShape(badgeShape, 0, 0, dpf2(10), 1);
         }
-        refreshIcons(muted);
+        refreshIcons();
         tintArrow(ink);
-        if (muteDrawable != null && (!badgeInkSet || badgeInk != ink)) {
-            badgeInkSet = true;
-            badgeInk = ink;
-            muteDrawable.setColorFilter(ink, PorterDuff.Mode.SRC_IN);
-        }
-        // Extend the badge toward the middle of the avatar, never toward the dialog text.
-        final float direction = onLeft ? 1f : -1f;
         canvas.save();
-        canvas.translate(x + (muted ? direction * dp(6) : 0), y);
+        canvas.translate(x, y);
         badgePaint.setColor(ColorUtils.setAlphaComponent(surface, alpha));
-        if (muted) {
-            canvas.drawRoundRect(-dpf2(15.5f), -dpf2(9.5f), dpf2(15.5f), dpf2(9.5f), dp(6), dp(6), badgePaint);
-            badgePaint.setColor(ColorUtils.setAlphaComponent(fill, alpha));
-            canvas.drawRoundRect(-dp(14), -dp(8), dp(14), dp(8), dp(5), dp(5), badgePaint);
-        } else {
-            canvas.drawPath(badgeShape, badgePaint);
-            canvas.scale(.84f, .84f);
-            badgePaint.setColor(ColorUtils.setAlphaComponent(fill, alpha));
-            canvas.drawPath(badgeShape, badgePaint);
-        }
+        canvas.drawPath(badgeShape, badgePaint);
+        canvas.scale(.84f, .84f);
+        badgePaint.setColor(ColorUtils.setAlphaComponent(fill, alpha));
+        canvas.drawPath(badgeShape, badgePaint);
         canvas.restore();
-        // Preserve the resource-pack arrow and mute glyph; this is still the avatar's existing hit target.
+        // The resource-pack arrow remains part of the existing avatar hit target.
         final int radius = dp(6);
         arrowDrawable.setBounds(Math.round(x - radius), Math.round(y - radius),
                 Math.round(x + radius), Math.round(y + radius));
@@ -139,12 +119,6 @@ public class CommunityArrowDrawable extends Drawable {
         canvas.rotate(90, x, y);
         arrowDrawable.draw(canvas);
         canvas.restore();
-        if (muted && muteDrawable != null) {
-            final float muteX = x + direction * dp(12);
-            muteDrawable.setBounds(Math.round(muteX - radius), Math.round(y - radius),
-                    Math.round(muteX + radius), Math.round(y + radius));
-            muteDrawable.draw(canvas);
-        }
     }
 
     @Override
@@ -163,7 +137,6 @@ public class CommunityArrowDrawable extends Drawable {
     public void setAlpha(int alpha) {
         this.alpha = alpha;
         arrowDrawable.setAlpha(alpha);
-        if (muteDrawable != null) muteDrawable.setAlpha(alpha);
         invalidateSelf();
     }
 

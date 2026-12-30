@@ -6074,13 +6074,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         avatarGooey = new ProfileGooeyView(context);
         avatarGooey.addView(avatarContainer, LayoutHelper.createFrame(100, 100, Gravity.TOP | Gravity.LEFT));
         avatarContainer2.addView(avatarGooey, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        // Passive seal orbit is above the portrait rim but below later title, level,
-        // story, action and gift overlays. It never owns a touch target.
         sealOrbitView = null;
-        if (expressiveProfile != null && userId > 0 && !isTopic && !isSettings() && currentEncryptedChat == null) {
-            sealOrbitView = new app.exteraless.badges.ProfileSealOrbitView(context, userId, avatarContainer, resourcesProvider);
-            avatarContainer2.addView(sealOrbitView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        }
 //        avatarContainer2.addView(avatarContainer, LayoutHelper.createFrame(100, 100, Gravity.TOP | Gravity.LEFT, 64, 0, 0, 0));
         avatarImage = new AvatarImageView(context) {
             private final Path mask = new Path();
@@ -6518,6 +6512,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             avatarImage.setHasStories(needInsetForStories());
         }
         avatarContainer2.addView(storyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        // Hit-test only actual orbiting seals; empty space is handled by the portrait/story.
+        // Rating and native NFT gifts retain their existing priority above this layer.
+        if (expressiveProfile != null && userId > 0 && !isTopic && !isSettings() && currentEncryptedChat == null) {
+            sealOrbitView = new app.exteraless.badges.ProfileSealOrbitView(context, userId, avatarContainer, resourcesProvider, badge -> {
+                TLRPC.User user = getMessagesController().getUser(userId);
+                if (!isFinished && user != null) app.exteraless.badges.SupporterSheet.show(this, user, badge);
+            });
+            avatarContainer2.addView(sealOrbitView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        }
         if (expressiveProfile != null) {
             ratingView.bringToFront();
         }
@@ -7254,6 +7257,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 && listView != null && listView.getMeasuredWidth() >= dp(240)
                 && !AndroidUtilities.isAccessibilityScreenReaderEnabled()
                 && (giftsView == null || !giftsView.hasActiveGiftTouch())
+                && (sealOrbitView == null || !sealOrbitView.hasActiveSealTouch())
                 && (ratingView == null || !ratingView.isPressed())
                 && listView.getScrollState() == RecyclerView.SCROLL_STATE_IDLE
                 && extraHeight <= getHeaderExtraHeight() && extraHeight >= getHeaderExtraHeight() - dp(1)
@@ -11608,7 +11612,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public boolean isSwipeBackEnabled(MotionEvent event) {
-        if (profileAvatarDrag != null && profileAvatarDrag.isDragging()) return false;
+        if (profileAvatarDrag != null && profileAvatarDrag.isDragging() || sealOrbitView != null && sealOrbitView.hasActiveSealTouch()) return false;
         if (avatarsViewPager != null && avatarsViewPager.getVisibility() == View.VISIBLE && avatarsViewPager.getRealCount() > 1) {
             avatarsViewPager.getHitRect(rect);
             if (event != null && rect.contains((int) event.getX(), (int) event.getY() - actionBar.getMeasuredHeight())) {
@@ -11630,7 +11634,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public boolean canBeginSlide() {
-        if (profileAvatarDrag != null && profileAvatarDrag.isDragging()) return false;
+        if (profileAvatarDrag != null && profileAvatarDrag.isDragging() || sealOrbitView != null && sealOrbitView.hasActiveSealTouch()) return false;
         if (!sharedMediaLayout.isSwipeBackEnabled()) {
             return false;
         }

@@ -423,7 +423,8 @@ public class CollectibleMeshProbe {
 def test_tree_snow_emerges_from_projected_outline_and_lighting_is_dynamic():
     from java_source import java_block
     view = (BASE / "SupporterSealView.java").read_text()
-    assert "snowSteadyCount = count >= 90 ? 72 : count >= 50 ? 52 : 32" in view
+    assert "snowSteadyCount = miniature ? (count >= 90 ? 22 : count >= 50 ? 16 : 12)" in view
+    assert ": count >= 90 ? 72 : count >= 50 ? 52 : 32" in view
     assert "snowCount = snowSteadyCount +" in view
     draw = java_block(view, "protected void onDraw(Canvas canvas)")
     assert draw.index("geometry.rotate(yaw, pitch)") < draw.index("drawSnowflakes(canvas, extent)")

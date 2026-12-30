@@ -192,7 +192,7 @@ public final class MaterialCallStyle {
         return Theme.createSimpleSelectorRoundRectDrawable(dp(radiusDp), color, ColorUtils.setAlphaComponent(ink, 46));
     }
 
-    public static View backdrop(Context context, Palette palette) {
+    public static View backdrop(Context context, Palette palette, boolean... centeredBroadcast) {
         View view = new View(context) {
             private final Flowers flowers = new Flowers();
             private final Paint background = new Paint();
@@ -201,11 +201,38 @@ public final class MaterialCallStyle {
             protected void onDraw(Canvas canvas) {
                 background.setColor(palette.background() | 0xff000000);
                 canvas.drawRect(0, 0, getWidth(), getHeight(), background);
-                flowers.drawBackground(this, canvas, 0, 0, getWidth(), getHeight(), palette);
+                flowers.drawBackground(this, canvas, 0, 0, getWidth(), getHeight(), palette, centeredBroadcast.length > 0 && centeredBroadcast[0]);
             }
         };
         view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         return view;
+    }
+
+    static final class PreviewReveal {
+        View origin;
+        final Path path = new Path();
+        final int[] originOnScreen = new int[2];
+        final int[] hostOnScreen = new int[2];
+        void clip(View host, Canvas canvas, float progress) {
+            if (progress >= 1f) return;
+            final float width = host.getWidth(), height = host.getHeight();
+            if (width <= 0 || height <= 0) return;
+            float l = width / 2f - dp(26), t = height - dp(92), r = l + dp(52), b = t + dp(52);
+            if (origin != null && origin.isLaidOut() && origin.isShown()) {
+                origin.getLocationOnScreen(originOnScreen);
+                host.getLocationOnScreen(hostOnScreen);
+                l = originOnScreen[0] - hostOnScreen[0];
+                t = originOnScreen[1] - hostOnScreen[1];
+                r = l + origin.getWidth();
+                b = t + Math.min(origin.getHeight(), dp(BUTTON_HEIGHT));
+            }
+            float p = Math.max(0f, Math.min(1f, progress));
+            float corner = dp(20) * (1f - p);
+            path.rewind();
+            path.addRoundRect(l * (1f - p), t * (1f - p), r + (width - r) * p, b + (height - b) * p,
+                    corner, corner, Path.Direction.CW);
+            canvas.clipPath(path);
+        }
     }
 
     /** A transparent viewport over the one dialog-level animated backdrop.
@@ -363,7 +390,7 @@ public final class MaterialCallStyle {
             ExpressiveSettings.cookie(cookie, 0, 0, 1, 9, .06f);
         }
 
-        public void drawBackground(View host, Canvas canvas, float left, float top, float right, float bottom, Palette palette) {
+        public void drawBackground(View host, Canvas canvas, float left, float top, float right, float bottom, Palette palette, boolean centeredBroadcast) {
             float width = right - left;
             float height = bottom - top;
             if (width <= 0 || height <= 0) return;
@@ -372,7 +399,9 @@ public final class MaterialCallStyle {
             float scale = Math.min(width, height);
             canvas.save();
             canvas.clipRect(left, top, right, bottom);
-            draw(canvas, cookie, left + width * .5f, top + height * .35f, scale * .62f, phase, palette.surface());
+            float centerY = top + height * (centeredBroadcast ? .5f : .35f);
+            float radius = centeredBroadcast ? Math.max(scale * .62f, height * .47f) : scale * .62f;
+            draw(canvas, cookie, left + width * .5f, centerY, radius, phase, palette.surface());
             canvas.restore();
         }
 

@@ -24,6 +24,7 @@ import android.view.ViewConfiguration;
 import android.view.ViewTreeObserver;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
+import android.widget.FrameLayout;
 
 import java.util.Arrays;
 import java.util.concurrent.ThreadLocalRandom;
@@ -39,11 +40,12 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 /** A real extruded, beveled mesh with two textured faces and perspective projection.
  * Canvas renders the mesh without a separate GL context or third-party dependency. */
-final class SupporterSealView extends View {
+final class SupporterSealView extends FrameLayout {
     private final int N;
     private final float[] outline;
     private final SupporterBadge.Kind kind;
     private final boolean guitar;
+    private final boolean miniature;
     private final boolean supporterTier;
     private final boolean smoothEdge;
     private final float[] meshDepth;
@@ -65,6 +67,7 @@ final class SupporterSealView extends View {
     private final Bitmap bitmap, backside;
     private final SealReflection frontReflection, rearReflection;
     private final ClaudeOrangeFrames claudeFrames;
+    private final ClaudeOrangeModelView claudeModel;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Path path = new Path();
     private final Path engraving = new Path(), engravingShadow = new Path(), engravingHighlight = new Path();
@@ -116,7 +119,13 @@ final class SupporterSealView extends View {
     }
 
     SupporterSealView(Context context, SupporterBadge badge, SupporterBadge.Kind kind, Theme.ResourcesProvider resourcesProvider) {
+        this(context, badge, kind, resourcesProvider, false);
+    }
+
+    SupporterSealView(Context context, SupporterBadge badge, SupporterBadge.Kind kind, Theme.ResourcesProvider resourcesProvider, boolean miniature) {
         super(context);
+        this.miniature = miniature;
+        setWillNotDraw(false);
         this.kind = kind;
         guitar = kind == SupporterBadge.Kind.GUITAR_YUI || kind == SupporterBadge.Kind.GUITAR_MIO
                 || kind == SupporterBadge.Kind.GUITAR_AZUSA;
@@ -147,6 +156,10 @@ final class SupporterSealView extends View {
         bitmap = SupporterSealDrawable.artwork(context, kind);
         backside = SupporterSealDrawable.backside(context, kind);
         claudeFrames = kind == SupporterBadge.Kind.CLAUDE_ORANGE ? new ClaudeOrangeFrames(this, bitmap, backside) : null;
+        // Large Claude seals render the original mesh directly on the GPU.
+        // Orbit miniatures reuse the tiny atlas to avoid extra EGL contexts.
+        claudeModel = claudeFrames != null && !miniature ? new ClaudeOrangeModelView(context, this::invalidate) : null;
+        if (claudeModel != null) addView(claudeModel, new FrameLayout.LayoutParams(-1, -1));
         frontReflection = bitmap == null || claudeFrames != null ? null : new SealReflection(bitmap, kind);
         rearReflection = backside == null || claudeFrames != null ? null : new SealReflection(backside, kind);
         number = badge == null ? null : badge.label();
@@ -156,13 +169,15 @@ final class SupporterSealView extends View {
             case SharedConfig.PERFORMANCE_CLASS_AVERAGE -> 50;
             default -> 25;
         };
-        snowSteadyCount = count >= 90 ? 72 : count >= 50 ? 52 : 32;
-        snowCount = snowSteadyCount + (count >= 90 ? 80 : count >= 50 ? 56 : 36);
+        snowSteadyCount = miniature ? (count >= 90 ? 22 : count >= 50 ? 16 : 12)
+                : count >= 90 ? 72 : count >= 50 ? 52 : 32;
+        snowCount = snowSteadyCount + (miniature ? 12 : count >= 90 ? 80 : count >= 50 ? 56 : 36);
         snowOrigins = new float[snowCount * 3];
         snowAge = new float[snowCount];
         Arrays.fill(snowAge, -1f);
         stars = kind == SupporterBadge.Kind.TREE ? null : new SupporterSealGeometry.StarField(
-                count >= 90 ? 110 : count >= 50 ? 76 : 44, count >= 90 ? 150 : count >= 50 ? 100 : 60);
+                miniature ? (count >= 90 ? 22 : count >= 50 ? 16 : 12) : count >= 90 ? 110 : count >= 50 ? 76 : 44,
+                miniature ? 16 : count >= 90 ? 150 : count >= 50 ? 100 : 60);
         // Thin, tapered four-point stars like the existing status sparkles.
         starGlyph.moveTo(0f, -1f);
         starGlyph.lineTo(.18f, -.18f);
@@ -257,6 +272,8 @@ final class SupporterSealView extends View {
         idlePending = false;
     }
 
+    boolean isMiniature() { return miniature; }
+
     void setCelebration() { celebration = true; }
 
     void setContinuousShowcase(boolean continuous) {
@@ -309,7 +326,7 @@ final class SupporterSealView extends View {
             }
             float t = (float) a.getAnimatedValue();
             yaw = SupporterSealGeometry.wrap(SupporterSealGeometry.showcaseYaw(style, t, direction));
-            pitch = SupporterSealGeometry.showcasePitch(style, t, tilt);
+            pitch = clampClaudePitch(SupporterSealGeometry.showcasePitch(style, t, tilt));
             invalidate();
         });
         motion.addListener(new AnimatorListenerAdapter() {
@@ -361,6 +378,10 @@ final class SupporterSealView extends View {
         }
     }
 
+    private float clampClaudePitch(float value) {
+        return claudeFrames == null ? value : Math.max(-55f, Math.min(55f, value));
+    }
+
     private void animateRotation(float fromYaw, float fromPitch, float toYaw, float toPitch, long millis) {
         stopMotion();
         motion = ValueAnimator.ofFloat(0, 1);
@@ -369,7 +390,7 @@ final class SupporterSealView extends View {
         motion.addUpdateListener(a -> {
             float t = (float) a.getAnimatedValue();
             yaw = SupporterSealGeometry.wrap(fromYaw + (toYaw - fromYaw) * t);
-            pitch = SupporterSealGeometry.wrap(fromPitch + (toPitch - fromPitch) * t);
+            pitch = clampClaudePitch(SupporterSealGeometry.wrap(fromPitch + (toPitch - fromPitch) * t));
             invalidate();
         });
         motion.start();
@@ -405,7 +426,7 @@ final class SupporterSealView extends View {
                 }
                 if (dragging) {
                     yaw = SupporterSealGeometry.wrap(yaw + (x - lastX) * 280f / Math.max(1, getWidth()));
-                    pitch = SupporterSealGeometry.wrap(pitch - (y - lastY) * 280f / Math.max(1, getHeight()));
+                    pitch = clampClaudePitch(SupporterSealGeometry.wrap(pitch - (y - lastY) * 280f / Math.max(1, getHeight())));
                     invalidate();
                 }
                 lastX = x;
@@ -471,7 +492,12 @@ final class SupporterSealView extends View {
             if (celebration) drawCelebration(canvas, extent);
         } else drawParticles(canvas);
         if (claudeFrames != null) {
-            claudeFrames.draw(canvas, yaw, pitch, extent);
+            if (claudeModel == null || claudeModel.hasFailed()) {
+                claudeFrames.draw(canvas, yaw, pitch, extent);
+            } else {
+                claudeModel.pose(yaw, pitch);
+                if (!claudeModel.isReady()) claudeFrames.drawStatic(canvas, extent);
+            }
             return;
         }
         canvas.save();

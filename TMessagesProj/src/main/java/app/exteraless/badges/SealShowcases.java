@@ -6,7 +6,6 @@ import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.UserConfig;
 import app.exteraless.premium.SharedLocalPremium;
-import app.exteraless.features.BuiltInFeatures;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -14,24 +13,36 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Ordered, account-authenticated public presentation, separate from equipped seals and ownership. */
 final class SealShowcases {
     static final int COLUMNS = 4;
+    enum State { IDLE, LOADING, READY, FAILED }
     private static volatile Map<Long, Choice> choices;
-    private static volatile boolean supported;
-    private static long checkedAt = -1;
-    private static boolean loading;
-    private static long revision;
-    private static final long REFRESH_MS = 5 * 60_000L;
+    private static volatile State state = State.IDLE;
+    private static final CopyOnWriteArrayList<Runnable> listeners = new CopyOnWriteArrayList<>();
+    private static long nextCheck;
+    private static Read active;
+    private static final long REFRESH_MS = 5 * 60_000L, RETRY_MS = 60_000L, READ_TIMEOUT_MS = 45_000L;
 
     record Choice(int rows, List<SupporterBadge> captions, boolean hidden, boolean orbit) {}
 
-    static boolean ready() { return choices != null; }
-    static boolean editable() { return ready() && supported; }
+    private static final class Read {
+        final int account = UserConfig.selectedAccount;
+        final HashMap<Long, Choice> choices = new HashMap<>();
+        final Runnable timeout = () -> fail(this);
+    }
 
-    static Choice effectiveChoice(long owner, List<SupporterBadge> owned) {
-        return !supported && BuiltInFeatures.compactSealShowcase() ? new Choice(1, owned, false, false) : choice(owner);
+    static boolean ready() { return choices != null; }
+    static boolean editable() { return ready(); }
+    static State state() { return state; }
+    static void addListener(Runnable listener) { listeners.addIfAbsent(listener); }
+    static void removeListener(Runnable listener) { listeners.remove(listener); }
+    private static void setState(State value) {
+        if (state == value) return;
+        state = value;
+        for (Runnable listener : listeners) listener.run();
     }
 
     static Choice choice(long owner) {
@@ -77,57 +88,70 @@ final class SealShowcases {
     static void refresh(boolean force) {
         AndroidUtilities.runOnUIThread(() -> {
             long now = SystemClock.elapsedRealtime();
-            if (loading || !force && checkedAt >= 0 && now - checkedAt < REFRESH_MS) return;
-            loading = true;
-            checkedAt = now;
-            fetch(0, 0, new HashMap<>(), revision);
+            if (active != null || !force && now < nextCheck) return;
+            Read read = new Read();
+            active = read;
+            AndroidUtilities.runOnUIThread(read.timeout, READ_TIMEOUT_MS);
+            setState(State.LOADING);
+            fetch(read, 0, 0);
         });
     }
 
-    private static void fetch(long after, int page, HashMap<Long, Choice> next, long startedRevision) {
-        if (page >= 500) { loading = false; return; }
-        SharedLocalPremium.requestSealShowcases(UserConfig.selectedAccount, after, (data, error) -> {
-            if (revision != startedRevision) {
-                loading = false;
-                refresh(true);
-                return;
-            }
-            if (data == null) {
-                loading = false;
-                // Old services have no showcase endpoint. Only an explicit 404,
-                // never a network or server error, activates legacy defaults.
-                if (page == 0 && choices == null && "not_found".equals(error)) {
-                    choices = Collections.emptyMap();
-                    BadgesRepository.INSTANCE.presentationChanged();
-                }
-                return;
-            }
+    /** Abandon only this attempt; stale responses may never overwrite a later save/read. */
+    private static boolean finish(Read read) {
+        if (active != read) return false;
+        active = null;
+        AndroidUtilities.cancelRunOnUIThread(read.timeout);
+        return true;
+    }
+
+    private static void fail(Read read) {
+        if (!finish(read)) return;
+        nextCheck = SystemClock.elapsedRealtime() + RETRY_MS;
+        // Never reinterpret a missing/blocked endpoint as an empty public table:
+        // that would disclose hidden showcases. Keep the last complete snapshot.
+        setState(State.FAILED);
+    }
+
+    private static void fetch(Read read, long after, int page) {
+        if (active != read) return;
+        if (page >= 500) { fail(read); return; }
+        SharedLocalPremium.requestSealShowcases(read.account, after, (data, error) -> {
+            if (active != read) return;
+            if (data == null) { fail(read); return; }
             JSONArray items = data.optJSONArray("showcases");
-            if (items == null || items.length() > 60) { loading = false; return; }
+            if (items == null || items.length() > 60 || !data.has("after")) { fail(read); return; }
             long last = after;
             for (int i = 0; i < items.length(); i++) {
                 JSONObject row = items.optJSONObject(i);
-                long id = row == null ? 0 : row.optLong("telegram_user_id");
+                Object rawId = row == null ? null : row.opt("telegram_user_id");
+                long id = rawId instanceof Number ? ((Number) rawId).longValue() : 0;
                 Choice choice = parse(row);
-                if (!BadgesRepository.validClientUserId(id) || id <= last || choice == null) {
-                    loading = false;
+                if (!(rawId instanceof Number) || ((Number) rawId).doubleValue() != id
+                        || !BadgesRepository.validClientUserId(id) || id <= last || choice == null) {
+                    fail(read);
                     return;
                 }
                 last = id;
-                next.put(id, choice);
+                read.choices.put(id, choice);
             }
-            long cursor = data.optLong("after", 0);
-            if (cursor != 0) {
-                if (cursor != last || cursor <= after) { loading = false; return; }
-                fetch(cursor, page + 1, next, startedRevision);
+            // A missing/non-numeric cursor is not a last page; accept only the
+            // server's explicit null terminator or its strictly advancing cursor.
+            if (!data.isNull("after")) {
+                Object rawCursor = data.opt("after");
+                long cursor = rawCursor instanceof Number ? ((Number) rawCursor).longValue() : -1;
+                if (!(rawCursor instanceof Number) || ((Number) rawCursor).doubleValue() != cursor
+                        || cursor != last || cursor <= after || items.length() == 0) { fail(read); return; }
+                fetch(read, cursor, page + 1);
                 return;
             }
-            loading = false;
-            if (!supported || !next.equals(choices)) {
-                supported = true;
-                choices = Collections.unmodifiableMap(next);
+            if (!finish(read)) return;
+            nextCheck = SystemClock.elapsedRealtime() + REFRESH_MS;
+            if (!read.choices.equals(choices)) {
+                choices = Collections.unmodifiableMap(read.choices);
                 BadgesRepository.INSTANCE.presentationChanged();
             }
+            setState(State.READY);
         });
     }
 
@@ -159,13 +183,13 @@ final class SealShowcases {
                     result.done(null, "not_owner");
                     return;
                 }
-                revision++;
+                if (active != null) finish(active);
                 HashMap<Long, Choice> next = new HashMap<>(choices);
                 next.put(owner, confirmed);
                 choices = Collections.unmodifiableMap(next);
-                checkedAt = -1;
                 BadgesRepository.INSTANCE.presentationChanged();
-                refresh();
+                setState(State.READY);
+                refresh(true);
                 result.done(data, null);
             });
         } catch (Exception e) {

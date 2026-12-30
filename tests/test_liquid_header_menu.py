@@ -159,7 +159,7 @@ def test_invisible_rows_do_not_accept_touches_or_drag_selection():
     assert 'LiquidMenuGeometry.rows(menuW) < .15f' in java_block(overlay, 'public boolean dispatchTouchEvent(MotionEvent ev)')
     selection = java_block(entry, 'private void selectMenuViewUnder(')
     assert 'overlay.acceptsGestureAt(screenX, screenY) : popupLayout.acceptsGestureAt(screenX, screenY)' in selection
-    assert 'Float.NEGATIVE_INFINITY' in selection
+    assert 'menuDragSelection.update(visible && !processedPopupClick ? popupLayout : null' in selection
 
 
 def test_dialogs_main_three_dots_itemoptions_is_opted_in_too():

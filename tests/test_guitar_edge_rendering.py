@@ -102,7 +102,9 @@ public class GuitarRenderProbe extends ProbeView {
     final Paint paint=new Paint();
     final Path path=new Path(),orbitFar=new Path(),orbitNear=new Path();
     final Object bitmap=new Object();
-    static class ClaudeFrames { void draw(Canvas c,float y,float p,float e){throw new AssertionError("guitar used Claude renderer");} }
+    static class ClaudeFrames { void draw(Canvas c,float y,float p,float e){throw new AssertionError("guitar used Claude renderer");} void drawStatic(Canvas c,float e){throw new AssertionError("guitar used Claude renderer");} }
+    static class ClaudeModel { boolean hasFailed(){return false;} boolean isReady(){return true;} void pose(float y,float p){} }
+    final ClaudeModel claudeModel=null;
     final ClaudeFrames claudeFrames=null;
     final boolean celebration=false;
     float yaw,pitch;

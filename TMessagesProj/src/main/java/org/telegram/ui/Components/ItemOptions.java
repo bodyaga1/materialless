@@ -64,6 +64,7 @@ import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.INavigationLayout;
+import org.telegram.ui.ActionBar.MenuDragSelection;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.SharedPhotoVideoCell2;
@@ -2217,100 +2218,61 @@ public class ItemOptions {
     }
 
     private View.OnTouchListener hoverReleaseListener;
-    private View hoveredItem;
-    private final int[] hoverLoc = new int[2];
+    private final MenuDragSelection hoverSelection = new MenuDragSelection();
+    private boolean hoverMoved, hoverCancelled;
 
     private void installHoverReleaseListener() {
         if (scrimView == null) return;
         if (scrimView.getParent() != null) {
             scrimView.getParent().requestDisallowInterceptTouchEvent(true);
         }
+        hoverMoved = hoverCancelled = false;
         final WeakReference<ItemOptions> weakSelf = new WeakReference<>(this);
         scrimView.setOnTouchListener(hoverReleaseListener = (v, event) -> {
             final ItemOptions self = weakSelf.get();
-            if (self == null || self.actionBarPopupWindow == null || !self.actionBarPopupWindow.isShowing()) {
+            if (self == null) {
                 v.setOnTouchListener(null);
+                return false;
+            }
+            final int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                // The menu opened on a completed tap, not this new gesture.
+                self.clearHoverListener();
                 return false;
             }
             if (v.getParent() != null) {
                 v.getParent().requestDisallowInterceptTouchEvent(true);
             }
-            final int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_MOVE) {
-                self.updateHover((int) event.getRawX(), (int) event.getRawY());
-            } else if (action == MotionEvent.ACTION_UP) {
-                self.releaseHover((int) event.getRawX(), (int) event.getRawY());
-                v.setOnTouchListener(null);
-                self.hoverReleaseListener = null;
-            } else if (action == MotionEvent.ACTION_CANCEL) {
-                self.cancelHover();
-                v.setOnTouchListener(null);
-                self.hoverReleaseListener = null;
+            if (action == MotionEvent.ACTION_POINTER_DOWN || event.getPointerCount() > 1) {
+                self.hoverCancelled = true;
+                self.hoverSelection.clear();
+            }
+            final boolean showing = self.actionBarPopupWindow != null && self.actionBarPopupWindow.isShowing();
+            if (action == MotionEvent.ACTION_MOVE && showing && !self.hoverCancelled) {
+                self.hoverMoved = true;
+                self.hoverSelection.update(self.layout, event.getRawX(), event.getRawY());
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                View selected = null;
+                if (action == MotionEvent.ACTION_UP && showing && self.hoverMoved && !self.hoverCancelled) {
+                    self.hoverSelection.update(self.layout, event.getRawX(), event.getRawY());
+                    selected = self.hoverSelection.take();
+                }
+                // Clear the opener before calling a listener, which can open a different menu.
+                self.clearHoverListener();
+                v.cancelLongPress();
+                v.setPressed(false);
+                if (selected != null) selected.performClick();
             }
             return true;
         });
     }
 
     private void clearHoverListener() {
-        cancelHover();
+        hoverSelection.clear();
         if (hoverReleaseListener != null && scrimView != null) {
             scrimView.setOnTouchListener(null);
         }
         hoverReleaseListener = null;
-    }
-
-    private void updateHover(int rawX, int rawY) {
-        View hit = findItemAt(layout, rawX, rawY);
-        if (hit != hoveredItem) {
-            if (hoveredItem != null) {
-                hoveredItem.setPressed(false);
-            }
-            hoveredItem = hit;
-            if (hoveredItem != null) {
-                hoveredItem.setPressed(true);
-            }
-        }
-        if (hoveredItem != null) {
-            hoveredItem.getLocationOnScreen(hoverLoc);
-            hoveredItem.drawableHotspotChanged(rawX - hoverLoc[0], rawY - hoverLoc[1]);
-        }
-    }
-
-    private void releaseHover(int rawX, int rawY) {
-        updateHover(rawX, rawY);
-        if (hoveredItem != null) {
-            View target = hoveredItem;
-            hoveredItem = null;
-            target.setPressed(false);
-            target.performClick();
-        }
-    }
-
-    private void cancelHover() {
-        if (hoveredItem != null) {
-            hoveredItem.setPressed(false);
-            hoveredItem = null;
-        }
-    }
-
-    private static View findItemAt(View root, int rawX, int rawY) {
-        if (root == null || root.getVisibility() != View.VISIBLE) return null;
-        int[] loc = new int[2];
-        root.getLocationOnScreen(loc);
-        int l = loc[0], t = loc[1];
-        int r = l + root.getWidth(), b = t + root.getHeight();
-        if (rawX < l || rawX >= r || rawY < t || rawY >= b) return null;
-        if (root instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) root;
-            for (int i = vg.getChildCount() - 1; i >= 0; i--) {
-                View deeper = findItemAt(vg.getChildAt(i), rawX, rawY);
-                if (deeper != null) return deeper;
-            }
-        }
-        if (root.isClickable() && root.isEnabled() && !(root instanceof ActionBarPopupWindow.GapView)) {
-            return root;
-        }
-        return null;
     }
 
     public static void getPointOnScreen(View v, ViewGroup finalContainer, float[] point) {

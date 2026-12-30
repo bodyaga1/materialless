@@ -46,10 +46,12 @@ final class SealPreferences {
         return Collections.unmodifiableList(parsed);
     }
 
-    static void refresh() {
+    static void refresh() { refresh(false); }
+
+    static void refresh(boolean force) {
         AndroidUtilities.runOnUIThread(() -> {
             long now = SystemClock.elapsedRealtime();
-            if (loading || checkedAt >= 0 && now - checkedAt < REFRESH_MS) return;
+            if (loading || !force && checkedAt >= 0 && now - checkedAt < REFRESH_MS) return;
             loading = true;
             pages = 0;
             checkedAt = now;

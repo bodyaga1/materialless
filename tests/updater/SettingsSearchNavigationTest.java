@@ -32,6 +32,7 @@ public class SettingsSearchNavigationTest {
         int position=-1;
         void scrollToPositionWithOffset(int value,int offset){position=value;}
     }
+    static class RecyclerView { static final int NO_POSITION = -1; }
     static class RecyclerListView {
         final LinearLayoutManager manager=new LinearLayoutManager();
         Object getLayoutManager(){return manager;}
@@ -44,6 +45,15 @@ public class SettingsSearchNavigationTest {
         int page;
         final ArrayList<Row> rows=new ArrayList<>();
         final RecyclerListView listView=new RecyclerListView();
+        // The current production route delegates to LinkedSettingsRow; a
+        // host adapter resolves the supplier then records the requested row.
+        final LinkedRow linkedRow=new LinkedRow();
+        final class LinkedRow {
+            void request(IntSupplier supplier,Object callback) {
+                int target=supplier.getAsInt();
+                if (target!=RecyclerView.NO_POSITION) listView.manager.scrollToPositionWithOffset(target,0);
+            }
+        }
         void buildRows(){rows.clear();rows.add(new Row(0,"Header"));rows.add(new Row(T_SWITCH,"Switch"));rows.add(new Row(T_VALUE,"Value"));}
         String tr(String ru,String en){return en;}
     }

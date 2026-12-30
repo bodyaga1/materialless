@@ -1,13 +1,13 @@
 package org.telegram.ui.Stars;
 
 /** Spring motion towards an orbit with elastic collisions between draggable gifts. */
-final class ProfileGiftOrbit {
-    static final class Body {
-        float x, y, vx, vy;
-        float radius;
-        boolean placed;
+public final class ProfileGiftOrbit {
+    public static final class Body {
+        public float x, y, vx, vy;
+        public float radius;
+        public boolean placed;
 
-        void advance(float targetX, float targetY, float seconds) {
+        public void advance(float targetX, float targetY, float seconds) {
             if (!placed) {
                 x = targetX;
                 y = targetY;
@@ -21,10 +21,15 @@ final class ProfileGiftOrbit {
             y += vy * seconds;
         }
 
-        void contain(float width, float top, float bottom) {
-            if (x < radius || x > width - radius) {
-                x = Math.max(radius, Math.min(width - radius, x));
-                vx = x <= radius ? Math.abs(vx) * .55f : -Math.abs(vx) * .55f;
+        public void contain(float width, float top, float bottom) {
+            contain(0, width, top, bottom);
+        }
+
+        public void contain(float left, float right, float top, float bottom) {
+            float minX = left + radius, maxX = Math.max(minX, right - radius);
+            if (x < minX || x > maxX) {
+                x = Math.max(minX, Math.min(maxX, x));
+                vx = x <= minX ? Math.abs(vx) * .55f : -Math.abs(vx) * .55f;
             }
             float limit = Math.max(top + radius, bottom - radius);
             if (y < top + radius || y > limit) {
@@ -34,7 +39,7 @@ final class ProfileGiftOrbit {
         }
     }
 
-    static void collide(Body first, Body second, Body dragged) {
+    public static void collide(Body first, Body second, Body dragged) {
         float dx = second.x - first.x, dy = second.y - first.y;
         float minimum = first.radius + second.radius;
         float square = dx * dx + dy * dy;

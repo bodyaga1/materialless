@@ -4576,7 +4576,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         speakerButton.showText(false, false);
         speakerImageView = new ImageView(context);
         speakerImageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        speakerImageView.setImageResource(speakerIcon = R.drawable.filled_sound_on);
+        speakerImageView.setImageResource(speakerIcon = materialCallPalette == null ? R.drawable.filled_sound_on : R.drawable.calls_speaker);
         speakerImageView.setColorFilter(new PorterDuffColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN));
         if (materialCallPalette != null && !isRtmpStream()) {
             speakerButton.setContrastTintView(speakerImageView, materialCallPalette);
@@ -6188,6 +6188,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                         }
                     };
                     previewDialog.setBottomPadding(containerView.getPaddingBottom());
+                    previewDialog.setPreviewOrigin(cameraButton);
                     container.addView(previewDialog);
                     if (voIPService != null && !voIPService.isFrontFaceCamera()) {
                         voIPService.switchCamera();
@@ -10955,9 +10956,9 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     public int getAudioOutputIcon(int value) {
         final VoIPService voip = VoIPService.getSharedInstance();
         if (voip != null && voip.isBluetoothHeadsetConnected()) { // if (value == 2) {
-            return R.drawable.filled_calls_bluetooth_s;
+            return materialCallPalette == null ? R.drawable.filled_calls_bluetooth_s : R.drawable.calls_bluetooth;
         } else {
-            return R.drawable.filled_sound_on;
+            return materialCallPalette == null ? R.drawable.filled_sound_on : R.drawable.calls_speaker;
         }
     }
 

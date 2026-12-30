@@ -9,6 +9,8 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.text.Layout;
 import android.graphics.RectF;
 import android.text.SpannableString;
 import android.text.SpannableStringBuilder;
@@ -44,17 +46,105 @@ public class VoIPStatusTextView extends FrameLayout {
     boolean timerShowing;
 
     VoIPBackgroundProvider backgroundProvider;
+    private final MaterialCallStyle.Palette material = MaterialCallStyle.enabled() ? MaterialCallStyle.palette() : null;
+    private final Paint pillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF pillBounds = new RectF();
+    private View pillOut, pillIn;
+    private float pillProgress;
+    private View pillView;
+    private float drawnWidth;
+    private ValueAnimator widthAnimator;
+
+    private float contentWidth(View view) {
+        if (view == timerView) return timerView.getContentWidth();
+        if (view instanceof TextView text) return Layout.getDesiredWidth(text.getText(), text.getPaint());
+        return 0f;
+    }
+
+    private float pillWidth(View view) {
+        return Math.max(0, Math.min(getWidth(), contentWidth(view) + getPaddingLeft() + getPaddingRight()));
+    }
+
+    private float pillHeight(View view) {
+        return getPaddingTop() + getPaddingBottom() + Math.max(dp(20), view == null ? 0 : view.getMeasuredHeight());
+    }
+
+    private void stopTransition() {
+        nextTextToSet = null;
+        if (animator != null) {
+            animator.removeAllListeners();
+            animator.cancel();
+            animator = null;
+        }
+        if (widthAnimator != null) widthAnimator.cancel();
+        for (View child : new View[]{textView[0], textView[1], timerView}) {
+            child.setAlpha(1f);
+            child.setTranslationY(0f);
+        }
+        pillOut = pillIn = null;
+        animationInProgress = false;
+    }
+
+    @Override protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        if (material == null) return;
+        View active = pillView == null ? textView[0] : pillView;
+        if (pillOut != null && pillIn != null) {
+            drawnWidth = AndroidUtilities.lerp(pillWidth(pillOut), pillWidth(pillIn), pillProgress);
+        } else if (widthAnimator == null || !widthAnimator.isRunning()) {
+            drawnWidth = pillWidth(active);
+        }
+        float height = pillOut == null || pillIn == null ? pillHeight(active)
+                : AndroidUtilities.lerp(pillHeight(pillOut), pillHeight(pillIn), pillProgress);
+        pillBounds.set((getWidth() - drawnWidth) / 2f, 0, (getWidth() + drawnWidth) / 2f, height);
+        pillPaint.setColor(material.highlight() | 0xff000000);
+        canvas.drawRoundRect(pillBounds, height / 2f, height / 2f, pillPaint);
+    }
+
+    @Override protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        if (material == null || child != textView[0] && child != textView[1] && child != timerView) {
+            return super.drawChild(canvas, child, drawingTime);
+        }
+        int save = canvas.save();
+        canvas.clipRect(pillBounds);
+        boolean result = super.drawChild(canvas, child, drawingTime);
+        canvas.restoreToCount(save);
+        return result;
+    }
+
+    @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        // Long-running calls grow by a digit only; animate that small content width
+        // change too instead of resizing the screen-wide parent or flashing the pill.
+        if (material != null && pillOut == null && pillView == timerView && drawnWidth > 0) {
+            float target = pillWidth(timerView);
+            if (Math.abs(drawnWidth - target) > .5f) {
+                if (widthAnimator != null) widthAnimator.cancel();
+                widthAnimator = ValueAnimator.ofFloat(drawnWidth, target);
+                widthAnimator.addUpdateListener(animation -> {
+                    drawnWidth = (float) animation.getAnimatedValue();
+                    invalidate();
+                });
+                widthAnimator.setDuration(180);
+                widthAnimator.setInterpolator(CubicBezierInterpolator.DEFAULT);
+                widthAnimator.start();
+            }
+        }
+        invalidate();
+    }
 
     public VoIPStatusTextView(@NonNull Context context, VoIPBackgroundProvider backgroundProvider) {
         super(context);
         this.backgroundProvider = backgroundProvider;
+        if (material != null) setWillNotDraw(false);
 
         for (int i = 0; i < 2; i++) {
             textView[i] = new TextView(context);
             textView[i].setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
             textView[i].setTextColor(MaterialCallStyle.enabled() ? MaterialCallStyle.palette().onHighlight() : Color.WHITE);
             textView[i].setGravity(Gravity.CENTER_HORIZONTAL);
-            addView(textView[i]);
+            if (material == null) addView(textView[i]);
+            else addView(textView[i], LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         }
 
         badConnectionLayer = new FrameLayout(context);
@@ -83,13 +173,13 @@ public class VoIPStatusTextView extends FrameLayout {
         badConnectionTextView.setText(LocaleController.getString(R.string.VoipWeakNetwork));
         badConnectionLayer.addView(badConnectionTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 0));
         badConnectionLayer.setVisibility(View.GONE);
-        addView(badConnectionLayer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 44, 0, 0));
+        addView(badConnectionLayer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, material == null ? 44 : 60, 0, 0));
 
         reconnectTextView = new TextView(context);
         reconnectTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
         reconnectTextView.setTextColor(Color.WHITE);
         reconnectTextView.setGravity(Gravity.CENTER_HORIZONTAL);
-        addView(reconnectTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 22, 0, 0));
+        addView(reconnectTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, material == null ? 22 : 38, 0, 0));
 
         SpannableStringBuilder ssb = new SpannableStringBuilder(LocaleController.getString(R.string.VoipReconnecting));
         SpannableString ell = new SpannableString(".");
@@ -99,7 +189,10 @@ public class VoIPStatusTextView extends FrameLayout {
         reconnectTextView.setVisibility(View.GONE);
 
         timerView = new VoIPTimerView(context);
-        addView(timerView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        addView(timerView, material == null
+                ? LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT)
+                : LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        if (material != null) timerView.setVisibility(View.GONE);
     }
 
     public void setText(String text, boolean ellipsis, boolean animated) {
@@ -112,19 +205,24 @@ public class VoIPStatusTextView extends FrameLayout {
             nextString = ssb;
         }
 
+        setTextInternal(nextString, animated);
+    }
+
+    private void setTextInternal(CharSequence nextString, boolean animated) {
         if (TextUtils.isEmpty(textView[0].getText())) {
             animated = false;
         }
 
         if (!animated) {
-            if (animator != null) {
-                animator.cancel();
-            }
-            animationInProgress = false;
+            stopTransition();
+            timerShowing = false;
+            pillOut = pillIn = null;
+            pillView = textView[0];
             textView[0].setText(nextString);
             textView[0].setVisibility(View.VISIBLE);
             textView[1].setVisibility(View.GONE);
             timerView.setVisibility(View.GONE);
+            invalidate();
 
         } else {
             if (animationInProgress) {
@@ -134,9 +232,10 @@ public class VoIPStatusTextView extends FrameLayout {
 
             if (timerShowing) {
                 textView[0].setText(nextString);
+                timerShowing = false;
                 replaceViews(timerView, textView[0], null);
             } else {
-                if (!textView[0].getText().equals(nextString)) {
+                if (!TextUtils.equals(textView[0].getText(), nextString)) {
                     textView[1].setText(nextString);
                     replaceViews(textView[0], textView[1], () -> {
                         TextView v = textView[0];
@@ -157,14 +256,14 @@ public class VoIPStatusTextView extends FrameLayout {
         }
         timerView.updateTimer();
         if (!animated) {
-            if (animator != null) {
-                animator.cancel();
-            }
+            stopTransition();
             timerShowing = true;
-            animationInProgress = false;
+            pillOut = pillIn = null;
+            pillView = timerView;
             textView[0].setVisibility(View.GONE);
             textView[1].setVisibility(View.GONE);
             timerView.setVisibility(View.VISIBLE);
+            invalidate();
         } else {
             if (animationInProgress) {
                 nextTextToSet = "timer";
@@ -179,6 +278,13 @@ public class VoIPStatusTextView extends FrameLayout {
     private void replaceViews(View out, View in, Runnable onEnd) {
         out.setVisibility(View.VISIBLE);
         in.setVisibility(View.VISIBLE);
+        if (material != null) {
+            if (widthAnimator != null) widthAnimator.cancel();
+            pillOut = out;
+            pillIn = in;
+            pillProgress = 0f;
+            invalidate();
+        }
 
         in.setTranslationY(AndroidUtilities.dp(15));
         in.setAlpha(0f);
@@ -187,9 +293,13 @@ public class VoIPStatusTextView extends FrameLayout {
         animator.addUpdateListener(valueAnimator -> {
             float v = (float) valueAnimator.getAnimatedValue();
             in.setTranslationY(AndroidUtilities.dp(8) * (1f - v));
-            in.setAlpha(v);
+            in.setAlpha(material == null ? v : Math.max(0f, (v - .35f) / .65f));
             out.setTranslationY(-AndroidUtilities.dp(6) * v);
-            out.setAlpha(1f - v);
+            out.setAlpha(material == null ? 1f - v : Math.max(0f, 1f - v / .65f));
+            if (material != null) {
+                pillProgress = v;
+                invalidate();
+            }
         });
         animator.addListener(new AnimatorListenerAdapter() {
             @Override
@@ -210,18 +320,17 @@ public class VoIPStatusTextView extends FrameLayout {
                     onEnd.run();
                 }
                 animationInProgress = false;
+                pillOut = pillIn = null;
+                pillView = in;
+                invalidate();
                 if (nextTextToSet != null) {
-                    if (nextTextToSet.equals("timer")) {
+                    CharSequence queued = nextTextToSet;
+                    nextTextToSet = null;
+                    if (queued.equals("timer")) {
                         showTimer(true);
                     } else {
-                        textView[1].setText(nextTextToSet);
-                        replaceViews(textView[0], textView[1], () -> {
-                            TextView v = textView[0];
-                            textView[0] = textView[1];
-                            textView[1] = v;
-                        });
+                        setTextInternal(queued, true);
                     }
-                    nextTextToSet = null;
                 }
             }
         });

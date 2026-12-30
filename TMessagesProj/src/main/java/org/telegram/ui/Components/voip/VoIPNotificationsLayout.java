@@ -216,18 +216,21 @@ public class VoIPNotificationsLayout extends LinearLayout {
         boolean ignoreShader;
         private final VoIPBackgroundProvider backgroundProvider;
         private final RectF bgRect = new RectF();
+        private final MaterialCallStyle.Palette material = MaterialCallStyle.enabled() ? MaterialCallStyle.palette() : null;
+        private final android.graphics.Paint materialPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
 
         public NotificationView(@NonNull Context context, VoIPBackgroundProvider backgroundProvider, int iconRes) {
             super(context);
             setFocusable(true);
             setFocusableInTouchMode(true);
             this.backgroundProvider = backgroundProvider;
-            backgroundProvider.attach(this);
+            if (material == null) backgroundProvider.attach(this);
             iconView = new ImageView(context);
+            if (material != null) iconView.setColorFilter(MaterialCallStyle.contrastControlInk(material.surface(), material));
             addView(iconView, LayoutHelper.createFrame(24, 24, Gravity.CENTER_VERTICAL, 8, 2, 8, 2));
 
             textView = new TextView(context);
-            textView.setTextColor(Color.WHITE);
+            textView.setTextColor(material == null ? Color.WHITE : MaterialCallStyle.contrastControlInk(material.surface(), material));
             textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
             addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, iconRes == 0 ? 14 : 36, 2, 14, 2));
         }
@@ -252,6 +255,13 @@ public class VoIPNotificationsLayout extends LinearLayout {
         @Override
         protected void dispatchDraw(Canvas canvas) {
             bgRect.set(0, 0, getWidth(), getHeight());
+            if (material != null) {
+                materialPaint.setColor(material.surface() | 0xff000000);
+                float radius = Math.min(getHeight() / 2f, dp(18));
+                canvas.drawRoundRect(bgRect, radius, radius, materialPaint);
+                super.dispatchDraw(canvas);
+                return;
+            }
             backgroundProvider.setDarkTranslation(getX() + ((View) getParent()).getX(), getY() + ((View) getParent()).getY());
 
             int oldDarkAlpha = backgroundProvider.getDarkPaint(ignoreShader).getAlpha();

@@ -33,6 +33,11 @@ public final class ExpressiveStyle {
         this(Theme.getColor(Theme.key_windowBackgroundGray, provider), Theme.getColor(Theme.key_featuredStickers_addButton, provider));
     }
 
+    /** Dialogs can have a local dark surface; use the actual app theme's accent, not media's fixed blue. */
+    public static ExpressiveStyle dialog(Theme.ResourcesProvider provider) {
+        return new ExpressiveStyle(Theme.getColor(Theme.key_dialogBackground, provider), Theme.getColor(Theme.key_featuredStickers_addButton));
+    }
+
     /** Dark media controls keep captions and icons readable over light and dark photos. */
     public static ExpressiveStyle media(Theme.ResourcesProvider provider) {
         return new ExpressiveStyle(0xff141418, Theme.getColor(Theme.key_featuredStickers_addButton, provider));

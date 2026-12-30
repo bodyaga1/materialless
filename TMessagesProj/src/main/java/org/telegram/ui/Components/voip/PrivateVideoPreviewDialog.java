@@ -2,6 +2,8 @@ package org.telegram.ui.Components.voip;
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import org.telegram.ui.Components.CubicBezierInterpolator;
 import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.Dialog;
@@ -57,10 +59,15 @@ public abstract class PrivateVideoPreviewDialog extends FrameLayout implements V
 
     private boolean isDismissed;
     private float outProgress;
+    private float materialProgress;
+    private ValueAnimator materialAnimator;
 
     private final MaterialCallStyle.Palette material = MaterialCallStyle.enabled() ? MaterialCallStyle.palette() : null;
     private FrameLayout materialPreview;
     private MaterialCallStyle.BroadcastHeader materialHeader;
+    private final MaterialCallStyle.PreviewReveal materialReveal = new MaterialCallStyle.PreviewReveal();
+
+    public void setPreviewOrigin(View origin) { materialReveal.origin = origin; }
     private final ViewPager viewPager;
     private final TextView positiveButton;
     private final LinearLayout titlesLayout;
@@ -85,7 +92,7 @@ public abstract class PrivateVideoPreviewDialog extends FrameLayout implements V
         titles = new TextView[needScreencast ? 3 : 2];
 
         if (material != null) {
-            addView(MaterialCallStyle.backdrop(context, material), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            addView(MaterialCallStyle.backdrop(context, material, true), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             materialPreview = MaterialCallStyle.broadcastPreview(context, 24);
             addView(materialPreview, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT,
                     Gravity.TOP, 12, 136 + AndroidUtilities.statusBarHeight / AndroidUtilities.density, 12, 196));
@@ -300,9 +307,13 @@ public abstract class PrivateVideoPreviewDialog extends FrameLayout implements V
                 }
             });
         }
-        setAlpha(0);
-        setTranslationX(AndroidUtilities.dp(32));
-        animate().alpha(1f).translationX(0).setDuration(150).start();
+        if (material != null) {
+            animateMaterialPreview(1f, null);
+        } else {
+            setAlpha(0);
+            setTranslationX(AndroidUtilities.dp(32));
+            animate().alpha(1f).translationX(0).setDuration(150).start();
+        }
 
         setWillNotDraw(false);
 
@@ -490,6 +501,28 @@ public abstract class PrivateVideoPreviewDialog extends FrameLayout implements V
         updateTitlesLayout();
     }
 
+    private void animateMaterialPreview(float target, Runnable onEnd) {
+        if (materialAnimator != null) materialAnimator.cancel();
+        materialAnimator = ValueAnimator.ofFloat(materialProgress, target);
+        materialAnimator.addUpdateListener(animation -> {
+            materialProgress = (float) animation.getAnimatedValue();
+            invalidate();
+        });
+        materialAnimator.setDuration(320);
+        materialAnimator.setInterpolator(CubicBezierInterpolator.DEFAULT);
+        if (onEnd != null) materialAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) { onEnd.run(); }
+        });
+        materialAnimator.start();
+    }
+
+    @Override protected void dispatchDraw(Canvas canvas) {
+        int save = canvas.save();
+        if (material != null) materialReveal.clip(this, canvas, materialProgress);
+        super.dispatchDraw(canvas);
+        canvas.restoreToCount(save);
+    }
+
     public void dismiss(boolean screencast, boolean apply) {
         if (isDismissed) {
             return;
@@ -497,6 +530,12 @@ public abstract class PrivateVideoPreviewDialog extends FrameLayout implements V
         isDismissed = true;
         saveLastCameraBitmap();
         onDismiss(screencast, apply);
+        if (material != null && !apply) {
+            animateMaterialPreview(0f, () -> {
+                if (getParent() != null) ((ViewGroup) getParent()).removeView(PrivateVideoPreviewDialog.this);
+            });
+            return;
+        }
         animate().alpha(0f).translationX(AndroidUtilities.dp(32)).setDuration(150).setListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {

@@ -102,7 +102,7 @@ public class CenteredProfileGeometryTest {
 
     def test_profile_gift_orbit_drag_transfers_impulse_and_stays_in_bounds(self):
         orbit = (JAVA / "org/telegram/ui/Stars/ProfileGiftOrbit.java").read_text(encoding="utf-8")
-        self.run_java("ProfileGiftOrbitTest", orbit.replace("package org.telegram.ui.Stars;", "") + """
+        self.run_java("ProfileGiftOrbitTest", orbit.replace("package org.telegram.ui.Stars;", "").replace("public final class ProfileGiftOrbit", "final class ProfileGiftOrbit") + """
 public class ProfileGiftOrbitTest {
     public static void main(String[] args) {
         ProfileGiftOrbit.Body held = new ProfileGiftOrbit.Body();

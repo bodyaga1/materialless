@@ -406,13 +406,13 @@ public final class BadgesRepository {
         SealShowcases.Choice choice = SealShowcases.choice(id);
         if (!SealShowcases.ready() || choice == null || !choice.orbit()) return Collections.emptyList();
         List<SupporterBadge> selected = SealShowcases.selectedOwned(owned, choice);
-        return Collections.unmodifiableList(new ArrayList<>(selected.subList(0, Math.min(3, selected.size()))));
+        return Collections.unmodifiableList(new ArrayList<>(selected.subList(0, Math.min(8, selected.size()))));
     }
 
     public synchronized List<SupporterBadge> showcaseOf(long id) {
         List<SupporterBadge> owned = collectionOf(id);
         if (!SealShowcases.ready()) return Collections.emptyList();
-        return SealShowcases.visible(owned, SealShowcases.effectiveChoice(id, owned));
+        return SealShowcases.visible(owned, SealShowcases.choice(id));
     }
 
     /** Up to four explicitly selected profile seals; the legacy default remains three. */

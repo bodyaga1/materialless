@@ -9,7 +9,6 @@ import android.graphics.RectF;
 import android.view.View;
 
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.Utilities;
 
 import java.io.InputStream;
@@ -42,7 +41,7 @@ final class ClaudeOrangeFrames {
         requested[index] = true;
         int token = generation;
         var assets = host.getContext().getApplicationContext().getAssets();
-        boolean low = SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_LOW;
+        boolean low = host instanceof SupporterSealView seal && seal.isMiniature();
         Utilities.globalQueue.postRunnable(() -> {
             Bitmap decoded = null;
             try (InputStream input = assets.open("seals/claude_orange_" + PITCH[index] + ".webp")) {
@@ -76,10 +75,19 @@ final class ClaudeOrangeFrames {
         return normalized < -12.5f ? 1 : normalized > 12.5f ? 2 : 0;
     }
 
-    void draw(Canvas canvas, float yaw, float pitch, float extent) {
+    private void setTarget(float extent) {
         float half = extent * .46f;
         target.set(host.getWidth() / 2f - half, host.getHeight() / 2f - half,
                 host.getWidth() / 2f + half, host.getHeight() / 2f + half);
+    }
+
+    void drawStatic(Canvas canvas,float extent) {
+        setTarget(extent);
+        if(front != null) canvas.drawBitmap(front,null,target,paint);
+    }
+
+    void draw(Canvas canvas, float yaw, float pitch, float extent) {
+        setTarget(extent);
         int frame = frame(yaw), row = pitchIndex(pitch);
         request(0);
         if (row != 0) request(row);

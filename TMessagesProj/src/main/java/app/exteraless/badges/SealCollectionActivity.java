@@ -42,6 +42,8 @@ public final class SealCollectionActivity extends BaseFragment {
     private boolean shownShowcaseReady;
     private boolean shownShowcaseEditable;
     private SealShowcases.Choice shownShowcase;
+    private TextView refreshButton, refreshStatus, countLabel, slotLabel, ownershipStatus, emptyLabel;
+    private final Runnable refreshListener = this::updateRefreshUi;
     private SealTransferUi transferUi;
     private NewYearClaims.State shownCampaignState;
     private List<SupporterBadge> shown = java.util.Collections.emptyList();
@@ -64,6 +66,8 @@ public final class SealCollectionActivity extends BaseFragment {
     @Override public boolean onFragmentCreate() {
         if (!super.onFragmentCreate()) return false;
         BadgesRepository.INSTANCE.addListener(listener);
+        SealShowcases.addListener(refreshListener);
+        SealTransferLedger.addListener(refreshListener);
         SealPreferences.refresh();
         SealShowcases.refresh();
         NewYearClaims.refresh();
@@ -74,7 +78,10 @@ public final class SealCollectionActivity extends BaseFragment {
 
     @Override public void onFragmentDestroy() {
         BadgesRepository.INSTANCE.removeListener(listener);
+        SealShowcases.removeListener(refreshListener);
+        SealTransferLedger.removeListener(refreshListener);
         content = null;
+        refreshButton = refreshStatus = countLabel = slotLabel = ownershipStatus = emptyLabel = null;
         super.onFragmentDestroy();
     }
 
@@ -120,8 +127,7 @@ public final class SealCollectionActivity extends BaseFragment {
         if (content == null || isFinished) return;
         TLRPC.User peer = peer();
         List<SupporterBadge> collection = peer == null ? java.util.Collections.emptyList()
-                : own() || SealShowcases.ready() && !SealShowcases.editable() ? BadgesRepository.INSTANCE.collectionOf(owner)
-                    : BadgesRepository.INSTANCE.showcaseOf(owner);
+                : own() ? BadgesRepository.INSTANCE.collectionOf(owner) : BadgesRepository.INSTANCE.showcaseOf(owner);
         SupporterBadge main = peer == null || !own() ? null : BadgesRepository.INSTANCE.firstCollectible(owner);
         SealShowcases.Choice showcaseChoice = SealShowcases.choice(owner);
         boolean showcaseReady = SealShowcases.ready();
@@ -132,7 +138,10 @@ public final class SealCollectionActivity extends BaseFragment {
         if (!force && collection.equals(shown) && Objects.equals(main, shownMain) && profile.equals(shownProfile)
                 && campaignState == shownCampaignState && transferReady == shownTransferReady
                 && shownShowcaseReady == showcaseReady && shownShowcaseEditable == showcaseEditable
-                && Objects.equals(shownShowcase, showcaseChoice)) return;
+                && Objects.equals(shownShowcase, showcaseChoice)) {
+            updateRefreshUi();
+            return;
+        }
         shownShowcase = showcaseChoice;
         shownShowcaseReady = showcaseReady;
         shownShowcaseEditable = showcaseEditable;
@@ -142,24 +151,30 @@ public final class SealCollectionActivity extends BaseFragment {
         shownMain = main;
         shownProfile = profile;
         content.removeAllViews();
+        refreshButton = refreshStatus = countLabel = slotLabel = ownershipStatus = emptyLabel = null;
         Context context = content.getContext();
         TextView heading = ExpressiveStyle.label(context, own() ? tr("Моя коллекция", "My collection")
                 : peer == null ? title() : UserObject.getUserName(peer), 26, colors.text, true);
         content.addView(heading, new LinearLayout.LayoutParams(-1, -2));
-        TextView count = ExpressiveStyle.label(context, peer != null && (!transferReady || !own() && !showcaseReady)
+        countLabel = ExpressiveStyle.label(context, peer != null && (!transferReady || !own() && !showcaseReady)
                 ? tr("Проверяем коллекцию…", "Checking collection…")
                 : own() ? collection.size() + " / " + SupporterBadge.Kind.values().length
                     + " · " + tr("Полученные печати", "Collected seals")
                     : collection.size() + " · " + tr("Печати на витрине", "Seals on showcase"), 15, colors.secondary, false);
-        content.addView(count, ExpressiveStyle.row(-1, -2, 0, 6));
+        content.addView(countLabel, ExpressiveStyle.row(-1, -2, 0, 6));
+        refreshButton = button(context, tr("Обновить витрину", "Refresh showcase"), false);
+        refreshButton.setOnClickListener(v -> refreshCollection());
+        content.addView(refreshButton, ExpressiveStyle.row(-1, -2, 0, 6));
+        refreshStatus = ExpressiveStyle.label(context, "", 13, colors.secondary, false);
+        content.addView(refreshStatus, ExpressiveStyle.row(-1, -2, 0, 8));
         if (own()) {
             TextView info = ExpressiveStyle.label(context, tr("В чатах видна главная печать. В профиле можно носить до четырёх одновременно. Выбирай кнопкой «В профиле». Выбор сохраняется для аккаунта.",
                     "Your main seal appears in chats. Wear up to four using the In profile button. Choices are saved for your account."), 14, colors.secondary, false);
             content.addView(info, ExpressiveStyle.row(-1, -2, 0, 10));
-            TextView slots = ExpressiveStyle.label(context, tr("В профиле: ", "In profile: ")
+            slotLabel = ExpressiveStyle.label(context, tr("В профиле: ", "In profile: ")
                     + (transferReady ? profile.size() + " / " + BadgesRepository.MAX_PROFILE_SEALS
                     : tr("проверяем…", "checking…")), 15, colors.text, true);
-            content.addView(slots, ExpressiveStyle.row(-1, -2, 0, 8));
+            content.addView(slotLabel, ExpressiveStyle.row(-1, -2, 0, 8));
             int rows = showcaseChoice == null ? 2 : showcaseChoice.rows();
             TextView showcase = button(context, tr("Настроить витрину", "Edit showcase") + " · "
                     + (showcaseChoice != null && showcaseChoice.hidden() ? tr("Скрыта", "Hidden")
@@ -169,12 +184,8 @@ public final class SealCollectionActivity extends BaseFragment {
         }
         if (SealTransferProof.configured() && peer != null) {
             if (!transferReady) {
-                content.addView(ExpressiveStyle.label(context, tr("Проверяем актуальное владение передаваемыми печатями. Они временно скрыты; сохранённый выбор не изменён.",
-                        "Verifying current ownership of transferable seals. They are temporarily hidden; saved choices have not changed."), 14, colors.secondary, false),
-                        ExpressiveStyle.row(-1, -2, 0, 10));
-                TextView retry = button(context, tr("Повторить проверку", "Retry ownership check"), false);
-                retry.setOnClickListener(v -> SealTransferLedger.refresh(true));
-                content.addView(retry, ExpressiveStyle.row(-1, -2, 0, 8));
+                ownershipStatus = ExpressiveStyle.label(context, "", 14, colors.secondary, false);
+                content.addView(ownershipStatus, ExpressiveStyle.row(-1, -2, 0, 10));
             }
             if (own() && transferUi != null) {
                 TextView gifts = button(context, tr("Подарки печатей", "Seal gifts"), false);
@@ -187,11 +198,8 @@ public final class SealCollectionActivity extends BaseFragment {
             addNewYearGift(context, campaignState);
         }
         if (collection.isEmpty()) {
-            content.addView(ExpressiveStyle.label(context, !own() && !showcaseReady
-                    ? tr("Загружаем витрину…", "Loading showcase…")
-                    : own() ? tr("Пока нет полученных печатей", "No seals collected yet")
-                    : tr("Витрина пуста", "Showcase is empty"), 18, colors.text, true),
-                    ExpressiveStyle.row(-1, -2, 0, 20));
+            emptyLabel = ExpressiveStyle.label(context, "", 18, colors.text, true);
+            content.addView(emptyLabel, ExpressiveStyle.row(-1, -2, 0, 20));
         } else {
             // Hero first, remaining seals in a compact two-column grid.
             addHero(context, main);
@@ -226,12 +234,62 @@ public final class SealCollectionActivity extends BaseFragment {
             catalog.setOnClickListener(v -> SupporterSheet.showCollection(this));
             content.addView(catalog, ExpressiveStyle.row(-1, -2, 0, 16));
         }
+        updateRefreshUi();
+    }
+
+    private void refreshCollection() {
+        if (isFinished || content == null) return;
+        // The old retry button only refreshed transfer proofs and left the
+        // actual public showcase and preference caches throttled.
+        SealShowcases.refresh(true);
+        SealPreferences.refresh(true);
+        BadgesRepository.INSTANCE.refresh(null);
+        SealTransferLedger.refresh(true);
+        if (own()) NewYearClaims.retry();
+    }
+
+    /** Status-only changes must not rebuild the 3D tiles or restart their animations. */
+    private void updateRefreshUi() {
+        if (content == null || refreshButton == null || isFinished) return;
+        SealShowcases.State state = SealShowcases.state();
+        boolean refreshing = state == SealShowcases.State.LOADING;
+        boolean failed = state == SealShowcases.State.FAILED;
+        boolean hasShowcase = SealShowcases.ready();
+        boolean ownershipFailed = SealTransferLedger.readFailed();
+        refreshButton.setEnabled(!refreshing);
+        refreshButton.setText(refreshing ? tr("Обновляем витрину…", "Refreshing showcase…")
+                : tr("Обновить витрину", "Refresh showcase"));
+        refreshStatus.setVisibility(refreshing || failed ? View.VISIBLE : View.GONE);
+        refreshStatus.setText(failed ? hasShowcase
+                ? tr("Не удалось обновить. Показаны последние подтверждённые настройки.",
+                    "Refresh failed. Showing the last confirmed settings.")
+                : tr("Не удалось загрузить витрину. Проверь подключение и повтори.",
+                    "Could not load the showcase. Check your connection and retry.")
+                : tr("Получаем актуальные настройки витрины…", "Getting current showcase settings…"));
+        if (ownershipStatus != null) ownershipStatus.setText(ownershipFailed
+                ? tr("Не удалось подтвердить владение передаваемыми печатями. Они временно скрыты. Повтори проверку кнопкой выше.",
+                    "Could not verify ownership of transferable seals. They remain hidden. Retry using the button above.")
+                : tr("Проверяем актуальное владение передаваемыми печатями. Они временно скрыты; сохранённый выбор не изменён.",
+                    "Verifying current ownership of transferable seals. They are temporarily hidden; saved choices have not changed."));
+        if (peer() != null && countLabel != null && (!shownTransferReady || !own() && !hasShowcase))
+            countLabel.setText(!shownTransferReady && ownershipFailed ? tr("Владение не подтверждено", "Ownership not verified")
+                    : !own() && !hasShowcase && failed ? tr("Витрина недоступна", "Showcase unavailable")
+                    : tr("Проверяем коллекцию…", "Checking collection…"));
+        if (slotLabel != null && !shownTransferReady)
+            slotLabel.setText(tr("В профиле: ", "In profile: ") + (ownershipFailed ? tr("не подтверждено", "not verified") : tr("проверяем…", "checking…")));
+        if (emptyLabel != null)
+            emptyLabel.setText(!own() && !hasShowcase ? failed ? tr("Витрина недоступна", "Showcase unavailable")
+                    : tr("Загружаем витрину…", "Loading showcase…")
+                    : !shownTransferReady ? ownershipFailed ? tr("Не удалось проверить печати", "Could not verify seals")
+                        : tr("Проверяем печати…", "Checking seals…")
+                    : own() ? tr("Пока нет полученных печатей", "No seals collected yet")
+                    : tr("Витрина пуста", "Showcase is empty"));
     }
 
     private void editShowcase() {
         if (isFinished || busy || !own() || peer() == null || getParentActivity() == null || !transferReadyForChoice()) return;
         if (!SealShowcases.editable()) {
-            SealShowcases.refresh(true);
+            refreshCollection();
             showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
                     .setTitle(tr("Витрина пока недоступна", "Showcase is not available yet"))
                     .setMessage(tr("Проверь подключение и повтори попытку. Твой выбор не изменён.",
@@ -281,8 +339,8 @@ public final class SealCollectionActivity extends BaseFragment {
                 redraw[0].run();
             });
             editor.addView(orbitChoice, ExpressiveStyle.row(-1, -2, 0, 8));
-            editor.addView(ExpressiveStyle.label(context, tr("Первые три выбранные печати будут вращаться вокруг аватара. Эта настройка не зависит от видимости витрины.",
-                    "The first three selected seals will orbit your avatar. This setting is independent of showcase visibility."), 14, colors.secondary, false),
+            editor.addView(ExpressiveStyle.label(context, tr("До восьми выбранных печатей будут летать вокруг аватара. Их можно перетягивать. Эта настройка не зависит от видимости витрины.",
+                    "Up to eight selected seals will fly around your avatar. You can drag them. This setting is independent of showcase visibility."), 14, colors.secondary, false),
                     ExpressiveStyle.row(-1, -2, 4, 8));
             LinearLayout rowOptions = new LinearLayout(context);
             for (int i = 1; i <= 2; i++) {
@@ -534,7 +592,10 @@ public final class SealCollectionActivity extends BaseFragment {
         SealTransferLedger.refresh(true);
         if (getParentActivity() != null) showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
                 .setTitle(tr("Проверка владения", "Checking ownership"))
-                .setMessage(tr("Подожди подтверждения владения печатями. Твой выбор сохранён.", "Wait for seal ownership verification. Your choices are preserved."))
+                .setMessage(SealTransferLedger.readFailed()
+                        ? tr("Не удалось подтвердить владение. Проверь подключение и повтори. Твой выбор сохранён.",
+                            "Ownership verification failed. Check your connection and retry. Your choices are preserved.")
+                        : tr("Подожди подтверждения владения печатями. Твой выбор сохранён.", "Wait for seal ownership verification. Your choices are preserved."))
                 .setPositiveButton("OK", null).create());
         return false;
     }

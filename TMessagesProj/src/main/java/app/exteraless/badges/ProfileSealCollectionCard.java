@@ -27,6 +27,8 @@ public final class ProfileSealCollectionCard extends LinearLayout {
     private final LinearLayout card;
     private final SealPreview seals;
     private final TextView subtitle;
+    private String confirmedSubtitle;
+    private final Runnable refreshListener = this::updateStatus;
 
     public ProfileSealCollectionCard(Context context, Theme.ResourcesProvider provider, boolean material) {
         super(context);
@@ -69,12 +71,11 @@ public final class ProfileSealCollectionCard extends LinearLayout {
         BadgesRepository repo = BadgesRepository.INSTANCE;
         SealShowcases.Choice choice = SealShowcases.choice(owner);
         List<SupporterBadge> visible = repo.showcaseOf(owner);
-        subtitle.setText(!repo.transferOwnershipReady() || !repo.showcaseReady()
-                ? tr("Проверяем коллекцию…", "Checking collection…")
-                : choice == null ? collection.size() + " / " + SupporterBadge.Kind.values().length
+        confirmedSubtitle = choice == null ? collection.size() + " / " + SupporterBadge.Kind.values().length
                     + " · " + (main == null ? tr("Коллекционные печати", "Collectible seals") : SupporterSheet.kindName(main.kind))
                 : visible.isEmpty() ? tr("Печати не выбраны", "No seals selected")
-                : visible.size() + " · " + tr("Печати на витрине", "Seals on showcase"));
+                : visible.size() + " · " + tr("Печати на витрине", "Seals on showcase");
+        updateStatus();
         for (SupporterBadge badge : visible) {
             ImageView image = new ImageView(getContext());
             image.setImageBitmap(SupporterSealDrawable.artwork(getContext(), badge.kind));
@@ -84,6 +85,34 @@ public final class ProfileSealCollectionCard extends LinearLayout {
         }
         seals.setVisibility(visible.isEmpty() ? GONE : VISIBLE);
         card.setOnClickListener(v -> open.run());
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        SealShowcases.addListener(refreshListener);
+        SealTransferLedger.addListener(refreshListener);
+        updateStatus();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        SealShowcases.removeListener(refreshListener);
+        SealTransferLedger.removeListener(refreshListener);
+        super.onDetachedFromWindow();
+    }
+
+    /** Update only the caption, keeping the previous verified thumbnails in place. */
+    private void updateStatus() {
+        if (confirmedSubtitle == null) return;
+        BadgesRepository repo = BadgesRepository.INSTANCE;
+        if (!repo.transferOwnershipReady() || !repo.showcaseReady()) {
+            subtitle.setText(SealTransferLedger.readFailed() || SealShowcases.state() == SealShowcases.State.FAILED
+                    ? tr("Не удалось обновить коллекцию", "Could not refresh collection")
+                    : tr("Проверяем коллекцию…", "Checking collection…"));
+        } else {
+            subtitle.setText(SealShowcases.state() == SealShowcases.State.FAILED
+                    ? confirmedSubtitle + " · " + tr("Не обновлено", "Not updated")
+                    : confirmedSubtitle);
+        }
     }
 
     /** Keep every thumbnail visible, balancing rows instead of clipping a fixed-width strip. */

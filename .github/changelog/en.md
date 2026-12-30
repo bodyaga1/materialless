@@ -1,3 +1,43 @@
+## 1.9.4 v22
+
+**Profiles and seals**
+- Fixed endless showcase refresh: manual retries refresh the data, while failures and timeouts no longer leave the screen loading indefinitely.
+- Up to eight selected seals around the avatar use the existing NFT gift physics, including finger dragging, collisions, elastic wall bounces, rotation and individual particles.
+- Claude Orange now renders continuously on the GPU at full size with the original geometry, materials and textures. Removed grain from the previous renders, improved interactive rotation and refreshed miniature previews.
+
+**Chats and stories**
+- New actions in the profile and chat selection menus can be selected by holding the three-dot button and dragging to an action.
+- Restored the mute indicator next to the chat title and gave the community arrow a distinct theme-colored expressive shape.
+- Story access settings, including the album variant, use theme-aware Material 3 Expressive styling without changing visibility rules.
+
+**Calls**
+- The screen sharing backdrop shape is centered and remains visible behind both camera previews.
+- The personal-call participant picker matches the group-call style; speaker, camera and microphone controls use the selected icon pack, and the camera has a single strike-through.
+- The muted microphone banner uses theme colors; the broadcast preview smoothly expands from the camera button and returns to it when dismissed.
+- The connection status pill morphs smoothly and fits the timer and network icon during an active call.
+
+- Android build code 1383; Stable remains unchanged. No additional Worker deployment is required.
+
+## 1.9.4-beta.22
+
+**Profiles and seals**
+- Fixed endless showcase refresh: manual retries refresh the data, while failures and timeouts no longer leave the screen loading indefinitely.
+- Up to eight selected seals around the avatar use the existing NFT gift physics, including finger dragging, collisions, elastic wall bounces, rotation and individual particles.
+- Claude Orange now renders continuously on the GPU at full size with the original geometry, materials and textures. Removed grain from the previous renders, improved interactive rotation and refreshed miniature previews.
+
+**Chats and stories**
+- New actions in the profile and chat selection menus can be selected by holding the three-dot button and dragging to an action.
+- Restored the mute indicator next to the chat title and gave the community arrow a distinct theme-colored expressive shape.
+- Story access settings, including the album variant, use theme-aware Material 3 Expressive styling without changing visibility rules.
+
+**Calls**
+- The screen sharing backdrop shape is centered and remains visible behind both camera previews.
+- The personal-call participant picker matches the group-call style; speaker, camera and microphone controls use the selected icon pack, and the camera has a single strike-through.
+- The muted microphone banner uses theme colors; the broadcast preview smoothly expands from the camera button and returns to it when dismissed.
+- The connection status pill morphs smoothly and fits the timer and network icon during an active call.
+
+- Android build code 1383; Stable remains unchanged. No additional Worker deployment is required.
+
 ## 1.9.4 v21
 
 **Profiles and seals**

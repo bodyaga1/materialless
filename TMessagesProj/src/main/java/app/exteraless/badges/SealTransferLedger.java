@@ -9,6 +9,7 @@ import org.telegram.messenger.UserConfig;
 import app.exteraless.premium.SharedLocalPremium;
 
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 
 /** Only an unexpired, signed proof for the exact official catalogue conveys ownership. */
@@ -25,6 +26,17 @@ final class SealTransferLedger {
     private static long nextCheck, scheduledAt = Long.MAX_VALUE, lastCatalogueAttempt = -1;
     private static int failures;
     private static boolean loading, catalogueLoading;
+    private static volatile boolean readFailed;
+    private static final CopyOnWriteArrayList<Runnable> listeners = new CopyOnWriteArrayList<>();
+    static boolean readFailed() { return readFailed; }
+    static void addListener(Runnable listener) { listeners.addIfAbsent(listener); }
+    static void removeListener(Runnable listener) { listeners.remove(listener); }
+    private static void setReadFailed(boolean failed) {
+        if (failed == readFailed) return;
+        readFailed = failed;
+        for (Runnable listener : listeners) listener.run();
+    }
+
     private static String requestedCatalogue = "";
 
     private static final class Verified {
@@ -82,6 +94,7 @@ final class SealTransferLedger {
         loading = false;
         long now = SystemClock.elapsedRealtime();
         Verified value = current;
+        setReadFailed(!ready);
         if (ready && value != null && value.valid(now)) {
             failures = 0;
             nextCheck = Math.max(now + RETRY_MS, Math.min(now + MAX_REFRESH_MS, value.validUntil - RENEW_AHEAD_MS));
@@ -135,6 +148,7 @@ final class SealTransferLedger {
             if (BadgesRepository.INSTANCE.transferOwnershipReady()) {
                 requestedCatalogue = "";
                 failures = 0;
+                setReadFailed(false);
             }
             // A newer proof may have arrived while GitHub was responding.
             Verified value = current;
@@ -198,7 +212,10 @@ final class SealTransferLedger {
                 // Do not continue attributing ownership from an older catalogue
                 // once a signed proof reveals that it is no longer current.
                 if (!matches) requestCatalogue(proof);
-                else requestedCatalogue = "";
+                else {
+                    requestedCatalogue = "";
+                    setReadFailed(false);
+                }
                 AndroidUtilities.runOnUIThread(() -> {
                     expire(value);
                     if (current == null) refreshOnUi(false);

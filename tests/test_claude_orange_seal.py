@@ -32,7 +32,8 @@ def test_uploaded_model_is_byte_identical_and_angles_complete():
 
 def test_claude_bypasses_cookie_mesh_and_uses_existing_particles():
     view = (BADGES / "SupporterSealView.java").read_text()
-    assert "if (claudeFrames != null) {\n            claudeFrames.draw(canvas, yaw, pitch, extent);\n            return;" in view
+    assert "if (claudeFrames != null)" in view and "claudeFrames.draw(canvas, yaw, pitch, extent);" in view
+    assert "claudeModel.pose(yaw, pitch)" in view and "claudeFrames.drawStatic(canvas, extent)" in view
     assert view.index("} else drawParticles(canvas);") < view.index("claudeFrames.draw(canvas")
     assert "claudeFrames == null && (number != null" in view
     assert "case CLAUDE_ORANGE" in (BADGES / "SupporterSealDrawable.java").read_text()

@@ -136,7 +136,8 @@ def test_pending_proof_preserves_collection_entry_without_claiming_count(tmp_pat
     profile = (JAVA / 'org/telegram/ui/ProfileActivity.java').read_text()
     screen = (JAVA / 'app/exteraless/badges/SealCollectionActivity.java').read_text()
     bind = java_block(CARD, 'public void bind(')
-    assert 'transferOwnershipReady()' in bind and 'Проверяем коллекцию…' in bind
+    status = java_block(CARD, 'private void updateStatus()')
+    assert 'transferOwnershipReady()' in status and 'Проверяем коллекцию…' in status
     assert 'peer != null && (!transferReady || !own() && !showcaseReady)' in screen and 'Проверяем коллекцию…' in screen
     method = java_block(profile, 'private boolean shouldShowSealCollection(').replace('app.exteraless.badges.BadgesRepository', 'BadgesRepository')
     javac, java = shutil.which('javac'), shutil.which('java')
@@ -242,7 +243,7 @@ def test_showcase_editor_stages_until_explicit_save_and_preserves_backup_seed():
     assert chooser.index('currentAccount != account || !own()') < chooser.index('SealShowcases.select(account')
     assert 'repo.showcaseOf(owner)' in bind
     render = java_block(screen, "private void render(boolean force)")
-    assert 'own() || SealShowcases.ready() && !SealShowcases.editable() ? BadgesRepository.INSTANCE.collectionOf(owner)' in render
+    assert 'own() ? BadgesRepository.INSTANCE.collectionOf(owner) : BadgesRepository.INSTANCE.showcaseOf(owner)' in render
     assert 'BadgesRepository.INSTANCE.showcaseOf(owner)' in render
     assert 'SupporterBadge main = peer == null || !own() ? null' in render
 
@@ -299,7 +300,10 @@ class ShowcaseChoice {
         SealShowcases.current = new Choice(1,reordered,true,false);
         check(repo.orbitSealsOf(1).isEmpty());
         SealShowcases.current = new Choice(1,reordered,true,true);
-        check(repo.orbitSealsOf(1).equals(reordered.subList(0,3)));
+        check(repo.orbitSealsOf(1).equals(reordered));
+        SealShowcases.current = new Choice(2,owned,true,true);
+        check(repo.orbitSealsOf(1).equals(owned.subList(0,8)));
+        SealShowcases.current = new Choice(1,reordered,true,true);
         repo.ownerSeals=reduced;
         check(repo.orbitSealsOf(1).equals(List.of(owned.get(7),owned.get(2),owned.get(0))));
         SealShowcases.ready=false;
