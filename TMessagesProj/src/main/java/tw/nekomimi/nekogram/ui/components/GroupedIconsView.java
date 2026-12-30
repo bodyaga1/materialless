@@ -9,6 +9,7 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -56,6 +57,28 @@ public class GroupedIconsView extends FrameLayout {
         IconRow(Context context, boolean expressive) {
             super(context);
             this.expressive = expressive;
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            super.onLayout(changed, left, top, right, bottom);
+            int count = getChildCount();
+            int width = right - left;
+            int used = 0;
+            for (int i = 0; i < count; i++) {
+                used += getChildAt(i).getMeasuredWidth();
+            }
+            int free = width - used;
+            if (count == 0 || free < 0) return;
+            // Equal gaps, including the two edges, even when the menu grows for longer labels.
+            boolean rtl = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            int occupied = 0;
+            for (int i = 0; i < count; i++) {
+                View child = getChildAt(rtl ? count - 1 - i : i);
+                int x = occupied + Math.round(free * (i + 1f) / (count + 1));
+                child.offsetLeftAndRight(x - child.getLeft());
+                occupied += child.getMeasuredWidth();
+            }
         }
 
         @Override

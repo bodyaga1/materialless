@@ -1,5 +1,9 @@
 """Collection entry points keep issued seals separate from the public preference."""
 from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
 from java_source import java_block
 
 JAVA = Path(__file__).resolve().parents[1] / "TMessagesProj/src/main/java"
@@ -57,31 +61,135 @@ def test_collection_uses_the_same_edge_to_edge_glass_host_as_stats():
     assert 'content.setPadding(dp(16), dp(8), dp(16), dp(16))' in view
 
 
-def test_collection_tiles_keep_buttons_on_the_same_baseline():
+def test_collection_tiles_keep_actions_immediately_after_date():
     screen = (JAVA / "app/exteraless/badges/SealCollectionActivity.java").read_text()
     render = java_block(screen, "private void render(boolean force)")
     tile = java_block(screen, "private LinearLayout makeTile(")
-    assert 'new LinearLayout.LayoutParams(0, -1, 1)' in render
+    assert 'new SealGridRow(context)' in render
+    assert 'new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1)' in render
     assert 'if (!main) name.setMinLines(2)' in tile
-    assert tile.index('new LinearLayout.LayoutParams(0, 0, 1f)') < tile.index('TextView details = button')
+    assert 'new LinearLayout.LayoutParams(0, 0, 1f)' not in tile
+    assert tile.index('tile.addView(date,') < tile.index('TextView details = button')
+    assert 'tile.addView(details, ExpressiveStyle.row(-1, -2, 0, 10))' in tile
     assert "✓" not in tile
     assert 'profile.setSelected(inProfile)' in tile and 'toggleProfile(badge)' in tile
     assert 'tr("В профиле", "In profile")' in tile
     assert 'profile.setContentDescription(inProfile ? tr("Убрать из профиля"' in tile
 
 
-def test_unpaired_received_seal_does_not_collapse_under_scroll_measurement():
+def test_unpaired_received_seal_preserves_half_width_without_stretching():
     screen = (JAVA / "app/exteraless/badges/SealCollectionActivity.java").read_text()
     render = java_block(screen, "private void render(boolean force)")
     lone = java_block(render, "if (row != null && row.getChildCount() == 1)")
-    # Horizontal LinearLayout ignores MATCH_PARENT child height in a wrap-content
-    # row when a zero-height sibling isn't MATCH_PARENT. The unpaired tile must
-    # contribute its measured height, and the empty placeholder preserves width.
-    assert "tileParams.height = LinearLayout.LayoutParams.WRAP_CONTENT;" in lone
-    assert lone.index("tile.setLayoutParams(tileParams)") < lone.index("row.addView(new View(context), spacer)")
     assert "new LinearLayout.LayoutParams(0, 0, 1)" in lone
-    # The seasonal offer remains the first card, above the owned collection.
+    assert "spacer.setMarginStart(dp(8))" in lone
+    assert "row.addView(new View(context), spacer)" in lone
+    assert "tileParams.height" not in lone
     assert render.index("addNewYearGift(context, campaignState)") < render.index("addHero(context, main)")
+
+
+def test_grid_row_measures_natural_height_even_when_scroll_remeasures(tmp_path):
+    java = shutil.which("java")
+    javac = shutil.which("javac")
+    if not java or not javac:
+        pytest.skip("JDK required")
+    source = (JAVA / "app/exteraless/badges/SealCollectionActivity.java").read_text()
+    row = java_block(source, "private static final class SealGridRow")
+    probe = tmp_path / "GridRowProbe.java"
+    probe.write_text("""
+import java.util.*;
+class GridRowProbe {
+    static final class Context {}
+    static class MeasureSpec {
+        static final int UNSPECIFIED=0, EXACTLY=1, AT_MOST=2;
+        static int makeMeasureSpec(int size,int mode){return size*4+mode;}
+        static int getMode(int spec){return spec%4;}
+        static int getSize(int spec){return spec/4;}
+    }
+    static class View {
+        static final int VISIBLE=0,GONE=8;
+        static class LayoutParams {int height=-2;}
+        int width,height,naturalHeight,visibility=VISIBLE;
+        final LayoutParams lp=new LayoutParams();
+        View(int naturalHeight){this.naturalHeight=naturalHeight;}
+        int getVisibility(){return visibility;}
+        LayoutParams getLayoutParams(){return lp;}
+        int getMeasuredWidth(){return width;}
+        int getMeasuredHeight(){return height;}
+        void measure(int widthSpec,int heightSpec){
+            width=MeasureSpec.getSize(widthSpec);
+            height=MeasureSpec.getMode(heightSpec)==MeasureSpec.EXACTLY?MeasureSpec.getSize(heightSpec):naturalHeight;
+        }
+    }
+    static class LinearLayout extends View {
+        static final int HORIZONTAL=0;
+        final ArrayList<View> children=new ArrayList<>();
+        boolean baseline=true;
+        int measuredMode;
+        LinearLayout(Context c){super(0);}
+        void setOrientation(int o){if(o!=HORIZONTAL)throw new AssertionError();}
+        void setBaselineAligned(boolean b){baseline=b;}
+        int getChildCount(){return children.size();}
+        View getChildAt(int i){return children.get(i);}
+        protected void onMeasure(int ws,int hs){
+            measuredMode=MeasureSpec.getMode(hs);
+            width=MeasureSpec.getSize(ws);height=0;
+            // Horizontal weighted children are assigned their column width by
+            // the platform. This stub models natural child measurement only;
+            // the subclass being exercised is the actual production code.
+            for(View v:children)if(v.visibility!=GONE){
+                v.measure(MeasureSpec.makeMeasureSpec((width-8)/2,MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
+                height=Math.max(height,v.height);
+            }
+            if(measuredMode==MeasureSpec.EXACTLY)height=MeasureSpec.getSize(hs);
+        }
+    }
+""" + row + """
+    static void check(boolean b){if(!b)throw new AssertionError();}
+    public static void main(String[] args){
+        // empty, one with placeholder, pairs of unequal titles, huge fonts,
+        // narrow and wide layouts, both measurement passes of fillViewport.
+        for(int w:new int[]{240,320,400,768})for(int count=0;count<=2;count++)
+        for(int natural:new int[]{180,310,495})for(int mode=0;mode<=2;mode++){
+            SealGridRow row=new SealGridRow(new Context());
+            if(count>0)row.children.add(new View(natural));
+            if(count==1){View spacer=new View(0);spacer.lp.height=0;row.children.add(spacer);}
+            if(count==2)row.children.add(new View(natural+73));
+            row.onMeasure(MeasureSpec.makeMeasureSpec(w,1),MeasureSpec.makeMeasureSpec(900,mode));
+            check(!row.baseline&&row.measuredMode==MeasureSpec.UNSPECIFIED);
+            int expected=count==0?0:count==1?natural:natural+73;
+            check(row.height==expected);
+            if(count>0)check(row.children.get(0).height==expected);
+            if(count==1)check(row.children.get(1).height==0);
+            if(count==2)check(row.children.get(1).height==expected);
+            row.onMeasure(MeasureSpec.makeMeasureSpec(w,1),MeasureSpec.makeMeasureSpec(2000,1));
+            check(row.height==expected);
+        }
+    }
+}
+""", encoding="utf-8")
+    subprocess.run([javac, "-d", str(tmp_path), str(probe)], check=True)
+    subprocess.run([java, "-ea", "-cp", str(tmp_path), "GridRowProbe"], check=True)
+
+
+def test_refresh_has_a_fixed_single_status_row_and_accessible_retry():
+    screen = (JAVA / "app/exteraless/badges/SealCollectionActivity.java").read_text()
+    render = java_block(screen, "private void render(boolean force)")
+    row = java_block(screen, "private void addRefreshRow(")
+    update = java_block(screen, "private void updateRefreshUi()")
+    assert render.count("addRefreshRow(context)") == 1
+    assert "refreshStatus.setMinLines(statusLines)" in row
+    assert "refreshStatus.setMaxLines(statusLines)" in row
+    assert "new LinearLayout.LayoutParams(dp(48), dp(48))" in row
+    assert "action.setMarginStart(dp(8))" in row
+    assert "refreshButton.setOnClickListener(v -> refreshCollection())" in row
+    assert "refreshStatus.setVisibility" not in update
+    assert "refreshStatus.setContentDescription(status)" in update
+    assert "refreshButton.setEnabled(!refreshing)" in update
+    assert "SealShowcases.State.FAILED" in update and "last confirmed data" in update
+    assert "Ownership not verified" in update and "Checking ownership" in update
+    assert "removeAllViews" not in update and "render(" not in update
 
 
 def test_new_year_gift_claim_uses_verified_session_and_reveal():

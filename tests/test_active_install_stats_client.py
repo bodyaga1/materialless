@@ -22,12 +22,21 @@ public class Harness {
     public static void main(String[] args) {
         long t = 1000000000L;
         InstallStatsState s = InstallStatsState.fresh();
-        check(s.consent == -1 && s.id == null && !s.prompted, "fresh denied");
+        check(s.consent == -1 && s.id == null && s.needsConsentPrompt(), "fresh denied");
         check(!s.eligible(t, true), "no unconsented traffic");
-        s = s.prompt();
-        check(s.prompted && s.consent == -1 && s.id == null, "prompt grants nothing");
+        check(s.needsConsentPrompt() && s.consent == -1 && s.id == null, "prompting grants nothing");
+        InstallStatsState legacyGrant = new InstallStatsState(1, 0, "legacy", t, t);
+        check(legacyGrant.needsConsentPrompt(), "existing participants see updated information once");
+        InstallStatsState confirmed = legacyGrant.grant("unused");
+        check(!confirmed.needsConsentPrompt() && confirmed.id.equals("legacy") && confirmed.success == t && confirmed.attempt == t,
+              "existing grant is preserved; no new id or timing reset");
+        InstallStatsState legacyDecline = new InstallStatsState(0, 0, null, 0, 0);
+        check(legacyDecline.needsConsentPrompt() && !legacyDecline.eligible(t, true), "existing refusal stays off pending choice");
+        check(!legacyDecline.decline().needsConsentPrompt() && legacyDecline.decline().id == null, "explicit refusal records prompt without generating id");
+        check(legacyGrant.decline().pending() && !legacyGrant.decline().needsConsentPrompt(), "refusal revokes existing grant and records choice");
+        check(legacyGrant.revoked().complete(true, "legacy", t).needsConsentPrompt(), "recovery of legacy pending deletion is not a new choice");
         s = s.grant("old");
-        check(s.consent == 1 && s.eligible(t, true), "grant");
+        check(s.consent == 1 && s.eligible(t, true) && !s.needsConsentPrompt(), "grant");
         check(!s.eligible(t, false), "no background");
         s = s.attempted(t);
         check(!s.eligible(t + 100, true), "bounded retry");
@@ -82,7 +91,8 @@ public class Harness {
             'response.code() != 200',
             "output.size() + read > MAX_RESPONSE",
             "if (!isAvailable() || !load()) return false;",
-            "if (!isAvailable() || countsQueued)",
+            "countsCallbacks.add(callback)",
+            "if (countsQueued) return;",
             "if (dirty || !foreground",
             "state.complete(deletion, id",
             "heartbeatCall.cancel()",

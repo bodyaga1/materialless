@@ -1,6 +1,7 @@
 package app.exteraless.stats;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.util.AtomicFile;
 
 import org.json.JSONObject;
@@ -16,6 +17,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -54,6 +56,10 @@ public final class ActiveInstallStats {
     private static File revocation;
     private static InstallStatsState state;
     private static boolean dirty, foreground, queued, countsQueued;
+    private static final long COUNTS_TTL_MS = TimeUnit.MINUTES.toMillis(5);
+    private static final ArrayList<Consumer<Counts>> countsCallbacks = new ArrayList<>();
+    private static Counts cachedCounts;
+    private static long countsFetchedAt;
     private static Call heartbeatCall;
 
     private ActiveInstallStats() {}
@@ -84,10 +90,9 @@ public final class ActiveInstallStats {
         }
     }
 
-    public static boolean claimPrompt() {
+    public static boolean needsConsentPrompt() {
         synchronized (LOCK) {
-            if (!isAvailable() || !load() || state.consent != -1 || state.prompted) return false;
-            return save(state.prompt());
+            return isAvailable() && load() && state.needsConsentPrompt();
         }
     }
 
@@ -107,6 +112,8 @@ public final class ActiveInstallStats {
                     // The old consent is already declined before the barrier can be removed.
                     if (revocation.exists() && !revocation.delete()) return false;
                     if (!save(state.grant(newId()))) return false;
+                } else if (state.needsConsentPrompt() && !save(state.grant(state.id))) {
+                    return false;
                 }
             } else {
                 // In-memory revocation is immediate, including if disk is temporarily unavailable.
@@ -180,16 +187,19 @@ public final class ActiveInstallStats {
             if (consent < -1 || consent > 1 || (id != null && !ID.matcher(id).matches())
                     || (consent == 1 && id == null) || (consent == -1 && id != null)
                     || success < 0 || attempt < 0) return false;
-            state = new InstallStatsState(consent, json.getBoolean("prompted"), id, success, attempt);
+            // The old prompted flag was set before the sheet actually appeared.
+            // Every legacy installation is offered the current consent text once.
+            int promptVersion = json.optInt("promptVersion", 0);
+            state = new InstallStatsState(consent, Math.max(0, promptVersion), id, success, attempt);
             if (revocation.exists() && state.consent != 0) {
-                state = state.decline();
+                state = state.revoked();
                 dirty = true;
                 save(state);
             }
             return true;
         } catch (FileNotFoundException ignored) {
             if (file.getBaseFile().exists()) return false;
-            state = revocation.exists() ? InstallStatsState.fresh().decline() : InstallStatsState.fresh();
+            state = revocation.exists() ? InstallStatsState.fresh().revoked() : InstallStatsState.fresh();
             return true;
         } catch (Exception ignored) {
             // Invalid or inaccessible state cannot authorize transmission.
@@ -202,7 +212,8 @@ public final class ActiveInstallStats {
         try {
             JSONObject json = new JSONObject()
                     .put("origin", ORIGIN).put("consent", next.consent)
-                    .put("prompted", next.prompted).put("id", next.id == null ? JSONObject.NULL : next.id)
+                    .put("prompted", next.promptVersion > 0).put("promptVersion", next.promptVersion)
+                    .put("id", next.id == null ? JSONObject.NULL : next.id)
                     .put("success", next.success).put("attempt", next.attempt);
             byte[] data = json.toString().getBytes(StandardCharsets.UTF_8);
             out = file.startWrite();
@@ -310,12 +321,29 @@ public final class ActiveInstallStats {
         }
     }
 
+    /** Public aggregate only, never persisted or associated with an installation/account. */
+    public static Counts cachedCounts() {
+        synchronized (LOCK) { return cachedCounts; }
+    }
+
     public static void fetchCounts(Consumer<Counts> callback) {
+        fetchCounts(false, callback);
+    }
+
+    public static void fetchCounts(boolean force, Consumer<Counts> callback) {
         synchronized (LOCK) {
-            if (!isAvailable() || countsQueued) {
+            if (!isAvailable()) {
                 AndroidUtilities.runOnUIThread(() -> callback.accept(null));
                 return;
             }
+            if (!countsQueued && !force && cachedCounts != null
+                    && SystemClock.elapsedRealtime() - countsFetchedAt < COUNTS_TTL_MS) {
+                Counts result = cachedCounts;
+                AndroidUtilities.runOnUIThread(() -> callback.accept(result));
+                return;
+            }
+            countsCallbacks.add(callback);
+            if (countsQueued) return;
             countsQueued = true;
         }
         WORKER.execute(() -> {
@@ -331,9 +359,20 @@ public final class ActiveInstallStats {
                 }
             } catch (Exception ignored) {
             } finally {
-                synchronized (LOCK) { countsQueued = false; }
+                ArrayList<Consumer<Counts>> callbacks;
+                synchronized (LOCK) {
+                    if (counts != null) {
+                        cachedCounts = counts;
+                        countsFetchedAt = SystemClock.elapsedRealtime();
+                    }
+                    countsQueued = false;
+                    callbacks = new ArrayList<>(countsCallbacks);
+                    countsCallbacks.clear();
+                }
                 Counts result = counts;
-                AndroidUtilities.runOnUIThread(() -> callback.accept(result));
+                AndroidUtilities.runOnUIThread(() -> {
+                    for (Consumer<Counts> listener : callbacks) listener.accept(result);
+                });
             }
         });
     }

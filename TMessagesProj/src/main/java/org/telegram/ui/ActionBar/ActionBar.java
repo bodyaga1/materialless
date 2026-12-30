@@ -3274,7 +3274,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 final float cx = menu.getX() + item.getX() + item.getWidth() / 2f;
                 final int radius = menuPillRadius(item.getWidth());
                 separateCx[separateCount] = cx;
-                separateAlpha[separateCount] = item == openMenuItem ? 0f : item.getAlpha();
+                separateAlpha[separateCount] = item == openMenuItem && openMenuOverlay != null
+                        && openMenuOverlay.takesAnchorSurface() ? 0f : item.getAlpha();
                 separateRadius[separateCount] = radius;
                 separateMinLeft = Math.min(separateMinLeft, Math.round(cx) - radius - p);
                 separateCount++;
@@ -3408,11 +3409,12 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         final boolean groupHeaderButtons = groupChatHeaderActions || app.exteraless.features.BuiltInFeatures.groupHeaderButtons();
         if (groupHeaderButtons) headerButtonPills.reset();
         if (separate && !suppressIdlePills) {
-            final float hasItems = animatorHasMenuItems.getFloatValue();
             for (int i = 0; i < separateCount; i++) {
                 final int cx = Math.round(separateCx[i]);
                 final int radius = separateRadius[i];
-                float alpha = separateAlpha[i] * Math.max(hasItems, hasForcedMenuWidth ? 1f : 0f);
+                // Each measured action owns its surface. The shared menu-width
+                // animator can be zero after a popup temporarily hides its only anchor.
+                float alpha = separateAlpha[i];
                 if (groupHeaderButtons) headerButtonPills.add(cx, radius, alpha);
                 else drawSolidShape(canvas, cx - radius, (t + b) / 2 - radius, cx + radius, (t + b) / 2 + radius, 0, alpha);
             }
@@ -3420,7 +3422,6 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         // открытие/закрытие поиска: круги под кнопками меню плавно появляются/гаснут вместе с searchFactor,
         // чтобы не было ни стандартного стекла, ни скачка кругов в конце анимации
         if (separateStyle && menu != null && !separate && searchFactor < 1f) {
-            final float hasItemsT = animatorHasMenuItems.getFloatValue();
             final float fadeT = 1f - searchFactor;
             if (useCommentSearchTransition() && commentSearchRestingCount > 0) {
                 // The live menu remeasures to full search width immediately;
@@ -3439,7 +3440,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                         || item.getWidth() <= 0 || item.getAlpha() <= 0f) continue;
                 final int cx = Math.round(menu.getX() + item.getX() + item.getWidth() / 2f);
                 final int radius = menuPillRadius(item.getWidth());
-                float alpha = item.getAlpha() * fadeT * Math.max(hasItemsT, hasForcedMenuWidth ? 1f : 0f);
+                float alpha = item.getAlpha() * fadeT;
                 if (groupHeaderButtons) headerButtonPills.add(cx, radius, alpha);
                 else drawSolidShape(canvas, cx - radius, (t + b) / 2 - radius, cx + radius, (t + b) / 2 + radius, 0, alpha);
             }

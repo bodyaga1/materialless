@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -206,6 +207,16 @@ public final class ExpressiveActionSheet extends BottomSheet {
 
     public void addAction(CharSequence title, int icon, boolean destructive, Runnable action) {
         addAction(title, icon, destructive ? 1 : 0, action);
+    }
+
+    /** Replace a normal icon with untinted artwork while preserving its text alignment and click handling. */
+    public void addPreviewAction(CharSequence title, Drawable preview, Runnable action) {
+        addAction(title, 0, false, action);
+        TextView row = (TextView) actions.get(actions.size() - 1);
+        row.setPaddingRelative(dp(16), dp(12), dp(20), dp(12));
+        row.setCompoundDrawablePadding(dp(16));
+        preview.setBounds(0, 0, dp(32), dp(32));
+        row.setCompoundDrawablesRelative(preview, null, null, null);
     }
 
     public void addPrimaryAction(CharSequence title, int icon, Runnable action) {

@@ -5,6 +5,7 @@ from java_source import java_block
 ROOT = Path(__file__).resolve().parents[1] / "TMessagesProj/src/main/java"
 CHAT = (ROOT / "org/telegram/ui/ChatActivity.java").read_text()
 SHEET = (ROOT / "app/exteraless/chats/QuickProfileSheet.java").read_text()
+CARD = (ROOT / "app/exteraless/settingslist/CompactProfileCard.java").read_text()
 
 
 def test_avatar_entry_keeps_native_action_availability_and_classic_fallback():
@@ -24,8 +25,8 @@ def test_avatar_entry_keeps_native_action_availability_and_classic_fallback():
 
 
 def test_quick_profile_is_account_bound_and_only_uses_cached_full_info():
-    assert "setCurrentAccount(account)" in SHEET
-    assert "placeholder.setInfo(account, peer)" in SHEET
+    assert "setCurrentAccount(account)" in CARD
+    assert "placeholder.setInfo(account, peer)" in CARD
     assert "getClientUserId() == owner" in SHEET and "getDialogId() == dialog" in SHEET
     assert "fragment.isLastFragment()" in SHEET and "handled[0]" in SHEET
     assert "getUserFull(user.id)" in SHEET and "getChatFull(chat.id)" in SHEET
@@ -155,3 +156,25 @@ public class ChatActivity {
     src.write_text(fixture.replace("/*ENTRY*/", entry).replace("/*ENTRANCE*/", gate))
     subprocess.run(["javac", str(src)], check=True)
     subprocess.run(["java", "-ea", "-cp", str(tmp_path), "ChatActivity"], check=True)
+
+
+def test_compact_card_resolves_full_profile_design_without_changing_actions():
+    identity = java_block(SHEET, "public static LinearLayout createIdentity(")
+    assert "new CompactProfileCard(context, provider, account, peer)" in identity
+    assert "identity.avatar()" in identity and "createLinear(84, 84)" in identity
+    assert identity.index("header.addView(avatar") < identity.index("header.addView(labels")
+    assert "ProfileDesignSync.ownSnapshot(owner)" in CARD
+    assert "ProfileStudioSettings.foreignDesign(account, peerId)" in CARD
+    assert "ProfileStudioSettings.read(account, peerId)" in CARD
+    assert "ProfileStudioSettings.readShape(account, peerId)" in CARD
+    assert "ProfileStudioSettings.readFrame(account, peerId)" in CARD
+    assert "avatar.setDraftAppearance(effectiveShape(), frame, crop)" in CARD
+    assert "shared != null && !personal" in CARD
+    assert "ExpressiveProfile.userColor(account, user" in CARD
+    assert "StarGiftPatterns.drawProfileAnimatedPattern" in CARD
+    assert "renderer.coverArtVisible(personalized)" in CARD and "renderer.drawLiveCover" in CARD
+    assert "motion.setEnabled(renderer.isCoverAnimated(personalized)" in CARD
+    assert "request == generation && sameAccount() && isAttachedToWindow()" in CARD
+    assert "loadFullUser" not in CARD and "loadFullChat" not in CARD
+    assert "pattern.attach()" in CARD and "pattern.detach()" in CARD and "motion.stop()" in CARD
+    assert "card.bindIdentityText(bio, false)" in SHEET

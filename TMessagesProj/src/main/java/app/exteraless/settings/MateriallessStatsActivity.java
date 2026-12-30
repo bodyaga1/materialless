@@ -30,38 +30,94 @@ public final class MateriallessStatsActivity extends BaseFragment {
     private TextView status, freshness, toggle, refresh;
     private ExpressiveStyle colors;
     private boolean loading;
+    private ActiveInstallStats.Counts displayedCounts;
 
     public static void showConsent(BaseFragment owner, Runnable changed) {
         if (owner == null || owner.isFinished || owner.isRemovingFromStack()
-                || owner.getParentActivity() == null || !ActiveInstallStats.isAvailable()
-                || ActiveInstallStats.consentState() == 1 || ActiveInstallStats.isDeletionPending()) return;
+                || owner.getParentActivity() == null || owner.getVisibleDialog() != null
+                || !ActiveInstallStats.isAvailable() || ActiveInstallStats.isDeletionPending()) return;
         ExpressiveActionSheet sheet = new ExpressiveActionSheet(owner.getParentActivity(),
-                owner.getResourceProvider(), tr("Помочь развитию materialless?", "Help improve materialless?"));
-        sheet.addSubtitle(tr("Разреши добровольную статистику активных установок. Не чаще одного раза в сутки при открытии клиента отправляются случайный код установки и версия приложения. Сервер хранит хэш кода, версию и время активности и очищает неактивные записи примерно через 35 дней. Сетевой адрес обрабатывается при соединении, но не сохраняется счётчиком.",
-                "Allow optional active-install statistics. At most once per day when you open the app, a random installation code and app version are sent. The server stores a hash of the code, version and activity time and clears inactive records after about 35 days. Your network address is processed for the connection but not stored by the counter."));
-        sheet.addSubtitle(tr("Без Telegram ID, номера телефона, контактов и переписок. Выбор не влияет на функции клиента. Можно отключить и удалить данные в любое время.",
-                "No Telegram ID, phone number, contacts or messages. Your choice does not affect app features. Disable participation and delete your data at any time."));
-        sheet.addSubtitle(tr("Сервер: ", "Server: ") + BuildConfig.ACTIVE_INSTALLS_URL);
-        sheet.addConfirmationButtons(tr("Нет, спасибо", "No thanks"), tr("Разрешить", "Allow"),
-                false, () -> {
-                    if (!ActiveInstallStats.setConsent(true) && !owner.isFinished) {
-                        BulletinFactory factory = BulletinFactory.of(owner);
-                        if (factory != null) factory.createSimpleBulletin(R.raw.error,
-                                tr("Не удалось сохранить согласие", "Could not save your consent")).show();
-                    }
-                });
-        owner.showDialog(sheet, d -> {
-            // Dismiss/back is not consent. This also suppresses future automatic prompts.
-            if (ActiveInstallStats.consentState() == -1) ActiveInstallStats.setConsent(false);
+                owner.getResourceProvider(), tr("Статистика materialless", "materialless statistics"), true);
+        sheet.setCanDismissWithSwipe(false);
+        sheet.setAllowNestedScroll(false);
+        sheet.setCanDismissWithTouchOutside(false);
+        sheet.setCancelable(false);
+        sheet.addSubtitle(tr("Эта статистика помогает понять, сколько установок materialless активно и какие версии используются. Участие добровольное.",
+                "These statistics show how many materialless installations are active and which versions are in use. Participation is optional."));
+        Context context = owner.getParentActivity();
+        ExpressiveStyle palette = new ExpressiveStyle(owner.getResourceProvider());
+        LinearLayout privacy = new LinearLayout(context);
+        privacy.setOrientation(LinearLayout.VERTICAL);
+        privacy.setPadding(dp(16), dp(14), dp(16), dp(14));
+        privacy.setBackground(ExpressiveStyle.shape(palette.canvas, 24, 24));
+        privacy.addView(ExpressiveStyle.label(context, tr("Что отправляется", "What is shared"), 17, palette.text, true));
+        privacy.addView(ExpressiveStyle.label(context, tr(
+                "Только случайный код установки и версия клиента при его открытии, не чаще раза в сутки после успешной отправки. Сервер хранит хэш кода, версию и время активности около 35 дней.",
+                "Only a random installation code and app version on opening the app, at most once per day after a successful report. The server keeps the code hash, version and activity time for about 35 days."),
+                14, palette.text, false), ExpressiveStyle.row(-1, -2, 0, 6));
+        privacy.addView(ExpressiveStyle.label(context, tr(
+                "Без Telegram ID, номера телефона, контактов и переписок. Cloudflare обрабатывает сетевой адрес при соединении; счётчик его не хранит.",
+                "No Telegram ID, phone number, contacts or messages. Cloudflare handles the network address for the connection; the counter does not store it."),
+                14, palette.text, false), ExpressiveStyle.row(-1, -2, 0, 10));
+        sheet.addContentView(privacy);
+        boolean previouslyAllowed = ActiveInstallStats.consentState() == 1;
+        TextView choiceNote = ExpressiveStyle.label(context, previouslyAllowed ? tr(
+                "Участие уже было включено. Если выберешь «Отключить», отправка остановится и сохранённые данные будут удалены. Все функции останутся доступны.",
+                "You previously enabled participation. If you choose Turn off, reporting will stop and stored data will be deleted. All features remain available.") : tr(
+                "Любой выбор оставляет все функции доступными. В разделе «Статистика» можно изменить решение и запросить удаление своих данных.",
+                "All features remain available either way. You can change your choice and request data deletion in Statistics."), 14, palette.secondary, false);
+        choiceNote.setPadding(0, dp(8), 0, dp(4));
+        sheet.addContentView(choiceNote);
+        TextView source = ExpressiveStyle.label(context, tr("Сервер: ", "Server: ") + BuildConfig.ACTIVE_INSTALLS_URL,
+                12, palette.secondary, false);
+        sheet.addContentView(source);
+        LinearLayout actions = new LinearLayout(context);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        int fill = ExpressiveStyle.mix(palette.surface, palette.primary, .12f);
+        boolean[] handled = {false};
+        for (boolean grant : new boolean[]{false, true}) {
+            TextView button = ExpressiveStyle.label(context, grant ? tr("Разрешить", "Allow") : previouslyAllowed ? tr("Отключить", "Turn off") : tr("Не сейчас", "Not now"),
+                    16, palette.text, true);
+            button.setGravity(Gravity.CENTER);
+            button.setMinHeight(dp(56));
+            button.setPadding(dp(10), dp(10), dp(10), dp(10));
+            button.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, 28, 28), palette.text));
+            button.setOnClickListener(v -> {
+                if (handled[0] || sheet.isDismissed()) return;
+                boolean saved = ActiveInstallStats.setConsent(grant);
+                if (!saved) {
+                    BulletinFactory factory = BulletinFactory.of(owner);
+                    if (factory != null) factory.createSimpleBulletin(R.raw.error, grant ?
+                            tr("Не удалось сохранить согласие", "Could not save your consent") :
+                            tr("Отправка остановлена. Не удалось сохранить отказ, повтори попытку.",
+                                    "Sending stopped. Could not persist your choice; try again.")).show();
+                    if (grant) return;
+                }
+                handled[0] = true;
+                sheet.dismiss();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
+            if (!grant) lp.setMarginEnd(dp(8));
+            actions.addView(button, lp);
+        }
+        sheet.addContentView(actions);
+        // Lifecycle dismissal makes no decision and never changes existing consent.
+        if (owner.showDialog(sheet, d -> {
             if (changed != null) changed.run();
-        });
+        }) != null) {
+            // BaseFragment.showDialog sets the platform outside-touch flag itself.
+            sheet.setCanceledOnTouchOutside(false);
+            sheet.setCancelable(false);
+        }
     }
 
     @Override public boolean isSupportEdgeToEdge() { return true; }
+    @Override protected int getSettingsHeaderGap() { return dp(8); }
 
     @Override public View createView(Context context) {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setTitle(tr("Статистика", "Statistics"));
+        actionBar.setOccupyStatusBar(!org.telegram.messenger.AndroidUtilities.isTablet());
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override public void onItemClick(int id) { if (id == -1) finishFragment(); }
         });
@@ -75,7 +131,8 @@ public final class MateriallessStatsActivity extends BaseFragment {
         scroll.setDrawBackground(false);
         scroll.setDrawSectionSurfaces(false);
         scroll.setDrawSectionCorners(false);
-        scroll.addView(form);
+        scroll.setClipToPadding(false);
+        scroll.addView(form, -1, -2);
         root.addView(scroll, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
         applyStandaloneSettingsHeader(scroll);
 
@@ -101,8 +158,9 @@ public final class MateriallessStatsActivity extends BaseFragment {
         }
         form.addView(pair, ExpressiveStyle.row(-1, -2, 0, 6));
         freshness = ExpressiveStyle.label(context, "", 13, colors.secondary, false);
+        freshness.setMinLines(2);
         form.addView(freshness, ExpressiveStyle.row(-1, -2, 0, 8));
-        refresh = button(context, tr("Обновить статистику", "Refresh statistics"), colors.surface, colors.primary, this::refreshCounts);
+        refresh = button(context, tr("Обновить статистику", "Refresh statistics"), colors.surface, colors.primary, () -> refreshCounts(true));
         form.addView(refresh, ExpressiveStyle.row(-1, -2, 0, 6));
 
         form.addView(ExpressiveStyle.label(context, tr("Конфиденциальность", "Privacy"), 16, colors.primary, true),
@@ -119,9 +177,13 @@ public final class MateriallessStatsActivity extends BaseFragment {
         form.addView(controls, ExpressiveStyle.row(-1, -2, 0, 8));
         fragmentView = root;
         updateState();
-        freshness.setText(ActiveInstallStats.isAvailable()
-                ? tr("Нажми «Обновить» для получения общих чисел без отправки кода.", "Tap Refresh to retrieve aggregate counts without sending an installation code.")
-                : tr("Сервер пока не подключён.", "Server is not connected yet."));
+        displayedCounts = null;
+        if (ActiveInstallStats.isAvailable()) {
+            showCounts(ActiveInstallStats.cachedCounts());
+            if (displayedCounts == null) freshness.setText(tr("Загрузка…", "Loading…"));
+        } else {
+            freshness.setText(tr("Сервер пока не подключён.", "Server is not connected yet."));
+        }
         return root;
     }
 
@@ -185,23 +247,33 @@ public final class MateriallessStatsActivity extends BaseFragment {
         }
     }
 
-    private void refreshCounts() {
-        if (loading || !ActiveInstallStats.isAvailable()) return;
+    private void showCounts(ActiveInstallStats.Counts value) {
+        if (value == null) return;
+        displayedCounts = value;
+        NumberFormat format = NumberFormat.getIntegerInstance();
+        counts[0].setText(format.format(value.active24h));
+        counts[1].setText(format.format(value.active7d));
+        counts[2].setText(format.format(value.active30d));
+        freshness.setText(tr("Обновлено: ", "Updated: ") + DateFormat.getDateTimeInstance().format(new Date(value.asOf)));
+    }
+
+    private void refreshCounts(boolean force) {
+        if (loading || freshness == null || !ActiveInstallStats.isAvailable()) return;
         loading = true;
-        freshness.setText(tr("Загрузка…", "Loading…"));
+        if (displayedCounts == null) freshness.setText(tr("Загрузка…", "Loading…"));
         updateState();
-        ActiveInstallStats.fetchCounts(value -> {
+        ActiveInstallStats.fetchCounts(force, value -> {
             loading = false;
             if (isFinished || fragmentView == null || freshness == null) return;
             if (value == null) {
-                for (TextView count : counts) count.setText("—");
-                freshness.setText(tr("Данные недоступны. Повтори попытку позже.", "Statistics unavailable. Try again later."));
+                if (displayedCounts == null) {
+                    freshness.setText(tr("Данные недоступны. Повтори попытку позже.", "Statistics unavailable. Try again later."));
+                } else {
+                    freshness.setText(tr("Не удалось обновить · данные от ", "Could not refresh · data from ")
+                            + DateFormat.getDateTimeInstance().format(new Date(displayedCounts.asOf)));
+                }
             } else {
-                NumberFormat format = NumberFormat.getIntegerInstance();
-                counts[0].setText(format.format(value.active24h));
-                counts[1].setText(format.format(value.active7d));
-                counts[2].setText(format.format(value.active30d));
-                freshness.setText(tr("Обновлено: ", "Updated: ") + DateFormat.getDateTimeInstance().format(new Date(value.asOf)));
+                showCounts(value);
             }
             updateState();
         });
@@ -210,5 +282,6 @@ public final class MateriallessStatsActivity extends BaseFragment {
     @Override public void onResume() {
         super.onResume();
         updateState();
+        refreshCounts(false);
     }
 }

@@ -20,7 +20,7 @@ public class ExpressiveTest extends Instrumentation {
     private String error;
     private ExpressiveAbout about;
     private LinearLayout listView;
-    private View headerBackdrop;
+    private boolean standaloneHeader;
     private final ActionBar actionBar = new ActionBar();
     // INSETS
 
@@ -498,7 +498,7 @@ public class ExpressiveTest extends Instrumentation {
         root.addView(listView, -1, -2);
         listView.setOrientation(LinearLayout.VERTICAL);
         about = null;
-        headerBackdrop = null;
+        standaloneHeader = false;
         onInsets(0, dp(44), 0, dp(25));
         check(listView.getPaddingTop() == 0, "classic top gap");
         about = new ExpressiveAbout(context, url -> {}, key -> Theme.getColor(key, null));
@@ -506,22 +506,25 @@ public class ExpressiveTest extends Instrumentation {
         ArrayList<UItem> items = new ArrayList<>();
         about.addTo(items);
         for (UItem i:items) listView.addView(i.view, -1, -2);
-        headerBackdrop = new View(context);
-        root.addView(headerBackdrop, -1, 0);
+        standaloneHeader = true;
         actionBar.occupyStatusBar = true;
+        int toolbarHeight = ActionBar.getCurrentActionBarHeight() + actionBar.getExtraHeight();
+        // BaseFragment owns standalone header insets now, for both About and Statistics.
+        BaseFragmentSimpleGlass.setListViewParams(listView, dp(44), dp(25), toolbarHeight + dp(8), 0);
         onInsets(dp(2), dp(44), dp(4), dp(25));
+        BaseFragmentSimpleGlass.setListViewParams(listView, dp(44), dp(25), toolbarHeight + dp(8), 0);
         onInsets(dp(2), dp(20), dp(4), dp(25));
         layout(listView, width, 0);
         ViewGroup first = (ViewGroup)listView.getChildAt(0);
         FrameLayout.LayoutParams listParams = (FrameLayout.LayoutParams) listView.getLayoutParams();
-        int toolbar = dp(20) + ActionBar.getCurrentActionBarHeight() + actionBar.getExtraHeight();
+        int toolbar = dp(44) + toolbarHeight;
         check(listParams.topMargin < 0 && listParams.topMargin + listView.getPaddingTop() == toolbar + dp(8),
                 "About list should scroll under the toolbar and start below it");
         check(first.getTop() + first.getChildAt(0).getTop() - listView.getPaddingTop() <= dp(13)
                 && first.getHeight() > dp(130), "About title or gap");
-        check(listView.getPaddingLeft() == dp(2) && listParams.bottomMargin + listView.getPaddingBottom() == dp(25),
-                "lost edge insets");
-        check(headerBackdrop.getLayoutParams().height == toolbar + dp(24), "About toolbar fade height");
+        check(listParams.bottomMargin + listView.getPaddingBottom() == dp(25), "lost bottom inset");
+        check(listParams.topMargin + listView.getPaddingTop() == toolbar + dp(8),
+                "transient status inset changed stable header geometry");
         checkText(listView);
         save(listView, "about-" + id, height);
         FrameLayout bar=new FrameLayout(context);

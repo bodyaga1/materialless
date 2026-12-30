@@ -231,6 +231,12 @@ public final class ChatCardStyle {
 
     public static void drawCard(Canvas canvas, RectF rect, float first, float last, int color,
                                 float selection) {
+        drawCard(canvas, rect, first, last, color, selection, path);
+    }
+
+    /** Retain the exact rendered outline when a dialog's parent also draws its touch ripple. */
+    public static void drawCard(Canvas canvas, RectF rect, float first, float last, int color,
+                                float selection, Path outline) {
         final float big = AndroidUtilities.dp(BIG_RADIUS_DP);
         final float small = AndroidUtilities.dp(SMALL_RADIUS_DP);
         final float top = small + (big - small) * first;
@@ -241,10 +247,10 @@ public final class ChatCardStyle {
             float radius = AndroidUtilities.lerp(base, target, selection);
             radii[corner * 2] = radii[corner * 2 + 1] = radius;
         }
-        path.reset();
-        path.addRoundRect(rect, radii, Path.Direction.CW);
+        outline.reset();
+        outline.addRoundRect(rect, radii, Path.Direction.CW);
         paint.setColor(color);
-        canvas.drawPath(path, paint);
+        canvas.drawPath(outline, paint);
     }
 
     /** Заливка таблетки счётчика: у чата без звука тусклая, у чата со звуком яркая (акцентная). */

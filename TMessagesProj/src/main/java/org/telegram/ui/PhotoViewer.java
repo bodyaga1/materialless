@@ -16629,7 +16629,11 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     private boolean useMaterialMediaHeader() {
-        return !editing && !sendPhotoTypeIsPollMedia && !imagesArr.isEmpty()
+        // Rich messages and Instant View supply page blocks rather than message
+        // objects. Cached media uses a read-only local list, not the send picker.
+        return !editing && !sendPhotoTypeIsPollMedia
+                && (!imagesArr.isEmpty() || pageBlocksAdapter != null
+                    || sendPhotoType == SELECT_TYPE_NO_SELECT && !imagesArrLocals.isEmpty())
                 && app.exteraless.features.BuiltInFeatures.expressiveSettings();
     }
 

@@ -516,3 +516,56 @@ test("Claude Orange is an independent numbered seal for profile and showcase", a
     assert.equal((await call("showcases/me", 1, { rows: 1, captions: [claude, claude.replace("#0000", "#0001")] }, "seals")).status, 400);
     assert.equal((await call("showcases", 0, null, "seals")).showcases[0].captions[0], claude);
 });
+
+test("avatar orbit captions are independent, ordered, and preserve legacy writes", async () => {
+    const { call, sqlite } = await setup();
+    const prefix = "materialless Supporter #0001 · 2026-12-29 · ";
+    const selected = [prefix+"GuitarMio", prefix+"Orbit"];
+    const orbit = [prefix+"GuitarYui", prefix+"Pioneer", prefix+"GuitarMio", prefix+"Orbit", prefix+"ClaudeOrange"];
+    const body = { rows: 1, captions: selected, orbit: true, hidden: true, orbit_captions: orbit };
+    assert.equal((await call("showcases/me?orbit_limit=8", 0, body, "seals")).status, 401);
+    for (const invalid of [null, {}, [...orbit, orbit[0]], [...orbit, "forged"], [...orbit, prefix+"GuitarAzusa", prefix+"SupporterDiamond", prefix+"SupporterGold", prefix+"SupporterSilver"]]) {
+        assert.equal((await call("showcases/me?orbit_limit=8", 1, { ...body, orbit_captions: invalid }, "seals")).status, 400);
+    }
+    assert.equal((await call("showcases/me?orbit_limit=8", 1, { ...body, owner: 2 }, "seals")).status, 400);
+    assert.deepEqual(await call("showcases/me?orbit_limit=8", 1, body, "seals"), {status:200, ok:true, ...body});
+    assert.deepEqual((await call("showcases?orbit_limit=8", 0, null, "seals")).showcases,
+        [{telegram_user_id: 1, ...body}]);
+    // A legacy client's save does not erase the independent choice or change its response shape.
+    const legacy = { rows: 2, captions: [selected[1]], hidden: false, orbit: false };
+    assert.deepEqual(await call("showcases/me", 1, legacy, "seals"), {status:200, ok:true, ...legacy});
+    assert.deepEqual((await call("showcases", 0, null, "seals")).showcases, [{telegram_user_id:1,...legacy}]);
+    assert.deepEqual((await call("showcases?orbit_limit=8", 0, null, "seals")).showcases,
+        [{telegram_user_id:1,...legacy,orbit_captions:orbit}]);
+    assert.deepEqual(await call("showcases/me?orbit_limit=8", 1, { ...legacy, orbit: true }, "seals"),
+        {status:200,ok:true,...legacy,orbit:true,orbit_captions:orbit});
+    // Empty is explicit and must never fall back to the showcase.
+    assert.deepEqual(await call("showcases/me?orbit_limit=8", 1, { ...legacy, orbit:true, orbit_captions:[] }, "seals"),
+        {status:200,ok:true,...legacy,orbit:true,orbit_captions:[]});
+    assert.equal((await call("showcases/me", 2, legacy, "seals")).ok, true);
+    assert.equal((await call("showcases?orbit_limit=8&after=1", 0, null, "seals")).showcases[0].orbit_captions, undefined);
+    // A corrupt independent selection remains empty, not legacy fallback.
+    sqlite.prepare("UPDATE ml_seal_orbit_choices SET captions = ? WHERE telegram_user_id = ?").run("{", 1);
+    assert.deepEqual((await call("showcases?orbit_limit=8", 0, null, "seals")).showcases[0].orbit_captions, []);
+});
+
+test("orbit-enabled public pages fit the Android 64KiB response limit", async () => {
+    const { call, sqlite } = await setup();
+    const prefix = "materialless Supporter #999999999 · 9999-12-31 · ";
+    const eight = ["Orbit", "Pioneer", "GuitarMio", "GuitarYui", "GuitarAzusa", "SupporterDiamond", "SupporterGold", "SupporterSilver"].map(kind => prefix + kind);
+    const insert = sqlite.prepare("INSERT INTO ml_seal_showcases (telegram_user_id, rows, captions) VALUES (?, ?, ?)");
+    const orbit = sqlite.prepare("INSERT INTO ml_seal_orbit_choices (telegram_user_id, captions) VALUES (?, ?)");
+    for (let i = 1; i <= 61; i++) {
+        insert.run(4500000000000000 + i, 2, JSON.stringify(eight));
+        orbit.run(4500000000000000 + i, JSON.stringify(eight));
+    }
+    const page = await call("showcases?after=0&orbit_limit=8", 0, null, "seals");
+    assert.equal(page.showcases.length, 30);
+    assert.ok(Buffer.byteLength(JSON.stringify({ showcases:page.showcases,after:page.after }),"utf8") < 65536);
+    assert.equal(page.after, 4500000000000030);
+    const next = await call("showcases?after=" + page.after + "&orbit_limit=8", 0, null, "seals");
+    assert.equal(next.showcases.length, 30);
+    const last = await call("showcases?after=" + next.after + "&orbit_limit=8", 0, null, "seals");
+    assert.deepEqual(last.showcases, [{telegram_user_id:4500000000000061, rows:2, captions:eight, hidden:false,orbit:false,orbit_captions:eight}]);
+    assert.equal(last.after, null);
+});

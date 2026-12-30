@@ -153,7 +153,7 @@ class ShowcaseRefreshProbe {
         good.callback().done(page(JSONObject.NULL,row(100,true,a),row(101,false,b)),null);
         checkState(SealShowcases.State.READY);check(BadgesRepository.changes==changes); // no visual rebuild for equal snapshot
         SealShowcases.refresh(true);var stale=take();
-        SealShowcases.select(1,100,1,List.of(b),true,false,(d,e)->check(d!=null));
+        SealShowcases.select(1,100,1,List.of(b),true,false,null,(d,e)->check(d!=null));
         write.done(new JSONObject(body.toString()).put("ok",true),null);
         check(SealShowcases.choice(100).captions().equals(List.of(b)));
         var afterSave=take();
@@ -161,14 +161,48 @@ class ShowcaseRefreshProbe {
         check(SealShowcases.choice(100).hidden()); // closed old attempt cannot undo acknowledged hide
         afterSave.callback().done(null,"network");
         checkState(SealShowcases.State.FAILED);check(SealShowcases.choice(100).captions().equals(List.of(b)));
-        SealShowcases.select(1,100,1,List.of(a),false,false,(d,e)->check(d==null));
+        SealShowcases.select(1,100,1,List.of(a),false,false,null,(d,e)->check(d==null));
         write.done(null,"unauthorized");check(SealShowcases.choice(100).hidden());
-        SealShowcases.select(1,100,1,List.of(a),false,false,(d,e)->check(d==null));
+        SealShowcases.select(1,100,1,List.of(a),false,false,null,(d,e)->check(d==null));
         UserConfig.id=101;write.done(new JSONObject(body.toString()).put("ok",true),null);
         check(SealShowcases.choice(100).hidden());
         UserConfig.id=100;
         SealShowcases.refresh(true);take().callback().done(page(JSONObject.NULL,row(100,false,b)),null);
         checkState(SealShowcases.State.READY);check(!SealShowcases.choice(100).hidden());
+        // An explicit orbit choice is independent of one-row showcase and hidden status.
+        SealShowcases.select(1,100,1,List.of(b),true,true,List.of(a,b),(d,e)->check(d!=null));
+        check(body.getJSONArray("captions").length()==1 && body.getJSONArray("orbit_captions").length()==2);
+        write.done(new JSONObject(body.toString()).put("ok",true),null);
+        check(SealShowcases.visible(List.of(a,b),SealShowcases.choice(100)).isEmpty());
+        check(SealShowcases.orbitSelectedOwned(List.of(a,b),SealShowcases.choice(100)).equals(List.of(a,b)));
+        check(SealShowcases.orbitSelectedOwned(List.of(b),SealShowcases.choice(100)).equals(List.of(b)));
+        take().callback().done(page(JSONObject.NULL,row(100,true,b).put("orbit",true)
+                .put("orbit_captions",new JSONArray().put(a.caption()).put(b.caption()))),null);
+        // A write that omits an independent selection preserves the server's previously saved choice.
+        SealShowcases.select(1,100,1,List.of(a),false,true,null,(d,e)->check(d!=null));
+        check(!body.has("orbit_captions"));
+        write.done(new JSONObject(body.toString()).put("ok",true)
+                .put("orbit_captions",new JSONArray().put(b.caption())),null);
+        check(SealShowcases.orbitSelectedOwned(List.of(a,b),SealShowcases.choice(100)).equals(List.of(b)));
+        take().callback().done(page(JSONObject.NULL,row(100,false,a).put("orbit",true)
+                .put("orbit_captions",new JSONArray().put(b.caption()))),null);
+        // Missing ACK is not success; an explicitly empty orbit differs from legacy fallback.
+        SealShowcases.select(1,100,1,List.of(a),false,true,List.of(),(d,e)->check(d==null));
+        write.done(new JSONObject().put("ok",true).put("rows",1).put("captions",new JSONArray().put(a.caption()))
+                .put("hidden",false).put("orbit",true),null);
+        check(SealShowcases.choice(100).orbitCaptions().equals(List.of(b)));
+        SealShowcases.select(1,100,1,List.of(a),false,true,List.of(),(d,e)->check(d!=null));
+        write.done(new JSONObject(body.toString()).put("ok",true),null);
+        check(SealShowcases.orbitSelectedOwned(List.of(a,b),SealShowcases.choice(100)).isEmpty());
+        take().callback().done(page(JSONObject.NULL,row(100,false,a).put("orbit",true).put("orbit_captions",new JSONArray())),null);
+        // Never allow an unowned selection, duplicate kind or expired transfer proof to publish.
+        var oldWrite=write;
+        SealShowcases.select(1,100,1,List.of(a),false,true,List.of(new SupporterBadge(42,a.since)),(d,e)->check(d==null));
+        SealShowcases.select(1,100,1,List.of(a),false,true,List.of(a,a),(d,e)->check(d==null));
+        BadgesRepository.transferReady=false;
+        SealShowcases.select(1,100,1,List.of(a),false,true,List.of(b),(d,e)->check(d==null));
+        check(write==oldWrite);
+        BadgesRepository.transferReady=true;
         int events=states.size();SealShowcases.removeListener(listener);
         SealShowcases.refresh(true);take().callback().done(null,"network");check(states.size()==events);
         check(AndroidUtilities.timers.isEmpty());

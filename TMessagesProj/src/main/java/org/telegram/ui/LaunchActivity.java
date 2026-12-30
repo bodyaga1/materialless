@@ -7728,6 +7728,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         MediaController.getInstance().pauseInBackgroundIfNeeded();
         super.onPause();
         isResumed = false;
+        AndroidUtilities.cancelRunOnUIThread(activeInstallsConsentTask);
         app.exteraless.stats.ActiveInstallStats.onBackground();
         app.exteraless.plugins.PluginsController.getInstance().executeOnAppEvent(app.exteraless.plugins.PluginsConstants.EVENT_APP_PAUSE);
         WidgetMedia.onAppPaused(true);
@@ -8172,16 +8173,23 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
         retryVisibleOnboardingCloud();
         app.exteraless.stats.ActiveInstallStats.onForeground();
-        if (app.exteraless.stats.ActiveInstallStats.isAvailable()
-                && app.exteraless.stats.ActiveInstallStats.consentState() == -1) {
-            AndroidUtilities.runOnUIThread(this::maybeShowActiveInstallsConsent, 1400);
+        AndroidUtilities.cancelRunOnUIThread(activeInstallsConsentTask);
+        if (app.exteraless.stats.ActiveInstallStats.needsConsentPrompt()) {
+            AndroidUtilities.runOnUIThread(activeInstallsConsentTask, 1400);
         }
         //if (refreshRateController != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
         //    refreshRateController.start();
         //}
     }
 
+    private final Runnable activeInstallsConsentTask = this::maybeShowActiveInstallsConsent;
+
     private void maybeShowActiveInstallsConsent() {
+        if (!isResumed || isFinishing() || isDestroyed()
+                || !app.exteraless.stats.ActiveInstallStats.needsConsentPrompt()) return;
+        // Retry only until a choice is recorded, or the activity goes into the background.
+        // Navigation/onboarding transitions may delay the first settled chat-list frame.
+        AndroidUtilities.runOnUIThread(activeInstallsConsentTask, 2500);
         // Only a settled, unlocked chat-list root may offer optional statistics.
         // Never interrupt sign-in, a passcode, a forced update, a call or another dialog.
         if (!isResumed || !hasWindowFocus() || isFinishing() || isDestroyed() || switchingAccount
@@ -8205,7 +8213,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             if (!(tab instanceof DialogsActivity) || tab.getVisibleDialog() != null
                     || tab.hasShownSheet() || BaseFragment.hasSheets(tab)) return;
         }
-        if (!app.exteraless.stats.ActiveInstallStats.claimPrompt()) return;
+        if (owner.getVisibleDialog() != null) return;
         app.exteraless.settings.MateriallessStatsActivity.showConsent(owner, null);
     }
 

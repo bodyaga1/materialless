@@ -1569,7 +1569,13 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private final ViewTreeObserver.OnPreDrawListener miniPlayerAnchorListener = () -> {
-        if (dialogsActivity != null) dialogsActivity.refreshDockSearchVisibility();
+        if (dialogsActivity != null) {
+            // Reserve the same chat-header geometry even when the page is offscreen.
+            // Only inspect the live dock button once Chats has settled into view.
+            boolean chatsSettled = viewPager != null && getCurrentVisibleFragment() == dialogsActivity
+                    && Math.abs(viewPager.getPositionAnimated() - getPositionChats()) < .01f;
+            dialogsActivity.refreshDockSearchVisibility(chatsSettled);
+        }
         updateMiniPlayerTopAnchor();
         return true;
     };
@@ -1711,12 +1717,20 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         }
 
         @Override
-        public boolean hasUsableDockSearch(DialogsActivity activity) {
+        public boolean hasConfiguredDockSearch(DialogsActivity activity) {
             return activity != null && activity == dialogsActivity
                     && activity.getCurrentAccount() == currentAccount
                     && currentAccount == UserConfig.selectedAccount
-                    && getCurrentVisibleFragment() == activity
                     && MainTabsUiHelper.isFloatingDock()
+                    // Both dock placements guarantee a search route, even when
+                    // a separate control falls back to a slot in a narrow dock.
+                    && app.exteraless.appearance.FloatingDockConfig.num("search_placement") != 2;
+        }
+
+        @Override
+        public boolean hasUsableDockSearch(DialogsActivity activity) {
+            return hasConfiguredDockSearch(activity)
+                    && getCurrentVisibleFragment() == activity
                     && dockView != null && dockView.hasUsableSearch();
         }
     }

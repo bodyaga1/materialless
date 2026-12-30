@@ -51,6 +51,7 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
         addView(body, params);
 
         badge = new ImageView(context);
+        badge.setDuplicateParentStateEnabled(true);
         badge.setScaleType(ImageView.ScaleType.FIT_CENTER);
         boolean narrow = getResources().getConfiguration().screenWidthDp <= 360
                 && getResources().getConfiguration().fontScale >= 1.4f;
@@ -92,6 +93,7 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
 
     public void bind(int icon, String label, String description, boolean first, boolean last, boolean checked, int style) {
         refreshPressMotion();
+        if (!TextUtils.equals(lastBoundSettingKey, settingKey)) setPressed(false);
         title.setText(label);
         detail.setText(description);
         detail.setVisibility(TextUtils.isEmpty(description) ? GONE : VISIBLE);

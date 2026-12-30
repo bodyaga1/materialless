@@ -2,6 +2,7 @@ package app.exteraless.badges;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
@@ -27,6 +28,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
     private final Theme.ResourcesProvider resourcesProvider;
     private final Consumer<SupporterBadge> open;
     private final SealOrbitGeometry geometry = new SealOrbitGeometry();
+    private final Paint bubblePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final ProfileGiftOrbit.Body[] bodies = new ProfileGiftOrbit.Body[SealOrbitGeometry.MAX_SEALS];
     private List<SupporterBadge> seals = Collections.emptyList();
     private final BadgesRepository.Listener listener = this::refresh;
@@ -124,6 +126,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
     private void hideBodies() {
         ready = false;
         frame = 0;
+        geometry.resetBubbles();
         finishTouch(false, false);
         for (int i = 0; i < getChildCount(); i++) getChildAt(i).setVisibility(INVISIBLE);
     }
@@ -135,7 +138,10 @@ public final class ProfileSealOrbitView extends ViewGroup {
     }
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-        if (changed) for (ProfileGiftOrbit.Body body : bodies) body.placed = false;
+        if (changed) {
+            for (ProfileGiftOrbit.Body body : bodies) body.placed = false;
+            geometry.resetBubbles();
+        }
         for (int i = 0; i < getChildCount(); i++) {
             View child = getChildAt(i);
             child.layout(0, 0, child.getMeasuredWidth(), child.getMeasuredHeight());
@@ -186,9 +192,51 @@ public final class ProfileSealOrbitView extends ViewGroup {
         }
         canvas.save();
         canvas.clipRect(left, top, right, bottom);
+        // All tinted shells are below the real 3D models and their particles.
+        // Never scale the artwork or change its circular hit target.
+        for (int i = 0; i < count; i++) {
+            drawBubble(canvas, bodies[i], geometry.bubbles[i], seals.get(i).kind,
+                    reveal * avatar.getAlpha());
+        }
         super.dispatchDraw(canvas);
         canvas.restore();
         if (motion) postInvalidateOnAnimation();
+    }
+
+    private static int bubbleColor(SupporterBadge.Kind kind) {
+        return switch (kind) {
+            case SUPPORTER -> 0xffc68b51;
+            case SUPPORTER_SILVER -> 0xffc7ccd5;
+            case SUPPORTER_GOLD -> 0xffffcc52;
+            case SUPPORTER_DIAMOND -> 0xff76c9fa;
+            case TREE -> 0xff45bf6b;
+            case ORBIT -> 0xffa38af2;
+            case GUITAR_YUI -> 0xffed942e;
+            case GUITAR_MIO -> 0xffb98a53;
+            case GUITAR_AZUSA -> 0xffb9516d;
+            case PIONEER -> 0xffffd78d;
+            case CLAUDE_ORANGE -> 0xfffa9d60;
+        };
+    }
+
+    private void drawBubble(Canvas canvas, ProfileGiftOrbit.Body body, SealOrbitGeometry.Bubble bubble,
+                            SupporterBadge.Kind kind, float alpha) {
+        // The largest stretched extent, including stroke, stays within the
+        // physical body. The shell can squash without pushing through walls.
+        float radius = body.radius * .89f;
+        float rx = radius * bubble.along(), ry = radius * bubble.across();
+        canvas.save();
+        canvas.translate(body.x, body.y);
+        canvas.rotate(bubble.angle);
+        bubblePaint.setColor(bubbleColor(kind));
+        bubblePaint.setStyle(Paint.Style.FILL);
+        bubblePaint.setAlpha(Math.round(72 * alpha));
+        canvas.drawOval(-rx, -ry, rx, ry, bubblePaint);
+        bubblePaint.setStyle(Paint.Style.STROKE);
+        bubblePaint.setStrokeWidth(Math.min(dpf2(1.25f), body.radius * .055f));
+        bubblePaint.setAlpha(Math.round(140 * alpha));
+        canvas.drawOval(-rx, -ry, rx, ry, bubblePaint);
+        canvas.restore();
     }
 
     private int hit(float x, float y) {

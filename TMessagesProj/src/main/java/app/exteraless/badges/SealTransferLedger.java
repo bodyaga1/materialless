@@ -19,7 +19,7 @@ final class SealTransferLedger {
     // Renew with enough time left for a slow read/retry, independently of the
     // catalogue's 30s auto-tick (40s throttling there meant 60s between reads).
     private static final long RENEW_AHEAD_MS = 40_000, MAX_REFRESH_MS = 40_000;
-    private static final long RETRY_MS = 5_000, MAX_RETRY_MS = 30_000;
+    private static final long RETRY_MS = 5_000, MAX_RETRY_MS = 30_000, READ_TIMEOUT_MS = 25_000;
     private static volatile Verified current;
     // Keep the rollback/equivocation fence even once a lease expires.
     private static SealTransferProof highestProof;
@@ -27,12 +27,23 @@ final class SealTransferLedger {
     private static int failures;
     private static boolean loading, catalogueLoading;
     private static volatile boolean readFailed;
+    private static volatile String readError = "";
+    private static Read activeRead;
+
+    private static final class Read {
+        final Runnable timeout = () -> finishRead(this, false, "timeout");
+    }
     private static final CopyOnWriteArrayList<Runnable> listeners = new CopyOnWriteArrayList<>();
     static boolean readFailed() { return readFailed; }
+    static String readError() { return readError; }
     static void addListener(Runnable listener) { listeners.addIfAbsent(listener); }
     static void removeListener(Runnable listener) { listeners.remove(listener); }
     private static void setReadFailed(boolean failed) {
-        if (failed == readFailed) return;
+        setReadFailed(failed, failed ? "unverified" : "");
+    }
+    private static void setReadFailed(boolean failed, String error) {
+        if (failed == readFailed && error.equals(readError)) return;
+        readError = error;
         readFailed = failed;
         for (Runnable listener : listeners) listener.run();
     }
@@ -81,20 +92,37 @@ final class SealTransferLedger {
             return;
         }
         loading = true;
+        Read read = activeRead = new Read();
+        AndroidUtilities.runOnUIThread(read.timeout, READ_TIMEOUT_MS);
+        // A retry is a new pending read, not the previous failed one.
+        setReadFailed(false);
         SharedLocalPremium.requestSealTransfers(UserConfig.selectedAccount, "proof", null, (data, error) -> {
+            if (activeRead != read) return;
             if (data == null) {
-                finishRead(false);
+                finishRead(read, false, safeReadError(error));
                 return;
             }
-            verify(data, SealTransferLedger::finishRead);
+            verify(data, ready -> finishRead(read, ready, ready ? "" : "unverified"), read);
         });
     }
 
-    private static void finishRead(boolean ready) {
+    private static String safeReadError(String error) {
+        // Never expose arbitrary server text, identifiers or credentials.
+        if ("network".equals(error)) return "network";
+        if ("transfer_unavailable".equals(error)) return "transfer_unavailable";
+        if ("catalogue_unavailable".equals(error)) return "catalogue_unavailable";
+        if ("http_403".equals(error)) return "http_403";
+        return "server";
+    }
+
+    private static void finishRead(Read read, boolean ready, String error) {
+        if (activeRead != read) return;
+        activeRead = null;
         loading = false;
+        AndroidUtilities.cancelRunOnUIThread(read.timeout);
         long now = SystemClock.elapsedRealtime();
         Verified value = current;
-        setReadFailed(!ready);
+        setReadFailed(!ready, error);
         if (ready && value != null && value.valid(now)) {
             failures = 0;
             nextCheck = Math.max(now + RETRY_MS, Math.min(now + MAX_REFRESH_MS, value.validUntil - RENEW_AHEAD_MS));
@@ -164,10 +192,15 @@ final class SealTransferLedger {
 
     /** Accept responses carry the same signed proof as the public read. */
     static void verify(JSONObject data, Result callback) {
+        verify(data, callback, null);
+    }
+
+    private static void verify(JSONObject data, Result callback, Read read) {
         if (!SealTransferProof.configured()) { callback.done(false); return; }
         verification.execute(() -> {
             SealTransferProof proof = SealTransferProof.verify(data, SealTransferProof.ISSUER_PUBLIC_KEY, System.currentTimeMillis());
             AndroidUtilities.runOnUIThread(() -> {
+                if (read != null && activeRead != read) return;
                 if (proof == null) { callback.done(false); return; }
                 BadgesRepository repository = BadgesRepository.INSTANCE;
                 boolean matches;

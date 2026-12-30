@@ -26,7 +26,8 @@ final class SealShowcases {
     private static Read active;
     private static final long REFRESH_MS = 5 * 60_000L, RETRY_MS = 60_000L, READ_TIMEOUT_MS = 45_000L;
 
-    record Choice(int rows, List<SupporterBadge> captions, boolean hidden, boolean orbit) {}
+    /** Null orbit captions mean legacy fallback; an empty list is an explicit empty orbit. */
+    record Choice(int rows, List<SupporterBadge> captions, boolean hidden, boolean orbit, List<SupporterBadge> orbitCaptions) {}
 
     private static final class Read {
         final int account = UserConfig.selectedAccount;
@@ -66,11 +67,14 @@ final class SealShowcases {
         return List.copyOf(result);
     }
 
-    private static Choice parse(JSONObject value) {
-        if (value == null) return null;
-        int rows = value.optInt("rows", 0);
-        JSONArray array = value.optJSONArray("captions");
-        if ((rows != 1 && rows != 2) || array == null || array.length() > rows * COLUMNS) return null;
+    /** Independent of visibility and row limit; an absent selection keeps legacy behavior. */
+    static List<SupporterBadge> orbitSelectedOwned(List<SupporterBadge> owned, Choice choice) {
+        if (choice == null || choice.orbitCaptions() == null) return selectedOwned(owned, choice);
+        return selectedOwned(owned, new Choice(2, choice.orbitCaptions(), false, false, null));
+    }
+
+    private static List<SupporterBadge> parseCaptions(JSONArray array, int limit) {
+        if (array == null || array.length() > limit) return null;
         ArrayList<SupporterBadge> parsed = new ArrayList<>();
         EnumSet<SupporterBadge.Kind> kinds = EnumSet.noneOf(SupporterBadge.Kind.class);
         for (int i = 0; i < array.length(); ++i) {
@@ -78,9 +82,23 @@ final class SealShowcases {
             if (badge == null || !kinds.add(badge.kind)) return null;
             parsed.add(badge);
         }
+        return List.copyOf(parsed);
+    }
+
+    private static Choice parse(JSONObject value) {
+        if (value == null) return null;
+        int rows = value.optInt("rows", 0);
+        if (rows != 1 && rows != 2) return null;
+        List<SupporterBadge> captions = parseCaptions(value.optJSONArray("captions"), rows * COLUMNS);
+        if (captions == null) return null;
+        List<SupporterBadge> orbitCaptions = null;
+        if (value.has("orbit_captions")) {
+            orbitCaptions = parseCaptions(value.optJSONArray("orbit_captions"), COLUMNS * 2);
+            if (orbitCaptions == null) return null;
+        }
         Object hidden = value.opt("hidden"), orbit = value.opt("orbit");
         if (hidden != null && !(hidden instanceof Boolean) || orbit != null && !(orbit instanceof Boolean)) return null;
-        return new Choice(rows, List.copyOf(parsed), Boolean.TRUE.equals(hidden), Boolean.TRUE.equals(orbit));
+        return new Choice(rows, captions, Boolean.TRUE.equals(hidden), Boolean.TRUE.equals(orbit), orbitCaptions);
     }
 
     static void refresh() { refresh(false); }
@@ -155,27 +173,29 @@ final class SealShowcases {
         });
     }
 
-    static void select(int account, long owner, int rows, List<SupporterBadge> selection, boolean hidden, boolean orbit, SharedLocalPremium.GiftResult result) {
+    static void select(int account, long owner, int rows, List<SupporterBadge> selection, boolean hidden, boolean orbit,
+                       List<SupporterBadge> orbitSelection, SharedLocalPremium.GiftResult result) {
         if (!editable()) { result.done(null, "unavailable"); return; }
         if (!BadgesRepository.INSTANCE.transferOwnershipReady()) { result.done(null, "ownership_pending"); return; }
         List<SupporterBadge> selected = List.copyOf(selection);
-        EnumSet<SupporterBadge.Kind> kinds = EnumSet.noneOf(SupporterBadge.Kind.class);
+        List<SupporterBadge> selectedOrbit = orbitSelection == null ? null : List.copyOf(orbitSelection);
+        List<SupporterBadge> owned = BadgesRepository.INSTANCE.collectionOf(owner);
         if (UserConfig.getInstance(account).getClientUserId() != owner || rows < 1 || rows > 2
-                || selected.size() > rows * COLUMNS || !BadgesRepository.INSTANCE.collectionOf(owner).containsAll(selected)) {
+                || selected.size() > rows * COLUMNS || !owned.containsAll(selected)
+                || selectedOrbit != null && (selectedOrbit.size() > COLUMNS * 2 || !owned.containsAll(selectedOrbit))) {
             result.done(null, "not_owner");
             return;
         }
         try {
-            JSONArray array = new JSONArray();
-            for (SupporterBadge badge : selected) {
-                if (!kinds.add(badge.kind)) { result.done(null, "bad_showcase"); return; }
-                array.put(badge.caption());
-            }
-            JSONObject body = new JSONObject().put("rows", rows).put("captions", array).put("hidden", hidden).put("orbit", orbit);
+            JSONObject body = new JSONObject().put("rows", rows).put("captions", encodeCaptions(selected))
+                    .put("hidden", hidden).put("orbit", orbit);
+            if (selectedOrbit != null) body.put("orbit_captions", encodeCaptions(selectedOrbit));
             SharedLocalPremium.selectSealShowcase(account, body, (data, error) -> {
                 Choice confirmed = parse(data);
                 if (data == null || !data.optBoolean("ok") || !(data.opt("hidden") instanceof Boolean) || !(data.opt("orbit") instanceof Boolean)
-                        || !new Choice(rows, selected, hidden, orbit).equals(confirmed)) {
+                        || confirmed == null || confirmed.rows() != rows || !confirmed.captions().equals(selected)
+                        || confirmed.hidden() != hidden || confirmed.orbit() != orbit
+                        || selectedOrbit != null && !selectedOrbit.equals(confirmed.orbitCaptions())) {
                     result.done(null, error);
                     return;
                 }
@@ -195,6 +215,16 @@ final class SealShowcases {
         } catch (Exception e) {
             result.done(null, "bad_showcase");
         }
+    }
+
+    private static JSONArray encodeCaptions(List<SupporterBadge> selected) {
+        JSONArray array = new JSONArray();
+        EnumSet<SupporterBadge.Kind> kinds = EnumSet.noneOf(SupporterBadge.Kind.class);
+        for (SupporterBadge badge : selected) {
+            if (!kinds.add(badge.kind)) throw new IllegalArgumentException("duplicate seal kind");
+            array.put(badge.caption());
+        }
+        return array;
     }
 
     private SealShowcases() {}

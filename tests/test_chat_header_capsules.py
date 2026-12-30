@@ -101,7 +101,8 @@ def test_music_player_owns_rounded_row_without_stock_or_shared_backing(tmp_path)
     dialogs_draw = java_block(dialogs, "protected void dispatchDraw(")
     assert "hasMaterialMusicBar()" in dialogs_draw
     assert "canvas.clipRect(0, top, getWidth(), bottom, Region.Op.DIFFERENCE);" in dialogs_draw
-    assert "hasMaterialMusicBar()" in java_block(dialogs, "private boolean needsSharedBackground()")
+    assert "isIndependentPlayer(view)" in java_block(dialogs, "private boolean needsSharedBackground()")
+    assert "hasMaterialMusicBar()" in java_block(dialogs, "private boolean isIndependentPlayer(View view)")
     java = shutil.which("java")
     if not java:
         pytest.skip("JDK required")

@@ -19,6 +19,7 @@ import java.util.List;
 import app.exteraless.appearance.FloatingDockConfig;
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.badges.BadgeGrant;
+import app.exteraless.badges.BulkSealRevoke;
 import app.exteraless.badges.BadgesConfig;
 import app.exteraless.premium.SharedLocalPremium;
 import app.exteraless.badges.BadgesCrypto;
@@ -853,6 +854,8 @@ public class BadgesAdminActivity extends BaseFragment {
             BadgesRepository.Badge badge = e.badges.get(i);
             labels.add(tr("Бейдж ", "Badge ") + (i + 1) + ": " + (badge.text.isEmpty() ? "—" : badge.text));
         }
+        final boolean canRevokeSeals = !BadgesRepository.INSTANCE.revocableSeals(e).isEmpty();
+        if (canRevokeSeals) labels.add(tr("Забрать все печати", "Revoke all seals"));
         labels.add(tr("Забрать все бейджи", "Revoke all badges"));
         BadgePicker.showBadgeListActions(this, userTitle(e.id), labels.toArray(new CharSequence[0]), canAdd, which -> {
             if (!ready()) {
@@ -861,8 +864,10 @@ public class BadgesAdminActivity extends BaseFragment {
             int index = which - (canAdd ? 1 : 0);
             if (canAdd && which == 0) {
                 addBadgeTo(e.id);
+            } else if (canRevokeSeals && which == labels.size() - 2) {
+                BulkSealRevoke.show(this, e);
             } else if (which == labels.size() - 1) {
-                if (changed(BadgesRepository.INSTANCE.remove(e))) publish(tr("Бейджи забраны", "Badges revoked"));
+                if (changed(BadgesRepository.INSTANCE.removeAllOrdinaryBadges(e))) publish(tr("Бейджи забраны", "Badges revoked"));
             } else {
                 showBadgeMenu(e, index);
             }

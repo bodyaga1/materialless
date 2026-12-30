@@ -50,6 +50,8 @@ public class AboutModeTest {
         record Counts(long active30d) {}
         static boolean available = true;
         static int consent, calls;
+        static Counts cached;
+        static Counts cachedCounts() { return cached; }
         static java.util.function.Consumer<Counts> callback;
         static boolean isAvailable() { return available; }
         static int consentState() { return consent; }
@@ -121,6 +123,11 @@ public class AboutModeTest {
         require(ActiveInstallStats.calls==1,"consented About did not request statistics");
         ActiveInstallStats.callback.accept(new ActiveInstallStats.Counts(123));
         require("123".contentEquals(screen.monthlyCount.text),"monthly count not displayed");
+        ActiveInstallStats.cached = new ActiveInstallStats.Counts(123);
+        screen.refreshStatsCard();
+        ActiveInstallStats.callback.accept(null);
+        require("123".contentEquals(screen.monthlyCount.text),"failed refresh erased cached value");
+        ActiveInstallStats.cached = null;
         screen.refreshStatsCard();
         var staleCallback=ActiveInstallStats.callback;
         BuiltInFeatures.expressive=true;screen.create();

@@ -18,17 +18,23 @@ def test_native_search_and_independent_ghost():
     assert 'fragmentSearchFieldWatcher.toggleSearch(true)' in search
     assert 'Math.max(searchFieldVisible, alphaByScrollOffset' in java_block(DIALOGS, 'private void checkUi_searchFieldVisibility(')
     visibility = java_block(DIALOGS, 'private void checkUi_itemSearchVisibility(')
-    assert 'BuiltInFeatures.searchLeft() && !dockSearchReplacesHeader' in visibility
-    assert 'left || dockSearchReplacesHeader ? 0f : factor' in visibility
+    assert 'BuiltInFeatures.searchLeft() && !dockSearchAvailable' in visibility
+    assert 'left || dockSearchAvailable ? 0f : factor' in visibility
     assert 'boolean ghost = free && BuiltInFeatures.ghostButton()' in visibility
     assert '!shouldShowIdleSearchField()) return 0' in java_block(DIALOGS, 'private int getIdleSearchFieldHeight(')
     idle = java_block(DIALOGS, 'public void refreshDockSearchVisibility(')
     assert 'searchAnimator != null' in idle and 'actionBar.isActionModeShowed()' in idle
-    assert '!onlySelect && !inPreviewMode' in idle and '!mainTabsHiddenByScroll' in idle
+    geometry = java_block(DIALOGS, 'private boolean shouldReplaceIdleSearchWithDock(')
+    assert '!onlySelect && !inPreviewMode' in geometry and '!mainTabsHiddenByScroll' in idle
+    assert 'mainTabsActivityController.hasConfiguredDockSearch(this)' in geometry
     assert 'mainTabsActivityController.hasUsableDockSearch(this)' in idle
     owned = java_block(TABS, 'public boolean hasUsableDockSearch(')
-    assert 'activity == dialogsActivity' in owned and 'getCurrentVisibleFragment() == activity' in owned
-    assert 'currentAccount == UserConfig.selectedAccount' in owned and 'MainTabsUiHelper.isFloatingDock()' in owned
+    configured = java_block(TABS, 'public boolean hasConfiguredDockSearch(')
+    assert 'activity == dialogsActivity' in configured and 'getCurrentVisibleFragment() == activity' in owned
+    assert 'currentAccount == UserConfig.selectedAccount' in configured and 'MainTabsUiHelper.isFloatingDock()' in configured
+    assert 'getCurrentVisibleFragment()' not in configured and 'dockView' not in configured
+    assert 'refreshDockSearchVisibility(chatsSettled)' in TABS
+    assert 'dockSearchReplacesHeader = shouldReplaceIdleSearchWithDock();' in DIALOGS
 
 
 def test_default_and_backup_registration():
@@ -101,3 +107,118 @@ class DockProbe extends View {
     path.write_text(fixture)
     subprocess.run(['javac', str(path)], check=True)
     subprocess.run(['java', '-cp', str(tmp_path), 'DockProbe'], check=True)
+
+
+def test_dock_search_geometry_is_independent_of_transition(tmp_path):
+    if not shutil.which('javac') or not shutil.which('java'):
+        pytest.skip('JDK required')
+    source = ''.join(java_block(DIALOGS, method) for method in (
+        'private boolean shouldReplaceIdleSearchWithDock(',
+        'public void refreshDockSearchVisibility(',
+    ))
+    fixture = '''class DockGeometry {
+    static class BuiltInFeatures {
+        static boolean only=true;
+        static boolean dockSearchOnly(){return only;}
+    }
+    static class View {
+        int layouts, invalidations;
+        void requestLayout(){layouts++;}
+        void invalidate(){invalidations++;}
+    }
+    static class ActionBar {boolean mode; boolean isActionModeShowed(){return mode;}}
+    static class Animator {
+        boolean value;
+        float progress;
+        boolean getValue(){return value;}
+        float getFloatValue(){return progress;}
+    }
+    static class Controller {
+        boolean configured=true, usable=true;
+        boolean hasConfiguredDockSearch(DockGeometry a){return configured;}
+        boolean hasUsableDockSearch(DockGeometry a){return usable;}
+    }
+    static class ViewPage {View listView=new View();}
+    static final int DIALOGS_TYPE_DEFAULT=0;
+    boolean hasMainTabs=true, onlySelect, inPreviewMode, isFinished, searching,
+        mainTabsHiddenByScroll, dockSearchReplacesHeader, dockSearchAvailable, invalidateScrollY;
+    int initialDialogsType, folderId, communityId, scrollYOffset=-200;
+    float searchAnimationProgress, rightSlidingProgress;
+    String searchString;
+    Object searchAnimator, actionBarColorAnimator, fragmentSearchField=new Object();
+    View fragmentView=new View();
+    ActionBar actionBar=new ActionBar();
+    Animator animatorSearchVisible=new Animator();
+    Controller mainTabsActivityController=new Controller();
+    ViewPage[] viewPages={new ViewPage(),new ViewPage()};
+    int scrollChanges, fieldUpdates, itemUpdates;
+    boolean isSupportSearch(){return true;}
+    float getRightSlidingProgress(){return rightSlidingProgress;}
+    int getMaxScrollYOffset(){return 100;}
+    void setScrollY(int y){scrollYOffset=y;scrollChanges++;}
+    void checkUi_searchFieldVisibility(){fieldUpdates++;}
+    void checkUi_itemSearchVisibility(){itemUpdates++;}
+''' + source + '''
+    static void check(boolean b){if(!b)throw new AssertionError();}
+    void checkGeometry(int n){
+        check(scrollChanges==n && fieldUpdates==n && fragmentView.layouts==n);
+        for(ViewPage page:viewPages)check(page.listView.layouts==n);
+    }
+    public static void main(String[] args){
+        DockGeometry d=new DockGeometry();
+        // Initialize on first view construction, before the tab is visible.
+        d.dockSearchReplacesHeader=d.shouldReplaceIdleSearchWithDock();
+        d.dockSearchAvailable=d.dockSearchReplacesHeader;
+        check(d.dockSearchReplacesHeader && d.dockSearchAvailable);
+        d.mainTabsActivityController.usable=false;
+        for(int i=0;i<80;i++)d.refreshDockSearchVisibility(false);
+        check(d.dockSearchReplacesHeader && d.dockSearchAvailable);
+        d.checkGeometry(0);
+        // Returning to chats: real dock may still be animating. Only small
+        // native icon changes; list layout and scroll positions stay stable.
+        d.refreshDockSearchVisibility(true);
+        check(d.dockSearchReplacesHeader && !d.dockSearchAvailable);
+        d.mainTabsActivityController.usable=true;
+        d.refreshDockSearchVisibility(true);
+        check(d.dockSearchReplacesHeader && d.dockSearchAvailable);
+        for(int i=0;i<80;i++){
+            d.mainTabsHiddenByScroll=(i%2==0);
+            d.rightSlidingProgress=0f;
+            d.refreshDockSearchVisibility(true);
+            check(d.dockSearchReplacesHeader);
+            check(d.dockSearchAvailable!=d.mainTabsHiddenByScroll);
+            d.rightSlidingProgress=(i%2==0)?1f:0f;
+            d.refreshDockSearchVisibility(true);
+            check(d.dockSearchReplacesHeader);
+        }
+        d.checkGeometry(0);
+        // A genuine configuration change is deferred during native search.
+        d.searching=true;
+        d.mainTabsActivityController.configured=false;
+        d.refreshDockSearchVisibility(true);
+        check(d.dockSearchReplacesHeader);
+        d.checkGeometry(0);
+        d.searching=false;
+        d.refreshDockSearchVisibility(true);
+        check(!d.dockSearchReplacesHeader && !d.dockSearchAvailable);
+        d.checkGeometry(1);
+        d.refreshDockSearchVisibility(true); d.checkGeometry(1);
+        d.mainTabsActivityController.configured=true;
+        d.refreshDockSearchVisibility(true);
+        d.checkGeometry(2);
+        // Archive, community, picker, preview and preset search retain
+        // their ordinary native header instead of inheriting dock-only mode.
+        d.folderId=1; check(!d.shouldReplaceIdleSearchWithDock()); d.folderId=0;
+        d.communityId=1; check(!d.shouldReplaceIdleSearchWithDock()); d.communityId=0;
+        d.onlySelect=true; check(!d.shouldReplaceIdleSearchWithDock()); d.onlySelect=false;
+        d.inPreviewMode=true; check(!d.shouldReplaceIdleSearchWithDock()); d.inPreviewMode=false;
+        d.searchString="x"; check(!d.shouldReplaceIdleSearchWithDock()); d.searchString=null;
+        BuiltInFeatures.only=false;
+        check(!d.shouldReplaceIdleSearchWithDock());
+    }
+}
+'''
+    path = tmp_path / 'DockGeometry.java'
+    path.write_text(fixture)
+    subprocess.run(['javac', str(path)], check=True)
+    subprocess.run(['java', '-cp', str(tmp_path), 'DockGeometry'], check=True)

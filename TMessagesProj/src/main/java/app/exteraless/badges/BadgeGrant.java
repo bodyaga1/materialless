@@ -1,6 +1,7 @@
 package app.exteraless.badges;
 
 import android.content.Context;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.InputType;
@@ -77,10 +78,14 @@ public final class BadgeGrant {
         else showEntryMenu(f, e);
     }
 
-    private static boolean sameGrantContext(BaseFragment f, Context context, int account, long operator, long id) {
+    static boolean sameGrantContext(BaseFragment f, Context context, int account, long operator, long id) {
         return operator > 0 && context == f.getParentActivity() && f.getCurrentAccount() == account
                 && UserConfig.getInstance(account).getClientUserId() == operator && ready(f)
                 && BadgesConfig.canPublishClientAccess() && BadgesRepository.validClientUserId(id);
+    }
+
+    static boolean bulkContext(BaseFragment f, Context context, int account, long operator, long id) {
+        return sameGrantContext(f, context, account, operator, id);
     }
 
     private static void openSealPicker(BaseFragment f, Context context, int account, long operator, long id) {
@@ -88,12 +93,20 @@ public final class BadgeGrant {
         ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, f.getResourceProvider(),
                 tr("Выдать печать", "Issue seal"));
         sheet.addSubtitle(title(f, id));
+        sheet.addPrimaryAction(tr("Выдать все печати", "Issue all seals"), R.drawable.msg_gift_premium,
+                () -> BulkSealGrant.show(f, context, account, operator, id));
         for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
             if (kind == SupporterBadge.Kind.TREE && NewYearClaims.configured() && operator != id) continue;
-            int icon = kind == SupporterBadge.Kind.ORBIT || kind == SupporterBadge.Kind.PIONEER
-                    ? R.drawable.msg_emoji_gem : R.drawable.msg_gift_premium;
-            sheet.addAction(SupporterSheet.kindName(kind), icon, false,
+            BitmapDrawable preview = new BitmapDrawable(context.getResources(), SupporterSealDrawable.thumbnail(context, kind));
+            preview.setFilterBitmap(true);
+            sheet.addPreviewAction(SupporterSheet.kindName(kind), preview,
                     () -> openSealPrompt(f, context, account, operator, id, kind));
+        }
+        BadgesRepository.Entry shown = BadgesRepository.INSTANCE.get(id);
+        if (!BadgesRepository.INSTANCE.revocableSeals(shown).isEmpty()) {
+            sheet.addAction(tr("Забрать все печати", "Revoke all seals"), R.drawable.msg_delete, true, () -> {
+                if (sameGrantContext(f, context, account, operator, id)) BulkSealRevoke.show(f, shown);
+            });
         }
         f.showDialog(sheet);
     }
@@ -178,7 +191,7 @@ public final class BadgeGrant {
         promptSupporter(f, id, kind, false);
     }
 
-    private static int sealNumber(String input) {
+    static int sealNumber(String input) {
         String digits = input.trim();
         if (digits.startsWith("#")) digits = digits.substring(1);
         if (!digits.matches("[0-9]{1,9}")) throw new IllegalArgumentException();
@@ -218,42 +231,116 @@ public final class BadgeGrant {
         TextView hint = ExpressiveStyle.label(context, numberHint, 14, colors.secondary, false);
         hint.setPadding(dp(4), 0, dp(4), dp(4));
         sheet.addContentView(hint);
-        TextView confirm = sheet.addConfirmationButtons(tr("Отмена", "Cancel"), tr("Выдать печать", "Issue seal"), false, () -> {
-            if (!sameGrantContext(f, context, account, operator, id)
-                    || kind == SupporterBadge.Kind.PIONEER && !evidenceVerified) return;
-            try {
-                SupporterBadge supporter = new SupporterBadge(kind, sealNumber(edit.getText().toString()),
-                        java.time.LocalDate.now(java.time.ZoneOffset.UTC));
-                if (supporter.number == 0 && !ownGrant) throw new IllegalArgumentException();
-                boolean granted = kind == SupporterBadge.Kind.PIONEER
-                        ? evidenceVerified && BadgesRepository.INSTANCE.grantPioneerAfterVerification(id, supporter, account)
-                        : BadgesRepository.INSTANCE.grantSupporter(id, supporter, account);
-                if (!granted) {
-                    toast(f, false, tr("Номер занят, печать этого вида уже выдана или нет свободного места. Чтобы сменить номер существующей печати, сначала явно отзови её и опубликуй отзыв.", "The number is in use, this kind is already issued, or no badge slot is free. To change an existing serial, explicitly revoke the seal and publish the revocation first."));
-                    return;
-                }
-                AndroidUtilities.hideKeyboard(edit);
-                publish(f, tr("Печать выдана: ", "Seal issued: ") + supporter.label());
-            } catch (IllegalArgumentException ex) {
-                toast(f, false, numberHint);
-            }
-        });
+        BadgesRepository repo = BadgesRepository.INSTANCE;
+        TextView confirm = sheet.addConfirmationButtons(tr("Отмена", "Cancel"), tr("Выдать печать", "Issue seal"), false, null);
+        final SupporterBadge[] draft = {null};
+        final boolean[] publishing = {false};
         Runnable update = () -> {
+            if (draft[0] != null || publishing[0]) return;
             int number;
             try { number = sealNumber(edit.getText().toString()); }
             catch (IllegalArgumentException ignored) { number = -1; }
-            boolean valid = (number > 0 || number == 0 && ownGrant) && (!campaignTree || number == 0);
-            serial.setText(valid ? String.format(java.util.Locale.ROOT, "#%04d", number) : "#—");
+            BadgesRepository.SealGrantStatus status = repo.checkSealGrant(id, kind, number, account);
+            boolean valid = status == BadgesRepository.SealGrantStatus.AVAILABLE;
+            serial.setText(number >= 0 ? String.format(java.util.Locale.ROOT, "#%04d", number) : "#—");
+            String message = grantStatusMessage(status, numberHint);
+            if (status == BadgesRepository.SealGrantStatus.SERIAL_IN_USE && !campaignTree) {
+                int next = repo.nextFreeSealNumber(kind);
+                if (next > 0) message += " " + tr("Свободный номер: ", "Available number: ")
+                        + String.format(java.util.Locale.ROOT, "#%04d", next);
+            }
+            hint.setText(message);
+            hint.setTextColor(valid || status == BadgesRepository.SealGrantStatus.INVALID
+                    ? colors.secondary : org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_text_RedRegular, f.getResourceProvider()));
             confirm.setEnabled(valid);
             confirm.setAlpha(valid ? 1f : .45f);
         };
+        confirm.setOnClickListener(v -> {
+            if (sheet.isDismissed() || publishing[0] || !sameGrantContext(f, context, account, operator, id)
+                    || kind == SupporterBadge.Kind.PIONEER && !evidenceVerified) return;
+            try {
+                if (draft[0] == null) {
+                    SupporterBadge supporter = new SupporterBadge(kind, sealNumber(edit.getText().toString()),
+                            java.time.LocalDate.now(java.time.ZoneOffset.UTC));
+                    if (repo.checkSealGrant(id, kind, supporter.number, account) != BadgesRepository.SealGrantStatus.AVAILABLE) {
+                        update.run();
+                        return;
+                    }
+                    boolean granted = kind == SupporterBadge.Kind.PIONEER
+                            ? evidenceVerified && BadgesRepository.INSTANCE.grantPioneerAfterVerification(id, supporter, account)
+                            : BadgesRepository.INSTANCE.grantSupporter(id, supporter, account);
+                    if (!granted) {
+                        update.run();
+                        return;
+                    }
+                    draft[0] = supporter;
+                } else {
+                    // Retry publication of the exact pending grant, not a second issuance.
+                    BadgesRepository.Entry entry = repo.get(id);
+                    if (repo.pendingRevision() < 0 || entry == null || entry.badges.stream().noneMatch(
+                            badge -> draft[0].equals(SupporterBadge.parse(badge.documentId, badge.text)))) {
+                        hint.setText(tr("Список изменился. Открой выдачу заново.", "The catalogue changed. Open the grant again."));
+                        confirm.setEnabled(false);
+                        return;
+                    }
+                }
+                AndroidUtilities.hideKeyboard(edit);
+                edit.setEnabled(false);
+                publishing[0] = true;
+                confirm.setEnabled(false);
+                confirm.setAlpha(.45f);
+                hint.setTextColor(colors.secondary);
+                hint.setText(tr("Публикуем подписанную печать…", "Publishing signed seal…"));
+                SupporterBadge issued = draft[0];
+                repo.publish((ok, message) -> {
+                    publishing[0] = false;
+                    if (ok) {
+                        if (!sheet.isDismissed()) sheet.dismiss();
+                        AndroidUtilities.runOnUIThread(() -> toast(f, true, tr("Печать выдана: ", "Seal issued: ") + issued.label()), 250);
+                    } else {
+                        String failure = tr("Не удалось опубликовать: ", "Publish failed: ") + message;
+                        if (sheet.isDismissed()) {
+                            toast(f, false, failure);
+                        } else {
+                            hint.setText(failure + "\n" + tr("Изменения остались черновиком. При изменении удалённого каталога обнови список в разделе «Бейджи».",
+                                    "Changes remain a draft. If the remote catalogue changed, reload it in Badges."));
+                            confirm.setText(tr("Повторить публикацию", "Retry publishing"));
+                            confirm.setEnabled(true);
+                            confirm.setAlpha(1f);
+                        }
+                    }
+                });
+            } catch (IllegalArgumentException ex) {
+                update.run();
+            }
+        });
         edit.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(Editable s) { update.run(); }
         });
+        int proposed = campaignTree ? 0 : repo.nextFreeSealNumber(kind);
+        if (proposed >= 0) edit.setText(String.valueOf(proposed));
         update.run();
-        f.showDialog(sheet);
+        BadgesRepository.Listener listener = update::run;
+        if (f.showDialog(sheet, d -> repo.removeListener(listener)) != null) {
+            repo.addListener(listener);
+            update.run();
+        }
+    }
+
+    static String grantStatusMessage(BadgesRepository.SealGrantStatus status, String numberHint) {
+        return switch (status) {
+            case AVAILABLE, INVALID -> numberHint;
+            case NOT_AUTHORIZED -> tr("Для выдачи нужен официальный ключ и доступ к каталогу.", "The official key and catalogue access are required.");
+            case ZERO_RESERVED -> tr("Номер #0000 зарезервирован для собственного аккаунта.", "#0000 is reserved for your own account.");
+            case CAMPAIGN_RESERVED -> tr("Этот номер ёлочки зарезервирован кампанией.", "This tree serial is reserved for the campaign.");
+            case NO_SLOT -> tr("Нет свободного места в базовых слотах бейджей.", "No free slot in the base badge record.");
+            case ALREADY_ISSUED -> tr("Печать этого вида уже выдана. Для замены сначала опубликуй отзыв.", "This kind is already issued. Publish its revocation before replacing it.");
+            case DRAFT_PENDING -> tr("Выдача этого вида ещё не опубликована. Сначала опубликуй черновик в разделе «Бейджи».", "A grant of this kind is still unpublished. Publish its draft in Badges first.");
+            case SERIAL_IN_USE -> tr("Этот номер уже занят.", "This serial is already in use.");
+            case OWNERSHIP_PENDING -> tr("Владение передаваемыми печатями ещё не подтверждено.", "Transferable seal ownership has not been verified yet.");
+        };
     }
 
     private static boolean ready(BaseFragment f) {
@@ -269,7 +356,7 @@ public final class BadgeGrant {
         return true;
     }
 
-    private static CharSequence title(BaseFragment f, long id) {
+    static CharSequence title(BaseFragment f, long id) {
         if (id < 0) {
             TLRPC.Chat chat = MessagesController.getInstance(f.getCurrentAccount()).getChat(-id);
             return chat != null ? chat.title : String.valueOf(id);
@@ -307,6 +394,8 @@ public final class BadgeGrant {
             BadgesRepository.Badge badge = e.badges.get(i);
             labels.add(tr("Бейдж ", "Badge ") + (i + 1) + ": " + (badge.text.isEmpty() ? "—" : badge.text));
         }
+        final boolean canRevokeSeals = !BadgesRepository.INSTANCE.revocableSeals(e).isEmpty();
+        if (canRevokeSeals) labels.add(tr("Забрать все печати", "Revoke all seals"));
         labels.add(tr("Забрать все бейджи", "Revoke all badges"));
         BadgePicker.showBadgeListActions(f, title(f, e.id), labels.toArray(new CharSequence[0]), canAdd, which -> {
             if (!ready(f)) {
@@ -314,8 +403,10 @@ public final class BadgeGrant {
             }
             if (canAdd && which == 0) {
                 addBadge(f, e.id);
+            } else if (canRevokeSeals && which == labels.size() - 2) {
+                BulkSealRevoke.show(f, e);
             } else if (which == labels.size() - 1) {
-                if (changed(f, BadgesRepository.INSTANCE.remove(e))) publish(f, tr("Бейджи забраны", "Badges revoked"));
+                if (changed(f, BadgesRepository.INSTANCE.removeAllOrdinaryBadges(e))) publish(f, tr("Бейджи забраны", "Badges revoked"));
             } else {
                 showBadgeMenu(f, e, which - (canAdd ? 1 : 0));
             }
@@ -368,7 +459,7 @@ public final class BadgeGrant {
         });
     }
 
-    private static void publish(BaseFragment f, String successText) {
+    static void publish(BaseFragment f, String successText) {
         BadgesRepository.INSTANCE.publish((ok, message) ->
                 toast(f, ok, ok ? successText : tr("Не удалось опубликовать: ", "Publish failed: ") + message));
     }
@@ -421,7 +512,7 @@ public final class BadgeGrant {
         f.showDialog(sheet);
     }
 
-    private static void toast(BaseFragment f, boolean ok, String text) {
+    static void toast(BaseFragment f, boolean ok, String text) {
         if (f.isFinished || f.isRemovingFromStack() || f.getParentActivity() == null) return;
         BulletinFactory factory = BulletinFactory.of(f);
         if (factory != null) {

@@ -12,11 +12,11 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import app.exteraless.appearance.ChatHeaderUiHelper;
 import app.exteraless.appearance.TapFeedback;
 import app.exteraless.badges.BadgesRepository;
 import app.exteraless.badges.MultiBadgeDrawable;
 import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.settingslist.CompactProfileCard;
 import app.exteraless.settingslist.ExpressiveActionSheet;
 import app.exteraless.settingslist.ExpressiveStyle;
 
@@ -32,7 +32,6 @@ import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.AvatarPreviewer;
 import org.telegram.ui.ChatActivity;
-import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.LayoutHelper;
@@ -124,21 +123,11 @@ public final class QuickProfileSheet {
         TLRPC.User user = peer instanceof TLRPC.User u ? u : null;
         TLRPC.Chat chat = peer instanceof TLRPC.Chat c ? c : null;
         ExpressiveStyle colors = new ExpressiveStyle(provider);
-        LinearLayout identity = new LinearLayout(context);
-        identity.setOrientation(LinearLayout.VERTICAL);
-        identity.setPadding(dp(14), dp(14), dp(14), dp(14));
-        identity.setBackground(ExpressiveStyle.shape(ExpressiveStyle.mix(colors.surface, colors.primary, .09f), 28, 28));
-
+        CompactProfileCard identity = new CompactProfileCard(context, provider, account, peer);
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
         identity.addView(header, LayoutHelper.createLinear(-1, -2));
-        BackupImageView avatar = new BackupImageView(context);
-        AvatarDrawable placeholder = new AvatarDrawable();
-        placeholder.setInfo(account, peer);
-        avatar.getImageReceiver().setCurrentAccount(account);
-        avatar.getImageReceiver().setAvatarCornersApplied(true);
-        avatar.setRoundRadius(ChatHeaderUiHelper.getChatAvatarRadius(84, ChatObject.isForum(chat), false));
-        avatar.getImageReceiver().setForUserOrChat(peer, placeholder, null, false, 0, true);
+        BackupImageView avatar = identity.avatar();
         avatar.setContentDescription(getString(R.string.AccDescrProfilePicture));
         header.addView(avatar, LayoutHelper.createLinear(84, 84));
         LinearLayout labels = new LinearLayout(context);
@@ -149,10 +138,15 @@ public final class QuickProfileSheet {
         TextView title = ExpressiveStyle.label(context, name, 21, colors.text, true);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
+        identity.bindIdentityText(title, true);
         labels.addView(title);
 
         String username = username(peer);
-        if (!TextUtils.isEmpty(username)) labels.addView(ExpressiveStyle.label(context, "@" + username, 14, colors.secondary, false));
+        if (!TextUtils.isEmpty(username)) {
+            TextView subtitle = ExpressiveStyle.label(context, "@" + username, 14, colors.secondary, false);
+            identity.bindIdentityText(subtitle, false);
+            labels.addView(subtitle);
+        }
         boolean scam = user != null ? user.scam : chat.scam;
         boolean fake = user != null ? user.fake : chat.fake;
         boolean verified = user != null ? user.verified : chat.verified;
@@ -161,10 +155,14 @@ public final class QuickProfileSheet {
                     13, scam || fake ? org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_text_RedRegular, provider) : colors.primary, true));
         }
         if (user != null && user.bot) {
-            labels.addView(ExpressiveStyle.label(context, getString(R.string.Bot), 13, colors.secondary, false));
+            TextView bot = ExpressiveStyle.label(context, getString(R.string.Bot), 13, colors.secondary, false);
+            identity.bindIdentityText(bot, false);
+            labels.addView(bot);
         } else if (user != null && user.status != null && !UserObject.isUserSelf(user)) {
-            labels.addView(ExpressiveStyle.label(context, LocaleController.formatUserStatus(account, user),
-                    13, colors.secondary, false));
+            TextView status = ExpressiveStyle.label(context, LocaleController.formatUserStatus(account, user),
+                    13, colors.secondary, false);
+            identity.bindIdentityText(status, false);
+            labels.addView(status);
         }
 
         return identity;
@@ -256,6 +254,7 @@ public final class QuickProfileSheet {
         ExpressiveStyle colors = new ExpressiveStyle(provider);
         if (!TextUtils.isEmpty(about)) {
             TextView bio = ExpressiveStyle.label(context, about, 14, colors.secondary, false);
+            if (identity instanceof CompactProfileCard card) card.bindIdentityText(bio, false);
             bio.setMaxLines(3);
             bio.setEllipsize(TextUtils.TruncateAt.END);
             identity.addView(bio, LayoutHelper.createLinear(-1, -2, 0, 10, 0, 0));

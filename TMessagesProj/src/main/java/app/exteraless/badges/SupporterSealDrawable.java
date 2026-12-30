@@ -28,6 +28,7 @@ import org.telegram.ui.Components.AnimatedEmojiDrawable;
 public final class SupporterSealDrawable extends Drawable {
     private static final Bitmap[] ARTWORK = new Bitmap[SupporterBadge.Kind.values().length];
     private static final Bitmap[] BACKSIDE = new Bitmap[ARTWORK.length];
+    private static final Bitmap[] THUMBNAILS = new Bitmap[ARTWORK.length];
     private final WeakReference<View> parent;
     private StarsReactionsSheet.Particles particles;
     private final Rect particleBounds = new Rect();
@@ -52,22 +53,37 @@ public final class SupporterSealDrawable extends Drawable {
         if (cache[index] == null) {
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inScaled = false;
-            int resource = switch (kind) {
-                case TREE -> back ? R.drawable.materialless_badge_tree_back : R.drawable.materialless_badge_tree;
-                case ORBIT -> back ? R.drawable.materialless_badge_orbit_back : R.drawable.materialless_badge_orbit;
-                case GUITAR_YUI -> back ? R.drawable.materialless_badge_guitar_yui_back : R.drawable.materialless_badge_guitar_yui;
-                case GUITAR_MIO -> back ? R.drawable.materialless_badge_guitar_mio_back : R.drawable.materialless_badge_guitar_mio;
-                case GUITAR_AZUSA -> back ? R.drawable.materialless_badge_guitar_azusa_back : R.drawable.materialless_badge_guitar_azusa;
-                case PIONEER -> back ? R.drawable.materialless_badge_pioneer_back : R.drawable.materialless_badge_pioneer;
-                case CLAUDE_ORANGE -> back ? R.drawable.materialless_badge_claude_orange_back : R.drawable.materialless_badge_claude_orange;
-                case SUPPORTER_SILVER -> back ? R.drawable.materialless_badge_supporter_silver_back : R.drawable.materialless_badge_supporter_silver;
-                case SUPPORTER_GOLD -> back ? R.drawable.materialless_badge_supporter_gold_back : R.drawable.materialless_badge_supporter_gold;
-                case SUPPORTER_DIAMOND -> back ? R.drawable.materialless_badge_supporter_diamond_back : R.drawable.materialless_badge_supporter_diamond;
-                case SUPPORTER -> back ? R.drawable.materialless_supporter_seal_back : R.drawable.materialless_supporter_seal;
-            };
-            cache[index] = BitmapFactory.decodeResource(context.getResources(), resource, options);
+            cache[index] = BitmapFactory.decodeResource(context.getResources(), resource(kind, back), options);
         }
         return cache[index];
+    }
+
+    /** Small static front artwork: no animation, serial or full-size texture allocation. */
+    static synchronized Bitmap thumbnail(Context context, SupporterBadge.Kind kind) {
+        int index = kind.ordinal();
+        if (THUMBNAILS[index] == null) {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inScaled = false;
+            options.inSampleSize = 4;
+            THUMBNAILS[index] = BitmapFactory.decodeResource(context.getResources(), resource(kind, false), options);
+        }
+        return THUMBNAILS[index];
+    }
+
+    private static int resource(SupporterBadge.Kind kind, boolean back) {
+        return switch (kind) {
+            case TREE -> back ? R.drawable.materialless_badge_tree_back : R.drawable.materialless_badge_tree;
+            case ORBIT -> back ? R.drawable.materialless_badge_orbit_back : R.drawable.materialless_badge_orbit;
+            case GUITAR_YUI -> back ? R.drawable.materialless_badge_guitar_yui_back : R.drawable.materialless_badge_guitar_yui;
+            case GUITAR_MIO -> back ? R.drawable.materialless_badge_guitar_mio_back : R.drawable.materialless_badge_guitar_mio;
+            case GUITAR_AZUSA -> back ? R.drawable.materialless_badge_guitar_azusa_back : R.drawable.materialless_badge_guitar_azusa;
+            case PIONEER -> back ? R.drawable.materialless_badge_pioneer_back : R.drawable.materialless_badge_pioneer;
+            case CLAUDE_ORANGE -> back ? R.drawable.materialless_badge_claude_orange_back : R.drawable.materialless_badge_claude_orange;
+            case SUPPORTER_SILVER -> back ? R.drawable.materialless_badge_supporter_silver_back : R.drawable.materialless_badge_supporter_silver;
+            case SUPPORTER_GOLD -> back ? R.drawable.materialless_badge_supporter_gold_back : R.drawable.materialless_badge_supporter_gold;
+            case SUPPORTER_DIAMOND -> back ? R.drawable.materialless_badge_supporter_diamond_back : R.drawable.materialless_badge_supporter_diamond;
+            case SUPPORTER -> back ? R.drawable.materialless_supporter_seal_back : R.drawable.materialless_supporter_seal;
+        };
     }
 
     private SupporterSealDrawable(View parent, SupporterBadge.Kind kind) {

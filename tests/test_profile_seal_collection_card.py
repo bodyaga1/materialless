@@ -234,8 +234,10 @@ def test_showcase_editor_stages_until_explicit_save_and_preserves_backup_seed():
     assert '"compact_seal_showcase"' in backup[backup.index("Set<String> FEATURES"):backup.index("Set<String> MAIN_BOOL")]
     assert 'choice != null ? choice.rows() : BuiltInFeatures.compactSealShowcase() ? 1 : 2' in chooser
     assert 'selection.size() <= i * SealShowcases.COLUMNS' in chooser
-    assert 'Collections.swap(selection, selection.indexOf(badge), target)' in chooser
-    assert 'new ArrayList<>(selection)' in chooser
+    assert 'Collections.swap(activeSelection, activeSelection.indexOf(badge), target)' in chooser
+    assert 'new ArrayList<>(activeSelection)' in chooser
+    assert 'SealShowcases.orbitSelectedOwned(owned, choice)' in chooser
+    assert 'explicitOrbit[0] ? List.copyOf(orbitSelection) : null' in chooser
     assert 'SealShowcases.selectedOwned(owned, choice)' in chooser
     assert 'hidden[0] = !hidden[0]' in chooser
     assert 'orbit[0] = !orbit[0]' in chooser
@@ -253,7 +255,7 @@ def test_ordered_showcase_only_displays_current_owned_captions(tmp_path):
     if not javac or not java:
         pytest.skip("JDK required")
     source = (JAVA / "app/exteraless/badges/SealShowcases.java").read_text()
-    visible = java_block(source, "static List<SupporterBadge> visible(") + java_block(source, "static List<SupporterBadge> selectedOwned(")
+    visible = java_block(source, "static List<SupporterBadge> visible(") + java_block(source, "static List<SupporterBadge> selectedOwned(") + java_block(source, "static List<SupporterBadge> orbitSelectedOwned(")
     repo = (JAVA / "app/exteraless/badges/BadgesRepository.java").read_text()
     orbit = java_block(repo, "public synchronized List<SupporterBadge> orbitSealsOf(")
     probe = tmp_path / "ShowcaseChoice.java"
@@ -262,14 +264,16 @@ import java.util.*;
 class ShowcaseChoice {
     static final int COLUMNS=4;
     record SupporterBadge(int number) {}
-    record Choice(int rows,List<SupporterBadge> captions,boolean hidden,boolean orbit) {}
+    record Choice(int rows,List<SupporterBadge> captions,boolean hidden,boolean orbit,List<SupporterBadge> orbitCaptions) {
+        Choice(int rows,List<SupporterBadge> captions,boolean hidden,boolean orbit){this(rows,captions,hidden,orbit,null);}
+    }
     """+visible+"""
     static class SealShowcases {
         static boolean ready = true;
         static Choice current;
         static boolean ready(){return ready;}
         static Choice choice(long id){return current;}
-        static List<SupporterBadge> selectedOwned(List<SupporterBadge> owned,Choice choice){return ShowcaseChoice.selectedOwned(owned,choice);}
+        static List<SupporterBadge> orbitSelectedOwned(List<SupporterBadge> owned,Choice choice){return ShowcaseChoice.orbitSelectedOwned(owned,choice);}
     }
     List<SupporterBadge> ownerSeals;
     List<SupporterBadge> collectionOf(long id){return ownerSeals;}
@@ -306,6 +310,12 @@ class ShowcaseChoice {
         SealShowcases.current = new Choice(1,reordered,true,true);
         repo.ownerSeals=reduced;
         check(repo.orbitSealsOf(1).equals(List.of(owned.get(7),owned.get(2),owned.get(0))));
+        SealShowcases.current = new Choice(1,List.of(owned.get(0)),true,true,List.of(owned.get(7),owned.get(9)));
+        check(repo.orbitSealsOf(1).equals(List.of(owned.get(7)))); // revoked seal filtered
+        SealShowcases.current = new Choice(1,owned,true,true,List.of());
+        check(repo.orbitSealsOf(1).isEmpty()); // explicit empty
+        SealShowcases.current = new Choice(1,owned,true,true,owned);
+        check(repo.orbitSealsOf(1).equals(reduced.subList(0,8))); // no four-item limit from one row
         SealShowcases.ready=false;
         check(repo.orbitSealsOf(1).isEmpty());
     }

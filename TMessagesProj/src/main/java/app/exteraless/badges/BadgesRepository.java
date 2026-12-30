@@ -405,7 +405,7 @@ public final class BadgesRepository {
         List<SupporterBadge> owned = collectionOf(id);
         SealShowcases.Choice choice = SealShowcases.choice(id);
         if (!SealShowcases.ready() || choice == null || !choice.orbit()) return Collections.emptyList();
-        List<SupporterBadge> selected = SealShowcases.selectedOwned(owned, choice);
+        List<SupporterBadge> selected = SealShowcases.orbitSelectedOwned(owned, choice);
         return Collections.unmodifiableList(new ArrayList<>(selected.subList(0, Math.min(8, selected.size()))));
     }
 
@@ -507,32 +507,102 @@ public final class BadgesRepository {
         return pioneer != null && pioneer.kind == SupporterBadge.Kind.PIONEER && grantVerifiedSeal(id, pioneer, account);
     }
 
-    private boolean grantVerifiedSeal(long id, SupporterBadge supporter, int account) {
+    public enum SealGrantStatus {
+        AVAILABLE, INVALID, NOT_AUTHORIZED, ZERO_RESERVED, CAMPAIGN_RESERVED,
+        NO_SLOT, ALREADY_ISSUED, DRAFT_PENDING, SERIAL_IN_USE, OWNERSHIP_PENDING
+    }
+
+    /** The same admission check is used by the editor and the synchronized mutation. */
+    public synchronized SealGrantStatus checkSealGrant(long id, SupporterBadge.Kind kind, int number, int account) {
         initialize();
-        if (!BadgesConfig.canPublishClientAccess() || !validClientUserId(id) || supporter == null) return false;
-        // #0000 is reserved to the currently authenticated signing owner's own account.
-        if (supporter.number == 0 && (account < 0 || account >= org.telegram.messenger.UserConfig.MAX_ACCOUNT_COUNT
-                || org.telegram.messenger.UserConfig.getInstance(account).getClientUserId() != id)) return false;
-        if (NewYearClaims.configured() && supporter.kind == SupporterBadge.Kind.TREE
-                && (supporter.number != 0 || NewYearClaims.owned(id) != null)) return false;
+        if (!BadgesConfig.canPublishClientAccess() || !validClientUserId(id)) return SealGrantStatus.NOT_AUTHORIZED;
+        if (kind == null || number < 0 || number > 999999999) return SealGrantStatus.INVALID;
+        if (number == 0 && (account < 0 || account >= org.telegram.messenger.UserConfig.MAX_ACCOUNT_COUNT
+                || org.telegram.messenger.UserConfig.getInstance(account).getClientUserId() != id)) return SealGrantStatus.ZERO_RESERVED;
+        if (NewYearClaims.configured() && kind == SupporterBadge.Kind.TREE
+                && (number != 0 || NewYearClaims.owned(id) != null)) return SealGrantStatus.CAMPAIGN_RESERVED;
+
+        // A pending revocation does not free either this owner's kind or its serial.
+        if (verifiedSupporter(id, kind) != null) return SealGrantStatus.ALREADY_ISSUED;
         Entry old = entries.get(id);
-        if (!supporter.kind.isGuitar() && supporter.kind != SupporterBadge.Kind.PIONEER && !supporter.kind.isSupporterTier() && supporter.kind != SupporterBadge.Kind.CLAUDE_ORANGE && legacyBadgeCount(old) >= MAX_BADGES) return false;
+        if (old != null) {
+            for (Badge badge : old.badges) {
+                SupporterBadge existing = SupporterBadge.parse(badge.documentId, badge.text);
+                if (existing != null && existing.kind == kind) {
+                    return dirty ? SealGrantStatus.DRAFT_PENDING : SealGrantStatus.ALREADY_ISSUED;
+                }
+            }
+        }
+        if (usesLegacySealSlot(kind) && legacyBadgeCount(old) >= MAX_BADGES) return SealGrantStatus.NO_SLOT;
+        return usedSealNumbers(kind).contains(number) ? SealGrantStatus.SERIAL_IN_USE : SealGrantStatus.AVAILABLE;
+    }
+
+    static boolean usesLegacySealSlot(SupporterBadge.Kind kind) {
+        return !kind.isGuitar() && kind != SupporterBadge.Kind.PIONEER
+                && !kind.isSupporterTier() && kind != SupporterBadge.Kind.CLAUDE_ORANGE;
+    }
+
+    /** Bulk issuance also refuses uncertain or already transferred ownership. */
+    public synchronized SealGrantStatus checkBulkSealGrant(long id, SupporterBadge.Kind kind, int number, int account) {
+        SealGrantStatus status = checkSealGrant(id, kind, number, account);
+        if (status != SealGrantStatus.AVAILABLE) return status;
+        if (SealTransferProof.configured() && SealTransferProof.transferable(kind)) {
+            if (!transferOwnershipReady()) return SealGrantStatus.OWNERSHIP_PENDING;
+            if (collectibleOf(id, kind.displayId) != null) return SealGrantStatus.ALREADY_ISSUED;
+        }
+        return SealGrantStatus.AVAILABLE;
+    }
+
+    /** Exactly the confirmed set is staged in a single revision, or nothing changes. */
+    public synchronized boolean grantAllSeals(long id, java.util.List<SupporterBadge> selected, int account,
+                                               boolean pioneerEvidenceVerified) {
+        initialize();
+        if (selected == null || selected.isEmpty() || selected.size() > SupporterBadge.Kind.values().length) return false;
+        EnumSet<SupporterBadge.Kind> kinds = EnumSet.noneOf(SupporterBadge.Kind.class);
+        Entry old = entries.get(id);
+        int slots = legacyBadgeCount(old);
+        for (SupporterBadge seal : selected) {
+            if (seal == null || !kinds.add(seal.kind)
+                    || seal.kind == SupporterBadge.Kind.PIONEER && !pioneerEvidenceVerified
+                    || checkBulkSealGrant(id, seal.kind, seal.number, account) != SealGrantStatus.AVAILABLE
+                    || usesLegacySealSlot(seal.kind) && ++slots > MAX_BADGES) return false;
+        }
+        ArrayList<Badge> list = old == null ? new ArrayList<>() : new ArrayList<>(old.badges);
+        for (SupporterBadge seal : selected) list.add(new Badge(0, seal.caption()));
+        entries.put(id, new Entry(id, list));
+        edited();
+        return true;
+    }
+
+    private HashSet<Integer> usedSealNumbers(SupporterBadge.Kind kind) {
+        HashSet<Integer> used = new HashSet<>();
         for (Entry entry : entries.values()) {
             for (Badge badge : entry.badges) {
                 SupporterBadge existing = SupporterBadge.parse(badge.documentId, badge.text);
-                if (existing != null && existing.kind == supporter.kind
-                        && (entry.id == id || existing.number == supporter.number)) return false;
+                if (existing != null && existing.kind == kind) used.add(existing.number);
             }
         }
-        // Reserving #0000 must not turn a pending revocation of this owner's
-        // existing seal into an implicit number change before publication.
-        if (supporter.number == 0 && verifiedSupporter(id, supporter.kind) != null) return false;
-        // Pending revocations must not allow the same serial to be issued again
-        // until the authoritative catalogue has published that revocation.
+        // Include the authoritative snapshot even after a draft revokes a seal.
         for (EnumMap<SupporterBadge.Kind, SupporterBadge> byKind : officialSupporters.values()) {
-            SupporterBadge existing = byKind.get(supporter.kind);
-            if (existing != null && existing.number == supporter.number) return false;
+            SupporterBadge existing = byKind.get(kind);
+            if (existing != null) used.add(existing.number);
         }
+        return used;
+    }
+
+    /** Suggest only an unused positive serial; #0000 must always be deliberately entered by the owner. */
+    public synchronized int nextFreeSealNumber(SupporterBadge.Kind kind) {
+        initialize();
+        if (!BadgesConfig.canPublishClientAccess() || kind == null) return -1;
+        HashSet<Integer> used = usedSealNumbers(kind);
+        int number = 1;
+        while (number <= 999999999 && used.contains(number)) number++;
+        return number <= 999999999 ? number : -1;
+    }
+
+    private boolean grantVerifiedSeal(long id, SupporterBadge supporter, int account) {
+        if (supporter == null || checkSealGrant(id, supporter.kind, supporter.number, account) != SealGrantStatus.AVAILABLE) return false;
+        Entry old = entries.get(id);
         ArrayList<Badge> list = old == null ? new ArrayList<>() : new ArrayList<>(old.badges);
         list.add(new Badge(0, supporter.caption()));
         entries.put(id, new Entry(id, list));
@@ -688,6 +758,47 @@ public final class BadgesRepository {
         if (!matches(shown)) return false;
         remove(shown.id);
         return true;
+    }
+
+    /** Signed manual grants still held by their original recipient. A pending
+     * draft, campaign claim, transferred-in seal or transferred-out grant is not
+     * a candidate for this bulk operation. */
+    public synchronized List<SupporterBadge> revocableSeals(Entry shown) {
+        initialize();
+        ArrayList<SupporterBadge> result = new ArrayList<>();
+        if (shown == null || !BadgesConfig.canPublishClientAccess()
+                || !validClientUserId(shown.id) || !matches(shown)) return result;
+        SealTransferProof proof = transferProof();
+        for (Badge badge : shown.badges) {
+            SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
+            if (seal != null && seal.equals(verifiedSupporter(shown.id, seal.kind))
+                    && seal.equals(collectibleOf(shown.id, seal.kind, proof))) result.add(seal);
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    /** The confirmed snapshot must match exactly, including transfer ownership. */
+    public synchronized boolean removeAllSeals(Entry shown, List<SupporterBadge> confirmed) {
+        if (confirmed == null || confirmed.isEmpty() || !revocableSeals(shown).equals(confirmed)) return false;
+        ArrayList<Badge> remaining = new ArrayList<>(shown.badges);
+        remaining.removeIf(badge -> confirmed.contains(SupporterBadge.parse(badge.documentId, badge.text)));
+        replaceAfterBulkRemoval(shown.id, remaining);
+        return true;
+    }
+
+    /** Ordinary badge menu must never remove collectible seals as a side effect. */
+    public synchronized boolean removeAllOrdinaryBadges(Entry shown) {
+        if (shown == null || !matches(shown)) return false;
+        ArrayList<Badge> remaining = new ArrayList<>(shown.badges);
+        if (!remaining.removeIf(badge -> !SupporterBadge.reserved(badge.documentId, badge.text))) return false;
+        replaceAfterBulkRemoval(shown.id, remaining);
+        return true;
+    }
+
+    private void replaceAfterBulkRemoval(long id, ArrayList<Badge> remaining) {
+        if (remaining.isEmpty()) entries.remove(id);
+        else entries.put(id, new Entry(id, remaining));
+        edited();
     }
 
     /** Старое поведение: заменяет все бейджи пользователя одним. */

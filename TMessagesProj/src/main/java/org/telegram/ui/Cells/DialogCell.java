@@ -30,6 +30,7 @@ import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
@@ -619,6 +620,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private int cardPinInk;
     private TextPaint cardNamePaint, cardMessagePaint, cardTimePaint;
     private int cardRenderedColor;
+    private Path cardSelectorOutline;
+    private float cardSelectorClipTop, cardSelectorClipBottom;
 
     private boolean hasLinkedCommunityBadge() {
         return drawAvatar && !insideCommunityList && !drawCommunityAvatar && isDialogCell && !isDialogFolder()
@@ -661,7 +664,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
     }
 
-    private boolean isCardStyle() {
+    public boolean isCardStyle() {
         return cardStyle && app.exteraless.appearance.ChatCardStyle.enabled();
     }
 
@@ -4190,9 +4193,22 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         return Math.max(0, Math.min(getMeasuredWidth(), railWidth - getLeft() - rightMargin));
     }
 
+    /** Draw the list's native ripple over this card using the very path painted by onDraw. */
+    public void drawCardSelector(Canvas canvas, Drawable selector) {
+        if (!visibleOnScreen || currentDialogId == 0 && customDialog == null
+                || cardSelectorOutline == null || cardSelectorOutline.isEmpty()) return;
+        canvas.clipRect(0, cardSelectorClipTop, getMeasuredWidth(), cardSelectorClipBottom);
+        canvas.translate(translationX, 0);
+        canvas.clipPath(cardSelectorOutline);
+        final Rect bounds = selector.getBounds();
+        canvas.translate(-bounds.left, -bounds.top - translateY + collapseOffset);
+        selector.draw(canvas);
+    }
+
     @SuppressLint("DrawAllocation")
     @Override
     protected void onDraw(Canvas canvas) {
+        if (cardSelectorOutline != null) cardSelectorOutline.reset();
         if (currentDialogId == 0 && customDialog == null) {
             return;
         }
@@ -4434,8 +4450,15 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     : ColorUtils.blendARGB(cardColor,
                             Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider), 0.13f);
             cardRenderedColor = ColorUtils.blendARGB(cardColor, selectedColor, selected);
+            if (cardSelectorOutline == null) cardSelectorOutline = new Path();
+            cardSelectorClipTop = clipArchive ? getMeasuredHeight() * (1f - archivePullProgress) : 0;
+            cardSelectorClipBottom = getMeasuredHeight();
+            if (clipProgress != 0f) {
+                cardSelectorClipTop = Math.max(cardSelectorClipTop, topClip * clipProgress);
+                cardSelectorClipBottom -= (int) (bottomClip * clipProgress);
+            }
             ChatCardStyle.drawCard(canvas, rect, cardFirst ? 1f : cardLeadingRoundness,
-                    cardLast ? 1f : 0f, cardRenderedColor, selected);
+                    cardLast ? 1f : 0f, cardRenderedColor, selected, cardSelectorOutline);
         }
 
         float cornersRadius = dp(8) * cornerProgress;

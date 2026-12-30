@@ -454,25 +454,42 @@ function validShowcase(rows, captions) {
   return !kinds.includes(null) && new Set(kinds).size === kinds.length;
 }
 
+// A missing row is a legacy choice, but malformed explicit choices must
+// never expose other seals by falling back to the public showcase.
+function readOrbitCaptions(raw) {
+  if (raw == null) return undefined;
+  try {
+    const captions = JSON.parse(raw);
+    return validShowcase(2, captions) ? captions : [];
+  } catch { return []; }
+}
+
 async function sealShowcases(request, env, url) {
+  const orbitLimit = url.searchParams.get("orbit_limit") === "8";
   if (request.method === "GET" && url.pathname === "/v1/seals/showcases") {
     const after = Number(url.searchParams.get("after") || 0);
     if (after !== 0 && !validUserId(after)) return json({ error: "bad_cursor" }, 400);
-    // Keep even maximum-length eight-seal pages within the Android 64KiB limit.
-    const { results } = await env.DB.prepare(
-      "SELECT telegram_user_id, rows, captions, hidden, orbit FROM ml_seal_showcases WHERE telegram_user_id > ? ORDER BY telegram_user_id LIMIT 61"
+    // Two eight-seal arrays require a smaller page. Installed clients
+    // retain the previous response shape and limit.
+    const limit = orbitLimit ? 30 : 60;
+    const { results } = await env.DB.prepare(orbitLimit ?
+      "SELECT s.telegram_user_id, s.rows, s.captions, s.hidden, s.orbit, o.captions AS orbit_captions FROM ml_seal_showcases s " +
+      "LEFT JOIN ml_seal_orbit_choices o ON o.telegram_user_id = s.telegram_user_id WHERE s.telegram_user_id > ? ORDER BY s.telegram_user_id LIMIT 31"
+      : "SELECT telegram_user_id, rows, captions, hidden, orbit FROM ml_seal_showcases WHERE telegram_user_id > ? ORDER BY telegram_user_id LIMIT 61"
     ).bind(after).all();
-    const page = results.slice(0, 60);
+    const page = results.slice(0, limit);
     return json({
       showcases: page.map(row => {
         let captions;
         try { captions = JSON.parse(row.captions); } catch { captions = null; }
         // Corrupt historical preferences must not expose hidden seals.
         const valid = validShowcase(row.rows, captions);
-        return { telegram_user_id: row.telegram_user_id, rows: valid ? row.rows : 2,
+        const choice = { telegram_user_id: row.telegram_user_id, rows: valid ? row.rows : 2,
           hidden: row.hidden === 1 || !valid, orbit: valid && row.orbit === 1, captions: valid ? captions : [] };
+        if (orbitLimit && row.orbit_captions != null) choice.orbit_captions = readOrbitCaptions(row.orbit_captions);
+        return choice;
       }),
-      after: results.length > 60 ? page.at(-1).telegram_user_id : null
+      after: results.length > limit ? page.at(-1).telegram_user_id : null
     });
   }
   if (request.method !== "POST" || url.pathname !== "/v1/seals/showcases/me") return json({ error: "not_found" }, 404);
@@ -481,18 +498,37 @@ async function sealShowcases(request, env, url) {
   const body = await request.json();
   const hasHidden = body && Object.hasOwn(body, "hidden");
   const hasOrbit = body && Object.hasOwn(body, "orbit");
-  if (!body || Object.keys(body).length !== 2 + Number(hasHidden) + Number(hasOrbit)
+  const hasOrbitCaptions = body && Object.hasOwn(body, "orbit_captions");
+  if (!body || Object.keys(body).length !== 2 + Number(hasHidden) + Number(hasOrbit) + Number(hasOrbitCaptions)
       || hasHidden && typeof body.hidden !== "boolean" || hasOrbit && typeof body.orbit !== "boolean"
+      || hasOrbitCaptions && !validShowcase(2, body.orbit_captions)
       || !validShowcase(body.rows, body.captions)) {
     return json({ error: "bad_showcase" }, 400);
   }
   const hidden = hasHidden ? Number(body.hidden) : null;
   const orbit = hasOrbit ? Number(body.orbit) : null;
-  const stored = await env.DB.prepare(
+  const update = env.DB.prepare(
     "INSERT INTO ml_seal_showcases (telegram_user_id, rows, captions, hidden, orbit) VALUES (?, ?, ?, COALESCE(?, 0), COALESCE(?, 0)) " +
     "ON CONFLICT(telegram_user_id) DO UPDATE SET rows = excluded.rows, captions = excluded.captions, " +
     "hidden = COALESCE(?, ml_seal_showcases.hidden), orbit = COALESCE(?, ml_seal_showcases.orbit) RETURNING hidden, orbit"
-  ).bind(owner, body.rows, JSON.stringify(body.captions), hidden, orbit, hidden, orbit).first();
+  ).bind(owner, body.rows, JSON.stringify(body.captions), hidden, orbit, hidden, orbit);
+  // A single atomic D1 batch when writing both choices or reading back
+  // a previously saved independent choice. Old clients never erase it.
+  if (hasOrbitCaptions || orbitLimit) {
+    const writes = [update];
+    if (hasOrbitCaptions) writes.push(env.DB.prepare(
+      "INSERT INTO ml_seal_orbit_choices (telegram_user_id, captions) VALUES (?, ?) " +
+      "ON CONFLICT(telegram_user_id) DO UPDATE SET captions = excluded.captions"
+    ).bind(owner, JSON.stringify(body.orbit_captions)));
+    writes.push(env.DB.prepare("SELECT captions FROM ml_seal_orbit_choices WHERE telegram_user_id = ?").bind(owner));
+    const result = await env.DB.batch(writes);
+    const stored = result[0].results[0];
+    const savedOrbit = readOrbitCaptions(result.at(-1).results[0]?.captions);
+    const choice = { ok: true, rows: body.rows, captions: body.captions, hidden: stored.hidden === 1, orbit: stored.orbit === 1 };
+    if (savedOrbit !== undefined) choice.orbit_captions = savedOrbit;
+    return json(choice);
+  }
+  const stored = await update.first();
   return json({ ok: true, rows: body.rows, captions: body.captions, hidden: stored.hidden === 1, orbit: stored.orbit === 1 });
 }
 

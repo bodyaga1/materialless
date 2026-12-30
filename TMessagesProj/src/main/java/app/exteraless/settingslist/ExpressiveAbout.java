@@ -319,6 +319,7 @@ public final class ExpressiveAbout {
                 Gravity.TOP, dp(12), dp(1), dp(12), dp(1)));
 
         final LinearLayout line = new LinearLayout(context);
+        line.setDuplicateParentStateEnabled(true);
         line.setOrientation(LinearLayout.HORIZONTAL);
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.setPadding(dp(12), dp(12), dp(12), dp(12));
@@ -379,6 +380,7 @@ public final class ExpressiveAbout {
         tile.surface = new FrameLayout(context);
 
         final LinearLayout column = new LinearLayout(context);
+        column.setDuplicateParentStateEnabled(true);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setPadding(dp(16), dp(16), dp(16), dp(16));
         column.setMinimumHeight(dp(H_TILES - 8));
@@ -409,6 +411,7 @@ public final class ExpressiveAbout {
     private void tilesRow(Tile left, Tile right) {
         final FrameLayout block = new FrameLayout(context);
         final LinearLayout line = new LinearLayout(context);
+        line.setDuplicateParentStateEnabled(true);
         line.setOrientation(LinearLayout.HORIZONTAL);
         block.addView(line, fl(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP, 0, 0, 0, 0));
@@ -499,6 +502,7 @@ public final class ExpressiveAbout {
                 view = morph;
             } else {
                 view = new FrameLayout(context);
+                view.setDuplicateParentStateEnabled(true);
             }
             seed = iconRes + tone * 31;
             icon = ExpressiveAbout.this.icon(iconRes);

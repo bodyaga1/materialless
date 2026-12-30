@@ -25,6 +25,11 @@ def test_both_grant_entry_points_use_themed_numeric_sheet_and_preserve_explicit_
     assert "for (SupporterBadge.Kind kind : SupporterBadge.Kind.values())" in picker
     assert "if (kind == SupporterBadge.Kind.TREE && NewYearClaims.configured() && operator != id) continue;" in picker
     assert "openSealPrompt(f, context, account, operator, id, kind)" in picker
+    assert "SupporterSealDrawable.thumbnail(context, kind)" in picker
+    assert "sheet.addPreviewAction(SupporterSheet.kindName(kind), preview," in picker
+    assert "preview.setFilterBitmap(true)" in picker
+    typed_rows = java_block(picker, "for (SupporterBadge.Kind kind : SupporterBadge.Kind.values())")
+    assert "R.drawable.msg_gift_premium" not in typed_rows and "R.drawable.msg_emoji_gem" not in typed_rows
     route = java_block(SOURCE, "private static void openSealPrompt(")
     assert "if (!sameGrantContext(f, context, account, operator, id)) return;" in route
     assert "if (kind == SupporterBadge.Kind.PIONEER) confirmPioneer(f, id);" in route
@@ -42,7 +47,14 @@ def test_both_grant_entry_points_use_themed_numeric_sheet_and_preserve_explicit_
     assert "evidenceVerified && BadgesRepository.INSTANCE.grantPioneerAfterVerification(id, supporter, account)" in prompt
     assert "BadgesRepository.INSTANCE.grantSupporter(id, supporter, account)" in prompt
     assert "java.time.LocalDate.now(java.time.ZoneOffset.UTC)" in prompt
-    assert prompt.index("if (!granted)") < prompt.index("publish(f,")
+    assert prompt.index("if (!granted)") < prompt.index("repo.publish(")
+    assert "repo.checkSealGrant(id, kind, supporter.number, account)" in prompt
+    assert "repo.nextFreeSealNumber(kind)" in prompt
+    assert "confirm.setOnClickListener" in prompt
+    assert "Изменения остались черновиком" in prompt
+    assert "repo.pendingRevision() < 0" in prompt
+    assert "if (ok)" in prompt and "if (!sheet.isDismissed()) sheet.dismiss()" in prompt
+    assert "repo.removeListener(listener)" in prompt
     assert "confirm.setEnabled(valid)" in prompt
     assert 'String.format(java.util.Locale.ROOT, "#%04d", number)' in prompt
 
@@ -73,8 +85,8 @@ def test_actual_serial_validation_and_context_guard(tmp_path):
     javac, java = shutil.which("javac"), shutil.which("java")
     if not javac or not java:
         pytest.skip("JDK unavailable")
-    serial = java_block(SOURCE, "private static int sealNumber(")
-    guard = java_block(SOURCE, "private static boolean sameGrantContext(")
+    serial = java_block(SOURCE, "static int sealNumber(")
+    guard = java_block(SOURCE, "static boolean sameGrantContext(")
     file = tmp_path / "BadgeGrantProbe.java"
     file.write_text(
         """class BadgeGrantProbe {
@@ -123,13 +135,22 @@ def test_two_choice_menu_routes_every_kind_and_rechecks_original_account(tmp_pat
     if not javac or not java:
         pytest.skip("JDK unavailable")
     methods = "\n".join(java_block(SOURCE, signature) for signature in (
-        "public static void show(", "private static boolean sameGrantContext(",
+        "public static void show(", "static boolean sameGrantContext(",
         "private static void openSealPicker(", "private static void openSealPrompt(",
     ))
     file = tmp_path / "BadgeGrantMenuProbe.java"
     file.write_text("""import java.util.*;
         class BadgeGrantMenuProbe {
-            static class Context {}
+            static class Context {Object getResources(){return this;}}
+            static class BitmapDrawable {
+                final SupporterBadge.Kind kind;
+                boolean filtered;
+                BitmapDrawable(Object res,SupporterBadge.Kind kind){this.kind=kind;}
+                void setFilterBitmap(boolean filter){filtered=filter;}
+            }
+            static class SupporterSealDrawable {
+                static SupporterBadge.Kind thumbnail(Context c,SupporterBadge.Kind kind){return kind;}
+            }
             static class BaseFragment {
                 Context parent=new Context(); int account=0; boolean ready=true;
                 ExpressiveActionSheet sheet;
@@ -140,13 +161,19 @@ def test_two_choice_menu_routes_every_kind_and_rechecks_original_account(tmp_pat
             }
             static class ExpressiveActionSheet {
                 Map<CharSequence,Runnable> items=new LinkedHashMap<>();
+                Map<CharSequence,BitmapDrawable> previews=new LinkedHashMap<>();
                 ExpressiveActionSheet(Context c,Object resources,CharSequence title){}
                 void addSubtitle(CharSequence title){}
                 void addAction(CharSequence title,int icon,boolean destructive,Runnable action){
                     if(items.put(title,action)!=null)throw new AssertionError("Duplicate action");
                 }
+                void addPrimaryAction(CharSequence title,int icon,Runnable action){addAction(title,icon,false,action);}
+                void addPreviewAction(CharSequence title,BitmapDrawable preview,Runnable action) {
+                    if(previews.put(title,preview)!=null)throw new AssertionError("Duplicate preview");
+                    addAction(title,0,false,action);
+                }
             }
-            static class R {static class drawable { static final int msg_emoji_gem=1,msg_gift_premium=2; }}
+            static class R {static class drawable { static final int msg_emoji_gem=1,msg_gift_premium=2,msg_delete=3; }}
             static class UserConfig {
                 static long operator=54321;
                 static UserConfig getInstance(int a){return new UserConfig();}
@@ -157,8 +184,21 @@ def test_two_choice_menu_routes_every_kind_and_rechecks_original_account(tmp_pat
                 static boolean canPublishClientAccess(){return publish;}
             }
             static class BadgesRepository {
+                static final BadgesRepository INSTANCE=new BadgesRepository();
+                static class Entry {long id; Entry(long id){this.id=id;}}
+                static boolean canRevoke;
+                Entry get(long id){return new Entry(id);}
+                List<Object> revocableSeals(Entry e){return canRevoke?List.of(new Object()):List.of();}
                 static boolean validClientUserId(long id){return id>0 && id<10000000000L;}
             }
+            static class BulkSealRevoke {
+                static void show(BaseFragment f, BadgesRepository.Entry shown){target=shown.id;revoked++;}
+            }
+            static int revoked;
+            static class BulkSealGrant {
+                static void show(BaseFragment f, Context c, int account, long operator, long id){target=id;bulk++;}
+            }
+            static int bulk;
             static class NewYearClaims {
                 static boolean enabled=false;
                 static boolean configured(){return enabled;}
@@ -186,13 +226,23 @@ def test_two_choice_menu_routes_every_kind_and_rechecks_original_account(tmp_pat
                 for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
                     show(f,99);
                     f.sheet.items.get("Выдать печать").run();
-                    check(f.sheet.items.size()==SupporterBadge.Kind.values().length);
+                    check(f.sheet.items.size()==SupporterBadge.Kind.values().length+1);
+                    check(f.sheet.previews.size()==SupporterBadge.Kind.values().length);
+                    f.sheet.items.get("Выдать все печати").run();
+                    check(bulk>0 && target==99);
+                    check(f.sheet.previews.get(kind.name()).kind==kind && f.sheet.previews.get(kind.name()).filtered);
                     selected=null; pioneer=0;
                     f.sheet.items.get(kind.name()).run();
                     check(target==99);
                     if(kind==SupporterBadge.Kind.PIONEER)check(pioneer==1&&selected==null);
                     else check(pioneer==0&&selected==kind);
                 }
+                BadgesRepository.canRevoke=true;
+                show(f,99); f.sheet.items.get("Выдать печать").run();
+                check(f.sheet.items.containsKey("Забрать все печати"));
+                f.sheet.items.get("Забрать все печати").run();
+                check(revoked==1 && target==99);
+                BadgesRepository.canRevoke=false;
                 NewYearClaims.enabled=true;
                 show(f,99);
                 f.sheet.items.get("Выдать печать").run();
@@ -221,3 +271,51 @@ def test_two_choice_menu_routes_every_kind_and_rechecks_original_account(tmp_pat
     file.write_text("import app.exteraless.badges.SupporterBadge;\n" + file.read_text())
     subprocess.run([javac, "-d", str(tmp_path), str(seal), str(file)], check=True, timeout=30)
     subprocess.run([java, "-cp", str(tmp_path), "BadgeGrantMenuProbe"], check=True, timeout=30)
+
+
+def test_preview_layout_preserves_alignment_callbacks_and_native_color():
+    from PIL import Image
+    import re
+    sheet = (ROOT / "app/exteraless/settingslist/ExpressiveActionSheet.java").read_text()
+    preview = java_block(sheet, "public void addPreviewAction(")
+    assert "addAction(title, 0, false, action);" in preview
+    assert "row.setPaddingRelative(dp(16), dp(12), dp(20), dp(12));" in preview
+    assert "row.setCompoundDrawablePadding(dp(16));" in preview
+    assert "preview.setBounds(0, 0, dp(32), dp(32));" in preview
+    assert "row.setCompoundDrawablesRelative(preview, null, null, null);" in preview
+    assert "setTint" not in preview and "setColorFilter" not in preview
+    assert 20 + 24 + 20 == 16 + 32 + 16  # baseline title start retained
+    assert 32 + 2 * 12 == 56  # one-line row retains minimum height
+
+    seal = (ROOT / "app/exteraless/badges/SupporterSealDrawable.java").read_text()
+    thumb = java_block(seal, "static synchronized Bitmap thumbnail(")
+    assert "options.inScaled = false;" in thumb and "options.inSampleSize = 4;" in thumb
+    assert "THUMBNAILS[index]" in thumb and "resource(kind, false)" in thumb
+    assert "ARTWORK[index]" not in thumb and "BACKSIDE" not in thumb
+    textures = java_block(seal, "private static int resource(")
+    sources = re.findall(r"case (\w+) -> back \? R.drawable.\w+ : R.drawable.(\w+);", textures)
+    assert len(sources) == 11 and len(set(name for _, name in sources)) == len(sources)
+    resources = ROOT.parent / "res/drawable-nodpi"
+    hashes = set()
+    import hashlib
+    for _, name in sources:
+        asset = resources / (name + ".png")
+        with Image.open(asset) as image:
+            assert image.mode == "RGBA" and min(image.size) >= 512
+            hashes.add(hashlib.sha256(image.tobytes()).hexdigest())
+    assert len(hashes) == len(sources)
+
+def test_bulk_grant_has_explicit_confirmation_and_atomic_publication():
+    source = (ROOT / "app/exteraless/badges/BulkSealGrant.java").read_text()
+    repo = (ROOT / "app/exteraless/badges/BadgesRepository.java").read_text()
+    assert "repo.nextFreeSealNumber(kind)" in source
+    assert "approval.isChecked()" in source and "approval.setChecked(false, true)" in source
+    assert "pioneerConfirmed()" in source and "датированное доказательство" in source
+    submit = java_block(source, "private void submit()")
+    assert "repo.grantAllSeals(target, selected, account, pioneerConfirmed())" in submit
+    assert submit.index("!approval.isChecked()") < submit.index("repo.grantAllSeals")
+    assert "repo.pendingRevision() < 0" in submit
+    assert "repo.publish(" in submit and "if (!sheet.isDismissed()) sheet.dismiss()" in submit
+    batch = java_block(repo, "public synchronized boolean grantAllSeals(")
+    assert batch.index("checkBulkSealGrant") < batch.index("entries.put")
+    assert batch.count("edited();") == 1

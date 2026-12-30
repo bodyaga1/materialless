@@ -152,7 +152,9 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
         static class GlassFactory {Drawable create(View v){return new Drawable();}}
         final GlassFactory iBlur3FactoryFrostedLiquidGlass=new GlassFactory();
         int sendPhotoType,currentEditMode;long avatarsDialogId;
+        static final int SELECT_TYPE_NO_SELECT=-1;
         static int SELECT_TYPE_AVATAR=2,EDIT_MODE_NONE=0;
+        Object pageBlocksAdapter;
         boolean editing,sendPhotoTypeIsPollMedia,sendPhotoTypeIsPollMediaEdit,materialProfileViewerStyled,sendPhotoTypeIsGif,isDocumentsPicker;
         ArrayList<Integer> imagesArr=new ArrayList<>(),imagesArrLocations=new ArrayList<>(),imagesArrLocals=new ArrayList<>();
         Theme.ResourcesProvider resourcesProvider;
@@ -245,6 +247,24 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
             check(!v.countView.enabled&&!v.groupedPhotosListView.enabled&&!v.materialProfileViewerStyled,"profile state reset");
             check(v.backgroundDrawable.color==Color.BLACK && !v.windowView.lightNav,"cinema background restored");
             check(v.actionBarBackButton.translation==0&&v.menu.translation==0,"profile geometry reset");
+            // Rich-message/Instant View media has no message array but uses
+            // exactly the same title, back, overflow and transparent backdrop.
+            v.imagesArr.clear();v.pageBlocksAdapter=new Object();
+            v.actionBar.color=0x7f000000;
+            v.checkActionBarStyle();
+            check(v.actionBarContainer.enabled&&!v.actionBarContainer.profile&&!v.pickerStyled,
+                  "read-only page block media header");
+            check(v.actionBar.color==Color.TRANSPARENT&&v.menuItem.background.surface==light.colors[4]&&
+                  v.actionBarBackButton.background.surface==light.colors[4], "no legacy grey bar");
+            // Cached media is not a send picker and must not gain selection controls.
+            v.pageBlocksAdapter=null;v.imagesArrLocals.add(1);v.sendPhotoType=SELECT_TYPE_NO_SELECT;
+            v.checkActionBarStyle();
+            check(v.actionBarContainer.enabled&&!v.pickerStyled&&v.actionBarContainer.pickerCounter==null,
+                  "cached media stays read-only");
+            check(v.menuItem.background.surface==light.colors[4]&&v.actionBarBackButton.background.surface==light.colors[4],
+                  "cached media uses the same theme");
+            // Return to ordinary playback; the following existing cases verify editor/classic fallback.
+            v.imagesArrLocals.clear();v.sendPhotoType=0;v.imagesArr.add(1);
             // Enter avatar crop/editor and then ordinary non-material viewing.
             v.editing=true;v.sendPhotoType=SELECT_TYPE_AVATAR;
             v.checkActionBarStyle();

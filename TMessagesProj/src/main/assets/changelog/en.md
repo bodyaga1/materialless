@@ -1364,6 +1364,48 @@
 
 - Android build code 1383; Stable remains unchanged. No additional Worker deployment is required.
 
+**Profiles and seals**
+- Up to eight avatar seals can be selected and ordered independently of the showcase. Tinted translucent bubbles deform elastically on collisions and wall bounces.
+- Collection cards are compact; retries and timeouts preserve verified ownership rather than substituting unverified data.
+- The grant menu shows seal previews, checks occupied serials, and suggests the next available serial.
+- Bulk grant and revoke for eligible seals require explicit confirmation, independent serial validation, and an available #0000 option for the project owner. Ordinary badges are unaffected.
+- Quick profiles inherit the user's public profile styling, including the cover, avatar shape and frame.
+
+**Interface**
+- The voice and round-video player in the chat list now matches the in-chat player as a standalone pill.
+- Fixed disappearing three-dot button backgrounds, rectangular chat-card press highlights, and chat-list jumps when search is hidden.
+- Fixed missing video-viewer header backgrounds in certain entry paths.
+- Four bottom message-menu actions are evenly spaced across the full width, including edge gaps.
+- Decorative settings icon shapes rotate smoothly while pressed and settle on release; glyphs remain upright.
+
+**Statistics**
+- The header and counts are synchronized; automatic loading and retry retain the last verified value.
+- A one-time voluntary statistics consent prompt appears at the first suitable launch after updating. No reporting without consent; declining and disabling remain available.
+
+- Android build code 1384; Stable remains unchanged. The SharedLocalPremium Worker has already been updated for independent avatar-seal selection.
+
+## 1.9.4-beta.23
+
+**Profiles and seals**
+- Up to eight avatar seals can be selected and ordered independently of the showcase. Tinted translucent bubbles deform elastically on collisions and wall bounces.
+- Collection cards are compact; retries and timeouts preserve verified ownership rather than substituting unverified data.
+- The grant menu shows seal previews, checks occupied serials, and suggests the next available serial.
+- Bulk grant and revoke for eligible seals require explicit confirmation, independent serial validation, and an available #0000 option for the project owner. Ordinary badges are unaffected.
+- Quick profiles inherit the user's public profile styling, including the cover, avatar shape and frame.
+
+**Interface**
+- The voice and round-video player in the chat list now matches the in-chat player as a standalone pill.
+- Fixed disappearing three-dot button backgrounds, rectangular chat-card press highlights, and chat-list jumps when search is hidden.
+- Fixed missing video-viewer header backgrounds in certain entry paths.
+- Four bottom message-menu actions are evenly spaced across the full width, including edge gaps.
+- Decorative settings icon shapes rotate smoothly while pressed and settle on release; glyphs remain upright.
+
+**Statistics**
+- The header and counts are synchronized; automatic loading and retry retain the last verified value.
+- A one-time voluntary statistics consent prompt appears at the first suitable launch after updating. No reporting without consent; declining and disabling remain available.
+
+- Android build code 1384; Stable remains unchanged. The SharedLocalPremium Worker has already been updated for independent avatar-seal selection.
+
 ## 1.9.4-beta.22
 
 **Profiles and seals**

@@ -77,6 +77,7 @@ import org.telegram.ui.ActionBar.ThemeDescription;
 import org.telegram.ui.Cells.ChatActionCell;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Cells.CollapseTextCell;
+import org.telegram.ui.Cells.DialogCell;
 import org.telegram.ui.Cells.GraySectionCell;
 import org.telegram.ui.Cells.HeaderCell;
 import org.telegram.ui.Cells.ShadowSectionCell;
@@ -2787,6 +2788,10 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     }
 
     @Override public void onChildDetachedFromWindow(View child) {
+        if (settingsPressBounces.containsKey(child) || child instanceof app.exteraless.settingslist.ExpressivePreference) {
+            child.setPressed(false);
+            child.jumpDrawablesToCurrentState();
+        }
         settingsPressBounces.remove(child);
         if (appliedSettingsGroupSeeds != null) appliedSettingsGroupSeeds.remove(child);
         if (selectorView == child && highlightedSettingKey != null && removeHighlighSelectionRunnable != null) {
@@ -2959,6 +2964,8 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         if (selectorRect.isEmpty() || selectorDrawable == null) {
             return;
         }
+        // Cards draw the native ripple next to their own content, with their actual outline and transform.
+        if (selectorView instanceof DialogCell cell && cell.isCardStyle()) return;
 
         if ((translateSelector == -2 || translateSelector == selectorPosition) && selectorView != null) {
             int bottomPadding;
@@ -3029,6 +3036,22 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
     private boolean drawChildWithLinkedHighlight(Canvas canvas, View child, long drawingTime) {
         boolean result = super.drawChild(canvas, child, drawingTime);
+        if (drawSelection && child == selectorView && child instanceof DialogCell cell && cell.isCardStyle()
+                && selectorDrawable != null && !selectorRect.isEmpty() && child.getParent() == this
+                && getClickChildPosition(child) == selectorPosition && child.getVisibility() == VISIBLE
+                && child.getAlpha() > 0) {
+            int save = canvas.save();
+            try {
+                canvas.translate(child.getLeft(), child.getTop());
+                canvas.concat(child.getMatrix());
+                if (child.getAlpha() < 1f) {
+                    canvas.saveLayerAlpha(0, 0, child.getWidth(), child.getHeight(), Math.round(child.getAlpha() * 255));
+                }
+                cell.drawCardSelector(canvas, selectorDrawable);
+            } finally {
+                canvas.restoreToCount(save);
+            }
+        }
         if (drawSelection && child == selectorView
                 && child instanceof app.exteraless.settingslist.ExpressivePreference preference
                 && removeHighlighSelectionRunnable != null && highlightPosition != NO_POSITION

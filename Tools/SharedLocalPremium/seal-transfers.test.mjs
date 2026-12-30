@@ -22,10 +22,10 @@ const catalog = (revision,rows) => {
   return '{"updated":'+revision+',"users":['+sorted.map(r=>'{"id":'+r.id+',"badges":'+JSON.stringify(r.badges)+'}').join(",")+'],"sig":'+JSON.stringify(signature)+'}';
 };
 
-async function setup(t,rows=[row(10,orbit,seal("",4),seal("NewYear2027",1)),row(overflow+10n,guitar),row(pioneerOverflow+10n,seal("Pioneer",1)),row(14,orbit2)]) {
+async function setup(t,rows=[row(10,orbit,seal("",4),seal("NewYear2027",1)),row(overflow+10n,guitar),row(pioneerOverflow+10n,seal("Pioneer",1)),row(14,orbit2)], migrate=true) {
   const sqlite=new DatabaseSync(":memory:");
   sqlite.exec("CREATE TABLE sessions(token_hash TEXT, telegram_user_id INTEGER)");
-  sqlite.exec(schema);sqlite.exec(schema);
+  if(migrate){sqlite.exec(schema);sqlite.exec(schema);}
   const DB={
     prepare(sql) {
       function stmt(args) {return {sql,args, async first(){return sqlite.prepare(sql).get(...args);},
@@ -70,6 +70,18 @@ async function setup(t,rows=[row(10,orbit,seal("",4),seal("NewYear2027",1)),row(
     advance(ms){time+=ms;},update(newRows){payload=catalog(++revision,newRows);},
     forge(text){payload=text;},setFetch(fn){onFetch=fn;},old(){payload=catalog(100,rows);}};
 }
+
+test("public proof fails closed until transfer schema is installed, then recovers without linking", async t=>{
+  const {sqlite,call,proofValid}=await setup(t,undefined,false);
+  assert.equal((await call("proof")).status,500);
+  sqlite.exec(schema);
+  sqlite.exec(schema);
+  const proof=await call("proof");
+  assert.equal(proof.status,200);
+  assert.ok(proofValid(proof));
+  assert.deepEqual(proof.rows,[]);
+  assert.equal((await call("inbox")).status,401);
+});
 
 test("two-party transfer, lossless guitar overflow, preservation, private pending, replay and re-gifting", async t=>{
   const {sqlite,env,call,make,proofValid,fetchCount,advance}=await setup(t);

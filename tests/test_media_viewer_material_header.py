@@ -11,6 +11,15 @@ def test_material_media_header_and_popup(tmp_path):
     source = (ROOT / "PhotoViewer.java").read_text()
     container = java_block(source, "private static class PhotoViewerActionBarContainer")
     assert "container.setWillNotDraw(false)" in container
+    chat = (ROOT / "ChatActivity.java").read_text()
+    article = (ROOT / "ArticleViewer.java").read_text()
+    cache = (ROOT / "CachedMediaLayout.java").read_text()
+    assert "new ChatArticlePageBlocksAdapter(richMessage, pageBlocks, messageObject)" in java_block(chat, "private boolean openArticlePhoto(")
+    assert "new RealPageBlocksAdapter(adapter.currentPage, pageBlocks)" in java_block(article, "public boolean openPhoto(TL_iv.PageBlock block,")
+    assert "openPhoto(null, null, null, null, null, null, null, index, provider, null, 0, 0, 0, true, pageBlocksAdapter, null)" in java_block(source, "public boolean openPhoto(int index, PageBlocksAdapter")
+    assert "PhotoViewer.SELECT_TYPE_NO_SELECT" in java_block(cache, "private void openPhoto(")
+    assert "if (mediaPlate)" in java_block(source, "private void checkActionBarStyle()")
+    assert "actionBar.setBackgroundColor(Color.TRANSPARENT);" in java_block(source, "private void checkActionBarStyle()")
     assert "canvas.drawRoundRect(plateRect, h / 2f, h / 2f, platePaint)" in container
     assert "plate.setLayerSize(0, dp(44), dp(44))" in source
     assert source.index("videoSettingsMenuRow = menuItem.addSubItem(gallery_menu_speed") < source.index("galleryButton = menuItem.addSwipeBackItem")
@@ -40,8 +49,9 @@ def test_material_media_header_and_popup(tmp_path):
         boolean materialHeader=true,materialProfileHeader,editing,sendPhotoTypeIsPollMedia;
         ArrayList<Integer> imagesArr=new ArrayList<>(),imagesArrLocals=new ArrayList<>();
         boolean sendPhotoTypeIsGif,isDocumentsPicker;
+        static final int SELECT_TYPE_NO_SELECT=-1;
         int sendPhotoType;
-        Object setAvatarFor;
+        Object setAvatarFor,pageBlocksAdapter;
         static int dp(int x){return x;}
         static class AndroidUtilities {static int statusBarHeight=24; static Size displaySize=new Size();}
         static class ChatHeaderUiHelper {
@@ -103,7 +113,17 @@ def test_material_media_header_and_popup(tmp_path):
             }
             ChatHeaderUiHelper.style=0;
             h.materialHeader=false;h.onMeasure(360,48);check(h.leftInset==0&&h.container.width==360);
-            check(!h.useMaterialMediaHeader());h.imagesArr.add(1);check(h.useMaterialMediaHeader());
+            check(!h.useMaterialMediaHeader());
+            h.pageBlocksAdapter=new Object();check(h.useMaterialMediaHeader());
+            h.editing=true;check(!h.useMaterialMediaHeader());h.editing=false;
+            h.sendPhotoTypeIsPollMedia=true;check(!h.useMaterialMediaHeader());h.sendPhotoTypeIsPollMedia=false;
+            app.exteraless.features.BuiltInFeatures.enabled=false;check(!h.useMaterialMediaHeader());
+            app.exteraless.features.BuiltInFeatures.enabled=true;
+            h.pageBlocksAdapter=null;check(!h.useMaterialMediaHeader());
+            h.imagesArrLocals.add(1);check(!h.useMaterialMediaHeader());
+            h.sendPhotoType=SELECT_TYPE_NO_SELECT;check(h.useMaterialMediaHeader()&&!h.useMaterialPickerHeader());
+            h.imagesArrLocals.clear();check(!h.useMaterialMediaHeader());h.sendPhotoType=0;
+            h.imagesArr.add(1);check(h.useMaterialMediaHeader());
             h.editing=true;check(!h.useMaterialMediaHeader());h.editing=false;
             h.sendPhotoTypeIsPollMedia=true;check(!h.useMaterialMediaHeader());h.sendPhotoTypeIsPollMedia=false;
             check(!h.useMaterialPickerHeader());h.imagesArrLocals.add(1);check(h.useMaterialPickerHeader());

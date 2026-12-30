@@ -28,13 +28,22 @@ def test_prompt_only_on_unlocked_settled_chat_list_once():
                   "owner instanceof MainTabsActivity || owner instanceof DialogsActivity",
                   "allowsOnboardingPickerResult(owner)"):
         assert guard in prompt
-    assert prompt.index("claimPrompt()") < prompt.index("MateriallessStatsActivity.showConsent(owner, null)")
+    assert prompt.index("needsConsentPrompt()") < prompt.index("MateriallessStatsActivity.showConsent(owner, null)")
+    assert "AndroidUtilities.runOnUIThread(activeInstallsConsentTask, 2500)" in prompt
+    assert "AndroidUtilities.cancelRunOnUIThread(activeInstallsConsentTask)" in pause
+    assert "owner.getVisibleDialog() != null" in prompt
     ui = (JAVA / "app/exteraless/settings/MateriallessStatsActivity.java").read_text()
     consent = java_block(ui, "public static void showConsent(BaseFragment owner, Runnable changed)")
-    assert "addConfirmationButtons" in consent
-    assert "ActiveInstallStats.setConsent(true)" in consent
+    assert "sheet.setCanDismissWithSwipe(false)" in consent
+    assert "sheet.setAllowNestedScroll(false)" in consent
+    assert "sheet.setCanDismissWithTouchOutside(false)" in consent
+    assert "sheet.setCancelable(false)" in consent
+    assert "sheet.setCanceledOnTouchOutside(false)" in consent
+    assert "ActiveInstallStats.setConsent(grant)" in consent
+    assert "new LinearLayout.LayoutParams(0, -1, 1f)" in consent
+    assert 'tr("Не сейчас", "Not now")' in consent
     assert "owner.showDialog(sheet, d ->" in consent
-    assert "if (ActiveInstallStats.consentState() == -1) ActiveInstallStats.setConsent(false)" in consent
+    assert "setConsent" not in consent[consent.index("owner.showDialog(sheet, d ->"):]
     assert "Без Telegram ID, номера телефона, контактов и переписок" in consent
     assert "BuildConfig.ACTIVE_INSTALLS_URL" in consent
 
@@ -44,12 +53,22 @@ def test_counts_card_and_voluntary_privacy_controls():
     card = java_block(about, "private void refreshStatsCard()")
     assert "!ActiveInstallStats.isAvailable() || ActiveInstallStats.consentState() != 1" in card
     assert card.index("return;") < card.index("ActiveInstallStats.fetchCounts")
-    assert 'value == null ? "—"' in card
+    assert "ActiveInstallStats.cachedCounts()" in card
+    assert "if (value != null) label.setText" in card
+    assert 'value == null ? "—"' not in card
     ui = (JAVA / "app/exteraless/settings/MateriallessStatsActivity.java").read_text()
-    refresh = java_block(ui, "private void refreshCounts()")
-    assert "ActiveInstallStats.fetchCounts" in refresh and "value.active30d" in refresh
-    assert "value.active24h" in refresh and "value.active7d" in refresh
-    assert 'count.setText("—")' in refresh
+    refresh = java_block(ui, "private void refreshCounts(boolean force)")
+    show = java_block(ui, "private void showCounts(")
+    assert "ActiveInstallStats.fetchCounts(force" in refresh
+    assert "value.active30d" in show
+    assert "value.active24h" in show and "value.active7d" in show
+    assert 'count.setText("—")' not in refresh
+    assert "refreshCounts(false)" in java_block(ui, "@Override public void onResume()")
+    assert "showCounts(ActiveInstallStats.cachedCounts())" in ui
+    assert "refreshCounts(true)" in ui
+    assert "applyStandaloneSettingsHeader(scroll)" in ui
+    assert "applyStandaloneSettingsHeader(listView)" in about
+    assert "getSettingsHeaderGap() { return dp(8); }" in ui and "getSettingsHeaderGap() { return dp(8); }" in about
     assert "Ожидается удаление данных" in ui and "Отключить и удалить данные" in ui
     settings = (JAVA / "app/exteraless/settings/MateriallessSettingsActivity.java").read_text()
     assert 'link("activeInstallStats"' in settings and "presentFragment(new MateriallessStatsActivity())" in settings

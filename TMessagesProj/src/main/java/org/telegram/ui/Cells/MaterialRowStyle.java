@@ -108,6 +108,7 @@ public final class MaterialRowStyle {
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         icon.setPadding(dp(8), dp(8), dp(8), dp(8));
         int accent = colors.settingsAccent(seed);
+        icon.setDuplicateParentStateEnabled(true);
         icon.setBackground(ExpressiveStyle.settingsBadge(seed, accent));
         icon.setColorFilter(ExpressiveStyle.ink(accent));
     }

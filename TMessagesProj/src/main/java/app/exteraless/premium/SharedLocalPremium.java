@@ -882,11 +882,11 @@ public final class SharedLocalPremium {
     }
 
     public static void requestSealShowcases(int account, long after, GiftResult result) {
-        requestForAccount(account, "/v1/seals/showcases?after=" + after, null, false, result);
+        requestForAccount(account, "/v1/seals/showcases?after=" + after + "&orbit_limit=8", null, false, result);
     }
 
     public static void selectSealShowcase(int account, JSONObject body, GiftResult result) {
-        requestForAccount(account, "/v1/seals/showcases/me", body, true, result);
+        requestForAccount(account, "/v1/seals/showcases/me?orbit_limit=8", body, true, result);
     }
 
     public static void selectSeal(int account, JSONObject body, GiftResult result) {

@@ -1,8 +1,10 @@
 package app.exteraless.settingslist;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -16,6 +18,7 @@ import android.text.TextUtils;
 import android.transition.ChangeBounds;
 import android.transition.TransitionManager;
 import android.util.TypedValue;
+import android.util.StateSet;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -933,6 +936,7 @@ public final class ExpressiveSettings {
 
         Badge(int iconRes, int outline) {
             view = new FrameLayout(context);
+            view.setDuplicateParentStateEnabled(true);
             shape = new SectionShapeDrawable(outline);
             view.setBackground(shape);
             icon = ExpressiveSettings.this.icon(iconRes);
@@ -1023,9 +1027,15 @@ public final class ExpressiveSettings {
     }
 
     static final class SectionShapeDrawable extends Drawable {
+        private static final int[] PRESSED_ENABLED = {android.R.attr.state_pressed, android.R.attr.state_enabled};
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private final int outline;
+        private final Matrix rotationMatrix = new Matrix();
+        private final Path rotatedPath = new Path();
+        private final RectF rotatedBounds = new RectF();
+        private float rotation, targetRotation;
+        private ValueAnimator rotationAnimator;
 
         SectionShapeDrawable(int outline) {
             this.outline = outline;
@@ -1041,9 +1051,95 @@ public final class ExpressiveSettings {
             sectionIconShape(path, bounds.exactCenterX(), bounds.exactCenterY(), Math.min(bounds.width(), bounds.height()) / 2f, outline);
         }
 
+        // The reference turns the decorative fill while a row is held; its glyph stays upright.
+        private float pressedAngle() {
+            return switch (outline) {
+                case 0 -> 0f;
+                case 5 -> 36f;
+                case 3, 11 -> 30f;
+                case 6, 18, 26, 27 -> 22.5f;
+                case 7 -> 18f;
+                case 19 -> 20f;
+                case 15, 24 -> 15f;
+                default -> 40f;
+            };
+        }
+
+        @Override public boolean isStateful() { return true; }
+
+        private boolean canTurn() {
+            return isVisible() && getCallback() instanceof View v && v.isAttachedToWindow()
+                    && MaterialMotion.enabled();
+        }
+
+        @Override protected boolean onStateChange(int[] state) {
+            boolean pressed = StateSet.stateSetMatches(PRESSED_ENABLED, state);
+            if (!canTurn()) {
+                resetRotation();
+                return true;
+            }
+            float target = pressed ? MaterialMotion.preset().pressDepth(pressedAngle()) : 0f;
+            if (target == targetRotation) return false;
+            if (rotationAnimator != null) rotationAnimator.cancel();
+            targetRotation = target;
+            rotationAnimator = ValueAnimator.ofFloat(rotation, target);
+            rotationAnimator.setDuration(MaterialMotion.duration(pressed ? 180 : 260));
+            rotationAnimator.setInterpolator(MaterialMotion.easing(MaterialMotion.ROUTE_EASING));
+            rotationAnimator.addUpdateListener(a -> {
+                if (!canTurn()) {
+                    resetRotation();
+                    return;
+                }
+                rotation = (float) a.getAnimatedValue();
+                invalidateSelf();
+            });
+            rotationAnimator.start();
+            return true;
+        }
+
+        private void resetRotation() {
+            if (rotationAnimator != null) {
+                rotationAnimator.cancel();
+                rotationAnimator = null;
+            }
+            if (rotation != 0f || targetRotation != 0f) {
+                rotation = targetRotation = 0f;
+                invalidateSelf();
+            }
+        }
+
+        @Override public void jumpToCurrentState() {
+            super.jumpToCurrentState();
+            resetRotation();
+        }
+
+        @Override public boolean setVisible(boolean visible, boolean restart) {
+            boolean changed = super.setVisible(visible, restart);
+            if (!visible) resetRotation();
+            return changed;
+        }
+
         @Override
         public void draw(@NonNull Canvas canvas) {
-            canvas.drawPath(path, paint);
+            if (rotation != 0f && !canTurn()) resetRotation();
+            if (rotation == 0f) {
+                canvas.drawPath(path, paint);
+                return;
+            }
+            Rect b = getBounds();
+            float cx = b.exactCenterX(), cy = b.exactCenterY();
+            rotationMatrix.setRotate(rotation, cx, cy);
+            path.transform(rotationMatrix, rotatedPath);
+            rotatedPath.computeBounds(rotatedBounds, true);
+            // Rounded polygons can exceed their square viewport when turned: fit only
+            // if necessary, without shrinking circular cookies or clipping corners.
+            float half = Math.min(b.width(), b.height()) / 2f;
+            float extent = Math.max(Math.max(cx - rotatedBounds.left, rotatedBounds.right - cx),
+                    Math.max(cy - rotatedBounds.top, rotatedBounds.bottom - cy));
+            int save = canvas.save();
+            if (extent > half) canvas.scale(half / extent, half / extent, cx, cy);
+            canvas.drawPath(rotatedPath, paint);
+            canvas.restoreToCount(save);
         }
 
         @Override

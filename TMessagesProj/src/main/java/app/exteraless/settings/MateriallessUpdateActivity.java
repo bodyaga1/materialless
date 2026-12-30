@@ -811,6 +811,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
 
         Badge(Context context, boolean hero) {
             view = hero ? new app.exteraless.settingslist.MorphingBadgeView(context) : new FrameLayout(context);
+            if (!hero) view.setDuplicateParentStateEnabled(true);
             if (hero) ((app.exteraless.settingslist.MorphingBadgeView) view).setAmbient(true);
             icon = new ImageView(context);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);

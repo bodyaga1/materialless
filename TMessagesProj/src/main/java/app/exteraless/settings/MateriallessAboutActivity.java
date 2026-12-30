@@ -21,7 +21,6 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalRecyclerView;
-import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 
 import java.util.ArrayList;
 
@@ -40,7 +39,7 @@ public class MateriallessAboutActivity extends BaseFragment {
 
     private UniversalRecyclerView listView;
     private ExpressiveAbout about;
-    private View headerBackdrop;
+    private boolean standaloneHeader;
     private FrameLayout statsCard;
     private TextView monthlyCount;
 
@@ -89,17 +88,7 @@ public class MateriallessAboutActivity extends BaseFragment {
         listView.setClipToPadding(false);
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT,
                 LayoutHelper.MATCH_PARENT, Gravity.FILL));
-        headerBackdrop = null;
-        if (about != null) {
-            final BaseFragmentSimpleGlass glass = getBaseSimpleGlass();
-            headerBackdrop = new View(context);
-            headerBackdrop.setBackground(glass.createHeaderContinuation(headerBackdrop, dp(24)));
-            frameLayout.addView(headerBackdrop, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP));
-            glass.setViews(frameLayout, listView, actionBar, getResourceProvider());
-            actionBar.setSymmetricTitlePill(true);
-            glass.applyMaterialHeader(actionBar, getResourceProvider());
-            actionBar.setTransparentHeaderSurface(true);
-        }
+        standaloneHeader = applyStandaloneSettingsHeader(listView);
         onInsets(mSystemInsets.left, mSystemInsets.top, mSystemInsets.right, mSystemInsets.bottom);
 
         return fragmentView;
@@ -142,7 +131,10 @@ public class MateriallessAboutActivity extends BaseFragment {
         card.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(colors.hero, 32, 32), colors.text));
         card.addView(ExpressiveStyle.label(context, FloatingDockConfig.tr("Активные за месяц", "Active in 30 days"),
                 16, colors.text, true));
-        monthlyCount = ExpressiveStyle.label(context, "—", 36, colors.text, true);
+        ActiveInstallStats.Counts cached = ActiveInstallStats.consentState() == 1
+                ? ActiveInstallStats.cachedCounts() : null;
+        monthlyCount = ExpressiveStyle.label(context, cached == null ? "—"
+                : java.text.NumberFormat.getIntegerInstance().format(cached.active30d), 36, colors.text, true);
         card.addView(monthlyCount, ExpressiveStyle.row(-1, -2, 0, 6));
         card.addView(ExpressiveStyle.label(context, FloatingDockConfig.tr(
                 "Уникальные установки · статистика и приватность", "Unique installations · statistics and privacy"),
@@ -162,9 +154,11 @@ public class MateriallessAboutActivity extends BaseFragment {
             return;
         }
         final TextView label = monthlyCount;
+        ActiveInstallStats.Counts cached = ActiveInstallStats.cachedCounts();
+        if (cached != null) label.setText(java.text.NumberFormat.getIntegerInstance().format(cached.active30d));
         ActiveInstallStats.fetchCounts(value -> {
             if (isFinished || label != monthlyCount || ActiveInstallStats.consentState() != 1) return;
-            label.setText(value == null ? "—" : java.text.NumberFormat.getIntegerInstance().format(value.active30d));
+            if (value != null) label.setText(java.text.NumberFormat.getIntegerInstance().format(value.active30d));
         });
     }
 
@@ -194,22 +188,11 @@ public class MateriallessAboutActivity extends BaseFragment {
         return true;
     }
 
+    @Override protected int getSettingsHeaderGap() { return dp(8); }
+
     @Override
     public void onInsets(int left, int top, int right, int bottom) {
         if (listView == null) return;
-        if (headerBackdrop == null) {
-            listView.setPadding(left, 0, right, bottom);
-            return;
-        }
-        final int toolbarInset = actionBar.getOccupyStatusBar() ? top : 0;
-        final int toolbarHeight = ActionBar.getCurrentActionBarHeight() + actionBar.getExtraHeight();
-        BaseFragmentSimpleGlass.setListViewParams(listView, toolbarInset, bottom, toolbarHeight + dp(8), 0);
-        listView.setPadding(left, listView.getPaddingTop(), right, listView.getPaddingBottom());
-        final int backdropHeight = toolbarInset + toolbarHeight + dp(24);
-        final var params = headerBackdrop.getLayoutParams();
-        if (params.height != backdropHeight) {
-            params.height = backdropHeight;
-            headerBackdrop.setLayoutParams(params);
-        }
+        if (!standaloneHeader) listView.setPadding(left, 0, right, bottom);
     }
 }

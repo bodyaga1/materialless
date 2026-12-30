@@ -59,6 +59,40 @@ public class OrbitProbe {
         }
         SealOrbitGeometry g=new SealOrbitGeometry();
         check(!g.fit(0,0,20,20,0,11,10,12,24,2,8));
+        // The visual shell follows both bodies' actual contact normal while
+        // their position and bounce still come exclusively from ProfileGiftOrbit.
+        check(g.fit(120,32,120,120,12,12,348,180,24,2,2));
+        ProfileGiftOrbit.Body[] pair={new ProfileGiftOrbit.Body(),new ProfileGiftOrbit.Body()};
+        pair[0].advance(45,50,0); pair[1].advance(70,50,0);
+        pair[0].vx=350;
+        g.step(pair,2,pair[0],0,0,true);
+        check(pair[0].x==45 && pair[1].x>70 && pair[1].vx>0);
+        check(g.bubbles[0].compression>.1 && g.bubbles[1].compression>.1);
+        check(Math.abs(g.bubbles[0].angle)<.01 && Math.abs(Math.abs(g.bubbles[1].angle)-180)<.01);
+        check(g.bubbles[0].along()<1 && g.bubbles[0].across()>1);
+        // Vertical wall collision replaces the deformation axis for a fresh bubble.
+        g.resetBubbles();
+        pair[0].x=45; pair[0].y=0; pair[0].vy=-300;
+        pair[1].x=90; pair[1].y=90; pair[1].vx=pair[1].vy=0;
+        g.step(pair,2,pair[0],0,0,true);
+        check(Math.abs(pair[0].y-(g.top+pair[0].radius))<.01 && pair[0].vy>0);
+        check(g.bubbles[0].compression>.1 && Math.abs(g.bubbles[0].angle+90)<.01);
+        for (float dt : new float[]{.008f,.016f,.032f}) {
+            SealOrbitGeometry.Bubble bubble=new SealOrbitGeometry.Bubble();
+            bubble.contact(1,0,15,350,20);
+            bubble.finish();
+            boolean rebounded=false;
+            for (float t=0;t<2;t+=dt) {
+                bubble.begin(dt,true);
+                bubble.finish();
+                check(Float.isFinite(bubble.along()) && Float.isFinite(bubble.across()));
+                check(.89f*Math.max(bubble.along(),bubble.across())+.0275f<1f);
+                rebounded|=bubble.compression<0;
+            }
+            check(rebounded && Math.abs(bubble.compression)<.001f);
+        }
+        g.step(pair,2,null,0,0,false);
+        for (int i=0;i<2;i++) check(g.bubbles[i].compression==0 && g.bubbles[i].along()==1 && g.bubbles[i].across()==1);
         ProfileGiftOrbit.Body held=new ProfileGiftOrbit.Body(), free=new ProfileGiftOrbit.Body();
         held.radius=free.radius=20; held.advance(30,50,0); free.advance(65,50,0); held.vx=400;
         ProfileGiftOrbit.collide(held, free, held);
@@ -99,3 +133,14 @@ def test_live_profile_layer_routes_only_seal_touches_and_real_models():
     geometry = java_block(PROFILE, 'private void updateActionsPosition()')
     assert 'photo || searchMode || openAnimationInProgress || profileAvatarLayoutAnimator != null' in geometry
     assert 'sealOrbitView.setGeometry(newTop, bottom - dp(74), nameTextView.getY(), profileTextPosition(), reveal)' in geometry
+
+def test_bubbles_tinted_and_drawn_below_unmodified_models():
+    draw = java_block(RENDERER, 'protected void dispatchDraw(Canvas canvas)')
+    assert draw.index('canvas.clipRect(left, top, right, bottom)') < draw.index('drawBubble(canvas, bodies[i]') < draw.index('super.dispatchDraw(canvas)')
+    assert 'model.setScaleX(scale)' in draw and 'model.setScaleY(scale)' in draw
+    color = java_block(RENDERER, 'private static int bubbleColor(')
+    assert color.count('case ') == 11
+    bubble = java_block(RENDERER, 'private void drawBubble(')
+    assert 'canvas.rotate(bubble.angle)' in bubble and 'bubble.along()' in bubble and 'bubble.across()' in bubble
+    assert 'setAlpha(Math.round(72 * alpha))' in bubble
+    assert 'geometry.resetBubbles()' in java_block(RENDERER, 'private void hideBodies()')

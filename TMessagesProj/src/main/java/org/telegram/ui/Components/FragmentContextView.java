@@ -1714,9 +1714,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         return currentStyle == STYLE_INACTIVE_GROUP_CALL ? 48 : md3Music ? app.exteraless.player.PlayerBarView.HEIGHT_DP : 36;
     }
 
-    /** Only actual voice and round notes in a redesigned chat get this row;
-     * music (including the legacy mini-player), calls and other fragments keep
-     * their original controls and player behavior. */
+    /** Voice and round notes use the same controls in a chat and the dialog list.
+     * Music, calls and other fragments retain their existing layouts. */
     public boolean hasChatSpeechBar() {
         return chatSpeech && hasChatVoicePill();
     }
@@ -2116,7 +2115,9 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             }
         }
         if ((chatSpeech || messageObject != null && (messageObject.isVoice() || messageObject.isRoundVideo()))
-                && fragment instanceof ChatActivity && !app.exteraless.appearance.MaterialMotion.enabled()) {
+                && (fragment instanceof ChatActivity || fragment instanceof DialogsActivity
+                        && app.exteraless.features.BuiltInFeatures.expressiveSettings())
+                && !app.exteraless.appearance.MaterialMotion.enabled()) {
             create = true;
         }
         boolean wasVisible = visible;
@@ -2136,7 +2137,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                     playbackSpeedButton.toggleSubMenu();
                 }
                 visible = false;
-                // The chat wrapper uses AnimatedLinearLayout as its single
+                // Both chat and dialog-list wrappers use AnimatedLinearLayout as their single
                 // visible-height clock. Start retracting now, rather than wait
                 // 200ms for its legacy internal topPadding animator first.
                 if (hasChatSpeechBar()) setVisibility(GONE);
@@ -2938,8 +2939,12 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 && app.exteraless.features.BuiltInFeatures.expressiveSettings();
     }
 
+    public boolean hasDialogSpeechBar() {
+        return hasMaterialVoiceBar() && chatSpeech && fragment instanceof DialogsActivity;
+    }
+
     private boolean hasChatVoicePill() {
-        return hasMaterialVoiceBar() && fragment instanceof ChatActivity
+        return hasDialogSpeechBar() || hasMaterialVoiceBar() && fragment instanceof ChatActivity
                 && app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
     }
 
