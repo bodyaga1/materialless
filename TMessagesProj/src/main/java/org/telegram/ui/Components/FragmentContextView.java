@@ -1838,8 +1838,10 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
 
     private void updateStyleLayout() {
         final boolean chatVoicePill = hasChatVoicePill();
-        frameLayout.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, chatVoicePill ? 36 : getStyleHeight(),
-                Gravity.LEFT | (chatVoicePill ? Gravity.CENTER_VERTICAL : Gravity.TOP)));
+        // The selector belongs to the whole mini-player surface, not the centered
+        // 36dp controls. The outer voice plate clips the ripple to its exact shape.
+        frameLayout.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT,
+                chatVoicePill ? LayoutHelper.MATCH_PARENT : getStyleHeight(), Gravity.LEFT | Gravity.TOP));
         if (currentStyle == STYLE_AUDIO_PLAYER) {
             updateAudioSurfaceBackground();
             if (titleTextView != null && titleTextView.getLayoutParams() instanceof LayoutParams lp) {
