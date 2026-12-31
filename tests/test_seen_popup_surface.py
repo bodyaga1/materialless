@@ -25,7 +25,8 @@ def test_read_menu_entry_points_use_shared_rounded_surface_and_classic_fallback(
     assert "finalMessageSeenView.users.get(position)" in CHAT
     assert "ActionBarPopupWindow.MENU_CORNER_DP : 12))" in CHAT
     assert "swipeBackLayout != null && swipeBackLayout.hasSharedSurfaceForeground()" in POPUP
-    assert "int surface = expressiveSurfaceColor(resourcesProvider)" in POPUP
+    assert "int surface = expressiveSurfaceColor(ActionBarPopupWindowLayout.this.resourcesProvider)" in POPUP
+    assert "foregroundPaint.setColor(ActionBarPopupWindow.expressiveSurfaceColor(resourcesProvider))" in SWIPE
     draw = java_block(SWIPE, "protected boolean drawChild(")
     assert draw.index("foregroundOnGlass || segmented || hasSharedSurfaceForeground()") < draw.index("canvas.drawRect(child.getX()")
     assert "ActionBarPopupWindow.ActionBarPopupWindowLayout.hasExpressiveSurface(child)" in SWIPE
