@@ -2803,9 +2803,77 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         return -1;
     }
 
+    /** Voice seeks commit the player and UI position together, even with no running progress timer. */
+    private boolean seekVoicePositionMs(MessageObject message, long requestedMs, long duration) {
+        final MessageObject playing = playingMessageObject;
+        if (audioPlayer == null || message == null || playing == null || !playing.isVoice()
+                || !isSamePlayingMessage(message) || duration <= 0 || duration == C.TIME_UNSET) return false;
+        // Seeking to the exact end of a paused note can dispatch STATE_ENDED
+        // and advance the voice queue. Stay on the last playable millisecond.
+        long end = isPaused ? Math.max(0, duration - 1) : duration;
+        long position = Math.max(0, Math.min(end, requestedMs));
+        try {
+            audioPlayer.seekTo(position);
+        } catch (Exception e) {
+            FileLog.e(e);
+            return false;
+        }
+        if (playingMessageObject != playing) return false;
+        seekToProgressPending = 0;
+        lastProgress = position;
+        playing.audioProgress = position / (float) duration;
+        playing.audioProgressSec = (int) (position / 1000);
+        playing.audioPositionMs = position;
+        playing.audioDurationMs = duration;
+        playing.audioPlayerDuration = (int) (duration / 1000);
+        if (!ignorePlayerUpdate) {
+            try { CastSync.seekTo(position); } catch (Exception e) { FileLog.e(e); }
+        }
+        NotificationCenter center = NotificationCenter.getInstance(playing.currentAccount);
+        center.postNotificationName(NotificationCenter.messagePlayingDidSeek, playing.getId(), playing.audioProgress);
+        if (playingMessageObject == playing) {
+            center.postNotificationName(NotificationCenter.messagePlayingProgressDidChanged, playing.getId(), playing.audioProgress);
+        }
+        return true;
+    }
+
+    public boolean seekVoiceProgress(MessageObject message, float progress) {
+        if (audioPlayer == null || message == null || !message.isVoice() || !isSamePlayingMessage(message)
+                || Float.isNaN(progress) || Float.isInfinite(progress)) return false;
+        try {
+            long duration = audioPlayer.getDuration();
+            if (duration <= 0 || duration == C.TIME_UNSET) return false;
+            return seekVoicePositionMs(message, Math.round(duration * (double) Utilities.clamp01(progress)), duration);
+        } catch (Exception e) {
+            FileLog.e(e);
+            return false;
+        }
+    }
+
+    public boolean seekVoiceBy(MessageObject message, int deltaMs) {
+        if (audioPlayer == null || message == null || !message.isVoice() || !isSamePlayingMessage(message)) return false;
+        try {
+            long duration = audioPlayer.getDuration();
+            if (duration <= 0 || duration == C.TIME_UNSET) return false;
+            MessageObject current = playingMessageObject;
+            // Last committed real position is authoritative until the next
+            // progress tick, including successive seeks while paused.
+            long position = current.audioDurationMs == duration ? current.audioPositionMs : audioPlayer.getCurrentPosition();
+            if (position < 0) return false;
+            return seekVoicePositionMs(message, Math.min(duration, position) + deltaMs, duration);
+        } catch (Exception e) {
+            FileLog.e(e);
+            return false;
+        }
+    }
+
     public void seekShift(int ms) {
         if (audioPlayer != null) {
-            audioPlayer.seekTo(Math.max(0, audioPlayer.getCurrentPosition() + ms));
+            if (playingMessageObject != null && playingMessageObject.isVoice()) {
+                seekVoiceBy(playingMessageObject, ms);
+            } else {
+                audioPlayer.seekTo(Math.max(0, audioPlayer.getCurrentPosition() + ms));
+            }
         }
     }
 

@@ -13,6 +13,7 @@ import android.os.SystemClock;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import androidx.annotation.NonNull;
@@ -43,6 +44,12 @@ public class WavySeekBar extends View {
     private float phase;
     private long lastFrame;
     private boolean frozen;
+    private boolean materialWave;
+    private static final long SEEK_DURATION_MS = 180;
+    private boolean animateNextSeek, seekAnimating, tapPending;
+    private float seekFrom, tapFrom, downX;
+    private long seekStart;
+    private final int touchSlop;
     private float maxAmplitude = dp(4);
     private float wavelengthDp = 34f;
     private float phaseSpeed = 6f;
@@ -50,6 +57,7 @@ public class WavySeekBar extends View {
     /** Material 3 determinate progress metrics, while retaining the existing
      * player's legacy wave configuration for all other callers. */
     public void useMaterialWave() {
+        materialWave = true;
         maxAmplitude = dp(3);
         wavelengthDp = 40f;
         phaseSpeed = TAU * 15f / wavelengthDp;
@@ -58,6 +66,7 @@ public class WavySeekBar extends View {
 
     public WavySeekBar(Context context) {
         super(context);
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         wavePaint.setStyle(Paint.Style.STROKE);
         wavePaint.setStrokeWidth(dp(4));
         wavePaint.setStrokeCap(Paint.Cap.ROUND);
@@ -85,9 +94,8 @@ public class WavySeekBar extends View {
         }
         frozen = value;
         lastFrame = 0;
-        if (!value) {
-            invalidate();
-        }
+        if (value) clearSeekAnimation();
+        else invalidate();
     }
 
     public void setMaxAmplitude(float px) {
@@ -95,9 +103,71 @@ public class WavySeekBar extends View {
         invalidate();
     }
 
+    private static float clampProgress(float value) {
+        return Float.isNaN(value) ? 0f : Math.max(0f, Math.min(1f, value));
+    }
+
+    public void animateNextSeek() {
+        animateNextSeek = materialWave && !dragging;
+    }
+
+    public void cancelNextSeekAnimation() {
+        animateNextSeek = false;
+    }
+
+    private void clearSeekAnimation() {
+        animateNextSeek = false;
+        seekAnimating = false;
+        tapPending = false;
+    }
+
+    public void resetProgress(float value) {
+        clearSeekAnimation();
+        progress = clampProgress(value);
+        invalidate();
+    }
+
+    private boolean canAnimateSeek() {
+        return materialWave && !frozen && app.exteraless.appearance.MaterialMotion.enabled();
+    }
+
+    private void beginSeek(float from, float target, long now) {
+        progress = clampProgress(target);
+        seekFrom = from;
+        seekStart = now;
+        seekAnimating = canAnimateSeek() && Math.abs(progress - from) > .0001f;
+        invalidate();
+    }
+
+    /** The thumb and elapsed wave interpolate together, while progress stays
+     * the authoritative position used by time, accessibility and playback. */
+    private float renderedProgress(long now) {
+        if (dragging) return tapPending ? tapFrom : dragProgress;
+        if (!seekAnimating || !canAnimateSeek()) {
+            seekAnimating = false;
+            return progress;
+        }
+        float t = Math.max(0f, Math.min(1f, (now - seekStart) / (float) SEEK_DURATION_MS));
+        if (t >= 1f) {
+            seekAnimating = false;
+            return progress;
+        }
+        float remaining = 1f - t;
+        float eased = 1f - remaining * remaining * remaining;
+        return seekFrom + (progress - seekFrom) * eased;
+    }
+
     public void setProgress(float value) {
-        value = Float.isNaN(value) ? 0f : Math.max(0f, Math.min(1f, value));
-        if (!dragging && progress != value) {
+        value = clampProgress(value);
+        if (dragging) return;
+        if (animateNextSeek) {
+            animateNextSeek = false;
+            if (progress == value) return; // repeated taps at a boundary don't restart the morph
+            long now = SystemClock.elapsedRealtime();
+            beginSeek(renderedProgress(now), value, now);
+        } else if (progress != value) {
+            // Normal playback updates are immediate. During a discrete seek,
+            // keep aiming at the actual live position, not a stale target.
             progress = value;
             invalidate();
         }
@@ -142,6 +212,10 @@ public class WavySeekBar extends View {
         }
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                downX = event.getX();
+                tapFrom = renderedProgress(SystemClock.elapsedRealtime());
+                clearSeekAnimation();
+                tapPending = canAnimateSeek();
                 dragging = true;
                 if (getParent() != null) {
                     getParent().requestDisallowInterceptTouchEvent(true);
@@ -156,6 +230,7 @@ public class WavySeekBar extends View {
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (dragging) {
+                    if (tapPending && Math.abs(event.getX() - downX) > touchSlop) tapPending = false;
                     dragProgress = progressAt(event.getX());
                     if (delegate != null) {
                         delegate.onSeekMove(dragProgress);
@@ -165,9 +240,13 @@ public class WavySeekBar extends View {
                 return true;
             case MotionEvent.ACTION_UP:
                 if (dragging) {
+                    boolean tap = tapPending && Math.abs(event.getX() - downX) <= touchSlop;
                     dragging = false;
+                    tapPending = false;
                     if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
-                    progress = progressAt(event.getX());
+                    float value = progressAt(event.getX());
+                    if (tap) beginSeek(tapFrom, value, SystemClock.elapsedRealtime());
+                    else progress = value;
                     if (delegate != null) {
                         delegate.onSeekEnd(progress, true);
                     }
@@ -184,18 +263,23 @@ public class WavySeekBar extends View {
     void cancelDrag() {
         if (!dragging) return;
         dragging = false;
+        clearSeekAnimation();
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
         if (delegate != null) delegate.onSeekEnd(progress, false);
         invalidate();
     }
 
     @Override public void setEnabled(boolean enabled) {
-        if (!enabled) cancelDrag();
+        if (!enabled) {
+            cancelDrag();
+            clearSeekAnimation();
+        }
         super.setEnabled(enabled);
     }
 
     @Override protected void onDetachedFromWindow() {
         cancelDrag();
+        clearSeekAnimation();
         lastFrame = 0;
         super.onDetachedFromWindow();
     }
@@ -219,7 +303,7 @@ public class WavySeekBar extends View {
         float cy = getHeight() / 2f;
         float left = left();
         float right = right();
-        float p = dragging ? dragProgress : progress;
+        float p = renderedProgress(now);
         float thumbW = dragging ? dp(3) : dp(5);
         float x = left + p * (right - left);
         float gap = dp(6);
@@ -254,7 +338,7 @@ public class WavySeekBar extends View {
         rect.set(x - thumbW / 2f, cy - dp(14), x + thumbW / 2f, cy + dp(14));
         canvas.drawRoundRect(rect, dpf2(1.5f), dpf2(1.5f), fillPaint);
 
-        if (!frozen && (amplitude > 0f || targetAmp != amplitude)) {
+        if (!frozen && (seekAnimating || amplitude > 0f || targetAmp != amplitude)) {
             postInvalidateOnAnimation();
         } else {
             lastFrame = 0;
@@ -275,7 +359,8 @@ public class WavySeekBar extends View {
         if (!isEnabled() || dragging) return false;
         if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) {
             float value = Math.max(0f, Math.min(1f, progress + (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? 0.05f : -0.05f)));
-            progress = value;
+            long now = SystemClock.elapsedRealtime();
+            beginSeek(renderedProgress(now), value, now);
             if (delegate != null) {
                 delegate.onSeekEnd(value, true);
             }

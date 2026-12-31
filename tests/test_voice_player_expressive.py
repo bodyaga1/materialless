@@ -14,7 +14,7 @@ WAVE = (ROOT / "app/exteraless/player/WavySeekBar.java").read_text()
 def test_real_draw_path_uses_m3_metrics_flat_remaining_and_settles(tmp_path):
     methods = "\n".join(java_block(WAVE, signature) for signature in (
         "public void useMaterialWave()", "public void setPlaying(boolean value)",
-        "private float left()", "private float right()",
+        "private float left()", "private float right()", "private boolean canAnimateSeek()", "private float renderedProgress(long now)",
         "protected void onDraw(@NonNull Canvas canvas)",
     )).replace("@NonNull ", "")
     probe = tmp_path / "VoiceWaveCheck.java"
@@ -23,7 +23,8 @@ public class VoiceWaveCheck {
     static final float TAU = (float)(Math.PI * 2);
     float wavelengthDp=34f, phaseSpeed=6f, maxAmplitude=dp(4);
     float amplitude, phase, progress, dragProgress;
-    boolean playing, dragging, frozen;
+    boolean playing, dragging, frozen, materialWave, seekAnimating, tapPending;
+    static final long SEEK_DURATION_MS=180; long seekStart; float seekFrom, tapFrom;
     long lastFrame;
     int frames, width=260, height=32;
     static int dp(float v){return Math.round(v);}
@@ -97,7 +98,7 @@ def test_voice_sheet_keeps_native_controls_and_account_guards():
     assert "voiceSeekBar.useMaterialWave()" in layout
     assert "playing.currentAccount == currentAccount && playing == lastMessageObject" in layout
     assert "(target == null || target == playing)" in layout
-    assert "MediaController.getInstance().seekToProgress(playing, progress)" in layout
+    assert "MediaController.getInstance().seekVoiceProgress(playing, progress)" in layout
     assert "setFrozen(true)" in java_block(AUDIO, "public void dismiss()")
     download = java_block(AUDIO, "private void checkIfMusicDownloaded(")
     assert "voiceSeekBar.setEnabled(false)" in download
@@ -118,8 +119,8 @@ def test_voice_controls_press_morph_swipe_and_speed_anchor():
     assert "voiceTransport = new ControlsRow(context)" in layout
     assert "voiceTransport.setVoiceMode()" in layout
     assert "voiceTransport.setStyle(VOICE_TRANSPORT_SCALE, false)" in layout
-    assert "voiceTransport.prev.setOnClickListener(v -> backwardButton.callOnClick())" in layout
-    assert "voiceTransport.next.setOnClickListener(v -> forwardButton.callOnClick())" in layout
+    assert "voiceTransport.prev.setOnClickListener(v -> seekVoiceBy(-5000))" in layout
+    assert "voiceTransport.next.setOnClickListener(v -> seekVoiceBy(5000))" in layout
     assert "if (playButton.isEnabled()) playButton.callOnClick()" in layout
     playing = java_block(AUDIO, "private void updateVoicePlaying(")
     assert "voiceTransport.setPlaying(playing, voicePlaying != null)" in playing

@@ -1713,11 +1713,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 if (commit && !isDismissed() && playing != null && playing.isVoice()
                         && playing.currentAccount == currentAccount && playing == lastMessageObject
                         && (target == null || target == playing)
-                        && playButton.isEnabled() && MediaController.getInstance().seekToProgress(playing, progress)) {
-                    playing.audioProgress = progress;
-                    playing.audioProgressSec = (int) (playing.getDuration() * progress);
+                        && playButton.isEnabled()) {
+                    MediaController.getInstance().seekVoiceProgress(playing, progress);
                 }
-                if (playing != null && !isDismissed()) updateProgress(playing);
+                MessageObject current = MediaController.getInstance().getPlayingMessageObject();
+                if (current != null && current == lastMessageObject && !isDismissed()) updateProgress(current);
             }
         });
         track.addView(voiceSeekBar, LayoutHelper.createFrame(-1, -1, Gravity.CENTER));
@@ -1739,8 +1739,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         voiceTransport.next.setText(forwardButton.getText().toString());
         voiceTransport.prev.setContentDescription(backwardButton.getText());
         voiceTransport.next.setContentDescription(forwardButton.getText());
-        voiceTransport.prev.setOnClickListener(v -> backwardButton.callOnClick());
-        voiceTransport.next.setOnClickListener(v -> forwardButton.callOnClick());
+        voiceTransport.prev.setOnClickListener(v -> seekVoiceBy(-5000));
+        voiceTransport.next.setOnClickListener(v -> seekVoiceBy(5000));
         voiceTransport.play.setOnClickListener(v -> {
             if (playButton.isEnabled()) playButton.callOnClick();
         });
@@ -1748,6 +1748,21 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         saveToProfileButton.setLayoutParams(LayoutHelper.createFrame(-1, 48, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL, 12, 0, 12, 8));
         unsaveFromProfileButton.setLayoutParams(LayoutHelper.createFrame(-1, 48, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL, 12, 0, 12, 8));
         updateVoiceColors();
+    }
+
+    private void seekVoiceBy(int deltaMs) {
+        if (voiceSeekBar == null || isDismissed() || !playButton.isEnabled() || voiceSeekBar.isDragging()) return;
+        MediaController media = MediaController.getInstance();
+        MessageObject playing = media.getPlayingMessageObject();
+        if (playing == null || !playing.isVoice() || playing != lastMessageObject || playing.currentAccount != currentAccount) return;
+        // The controller sends a progress notification synchronously. Arm
+        // the visual morph before the update so it begins at the visible thumb.
+        voiceSeekBar.animateNextSeek();
+        if (media.seekVoiceBy(playing, deltaMs) && playing == media.getPlayingMessageObject()) {
+            updateProgress(playing);
+        } else {
+            voiceSeekBar.cancelNextSeekAnimation();
+        }
     }
 
     private void updateVoiceTime(int seconds) {
@@ -1826,6 +1841,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         if (voiceSeekBar != null) voiceSeekBar.setPlaying(playing);
         if (voiceTransport != null) {
             voiceTransport.play.setEnabled(playButton.isEnabled());
+            voiceTransport.prev.setEnabled(playButton.isEnabled());
+            voiceTransport.next.setEnabled(playButton.isEnabled());
             voiceTransport.play.setAlpha(playButton.isEnabled() ? 1f : .5f);
             voiceTransport.play.setContentDescription(LocaleController.getString(
                     playing ? R.string.AccActionPause : R.string.AccActionPlay));
@@ -2654,6 +2671,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             if (expressiveVoicePlayer && !sameMessageObject && voiceSeekBar != null) {
                 voiceSeekBar.setEnabled(false); // cancel any pending seek on the old voice note
                 voiceSeekMessage = null;
+                voiceSeekBar.resetProgress(messageObject.audioProgress);
                 voiceSeekBar.setEnabled(true);
             }
             lastMessageObject = messageObject;
