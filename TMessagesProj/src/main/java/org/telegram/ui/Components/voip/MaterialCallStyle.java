@@ -149,6 +149,24 @@ public final class MaterialCallStyle {
         item.setIconColor(palette.foreground());
     }
 
+    /** Group-call glyphs all use white. Preserve the theme fill unless its icon
+     * contrast needs a small darkening (3:1 for non-text controls). */
+    public static int groupControlFill(int fill) {
+        fill |= 0xff000000;
+        if (ColorUtils.calculateContrast(Color.WHITE, fill) >= 3.0) return fill;
+        float low = 0f, high = 1f;
+        for (int i = 0; i < 10; i++) {
+            float mid = (low + high) / 2f;
+            int candidate = ColorUtils.blendARGB(fill, Color.BLACK, mid) | 0xff000000;
+            if (ColorUtils.calculateContrast(Color.WHITE, candidate) >= 3.0) {
+                high = mid;
+            } else {
+                low = mid;
+            }
+        }
+        return ColorUtils.blendARGB(fill, Color.BLACK, high) | 0xff000000;
+    }
+
     /** Preserve theme ink when readable; fall back only when contrast requires it. */
     public static int contrastControlInk(int fill, Palette palette) {
         fill |= 0xff000000;

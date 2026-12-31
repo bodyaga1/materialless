@@ -97,12 +97,14 @@ def test_group_backdrop_and_actual_speaker_glyph_use_readable_surface():
     assert "backgroundColor |= 0xff000000" in progress
     assert "actionBarBackground.setBackgroundColor(backgroundColor)" in progress
     assert "navBarColor = ColorUtils.blendARGB(backgroundColor, navBarColor | 0xff000000, fullscreen)" in progress
-    assert "speakerButton.setContrastTintView(speakerImageView, materialCallPalette)" in CALL
+    assert "speakerButton.setContrastTintView(" not in CALL
+    assert "speakerImageView.setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN))" in CALL
     toggle = (ROOT / "Components/voip/VoIPToggleButton.java").read_text()
     actual_draw = java_block(toggle, "protected void onDraw(Canvas canvas)")
     assert "circlePaint.getColor()" in actual_draw
-    assert "contrastTintView.setColorFilter(ink, PorterDuff.Mode.SRC_IN)" in actual_draw
-    assert "MaterialCallStyle.contrastControlInk(fill, contrastPalette)" in actual_draw
+    assert "soundButtonColor = materialGroupControl;" in CALL
+    assert "soundButtonColorChecked = materialGroupControlChecked;" in CALL
+    assert "MaterialCallStyle.groupControlFill(materialCallPalette.control())" in CALL
     assert "setAudioOutputValue(newValue)" in java_block(CALL, "speakerButton.setOnClickListener(view ->")
 
 
@@ -114,6 +116,7 @@ def test_pair_width_matches_saved_header_and_ink_contrast(tmp_path):
        "public static int groupHeaderSlotWidth()", "public static int groupHeaderPillRadius()",
        "public static int groupHeaderPillRightInset()", "public static int groupHeaderRightMargin()",
        "public static int groupHeaderPairWidth()", "public static int contrastControlInk(",
+       "public static int groupControlFill(",
     )).replace("app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin()", "edge")
     bar = (ROOT / "ActionBar/ActionBar.java").read_text()
     methods += java_block(bar, "private int menuPillRadius(")
@@ -130,6 +133,13 @@ class GroupCallSurfaceProbe {
             double x=c/255.0; return x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4);
         }
         static double lum(int c){return .2126*linear(c>>16&255)+.7152*linear(c>>8&255)+.0722*linear(c&255);}
+        static int blendARGB(int a,int b,float f) {
+            int result=0;
+            for(int shift=0;shift<=24;shift+=8) {
+                result |= (int)(((a>>>shift)&255)*(1-f)+((b>>>shift)&255)*f) << shift;
+            }
+            return result;
+        }
         static double calculateContrast(int a,int b) {
             double x=lum(a),y=lum(b); return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);
         }
@@ -156,6 +166,9 @@ class GroupCallSurfaceProbe {
             int fill=0xff000000 | i<<16 | (hue*47&255)<<8 | ((i*3+hue*19)&255);
             int ink=contrastControlInk(fill,palette);
             check(ColorUtils.calculateContrast(ink,fill)>=4.5);
+            int unified=groupControlFill(fill);
+            check(ColorUtils.calculateContrast(Color.WHITE,unified)>=3.0);
+            if (ColorUtils.calculateContrast(Color.WHITE,fill)>=3.0) check(unified==fill);
         }
     }
 }
@@ -194,4 +207,5 @@ def test_recorded_audio_route_bulletin_uses_fixed_header_not_legacy_moving_sheet
     assert ".show(isBulletinTop());" in click
     assert "speakerButton.setBackgroundColor(soundButtonColor, soundButtonColorChecked);" in CALL
     assert "cameraButton.setBackgroundColor(soundButtonColor, soundButtonColorChecked);" in CALL
-    assert "speakerButton.setContrastTintView(speakerImageView, materialCallPalette)" in CALL
+    assert "speakerButton.setContrastTintView(" not in CALL
+    assert "speakerImageView.setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN))" in CALL

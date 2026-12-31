@@ -270,6 +270,10 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     }
 
     private final MaterialCallStyle.Palette materialCallPalette = MaterialCallStyle.enabled() ? MaterialCallStyle.palette() : null;
+    private final int materialGroupControl = materialCallPalette == null ? 0
+            : MaterialCallStyle.groupControlFill(materialCallPalette.control());
+    private final int materialGroupControlChecked = materialCallPalette == null ? 0
+            : MaterialCallStyle.groupControlFill(ColorUtils.blendARGB(materialCallPalette.control(), materialCallPalette.highlight(), .38f));
 
     private boolean usesOpaqueGroupBackdrop() {
         return materialCallPalette != null && call != null && !call.isScheduled() && !isRtmpStream();
@@ -4103,8 +4107,8 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                         }
                         if (materialCallPalette != null && !isRtmpStream()) {
                             lightingColor = activeColor = materialCallPalette.highlight();
-                            soundButtonColor = materialCallPalette.control();
-                            soundButtonColorChecked = ColorUtils.blendARGB(soundButtonColor, activeColor, .38f);
+                            soundButtonColor = materialGroupControl;
+                            soundButtonColorChecked = materialGroupControlChecked;
                         }
                         if (currentLightColor != lightingColor) {
                             radialGradient = new RadialGradient(0, 0, dp(100 * (25f / 55f)), new int[]{ColorUtils.setAlphaComponent(lightingColor, 60), ColorUtils.setAlphaComponent(lightingColor, 0)}, null, Shader.TileMode.CLAMP);
@@ -4273,8 +4277,8 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
 
                         if (materialCallPalette != null && !isRtmpStream()) {
                             paint.setShader(null);
-                            paint.setColor(currentState.currentState == MUTE_BUTTON_STATE_UNMUTE ? materialCallPalette.control()
-                                    : ColorUtils.blendARGB(materialCallPalette.control(), materialCallPalette.highlight(), .38f));
+                            paint.setColor(currentState.currentState == MUTE_BUTTON_STATE_UNMUTE
+                                    ? materialGroupControl : materialGroupControlChecked);
                         }
 
                         int cx = (int) (muteButton.getX() + muteButton.getMeasuredWidth() / 2f);
@@ -4458,10 +4462,8 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         speakerImageView = new ImageView(context);
         speakerImageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
         speakerImageView.setImageResource(speakerIcon = materialCallPalette == null ? R.drawable.filled_sound_on : R.drawable.calls_speaker);
-        speakerImageView.setColorFilter(new PorterDuffColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN));
-        if (materialCallPalette != null && !isRtmpStream()) {
-            speakerButton.setContrastTintView(speakerImageView, materialCallPalette);
-        }
+        speakerImageView.setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN));
+        // Match camera, microphone and message glyphs; selection still uses the shared tonal fill.
         speakerImageView.setScaleX(1.11f);
         speakerImageView.setScaleY(1.11f);
         speakerButton.addView(speakerImageView, LayoutHelper.createFrame(30, 30, Gravity.CENTER_HORIZONTAL, 0, 11, 0, 0));
