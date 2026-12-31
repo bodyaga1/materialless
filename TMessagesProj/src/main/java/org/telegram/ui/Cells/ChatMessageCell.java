@@ -13381,7 +13381,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
         } else if (currentMessageObject.type == MessageObject.TYPE_TEXT || currentMessageObject.type == MessageObject.TYPE_STORY_MENTION || currentMessageObject.type == MessageObject.TYPE_EMOJIS || currentMessageObject.isGiveawayOrGiveawayResults()) {
             layoutTextXY(false);
-            if (!enterTransitionInProgress && currentMessageObject != null && !currentMessageObject.preview) {
+            if (!enterTransitionInProgress && currentMessageObject != null && (!currentMessageObject.preview || drawInlinePreviewText())) {
                 if (!transitionParams.animateExpandedQuotes || delegate == null || delegate.canDrawOutboundsContent()) {
                     if (!drawForBlur && !(canvas instanceof SizeNotifierFrameLayout.SimplerCanvas) && animatedEmojiStack != null && ((currentMessageObject.textLayoutBlocks != null && !currentMessageObject.textLayoutBlocks.isEmpty()) || (transitionParams.animateOutTextBlocks != null && !transitionParams.animateOutTextBlocks.isEmpty()))) {
                         animatedEmojiStack.clearPositions();
@@ -14372,6 +14372,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
         }
     }
+
+    /** Standalone read-only previews may draw text inline instead of using an external overlay. */
+    protected boolean drawInlinePreviewText() { return false; }
 
     public void drawMessageText(Canvas canvas) {
         if (currentMessageObject == null || currentMessageObject.isSponsored()) {

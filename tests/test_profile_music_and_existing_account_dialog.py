@@ -33,7 +33,7 @@ def test_confirmation_layout_and_login_entry_points():
     buttons = java_block(s, "private static void addEqualLoginActions(")
     assert buttons.count("new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1f)") == 2
     assert "Typeface.DEFAULT_BOLD : Typeface.DEFAULT" in java_block(s, "private static TextView loginDialogText(")
-    buttons = java_block(SHEET.read_text(), "public TextView addConfirmationButtons(")
+    buttons = java_block(SHEET.read_text(), "public TextView addConfirmationButtons(CharSequence cancel, CharSequence confirm, boolean destructive, Runnable cancelAction, Runnable action)")
     assert buttons.count("new LinearLayout.LayoutParams(0, -1, 1f)") == 2
 
 

@@ -289,7 +289,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 });
         link("floatingDockSettings", tr("Настройки dock", "Dock settings"),
                 tr("Кнопки, порядок, размеры и цвета", "Buttons, order, size and colors"), R.drawable.msg_home,
-                () -> presentFragment(new FloatingDockSettingsActivity()));
+                () -> presentFragment(new app.exteraless.appearance.FloatingDockStudio.StudioActivity("home", null)));
         toggle("materialSettingsListSwitch", tr("Настраиваемый список настроек", "Custom settings list"), R.drawable.msg_reorder,
                 MslConfig::enabled, () -> MslConfig.setBool(MslConfig.KEY_ENABLED, !MslConfig.enabled()));
         link("materialSettingsList", tr("Настройки списка", "List settings"),

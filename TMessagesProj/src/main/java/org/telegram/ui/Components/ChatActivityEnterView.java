@@ -10206,18 +10206,32 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     public boolean canPauseRoundRecorderPanel() {
         return roundRecorderPanelActive && canDisplayRoundRecorderPanel() && isRecordLocked()
+                && delegate != null && slideText != null && slideText.isEnabled()
                 && roundRecorderElapsed() < (parentFragment == null ? 59_000L : parentFragment.roundRecordingPolicy().limitMs - 1000L);
     }
 
     public void pauseRoundRecorderPanel() {
-        if (!canPauseRoundRecorderPanel() || delegate == null || slideText == null || !slideText.isEnabled()) return;
+        if (!canPauseRoundRecorderPanel()) return;
         slideText.setEnabled(false);
         delegate.toggleVideoRecordingPause();
     }
 
+    public boolean canCancelRoundRecorderPanel() {
+        return roundRecorderPanelActive && canDisplayRoundRecorderPanel() && isRecordLocked()
+                && slideText != null && slideText.isEnabled();
+    }
+
     public void cancelRoundRecorderPanel() {
-        if (roundRecorderPanelActive && canDisplayRoundRecorderPanel() && isRecordLocked()
-                && slideText != null && slideText.isEnabled()) slideText.onCancelButtonPressed();
+        if (canCancelRoundRecorderPanel()) slideText.onCancelButtonPressed();
+    }
+
+    /** The native preview is ready only when its real timeline has finished entering. */
+    public boolean isRoundRecorderPreviewReady() {
+        return !destroyed && isInVideoMode() && !recordingAudioVideo && videoToSendMessageObject != null
+                && recordedAudioPanel != null && recordedAudioPanel.getVisibility() == VISIBLE
+                && videoTimelineView != null && videoTimelineView.getVisibility() == VISIBLE
+                && videoTimelineView.getAlpha() >= .995f
+                && (runningAnimationAudio == null || !runningAnimationAudio.isRunning());
     }
 
     public boolean canUseRoundRecorderOnce() {

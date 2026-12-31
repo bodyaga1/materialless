@@ -979,7 +979,9 @@ public final class FloatingDockConfig {
             return name;
         }
 
-        private void persist() {
+        private void persist() { persist(null); }
+
+        private void persist(String studioJson) {
             JSONArray list = new JSONArray();
             for (Map.Entry<String, Map<String, Object>> entry : entries.entrySet()) {
                 try {
@@ -991,11 +993,22 @@ public final class FloatingDockConfig {
                     throw new IllegalStateException(error);
                 }
             }
-            prefs().edit().putString(key, list.toString()).apply();
+            String studioKey = studioLibraryKey(style);
+            SharedPreferences.Editor editor = prefs().edit().putString(key, list.toString());
+            if (studioJson != null) {
+                editor.putString(studioKey, studioJson).putBoolean(studioKey + ":native_synced", true);
+            } else {
+                editor.remove(studioKey + ":native_synced");
+            }
+            editor.apply();
         }
     }
 
     private static final String STUDIO_PREFIX = PREFIX + "studio:";
+
+    private static String studioLibraryKey(boolean styles) {
+        return STUDIO_PREFIX + (styles ? "_dock_styles_v1" : "_dock_profiles_v1");
+    }
 
     private static boolean isStudioState(String key) {
         return "_dock_profiles_v1".equals(key) || "_dock_styles_v1".equals(key)
@@ -1007,10 +1020,23 @@ public final class FloatingDockConfig {
         SharedPreferences p = prefs();
         if (p == null || !isStudioState(key)) return null;
         String stored = p.getString(STUDIO_PREFIX + key, null);
+        if ("_dock_profiles_v1".equals(key) || "_dock_styles_v1".equals(key)) {
+            boolean styles = "_dock_styles_v1".equals(key);
+            String nativeKey = PREFIX + (styles ? "styles" : "profiles") + ":native_v2";
+            if (stored != null && (!p.contains(nativeKey) || p.getBoolean(studioLibraryKey(styles) + ":native_synced", false))) return stored;
+            // beta.1 used a separate native snapshot; honor its additions AND deletions.
+            Library library = new Library(styles);
+            if (p.contains(nativeKey)) {
+                try {
+                    if (new JSONArray(p.getString(nativeKey, "[]")).length() != library.names().size()) return stored;
+                } catch (JSONException e) { return stored; }
+            }
+            String migrated = studioLibrary(library, stored);
+            p.edit().putString(studioLibraryKey(styles), migrated).putBoolean(studioLibraryKey(styles) + ":native_synced", true).apply();
+            return migrated;
+        }
         if (stored != null) return stored;
         String migrated = switch (key) {
-            case "_dock_profiles_v1" -> studioLibrary(false);
-            case "_dock_styles_v1" -> studioLibrary(true);
             case "_dock_recent_colors_v1" -> new JSONArray(recentColors()).toString();
             case "_dock_history_v1" -> new JSONObject(Map.of("schema", 1, "undo", studioHistory(UNDO), "redo", studioHistory(REDO))).toString();
             default -> "";
@@ -1022,17 +1048,38 @@ public final class FloatingDockConfig {
     static void writeStudioState(String key, String value) {
         SharedPreferences p = prefs();
         if (p != null && isStudioState(key) && value.length() <= 1_000_000) {
-            p.edit().putString(STUDIO_PREFIX + key, value).apply();
+            if ("_dock_profiles_v1".equals(key) || "_dock_styles_v1".equals(key)) {
+                Library library = new Library("_dock_styles_v1".equals(key));
+                try {
+                    JSONArray list = new JSONArray(value);
+                    if (list.length() > library.limit) throw new IllegalArgumentException("Library full");
+                    library.entries.clear();
+                    library.readEntries(list, true);
+                    if (library.entries.size() != list.length()) throw new IllegalArgumentException("Invalid library");
+                    library.persist(value); // both interfaces share the same saved configurations
+                } catch (JSONException e) { throw new IllegalArgumentException("Invalid Studio library", e); }
+            } else {
+                p.edit().putString(STUDIO_PREFIX + key, value).apply();
+            }
         }
     }
 
-    private static String studioLibrary(boolean styles) {
-        Library library = new Library(styles);
+    private static String studioLibrary(Library library, String stored) {
+        Map<String, JSONObject> previous = new HashMap<>();
+        try {
+            JSONArray old = new JSONArray(stored == null ? "[]" : stored);
+            for (int i = 0; i < old.length(); i++) {
+                JSONObject item = old.optJSONObject(i);
+                if (item != null) previous.put(item.optString("name"), item);
+            }
+        } catch (JSONException ignored) { }
         JSONArray data = new JSONArray();
-        int id = 0;
         for (String name : library.names()) {
-            data.put(new JSONObject(Map.of("id", String.format(Locale.ROOT, "%016x", ++id),
-                    "name", name, "settings", new JSONObject(library.get(name)))));
+            JSONObject old = previous.get(name);
+            String id = old == null ? "" : old.optString("id");
+            if (!id.matches("[0-9a-f]{16}")) id = String.format(Locale.ROOT, "%016x", java.util.UUID.randomUUID().getLeastSignificantBits());
+            data.put(new JSONObject(Map.of("id", id, "name", name, "created", old == null ? "" : old.optString("created"),
+                    "settings", new JSONObject(library.get(name)))));
         }
         return data.toString();
     }

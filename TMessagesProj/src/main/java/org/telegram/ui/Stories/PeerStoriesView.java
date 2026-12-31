@@ -9126,25 +9126,16 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
 
     public boolean checkRecordLocked(boolean forceCloseOnDiscard) {
         if (chatActivityEnterView != null && chatActivityEnterView.isRecordLocked()) {
-            AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), resourcesProvider);
-            if (chatActivityEnterView.isInVideoMode()) {
-                builder.setTitle(getString(R.string.DiscardVideoMessageTitle));
-                builder.setMessage(getString(R.string.DiscardVideoMessageDescription));
-            } else {
-                builder.setTitle(getString(R.string.DiscardVoiceMessageTitle));
-                builder.setMessage(getString(R.string.DiscardVoiceMessageDescription));
-            }
-            builder.setPositiveButton(getString(R.string.DiscardVoiceMessageAction), (dialog, which) -> {
-                if (chatActivityEnterView != null) {
-                    if (forceCloseOnDiscard) {
-                        storyViewer.close(true);
-                    } else {
-                        chatActivityEnterView.cancelRecordingAudioVideo();
-                    }
+            final ChatActivityEnterView recording = chatActivityEnterView;
+            final boolean video = recording.isInVideoMode();
+            delegate.showDialog(AlertsCreator.createDiscardRecordingDialog(getContext(), resourcesProvider, video, () -> {
+                if (chatActivityEnterView != recording || !recording.isRecordLocked() || recording.isInVideoMode() != video) return;
+                if (forceCloseOnDiscard) {
+                    storyViewer.close(true);
+                } else {
+                    recording.cancelRecordingAudioVideo();
                 }
-            });
-            builder.setNegativeButton(getString(R.string.Continue), null);
-            delegate.showDialog(builder.create());
+            }));
             return true;
         }
         return false;

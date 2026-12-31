@@ -224,18 +224,25 @@ public class FloatingDockSettingsActivity extends BaseFragment {
             final String rowKey = row.key;
             results.add(new tw.nekomimi.nekogram.helpers.SettingsSearchResult(30000 + page * 100 + i,
                     row.title, "materialless", "Floating Dock", R.drawable.msg_home, () -> {
-                resetFragment();
-                callback.presentFragment(this);
-                AndroidUtilities.runOnUIThread(() -> linkedRow.request(() -> {
-                    for (int j = 0; j < rows.size(); j++) {
-                        Row candidate = rows.get(j);
-                        if (rowKey != null ? rowKey.equals(candidate.key)
-                                : candidate.type == row.type && row.title.equals(candidate.title)) return j;
-                    }
-                    return RecyclerView.NO_POSITION;
-                }, null));
+                String studioPage = switch (page) {
+                    case PAGE_SIZE -> "spacing";
+                    case PAGE_SEARCH -> "search";
+                    case PAGE_COLORS -> "finish";
+                    case PAGE_BEHAVIOR -> "motion";
+                    case PAGE_LABELS -> "details";
+                    default -> "home";
+                };
+                callback.presentFragment(new app.exteraless.appearance.FloatingDockStudio.StudioActivity(studioPage, rowKey));
             }));
         }
+    }
+
+    public void highlightSetting(String key) {
+        if (key == null) return;
+        linkedRow.request(() -> {
+            for (int j = 0; j < rows.size(); j++) if (key.equals(rows.get(j).key)) return j;
+            return RecyclerView.NO_POSITION;
+        }, null);
     }
 
     private void buildMain() {

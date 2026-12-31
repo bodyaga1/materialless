@@ -42,7 +42,7 @@ def test_actual_confirmation_button_guard_and_equal_width(tmp_path):
         pytest.skip("JDK required")
     s = (ROOT / "app/exteraless/settingslist/ExpressiveActionSheet.java").read_text()
     button = java_block(s, "private TextView confirmationButton(")
-    buttons = java_block(s, "public TextView addConfirmationButtons(")
+    buttons = java_block(s, "public TextView addConfirmationButtons(CharSequence cancel, CharSequence confirm, boolean destructive, Runnable action)") + java_block(s, "public TextView addConfirmationButtons(CharSequence cancel, CharSequence confirm, boolean destructive, Runnable cancelAction, Runnable action)")
     choices = java_block(s, "public void addCenteredChoice(")
     destructive_choice = java_block(s, "public void addDestructiveChoice(")
     default_constructor = java_block(s, "public ExpressiveActionSheet(Context context, Theme.ResourcesProvider provider, CharSequence title)")
@@ -111,6 +111,11 @@ def test_actual_confirmation_button_guard_and_equal_width(tmp_path):
                 check(p.actions==0&&p.hides==1);
             }
             ConfirmationProbe p=new ConfirmationProbe();
+            p.addConfirmationButtons("Cancel","Confirm",false,p::action,()->{throw new AssertionError("opened on cancel");});
+            LinearLayout explicit=(LinearLayout)p.card.views.get(0);
+            ((TextView)explicit.views.get(0)).press();((TextView)explicit.views.get(1)).press();
+            check(p.actions==1&&p.hides==1);
+            p=new ConfirmationProbe();
             p.addCenteredChoice("Ghost",false,false,p::action);
             p.addCenteredChoice("Watch",true,false,p::action);
             p.addCenteredChoice("Cancel",false,true,null);

@@ -20852,9 +20852,28 @@ public class ChatActivity extends BaseFragment implements
         private float x, y;
         private long pressTime;
         private boolean pressActionBar;
+        private InstantCameraViewBase recorderGestureTarget;
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent ev) {
+            final int recorderAction = ev.getActionMasked();
+            if (recorderAction == MotionEvent.ACTION_DOWN) {
+                recorderGestureTarget = null;
+                if (instantCameraView != null && instantCameraView.isRecorderPanelActive()
+                        && (scrimView == null || actionBar != null && scrimView == actionBar.getBackButton())
+                        && !AvatarPreviewer.hasVisibleInstance() && !pinchToZoomHelper.isInOverlayMode()
+                        && instantCameraView.dispatchRecorderPanelTouch(ev, true)) {
+                    recorderGestureTarget = instantCameraView;
+                    return true;
+                }
+            } else if (recorderGestureTarget != null) {
+                final InstantCameraViewBase target = recorderGestureTarget;
+                if (recorderAction == MotionEvent.ACTION_UP || recorderAction == MotionEvent.ACTION_CANCEL) {
+                    recorderGestureTarget = null;
+                }
+                target.dispatchRecorderPanelTouch(ev, false);
+                return true;
+            }
             app.exteraless.features.QuickStickers.onChatTouchEvent(ChatActivity.this, ev);
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && !openingNextChat && pullingDownOffset > 0) {
                 retractNextChatPreview();
@@ -39862,25 +39881,17 @@ public class ChatActivity extends BaseFragment implements
     public boolean checkRecordLocked(boolean invoked, boolean forceCloseOnDiscard) {
         if (chatActivityEnterView != null && chatActivityEnterView.isRecordLocked()) {
             if (invoked) {
-                final AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), themeDelegate);
-                if (chatActivityEnterView.isInVideoMode()) {
-                    builder.setTitle(LocaleController.getString(R.string.DiscardVideoMessageTitle));
-                    builder.setMessage(LocaleController.getString(R.string.DiscardVideoMessageDescription));
-                } else {
-                    builder.setTitle(LocaleController.getString(R.string.DiscardVoiceMessageTitle));
-                    builder.setMessage(LocaleController.getString(R.string.DiscardVoiceMessageDescription));
-                }
-                builder.setPositiveButton(LocaleController.getString(R.string.DiscardVoiceMessageAction), (dialog, which) -> {
-                    if (chatActivityEnterView != null) {
-                        if (forceCloseOnDiscard) {
-                            finishFragment();
-                        } else {
-                            chatActivityEnterView.cancelRecordingAudioVideo();
-                        }
+                final ChatActivityEnterView recording = chatActivityEnterView;
+                final boolean video = recording.isInVideoMode();
+                showDialog(AlertsCreator.createDiscardRecordingDialog(getParentActivity(), themeDelegate, video, () -> {
+                    // A late tap must not discard a replacement recording or close another chat.
+                    if (chatActivityEnterView != recording || !recording.isRecordLocked() || recording.isInVideoMode() != video) return;
+                    if (forceCloseOnDiscard) {
+                        finishFragment();
+                    } else {
+                        recording.cancelRecordingAudioVideo();
                     }
-                });
-                builder.setNegativeButton(LocaleController.getString(R.string.Continue), null);
-                showDialog(builder.create());
+                }));
             }
             return true;
         }

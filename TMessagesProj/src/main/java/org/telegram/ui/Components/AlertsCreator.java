@@ -1261,6 +1261,33 @@ public class AlertsCreator {
         return builder.create();
     }
 
+    /** Locked recording cancellation: dismissing the sheet means keep recording, never discard. */
+    public static Dialog createDiscardRecordingDialog(Context context, Theme.ResourcesProvider provider,
+                                                       boolean video, Runnable discard) {
+        if (context == null) return null;
+        String title = getString(video ? R.string.DiscardVideoMessageTitle : R.string.DiscardVoiceMessageTitle);
+        String message = getString(video ? R.string.DiscardVideoMessageDescription : R.string.DiscardVoiceMessageDescription);
+        String continueLabel = getString(R.string.Continue);
+        String discardLabel = getString(R.string.DiscardVoiceMessageAction);
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet =
+                    app.exteraless.settingslist.ExpressiveActionSheet.createIconConfirmation(context, provider,
+                            title, R.drawable.msg_delete, message, continueLabel, discardLabel, true, discard);
+            sheet.prioritizeContentScrolling();
+            // Preserve a secure chat's window restrictions on the modal as well.
+            Activity activity = AndroidUtilities.findActivity(context);
+            if (activity != null && activity.getWindow() != null && sheet.getWindow() != null
+                    && (activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) {
+                sheet.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+            return sheet;
+        }
+        return new AlertDialog.Builder(context, provider)
+                .setTitle(title).setMessage(message)
+                .setPositiveButton(discardLabel, (dialog, which) -> discard.run())
+                .setNegativeButton(continueLabel, null).create();
+    }
+
     public static AlertDialog showSimpleConfirmAlert(Context context, Theme.ResourcesProvider resourcesProvider, final String title, final CharSequence text, final String confirm, final boolean confirmIsRed, final Runnable onConfirm) {
         AlertDialog dialog = createSimpleConfirmAlert(context, resourcesProvider, title, text, confirm, onConfirm);
         dialog.show();
@@ -1944,6 +1971,58 @@ public class AlertsCreator {
     ) {
         if (!AndroidUtilities.isContextSafe(context)) return;
 
+        final CheckBoxCell cell = new CheckBoxCell(context, 1, resourcesProvider);
+        cell.setMultiline(true);
+        cell.getTextView().getLayoutParams().width = LayoutHelper.MATCH_PARENT;
+        cell.getTextView().setSingleLine(false);
+        cell.getTextView().setMaxLines(3);
+        cell.getTextView().setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+        cell.setText(getString(currentDefaultIsInApp ? R.string.BrowserAlwaysOpenExternal : R.string.BrowserAlwaysOpenInApp), "", false, false);
+        cell.setOnClickListener(v -> cell.setChecked(!cell.isChecked(), true));
+
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            final int account = UserConfig.selectedAccount;
+            final UserConfig.AccountSession session = UserConfig.getInstance(account).getAccountSession();
+            final java.util.function.BooleanSupplier valid = () -> AndroidUtilities.isContextSafe(context)
+                    && account == UserConfig.selectedAccount
+                    && (session.userId > 0 ? UserConfig.getInstance(account).matchesAccountSession(session)
+                        : UserConfig.getInstance(account).getAccountSession() == session
+                            && !UserConfig.getInstance(account).isClientActivated())
+                    && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter;
+            app.exteraless.settingslist.ExpressiveStyle colors = new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider);
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    context, resourcesProvider, getString(R.string.OpenUrlTitle));
+            TextView address = app.exteraless.settingslist.ExpressiveStyle.label(context, url, 16,
+                    app.exteraless.settingslist.ExpressiveStyle.ink(colors.hero), false);
+            address.setTextDirection(View.TEXT_DIRECTION_LTR);
+            address.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            address.setHorizontallyScrolling(false);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) address.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+            address.setPadding(dp(16), dp(14), dp(16), dp(14));
+            address.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(colors.hero, 20, 20));
+            sheet.addContentView(address);
+            if (showCheckbox) {
+                LinearLayout options = new LinearLayout(context);
+                options.setOrientation(LinearLayout.VERTICAL);
+                options.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+                sheet.addConfirmationOptions(options);
+                cell.getTextView().setMaxLines(Integer.MAX_VALUE);
+            }
+            // Exactly the native two choices. An unconfirmed dismissal never opens
+            // the browser or persists an exception for the website.
+            sheet.addConfirmationButtons(getString(R.string.Cancel), getString(R.string.Open), false,
+                    () -> whenDone.run(false, showCheckbox && cell.isChecked()),
+                    () -> { if (valid.getAsBoolean()) whenDone.run(true, showCheckbox && cell.isChecked()); });
+            sheet.prioritizeContentScrolling();
+            Activity activity = AndroidUtilities.findActivity(context);
+            if (activity != null && activity.getWindow() != null && sheet.getWindow() != null
+                    && (activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) {
+                sheet.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+            sheet.show();
+            return;
+        }
+
         final AlertDialog[] dialog = new AlertDialog[1];
 
         final AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
@@ -1959,15 +2038,6 @@ public class AlertsCreator {
         urlView.setPadding(dp(14), dp(12), dp(14), dp(12));
 
         ThemeBind.fillBackground(urlView, Theme.createRoundRectDrawable(dp(22), Theme.multAlpha(Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider), 0.06f)), ThemeBind.multAlpha(Theme.key_dialogTextBlack, 0.06f), resourcesProvider);
-
-        final CheckBoxCell cell = new CheckBoxCell(context, 1, resourcesProvider);
-        cell.setMultiline(true);
-        cell.getTextView().getLayoutParams().width = LayoutHelper.MATCH_PARENT;
-        cell.getTextView().setSingleLine(false);
-        cell.getTextView().setMaxLines(3);
-        cell.getTextView().setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-        cell.setText(getString(currentDefaultIsInApp ? R.string.BrowserAlwaysOpenExternal : R.string.BrowserAlwaysOpenInApp), "", false, false);
-        cell.setOnClickListener(v -> cell.setChecked(!cell.isChecked(), true));
 
         final LinearLayout container = new LinearLayout(context);
         container.setOrientation(LinearLayout.VERTICAL);

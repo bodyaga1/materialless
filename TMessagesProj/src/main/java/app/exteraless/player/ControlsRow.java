@@ -16,6 +16,7 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
     private final MorphButton[] buttons;
     private MorphButton pressed;
     private boolean playing;
+    private boolean voiceMode;
     private boolean shuffleOn;
     private boolean repeatOn;
     private float scale = 1f;
@@ -68,6 +69,14 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
         requestLayout();
     }
 
+    /** Compact voice transport still uses the same spring and press redistribution.
+     * Its playing pause target is wider, matching the expanded M3 player pill. */
+    public void setVoiceMode() {
+        voiceMode = true;
+        updateTargets(false);
+        requestLayout();
+    }
+
     public void setPlaying(boolean value, boolean animated) {
         playing = value;
         play.setAlt(value, animated);
@@ -99,7 +108,8 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
         animated &= isAttachedToWindow() && app.exteraless.appearance.MaterialMotion.enabled();
         float prevW = pressed == prev ? 76 : pressed == play ? 58 : 64;
         float nextW = pressed == next ? 76 : pressed == play ? 58 : 64;
-        float playW = pressed == play ? 100 : (pressed == prev || pressed == next) ? 80 : 88;
+        float playRest = voiceMode && playing ? 116 : 88;
+        float playW = pressed == play ? playRest + 12 : (pressed == prev || pressed == next) ? playRest - 8 : playRest;
         setWidth(prev, dp(prevW), animated);
         setWidth(next, dp(nextW), animated);
         setWidth(play, dp(playW), animated);
@@ -166,7 +176,7 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
-        float base = modesVisible ? 312 : 232;
+        float base = modesVisible ? 312 : voiceMode ? 284 : 232;
         scale = Math.max(0f, Math.min(userScale, (width - dp(16)) / (float) dp(base)));
         int height = Math.round(dp(88) * scale);
         measureButtons();

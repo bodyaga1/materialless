@@ -1987,7 +1987,7 @@ public class FloatingDockView extends LinearLayout {
         BaseFragment fragment = host.getFragment();
         if (!attached || fragment == null || fragment.isFinished || host instanceof PreviewHost) return;
         dismissPopup();
-        FloatingDockEditor.ButtonsActivity settings = new FloatingDockEditor.ButtonsActivity();
+        FloatingDockStudio.StudioActivity settings = new FloatingDockStudio.StudioActivity("buttons", null);
         settings.setCurrentAccount(host.getCurrentAccount());
         fragment.presentFragment(settings);
     }

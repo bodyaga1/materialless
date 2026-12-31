@@ -93,6 +93,7 @@ public class ActionBarPopupWindow extends PopupWindow {
     private float liquidProgress = 1f;
     private View revealAnchor;
     private boolean explicitRevealAnchor;
+    private boolean anchorSizedReveal;
     private boolean replaceRevealAnchor;
     private View replacedAnchor;
     private static final WeakHashMap<View, AnchorAppearance> replacedAnchors = new WeakHashMap<>();
@@ -1286,6 +1287,10 @@ public class ActionBarPopupWindow extends PopupWindow {
         startAnimation(false);
     }
 
+    public void setAnchorSizedReveal(boolean enabled) {
+        anchorSizedReveal = enabled;
+    }
+
     public void setRevealAnchor(View anchor) {
         revealAnchor = anchor;
         explicitRevealAnchor = anchor != null;
@@ -1294,6 +1299,21 @@ public class ActionBarPopupWindow extends PopupWindow {
     static float anchorPivot(float anchorCenter, float transformedOrigin, float currentPivot, float scale) {
         float origin = transformedOrigin - currentPivot * (1f - scale);
         return anchorCenter - origin;
+    }
+
+    private float anchorScale(ViewGroup group, boolean horizontal) {
+        if (!anchorSizedReveal || revealAnchor == null) return .2f;
+        int available = horizontal ? group.getWidth() : group.getHeight();
+        if (available == 0) available = horizontal ? group.getMeasuredWidth() : group.getMeasuredHeight();
+        float anchorSize = horizontal ? revealAnchor.getWidth() * revealAnchor.getScaleX()
+                : revealAnchor.getHeight() * revealAnchor.getScaleY();
+        return Math.max(.02f, Math.min(.98f, anchorSize / Math.max(1, available)));
+    }
+
+    static float anchorBoundsPivot(float anchorStart, float transformedOrigin, float currentPivot,
+                                  float currentScale, float targetScale) {
+        float origin = transformedOrigin - currentPivot * (1f - currentScale);
+        return (anchorStart - origin) / (1f - targetScale);
     }
 
     private void updateRevealPivot(ViewGroup group, ActionBarPopupWindowLayout content) {
@@ -1309,8 +1329,12 @@ public class ActionBarPopupWindow extends PopupWindow {
         group.getLocationOnScreen(popupLocation);
         float anchorX = anchorLocation[0] + anchor.getWidth() * anchor.getScaleX() * .5f;
         float anchorY = anchorLocation[1] + anchor.getHeight() * anchor.getScaleY() * .5f;
-        float x = anchorPivot(anchorX, popupLocation[0], group.getPivotX(), group.getScaleX());
-        float y = anchorPivot(anchorY, popupLocation[1], group.getPivotY(), group.getScaleY());
+        float x = anchorSizedReveal
+                ? anchorBoundsPivot(anchorLocation[0], popupLocation[0], group.getPivotX(), group.getScaleX(), anchorScale(group, true))
+                : anchorPivot(anchorX, popupLocation[0], group.getPivotX(), group.getScaleX());
+        float y = anchorSizedReveal
+                ? anchorBoundsPivot(anchorLocation[1], popupLocation[1], group.getPivotY(), group.getScaleY(), anchorScale(group, false))
+                : anchorPivot(anchorY, popupLocation[1], group.getPivotY(), group.getScaleY());
         group.setPivotX(x);
         group.setPivotY(y);
     }
@@ -1336,8 +1360,8 @@ public class ActionBarPopupWindow extends PopupWindow {
         }
 
         updateRevealPivot(group, content);
-        group.setScaleX(.2f);
-        group.setScaleY(.2f);
+        group.setScaleX(anchorScale(group, true));
+        group.setScaleY(anchorScale(group, false));
         group.setAlpha(0f);
         AnimatorSet reveal = new AnimatorSet();
         windowAnimatorSet = reveal;
@@ -1346,14 +1370,19 @@ public class ActionBarPopupWindow extends PopupWindow {
             @Override
             public boolean onPreDraw() {
                 group.getViewTreeObserver().removeOnPreDrawListener(this);
-                if (windowAnimatorSet == reveal) updateRevealPivot(group, content);
+                if (windowAnimatorSet == reveal) {
+                    updateRevealPivot(group, content);
+                }
                 return true;
             }
         });
-        reveal.playTogether(
-                ObjectAnimator.ofFloat(group, View.SCALE_X, 1f),
-                ObjectAnimator.ofFloat(group, View.SCALE_Y, 1f),
-                ObjectAnimator.ofFloat(group, View.ALPHA, 1f));
+        ObjectAnimator revealX = ObjectAnimator.ofFloat(group, View.SCALE_X, 1f);
+        ObjectAnimator revealY = ObjectAnimator.ofFloat(group, View.SCALE_Y, 1f);
+        if (anchorSizedReveal) {
+            revealX.addUpdateListener(animation -> group.invalidate());
+            revealY.addUpdateListener(animation -> group.invalidate());
+        }
+        reveal.playTogether(revealX, revealY, ObjectAnimator.ofFloat(group, View.ALPHA, 1f));
         reveal.setDuration(240);
         reveal.setInterpolator(org.telegram.ui.Components.CubicBezierInterpolator.EmphasizedDecelerate);
         reveal.addListener(new AnimatorListenerAdapter() {
@@ -1491,7 +1520,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                 startLiquidHeaderReveal(viewGroup, content);
                 return;
             }
-            if (!fromStickersAlert && MaterialMotion.expressive()) {
+            if (!fromStickersAlert && (MaterialMotion.expressive() || anchorSizedReveal && MaterialMotion.enabled())) {
                 startExpressiveHeaderReveal(viewGroup, content);
                 return;
             }
@@ -1674,13 +1703,18 @@ public class ActionBarPopupWindow extends PopupWindow {
                 windowAnimatorSet.setInterpolator(new android.view.animation.LinearInterpolator());
             } else if (scaleOut || expressiveHeaderReveal) {
                 float target = expressiveHeaderReveal ? .55f : .8f;
+                float targetX = anchorSizedReveal && expressiveHeaderReveal ? anchorScale(viewGroup, true) : target;
+                float targetY = anchorSizedReveal && expressiveHeaderReveal ? anchorScale(viewGroup, false) : target;
                 if (expressiveHeaderReveal) {
                     updateRevealPivot(viewGroup, content);
                 }
-                windowAnimatorSet.playTogether(
-                        ObjectAnimator.ofFloat(viewGroup, View.SCALE_Y, target),
-                        ObjectAnimator.ofFloat(viewGroup, View.SCALE_X, target),
-                        ObjectAnimator.ofFloat(viewGroup, View.ALPHA, 0.0f));
+                ObjectAnimator closeX = ObjectAnimator.ofFloat(viewGroup, View.SCALE_X, targetX);
+                ObjectAnimator closeY = ObjectAnimator.ofFloat(viewGroup, View.SCALE_Y, targetY);
+                if (anchorSizedReveal) {
+                    closeX.addUpdateListener(animation -> viewGroup.invalidate());
+                    closeY.addUpdateListener(animation -> viewGroup.invalidate());
+                }
+                windowAnimatorSet.playTogether(closeY, closeX, ObjectAnimator.ofFloat(viewGroup, View.ALPHA, 0.0f));
                 windowAnimatorSet.setDuration(expressiveHeaderReveal ? 170 : dismissAnimationDuration);
                 if (expressiveHeaderReveal) {
                     windowAnimatorSet.setInterpolator(org.telegram.ui.Components.CubicBezierInterpolator.EASE_BOTH);

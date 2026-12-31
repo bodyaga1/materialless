@@ -54,6 +54,12 @@ public class SettingsSearchNavigationTest {
         static final int PAGE_SIZE=1, PAGE_SEARCH=2, PAGE_COLORS=3, PAGE_BEHAVIOR=4, PAGE_LABELS=5;
         // PRODUCTION_DOCK
     }
+    static class FloatingDockStudio {
+        static class StudioActivity extends BaseFragment {
+            final String page, key;
+            StudioActivity(String page, String key) {this.page = page; this.key = key;}
+        }
+    }
     static class MaterialSettingsListActivity extends SearchScreen {
         // PRODUCTION_LIST
     }
@@ -70,15 +76,21 @@ public class SettingsSearchNavigationTest {
     public static void main(String[] args) {
         Callback callback=screen->{if(screen.isFinished||screen.finishing)throw new AssertionError("Search presented a finished fragment");};
         ArrayList<SettingsSearchResult> dockResults=new ArrayList<>(),listResults=new ArrayList<>();
-        FloatingDockSettingsActivity dock=new FloatingDockSettingsActivity();dock.addSearchResults(dockResults,callback);verify(dock,dockResults);
-        LaunchActivity.fragment = new BaseFragment();
+        FloatingDockSettingsActivity dock=new FloatingDockSettingsActivity();
+        ArrayList<BaseFragment> opened=new ArrayList<>();
+        dock.addSearchResults(dockResults, opened::add);
+        dockResults.get(0).open.run();
+        dockResults.get(1).open.run();
+        if (!(opened.get(0) instanceof FloatingDockStudio.StudioActivity first) ||
+            !(opened.get(1) instanceof FloatingDockStudio.StudioActivity second) || first == second ||
+            !"home".equals(first.page) || !"Switch".equals(first.key) || !"Value".equals(second.key))
+            throw new AssertionError("Dock search must open a new Studio at each exact setting");
         dock.page = FloatingDockSettingsActivity.PAGE_SEARCH;
         dockResults.clear();
-        dock.addSearchResults(dockResults, callback);
+        dock.addSearchResults(dockResults, opened::add);
         dockResults.get(1).open.run();
-        if (dock.listView.manager.position != 2) {
-            throw new AssertionError("Search did not highlight the native dock setting");
-        }
+        if (!(opened.get(2) instanceof FloatingDockStudio.StudioActivity search) || !"search".equals(search.page) || !"Value".equals(search.key))
+            throw new AssertionError("Wrong Studio page or key");
         MaterialSettingsListActivity list=new MaterialSettingsListActivity();list.addSearchResults(listResults,callback);verify(list,listResults);
         System.out.println("Repeated settings search navigation: all checks passed");
     }

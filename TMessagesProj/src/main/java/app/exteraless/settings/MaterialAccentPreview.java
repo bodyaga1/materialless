@@ -172,6 +172,10 @@ final class MaterialAccentPreview extends LinearLayout {
                 super.onMeasure(widthSpec, heightSpec);
             }
 
+            // Use the entire native drawing path (including compact/adaptive geometry), while
+            // keeping the synthetic MessageObject.preview read-only flag enabled.
+            @Override protected boolean drawInlinePreviewText() { return true; }
+
             @Override public boolean onTouchEvent(MotionEvent event) { return false; }
         };
         cell.setDelegate(new ChatMessageCell.ChatMessageCellDelegate() {

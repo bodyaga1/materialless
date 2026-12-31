@@ -11,6 +11,25 @@ ROOT = Path(__file__).resolve().parents[1]
 FONT = ROOT / "TMessagesProj/src/main/java/app/exteraless/settings/MaterialFontsActivity.java"
 
 
+def test_font_route_owns_opaque_header_with_no_previous_settings_overlay():
+    source = FONT.read_text()
+    entry = (FONT.parent / "MateriallessSettingsActivity.java").read_text()
+    assert "presentFragment(new MaterialFontsActivity())" in entry
+    create = java_block(source, "public View createView(Context context)")
+    assert "frame.setBackgroundColor(colors.canvas | 0xff000000)" in create
+    assert "frame.addView(screen, MATCH_PARENT, MATCH_PARENT)" in create
+    assert create.index("applyStandaloneSettingsHeader();") < create.index("actionBar.setAddToContainer(false)")
+    assert create.index("AndroidUtilities.removeFromParent(actionBar)") < create.index("screen.addView(actionBar, MATCH_PARENT, WRAP_CONTENT)")
+    assert create.index("screen.addView(actionBar, MATCH_PARENT, WRAP_CONTENT)") < create.index("screen.addView(previewBlock, MATCH_PARENT, WRAP_CONTENT)")
+    assert "applyStandaloneSettingsHeader(scroll)" not in create
+    assert "actionBar.createMenu()" not in create  # no inherited settings search button
+    assert "return false;" in java_block(source, "public boolean isActionBarCrossfadeEnabled()")
+    assert "colors.canvas | 0xff000000" in java_block(source, "public int getSwipeBackStatusBarColor()")
+    insets = java_block(source, "public void onInsets(")
+    assert "screen.setPadding(left, 0, right, 0)" in insets  # native bar already measures the status inset
+    assert "dp(6) + bottom" in insets  # footer handles navigation inset, not the header
+
+
 @pytest.mark.skipif(not shutil.which("java"), reason="JDK required")
 def test_real_font_selection_updates_color_and_accessibility_not_label(tmp_path):
     source = FONT.read_text()

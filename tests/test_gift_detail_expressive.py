@@ -126,3 +126,41 @@ def test_gift_to_stars_uses_destructive_native_bottom_sheet_confirmation():
     assert 'sheet.addConfirmationButtons(getString(R.string.Cancel), getString(R.string.Gift2ConvertButton), true, confirm)' in sheet
     assert 'sheet.prioritizeContentScrolling()' in sheet
     assert 'sendRequest(' not in sheet and 'confirm.run()' not in sheet
+
+
+def test_short_gift_sheet_has_scroll_range_and_wraps_native_prices(tmp_path):
+    method = java_block(GIFT, "static int giftScrollRange(")
+    probe = tmp_path / "GiftScrollRange.java"
+    probe.write_text("class GiftScrollRange {" + method + """
+      public static void main(String[] args) {
+        for (int h : new int[]{200,400,700,1100,1600})
+          for (int hero : new int[]{150,260,500})
+            for (int details : new int[]{0,170,700,1500})
+              for (int collapse : new int[]{0,50,100,150}) {
+                int opening=Math.max(0,h-hero-details);
+                int range=giftScrollRange(h,hero,details,opening,collapse);
+                assert range>=collapse;
+                assert opening+hero+details-range<=h;
+                assert range==Math.max(collapse,Math.max(0,hero+details-h));
+              }
+        assert giftScrollRange(800,280,400,120,165)==165;
+      }
+    }""")
+    subprocess.run(["java", "-ea", str(probe)], check=True)
+    container=java_block(GIFT,"private class ContainerView extends FrameLayout")
+    assert 'new ScrollView(context)' in container
+    assert 'giftViewport + giftMaxScroll' in container
+    assert 'setMeasuredDimension(MeasureSpec.getSize(widthSpec), Math.max(0, getLayoutParams().height))' in container
+    assert 'giftScroller.onInterceptTouchEvent(event)' in container and 'giftScroller.onTouchEvent(event)' in container
+    assert 'giftOpeningTop() - giftScrollY()' in container
+    assert 'giftScroller.smoothScrollTo(0, next)' in container
+    assert 'recyclerListView.setVisibility(active ? INVISIBLE : VISIBLE)' in container
+    assert 'container.usesGiftScroller() && container.giftScrollY() > 0' in java_block(GIFT,"protected boolean canDismissWithSwipe()")
+    price=java_block(GIFT,"private void addExpressiveGiftValue(")
+    assert 'R.drawable.star_small_inner' in price and 'value.setCompoundDrawablesRelative(star, null, null, null)' in price
+    assert 'control.setSingleLine(false)' in price and 'LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT' in price
+    assert 'control.setOnClickListener(v -> action.run())' in price
+    assert 'addExpressiveGiftValue(getString(R.string.Gift2Value), amount, true, sale, this::convert)' in GIFT
+    assert 'addExpressiveGiftValue(getString(R.string.GiftValue2), "~" + roundedValue, false' in GIFT
+    assert 'addGiftPriceRow(savedStarGift.gift.stars + savedStarGift.upgrade_stars' in GIFT
+    assert 'addGiftPriceRow(stargift.stars + upgrade_stars' in GIFT

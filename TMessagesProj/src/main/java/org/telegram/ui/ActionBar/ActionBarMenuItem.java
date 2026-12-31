@@ -856,6 +856,12 @@ public class ActionBarMenuItem extends FrameLayout {
     }
 
     private boolean showOnTop;
+    private boolean anchorSizedReveal;
+
+    public void setAnchorSizedReveal(boolean enabled) {
+        anchorSizedReveal = enabled;
+    }
+
 
     public void setMenuXOffset(int offset) {
         xOffset = offset;
@@ -987,6 +993,28 @@ public class ActionBarMenuItem extends FrameLayout {
         View setMinWidth = null;
         if (topView != null) {
             LinearLayout linearLayout = new LinearLayout(getContext()) {
+                private final android.graphics.Path anchorOutline = new android.graphics.Path();
+
+                @Override
+                public void draw(Canvas canvas) {
+                    if (!anchorSizedReveal) {
+                        super.draw(canvas);
+                        return;
+                    }
+                    View button = anchor != null ? anchor : fromView != null ? fromView : ActionBarMenuItem.this;
+                    float sx = Math.max(.001f, getScaleX()), sy = Math.max(.001f, getScaleY());
+                    float radius = Math.min(Math.min(button.getWidth(), button.getHeight()) / 2f,
+                            Math.min(getWidth() * sx, getHeight() * sy) / 2f);
+                    // Compensate for non-uniform scale: even the starting 42dp frame
+                    // has circular corners, not a squeezed rectangle.
+                    anchorOutline.rewind();
+                    anchorOutline.addRoundRect(0, 0, getWidth(), getHeight(), radius / sx, radius / sy, android.graphics.Path.Direction.CW);
+                    int save = canvas.save();
+                    canvas.clipPath(anchorOutline);
+                    super.draw(canvas);
+                    canvas.restoreToCount(save);
+                }
+
                 @Override
                 protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                     popupLayout.measure(widthMeasureSpec, heightMeasureSpec);
@@ -1001,12 +1029,14 @@ public class ActionBarMenuItem extends FrameLayout {
             linearLayout.setOrientation(LinearLayout.VERTICAL);
             FrameLayout frameLayout = new FrameLayout(getContext());
             setMinWidth = frameLayout;
-            frameLayout.setAlpha(0f);
-            frameLayout.animate().alpha(1f).setDuration(100).setStartDelay(popupLayout.shownFromBottom ? 165 : 0).start();
+            if (!anchorSizedReveal) {
+                frameLayout.setAlpha(0f);
+                frameLayout.animate().alpha(1f).setDuration(100).setStartDelay(popupLayout.shownFromBottom ? 165 : 0).start();
+            }
             if (topView.getParent() instanceof ViewGroup) {
                 ((ViewGroup) topView.getParent()).removeView(topView);
             }
-            if (topView instanceof ActionBarMenuSubItem || topView instanceof LinearLayout) {
+            if (!anchorSizedReveal && (topView instanceof ActionBarMenuSubItem || topView instanceof LinearLayout)) {
                 if (subMenuFactory != null) {
                     frameLayout.setBackground(subMenuFactory.create(popupLayout, true)
                         .setColorProvider(subMenuProvider)
@@ -1019,9 +1049,23 @@ public class ActionBarMenuItem extends FrameLayout {
                     frameLayout.setBackground(drawable);
                 }
             }
-            frameLayout.addView(topView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            if (anchorSizedReveal) {
+                // One rounded surface, including the native slider and speed rows.
+                // Its radius is the actual circular anchor's radius, not the generic menu radius.
+                View button = anchor != null ? anchor : fromView != null ? fromView : this;
+                android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
+                surface.setColor(getThemedColor(Theme.key_actionBarDefaultSubmenuBackground));
+                surface.setCornerRadius(Math.min(button.getWidth(), button.getHeight()) / 2f);
+                linearLayout.setBackground(surface);
+                linearLayout.setClipToOutline(true);
+                popupLayout.setBackgroundDrawable(null);
+                frameLayout.setPadding(0, dp(8), 0, 0);
+                frameLayout.addView(topView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+            } else {
+                frameLayout.addView(topView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            }
             linearLayout.addView(frameLayout, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-            linearLayout.addView(popupLayout, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 0, -10, 0, 0));
+            linearLayout.addView(popupLayout, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 0, anchorSizedReveal ? 0 : -10, 0, 0));
             container = linearLayout;
             popupLayout.setTopView(frameLayout);
         } else {
@@ -1042,6 +1086,7 @@ public class ActionBarMenuItem extends FrameLayout {
             popupWindow.setReplaceRevealAnchor(true);
         }
         popupWindow.setRevealAnchor(revealButton);
+        popupWindow.setAnchorSizedReveal(anchorSizedReveal);
         popupWindow.setLiquidHeaderMorph(liquidHeader);
         if (animationEnabled) {
             popupWindow.setAnimationStyle(0);
@@ -1050,6 +1095,10 @@ public class ActionBarMenuItem extends FrameLayout {
         }
         if (!animationEnabled) {
             popupWindow.setAnimationEnabled(animationEnabled);
+        }
+        if (anchorSizedReveal && !app.exteraless.appearance.MaterialMotion.enabled()) {
+            popupWindow.setAnimationEnabled(false);
+            popupWindow.setAnimationStyle(0);
         }
         popupWindow.setOutsideTouchable(true);
         popupWindow.setClippingEnabled(true);

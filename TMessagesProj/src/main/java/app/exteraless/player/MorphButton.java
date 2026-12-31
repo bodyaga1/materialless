@@ -211,7 +211,8 @@ public class MorphButton extends android.view.View {
         }
         if (text != null) {
             textPaint.setColor(fg);
-            float tx = iconCx + iconSize / 2f + dp(8);
+            float tx = icon == null && altIcon == null
+                    ? (w - textPaint.measureText(text)) / 2f : iconCx + iconSize / 2f + dp(8);
             float ty = cy - (textPaint.descent() + textPaint.ascent()) / 2f;
             canvas.drawText(text, tx, ty, textPaint);
         }

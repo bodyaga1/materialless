@@ -29,16 +29,15 @@ public final class ProfileSealOrbitView extends ViewGroup {
     private final View avatar;
     private final Theme.ResourcesProvider resourcesProvider;
     private final Consumer<SupporterBadge> open;
-    private final Runnable presenceChanged;
     private final SealOrbitGeometry geometry = new SealOrbitGeometry();
     private final Paint bubblePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final ProfileGiftOrbit.Body[] bodies = new ProfileGiftOrbit.Body[SealOrbitGeometry.MAX_SEALS];
     private final AnimatedFloat[] press = new AnimatedFloat[SealOrbitGeometry.MAX_SEALS];
     private List<SupporterBadge> seals = Collections.emptyList();
     private final BadgesRepository.Listener listener = this::refresh;
-    private boolean active, ready, photoTransition, wideOrbit;
-    private float wideRadius;
-    private float headerTop, contentBottom, expandedBottom, expandedX, expandedY, expandedSize, reveal, photoAlpha = 1f;
+    private boolean active, ready, photoTransition, sideAvatar;
+    private float cardBottom, expandedCardBottom;
+    private float headerTop, expandedBottom, expandedX, expandedY, expandedSize, reveal, photoAlpha = 1f;
     private long frame;
     private double seconds;
     private float entryElapsed;
@@ -47,12 +46,11 @@ public final class ProfileSealOrbitView extends ViewGroup {
     private boolean dragging;
     private VelocityTracker velocity;
 
-    public ProfileSealOrbitView(Context context, long peer, View avatar, Theme.ResourcesProvider provider, Consumer<SupporterBadge> open, Runnable presenceChanged) {
+    public ProfileSealOrbitView(Context context, long peer, View avatar, Theme.ResourcesProvider provider, Consumer<SupporterBadge> open) {
         super(context);
         this.peer = peer;
         this.avatar = avatar;
         this.open = open;
-        this.presenceChanged = presenceChanged;
         resourcesProvider = provider;
         setClipChildren(false);
         setClipToPadding(false);
@@ -63,10 +61,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
             bodies[i] = new ProfileGiftOrbit.Body();
             press[i] = new AnimatedFloat(0f, this);
         }
-        refresh();
     }
-
-    public boolean hasSeals() { return !seals.isEmpty(); }
 
     public boolean hasActiveSealTouch() { return held >= 0; }
 
@@ -79,18 +74,14 @@ public final class ProfileSealOrbitView extends ViewGroup {
         invalidate();
     }
 
-    public void setGeometry(float headerTop, float contentBottom, float expandedBottom,
+    public void setGeometry(float headerTop, float expandedBottom,
                             float expandedX, float expandedY, float expandedSize, float reveal,
-                            float photoAlpha, boolean photoTransition, boolean wideOrbit, float wideRadius) {
-        if (this.wideOrbit != wideOrbit || wideOrbit && reveal <= 0f && this.reveal > 0f
-                && Math.abs(this.expandedX - expandedX) > dpf2(1f)) {
-            hideBodies();
-            for (ProfileGiftOrbit.Body body : bodies) body.placed = false;
-        }
-        this.wideOrbit = wideOrbit;
-        this.wideRadius = wideRadius;
+                            float photoAlpha, boolean photoTransition, boolean sideAvatar,
+                            float cardBottom, float expandedCardBottom) {
+        this.sideAvatar = sideAvatar;
+        this.cardBottom = cardBottom;
+        this.expandedCardBottom = expandedCardBottom;
         this.headerTop = headerTop;
-        this.contentBottom = contentBottom;
         this.expandedBottom = expandedBottom;
         this.expandedX = expandedX;
         this.expandedY = expandedY;
@@ -109,7 +100,6 @@ public final class ProfileSealOrbitView extends ViewGroup {
     private void refresh() {
         List<SupporterBadge> next = BadgesRepository.INSTANCE.orbitSealsOf(peer);
         if (!seals.equals(next)) {
-            boolean changedPresence = seals.isEmpty() != next.isEmpty();
             // Proof expiry may remove only transferable seals. Keep the
             // confirmed survivors in their existing positions and animation.
             ArrayList<SupporterBadge> survivors = new ArrayList<>(seals);
@@ -146,7 +136,6 @@ public final class ProfileSealOrbitView extends ViewGroup {
                 addView(model, new LayoutParams(dp(48), dp(48)));
             }
             requestLayout();
-            if (changedPresence && presenceChanged != null) post(presenceChanged);
         }
         invalidate();
     }
@@ -241,27 +230,28 @@ public final class ProfileSealOrbitView extends ViewGroup {
         }
         float width = avatar.getWidth() * avatar.getScaleX();
         float height = avatar.getHeight() * avatar.getScaleY();
-        float left = dpf2(18), right = getWidth() - dpf2(18);
-        float top = headerTop + dpf2(16), bottom = Math.min(contentBottom - dpf2(4), getHeight());
+        float left = dpf2(12), right = getWidth() - dpf2(12);
+        // Use the same broad cover playfield as native NFT gifts. A narrow
+        // lane beside a left/right portrait made eight bodies illegibly small.
+        float top = headerTop + dpf2(3), bottom = Math.min(cardBottom, getHeight());
         int count = getChildCount();
-        // Keep the side rail above actions, even during scrolling.
-        if (wideOrbit && reveal <= .94f) {
-            hideBodiesForCollapse();
-            return;
-        }
+        // Keep the solver in the open cover's space. Shrinking the playfield
+        // while scrolling used to make fit() fail and instantly hide all seals.
+        // The large gallery photo is not the orbit's portrait. Keep the
+        // normal cover geometry while fading, or its growing bounds shift the
+        // spring targets and make the ornaments jump/move with the gallery.
         boolean useLiveAvatar = reveal >= 1f && !photoTransition;
         float fitX = useLiveAvatar ? avatar.getX() : expandedX;
         float fitY = useLiveAvatar ? avatar.getY() : expandedY;
         float fitW = useLiveAvatar ? width : expandedSize;
         float fitH = useLiveAvatar ? height : expandedSize;
-        float fitBottom = Math.min(expandedBottom - dpf2(4), getHeight());
-        if (wideOrbit && fitBottom < expandedBottom - dpf2(4) - 1f) { hideBodies(); return; }
-        boolean fits = wideOrbit ? geometry.fitSide(left, top, right, fitBottom, wideRadius, count)
-                : geometry.fit(fitX, fitY, fitW, fitH, left, top, right, fitBottom, dpf2(24), dpf2(2), count);
-        if (bottom <= top || !fits) {
+        if (bottom <= top || !geometry.fit(fitX, fitY, fitW, fitH, left, top, right,
+                Math.min(expandedBottom + dpf2(24), getHeight()), dpf2(24), dpf2(2), count)) {
             hideBodies();
             return;
         }
+        geometry.setPlayfield(Math.min(expandedCardBottom, getHeight()), sideAvatar,
+                headerTop + dpf2(12), expandedBottom, dpf2(2));
         float cx = photoTransition ? geometry.centerX : avatar.getX() + width * .5f;
         float cy = photoTransition ? geometry.centerY : avatar.getY() + height * .5f;
         boolean motion = MaterialMotion.enabled();
@@ -272,11 +262,6 @@ public final class ProfileSealOrbitView extends ViewGroup {
         entryElapsed = motion ? Math.min(.36f, entryElapsed + elapsed) : .36f;
         float entry = SealOrbitGeometry.entryProgress(entryElapsed);
         float collapse = SealOrbitGeometry.collapseProgress(reveal) * entry;
-        if (wideOrbit) {
-            // Fade along the rail instead of crossing the nickname during collapse.
-            float t = Math.max(0f, Math.min(1f, (reveal - .94f) / .06f));
-            collapse = t * t * (3f - 2f * t) * entry;
-        }
         ready = reveal >= 1f && entry >= 1f && !photoTransition;
         float radiusScale = .35f + .65f * collapse;
         float alpha = collapse * avatar.getAlpha() * photoAlpha;
@@ -289,16 +274,8 @@ public final class ProfileSealOrbitView extends ViewGroup {
             // visual response independent of the shared collision solver.
             float scale = 2 * body.radius * radiusScale * (1f + .30f * press[i].set(i == held, !motion || !ready))
                     / Math.max(1, model.getWidth());
-            if (!wideOrbit) scale = Math.min(scale, Math.min(right - left, bottom - top) / Math.max(1, model.getWidth()));
-            float visualRadius = model.getWidth() * scale * .5f;
-            float x = wideOrbit ? body.x : SealOrbitGeometry.collapseCoordinate(cx, geometry.centerX, body.x, collapse);
-            float y = wideOrbit ? body.y : SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, body.y, collapse);
-            if (!wideOrbit) {
-                x = Math.max(left + visualRadius, Math.min(right - visualRadius, x));
-                y = Math.max(top + visualRadius, Math.min(bottom - visualRadius, y));
-            }
-            model.setTranslationX(x - model.getWidth() / 2f);
-            model.setTranslationY(y - model.getHeight() / 2f);
+            model.setTranslationX(SealOrbitGeometry.collapseCoordinate(cx, geometry.centerX, body.x, collapse) - model.getWidth() / 2f);
+            model.setTranslationY(SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, body.y, collapse) - model.getHeight() / 2f);
             model.setScaleX(scale);
             model.setScaleY(scale);
             model.setAlpha(alpha);
@@ -310,11 +287,10 @@ public final class ProfileSealOrbitView extends ViewGroup {
         // The shell and renderer scale together; physical radius is unchanged.
         for (int i = 0; i < count; i++) {
             ProfileGiftOrbit.Body body = bodies[i];
-            View model = getChildAt(i);
             drawBubble(canvas, body, geometry.bubbles[i], seals.get(i).kind, alpha,
-                    model.getTranslationX() + model.getWidth() / 2f,
-                    model.getTranslationY() + model.getHeight() / 2f,
-                    model.getScaleX() * model.getWidth() / (2 * body.radius));
+                    SealOrbitGeometry.collapseCoordinate(cx, geometry.centerX, body.x, collapse),
+                    SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, body.y, collapse),
+                    getChildAt(i).getScaleX() * getChildAt(i).getWidth() / (2 * body.radius));
         }
         super.dispatchDraw(canvas);
         canvas.restore();
@@ -360,14 +336,13 @@ public final class ProfileSealOrbitView extends ViewGroup {
 
     private int hit(float x, float y) {
         if (!ready || !canRender()
-                || x < geometry.left || x > geometry.right
-                || y < geometry.top || y > Math.min(contentBottom - dpf2(4), getHeight())) return -1;
+                || x < dpf2(12) || x > getWidth() - dpf2(12)
+                || y < headerTop + dpf2(3) || y > Math.min(cardBottom, getHeight())) return -1;
         for (int i = getChildCount() - 1; i >= 0; i--) {
             ProfileGiftOrbit.Body body = bodies[i];
             View model = getChildAt(i);
             float radius = model.getWidth() * model.getScaleX() * .5f;
-            if (body.placed && Math.hypot(x - model.getTranslationX() - model.getWidth() * .5f,
-                    y - model.getTranslationY() - model.getHeight() * .5f) <= radius) return i;
+            if (body.placed && Math.hypot(x - body.x, y - body.y) <= radius) return i;
         }
         return -1;
     }

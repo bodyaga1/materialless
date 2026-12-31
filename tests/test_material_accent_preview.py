@@ -128,3 +128,38 @@ def test_native_preview_uses_actual_theme_and_icon_resources():
     assert 'height = Math.max(dp(FOOTER_BUTTON_DP)' in ACCENT
     assert 'form.addView(button, ExpressiveStyle.row(-1, height, 0, 10))' in ACCENT
     assert ACCENT.count('MonetHelper.setCustomAccents(') == 1
+
+
+def test_expanded_preview_keeps_glass_header_outside_scroll():
+    expanded = java_block(ACCENT, "private static final class ExpandedPreview")
+    create = java_block(expanded, "public View createView(Context context)")
+    base = (JAVA / "org/telegram/ui/ActionBar/BaseFragment.java").read_text()
+    glass = (JAVA / "org/telegram/utils/glass/BaseFragmentSimpleGlass.java").read_text()
+    # The framework adds the header to the returned FrameLayout. ScrollView is
+    # itself a FrameLayout but can only contain one direct child.
+    assert "class SectionsScrollView extends ScrollView" in (
+        JAVA / "org/telegram/ui/Components/SectionsScrollView.java").read_text()
+    assert "standaloneSettingsScroll instanceof SectionsScrollView scroll" in base
+    assert "simpleGlass.setViews((FrameLayout) view, scroll, header, resourceProvider)" in base
+    assert "contentView.addView(header," in glass
+    assert "FrameLayout root = new FrameLayout(context);" in create
+    assert create.count("scroll.addView(") == 1
+    assert "scroll.addView(body);" in create
+    assert "root.addView(scroll, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);" in create
+    assert "applyStandaloneSettingsHeader(scroll);" in create
+    assert "return fragmentView = root;" in create
+
+
+def test_accent_save_is_header_action_and_native_preview_renders_text():
+    create = java_block(ACCENT, "public View createView(Context context)")
+    assert 'addItem(APPLY, R.drawable.ic_ab_done, getResourceProvider())' in create
+    assert 'else if (id == APPLY && !isFinished && fields[0] != null) apply();' in create
+    assert 'addButton(form, tr("Применить", "Apply")' not in create
+    assert 'addButton(form, tr("Цвета обоев", "Use wallpaper colors")' in create
+    apply = java_block(ACCENT, 'private void apply()')
+    assert 'normalizeSeed(text) == null' in apply and 'setAccents(value)' in apply
+    cell = (JAVA / 'org/telegram/ui/Cells/ChatMessageCell.java').read_text()
+    assert 'protected boolean drawInlinePreviewText() { return false; }' in cell
+    assert '(!currentMessageObject.preview || drawInlinePreviewText())' in cell
+    assert 'protected boolean drawInlinePreviewText() { return true; }' in PREVIEW
+    assert 'sample.preview = true;' in PREVIEW

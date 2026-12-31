@@ -65,6 +65,14 @@ public final class MaterialFontsActivity extends BaseFragment {
 
     @Override public boolean isSupportEdgeToEdge() { return true; }
 
+    // This screen owns its header and background; a navigation crossfade must
+    // not draw the preceding settings header (or its search button) above it.
+    @Override public boolean isActionBarCrossfadeEnabled() { return false; }
+
+    @Override public int getSwipeBackStatusBarColor() {
+        return colors != null ? colors.canvas | 0xff000000 : super.getSwipeBackStatusBarColor();
+    }
+
     @Override protected boolean drawSimpleGlassNavigationBar() { return false; }
 
     @Override protected int getSimpleGlassBottomInset() { return 0; }
@@ -77,7 +85,7 @@ public final class MaterialFontsActivity extends BaseFragment {
         });
         colors = new ExpressiveStyle(getResourceProvider());
         FrameLayout frame = new FrameLayout(context);
-        frame.setBackgroundColor(colors.canvas);
+        frame.setBackgroundColor(colors.canvas | 0xff000000);
         screen = new LinearLayout(context);
         screen.setOrientation(LinearLayout.VERTICAL);
         frame.addView(screen, MATCH_PARENT, MATCH_PARENT);
@@ -88,9 +96,15 @@ public final class MaterialFontsActivity extends BaseFragment {
         scroll.setDrawSectionSurfaces(false);
         scroll.setDrawSectionCorners(false);
         scroll.addView(column, MATCH_PARENT, WRAP_CONTENT);
-        // The separate native header owns its inset. A pinned preview must not
-        // live inside the scrolling glass list (which adds its own header inset).
+        // Keep the native pills, but put the bar inside our opaque root. When
+        // the bar is a separate navigation-container child, that container
+        // offsets the content below it and the transparent header exposes the
+        // previous screen. The layout now measures the bar above the pinned
+        // preview itself; the scrolling list must not request another inset.
         applyStandaloneSettingsHeader();
+        actionBar.setAddToContainer(false);
+        AndroidUtilities.removeFromParent(actionBar);
+        screen.addView(actionBar, MATCH_PARENT, WRAP_CONTENT);
         final android.content.res.Configuration config = context.getResources().getConfiguration();
         final float fontScale = Math.max(1f, config.fontScale);
         final boolean singleColumn = config.screenWidthDp / fontScale < 310;

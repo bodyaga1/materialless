@@ -3,6 +3,7 @@ package org.telegram.ui.Components;
 import android.content.Context;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.view.MotionEvent;
 import android.view.TextureView;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -48,12 +49,15 @@ public abstract class InstantCameraViewBase extends FrameLayout {
     private int recorderBottomInset;
     private boolean recorderPanelActive;
     private boolean recorderPanelSession;
+    private boolean recorderCameraClosing, recorderPanelTouchActive;
+    private long recorderPanelWaitingSince;
     private android.animation.ValueAnimator recorderPanelExit;
     private final android.view.ViewTreeObserver.OnPreDrawListener recorderPanelPreDraw = this::syncRecorderPanel;
 
     /** One opt-in snapshot per recording: never change the gesture target halfway through. */
     protected final void snapshotRecorderPanel() {
         recorderPanelSession = app.exteraless.features.BuiltInFeatures.roundRecorderPanel();
+        recorderCameraClosing = false;
     }
 
     protected final void configureRecorderPanelControls(android.widget.LinearLayout controls,
@@ -78,17 +82,20 @@ public abstract class InstantCameraViewBase extends FrameLayout {
         return recorderPanelActive;
     }
 
-    /** Active only for real recording, never the paused native editor or other composer modes. */
+    /** Visual ownership outlives recording eligibility until the real camera/preview transition ends. */
     private boolean syncRecorderPanel() {
         if (recorderHost == null || recorderCameraButtons == null) return true;
-        boolean use = recorderPanelSession && getVisibility() == VISIBLE && recorderHost.canDisplayRoundRecorderPanel()
-                && getWidth() >= org.telegram.messenger.AndroidUtilities.dp(320)
+        boolean visible = getVisibility() == VISIBLE;
+        boolean fits = getWidth() >= org.telegram.messenger.AndroidUtilities.dp(320)
                 && getHeight() - recorderBottomInset >= org.telegram.messenger.AndroidUtilities.dp(510);
-        if (use != recorderPanelActive) {
-            recorderPanelActive = use;
-            recorderHost.setRoundRecorderPanelActive(use);
-            if (use) {
-                cancelRecorderPanelExit();
+        boolean use = recorderPanelSession && visible && fits && !recorderCameraClosing
+                && recorderHost.canDisplayRoundRecorderPanel();
+        if (use) {
+            recorderPanelWaitingSince = 0;
+            cancelRecorderPanelExit();
+            if (!recorderPanelActive) {
+                recorderPanelActive = true;
+                recorderHost.setRoundRecorderPanelActive(true);
                 if (recorderPanel == null) {
                     recorderPanel = new RoundRecorderPanel(getContext(), recorderColors, recorderHost);
                     addView(recorderPanel, new LayoutParams(LayoutParams.MATCH_PARENT, 0, android.view.Gravity.BOTTOM));
@@ -103,37 +110,113 @@ public abstract class InstantCameraViewBase extends FrameLayout {
                 onRecorderPanelChanged(true);
                 requestLayout();
                 return false;
-            } else {
-                if (getVisibility() == VISIBLE && app.exteraless.appearance.MaterialMotion.enabled()) {
-                    final android.animation.ValueAnimator exit = android.animation.ValueAnimator.ofFloat(recorderPanel.getAlpha(), 0f);
-                    recorderPanelExit = exit;
-                    exit.setDuration(app.exteraless.appearance.MaterialMotion.duration(160));
-                    exit.setInterpolator(app.exteraless.appearance.MaterialMotion.easing(CubicBezierInterpolator.EASE_OUT_QUINT));
-                    exit.addUpdateListener(a -> recorderPanel.setAlpha((float)a.getAnimatedValue()));
-                    exit.addListener(new android.animation.AnimatorListenerAdapter() {
-                        @Override public void onAnimationEnd(android.animation.Animator animation) {
-                            if (recorderPanelExit != exit || recorderPanelActive) return;
-                            recorderPanelExit = null;
-                            restoreRecorderPanelControls();
-                        }
-                    });
-                    exit.start();
-                } else {
-                    restoreRecorderPanelControls();
-                    return false;
-                }
             }
-        }
-        if (!use && getVisibility() != VISIBLE && recorderPanelExit != null) {
-            cancelRecorderPanelExit();
-            restoreRecorderPanelControls();
-        }
-        if (use) {
             recorderPanel.updateInsets(recorderBottomInset, getPaddingBottom());
             recorderPanel.update(recorderCameraButtons.getAlpha());
             updateRecorderPanelZoom(recorderPanel);
+            return true;
+        }
+        if (!recorderPanelActive) return true;
+        cancelRecorderPanelTouch();
+        recorderPanel.freezeInteractions();
+        if (!visible || !fits) {
+            finishRecorderPanelPresentation();
+            return false;
+        }
+        if (recorderCameraClosing) {
+            cancelRecorderPanelExit();
+            // The camera is still visibly closing. Keep layout and draw order
+            // stable, following its own native alpha, not the reset lock state.
+            recorderPanel.setAlpha(recorderCameraButtons.getAlpha());
+            return true;
+        }
+
+        // A paused recording has a native trim editor. Wait for it to be
+        // laid out and animated in; then crossfade instead of flashing old controls.
+        long now = android.os.SystemClock.uptimeMillis();
+        if (recorderPanelWaitingSince == 0) recorderPanelWaitingSince = now;
+        if (!recorderHost.isRoundRecorderPreviewReady() && now - recorderPanelWaitingSince < 1800) {
+            postInvalidateOnAnimation();
+            return true;
+        }
+        if (!app.exteraless.appearance.MaterialMotion.enabled()) {
+            finishRecorderPanelPresentation();
+            return false;
+        }
+        if (recorderPanelExit == null) {
+            final android.animation.ValueAnimator exit = android.animation.ValueAnimator.ofFloat(recorderPanel.getAlpha(), 0f);
+            recorderPanelExit = exit;
+            exit.setDuration(app.exteraless.appearance.MaterialMotion.duration(160));
+            exit.setInterpolator(app.exteraless.appearance.MaterialMotion.easing(CubicBezierInterpolator.EASE_OUT_QUINT));
+            exit.addUpdateListener(a -> recorderPanel.setAlpha((float)a.getAnimatedValue()));
+            exit.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator animation) {
+                    if (recorderPanelExit != exit || recorderCameraClosing) return;
+                    recorderPanelExit = null;
+                    finishRecorderPanelPresentation();
+                }
+            });
+            exit.start();
         }
         return true;
+    }
+
+    /** Root content draws the recorder above native siblings, so route fresh
+     * gestures to that same visual layer. Never retarget the original hold gesture. */
+    public final boolean dispatchRecorderPanelTouch(MotionEvent parentEvent, boolean newGesture) {
+        if (recorderPanel == null) return false;
+        MotionEvent local = MotionEvent.obtain(parentEvent);
+        local.offsetLocation(-getX() - recorderPanel.getX(), -getY() - recorderPanel.getY());
+        try {
+            if (newGesture) {
+                cancelRecorderPanelTouch();
+                if (!recorderPanelActive || !recorderPanel.hitRecorderControl(local.getX(), local.getY())) return false;
+                if (recorderPanelAcceptsTouch()) recorderPanelTouchActive = recorderPanel.dispatchTouchEvent(local);
+                // Even a disabled control must not fall through to an old, hidden button.
+                return true;
+            }
+            if (recorderPanelTouchActive) {
+                if (!recorderPanelAcceptsTouch()) {
+                    cancelRecorderPanelTouch();
+                } else {
+                    if (local.getActionMasked() == MotionEvent.ACTION_UP || local.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                        recorderPanelTouchActive = false;
+                    }
+                    recorderPanel.dispatchTouchEvent(local);
+                }
+            }
+            return true;
+        } finally {
+            local.recycle();
+        }
+    }
+
+    private boolean recorderPanelAcceptsTouch() {
+        return recorderPanelActive && getVisibility() == VISIBLE && !recorderCameraClosing
+                && recorderPanelExit == null && recorderHost != null && recorderHost.canDisplayRoundRecorderPanel();
+    }
+
+    private void cancelRecorderPanelTouch() {
+        if (!recorderPanelTouchActive || recorderPanel == null) return;
+        recorderPanelTouchActive = false;
+        long now = android.os.SystemClock.uptimeMillis();
+        MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+        try {
+            recorderPanel.dispatchTouchEvent(cancel);
+        } finally {
+            cancel.recycle();
+        }
+    }
+
+    private void finishRecorderPanelPresentation() {
+        cancelRecorderPanelTouch();
+        cancelRecorderPanelExit();
+        recorderPanelWaitingSince = 0;
+        if (recorderPanelActive) {
+            recorderPanelActive = false;
+            if (recorderHost != null) recorderHost.setRoundRecorderPanelActive(false);
+        }
+        restoreRecorderPanelControls();
     }
 
     private void cancelRecorderPanelExit() {
@@ -183,12 +266,7 @@ public abstract class InstantCameraViewBase extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         getViewTreeObserver().removeOnPreDrawListener(recorderPanelPreDraw);
-        cancelRecorderPanelExit();
-        if (recorderPanelActive) {
-            recorderPanelActive = false;
-            if (recorderHost != null) recorderHost.setRoundRecorderPanelActive(false);
-        }
-        restoreRecorderPanelControls();
+        finishRecorderPanelPresentation();
         super.onDetachedFromWindow();
     }
 
@@ -251,6 +329,7 @@ public abstract class InstantCameraViewBase extends FrameLayout {
 
     /** Dispatches a visibility change without owning the host animation. */
     protected final void dispatchAnimationState(boolean open, boolean fromPaused) {
+        recorderCameraClosing = !open;
         if (animationCallback != null) animationCallback.onAnimation(open, fromPaused);
     }
 
