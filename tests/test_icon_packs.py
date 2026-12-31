@@ -33,6 +33,20 @@ public class Os {
         Files.move(Path.of(from), Path.of(to), StandardCopyOption.REPLACE_EXISTING);
     }
 }''',
+        'android/os/Process.java': 'package android.os; public class Process { public static final int THREAD_PRIORITY_BACKGROUND=10; }',
+        'org/telegram/messenger/DispatchQueue.java': """package org.telegram.messenger;
+import java.util.ArrayDeque;
+public class DispatchQueue extends ArrayDeque<Runnable> {
+    public DispatchQueue(String name, boolean start, int priority) {
+        if (!"iconPackPrewarmQueue".equals(name) || !start || priority != android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            throw new AssertionError("incorrect icon prewarm queue");
+    }
+    public void postRunnable(Runnable runnable) { add(runnable); }
+    public void drain() {
+        int limit=32;
+        while (!isEmpty()) { if (--limit <= 0) throw new AssertionError("queue did not settle"); remove().run(); }
+    }
+}""",
         'androidx/annotation/NonNull.java': 'package androidx.annotation; public @interface NonNull {}',
         'android/text/TextUtils.java': '''package android.text;
 public class TextUtils { public static boolean isEmpty(CharSequence s) { return s == null || s.length() == 0; }}''',
