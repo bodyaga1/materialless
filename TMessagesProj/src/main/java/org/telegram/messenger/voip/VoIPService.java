@@ -4356,7 +4356,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 		}
         if (Build.VERSION.SDK_INT >= 36) {
             try {
-                liveUpdateBaseNotification = builder.build();
+                liveUpdateBaseNotification = builder.build().clone();
                 liveUpdateConfigured = app.exteraless.notifications.LiveUpdates.enabled();
                 if (liveUpdateConfigured) {
                     app.exteraless.notifications.LiveCallNotification.configure(this, builder, liveUpdateDuration(), liveUpdateSession);

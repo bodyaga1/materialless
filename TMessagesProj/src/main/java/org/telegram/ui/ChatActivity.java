@@ -8152,7 +8152,7 @@ public class ChatActivity extends BaseFragment implements
                         wasManualScroll = true;
                         scrollingChatListView = true;
                     } else if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
-                        if (app.exteraless.features.BuiltInFeatures.hideKeyboardOnScrollMode() == 1) {
+                        if (app.exteraless.utils.KeyboardDismissConfig.hideKeyboardOnScrollMode() == 1) {
                             if (isKeyboardVisible()) {
                                 AndroidUtilities.hideKeyboard(getParentActivity().getCurrentFocus());
                             } else if (chatActivityEnterView != null) {
@@ -21518,7 +21518,7 @@ public class ChatActivity extends BaseFragment implements
                 }
             }
 
-            if (interactiveKeyboardDismissHelper != null && (app.exteraless.features.BuiltInFeatures.hideKeyboardOnScrollMode() == 2 || interactiveKeyboardDismissHelper.isActive())) {
+            if (interactiveKeyboardDismissHelper != null && (app.exteraless.utils.KeyboardDismissConfig.hideKeyboardOnScrollMode() == 2 || interactiveKeyboardDismissHelper.isActive())) {
                 // The original recorder hold, message swipe actions, thread panels and dialogs retain their own gestures.
                 if (!textSelectionHelper.isInSelectionMode() && !isInPreviewMode() && !isSearchListShown()
                         && !topicsPanelSwiping && !startedTrackingSlidingView && !scrimOptionsShown

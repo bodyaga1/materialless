@@ -38,8 +38,6 @@ import androidx.dynamicanimation.animation.FloatValueHolder;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
 
-import app.exteraless.features.BuiltInFeatures;
-
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.Components.ChatActivityEnterView;
@@ -265,7 +263,7 @@ public class InteractiveKeyboardDismissHelper {
     }
 
     public boolean onTouch(MotionEvent ev) {
-        if (BuiltInFeatures.hideKeyboardOnScrollMode() != 2) {
+        if (KeyboardDismissConfig.hideKeyboardOnScrollMode() != 2) {
             cancelIfTracking();
             return false;
         }

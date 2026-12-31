@@ -1644,10 +1644,10 @@ public class EmojiView extends FrameLayout implements
             }
             float s = 0.8f + 0.2f * (1f - pressedProgress);
             Drawable glyph = getDrawable();
-            if (supportsMediaPinch() && glyph instanceof Emoji.EmojiDrawable emoji && emoji.fullSize) {
+            if (getParent() instanceof EmojiGridView grid && glyph instanceof Emoji.EmojiDrawable emoji && emoji.fullSize) {
                 int availableSize = Math.min(getWidth() - getPaddingLeft() - getPaddingRight(),
                         getHeight() - getPaddingTop() - getPaddingBottom());
-                s *= mediaPicker.staticEmojiScale(availableSize);
+                s *= grid.staticPickerEmojiScale(availableSize);
             }
             canvas.save();
             canvas.scale(s, s, getMeasuredWidth() / 2f, getMeasuredHeight() / 2f);
@@ -3170,6 +3170,10 @@ public class EmojiView extends FrameLayout implements
     private int animateExpandFromPosition = -1, animateExpandToPosition = -1;
     private long animateExpandStartTime = -1;
     class EmojiGridView extends RecyclerListView {
+        private float staticPickerEmojiScale(int availableSize) {
+            return supportsMediaPinch() ? mediaPicker.staticEmojiScale(availableSize) : 1f;
+        }
+
         @Override
         public boolean drawChild(Canvas canvas, View child, long drawingTime) {
             int save = child instanceof ImageViewEmoji ? mediaGridTransition.transform(canvas, child, 0) : -1;
@@ -9727,11 +9731,6 @@ public class EmojiView extends FrameLayout implements
     }
 
     private class GifLayoutManager extends ExtendedGridLayoutManager {
-
-        @Override
-        protected int getPreferredRowSize() {
-            return MediaPickerUiHelper.gifRowHeight(mediaPicker.level(TAB_GIFS));
-        }
 
         private Size size = new Size();
 

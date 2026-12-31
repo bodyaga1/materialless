@@ -1924,7 +1924,7 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         // Строки с выбором из списка
         if (position == hideKeyboardOnScrollRow) {
             showOptions(view, hideKeyboardOnScrollOptions(), index -> {
-                app.exteraless.features.BuiltInFeatures.setHideKeyboardOnScrollMode(index);
+                app.exteraless.utils.KeyboardDismissConfig.setHideKeyboardOnScrollMode(index);
                 listAdapter.notifyItemChanged(position);
             });
             return;
@@ -3162,7 +3162,7 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         private void bindSettings(TextSettingsCell cell, int position) {
             if (position == hideKeyboardOnScrollRow) {
                 cell.setTextAndValue(getString(R.string.HideKeyboardOnChatScroll),
-                        hideKeyboardOnScrollOptions()[app.exteraless.features.BuiltInFeatures.hideKeyboardOnScrollMode()], false);
+                        hideKeyboardOnScrollOptions()[app.exteraless.utils.KeyboardDismissConfig.hideKeyboardOnScrollMode()], false);
             } else if (position == textStyleRow) {
                 cell.setText(getString(R.string.TextStyle), true);
             } else if (position == trackingFilterRow) {

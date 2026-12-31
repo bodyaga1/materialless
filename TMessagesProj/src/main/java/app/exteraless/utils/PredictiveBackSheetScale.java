@@ -100,8 +100,12 @@ public final class PredictiveBackSheetScale {
     public static Animator createCancelAnimator(View sheet) {
         final ObjectAnimator scaleX = ObjectAnimator.ofFloat(sheet, View.SCALE_X, 1f);
         final ObjectAnimator scaleY = ObjectAnimator.ofFloat(sheet, View.SCALE_Y, 1f);
-        if (sheet != null && sheet.getOutlineProvider() instanceof TopCornerOutlineProvider) {
-            scaleY.addUpdateListener(a -> sheet.invalidateOutline());
+        if (sheet != null) {
+            scaleY.addUpdateListener(a -> {
+                if (sheet.getOutlineProvider() instanceof TopCornerOutlineProvider) sheet.invalidateOutline();
+                // The root also paints navigation and dim surfaces in transformed coordinates.
+                if (sheet.getParent() instanceof View) ((View) sheet.getParent()).invalidate();
+            });
         }
         final AnimatorSet animatorSet = new AnimatorSet();
         animatorSet.playTogether(scaleX, scaleY);

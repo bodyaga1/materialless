@@ -176,6 +176,10 @@ def test_real_emoji_picker_wires_all_panels_and_cancels_press():
     assert "mediaPicker.detach();" in source and "endPickerResize();" in source
     assert "mediaSizeOptions = mediaPicker.showSizeOptions" in source
     assert "mediaGridTransition.transform(canvas, imageView" in source  # animated emoji path
+    assert "getParent() instanceof EmojiGridView grid" in source
+    assert "grid.staticPickerEmojiScale(availableSize)" in source
+    assert source.count("protected int getPreferredRowHeight()") == 1
+    assert "protected int getPreferredRowSize()" not in source
 
 def test_gif_reflow_maps_actual_active_adapter_positions(tmp_path):
     if not shutil.which("javac"):

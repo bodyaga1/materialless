@@ -19,6 +19,33 @@ def run(tmp_path, name, java):
     subprocess.run(['java', '-cp', str(tmp_path), name], check=True)
 
 
+def test_keyboard_mode_preserves_legacy_switch_and_api_fallback(tmp_path):
+    stubs = {
+        'android/os/Build.java': 'package android.os; public class Build { public static class VERSION { public static int SDK_INT=30; } }',
+        'org/telegram/messenger/ApplicationLoader.java': 'package org.telegram.messenger; public class ApplicationLoader { public static Object applicationContext=new Object(); }',
+        'tw/nekomimi/nekogram/NekoConfig.java': '''package tw.nekomimi.nekogram;
+            public class NekoConfig {
+              public static final Config hideKeyboardOnChatScroll=new Config(), hideKeyboardOnChatScrollMode=new Config();
+              public static class Config {boolean value;int mode=1;public boolean Bool(){return value;}public int Int(){return mode;}
+                public void setConfigInt(int v){mode=v;}public void setConfigBool(boolean v){value=v;}}
+            }''',
+        'ModeProbe.java': '''import app.exteraless.utils.KeyboardDismissConfig;import tw.nekomimi.nekogram.NekoConfig;import android.os.Build;
+            class ModeProbe {static void ck(int expected){if(KeyboardDismissConfig.hideKeyboardOnScrollMode()!=expected)throw new AssertionError();}
+              public static void main(String[] args){ck(0);NekoConfig.hideKeyboardOnChatScroll.setConfigBool(true);ck(1);
+                KeyboardDismissConfig.setHideKeyboardOnScrollMode(2);ck(2);Build.VERSION.SDK_INT=29;ck(1);
+                KeyboardDismissConfig.setHideKeyboardOnScrollMode(2);ck(1);Build.VERSION.SDK_INT=30;ck(1);
+                KeyboardDismissConfig.setHideKeyboardOnScrollMode(2);ck(2);NekoConfig.hideKeyboardOnChatScroll.setConfigBool(false);ck(0);
+                NekoConfig.hideKeyboardOnChatScroll.setConfigBool(true);ck(2);KeyboardDismissConfig.setHideKeyboardOnScrollMode(0);ck(0);
+                KeyboardDismissConfig.setHideKeyboardOnScrollMode(99);ck(0);}}''',
+    }
+    for path, source in stubs.items():
+        target=tmp_path/path
+        target.parent.mkdir(parents=True,exist_ok=True)
+        target.write_text(source)
+    subprocess.run(['javac','-d',str(tmp_path),str(UTIL/'KeyboardDismissConfig.java'),*map(str,tmp_path.rglob('*.java'))],check=True)
+    subprocess.run(['java','-cp',str(tmp_path),'ModeProbe'],check=True)
+
+
 def test_keyboard_drag_decision_and_nested_window_insets(tmp_path):
     src = (UTIL / 'InteractiveKeyboardDismissHelper.java').read_text()
     methods = java_block(src, 'static boolean shouldHideAfterDrag(') + java_block(src, 'private float toViewInset(')
