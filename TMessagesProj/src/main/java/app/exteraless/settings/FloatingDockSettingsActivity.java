@@ -62,6 +62,8 @@ import app.exteraless.appearance.FloatingDockEditor;
 import app.exteraless.appearance.FloatingDockIcons;
 import app.exteraless.appearance.FloatingDockStyle;
 import app.exteraless.appearance.FloatingDockView;
+import app.exteraless.appearance.NativeDockPreview;
+import app.exteraless.appearance.NativeDockPresets;
 
 /**
  * Настройки Floating Dock — экран-порт create_settings() плагина с подразделами:
@@ -76,10 +78,16 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     public static final int PAGE_COLORS = 3;
     public static final int PAGE_BEHAVIOR = 4;
     public static final int PAGE_LABELS = 5;
+    public static final int PAGE_STYLES = 6;
 
-    private static final int T_HEADER = 0, T_SWITCH = 1, T_VALUE = 2, T_INFO = 3;
+    private static final int T_HEADER = 0, T_SWITCH = 1, T_VALUE = 2, T_INFO = 3, T_PREVIEW = 4, T_STYLE = 5;
     private static final int PICK_DOCK = 13542;
     private int fileGeneration;
+    private File pendingFile;
+    private String pendingFileName, pendingRowKey;
+    private FloatingDockConfig.Document pendingDocument;
+    private String pendingDocumentName;
+    private boolean pendingImportError;
 
     private static final class Row {
         int type;
@@ -90,10 +98,10 @@ public class FloatingDockSettingsActivity extends BaseFragment {
         Runnable action;
         boolean red;
         boolean divider = true;
+        NativeDockPresets.Preset preset;
     }
 
     private final int page;
-    private File incomingFile;
     private final ArrayList<Row> rows = new ArrayList<>();
     private RecyclerListView listView;
     private final app.exteraless.settings.utils.SettingsRowScroll.Route linkedRow
@@ -105,11 +113,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
         super.onTransitionAnimationEnd(open, backward);
         if (open) {
             linkedRow.resume();
-            if (incomingFile != null) {
-                File file = incomingFile;
-                incomingFile = null;
-                readConfig(() -> new FileInputStream(file));
-            }
+            openPendingImport();
         }
     }
 
@@ -119,14 +123,33 @@ public class FloatingDockSettingsActivity extends BaseFragment {
         this(PAGE_MAIN);
     }
 
-    /** The .fdock attachment entry uses the same native settings and import dialog. */
-    public FloatingDockSettingsActivity(File file) {
-        this(PAGE_MAIN);
-        incomingFile = file;
+    public FloatingDockSettingsActivity(int page) {
+        this(page, null);
     }
 
-    public FloatingDockSettingsActivity(int page) {
+    public FloatingDockSettingsActivity(int page, String key) {
         this.page = page;
+        this.pendingRowKey = key;
+    }
+
+    public static int pageForStudioRoute(String route) {
+        if (route == null) return PAGE_MAIN;
+        return switch (route) {
+            case "spacing", "shapes" -> PAGE_SIZE;
+            case "search", "search_finish" -> PAGE_SEARCH;
+            case "look", "finish", "color", "button_colors" -> PAGE_COLORS;
+            case "motion", "menus" -> PAGE_BEHAVIOR;
+            case "details", "icons", "icon" -> PAGE_LABELS;
+            case "styles", "custom_style" -> PAGE_STYLES;
+            default -> PAGE_MAIN;
+        };
+    }
+
+    public static FloatingDockSettingsActivity forImport(File file, String name) {
+        FloatingDockSettingsActivity page = new FloatingDockSettingsActivity();
+        page.pendingFile = file;
+        page.pendingFileName = name;
+        return page;
     }
 
     private static String tr(String ru, String en) {
@@ -209,6 +232,9 @@ public class FloatingDockSettingsActivity extends BaseFragment {
             case PAGE_LABELS:
                 buildLabels();
                 break;
+            case PAGE_STYLES:
+                buildStyles();
+                break;
             default:
                 buildMain();
                 break;
@@ -224,13 +250,14 @@ public class FloatingDockSettingsActivity extends BaseFragment {
             final String rowKey = row.key;
             results.add(new tw.nekomimi.nekogram.helpers.SettingsSearchResult(30000 + page * 100 + i,
                     row.title, "materialless", "Floating Dock", R.drawable.msg_home, () -> {
-                resetFragment();
-                callback.presentFragment(this);
-                AndroidUtilities.runOnUIThread(() -> linkedRow.request(() -> {
-                    for (int j = 0; j < rows.size(); j++) {
-                        Row candidate = rows.get(j);
-                        if (rowKey != null ? rowKey.equals(candidate.key)
-                                : candidate.type == row.type && row.title.equals(candidate.title)) return j;
+                FloatingDockSettingsActivity target = new FloatingDockSettingsActivity(page, rowKey);
+                var fragment = org.telegram.ui.LaunchActivity.getLastFragment();
+                if (fragment != null) target.setCurrentAccount(fragment.getCurrentAccount());
+                callback.presentFragment(target);
+                if (rowKey == null) AndroidUtilities.runOnUIThread(() -> target.linkedRow.request(() -> {
+                    for (int j = 0; j < target.rows.size(); j++) {
+                        Row candidate = target.rows.get(j);
+                        if (candidate.type == row.type && row.title.equals(candidate.title)) return j;
                     }
                     return RecyclerView.NO_POSITION;
                 }, null));
@@ -239,7 +266,10 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     }
 
     private void buildMain() {
-        header("Floating Dock");
+        Row preview = new Row();
+        preview.type = T_PREVIEW;
+        rows.add(preview);
+        header(tr("Панель", "Dock"));
         action(tr("Попробовать панель", "Try the dock"), null, this::previewDock, false);
         action(tr("Найти настройку", "Find a setting"), null, this::searchRows, false);
         header(tr("Кнопки", "Buttons"));
@@ -253,6 +283,8 @@ public class FloatingDockSettingsActivity extends BaseFragment {
         toggle("show_badges", tr("Счётчики на вкладках", "Tab counters"),
                 tr("Повторять счётчики штатного бара", "Mirror the original tab counters"));
         header(tr("Оформление", "Appearance"));
+        action(tr("Галерея стилей", "Style gallery"), String.valueOf(NativeDockPresets.ALL.size()),
+                () -> presentFragment(new FloatingDockSettingsActivity(PAGE_STYLES)), false);
         String[] presets = new String[FloatingDockConfig.APPEARANCE_PRESETS.length + 1];
         presets[0] = tr("Свой стиль", "Custom");
         for (int i = 0; i < FloatingDockConfig.APPEARANCE_PRESETS.length; i++) {
@@ -278,10 +310,28 @@ public class FloatingDockSettingsActivity extends BaseFragment {
         action(tr("Скопировать настройки", "Copy settings"), null, this::exportConfig, false);
         action(tr("Импорт из буфера обмена", "Import from clipboard"), null, this::importConfig, false);
         header(tr("Обслуживание", "Maintenance"));
+        action(tr("Как настроить панель", "How to customize the dock"), null, () -> message(
+                tr("Как настроить панель", "How to customize the dock"),
+                tr("Выберите кнопки и порядок, примерьте стиль в галерее, затем сохраните свой вариант в «Мои конфигурации». Файл .fdock можно открыть прямо из чата. История позволяет отменить изменения.",
+                        "Choose your buttons and order, try a look in the gallery, then save it in My configurations. A .fdock file can be opened from a chat. Use history to undo changes."), null, null), false);
         action(tr("Проверить панель", "Check the dock"), null, this::showDiagnostics, false);
         action(tr("Пересоздать панель", "Recreate the dock"), null, FloatingDockConfig::requestRebuild, false);
         action(tr("Сбросить настройки", "Reset settings"), null, this::confirmReset, true);
         info(tr("Изменения применяются автоматически", "Changes apply automatically"));
+    }
+
+    private void buildStyles() {
+        header(tr("Новые стили", "New styles"));
+        info(tr("Примерьте стиль: кнопки, названия и действия останутся Вашими.",
+                "Preview a style: your buttons, labels and actions stay yours."));
+        for (NativeDockPresets.Preset preset : NativeDockPresets.ALL) {
+            Row row = new Row();
+            row.type = T_STYLE;
+            row.preset = preset;
+            rows.add(row);
+        }
+        header(tr("Моя библиотека", "My library"));
+        action(tr("Мои стили", "My styles"), null, () -> library(true), false);
     }
 
     private void buildSize() {
@@ -410,6 +460,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
                     tr("Пусто — стандартное название; до 32 символов", "Empty uses the default; up to 32 characters"));
             input("button_color_" + key, tr("Цвет значка", "Icon color"), "HEX");
             select("icon_normal_" + key, tr("Значки кнопки", "Button icons"), iconChoices(false));
+            select("icon_active_" + key, tr("Значок выбранной кнопки", "Selected button icon"), iconChoices(true));
         }
     }
 
@@ -474,12 +525,14 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     }
 
     private void history(boolean redo) {
-        if (FloatingDockConfig.historySize(redo) == 0) {
-            toast(redo ? tr("Нечего повторять", "Nothing to redo") : tr("Нечего отменять", "Nothing to undo"));
-            return;
-        }
-        FloatingDockConfig.step(redo);
-        refresh();
+        try {
+            if (FloatingDockConfig.historySize(redo) == 0) {
+                toast(redo ? tr("Нечего повторять", "Nothing to redo") : tr("Нечего отменять", "Nothing to undo"));
+                return;
+            }
+            FloatingDockConfig.step(redo);
+            refresh();
+        } catch (RuntimeException error) { libraryProblem(); }
     }
 
     private LinearLayout column() {
@@ -504,21 +557,12 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     private void previewDock() {
         Context ctx = getParentActivity();
         if (ctx == null) return;
-        LinearLayout box = column();
-        TextView feedback = option(ctx, tr("Нажмите или удерживайте кнопку", "Tap or hold a button"));
-        FloatingDockView dock = FloatingDockView.preview(feedback, getResourceProvider());
-        FrameLayout host = new FrameLayout(ctx);
-        host.setClipChildren(false);
-        host.addView(dock, -1, -1);
-        box.addView(host, -1, dp(Math.max(64, FloatingDockConfig.num("height_dp")) + 24));
-        box.addView(feedback, -1, -2);
-        if (FloatingDockConfig.num("search_placement") == 1) {
-            TextView toggle = option(ctx, tr("Скрыть или показать поиск", "Toggle search"));
-            toggle.setOnClickListener(v -> dock.togglePreviewSearch());
-            box.addView(toggle, -1, -2);
-        }
+        NativeDockPreview preview = new NativeDockPreview(ctx, getResourceProvider());
+        preview.showInteractiveCurrent();
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.addView(preview, -1, -2);
         showDialog(new AlertDialog.Builder(ctx, getResourceProvider()).setTitle(tr("Предпросмотр", "Preview"))
-                .setView(box).setPositiveButton(tr("Готово", "Done"), null).create());
+                .setView(scroll).setPositiveButton(tr("Готово", "Done"), null).create());
     }
 
     private String lastQuery = "";
@@ -589,20 +633,28 @@ public class FloatingDockSettingsActivity extends BaseFragment {
         showDialog(dialog);
     }
 
+    private void libraryProblem() {
+        message(tr("Не удалось открыть библиотеку", "Could not open library"),
+                tr("Сохранённые данные не изменены. Попробуйте открыть их позже или восстановить резервную копию.",
+                        "Saved data has not been changed. Try again later or restore a backup."), null, null);
+    }
+
     private void library(boolean style) {
         Context ctx = getParentActivity();
         if (ctx == null) return;
-        FloatingDockConfig.Library library = new FloatingDockConfig.Library(style);
-        List<String> keys = library.names();
-        ArrayList<String> items = new ArrayList<>();
-        items.add(style ? tr("Сохранить свой стиль", "Save current style") : tr("Сохранить панель", "Save current dock"));
-        Map<String, Object> current = FloatingDockConfig.snapshot(style);
-        for (String key : keys) items.add((current.equals(library.get(key)) ? "✓  " : "") + key);
-        showDialog(new AlertDialog.Builder(ctx, getResourceProvider()).setTitle(style ? tr("Мои стили", "My styles") : tr("Мои конфигурации", "My configurations"))
-                .setItems(items.toArray(new String[0]), (d, i) -> {
-                    if (i == 0) nameEntry(library, null, false);
-                    else entryActions(library, keys.get(i - 1), style);
-                }).create());
+        try {
+            FloatingDockConfig.Library library = new FloatingDockConfig.Library(style);
+            List<String> keys = library.names();
+            ArrayList<String> items = new ArrayList<>();
+            items.add(style ? tr("Сохранить свой стиль", "Save current style") : tr("Сохранить панель", "Save current dock"));
+            Map<String, Object> current = FloatingDockConfig.snapshot(style);
+            for (String key : keys) items.add((current.equals(library.get(key)) ? "✓  " : "") + key);
+            showDialog(new AlertDialog.Builder(ctx, getResourceProvider()).setTitle(style ? tr("Мои стили", "My styles") : tr("Мои конфигурации", "My configurations"))
+                    .setItems(items.toArray(new String[0]), (d, i) -> {
+                        if (i == 0) nameEntry(library, null, false);
+                        else entryActions(library, keys.get(i - 1), style);
+                    }).create());
+        } catch (RuntimeException error) { libraryProblem(); }
     }
 
     private void nameEntry(FloatingDockConfig.Library library, String old, boolean rename) {
@@ -613,42 +665,78 @@ public class FloatingDockSettingsActivity extends BaseFragment {
         if (old != null) { input.setText(old); input.selectAll(); }
         LinearLayout box = column();
         box.addView(input, -1, -2);
-        showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider()).setTitle(tr("Название", "Name")).setView(box)
-                .setPositiveButton(tr("Сохранить", "Save"), (d, w) -> {
-                    String name = input.getText().toString();
-                    if (rename) library.rename(old, name); else library.add(name, old);
-                    toast(tr("Сохранено", "Saved"));
-                }).setNegativeButton(tr("Отмена", "Cancel"), null).create());
+        AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), getResourceProvider()).setTitle(tr("Название", "Name")).setView(box)
+                .setPositiveButton(tr("Сохранить", "Save"), null).setNegativeButton(tr("Отмена", "Cancel"), null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = input.getText().toString();
+            if (name.trim().isEmpty()) { input.setError(tr("Введите название", "Enter a name")); return; }
+            try {
+                if (rename && !library.rename(old, name)) { input.setError(tr("Запись больше недоступна", "Entry no longer available")); return; }
+                else if (!rename && library.add(name, old) == null) { input.setError(tr("Не удалось сохранить", "Could not save")); return; }
+                dialog.dismiss();
+                toast(tr("Сохранено", "Saved"));
+                refresh();
+            } catch (RuntimeException error) {
+                input.setError(tr("Не удалось сохранить название", "Could not save the name"));
+            }
+        }));
+        showDialog(dialog);
     }
 
     private void entryActions(FloatingDockConfig.Library library, String name, boolean style) {
+        Map<String, Object> saved;
+        try { saved = library.get(name); }
+        catch (RuntimeException error) { libraryProblem(); return; }
+        if (saved == null || saved.isEmpty()) { toast(tr("Конфигурация больше недоступна", "Configuration no longer available")); return; }
         String[] items = {tr("Применить", "Apply"), tr("Переименовать", "Rename"), tr("Создать копию", "Duplicate"),
                 tr("Обновить", "Replace"), tr("Удалить", "Delete"), tr("Скопировать настройки", "Copy settings"),
                 tr("Поделиться файлом .fdock", "Share .fdock file")};
-        showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider()).setTitle(name)
-                .setItems(style ? java.util.Arrays.copyOf(items, 5) : items, (dialog, i) -> {
-                    switch (i) {
-                        case 0:
-                            if (style) { FloatingDockConfig.apply(library.get(name)); refresh(); }
-                            else applySections(library.get(name), null);
-                            break;
-                        case 1: nameEntry(library, name, true); break;
-                        case 2: nameEntry(library, name, false); break;
-                        case 3: message(name, tr("Заменить текущими настройками?", "Replace with current settings?"), items[3], () -> library.replace(name)); break;
-                        case 4: message(name, tr("Удалить из библиотеки?", "Remove from library?"), items[4], () -> library.delete(name)); break;
-                        case 5: copySettings(FloatingDockConfig.exportJson(library.get(name), name)); break;
-                        case 6: shareConfig(library.get(name), name); break;
-                    }
-                }).create());
-    }
-
-    private void applySections(Map<String, Object> values, String importName) {
         Context ctx = getParentActivity();
         if (ctx == null) return;
         LinearLayout box = column();
-        FrameLayout sample = new FrameLayout(ctx);
-        sample.setClipChildren(false);
-        box.addView(sample, -1, dp(88));
+        NativeDockPreview preview = new NativeDockPreview(ctx, getResourceProvider());
+        preview.setDraft(saved);
+        box.addView(preview, -1, -2);
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.addView(box, -1, -2);
+        AlertDialog dialog = new AlertDialog.Builder(ctx, getResourceProvider()).setTitle(name).setView(scroll)
+                .setNegativeButton(tr("Закрыть", "Close"), null).create();
+        for (int i = 0; i < (style ? 5 : items.length); i++) {
+            int action = i;
+            TextView item = option(ctx, items[i]);
+            if (i == 4) item.setTextColor(getThemedColor(Theme.key_text_RedBold));
+            box.addView(item, -1, -2);
+            item.setOnClickListener(v -> {
+                dialog.dismiss();
+                try {
+                    switch (action) {
+                        case 0:
+                            if (style) { library.apply(name); refresh(); }
+                            else applySections(saved, null);
+                            break;
+                        case 1: nameEntry(library, name, true); break;
+                        case 2: nameEntry(library, name, false); break;
+                        case 3: message(name, tr("Заменить текущими настройками?", "Replace with current settings?"), items[3], () -> {
+                            try { if (!library.replace(name)) toast(tr("Запись больше недоступна", "Entry no longer available")); refresh(); } catch (RuntimeException error) { libraryProblem(); }
+                        }); break;
+                        case 4: message(name, tr("Удалить из библиотеки?", "Remove from library?"), items[4], () -> {
+                            try { if (!library.delete(name)) toast(tr("Запись больше недоступна", "Entry no longer available")); refresh(); } catch (RuntimeException error) { libraryProblem(); }
+                        }); break;
+                        case 5: copySettings(FloatingDockConfig.exportJson(saved, name)); break;
+                        case 6: shareConfig(saved, name); break;
+                    }
+                } catch (RuntimeException error) { libraryProblem(); }
+            });
+        }
+        showDialog(dialog);
+    }
+
+    private boolean applySections(Map<String, Object> values, String importName) {
+        Context ctx = getParentActivity();
+        if (ctx == null || values == null || values.isEmpty()) return false;
+        LinearLayout box = column();
+        NativeDockPreview sample = new NativeDockPreview(ctx, getResourceProvider());
+        box.addView(sample, -1, -2);
         EditText title = new EditText(ctx);
         if (importName != null) {
             title.setSingleLine();
@@ -663,14 +751,13 @@ public class FloatingDockSettingsActivity extends BaseFragment {
         int[] sections = {FloatingDockConfig.ALL};
         TextView saveOnly = option(ctx, tr("Только сохранить", "Save only"));
         TextView saveAndApply = option(ctx, tr("Сохранить и применить", "Save and apply"));
-        AlertDialog dialog = new AlertDialog.Builder(ctx, getResourceProvider()).setTitle(tr("Выберите разделы", "Choose sections")).setView(box)
+        ScrollView sectionScroll = new ScrollView(ctx);
+        sectionScroll.addView(box, -1, -2);
+        AlertDialog dialog = new AlertDialog.Builder(ctx, getResourceProvider()).setTitle(tr("Выберите разделы", "Choose sections")).setView(sectionScroll)
                 .setPositiveButton(tr("Применить", "Apply"), null).setNegativeButton(tr("Отмена", "Cancel"), null).create();
         Runnable render = () -> {
             Map<String, Object> selected = FloatingDockConfig.selectSections(values, sections[0]);
-            sample.removeAllViews();
-            int height = (Integer) selected.getOrDefault("height_dp", FloatingDockConfig.num("height_dp"));
-            sample.getLayoutParams().height = dp(Math.max(64, height) + 24);
-            sample.addView(FloatingDockView.thumbnail(ctx, getResourceProvider(), selected), -1, -1);
+            sample.setDraft(selected);
             View apply = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
             for (View button : new View[]{apply, saveAndApply}) {
                 if (button == null) continue;
@@ -696,11 +783,19 @@ public class FloatingDockSettingsActivity extends BaseFragment {
             Map<String, Object> selected = FloatingDockConfig.selectSections(values, sections[0]);
             if (v != saveOnly && selected.isEmpty()) return;
             if (v == saveOnly || v == saveAndApply) {
-                String saved = new FloatingDockConfig.Library(false).importDocument(title.getText().toString(), values);
-                if (saved == null) { toast(tr("Библиотека заполнена", "Library full")); return; }
-                toast(tr("Сохранено в библиотеке — ", "Saved to library — ") + saved);
+                try {
+                    String saved = new FloatingDockConfig.Library(false).importDocument(title.getText().toString(), values);
+                    if (saved == null) { toast(tr("Библиотека заполнена", "Library full")); return; }
+                    toast(tr("Сохранено в библиотеке — ", "Saved to library — ") + saved);
+                } catch (RuntimeException error) {
+                    title.setError(tr("Не удалось сохранить конфигурацию", "Could not save configuration"));
+                    return;
+                }
             }
-            if (v != saveOnly) FloatingDockConfig.apply(selected);
+            if (v != saveOnly) {
+                try { FloatingDockConfig.apply(selected); }
+                catch (RuntimeException error) { toast(tr("Не удалось применить настройки", "Could not apply settings")); return; }
+            }
             dialog.dismiss();
             refresh();
         };
@@ -718,15 +813,46 @@ public class FloatingDockSettingsActivity extends BaseFragment {
             dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(finish);
             render.run();
         });
-        showDialog(dialog);
+        return showDialog(dialog) != null;
     }
 
     private boolean currentFileOperation(int generation) {
         return generation == fileGeneration && getParentActivity() != null && !isFinished && !isFinishing();
     }
 
+    private int beginFileOperation() {
+        pendingDocument = null;
+        pendingDocumentName = null;
+        pendingImportError = false;
+        pendingFile = null;
+        pendingFileName = null;
+        return ++fileGeneration;
+    }
+
+    private void receiveImport(int generation, FloatingDockConfig.Document doc, String fallbackName) {
+        if (!currentFileOperation(generation)) return;
+        pendingDocument = doc;
+        pendingDocumentName = doc != null && doc.name != null && !doc.name.isEmpty() ? doc.name : fallbackName;
+        pendingImportError = doc == null;
+        showPendingImport();
+    }
+
+    private void showPendingImport() {
+        if (getParentActivity() == null || isFinished || isFinishing() || isPaused() || inTransitionAnimation) return;
+        if (pendingImportError) {
+            AlertDialog error = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                    .setTitle(tr("Не удалось открыть файл", "Could not open file"))
+                    .setMessage(tr("Выберите конфигурацию Floating Dock до 16 000 байт.", "Choose a Floating Dock configuration up to 16,000 bytes."))
+                    .setPositiveButton(tr("Закрыть", "Close"), null).create();
+            if (showDialog(error) != null) pendingImportError = false;
+        } else if (pendingDocument != null && applySections(pendingDocument.values, pendingDocumentName)) {
+            pendingDocument = null;
+            pendingDocumentName = null;
+        }
+    }
+
     private void shareConfig(Map<String, Object> values, String name) {
-        int generation = ++fileGeneration;
+        int generation = beginFileOperation();
         Utilities.globalQueue.postRunnable(() -> {
             File file;
             try {
@@ -738,7 +864,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
                 return;
             }
             AndroidUtilities.runOnUIThread(() -> {
-                if (!currentFileOperation(generation)) return;
+                if (!currentFileOperation(generation) || isPaused() || inTransitionAnimation || !isLastFragment()) return;
                 try {
                     Uri uri = FileProvider.getUriForFile(getParentActivity(), ApplicationLoader.getApplicationId() + ".provider", file);
                     Intent share = new Intent(Intent.ACTION_SEND).setType("application/octet-stream")
@@ -752,12 +878,33 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     }
 
     private void openConfig() {
-        fileGeneration++;
+        beginFileOperation();
         try {
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_DOCK);
         } catch (RuntimeException error) {
             toast(tr("Не удалось открыть выбор файла", "Could not open file picker"));
         }
+    }
+
+    private void openPendingImport() {
+        showPendingImport();
+        if (pendingFile == null || getParentActivity() == null || isFinished || isFinishing() || isPaused() || inTransitionAnimation) return;
+        File file = pendingFile;
+        String name = pendingFileName;
+        pendingFile = null;
+        pendingFileName = null;
+        int generation = beginFileOperation();
+        Utilities.globalQueue.postRunnable(() -> {
+            FloatingDockConfig.Document doc;
+            try (InputStream in = new FileInputStream(file)) {
+                doc = FloatingDockConfig.readDocument(in);
+            } catch (IOException | RuntimeException error) {
+                AndroidUtilities.runOnUIThread(() -> receiveImport(generation, null, ""));
+                return;
+            }
+            String fallbackName = name == null ? "" : name.replaceFirst("(?i)\\.fdock$", "");
+            AndroidUtilities.runOnUIThread(() -> receiveImport(generation, doc, fallbackName));
+        });
     }
 
     @Override public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
@@ -770,27 +917,24 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     private interface ConfigSource { InputStream open() throws IOException; }
 
     private void readConfig(ConfigSource source) {
-        int generation = ++fileGeneration;
+        int generation = beginFileOperation();
         Utilities.globalQueue.postRunnable(() -> {
             FloatingDockConfig.Document doc;
             try (InputStream in = source.open()) {
                 doc = FloatingDockConfig.readDocument(in);
             } catch (IOException | RuntimeException error) {
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (currentFileOperation(generation)) message(tr("Не удалось открыть файл", "Could not open file"),
-                            tr("Выберите конфигурацию Floating Dock до 16 000 байт.", "Choose a Floating Dock configuration up to 16,000 bytes."), null, null);
-                });
+                AndroidUtilities.runOnUIThread(() -> receiveImport(generation, null, ""));
                 return;
             }
-            AndroidUtilities.runOnUIThread(() -> {
-                if (currentFileOperation(generation)) applySections(doc.values, doc.name);
-            });
+            AndroidUtilities.runOnUIThread(() -> receiveImport(generation, doc, ""));
         });
     }
 
     @Override public void onFragmentDestroy() {
         linkedRow.cancel();
-        fileGeneration++;
+        beginFileOperation();
+        pendingFile = null;
+        pendingFileName = null;
         super.onFragmentDestroy();
     }
 
@@ -809,6 +953,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     }
 
     private void importConfig() {
+        int generation = beginFileOperation();
         try {
             Context ctx = ApplicationLoader.applicationContext;
             ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -817,7 +962,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
                 throw new IllegalArgumentException(tr("Буфер обмена пуст", "The clipboard is empty"));
             }
             FloatingDockConfig.Document doc = FloatingDockConfig.parseDocument(String.valueOf(clip.getItemAt(0).getText()));
-            applySections(doc.values, doc.name);
+            receiveImport(generation, doc, "");
         } catch (Throwable e) {
             message(tr("Не удалось импортировать", "Could not import"), String.valueOf(e.getMessage()), null, null);
         }
@@ -825,8 +970,8 @@ public class FloatingDockSettingsActivity extends BaseFragment {
 
     private void confirmReset() {
         message(tr("Сбросить настройки?", "Reset settings?"),
-                tr("Вернутся стандартные кнопки, размеры, цвета и поведение панели.",
-                        "Restore the default buttons, dimensions, colors and behavior."),
+                tr("Вернутся стандартные кнопки, размеры, цвета и поведение панели. Сохранённые конфигурации и стили останутся.",
+                        "Restore the default buttons, dimensions, colors and behavior. Saved configurations and styles stay."),
                 tr("Сбросить", "Reset"), () -> {
                     FloatingDockConfig.resetAll();
                     FloatingDockConfig.requestRebuild();
@@ -945,56 +1090,117 @@ public class FloatingDockSettingsActivity extends BaseFragment {
         showDialog(b.create());
     }
 
+    private static boolean validNumber(String key, int value, int[] limits) {
+        return limits != null && value >= limits[0] && value <= limits[1]
+                && (value == 0 || !(key.equals("width_dp") && value < 120
+                || key.equals("height_dp") && value < 40 || key.equals("search_icon_dp") && value < 18));
+    }
+
+    private static int sliderNumber(String key, int value) {
+        if (value <= 0) return value;
+        int minimum = switch (key) {
+            case "width_dp" -> 120;
+            case "height_dp" -> 40;
+            case "search_icon_dp" -> 18;
+            default -> 0;
+        };
+        return Math.max(minimum, value);
+    }
+
     private void showInput(final Row r) {
-        if (getParentActivity() == null) {
-            return;
-        }
+        Context ctx = getParentActivity();
+        if (ctx == null) return;
         if (FloatingDockConfig.COLOR_KEYS.contains(r.key)) {
             editColor(r);
             return;
         }
-        final Context ctx = getParentActivity();
-        final EditText edit = new EditText(ctx);
+        EditText edit = new EditText(ctx);
         boolean number = FloatingDockConfig.defaultValue(r.key) instanceof Integer;
         edit.setInputType(number ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED : InputType.TYPE_CLASS_TEXT);
         edit.setSingleLine(true);
-        edit.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-        edit.setHintTextColor(Theme.getColor(Theme.key_dialogTextHint));
+        edit.setTextColor(getThemedColor(Theme.key_dialogTextBlack));
+        edit.setHintTextColor(getThemedColor(Theme.key_dialogTextHint));
         String current = number ? String.valueOf(FloatingDockConfig.num(r.key)) : FloatingDockConfig.str(r.key);
         edit.setText(current);
-        edit.setSelection(edit.getText().length());
-        FrameLayout box = new FrameLayout(ctx);
-        box.setPadding(AndroidUtilities.dp(22), AndroidUtilities.dp(8), AndroidUtilities.dp(22), 0);
-        box.addView(edit, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        AlertDialog.Builder b = new AlertDialog.Builder(ctx);
-        b.setTitle(r.title);
-        if (r.sub != null) {
-            b.setMessage(r.sub);
+        edit.setSelection(edit.length());
+        LinearLayout box = column();
+        NativeDockPreview preview = number ? new NativeDockPreview(ctx, getResourceProvider()) : null;
+        int[] limits = number ? FloatingDockConfig.limits(r.key) : null;
+        SeekBar slider = number && limits != null ? new SeekBar(ctx) : null;
+        Runnable update = () -> {
+            if (preview == null || slider == null) return;
+            try {
+                int numberValue = Integer.parseInt(edit.getText().toString().trim());
+                if (validNumber(r.key, numberValue, limits)) {
+                    slider.setProgress(numberValue - limits[0]);
+                    preview.setDraft(Map.of(r.key, numberValue));
+                }
+            } catch (NumberFormatException ignored) { }
+        };
+        if (slider != null) {
+            slider.setMax(limits[1] - limits[0]);
+            slider.setContentDescription(r.title);
+            slider.setProgress(FloatingDockConfig.num(r.key) - limits[0]);
+            slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onStartTrackingTouch(SeekBar bar) { }
+                @Override public void onStopTrackingTouch(SeekBar bar) { }
+                @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                    if (!fromUser) return;
+                    edit.setText(String.valueOf(sliderNumber(r.key, progress + limits[0])));
+                    edit.setSelection(edit.length());
+                }
+            });
+            edit.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence value, int start, int before, int count) { }
+                @Override public void afterTextChanged(Editable value) {
+                    preview.removeCallbacks(update);
+                    preview.postDelayed(update, 100);
+                }
+            });
+            box.addView(preview, -1, -2);
+            box.addView(slider, -1, dp(48));
         }
-        b.setView(box);
+        box.addView(edit, -1, -2);
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.setFillViewport(false);
+        scroll.addView(box, -1, -2);
+        AlertDialog.Builder b = new AlertDialog.Builder(ctx, getResourceProvider()).setTitle(r.title).setView(scroll);
+        if (r.sub != null) b.setMessage(r.sub);
         b.setPositiveButton(tr("Сохранить", "Save"), null);
         b.setNegativeButton(tr("Отмена", "Cancel"), null);
+        b.setNeutralButton(tr("По умолчанию", "Default"), null);
         AlertDialog dialog = b.create();
-        dialog.setOnShowListener(d -> dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
+        dialog.setOnShowListener(d -> {
+            dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v -> {
+                edit.setText(String.valueOf(FloatingDockConfig.defaultValue(r.key)));
+                edit.setSelection(edit.length());
+                edit.setError(null);
+            });
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
             String value = edit.getText().toString().trim();
+            Object typed = value;
             if (number) {
-                int[] limits = FloatingDockConfig.limits(r.key);
                 try {
                     int n = Integer.parseInt(value);
-                    if (n < limits[0] || n > limits[1] || n != 0 && (r.key.equals("width_dp") && n < 120
-                            || r.key.equals("height_dp") && n < 40 || r.key.equals("search_icon_dp") && n < 18)) {
-                        throw new NumberFormatException();
-                    }
+                    if (!validNumber(r.key, n, limits)) throw new NumberFormatException();
+                    typed = n;
                 } catch (NumberFormatException invalid) {
-                    edit.setError(r.sub != null ? r.sub : limits[0] + "–" + limits[1]);
+                    edit.setError(r.sub != null ? r.sub : tr("Проверьте значение", "Check the value"));
                     return;
                 }
             }
-            FloatingDockConfig.set(r.key, value);
+            String normalizedLabel = value.replaceAll("\\s+", " ");
+            if (r.key.startsWith("label_") && normalizedLabel.codePointCount(0, normalizedLabel.length()) > 32) {
+                edit.setError(tr("Название должно быть не длиннее 32 символов", "Keep the label to 32 characters"));
+                return;
+            }
+            FloatingDockConfig.set(r.key, typed);
             dialog.dismiss();
             refresh();
-        }));
-        showDialog(dialog);
+            });
+        });
+        showDialog(dialog, dismissed -> { if (preview != null) preview.removeCallbacks(update); });
     }
 
     private void editColor(Row row) {
@@ -1005,9 +1211,15 @@ public class FloatingDockSettingsActivity extends BaseFragment {
         hex.setHint("#RRGGBB");
         hex.setTextColor(getThemedColor(Theme.key_dialogTextBlack));
         hex.setHintTextColor(getThemedColor(Theme.key_dialogTextHint));
+        NativeDockPreview live = new NativeDockPreview(ctx, getResourceProvider());
+        box.addView(live, -1, -2);
         View sample = new View(ctx);
         box.addView(sample, -1, dp(44));
         box.addView(hex, -1, -2);
+        Runnable update = () -> {
+            String value = hex.getText().toString().trim();
+            if (FloatingDockConfig.parseHex(value) != null) live.setDraft(Map.of(row.key, value));
+        };
         String[] labels = {tr("Оттенок", "Hue"), tr("Насыщенность", "Saturation"), tr("Яркость", "Brightness")};
         SeekBar[] sliders = new SeekBar[3];
         float[] hsv = new float[3];
@@ -1041,6 +1253,8 @@ public class FloatingDockSettingsActivity extends BaseFragment {
                 Integer color = FloatingDockConfig.parseHex(text.toString());
                 if (color == null) return;
                 sample.setBackground(FloatingDockStyle.pill(color, dp(16)));
+                live.removeCallbacks(update);
+                live.postDelayed(update, 100);
                 if (writing[0]) return;
                 Color.colorToHSV(color, hsv);
                 for (int i = 0; i < 3; i++) sliders[i].setProgress(Math.round(hsv[i] * (i == 0 ? 1 : 100)));
@@ -1057,14 +1271,16 @@ public class FloatingDockSettingsActivity extends BaseFragment {
                 chip.setContentDescription(value);
                 chip.setBackground(FloatingDockStyle.pill(FloatingDockConfig.parseHex(value), dp(22)));
                 chip.setOnClickListener(v -> hex.setText(value));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(44));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(48));
                 lp.setMarginEnd(dp(6));
                 strip.addView(chip, lp);
             }
             scroll.addView(strip);
             box.addView(scroll, -1, -2);
         }
-        AlertDialog dialog = new AlertDialog.Builder(ctx, getResourceProvider()).setTitle(row.title).setView(box)
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.addView(box, -1, -2);
+        AlertDialog dialog = new AlertDialog.Builder(ctx, getResourceProvider()).setTitle(row.title).setView(scroll)
                 .setPositiveButton(tr("Сохранить", "Save"), null).setNegativeButton(tr("Отмена", "Cancel"), null)
                 .setNeutralButton(tr("Авто", "Auto"), (d, w) -> { FloatingDockConfig.saveColor(row.key, ""); refresh(); }).create();
         dialog.setOnShowListener(d -> dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -1074,7 +1290,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
             dialog.dismiss();
             refresh();
         }));
-        showDialog(dialog);
+        showDialog(dialog, dismissed -> live.removeCallbacks(update));
     }
 
     // ---------------------------------------------------------------- BaseFragment
@@ -1091,7 +1307,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     public View createView(Context context) {
         String[] titles = {tr("Настройки дока", "Dock settings"), tr("Размеры и форма", "Size and shape"),
                 tr("Поиск", "Search"), tr("Цвета", "Colors"), tr("Нажатия и анимация", "Taps and animation"),
-                tr("Названия и значки", "Labels and icons")};
+                tr("Названия и значки", "Labels and icons"), tr("Галерея стилей", "Style gallery")};
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(true);
         actionBar.setTitle(titles[Math.max(0, Math.min(titles.length - 1, page))]);
@@ -1129,9 +1345,69 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     @Override
     public void onResume() {
         super.onResume();
+        if (pendingRowKey != null) {
+            String key = pendingRowKey;
+            pendingRowKey = null;
+            linkedRow.request(() -> {
+                for (int i = 0; i < rows.size(); i++) if (key.equals(rows.get(i).key)) return i;
+                return RecyclerView.NO_POSITION;
+            }, null);
+        }
         linkedRow.resume();
+        openPendingImport();
         if (adapter != null) {
             refresh();
+        }
+    }
+
+    private final class PreviewCard extends LinearLayout {
+        final TextView title, subtitle, action;
+        final NativeDockPreview preview;
+
+        PreviewCard(Context context) {
+            super(context);
+            setOrientation(VERTICAL);
+            setPadding(dp(18), dp(14), dp(18), dp(14));
+            setBackground(FloatingDockStyle.pill(getThemedColor(Theme.key_windowBackgroundWhite), dp(24)));
+            title = new TextView(context);
+            title.setTextSize(20);
+            title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            title.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+            addView(title, -1, -2);
+            subtitle = new TextView(context);
+            subtitle.setTextSize(14);
+            subtitle.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText2));
+            subtitle.setPadding(0, dp(4), 0, dp(8));
+            addView(subtitle, -1, -2);
+            preview = new NativeDockPreview(context, getResourceProvider());
+            addView(preview, -1, -2);
+            action = option(context, "");
+            action.setGravity(Gravity.CENTER);
+            action.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueText));
+            addView(action, -1, -2);
+        }
+
+        void bind(Row row) {
+            if (row.type == T_PREVIEW) {
+                title.setText(tr("Ваш Floating Dock", "Your Floating Dock"));
+                subtitle.setText(tr("Живой вид панели • настройки вступают в силу сразу", "Current dock • changes apply immediately"));
+                preview.setDraft(null);
+                action.setText(tr("Открыть галерею стилей", "Explore styles"));
+                action.setOnClickListener(v -> presentFragment(new FloatingDockSettingsActivity(PAGE_STYLES)));
+                return;
+            }
+            NativeDockPresets.Preset preset = row.preset;
+            title.setText(preset.title());
+            subtitle.setText(preset.description());
+            preview.setDraft(preset.values);
+            boolean selected = preset.matches(FloatingDockConfig.snapshot(false));
+            action.setText(selected ? tr("Применён", "Applied") : tr("Примерить стиль", "Use this style"));
+            action.setEnabled(!selected);
+            action.setOnClickListener(v -> {
+                if (!preset.matches(FloatingDockConfig.snapshot(false))) {
+                    applySections(preset.values, null);
+                }
+            });
         }
     }
 
@@ -1162,6 +1438,10 @@ public class FloatingDockSettingsActivity extends BaseFragment {
         public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
             View view;
             switch (viewType) {
+                case T_PREVIEW:
+                case T_STYLE:
+                    view = new PreviewCard(context);
+                    break;
                 case T_HEADER:
                     view = new HeaderCell(context);
                     view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
@@ -1179,7 +1459,9 @@ public class FloatingDockSettingsActivity extends BaseFragment {
                     view = new TextInfoPrivacyCell(context);
                     break;
             }
-            view.setLayoutParams(new RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT));
+            RecyclerView.LayoutParams layoutParams = new RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT);
+            if (viewType == T_PREVIEW || viewType == T_STYLE) layoutParams.setMargins(dp(12), dp(8), dp(12), dp(8));
+            view.setLayoutParams(layoutParams);
             return new RecyclerListView.Holder(view);
         }
 
@@ -1189,6 +1471,10 @@ public class FloatingDockSettingsActivity extends BaseFragment {
             boolean divider = !listView.hasMaterialSettings() && position + 1 < rows.size() && rows.get(position + 1).type != T_INFO
                     && rows.get(position + 1).type != T_HEADER;
             switch (holder.getItemViewType()) {
+                case T_PREVIEW:
+                case T_STYLE:
+                    ((PreviewCard) holder.itemView).bind(r);
+                    break;
                 case T_HEADER:
                     ((HeaderCell) holder.itemView).setText(r.title);
                     break;

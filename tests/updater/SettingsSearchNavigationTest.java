@@ -11,8 +11,13 @@ public class SettingsSearchNavigationTest {
         Context getParentActivity() { return new Context(); }
         boolean isFinished, finishing;
         int cleared;
-        void clearViews() { cleared++; }
+        int currentAccount=7;
+        int resumes;
+        Object fragmentView;
+        void clearViews() { cleared++; fragmentView=null; }
+        public void onResume() { resumes++; }
         // PRODUCTION_RESET
+        // PRODUCTION_ACCOUNT
     }
     static class SettingsSearchResult {
         final Runnable open;
@@ -32,32 +37,44 @@ public class SettingsSearchNavigationTest {
         void highlightRow(IntSupplier target){target.getAsInt();}
         void highlightRowAfterLayout(IntSupplier target){target.getAsInt();}
     }
-    static class Row { int type; String title, key; Row(int type, String title) { this.type = type; this.title = this.key = title; } }
+    static class Row {
+        int type; String title, key;
+        Row(int type, String title) { this(type,title,title); }
+        Row(int type, String title, String key) { this.type=type; this.title=title; this.key=key; }
+    }
     static class SearchScreen extends BaseFragment {
         static final int T_SWITCH=1,T_VALUE=2,T_ORDER=4;
-        int page;
         final ArrayList<Row> rows=new ArrayList<>();
         final RecyclerListView listView=new RecyclerListView();
         // The current production route delegates to LinkedSettingsRow; a
         // host adapter resolves the supplier then records the requested row.
         final LinkedRow linkedRow=new LinkedRow();
         final class LinkedRow {
+            int requests, resumes;
             void request(IntSupplier supplier,Object callback) {
+                requests++;
                 int target=supplier.getAsInt();
                 if (target!=RecyclerView.NO_POSITION) listView.manager.scrollToPositionWithOffset(target,0);
             }
+            void resume() { resumes++; }
         }
-        void buildRows(){rows.clear();rows.add(new Row(0,"Header"));rows.add(new Row(T_SWITCH,"Switch"));rows.add(new Row(T_VALUE,"Value"));}
+        void buildRows(){rows.clear();rows.add(new Row(0,"Header"));rows.add(new Row(T_SWITCH,"Switch","switch_key"));rows.add(new Row(T_VALUE,"Value","value_key"));}
         String tr(String ru,String en){return en;}
     }
     static class FloatingDockSettingsActivity extends SearchScreen {
-        static final int PAGE_SIZE=1, PAGE_SEARCH=2, PAGE_COLORS=3, PAGE_BEHAVIOR=4, PAGE_LABELS=5;
+        static final int PAGE_MAIN=0, PAGE_SIZE=1, PAGE_SEARCH=2, PAGE_COLORS=3, PAGE_BEHAVIOR=4, PAGE_LABELS=5;
+        final int page;
+        String pendingRowKey;
+        Object adapter;
+        void openPendingImport() {}
+        void refresh() {}
+        // DOCK_LIFECYCLE_PRODUCTION
         // PRODUCTION_DOCK
     }
     static class MaterialSettingsListActivity extends SearchScreen {
         // PRODUCTION_LIST
     }
-    static void verify(SearchScreen screen,ArrayList<SettingsSearchResult> results) {
+    static void verifyLegacyList(SearchScreen screen,ArrayList<SettingsSearchResult> results) {
         if(results.size()!=2)throw new AssertionError("Search must include both actionable rows");
         results.get(0).open.run();
         if(screen.listView.manager.position!=1)throw new AssertionError("First result targets the wrong row");
@@ -67,19 +84,56 @@ public class SettingsSearchNavigationTest {
         if(screen.cleared!=1)throw new AssertionError("Finished views were not cleared before reuse");
         if(screen.listView.manager.position!=2)throw new AssertionError("Repeated search targets the wrong row");
     }
+    static FloatingDockSettingsActivity openDock(ArrayList<SettingsSearchResult> results, int resultIndex,
+                   List<BaseFragment> presented, FloatingDockSettingsActivity index, String key, int account) {
+        int previous=presented.size();
+        results.get(resultIndex).open.run();
+        if(presented.size()!=previous+1)throw new AssertionError("Search did not present exactly one screen");
+        if(!(presented.get(previous) instanceof FloatingDockSettingsActivity dock))throw new AssertionError("Search did not present a native dock screen");
+        if(dock==index || presented.subList(0,previous).contains(dock))throw new AssertionError("Search reused an existing dock screen");
+        if(dock.page!=index.page || !key.equals(dock.pendingRowKey))throw new AssertionError("Search opened the wrong page or row key");
+        if(dock.getCurrentAccount()!=account)throw new AssertionError("Search lost the current account");
+        if(dock.listView.manager.position!=RecyclerView.NO_POSITION)throw new AssertionError("Search scrolled before the target view was created");
+        dock.buildRows();
+        // Give the fresh screen different row positions than the index to prove
+        // that the live key is resolved instead of reusing a captured index.
+        dock.rows.add(1,new Row(0,"New header"));
+        var target=dock.rows.stream().filter(row->key.equals(row.key)).findFirst().orElseThrow();
+        dock.onResume();
+        if(dock.listView.manager.position!=dock.rows.indexOf(target))throw new AssertionError("Resumed dock did not focus the live matching row");
+        if(dock.pendingRowKey!=null || dock.linkedRow.requests!=1 || dock.linkedRow.resumes!=1 || dock.resumes!=1)throw new AssertionError("Pending dock route not consumed exactly once on resume");
+        dock.listView.manager.position=0;
+        dock.onResume();
+        if(dock.listView.manager.position!=0 || dock.linkedRow.requests!=1 || dock.linkedRow.resumes!=2 || dock.resumes!=2)throw new AssertionError("Subsequent resume repeated the search scroll");
+        return dock;
+    }
     public static void main(String[] args) {
-        Callback callback=screen->{if(screen.isFinished||screen.finishing)throw new AssertionError("Search presented a finished fragment");};
+        List<BaseFragment> presented=new ArrayList<>();
+        Callback callback=screen->{
+            if(screen.isFinished||screen.finishing)throw new AssertionError("Search presented a finished fragment");
+            screen.fragmentView=new Object();
+            presented.add(screen);
+        };
         ArrayList<SettingsSearchResult> dockResults=new ArrayList<>(),listResults=new ArrayList<>();
-        FloatingDockSettingsActivity dock=new FloatingDockSettingsActivity();dock.addSearchResults(dockResults,callback);verify(dock,dockResults);
+        FloatingDockSettingsActivity dock=new FloatingDockSettingsActivity();
+        dock.addSearchResults(dockResults,callback);
+        if(dockResults.size()!=2)throw new AssertionError("Search must include both actionable dock rows");
+        var first=openDock(dockResults,0,presented,dock,"switch_key",7);
+        first.isFinished=first.finishing=true;
+        dock.isFinished=dock.finishing=true;
         LaunchActivity.fragment = new BaseFragment();
-        dock.page = FloatingDockSettingsActivity.PAGE_SEARCH;
+        LaunchActivity.fragment.setCurrentAccount(17);
+        var second=openDock(dockResults,1,presented,dock,"value_key",17);
+        if(!dock.isFinished || !dock.finishing || dock.cleared!=0 || !first.isFinished || !first.finishing || first.cleared!=0)
+            throw new AssertionError("Search mutated a finished dock fragment instead of replacing it");
+        second.isFinished=second.finishing=true;
+        LaunchActivity.fragment.setCurrentAccount(23);
+        openDock(dockResults,0,presented,dock,"switch_key",23);
+        FloatingDockSettingsActivity searchPage=new FloatingDockSettingsActivity(FloatingDockSettingsActivity.PAGE_SEARCH);
         dockResults.clear();
-        dock.addSearchResults(dockResults, callback);
-        dockResults.get(1).open.run();
-        if (dock.listView.manager.position != 2) {
-            throw new AssertionError("Search did not highlight the native dock setting");
-        }
-        MaterialSettingsListActivity list=new MaterialSettingsListActivity();list.addSearchResults(listResults,callback);verify(list,listResults);
+        searchPage.addSearchResults(dockResults, callback);
+        openDock(dockResults,1,presented,searchPage,"value_key",23);
+        MaterialSettingsListActivity list=new MaterialSettingsListActivity();list.addSearchResults(listResults,callback);verifyLegacyList(list,listResults);
         System.out.println("Repeated settings search navigation: all checks passed");
     }
 }

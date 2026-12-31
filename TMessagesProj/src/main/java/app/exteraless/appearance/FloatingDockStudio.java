@@ -7,9 +7,6 @@ import android.net.Uri;
 import androidx.annotation.Keep;
 import androidx.core.content.FileProvider;
 
-import com.chaquo.python.PyObject;
-import com.chaquo.python.Python;
-
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
@@ -21,75 +18,65 @@ import app.exteraless.settings.FloatingDockSettingsActivity;
 import java.io.File;
 import java.io.IOException;
 import java.util.Locale;
-import java.util.function.Consumer;
-
-import app.exteraless.plugins.PythonPluginsEngine;
 
 /** Entry points for the built-in editor. Navigation and live settings stay in the Android client. */
 @Keep
 public final class FloatingDockStudio {
-    private static PyObject module;
-
     private FloatingDockStudio() { }
+
+    private static BaseFragment owner(Activity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return null;
+        BaseFragment fragment = LaunchActivity.getLastFragment();
+        return fragment != null && !fragment.isFinished && fragment.getParentActivity() == activity ? fragment : null;
+    }
+
+    private static boolean present(Activity activity, FloatingDockSettingsActivity target) {
+        BaseFragment fragment = owner(activity);
+        if (fragment == null) return false;
+        target.setCurrentAccount(fragment.getCurrentAccount());
+        return fragment.presentFragment(target);
+    }
 
     public static void open(Context context, String page, String key, Runnable fallback) {
         Activity activity = context == null ? null : AndroidUtilities.findActivity(context);
-        if (activity == null) {
-            if (fallback != null) fallback.run();
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        if ("buttons".equals(page) && key == null) {
+            BaseFragment fragment = owner(activity);
+            FloatingDockEditor.show(activity, fragment == null ? null : fragment.getResourceProvider());
             return;
         }
-        run(activity, studio -> {
-            if (!studio.callAttr("show", activity, page, key).toBoolean() && fallback != null) {
-                fallback.run();
-            }
-        }, fallback);
+        try {
+            FloatingDockSettingsActivity target = new FloatingDockSettingsActivity(
+                    FloatingDockSettingsActivity.pageForStudioRoute(page), key);
+            if (present(activity, target)) return;
+        } catch (RuntimeException error) {
+            FileLog.e(error);
+        }
+        if (fallback != null) fallback.run();
     }
 
     public static boolean openFile(Activity activity, File file, String name) {
-        if (activity == null || name == null || !name.toLowerCase(Locale.ROOT).endsWith(".fdock")) return false;
-        BaseFragment fragment = LaunchActivity.getLastFragment();
-        if (fragment == null || fragment.isFinished || fragment.getParentActivity() != activity) return false;
-        FloatingDockSettingsActivity settings = new FloatingDockSettingsActivity(file);
-        settings.setCurrentAccount(fragment.getCurrentAccount());
-        return fragment.presentFragment(settings);
-    }
-
-    private static void run(Activity activity, Consumer<PyObject> callback, Runnable fallback) {
-        PythonPluginsEngine.getInstance().ensureStarted(activity.getApplicationContext(), ready ->
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (activity.isFinishing() || activity.isDestroyed()) return;
-                    try {
-                        if (!ready) throw new IllegalStateException("Python runtime unavailable");
-                        if (module == null) module = Python.getInstance().getModule("floating_dock_studio");
-                        callback.accept(module);
-                    } catch (Exception e) {
-                        FileLog.e(e);
-                        if (fallback != null) {
-                            fallback.run();
-                        } else {
-                            new AlertDialog.Builder(activity)
-                                    .setTitle("Floating Dock")
-                                    .setMessage(FloatingDockConfig.tr("Не удалось открыть настройки панели.", "The dock settings could not be opened."))
-                                    .setPositiveButton(FloatingDockConfig.tr("Закрыть", "Close"), null).show();
-                        }
-                    }
-                }));
-    }
-
-    public static void close(Activity activity) {
-        if (module == null) return;
+        if (activity == null || activity.isFinishing() || activity.isDestroyed() || file == null || name == null
+                || !name.toLowerCase(Locale.ROOT).endsWith(".fdock")) return false;
         try {
-            module.callAttr("close", activity);
-        } catch (Exception e) {
-            FileLog.e(e);
+            if (present(activity, FloatingDockSettingsActivity.forImport(file, name))) return true;
+        } catch (RuntimeException error) {
+            FileLog.e(error);
         }
+        new AlertDialog.Builder(activity).setTitle("Floating Dock")
+                .setMessage(FloatingDockConfig.tr("Не удалось открыть настройки панели.", "The dock settings could not be opened."))
+                .setPositiveButton(FloatingDockConfig.tr("Закрыть", "Close"), null).show();
+        return true;
     }
+
+    // The native fragment owns its lifecycle; retain the old bridge entry for binary compatibility.
+    public static void close(Activity activity) { }
 
     public static String settingsJson() {
         return new org.json.JSONObject(FloatingDockConfig.snapshot(false)).toString();
     }
 
-    /** The Python Studio's draft uses the exact native palette without applying settings. */
+    /** Compatibility bridge: read the native palette without applying settings. */
     public static String paletteJson(String values) {
         java.util.Map<String, Object> draft = FloatingDockConfig.parseJson(
                 "{\"plugin\":\"floatingdock\",\"schema\":1,\"settings\":" + values + "}");

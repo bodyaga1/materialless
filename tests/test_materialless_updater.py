@@ -545,11 +545,15 @@ public class SaveHeaderTest {
         self.run_java("SettingsSearchTest", harness.replace("// PRODUCTION_TITLES", source[start:end]))
 
     def test_search_results_can_reopen_finished_settings(self):
+        from java_source import java_block
         harness = (ROOT / "tests/updater/SettingsSearchNavigationTest.java").read_text(encoding="utf-8")
         fragment = (JAVA / "org/telegram/ui/ActionBar/BaseFragment.java").read_text(encoding="utf-8")
         start = fragment.index("    public void resetFragment()")
         end = fragment.index("    public void setResourceProvider(", start)
         harness = harness.replace("// PRODUCTION_RESET", fragment[start:end])
+        harness = harness.replace("// PRODUCTION_ACCOUNT", "\n".join(java_block(fragment, sig) for sig in (
+            "public void setCurrentAccount(int account)", "public int getCurrentAccount()",
+        )))
         for marker, name in (("DOCK", "FloatingDockSettingsActivity"), ("LIST", "MaterialSettingsListActivity")):
             source = (JAVA / f"app/exteraless/settings/{name}.java").read_text(encoding="utf-8")
             start = source.index("    public void addSearchResults(")
@@ -559,6 +563,13 @@ public class SaveHeaderTest {
             method = method.replace("org.telegram.ui.LaunchActivity", "LaunchActivity")
             method = method.replace("app.exteraless.appearance.FloatingDockStudio", "FloatingDockStudio")
             harness = harness.replace(f"// PRODUCTION_{marker}", method)
+            if marker == "DOCK":
+                harness = harness.replace("// DOCK_LIFECYCLE_PRODUCTION", "\n".join(java_block(source, sig) for sig in (
+                    "public FloatingDockSettingsActivity()",
+                    "public FloatingDockSettingsActivity(int page)",
+                    "public FloatingDockSettingsActivity(int page, String key)",
+                    "public void onResume()",
+                )))
         self.run_java("SettingsSearchNavigationTest", harness)
 
     def test_section_animation_header_is_hosted_outside_the_scroll_view(self):

@@ -60,7 +60,7 @@ jobs:
           INPUT_BETA: ${{ inputs.beta }}
           INPUT_PUBLISH: ${{ inputs.publish }}
           INPUT_BETA_BASE: ${{ inputs.beta_base }}
-          SKIP_PUBLISH: ${{ contains(github.event.head_commit.message, '[skip publish]') }}
+          SKIP_PUBLISH: ${{ startsWith(github.ref_name, 'closed-beta/') || contains(github.event.head_commit.message, '[skip publish]') }}
         run: python3 .github/scripts/release_channel.py
       - name: Set up JDK
         uses: actions/setup-java@v5
@@ -103,7 +103,7 @@ jobs:
       - name: Restore signing key
         env:
           RELEASE_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE }}
-          REQUIRE_RELEASE_SIGNING: ${{ steps.release.outputs.publish == 'true' }}
+          REQUIRE_RELEASE_SIGNING: ${{ startsWith(github.ref_name, 'closed-beta/') || steps.release.outputs.publish == 'true' }}
         run: |
           if [ -n "$RELEASE_KEYSTORE" ]; then
             echo "$RELEASE_KEYSTORE" | base64 -d > TMessagesProj/release.keystore
@@ -117,9 +117,9 @@ jobs:
       - name: Release Build
         id: release_build_step
         env:
-          REQUIRE_RELEASE_SIGNING: ${{ steps.release.outputs.publish == 'true' }}
+          REQUIRE_RELEASE_SIGNING: ${{ startsWith(github.ref_name, 'closed-beta/') || steps.release.outputs.publish == 'true' }}
           BUILD_VERSION_BASE: ${{ steps.release.outputs.version_base }}
-          BUILD_VERSION_SUFFIX: ${{ steps.release.outputs.version_suffix }}
+          BUILD_VERSION_SUFFIX: ${{ startsWith(github.ref_name, 'closed-beta/') && '-beta.1-closed.1' || steps.release.outputs.version_suffix }}
           MATERIALLESS_ACTIVE_INSTALLS_URL: ${{ (github.repository == 'bodyaga1/materialless' && steps.release.outputs.publish == 'true') && (vars.MATERIALLESS_ACTIVE_INSTALLS_URL || 'https://materialless-active-installs.bonanalama.workers.dev') || '' }}
         run: |
           export LOCAL_PROPERTIES="${{ secrets.LOCAL_PROPERTIES }}"
@@ -127,6 +127,32 @@ jobs:
           export BUILD_TIMESTAMP=$(date +%s)
           echo "build_timestamp=$BUILD_TIMESTAMP" >> "$GITHUB_OUTPUT"
           ./gradlew TMessagesProj:assembleRelease TMessagesProj:writeReleaseMetadata
+      - name: Verify closed beta APK and signing continuity
+        if: ${{ startsWith(github.ref_name, 'closed-beta/') }}
+        env:
+          PUBLISH: ${{ steps.release.outputs.publish }}
+        run: |
+          test "$PUBLISH" = false
+          set -euo pipefail
+          previous="$RUNNER_TEMP/previous-beta.apk"
+          curl --fail --silent --show-error --location --retry 3 'https://github.com/bodyaga1/materialless/releases/download/1.9.5-beta.1/materialless-v1.9.5-beta.1-af1c800-1392.apk' --output "$previous"
+          printf '%s  %s\n' '8240e7aee759b9561b7b40837e8931966379cf0e345ddfd362c81ee9c217bbdf' "$previous" | sha256sum --check --status
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          expected="$($apksigner verify --print-certs "$previous" | grep 'certificate SHA-256 digest:' | sort)"
+          test -n "$expected"
+          shopt -s nullglob
+          apks=(TMessagesProj/build/outputs/apk/release/materialless-*.apk)
+          test "${#apks[@]}" = 1
+          for apk in "${apks[@]}"; do
+            actual="$($apksigner verify --print-certs "$apk" | grep 'certificate SHA-256 digest:' | sort)"
+            test "$actual" = "$expected"
+            package="$($aapt dump badging "$apk" | grep '^package:')"
+            printf '%s\n' "$package"
+            grep -q "versionCode='1392'" <<< "$package"
+            grep -q "versionName='1.9.5-beta.1-closed.1-" <<< "$package"
+            sha256sum "$apk"
+          done
       - name: Upload release APK
         uses: actions/upload-artifact@v7
         with:
