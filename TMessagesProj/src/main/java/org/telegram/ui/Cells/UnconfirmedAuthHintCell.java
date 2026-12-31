@@ -50,10 +50,12 @@ import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 
 import java.util.ArrayList;
 
+import app.exteraless.appearance.ChatHeaderUiHelper;
 import app.exteraless.settingslist.ExpressiveStyle;
 
 public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colorable {
 
+    private final Theme.ResourcesProvider resourcesProvider;
     private final LinearLayout linearLayout;
     private final ImageView securityIcon;
     private final TextView titleTextView;
@@ -62,8 +64,9 @@ public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colora
     private final TextViewWithLoading yesButton;
     private final TextViewWithLoading noButton;
 
-    public UnconfirmedAuthHintCell(Context context) {
+    public UnconfirmedAuthHintCell(Context context, Theme.ResourcesProvider resourcesProvider) {
         super(context);
+        this.resourcesProvider = resourcesProvider;
 
         setClickable(true);
 
@@ -206,12 +209,15 @@ public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colora
         if (titleTextView == null || messageTextView == null || yesButton == null || noButton == null) {
             return;
         }
-        int title = Theme.getColor(Theme.key_dialogTextBlack);
-        int surface = ExpressiveStyle.mix(Theme.getColor(Theme.key_dialogBackground), title, .06f);
-        int message = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
-        int confirmFill = Theme.getColor(Theme.key_featuredStickers_addButton);
+        int surface = ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider) | 0xff000000;
+        int title = Theme.getColor(Theme.key_telegram_color_dialogsLogo, resourcesProvider) | 0xff000000;
+        if (androidx.core.graphics.ColorUtils.calculateContrast(title, surface) < 4.5) {
+            title = ExpressiveStyle.ink(surface);
+        }
+        int message = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider);
+        int confirmFill = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
         int confirmInk = ExpressiveStyle.ink(confirmFill);
-        int danger = Theme.getColor(Theme.key_text_RedBold);
+        int danger = Theme.getColor(Theme.key_text_RedBold, resourcesProvider);
         int denyFill = ExpressiveStyle.actionSurface(surface, danger, danger);
         int denyInk = androidx.core.graphics.ColorUtils.calculateContrast(danger | 0xff000000, denyFill) >= 4.5
                 ? danger : ExpressiveStyle.ink(denyFill);

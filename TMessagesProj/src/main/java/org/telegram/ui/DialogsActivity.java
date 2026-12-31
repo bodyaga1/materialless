@@ -6840,8 +6840,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         if (isVisible) {
             if (authHintCell == null) {
-                authHintCell = new UnconfirmedAuthHintCell(getContext());
+                authHintCell = new UnconfirmedAuthHintCell(getContext(), resourceProvider);
                 topPanelLayout.addView(authHintCell);
+                // Pending security confirmations sit directly below the folder tabs.
+                topPanelLayout.setPriority(authHintCell, -1);
             }
             authHintCell.set(DialogsActivity.this, currentAccount);
         }
@@ -13428,7 +13430,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             SimpleThemeDescription.add(arrayList, dialogsHintCell::updateColors, Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhiteBlackText, Theme.key_windowBackgroundWhiteGrayText);
         }
         if (authHintCell != null) {
-            SimpleThemeDescription.add(arrayList, authHintCell::updateColors, Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhiteBlackText, Theme.key_windowBackgroundWhiteGrayText, Theme.key_windowBackgroundWhiteValueText, Theme.key_text_RedBold);
+            SimpleThemeDescription.add(arrayList, authHintCell::updateColors,
+                    Theme.key_chat_messagePanelBackground, Theme.key_telegram_color_dialogsLogo,
+                    Theme.key_windowBackgroundWhiteGrayText, Theme.key_featuredStickers_addButton, Theme.key_text_RedBold);
         }
         if (activeGiftAuctionsHintCell != null) {
             SimpleThemeDescription.add(arrayList, activeGiftAuctionsHintCell::updateColors, Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhiteBlackText, Theme.key_windowBackgroundWhiteGrayText, Theme.key_windowBackgroundWhiteValueText, Theme.key_text_RedBold);

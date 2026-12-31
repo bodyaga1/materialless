@@ -12,7 +12,7 @@ SOURCE = (APP / "java/org/telegram/ui/Cells/UnconfirmedAuthHintCell.java").read_
 
 
 def test_compact_layout_preserves_actions_and_untruncated_identity():
-    constructor = java_block(SOURCE, "public UnconfirmedAuthHintCell(Context context)")
+    constructor = java_block(SOURCE, "public UnconfirmedAuthHintCell(Context context, Theme.ResourcesProvider resourcesProvider)")
     assert "header.addView(securityIcon" in constructor
     assert "header.addView(details, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f))" in constructor
     assert "details.addView(titleTextView" in constructor and "details.addView(messageTextView" in constructor
@@ -68,3 +68,18 @@ public class LoginBannerTest {
     (tmp_path / "LoginBannerTest.java").write_text(harness)
     subprocess.run(["javac", "LoginBannerTest.java"], cwd=tmp_path, check=True)
     subprocess.run(["java", "LoginBannerTest"], cwd=tmp_path, check=True)
+
+
+def test_security_banner_is_first_under_folders_and_uses_header_palette():
+    dialogs = (APP / "java/org/telegram/ui/DialogsActivity.java").read_text()
+    visibility = java_block(dialogs, "private void checkUnconfirmedAuthHintCellVisibility()")
+    assert "topPanelLayout.addView(authHintCell)" in visibility
+    assert "topPanelLayout.setPriority(authHintCell, -1)" in visibility
+    position = java_block(dialogs, "private void updateContextViewPosition()")
+    assert position.index("totalOffset += filtersTabHeight") < position.index("topPanelLayout.setTranslationY")
+    panel = (APP / "java/org/telegram/ui/Components/AnimatedLinearLayout.java").read_text()
+    assert "Comparator.comparingDouble((Holder it) -> it.priority)" in panel
+    colors = java_block(SOURCE, "public void updateColors()")
+    assert "ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider)" in colors
+    assert "Theme.key_dialogBackground" not in colors
+    assert "Theme.key_chat_messagePanelBackground, Theme.key_telegram_color_dialogsLogo" in dialogs
