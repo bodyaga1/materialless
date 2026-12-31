@@ -102,6 +102,7 @@ public class SettingsNavigationTest {
         static final String EXPRESSIVE_SETTINGS="expressive",INPUT_PLATE="input",INPUT_PLATE_BLUR="blur",HEADER_PLATE="header",HIDE_SHORTCUTS="shortcuts",UNLINKED_STICKERS="unlinked",IN_APP="notifications",HIDE_UNUSED_SETTINGS="unused",HIDE_VIA_BOT="via_bot";
         static final Map<String,Boolean> values=new HashMap<>();
         static boolean bool(String k){return values.getOrDefault(k,false);}
+        static boolean bool(String k,boolean fallback){return values.getOrDefault(k,fallback);}
         static final String LARGE_CARDS="large_cards", SCROLL_BLUR_STRENGTH="scroll_blur_strength", PLATE_STYLE="plate_style", SPLASH_SPEED="splash_speed";
         static void setBool(String k,boolean v){values.put(k,v);if(k.equals(LARGE_CARDS))large=v;}
         static void setInt(String k,int v){if(k.equals(SCROLL_BLUR_STRENGTH))blur=v;else if(k.equals(PLATE_STYLE))style=v;else if(k.equals(SPLASH_SPEED))splash=v;else throw new AssertionError(k);}
@@ -177,6 +178,8 @@ public class SettingsNavigationTest {
     }
     static class QuickStickersSettingsActivity extends Fragment {}
     static class InAppNotificationsSettingsActivity extends Fragment {}
+    static class LocalRoundVideoShape { static int selected(){return 0;} }
+    static class LiveUpdates { static final String PREF_KEY="live_updates"; static int changes; static void onPreferenceChanged(){changes++;} }
     static class OpenExteraGeneralActivity extends Fragment { String row;void scrollToRow(String k,Object o){row=k;} }
     static class OpenExteraGlyphActivity extends Fragment {}
     static class OpenExteraAyuMomentsActivity extends Fragment {}
@@ -233,6 +236,8 @@ public class SettingsNavigationTest {
         void choosePublicProfileDesign(){} String publicDesignSubtitle(){return "Off";}
         void chooseSplashStyle(){}
         void chooseLongRoundDuration(boolean minutes){}
+        int roundShapeChoiceOpened;
+        void chooseLocalRoundVideoShape(){roundShapeChoiceOpened++;}
         void showRestartHint(){}
         void toggleRedesigns(){BuiltInFeatures.setBool(BuiltInFeatures.MATERIALLESS_REDESIGNS,!BuiltInFeatures.redesignsEnabled());refreshDesign();}
         int avatarChoiceOpen;
@@ -684,6 +689,14 @@ public class SettingsNavigationTest {
         expect(chats.open("media").page==OpenExteraChatsActivity.SCREEN_MEDIA,"media route opens its own page");
         expect(chats.open("menus").page==OpenExteraChatsActivity.SCREEN_MENUS,"menu route opens its own page");
         expect(chats.open("hiding").page==OpenExteraChatsActivity.SCREEN_HIDING,"hidden elements open their own page");
+        expect(chats.find("localRoundVideoShape").subtitle.equals("Circle · Local only"),"round-video shape default and scope");
+        chats.open("localRoundVideoShape");
+        expect(chats.roundShapeChoiceOpened==1,"local video shapes open the picker");
+        expect(!notifications.find("liveUpdates").checked.getAsBoolean(),"Live Updates opt-in default off");
+        notifications.open("liveUpdates");
+        expect(notifications.find("liveUpdates").checked.getAsBoolean() && LiveUpdates.changes==1,"Live Updates switch applies and refreshes");
+        notifications.open("liveUpdates");
+        expect(!notifications.find("liveUpdates").checked.getAsBoolean() && LiveUpdates.changes==2,"Live Updates switch turns off");
         expect(notifications.open("pushServiceType") instanceof OpenExteraGeneralActivity,"push settings open general options");
         expect("pushServiceType".equals(((OpenExteraGeneralActivity)notifications.opened).row),"push settings highlight the right row");
         appearance.find("expressiveSettings").action.run();

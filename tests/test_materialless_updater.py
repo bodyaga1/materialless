@@ -588,7 +588,7 @@ public class SaveHeaderTest {
         for name in ("private static String musicPlayerStyleTitle(", "private static String[] musicPlayerStyleNames(",
                      "private void showInterfaceChoice(", "private void chooseMusicPlayerStyle(", "private void chooseCardSize(",
                      "private void chooseScrollBlurStrength(", "private void choosePlateStyle(", "private void chooseSplashSpeed(",
-                     "private static String longRoundMinuteLabel("):
+                     "private static String longRoundMinuteLabel(", "private String[] localRoundVideoShapeNames("):
             rows += java_block(source, name)
         rows = rows.replace("getParentLayout()", "layout()")
         harness = (ROOT / "tests/updater/SettingsNavigationTest.java").read_text(encoding="utf-8")
@@ -636,6 +636,8 @@ public class AlertsCreator {
             rows = rows.replace("app.exteraless.appearance.LaunchAnimationPicker", "LaunchAnimationPicker")
             rows = rows.replace("app.exteraless.appearance.MaterialMotion", "MaterialMotion")
             rows = rows.replace("app.exteraless.camera.LongRoundConfig", "LongRoundConfig")
+            rows = rows.replace("app.exteraless.camera.LocalRoundVideoShape", "LocalRoundVideoShape")
+            rows = rows.replace("app.exteraless.notifications.LiveUpdates", "LiveUpdates")
             rows = rows.replace("app.exteraless.badges.SupporterSheet", "SupporterSheet")
             rows = rows.replace("app.exteraless.badges.SealCollectionActivity", "SealCollectionActivity")
             harness = harness.replace("static class Fragment {", "static class PluginManager extends Fragment {}\n    static class Fragment {")
