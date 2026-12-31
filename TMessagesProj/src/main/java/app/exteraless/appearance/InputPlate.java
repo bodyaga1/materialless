@@ -193,7 +193,7 @@ public final class InputPlate {
 
     // Story viewers own their reply shape, controls and keyboard animation. Never
     // let the chat plate reposition their native composer or draw a second footer.
-    private static boolean supports(ChatActivityEnterView view) {
+    public static boolean supports(ChatActivityEnterView view) {
         return enabled() && view != null && !view.isStories && !view.hasForwardPlateInParent();
     }
 

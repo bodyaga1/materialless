@@ -17222,7 +17222,13 @@ public class ChatActivityEnterView extends FrameLayout implements
     private static final float ICON_GLYPH_A = .70f, ICON_HINT_A = .54f, ICON_TINT_K = .20f;
 
     private void checkIosIconVibrant() {
-        final boolean on = Build.VERSION.SDK_INT >= 29 && (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark());
+        // The upstream SRC_IN + PLUS hardware layer recolors the whole View, not just
+        // its glyph. Materialless puts opaque circles directly on these buttons, so the
+        // layer fills the emoji/attach silhouettes with one color and erases their glyphs.
+        // Leave Materialless's existing theme-aware drawable tint in control.
+        final boolean on = Build.VERSION.SDK_INT >= 29
+                && !app.exteraless.appearance.InputPlate.supports(this)
+                && (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark());
         if (on) {
             if (iosIconLayerPaint == null) iosIconLayerPaint = new Paint();
             if (iosHintLayerPaint == null) iosHintLayerPaint = new Paint();
