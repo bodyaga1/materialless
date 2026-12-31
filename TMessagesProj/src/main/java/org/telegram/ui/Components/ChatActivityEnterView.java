@@ -1477,7 +1477,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                     onFinishInitCameraRunnable.run();
                 }
                 if (!recordingAudioVideo) {
-                    recordingAudioVideo = true;
+                    setRecordingAudioVideo(true);
                     updateRecordInterface(RECORD_STATE_ENTER, true);
                     if (recordCircle != null) {
                         recordCircle.showWaves(false, false);
@@ -1514,7 +1514,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 startedDraggingX = -1;
                 TL_stories.StoryItem storyItem = delegate != null ? delegate.getReplyToStory() : null;
                 MediaController.getInstance().startRecording(currentAccount, dialog_id, replyingMessageObject, getThreadMessage(), storyItem, recordingGuid, true, parentFragment != null ? parentFragment.getMessageChatSendParams() : null, getSendMonoForumPeerId(), getSendMessageSuggestionParams());
-                recordingAudioVideo = true;
+                setRecordingAudioVideo(true);
                 updateRecordInterface(RECORD_STATE_ENTER, true);
                 if (recordTimerView != null) {
                     recordTimerView.start(0);
@@ -4956,7 +4956,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                                 delegate.needStartRecordAudio(0);
                             }
                             if (!NekoConfig.confirmAVMessage.Bool()) {
-                                recordingAudioVideo = false;
+                                setRecordingAudioVideo(false);
                                 messageTransitionIsRunning = false;
                                 AndroidUtilities.runOnUIThread(moveToSendStateRunnable = () -> {
                                     moveToSendStateRunnable = null;
@@ -5008,6 +5008,16 @@ public class ChatActivityEnterView extends FrameLayout implements
                         startDictationFromRecording();
                         return true;
                     }
+                    // Android may take the right-edge gesture away from the
+                    // idle microphone. A cancelled press is not a tap (do not
+                    // start recording later, switch modes, vibrate or send).
+                    if (motionEvent.getAction() == MotionEvent.ACTION_CANCEL && !recordingAudioVideo) {
+                        AndroidUtilities.cancelRunOnUIThread(recordAudioVideoRunnable);
+                        recordAudioVideoRunnableStarted = false;
+                        calledRecordRunnable = false;
+                        startedDraggingX = -1;
+                        return true;
+                    }
                     if (motionEvent.getAction() == MotionEvent.ACTION_CANCEL && recordingAudioVideo) {
                         if (slideToCancelProgress < 0.7f) {
                             if (hasRecordVideo && isInVideoMode()) {
@@ -5020,7 +5030,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                                 MediaController.getInstance().stopRecording(0, false, 0, voiceOnce, 0);
                             }
                             millisecondsRecorded = 0;
-                            recordingAudioVideo = false;
+                            setRecordingAudioVideo(false);
                             updateRecordInterface(RECORD_STATE_CANCEL_BY_GESTURE, true);
                         } else {
                             sendButtonVisible = true;
@@ -5051,7 +5061,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                             MediaController.getInstance().stopRecording(0, false, 0, voiceOnce, 0);
                         }
                         millisecondsRecorded = 0;
-                        recordingAudioVideo = false;
+                        setRecordingAudioVideo(false);
                         updateRecordInterface(RECORD_STATE_CANCEL_BY_GESTURE, true);
                     } else {
                         if (recordAudioVideoRunnableStarted) {
@@ -5111,7 +5121,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                                 MediaController.getInstance().stopRecording(NekoConfig.confirmAVMessage.Bool() ? 2 : isInScheduleMode() ? 3 : 1, true, 0, voiceOnce, 0);
                             }
                             if (!NekoConfig.confirmAVMessage.Bool()) {
-                                recordingAudioVideo = false;
+                                setRecordingAudioVideo(false);
                                 messageTransitionIsRunning = false;
                                 AndroidUtilities.runOnUIThread(moveToSendStateRunnable = () -> {
                                     moveToSendStateRunnable = null;
@@ -5170,7 +5180,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                             delegate.needStartRecordAudio(0);
                             MediaController.getInstance().stopRecording(0, false, 0, voiceOnce, 0);
                         }
-                        recordingAudioVideo = false;
+                        setRecordingAudioVideo(false);
                         updateRecordInterface(RECORD_STATE_CANCEL_BY_GESTURE, true);
                     }
                     return true;
@@ -5240,7 +5250,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                             MediaController.getInstance().stopRecording(isInScheduleMode() ? 3 : 1, true, 0, voiceOnce, 0);
                             delegate.needStartRecordAudio(0);
                         }
-                        recordingAudioVideo = false;
+                        setRecordingAudioVideo(false);
                         updateRecordInterface(RECORD_STATE_SENDING, true);
                     }
                     return;
@@ -10611,6 +10621,17 @@ public class ChatActivityEnterView extends FrameLayout implements
         return true;
     }
 
+    private void setRecordingAudioVideo(boolean recording) {
+        if (recordingAudioVideo == recording) return;
+        recordingAudioVideo = recording;
+        if (parentFragment != null) parentFragment.onRecordGestureOwnershipChanged(this);
+    }
+
+    /** Idle/transition-only controls must not block Android's own back gesture. */
+    public boolean ownsRecordingGestureExclusion() {
+        return recordingAudioVideo;
+    }
+
     public boolean isRecordingAudioVideo() {
         return recordingAudioVideo || (runningAnimationAudio != null && runningAnimationAudio.isRunning()) && !recordIsCanceled;
     }
@@ -10739,7 +10760,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         delegate.needStartRecordVideo(NekoConfig.confirmAVMessage.Bool() ? 3 : 1, true, 0, 0, voiceOnce ? 0x7FFFFFFF : 0, effectId, 0);
         sendButton.setEffect(effectId = 0);
         if (!NekoConfig.confirmAVMessage.Bool()) {
-            recordingAudioVideo = false;
+            setRecordingAudioVideo(false);
             messageTransitionIsRunning = false;
             AndroidUtilities.runOnUIThread(moveToSendStateRunnable = () -> {
                 moveToSendStateRunnable = null;
@@ -10781,7 +10802,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
         // the new view didn't run recordAudioVideoRunnable: without this the record button ignores the send tap
         calledRecordRunnable = true;
-        recordingAudioVideo = true;
+        setRecordingAudioVideo(true);
         if (delegate != null) {
             delegate.needStartRecordAudio(1);
         }
@@ -11983,7 +12004,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     private void startDictRecording() {
         dictSetPaused(false, false);
         startedDraggingX = -1;
-        recordingAudioVideo = true;
+        setRecordingAudioVideo(true);
         updateRecordInterface(RECORD_STATE_ENTER, true);
         dictPinRecordPanel();
         if (recordCircle != null) recordCircle.showWaves(true, true);
@@ -11995,7 +12016,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     /** the recording UI goes quietly (no trash, as when dictation takes a recording over) */
     private void dictRecordingEndUi() {
         if (!recordingAudioVideo && (recordCircle == null || !recordCircle.isSendButtonVisible())) return;
-        recordingAudioVideo = false;
+        setRecordingAudioVideo(false);
         millisecondsRecorded = 0;
         dictCancelling = true;
         try {
@@ -12190,7 +12211,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             dictation.finishAll();
         }
         if (recordingAudioVideo) {
-            recordingAudioVideo = false;
+            setRecordingAudioVideo(false);
             millisecondsRecorded = 0;
             updateRecordInterface(RECORD_STATE_CANCEL, true);
         }
@@ -12401,7 +12422,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             delegate.needStartRecordAudio(0);
             MediaController.getInstance().stopRecording(0, false, 0, false, 0);
         }
-        recordingAudioVideo = false;
+        setRecordingAudioVideo(false);
         updateRecordInterface(RECORD_STATE_CANCEL, true);
     }
 
@@ -20880,7 +20901,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             pausePreviewPendingUntil = 0; // [VOICE-PAUSE-FLICKER]
             if (recordingAudioVideo) {
-                recordingAudioVideo = false;
+                setRecordingAudioVideo(false);
                 if (id == NotificationCenter.recordStopped) {
                     Integer reason = (Integer) args[1];
                     int state;
@@ -20915,7 +20936,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 setAudioVideoSendButtonState(audio ? ChatActivityEnterViewAnimatedIconView.State.VOICE : ChatActivityEnterViewAnimatedIconView.State.VIDEO, true);
             }
             if (!recordingAudioVideo) {
-                recordingAudioVideo = true;
+                setRecordingAudioVideo(true);
                 updateRecordInterface(RECORD_STATE_ENTER, true);
             } else if (recordCircle != null) {
                 recordCircle.showWaves(true, true);
@@ -20927,7 +20948,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 recordDot.enterAnimation = false;
             }
         } else if (id == NotificationCenter.recordPaused) {
-            recordingAudioVideo = false;
+            setRecordingAudioVideo(false);
             audioToSend = null;
             videoToSendMessageObject = null;
             { // [VOICE-PAUSE-FLICKER] hold the button until the preview arrives (round video waits for the encoder: longer)
@@ -20945,7 +20966,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 recordTimerView.start(millisecondsRecorded);
             }
             checkSendButton(true);
-            recordingAudioVideo = true;
+            setRecordingAudioVideo(true);
             updateRecordInterface(RECORD_STATE_ENTER, true);
         } else if (id == NotificationCenter.audioDidSent) {
             int guid = (Integer) args[0];
@@ -21618,7 +21639,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             audioToSendMessageObject = null;
             videoToSendMessageObject = null;
             millisecondsRecorded = 0;
-            recordingAudioVideo = false;
+            setRecordingAudioVideo(false);
             MediaDataController.getInstance(currentAccount).pushDraftVoiceMessage(dialog_id, parentFragment != null && parentFragment.isTopic ? parentFragment.getTopicId() : 0, null);
             updateRecordInterface(RECORD_STATE_CANCEL, true);
             checkSendButton(true);
@@ -22745,7 +22766,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 getEditField().setText("");
             }
         }
-        recordingAudioVideo = false;
+        setRecordingAudioVideo(false);
         if (audioVideoSendButton != null) {
             audioVideoSendButton.setVisibility(View.VISIBLE);
         }
@@ -23817,7 +23838,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             onFinishInitCameraRunnable.run();
         }
         if (!recordingAudioVideo) {
-            recordingAudioVideo = true;
+            setRecordingAudioVideo(true);
             updateRecordInterface(RECORD_STATE_ENTER, true);
             if (recordCircle != null) {
                 recordCircle.showWaves(false, false);

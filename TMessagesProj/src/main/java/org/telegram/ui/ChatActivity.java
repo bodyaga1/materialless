@@ -55489,6 +55489,11 @@ public class ChatActivity extends BaseFragment implements
     private final List<Rect> enterViewGestureExclusionRects = Collections.singletonList(enterViewGestureExclusionRect);
     private boolean enterViewGestureExclusionActive;
 
+    /** Called when the native recorder enters or leaves the active recording state. */
+    public void onRecordGestureOwnershipChanged(ChatActivityEnterView source) {
+        if (source == chatActivityEnterView) updateEnterViewGestureExclusionRects();
+    }
+
     private void updateEnterViewGestureExclusionRects() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || chatInputBubbleContainer == null) {
             return;
@@ -55496,8 +55501,11 @@ public class ChatActivity extends BaseFragment implements
         final int containerW = chatInputBubbleContainer.getWidth();
         final int containerH = chatInputBubbleContainer.getHeight();
         boolean shouldExclude = false;
+        // A visible microphone/send button alone must not reserve the system's
+        // right-edge back gesture. Only an ongoing recording owns this strip.
         if (containerW > 0 && containerH > 0
                 && chatActivityEnterView != null
+                && chatActivityEnterView.ownsRecordingGestureExclusion()
                 && chatActivityEnterView.getVisibility() == View.VISIBLE
                 && chatActivityEnterView.getAlpha() > 0f
                 && chatActivityEnterView.sendButtonContainer != null
