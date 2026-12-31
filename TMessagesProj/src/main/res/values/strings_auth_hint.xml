@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="MateriallessAuthNewLogin">New account login</string>
+    <string name="MateriallessAuthNewLogins">New account logins</string>
+    <string name="MateriallessAuthNewBot">New bot connected</string>
+</resources>

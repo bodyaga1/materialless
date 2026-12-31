@@ -2,7 +2,6 @@ package org.telegram.ui.Cells;
 
 import static org.telegram.messenger.AndroidUtilities.REPLACING_TAG_TYPE_LINK;
 import static org.telegram.messenger.AndroidUtilities.dp;
-import static org.telegram.messenger.AndroidUtilities.dpf2;
 
 import android.content.Context;
 import android.graphics.Canvas;
@@ -56,6 +55,7 @@ import app.exteraless.settingslist.ExpressiveStyle;
 public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colorable {
 
     private final LinearLayout linearLayout;
+    private final ImageView securityIcon;
     private final TextView titleTextView;
     private final TextView messageTextView;
 
@@ -70,20 +70,37 @@ public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colora
         linearLayout = new LinearLayout(context);
         linearLayout.setOrientation(LinearLayout.VERTICAL);
         linearLayout.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-        linearLayout.setPadding(dp(16), dp(14), dp(16), dp(12));
+        linearLayout.setPadding(dp(12), dp(12), dp(12), dp(12));
+
+        LinearLayout header = new LinearLayout(context);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        securityIcon = new ImageView(context);
+        securityIcon.setImageResource(R.drawable.outline_shield_plain_24);
+        securityIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        securityIcon.setPadding(dp(11), dp(11), dp(11), dp(11));
+        securityIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(48), dp(48));
+        iconParams.setMarginEnd(dp(10));
+        header.addView(securityIcon, iconParams);
+
+        LinearLayout details = new LinearLayout(context);
+        details.setOrientation(LinearLayout.VERTICAL);
+        header.addView(details, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
 
         titleTextView = new TextView(context);
-        titleTextView.setGravity(Gravity.CENTER);
-        titleTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        titleTextView.setTypeface(Typeface.DEFAULT_BOLD);
-        titleTextView.setText(LocaleController.getString(R.string.UnconfirmedAuthTitle));
-        linearLayout.addView(titleTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        titleTextView.setGravity(Gravity.START);
+        titleTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        titleTextView.setTypeface(AndroidUtilities.bold());
+        titleTextView.setIncludeFontPadding(false);
+        titleTextView.setText(LocaleController.getString(R.string.MateriallessAuthNewLogin));
+        details.addView(titleTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         messageTextView = new TextView(context);
-        messageTextView.setGravity(Gravity.CENTER);
-        messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        messageTextView.setLineSpacing(dpf2(2), 1f);
-        linearLayout.addView(messageTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
+        messageTextView.setGravity(Gravity.START);
+        messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        messageTextView.setIncludeFontPadding(false);
+        details.addView(messageTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 3, 0, 0));
+        linearLayout.addView(header, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         LinearLayout buttonsLayout = new LinearLayout(context);
         buttonsLayout.setGravity(Gravity.CENTER_VERTICAL);
@@ -98,7 +115,7 @@ public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colora
         noButton.setText(LocaleController.getString(R.string.UnconfirmedAuthDeny));
         buttonsLayout.addView(noButton, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
 
-        linearLayout.addView(buttonsLayout, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 0));
+        linearLayout.addView(buttonsLayout, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 8, 0, 0));
         addView(linearLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         updateColors();
@@ -115,7 +132,7 @@ public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colora
         boolean _bot = false;
         if (auths != null && auths.size() == 1) {
             final UnconfirmedAuthController.UnconfirmedAuth auth = auths.get(0);
-            titleTextView.setText(LocaleController.getString(auth.bot ? R.string.UnconfirmedAuthTitleBot : R.string.UnconfirmedAuthTitle));
+            titleTextView.setText(LocaleController.getString(auth.bot ? R.string.MateriallessAuthNewBot : R.string.MateriallessAuthNewLogin));
 
             String from = "";
             from += auth.device;
@@ -127,10 +144,11 @@ public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colora
                 _bot = true;
                 messageTextView.setText(LocaleController.formatString(R.string.UnconfirmedAuthSingleBot, "@" + DialogObject.getShortName(auth.bot_id), from));
             } else {
-                messageTextView.setText(LocaleController.formatString(R.string.UnconfirmedAuthSingle, from));
+                // Keep all device and location text visible; no fixed line count or ellipsis.
+                messageTextView.setText(compactLocation(auth.device, auth.location));
             }
         } else if (auths != null && auths.size() > 1) {
-            titleTextView.setText(LocaleController.getString(R.string.UnconfirmedAuthTitle));
+            titleTextView.setText(LocaleController.getString(R.string.MateriallessAuthNewLogins));
 
             String from = auths.get(0).location;
             for (int i = 1; i < auths.size(); ++i) {
@@ -139,7 +157,7 @@ public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colora
                     break;
                 }
             }
-            if (from == null) {
+            if (TextUtils.isEmpty(from)) {
                 messageTextView.setText(LocaleController.formatPluralString("UnconfirmedAuthMultiple", auths.size()));
             } else {
                 messageTextView.setText(LocaleController.formatPluralString("UnconfirmedAuthMultipleFrom", auths.size(), from));
@@ -176,13 +194,20 @@ public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colora
         });
     }
 
+    private static String compactLocation(String device, String location) {
+        if (TextUtils.isEmpty(device)) {
+            return TextUtils.isEmpty(location) ? LocaleController.getString(R.string.UnknownLocation) : location;
+        }
+        return TextUtils.isEmpty(location) ? device : device + "\n" + location;
+    }
+
     @Override
     public void updateColors() {
         if (titleTextView == null || messageTextView == null || yesButton == null || noButton == null) {
             return;
         }
-        int surface = Theme.getColor(Theme.key_dialogBackground);
-        int title = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
+        int title = Theme.getColor(Theme.key_dialogTextBlack);
+        int surface = ExpressiveStyle.mix(Theme.getColor(Theme.key_dialogBackground), title, .06f);
         int message = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
         int confirmFill = Theme.getColor(Theme.key_featuredStickers_addButton);
         int confirmInk = ExpressiveStyle.ink(confirmFill);
@@ -192,12 +217,15 @@ public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colora
                 ? danger : ExpressiveStyle.ink(denyFill);
 
         titleTextView.setTextColor(title);
-        messageTextView.setTextColor(message);
+        messageTextView.setTextColor(androidx.core.graphics.ColorUtils.calculateContrast(message | 0xff000000, surface | 0xff000000) >= 4.5
+                ? message : ExpressiveStyle.ink(surface));
+        securityIcon.setBackground(Theme.createCircleDrawable(dp(48), denyFill));
+        securityIcon.setColorFilter(denyInk, PorterDuff.Mode.SRC_IN);
         linearLayout.setBackground(Theme.createRoundRectDrawable(dp(24), surface));
         yesButton.setTextColor(confirmInk);
         yesButton.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(confirmFill, 24, 24), confirmInk));
         noButton.setTextColor(denyInk);
-        noButton.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(denyFill, 16, 16), denyInk));
+        noButton.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(denyFill, 24, 24), denyInk));
     }
 
     private static class TextViewWithLoading extends TextView {
@@ -205,8 +233,8 @@ public class UnconfirmedAuthHintCell extends FrameLayout implements Theme.Colora
             super(context);
             setGravity(Gravity.CENTER);
             setMinHeight(dp(48));
-            setPadding(dp(8), dp(8), dp(8), dp(8));
-            setTypeface(Typeface.DEFAULT_BOLD);
+            setPadding(dp(6), dp(4), dp(6), dp(4));
+            setTypeface(AndroidUtilities.bold());
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         }
 

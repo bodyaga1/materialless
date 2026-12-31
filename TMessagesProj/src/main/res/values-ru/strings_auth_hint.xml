@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="MateriallessAuthNewLogin">Новый вход в аккаунт</string>
+    <string name="MateriallessAuthNewLogins">Новые входы в аккаунт</string>
+    <string name="MateriallessAuthNewBot">Новый бот подключён</string>
+</resources>
