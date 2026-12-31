@@ -18,7 +18,8 @@ class ElyxGenerationSigning(unittest.TestCase):
             "private static boolean requiresStrictSignature(", "private String strictString(", "private static boolean isApprovalDigest(",
             "String getStrictGeneration(", "String getStrictAppApproval(",
             "String getStrictReplacementNonce(", "private boolean valid(",
-            "private void report(", "private final class SignedEditor"))
+            "private void report(", "private void forgetVerified(", "private boolean keystoreDown(",
+            "private Object degraded(", "private Object checked(", "private final class SignedEditor"))
         harness = r"""
 import java.util.*;
 import java.util.concurrent.*;
@@ -27,7 +28,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 class SigningFixture { public static void main(String[] args) { new SignedGrantPreferences().run(); } }
 class PluginsConstants { static final String KEY_PLUGIN_ELYX_GENERATION_PREFIX="generation_",
-    KEY_PLUGIN_APP_APPROVAL_PREFIX="approval_", KEY_PLUGIN_REPLACEMENT_NONCE_PREFIX="nonce_"; }
+    KEY_PLUGIN_APP_APPROVAL_PREFIX="approval_", KEY_PLUGIN_REPLACEMENT_NONCE_PREFIX="nonce_",
+    KEY_UNSAFE_MODE="unsafe", KEY_PLUGIN_LEVEL_PREFIX="level_", KEY_PLUGIN_PERMS_PREFIX="perms_"; }
+class PluginTrustLevel {static final int GATED=1;}
+class PluginPermissions {static final String HOOKS="hooks", NATIVE="native";}
 class FileLog {static void e(String s){} static void d(String s){}}
 interface Editor {
     Editor putString(String k,String v); Editor putStringSet(String k,Set<String> v);
@@ -54,8 +58,10 @@ class Store {
 }
 class SignedGrantPreferences {
     static final String SIG_PREFIX="sig:", KEY_SEALED="sealed";
+    // CACHE_LIMIT
     final Store delegate=new Store();
-    final Predicate<String> grantKeyFilter=k->k.startsWith("generation_")||k.startsWith("legacy_")||k.startsWith("approval_")||k.startsWith("nonce_");
+    final Predicate<String> grantKeyFilter=k->k.startsWith("generation_")||k.startsWith("legacy_")||k.startsWith("approval_")||k.startsWith("nonce_")
+        ||k.equals("unsafe")||k.startsWith("level_")||k.startsWith("perms_");
     final Map<String,Boolean> verified=new ConcurrentHashMap<>(); final Set<String> reported=ConcurrentHashMap.newKeySet();
     boolean keyAvailable=true, signingAvailable=true;
     int signCalls;
@@ -68,6 +74,12 @@ class SignedGrantPreferences {
         delegate.values.put(g,"unsigned"); delegate.values.put(l,"legacy");
         keyAvailable=false;
         assert !valid(g,"unsigned") && valid(l,"legacy");
+        // Public getters, contains and getAll share checked(); strict data never degrades.
+        for (String name : List.of(g, "approval_demo", "nonce_demo")) assert checked(name,"record")==null;
+        assert "legacy".equals(checked(l,"legacy"));
+        assert Boolean.FALSE.equals(checked("unsafe",true));
+        assert Integer.valueOf(PluginTrustLevel.GATED).equals(checked("level_demo",2));
+        assert "files,network".equals(checked("perms_demo","files,hooks,network,native"));
         try { getStrictGeneration(g); throw new AssertionError("missing key masqueraded as absence"); }
         catch(IllegalStateException expected){ assert expected.getMessage().contains("signing unavailable"); }
         assert !edit().putString(g,"candidate").putString(l,"changed").commit();
@@ -178,5 +190,6 @@ class SignedGrantPreferences {
 """
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"SigningFixture.java"
-            path.write_text(harness.replace("// METHODS", methods))
+            limit = next(line.strip() for line in source.splitlines() if "static final int VERIFIED_LIMIT =" in line)
+            path.write_text(harness.replace("// METHODS", methods).replace("// CACHE_LIMIT", limit))
             subprocess.run(["java","-ea",str(path)],check=True)

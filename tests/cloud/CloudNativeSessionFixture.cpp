@@ -44,6 +44,7 @@ struct ConnectionsManager {
     std::deque<std::function<void()>> tasks;
     std::deque<std::unique_ptr<Request>> waitingLoginRequests, requestsQueue, runningRequests;
     bool networkReady = false;
+    bool engineMode = false;
     int emitted = 0;
 
     void sendRequest(TLObject*, onCompleteFunc, onQuickAckFunc, onWriteToSocketFunc, onRequestClearFunc,
@@ -119,6 +120,13 @@ int main() {
     cm.processRequestQueue(0, 0);
     assert(freed == 4 && rejected == 3 && ambiguous == 1 && cm.runningRequests.empty());
 
+    exactSession = true;
+    consent = true;
+    cm.engineMode = true;
+    submit(5);
+    cm.runTasks();
+    assert(freed == 5 && rejected == 4 && cm.emitted == 1 && cm.requestsQueue.empty());
+    cm.engineMode = false;
     cm.currentUserId = 0;
     cm.sendRequest(new TLObject(), nullptr, nullptr, nullptr, nullptr, 0, 1, 1, true, 5);
     cm.runTasks();

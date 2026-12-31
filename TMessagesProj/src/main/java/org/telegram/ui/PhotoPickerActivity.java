@@ -109,6 +109,7 @@ import org.telegram.ui.Components.StickerEmptyView;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -860,9 +861,9 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
                 }
                 return;
             }
-            ArrayList<Object> arrayList;
+            List<Object> arrayList;
             if (selectedAlbum != null) {
-                arrayList = (ArrayList) selectedAlbum.photos;
+                arrayList = selectedAlbum.photosForViewer();
             } else {
                 arrayList = (ArrayList) searchResult;
             }
@@ -1390,23 +1391,17 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
         }
         pendingAvatarTap = null;
         if (viewer.isVisibleOrAnimating()) return;
-        ArrayList<Object> photos = selectedAlbum != null ? (ArrayList) selectedAlbum.photos : (ArrayList) searchResult;
+        List<Object> photos = selectedAlbum != null ? selectedAlbum.photosForViewer() : (List) searchResult;
         // A pending adapter update may move a row. Open the actual visible photo,
         // never the item that happens to inherit its old numeric position.
         int index = cell.getTag() instanceof Integer ? (Integer) cell.getTag() : -1;
         if (index < 0 || index >= photos.size() || photos.get(index) != cell.boundEntry) {
-            index = -1;
-            for (int i = 0; i < photos.size(); i++) {
-                if (photos.get(i) == cell.boundEntry) {
-                    index = i;
-                    break;
-                }
-            }
+            index = photos.indexOf(cell.boundEntry);
         }
         if (index >= 0) openPickerPhoto(cell, photos, index);
     }
 
-    private void openPickerPhoto(View view, ArrayList<Object> arrayList, int position) {
+    private void openPickerPhoto(View view, List<Object> arrayList, int position) {
         if (searchItem != null) {
             AndroidUtilities.hideKeyboard(searchItem.getSearchField());
         }

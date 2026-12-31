@@ -17,6 +17,15 @@ def speech(tmp_path_factory):
         source = (ROOT / name).read_text('utf8')
         source = '\n'.join(s for s in source.splitlines() if not s.startswith(('package ', 'import android.')))
         (out / name).write_text(source, 'utf8')
+    (out / 'SystemClock.java').write_text("""package android.os;
+public final class SystemClock {public static long elapsedRealtime(){return System.nanoTime()/1000000;}}
+""", 'utf8')
+    (out / 'LocaleController.java').write_text("""package org.telegram.messenger;
+public final class LocaleController {
+    public static LocaleController getInstance(){return new LocaleController();}
+    public java.util.Locale getCurrentLocale(){return java.util.Locale.getDefault();}
+}
+""", 'utf8')
     (out / 'Speech.java').write_text('''
 import java.util.*;
 import java.nio.*;

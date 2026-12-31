@@ -70,6 +70,7 @@ import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Business.BusinessLinksController;
+import org.telegram.ui.BotProfileWidgetActivity;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.Forum.ForumUtilities;
 import org.telegram.ui.ProfileActivity;
@@ -138,6 +139,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     private View avatarOptionsSelectedView;
 
     private SharedMediaLayout.SharedMediaPreloader sharedMediaPreloader;
+    private BaseFragment sharedMediaPreloaderOwner;
     private Theme.ResourcesProvider resourcesProvider;
 
     public boolean allowShorterStatus = false;
@@ -376,6 +378,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         if (baseFragment instanceof ChatActivity || baseFragment instanceof TopicsFragment) {
             if (parentFragment == null || (parentFragment.getChatMode() != ChatActivity.MODE_QUICK_REPLIES && parentFragment.getChatMode() != ChatActivity.MODE_WELCOME_MESSAGES && parentFragment.getChatMode() != ChatActivity.MODE_EDIT_BUSINESS_LINK) && parentFragment.getChatMode() != ChatActivity.MODE_SUGGESTIONS && !parentFragment.isInBotForumMode()) {
                 sharedMediaPreloader = new SharedMediaLayout.SharedMediaPreloader(baseFragment);
+                sharedMediaPreloaderOwner = baseFragment;
             }
             avatarImageIsHidden = parentFragment != null && (
                 parentFragment.isThreadChat() && !parentFragment.isReplyChatComment() ||
@@ -828,6 +831,14 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                 fragment.setChatInfo(parentFragment.getCurrentChatInfo());
                 parentFragment.presentFragment(fragment, removeLast);
             } else {
+                // A bot with a profile page (bot_profile_widget): the page grows out of this header.
+                if (parentFragment.getChatMode() == 0 && !monoforum && !UserObject.isBotForum(user)) {
+                    final BotProfileWidgetActivity page = BotProfileWidgetActivity.of(parentFragment.getCurrentAccount(), user.id);
+                    if (page != null) {
+                        parentFragment.presentFragment(page, removeLast);
+                        return;
+                    }
+                }
                 if (parentFragment.getChatMode() == ChatActivity.MODE_SAVED) {
                     long dialogId = parentFragment.getSavedDialogId();
                     args.putBoolean("saved", true);
@@ -1278,10 +1289,18 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     }
 
     public void setTitle(CharSequence value, boolean scam, boolean fake, boolean verified, boolean premium, TLRPC.EmojiStatus emojiStatus, boolean animated) {
-        setTitle(value, scam, fake, verified, premium, emojiStatus, animated, false);
+        setTitle(value, scam, fake, false, verified, premium, emojiStatus, animated, false);
     }
 
     public void setTitle(CharSequence value, boolean scam, boolean fake, boolean verified, boolean premium, TLRPC.EmojiStatus emojiStatus, boolean animated, boolean scrollable) {
+        setTitle(value, scam, fake, false, verified, premium, emojiStatus, animated, scrollable);
+    }
+
+    public void setTitle(CharSequence value, boolean scam, boolean fake, boolean spam, boolean verified, boolean premium, TLRPC.EmojiStatus emojiStatus, boolean animated) {
+        setTitle(value, scam, fake, spam, verified, premium, emojiStatus, animated, false);
+    }
+
+    public void setTitle(CharSequence value, boolean scam, boolean fake, boolean spam, boolean verified, boolean premium, TLRPC.EmojiStatus emojiStatus, boolean animated, boolean scrollable) {
         if (value != null) {
             value = MessageHelper.zalgoFilter(value);
             value = Emoji.replaceEmoji(value, titleTextView.getPaint().getFontMetricsInt(), false);
@@ -1300,14 +1319,15 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         rightDrawableContentDescription = null;
         rightDrawable2ContentDescription = null;
         rightDrawableIsScamOrVerified = false;
-        rightDrawableIsScam = scam || fake;
+        rightDrawableIsScam = scam || fake || spam;
         titleTextView.setRightDrawableTopPadding(0);
         ArrayList<Drawable> badges = new ArrayList<>();
-        if (scam || fake) {
-            ScamDrawable drawable = new ScamDrawable(11, scam ? 0 : 1);
-            drawable.setColor(getThemedColor(Theme.key_actionBarDefaultSubtitle));
+        if (scam || fake || spam) {
+            final int type = scam ? ScamDrawable.TYPE_SCAM : fake ? ScamDrawable.TYPE_FAKE : ScamDrawable.TYPE_SPAM;
+            ScamDrawable drawable = new ScamDrawable(11, type);
+            drawable.setColor(getThemedColor(type == ScamDrawable.TYPE_SPAM ? Theme.key_text_RedRegular : Theme.key_actionBarDefaultSubtitle));
             badges.add(drawable);
-            rightDrawable2ContentDescription = getString(R.string.ScamMessage);
+            rightDrawable2ContentDescription = getString(type == ScamDrawable.TYPE_SPAM ? R.string.SpamBadge : R.string.ScamMessage);
             rightDrawableIsScamOrVerified = true;
         } else if (verified) {
             verifiedBackground = getResources().getDrawable(R.drawable.verified_area).mutate();
@@ -1406,8 +1426,9 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     public void onDestroy() {
         removeNotificationObservers();
         if (sharedMediaPreloader != null) {
-            sharedMediaPreloader.onDestroy(parentFragment);
+            sharedMediaPreloader.onDestroy(sharedMediaPreloaderOwner != null ? sharedMediaPreloaderOwner : parentFragment);
             sharedMediaPreloader = null;
+            sharedMediaPreloaderOwner = null;
         }
         parentFragment = null;
     }
@@ -2116,7 +2137,12 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         }
         try {
             if (titleTextView != null && titleTextView.getRightDrawable2() instanceof ScamDrawable) {
-                ((ScamDrawable) titleTextView.getRightDrawable2()).setColor(getThemedColor(Theme.key_actionBarDefaultSubtitle));
+                final ScamDrawable scamDrawable = (ScamDrawable) titleTextView.getRightDrawable2();
+                scamDrawable.setColor(getThemedColor(scamDrawable.getType() == ScamDrawable.TYPE_SPAM ? Theme.key_text_RedRegular : Theme.key_actionBarDefaultSubtitle));
+            }
+            if (titleTextView != null && titleTextView.getRightDrawable() instanceof ScamDrawable) {
+                final ScamDrawable scamDrawable = (ScamDrawable) titleTextView.getRightDrawable();
+                scamDrawable.setColor(getThemedColor(scamDrawable.getType() == ScamDrawable.TYPE_SPAM ? Theme.key_text_RedRegular : Theme.key_actionBarDefaultSubtitle));
             }
         } catch (Exception e) {
             FileLog.e(e);

@@ -125,6 +125,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private final boolean previewMode;
     private FrameLayout editorPanel;
     private PlayerStyleEditor styleEditor;
+    private PlayerQueueSheet queueSheet;
     private final GradientDrawable editorBackground = new GradientDrawable();
     private final GradientDrawable editorDoneBackground = new GradientDrawable();
     private TextView editorTitle;
@@ -142,6 +143,8 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private ValueAnimator spinAnimator;
     private Bitmap backdrop;
     private String backdropKey;
+    private String backdropPendingKey;
+    private int backdropGeneration;
     private LinearGradient backgroundGradient;
     private int backgroundGradientKey;
     private final Paint backdropPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -749,6 +752,19 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         if (miniSource != null) {
             miniSource.setTransitionHidden(false);
         }
+        detach();
+        cancelBackAnimator();
+        if (morphAnimator != null) {
+            morphAnimator.removeAllListeners();
+            morphAnimator.cancel();
+            morphAnimator = null;
+        }
+        cover.animate().cancel();
+        bubble.animate().cancel();
+        backdropGeneration++;
+        backdropPendingKey = null;
+        dropBackdrop();
+        coverScrim.releaseExtension();
         super.dismissInternal();
     }
 
@@ -1157,6 +1173,19 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         if (spinAnimator != null) {
             spinAnimator.cancel();
             spinAnimator = null;
+        }
+        if (lyricsAnimator != null) {
+            lyricsAnimator.cancel();
+            lyricsAnimator = null;
+        }
+        if (editorAnimator != null) {
+            editorAnimator.cancel();
+            editorAnimator = null;
+        }
+        if (queueSheet != null) {
+            PlayerQueueSheet sheet = queueSheet;
+            queueSheet = null;
+            sheet.dismiss();
         }
     }
 
@@ -1623,7 +1652,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             sourceView.setText(null);
         }
         OnlineLyrics.loadCached(q, (lyrics, status) -> {
-            if (detached || request != lyricsRequest || !TextUtils.equals(key, currentKey)) {
+            if (detached || isDismissed() || request != lyricsRequest || !TextUtils.equals(key, currentKey)) {
                 return;
             }
             if (lyrics != null && replacesFileLyrics(lyrics)) {
@@ -1659,7 +1688,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             sourceView.setText(null);
         }
         OnlineLyrics.fetch(q, (lyrics, status) -> {
-            if (detached || request != lyricsRequest || !TextUtils.equals(key, currentKey)) {
+            if (detached || isDismissed() || request != lyricsRequest || !TextUtils.equals(key, currentKey)) {
                 return;
             }
             if (lyrics != null && replacesFileLyrics(lyrics)) {
@@ -1685,7 +1714,22 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     }
 
     private void openQueue() {
-        new PlayerQueueSheet(getContext(), colors, resourcesProvider).show();
+        PlayerQueueSheet sheet = new PlayerQueueSheet(getContext(), colors, resourcesProvider);
+        sheet.setOnHideListener(d -> {
+            if (queueSheet == sheet) {
+                queueSheet = null;
+                updateQueueButton(true);
+            }
+        });
+        queueSheet = sheet;
+        sheet.show();
+        updateQueueButton(true);
+    }
+
+    private void updateQueueButton(boolean animated) {
+        boolean active = queueSheet != null;
+        queueButton.setActive(active, animated);
+        queueButton.setRadius(lyricsRadius(active), dp(26), animated);
     }
 
     private void openClassic() {
@@ -1923,6 +1967,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         smallArtist.setTextColor(c.onSurfaceVariant);
         likeButton.setColors(0, c.onSurfaceVariant, c.primaryContainer, c.onPrimaryContainer);
         lyricsView.setColors(c);
+        if (queueSheet != null) {
+            queueSheet.setColors(c);
+        }
         sourceView.setTextColor(c.onSurfaceVariant);
         seekBar.setColors(c.primary, c.secondaryContainer);
         timeNow.setTextColor(c.onSurfaceVariant);
@@ -2237,7 +2284,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         lyricsButton.setContentDescription(getString(R.string.OEPlayerLyrics));
         queueButton.setContentDescription(getString(R.string.OEPlayerQueue));
         speedButton.setRadius(dp(26), dp(islandActions ? 26 : 8), false);
-        queueButton.setRadius(dp(islandActions ? 26 : 8), dp(26), false);
+        queueButton.setRadius(lyricsRadius(queueSheet != null), dp(26), false);
         lyricsButton.setRadius(lyricsRadius(lyricsMode), false);
         updateSpeed();
         bindActionColors(colors);
@@ -2264,7 +2311,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         speedButton.setColors(background, c.onSurface, background, c.onSurface);
         speedButton.setBadgeColors(c.primary, c.onPrimary);
         lyricsButton.setColors(background, c.onSurface, c.primary, c.onPrimary);
-        queueButton.setColors(background, c.onSurface, background, c.onSurface);
+        queueButton.setColors(background, c.onSurface, c.primary, c.onPrimary);
     }
 
     private void updateSpin() {
@@ -2293,8 +2340,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private void updateBackdrop() {
         boolean need = coverStyle != PlayerStyle.COVER_FULL && PlayerStyle.background() == PlayerStyle.BACKGROUND_BLUR;
         if (!need) {
-            backdrop = null;
-            backdropKey = null;
+            backdropGeneration++;
+            backdropPendingKey = null;
+            dropBackdrop();
             layout.invalidate();
             return;
         }
@@ -2304,29 +2352,66 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         }
         String key = currentKey + (source != null ? ":" + source.getWidth() + "x" + source.getHeight() : "");
         if (source == null) {
-            backdrop = null;
-            backdropKey = null;
+            backdropGeneration++;
+            backdropPendingKey = null;
+            dropBackdrop();
             layout.invalidate();
             return;
         }
         if (TextUtils.equals(key, backdropKey) && backdrop != null) {
             return;
         }
+        if (TextUtils.equals(key, backdropPendingKey)) {
+            return;
+        }
         Bitmap small = PlayerColors.sample(source);
         if (small == null) {
             return;
         }
-        Bitmap blurred = small.isMutable() ? small : small.copy(Bitmap.Config.ARGB_8888, true);
-        if (blurred == null) {
-            return;
+        backdropPendingKey = key;
+        final int generation = ++backdropGeneration;
+        Utilities.globalQueue.postRunnable(() -> {
+            Bitmap blurred = null;
+            try {
+                blurred = small.isMutable() ? small : small.copy(Bitmap.Config.ARGB_8888, true);
+                if (blurred != small) {
+                    small.recycle();
+                }
+                if (blurred != null) {
+                    Utilities.stackBlurBitmap(blurred, Math.max(8, Math.min(blurred.getWidth(), blurred.getHeight()) / 6));
+                }
+            } catch (Throwable ignore) {
+            }
+            final Bitmap result = blurred;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (generation != backdropGeneration || detached) {
+                    if (result != null) {
+                        result.recycle();
+                    }
+                    return;
+                }
+                backdropPendingKey = null;
+                if (result == null) {
+                    return;
+                }
+                Bitmap old = backdrop;
+                backdrop = result;
+                backdropKey = key;
+                if (old != null && old != result && !old.isRecycled()) {
+                    old.recycle();
+                }
+                layout.invalidate();
+            });
+        });
+    }
+
+    private void dropBackdrop() {
+        Bitmap old = backdrop;
+        backdrop = null;
+        backdropKey = null;
+        if (old != null && !old.isRecycled()) {
+            old.recycle();
         }
-        try {
-            Utilities.stackBlurBitmap(blurred, Math.max(8, Math.min(blurred.getWidth(), blurred.getHeight()) / 6));
-        } catch (Throwable ignore) {
-        }
-        backdrop = blurred;
-        backdropKey = key;
-        layout.invalidate();
     }
 
     private void drawBackdrop(Canvas canvas, int width, int height) {
@@ -2381,6 +2466,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         private Bitmap extension;
         private Bitmap extensionSource;
         private int extensionKey;
+        private Bitmap pendingExtensionSource;
+        private int pendingExtensionKey;
+        private int extensionGeneration;
         private int extensionFadeRows;
         private LinearGradient shade;
         private int shadeKey;
@@ -2450,19 +2538,53 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             if (extension != null && source == extensionSource && key == extensionKey) {
                 return true;
             }
-            Bitmap built = buildExtension(source, w, h, below);
-            if (built == null) {
-                return false;
+            if (source != pendingExtensionSource || key != pendingExtensionKey) {
+                pendingExtensionSource = source;
+                pendingExtensionKey = key;
+                final int generation = ++extensionGeneration;
+                final int[] rows = new int[1];
+                Utilities.globalQueue.postRunnable(() -> {
+                    Bitmap built = buildExtension(source, w, h, below, rows);
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (generation != extensionGeneration || detached) {
+                            if (built != null) {
+                                built.recycle();
+                            }
+                            return;
+                        }
+                        if (built == null) {
+                            return;
+                        }
+                        Bitmap old = extension;
+                        extension = built;
+                        extensionSource = source;
+                        extensionKey = key;
+                        extensionFadeRows = rows[0];
+                        if (old != null && old != built && !old.isRecycled()) {
+                            old.recycle();
+                        }
+                        invalidate();
+                        layout.invalidate();
+                    });
+                });
             }
-            extension = built;
-            extensionSource = source;
-            extensionKey = key;
-            return true;
+            return false;
         }
 
-        private Bitmap buildExtension(Bitmap source, int w, int h, int below) {
+        void releaseExtension() {
+            extensionGeneration++;
+            pendingExtensionSource = null;
+            extensionSource = null;
+            Bitmap old = extension;
+            extension = null;
+            if (old != null && !old.isRecycled()) {
+                old.recycle();
+            }
+        }
+
+        private Bitmap buildExtension(Bitmap source, int w, int h, int below, int[] rows) {
+            Bitmap src = source;
             try {
-                Bitmap src = source;
                 if (Build.VERSION.SDK_INT >= 26 && src.getConfig() == Bitmap.Config.HARDWARE) {
                     src = src.copy(Bitmap.Config.ARGB_8888, false);
                     if (src == null) {
@@ -2498,10 +2620,14 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 mask.setShader(new LinearGradient(0, 0, 0, fadeRows, 0, 0xff000000, Shader.TileMode.CLAMP));
                 mask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
                 c.drawRect(0, 0, width, fadeRows, mask);
-                extensionFadeRows = fadeRows;
+                rows[0] = fadeRows;
                 return out;
             } catch (Throwable e) {
                 return null;
+            } finally {
+                if (src != null && src != source) {
+                    src.recycle();
+                }
             }
         }
 

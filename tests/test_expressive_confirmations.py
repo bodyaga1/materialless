@@ -172,7 +172,7 @@ def test_private_delete_chat_and_block_native_callbacks():
     assert 'AlertsCreator.createClearOrDeleteDialogAlert(DialogsActivity.this, action == clear' in dialogs
     delete = java_block(alerts, 'public static void createClearOrDeleteDialogAlert(\n')
     for marker in ('getDeleteChatForBothSides().Bool()', 'DeleteMessagesOptionAlso', 'getMessagesCount(user.id',
-                   'count >= 50', 'TL_messages_getFutureChatCreatorAfterLeave', 'onProcessRunnable.run(second || deleteForAll[0])',
+                   'count >= 50', 'TL_channels_getFutureCreatorAfterLeave', 'onProcessRunnable.run(second || deleteForAll[0])',
                    '!clear && !second && !secret', 'frameLayout.removeView(cell[0])', 'sheet.addConfirmationOptions(options)',
                    'confirmAction.onClick(null, DialogInterface.BUTTON_POSITIVE)', 'builder.setPositiveButton(actionText, confirmAction)'):
         assert marker in delete

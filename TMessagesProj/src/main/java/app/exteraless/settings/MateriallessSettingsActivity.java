@@ -203,6 +203,13 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     publicDesignSubtitle(), R.drawable.msg_openprofile, this::choosePublicProfileDesign);
         }
 
+        toggle("savedMessagesHeaderButton", tr("Избранное в шапке", "Saved Messages in header"), R.drawable.msg_saved,
+                () -> AppearanceConfig.savedMessagesHeaderButton.Bool(),
+                () -> AppearanceConfig.savedMessagesHeaderButton.toggleConfigBool());
+        toggle("pinInSelectionBar", tr("Закрепление в шапке выделения", "Pin in selection bar"), R.drawable.msg_pin,
+                () -> AppearanceConfig.pinInSelectionBar.Bool(),
+                () -> AppearanceConfig.pinInSelectionBar.toggleConfigBool());
+
         header("Анимации и переходы", "Motion and transitions");
         link("animationStudio", AnimationStudioActivity.title(),
                 AnimationStudioActivity.name(app.exteraless.appearance.MaterialMotion.preset()), R.drawable.msg_speed,
@@ -393,6 +400,11 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 () -> NekoConfig.unlimitedFavedStickers.Bool(), () -> NekoConfig.unlimitedFavedStickers.toggleConfigBool());
         toggle("unlinkedStickers", tr("Стикеры без привязки к паку", "Unlinked stickers"), R.drawable.msg_sticker,
                 BuiltInFeatures::unlinkedStickers, () -> BuiltInFeatures.setBool(BuiltInFeatures.UNLINKED_STICKERS, !BuiltInFeatures.unlinkedStickers()));
+        header("Чаты и камера", "Chats and camera");
+        toggle("saveCameraToGallery", tr("Сохранять фото и видео камеры", "Save camera media to gallery"), R.drawable.msg_gallery,
+                () -> NekoConfig.saveCameraToGallery.Bool(), () -> NekoConfig.saveCameraToGallery.toggleConfigBool());
+        toggle("dontScrollOnSend", tr("Не прокручивать чат при отправке", "Don't scroll chat on send"), R.drawable.msg_send,
+                () -> NekoConfig.dontScrollOnSend.Bool(), () -> NekoConfig.dontScrollOnSend.toggleConfigBool());
     }
 
     private void addLocalPremiumRows() {
@@ -1077,6 +1089,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         boolean splashStylePresent = remaining.remove("splashStyle");
         boolean dockSearchOnlyPresent = remaining.remove("dialogsDockSearchOnly");
         boolean settingsCardCollapsePresent = remaining.remove("settingsCardCollapse");
+        boolean savedHeaderPresent = remaining.remove("savedMessagesHeaderButton");
+        boolean selectionPinPresent = remaining.remove("pinInSelectionBar");
         if (!remaining.isEmpty()) {
             ArrayList<Integer> positions = new ArrayList<>(actual.keySet());
             Collections.sort(positions);
@@ -1094,7 +1108,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             offset++;
         }
         if (dockSearchOnlyPresent) stable.put(offset++, "dialogsDockSearchOnly");
-        if (settingsCardCollapsePresent) stable.put(offset, "settingsCardCollapse");
+        if (settingsCardCollapsePresent) stable.put(offset++, "settingsCardCollapse");
+        if (savedHeaderPresent) stable.put(offset++, "savedMessagesHeaderButton");
+        if (selectionPinPresent) stable.put(offset, "pinInSelectionBar");
         stable.entrySet().removeIf(entry -> retiredSlots.contains(entry.getValue()));
         return stable;
     }

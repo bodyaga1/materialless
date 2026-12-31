@@ -24,6 +24,7 @@ def reorder_classes(tmp_path_factory):
     # the synthetic listView and lifecycle used by the real reorder methods.
     fields=editor[editor.index('    private static final int ID_TABLET_MODE'):editor.index('    private UniversalRecyclerView listView;')]
     fields+=editor[editor.index('    private final ArrayList<Integer> stableDividerIds'):editor.index('    @Override\n    public View createView')]
+    fields+=re.search(r'private static final int BACK_ANIMATION_PREDICTIVE = [^;]+;',editor)[0]
     fields=fields.replace('private final ArrayList<Integer> stableDividerIds','final ArrayList<Integer> stableDividerIds')
     methods='\n'.join(java_block(editor,name) for name in ('private void fillItems(', 'private void addMenuSections(', 'private MenuSectionSnapshot addMenuSection(', 'private UItem createMenuItem(', 'private void beginMenuReorder(', 'private void finishMenuReorder(', 'private void rejectMenuReorder(', 'private void onReordered('))
     assert 'linkedRow' not in methods, 'drawer methods must not silently lose a linked-row dependency'

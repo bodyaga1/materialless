@@ -94,7 +94,7 @@ public class MessagePrivateSeenView extends FrameLayout {
         localReadDate = type == TYPE_SEEN ? com.radolyn.ayugram.messages.AyuSpyController.getReadDate(messageObject) : 0;
         localPlayedDate = type == TYPE_PLAYED ? com.radolyn.ayugram.messages.AyuSpyController.getContentsReadDate(messageObject) : 0;
         final TLRPC.UserFull userFull = DialogObject.isUserDialog(dialogId) ? MessagesController.getInstance(currentAccount).getUserFull(dialogId) : null;
-        serverReadDateAvailable = DialogObject.isUserDialog(dialogId) && messageDiff < MessagesController.getInstance(currentAccount).pmReadDateExpirePeriod && (userFull == null || !userFull.read_dates_private);
+        serverReadDateAvailable = DialogObject.isUserDialog(dialogId) && messageDiff < MessagesController.getInstance(currentAccount).config.pmReadDateExpirePeriod.get() && (userFull == null || !userFull.read_dates_private);
 
         ImageView iconView = new ImageView(context);
         addView(iconView, LayoutHelper.createFrameRelatively(24, 24, Gravity.START | Gravity.CENTER_VERTICAL, ActionBarMenuSubItem.MENU_ICON_INSET_DP, 0, 0, 0));

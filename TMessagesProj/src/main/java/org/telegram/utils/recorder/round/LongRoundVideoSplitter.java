@@ -58,8 +58,9 @@ public final class LongRoundVideoSplitter {
             for (long[] window : windows) {
                 File output = File.createTempFile("round_part_", ".mp4", directory);
                 created.add(output);
+                // Parts are uploaded only after the whole split succeeds, never while the MP4 is growing.
                 RoundVideoMp4Writer writer = new RoundVideoMp4Writer(output, original.width, original.audio,
-                        new RoundVideoDiagnostics(), ignored -> {});
+                        false, new RoundVideoDiagnostics(), ignored -> {});
                 try {
                     RoundVideoRemuxer.copyRange(source, writer, window[0], window[1], original.audio, config);
                     writer.finish();

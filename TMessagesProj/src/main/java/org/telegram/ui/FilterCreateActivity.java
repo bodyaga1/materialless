@@ -725,7 +725,7 @@ public class FilterCreateActivity extends BaseFragment implements NotificationCe
                 }
             }
 
-            final int maxCount = getUserConfig().isPremium() ? getMessagesController().dialogFiltersChatsLimitPremium : getMessagesController().dialogFiltersChatsLimitDefault;
+            final int maxCount = getUserConfig().isPremium() ? getMessagesController().config.dialogFiltersChatsLimitPremium.get() : getMessagesController().config.dialogFiltersChatsLimitDefault.get();
             if (peers.size() > maxCount) {
                 showDialog(new LimitReachedBottomSheet(this, getContext(), LimitReachedBottomSheet.TYPE_CHATS_IN_FOLDER, currentAccount, null));
                 return;
@@ -840,7 +840,9 @@ public class FilterCreateActivity extends BaseFragment implements NotificationCe
     private void deleteFolder(View view) {
         if (filter != null && filter.isChatlist()) {
             FolderBottomSheet.showForDeletion(this, filter.id, success -> {
-                finishFragment();
+                if (success && !isFinished && !finishing) {
+                    finishFragment();
+                }
             });
         } else {
             AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());

@@ -162,7 +162,7 @@ def test_playback_error_confirm_cancel_protected_and_stale_identity(tmp_path):
 
 
 def test_discard_selection_confirm_cancel_and_stale_layout(tmp_path):
-    methods = '\n'.join(java_block(ATTACH, n) for n in ('private void showDiscardSelectionConfirmation(', 'private void dismissDiscardSelectionDialog('))
+    methods = '\n'.join(java_block(ATTACH, n) for n in ('private void showDiscardSelectionConfirmation(', 'private void dismissDiscardSelectionDialog(', 'void onDismissPromptCancelled()'))
     source = 'class AttachmentProbe extends ParentSheet {\n' + COMMON + r'''
     static class AttachAlertLayout {int count=2;int getSelectedItemsCount(){return count;}}
     static class BaseFragment {Activity activity=new Activity();int account=1;boolean isFinished;Activity getParentActivity(){return activity;}int getCurrentAccount(){return account;}}
@@ -173,6 +173,7 @@ def test_discard_selection_confirm_cancel_and_stale_layout(tmp_path):
         SpringAnimation getSpring(){return this;}void setDampingRatio(float value){}void setStiffness(float value){}void cancel(){}void start(){starts++;}
     }
     BaseFragment baseFragment=new BaseFragment(); AttachAlertLayout currentAttachLayout=new AttachAlertLayout();
+    int keyboardPins; void pinForKeyboardUp(){keyboardPins++;}
     int currentAccount=1,discards; boolean confirmationAlertShown,allowPassConfirmationAlert,destroyed,buttonPressed,isPhotoPicker,consumeDismiss;
     Dialog discardSelectionDialog; SpringAnimation appearSpringAnimation; Object resourcesProvider;
     void dismiss(){
@@ -188,9 +189,9 @@ def test_discard_selection_confirm_cancel_and_stale_layout(tmp_path):
             expect((d instanceof ExpressiveActionSheet)==mode&&d.getWindow().attrs.flags==128&&(!mode||d.destructive));
             expect(d.title.equals("Discard selection")&&d.subtitle.equals("Close attachment menu?")&&d.negative.equals("Cancel")&&d.positive.equals("Discard"));
             p.showDiscardSelectionConfirmation(p.baseFragment);expect(p.discardSelectionDialog==d&&p.discards==0);
-            d.press();d.press();expect(p.discards==1&&!p.allowPassConfirmationAlert&&!p.confirmationAlertShown&&p.discardSelectionDialog==null);
+            d.press();d.press();expect(p.discards==1&&p.keyboardPins==0&&!p.allowPassConfirmationAlert&&!p.confirmationAlertShown&&p.discardSelectionDialog==null);
             p=fresh();p.showDiscardSelectionConfirmation(p.baseFragment);d=p.discardSelectionDialog;d.dismiss();d.press();
-            expect(p.discards==0&&!p.confirmationAlertShown&&SpringAnimation.starts==1);
+            expect(p.discards==0&&!p.confirmationAlertShown&&SpringAnimation.starts==1&&p.keyboardPins==1);
             p.showDiscardSelectionConfirmation(p.baseFragment);expect(p.discardSelectionDialog!=d);p.discardSelectionDialog.dismiss();
             for(int state=0;state<7;state++){
                 p=fresh();p.showDiscardSelectionConfirmation(p.baseFragment);d=p.discardSelectionDialog;

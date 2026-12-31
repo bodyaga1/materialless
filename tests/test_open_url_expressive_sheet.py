@@ -12,7 +12,7 @@ SIGNATURE = "public static void showOpenUrlAlert(Context context, String url, bo
 def test_chat_link_routes_and_full_width_sheet():
     chat = (ROOT / "org/telegram/ui/ChatActivity.java").read_text()
     process = java_block(chat, "private void processExternalUrl(")
-    assert "authDomains.contains(host)" in process
+    assert "config.authDomains.get().contains(host)" in process
     assert "requestUrlAuth(url, this" in process
     assert "forceAlert || AndroidUtilities.shouldShowUrlInAlert(url)" in process
     assert "AlertsCreator.showOpenUrlAlert(ChatActivity.this, url, true, !forceNoIV, true, forceNotInternalForApps" in process

@@ -9,25 +9,32 @@ PROFILE = (ROOT / 'ProfileActivity.java').read_text()
 def test_linked_channel_uses_history_not_message_zero():
     fetch = java_block(CELL, 'public void fetch(long channel_id, int message_id)')
     assert 'if (message_id <= 0)' in fetch
-    assert 'TL_messages_getHistory history' in fetch
-    assert 'history.peer = MessagesController.getInstance(currentAccount).getInputPeer(-channel_id)' in fetch
-    assert 'if (id > 0) specific.id.add(id)' in fetch
+    # Upstream chooses a specific channel post only when a positive id is known.
+    specific = java_block(fetch, 'if (message_id > 0) {')
+    assert 'TL_channels_getMessages' in specific
+    assert 'if (id > 0)' in specific and 'req.id.add(id)' in specific
+    assert 'TL_messages_getHistory' in fetch
+    assert 'req.peer = MessagesController.getInstance(currentAccount).getInputPeer(-channel_id)' in fetch
     assert 'mid > 0 ORDER BY mid DESC' in fetch
     assert 'if (message_id > 0 && !messages.isEmpty() && messages.get(0).id != message_id)' in fetch
-    assert 'if (message_id > 0 && lastMessage.id != message_id)' in fetch
-    assert 'new ArrayList<>(res.messages)' in fetch
-    assert 'Collections.sort(res.messages' not in fetch
-    assert 'res.messages.removeIf' not in fetch
-    assert 'done(false);\n                        } else' in fetch
-    assert 'done(true);' in fetch
-    assert 'fetch(chatFull.linked_chat_id, 0)' in CELL
+    bind = java_block(CELL, 'private boolean setMessages(')
+    assert 'lastMessage.id != message_id' in bind
+    assert 'new ArrayList<>(messages)' in bind and 'Collections.sort(sorted,' in bind
+    assert 'message instanceof TLRPC.TL_messageEmpty || message.id <= 0' in bind
+    assert 'Collections.sort(messages' not in bind and 'messages.removeIf' not in bind
+    assert 'setMessages(res.messages);' in fetch
+    assert 'done(!setMessages(messages));' in fetch
+    linked = java_block(CELL, 'public void fetchChannelMsg(')
+    assert 'fetch(chatFull.linked_chat_id, dialog != null ? dialog.top_message : 0)' in linked
 
 
 def test_preview_shimmer_only_for_active_matching_request_and_recycled_cell_reset():
     bind = PROFILE[PROFILE.index('case VIEW_TYPE_CHANNEL:\n                    long channelId'):PROFILE.index('case VIEW_TYPE_BOT_APP:', PROFILE.index('case VIEW_TYPE_CHANNEL:\n                    long channelId'))]
     assert 'matchingPreview && profileChannelMessageFetcher.loading' in bind
     assert 'profileChannelMessageFetcher.channel_id == channelId' in bind
-    assert 'profileChannelMessageFetcher.message_id == previewId' in bind
+    # Linked channels may return the dialog's real top id or history (0).
+    # Personal channels must still match their requested post, not just the channel.
+    assert '(userInfo == null || profileChannelMessageFetcher.message_id == previewId)' in bind
     cell = java_block(CELL, 'public void set(TLRPC.Chat channel, ArrayList<MessageObject> messageObjects, boolean isLoading)')
     assert 'loading = channel != null && isLoading' in cell
     assert 'dialogCell.setDialog(-channel.id, null, null, 0' in cell

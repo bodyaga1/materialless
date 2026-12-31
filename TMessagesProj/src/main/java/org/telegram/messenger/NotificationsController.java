@@ -113,7 +113,46 @@ import xyz.nextalone.nagram.NaConfig;
 public class NotificationsController extends BaseController implements NotificationCenter.NotificationCenterDelegate {
 
     public static final String EXTRA_VOICE_REPLY = "extra_voice_reply";
+    public static final String EXTRA_OAUTH_TOKEN = "oauth_token";
     public static String OTHER_NOTIFICATIONS_CHANNEL = null;
+    private static volatile String internalOauthToken;
+
+    public static String getInternalOauthToken() {
+        String token = internalOauthToken;
+        if (token != null) {
+            return token;
+        }
+        synchronized (NotificationsController.class) {
+            token = internalOauthToken;
+            if (token != null) {
+                return token;
+            }
+            SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences("Notifications", Context.MODE_PRIVATE);
+            token = prefs.getString("internal_oauth_token", null);
+            if (TextUtils.isEmpty(token)) {
+                byte[] bytes = new byte[32];
+                Utilities.random.nextBytes(bytes);
+                token = Utilities.bytesToHex(bytes);
+                prefs.edit().putString("internal_oauth_token", token).apply();
+            }
+            internalOauthToken = token;
+            return token;
+        }
+    }
+
+    public static boolean isValidInternalOauthToken(String candidate) {
+        if (TextUtils.isEmpty(candidate)) {
+            return false;
+        }
+        String expected = getInternalOauthToken();
+        if (TextUtils.isEmpty(expected)) {
+            return false;
+        }
+        return java.security.MessageDigest.isEqual(
+            expected.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            candidate.getBytes(java.nio.charset.StandardCharsets.UTF_8)
+        );
+    }
 
     private static final DispatchQueue2 notificationsQueue = new DispatchQueue2("notificationsQueue");
     private final ArrayList<MessageObject> pushMessages = new ArrayList<>();
@@ -1191,10 +1230,10 @@ public class NotificationsController extends BaseController implements Notificat
                     }
                     continue;
                 }
-                if (NekoConfig.ignoreBlocked.Bool() && getMessagesController().blockePeers.indexOfKey(messageObject.getFromChatId()) >= 0 || AyuFilter.isCustomFilteredPeer(messageObject.getFromChatId())) {
+                if (!AyuFilter.isDialogExcluded(messageObject.getDialogId()) && (NekoConfig.ignoreBlocked.Bool() && getMessagesController().blockePeers.indexOfKey(messageObject.getFromChatId()) >= 0 || AyuFilter.isCustomFilteredPeer(messageObject.getFromChatId()))) {
                     continue;
                 }
-                if (AyuFilter.isBlockedChannel(messageObject.getFromChatId())) {
+                if (AyuFilter.isBlockedChannel(messageObject.getFromChatId()) && !AyuFilter.isDialogExcluded(messageObject.getDialogId())) {
                     continue;
                 }
                 if (!messageObject.isOauthPush && AyuFilter.isFiltered(messageObject, null)) {
@@ -4789,6 +4828,7 @@ public class NotificationsController extends BaseController implements Notificat
             intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
             if (lastMessageObject != null && lastMessageObject.isOauthPush) {
                 intent.putExtra("oauth_url", lastMessageObject.localName);
+                intent.putExtra(EXTRA_OAUTH_TOKEN, getInternalOauthToken());
             }
             //intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
             if (lastMessageObject.isStoryReactionPush) {
@@ -5533,10 +5573,10 @@ public class NotificationsController extends BaseController implements Notificat
                         FileLog.d("showExtraNotifications: ["+dialogId+"] continue; topic id is not equal: topicId=" + topicId + " messageTopicId=" + messageTopicId + "; selfId=" + getUserConfig().getClientUserId());
                         continue;
                     }
-                    if (NekoConfig.ignoreBlocked.Bool() && getMessagesController().blockePeers.indexOfKey(messageObject.getFromChatId()) >= 0 || AyuFilter.isCustomFilteredPeer(messageObject.getFromChatId())) {
+                    if (!AyuFilter.isDialogExcluded(messageObject.getDialogId()) && (NekoConfig.ignoreBlocked.Bool() && getMessagesController().blockePeers.indexOfKey(messageObject.getFromChatId()) >= 0 || AyuFilter.isCustomFilteredPeer(messageObject.getFromChatId()))) {
                         continue;
                     }
-                    if (AyuFilter.isBlockedChannel(messageObject.getFromChatId())) {
+                    if (AyuFilter.isBlockedChannel(messageObject.getFromChatId()) && !AyuFilter.isDialogExcluded(messageObject.getDialogId())) {
                         continue;
                     }
                     if (!messageObject.isOauthPush && AyuFilter.isFiltered(messageObject, null)) {
@@ -5779,6 +5819,7 @@ public class NotificationsController extends BaseController implements Notificat
             intent.addCategory(Intent.CATEGORY_LAUNCHER);
             if (lastMessageObject != null && lastMessageObject.isOauthPush) {
                 intent.putExtra("oauth_url", lastMessageObject.localName);
+                intent.putExtra(EXTRA_OAUTH_TOKEN, getInternalOauthToken());
             } else if (lastMessageObject != null && lastMessageObject.isStoryReactionPush) {
                 intent.putExtra("storyId", Math.abs(lastMessageObject.getId()));
             } else if (lastMessageObject != null && lastMessageObject.isLiveStoryPush) {

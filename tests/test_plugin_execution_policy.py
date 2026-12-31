@@ -24,7 +24,8 @@ class PluginExecutionPolicy(unittest.TestCase):
             "boolean endDeveloperMutationWithRuntime(", "private boolean finishDeveloperMutation(",
             "String beginReplacementExecution(", "void endReplacementExecution(",
             "boolean isRestoringReplacementExecution(", "boolean isPreservingPipReplacementExecution(", "boolean isPipMutationBlocked()", "String getElyxGeneration(", "boolean commitElyxGeneration("))
-        methods = methods.replace("com.chaquo.python.PyObject", "PyObject")
+        methods = methods.replace("com.chaquo.python.PyObject", "PyObject").replace(
+            "org.telegram.ui.Wallet.WalletPluginFreeze", "WalletPluginFreeze")
         trial_type = java_block(source, "private static final class InstallationTrial") + "\n" + java_block(source, "private static final class ActiveTrialExecution")
         policy = (PLUGINS / "PluginVersionRequirements.java").read_text().split(";", 1)[1]
         imports = policy[:policy.index("/**")]
@@ -35,6 +36,7 @@ import java.nio.file.*;
 import java.util.*;
 // IMPORTS
 // POLICY
+class WalletPluginFreeze {static boolean frozen; static boolean isFrozen(){return frozen;}}
 class PluginsConstants {
     static final String APP_COMPAT_VERSION = "@APP_COMPAT_VERSION@", SDK_VERSION = "@SDK_VERSION@";
     static final String KEY_PLUGIN_ENABLED_PREFIX = "enabled_";
@@ -245,6 +247,10 @@ class PluginsController {
         plugin.loaded=true;
         PluginGrantStore.GRANTS.put("demo",archiveDigest);
         assert checkCachedElyxExecutionPolicy("demo",archive.getAbsolutePath(),archiveDigest,generation,0,"@FUTURE_APP_VERSION@",null,false,"{}")==null;
+        WalletPluginFreeze.frozen=true;
+        assert !isPluginRuntimeDispatchAllowed("demo",0);
+        WalletPluginFreeze.frozen=false;
+        assert isPluginRuntimeDispatchAllowed("demo",0);
         // Exact generation shape remains unchanged: accept legacy prefix or
         // full digest + 32 lowercase hex suffix only.
         assert isElyxGenerationForDigest(archiveDigest,archiveDigest.substring(0,16));

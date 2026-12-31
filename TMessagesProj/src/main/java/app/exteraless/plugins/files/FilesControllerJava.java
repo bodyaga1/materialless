@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import app.exteraless.plugins.PluginRuntime;
 import app.exteraless.plugins.PluginsController;
 import app.exteraless.plugins.PluginPermissions;
 import app.exteraless.plugins.PluginsWatchdog;
@@ -196,6 +197,7 @@ public final class FilesControllerJava {
         }
         PluginsWatchdog watchdog = PluginsController.getInstance().getWatchdog();
         watchdog.notePluginEnter(handler.pluginId);
+        String previous = PluginRuntime.enter(handler.pluginId);
         try {
             if (!PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
                     || !PluginPermissions.has(handler.pluginId, PluginPermissions.FILES)) return false;
@@ -211,6 +213,7 @@ public final class FilesControllerJava {
                     && PluginPermissions.has(handler.pluginId, PluginPermissions.FILES)) watchdog.handlePluginError(handler.pluginId, t);
             return false;
         } finally {
+            PluginRuntime.exit(previous);
             watchdog.notePluginExit(handler.pluginId);
         }
     }

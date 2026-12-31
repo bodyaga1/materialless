@@ -7,8 +7,6 @@
 #include <unistd.h>
 #include <string>
 
-#include <android/log.h>
-
 
 thread_local static char buf[PATH_MAX + 1];
 

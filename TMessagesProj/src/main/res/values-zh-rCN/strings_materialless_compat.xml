@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OEAppearanceFoldersInfo">图标会与你的账号同步。</string>
+    <string name="OEAppearanceBlurInfo">模糊效果将应用于所有主题，并覆盖它们的默认设置。</string>
+    <string name="OEAppearanceCustomThemesInfo">每个对话都会显示为它单独选择的主题。</string>
+    <string name="OEAppearanceIconPacksInfo">自定义应用中的图标</string>
+    <string name="OEAppearanceEmojiSetsInfo">更换应用中的表情</string>
+    <string name="OEChatsDoubleTapInfo">部分操作需要该对话或频道的管理员权限。</string>
+    <string name="OEChatsZoomSliderInfo">在视频消息相机下方显示变焦控件。</string>
+    <string name="OEChatsUnmuteWithVolumeButtonsInfo">音量键将取消已静音视频的静音，而不是调节音量。</string>
+    <string name="OEChatsAdminShortcuts">管理员快捷操作</string>
+    <string name="OEChatsRememberLastUsedCameraInfo">下一条视频消息会使用你上次用过的摄像头。</string>
+    <string name="OEChatsChatSettings">对话设置</string>
+    <string name="OEChatsChatSettingsInfo">媒体设置、应用图标等</string>
+    <string name="OEChatsWideChannelPostsFooter">频道帖子和转发内容将使用可用宽度。</string>
+    <string name="OEChatsLeftButtonActionHint">也可以在聊天中长按该按钮来更改。</string>
+    <string name="OEChatsMenusInfo">对话、消息和媒体查看器菜单</string>
+    <string name="OEChatsMediaInfo">相机、照片、视频和语音消息</string>
+    <string name="OEChatsDontAutoplayWidgetsInfo">消息中的交互式小组件仅在点按后启动</string>
+    <string name="OEGeneralAyuMomentsInfo">保存已删除和已编辑的消息、幽灵模式与正则过滤。功能开启后会持续工作，无需打开此页面。</string>
+    <string name="OEAyuSaveInArchivedInfo">也会保存已归档聊天中被删除和编辑的消息。</string>
+    <string name="PluginsUnsafeModeInfo">插件不受任何限制</string>
+    <string name="PluginsMenuDelete">删除</string>
+    <string name="PluginsPythonSdkInfo">SDK 已随应用一同打包，无需下载或更新。</string>
+    <string name="PluginActivityLogInfo">显示插件申请了什么，以及它实际用了什么。</string>
+    <string name="PluginLevelIsolatedInfo">只有自己的菜单、对话框和设置。没有消息、文件和网络。</string>
+    <string name="PluginLevelGatedInfo">由你逐项授予权限，应用负责强制执行。</string>
+    <string name="PluginLevelTrustedInfo">解锁挂钩 —— 改写应用的代码。届时下面的一切都无法强制执行。</string>
+    <string name="PluginPermissionsLegacyInfo">该插件没有声明任何权限，因此这里列出了它可能申请的一切。</string>
+    <string name="PluginLevelApply">使用此级别</string>
+    <string name="PluginPermShortMessagesRead">读取消息</string>
+    <string name="PluginPermShortMessagesSend">操作消息</string>
+    <string name="PluginPermShortNetwork">访问互联网</string>
+    <string name="PluginPermShortFiles">操作你的文件</string>
+    <string name="PluginPermShortIntents">以你的身份打开链接</string>
+    <string name="PluginPermShortSettings">更改应用设置</string>
+    <string name="PluginPermShortNative">加载原生库</string>
+    <string name="PluginPermShortHooks">挂钩／改写应用</string>
+</resources>

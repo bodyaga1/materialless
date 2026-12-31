@@ -593,6 +593,15 @@ public final class SettingsBackupHelper {
                 () -> EtgBackup.readBackupForImport(file), stillCurrent, callback));
     }
 
+    /** Already-decoded compatibility input: consent must refer to the values presented, not a mutable caller tree. */
+    public static void prepareEtgImport(Context context, JsonObject backup, BooleanSupplier stillCurrent,
+            Consumer<EtgImportPreview> callback) {
+        if (backup == null || stillCurrent == null || callback == null
+                || Looper.myLooper() != Looper.getMainLooper() || !checkLocalRoute(stillCurrent)) return;
+        JsonObject snapshot = backup.deepCopy();
+        startEtgPreview(AndroidUtilities.findActivity(context), () -> snapshot, stillCurrent, callback);
+    }
+
     /** Read the original granted URI directly; never create a temporary backup copy. */
     public static void prepareEtgImport(Context context, Uri uri, BooleanSupplier stillCurrent,
             Consumer<EtgImportPreview> callback) {

@@ -1171,7 +1171,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
      * and rises over it only as far as it has to, staying on the screen.
      */
     public void showSimpleMenu(View button, ItemOptions options, boolean down) {
-        if (!(options.getLayout() instanceof ActionBarPopupWindow.ActionBarPopupWindowLayout) || !button.isLaidOut() || !container.isAttachedToWindow()) {
+        if (!(options.getLayout() instanceof ActionBarPopupWindow.ActionBarPopupWindowLayout) || !button.isAttachedToWindow() || button.getWidth() <= 0 || !container.isAttachedToWindow()) { // not isLaidOut(): reset when the sheet's screen comes back
             options.show();
             return;
         }
@@ -1374,7 +1374,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
     public BottomSheet(Context context, boolean needFocus, EdgeToEdge edgeToEdge, Theme.ResourcesProvider resourcesProvider) {
         super(context, R.style.TransparentDialog);
         org.telegram.ui.Wallet.WalletPluginFreeze.enterIfWallet(this);
-        this.resourcesProvider = resourcesProvider;
+        this.resourcesProvider = resourcesProvider = Theme.getWindowsProvider(resourcesProvider);
         if (BuildConfig.DEBUG) {
             LeakDetector.getInstance().add(this);
         }
@@ -2244,6 +2244,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
     private boolean isBackCallbackRegistered;
     protected boolean predictiveBackAnimationInProgress;
     private boolean customBackAnimation;
+    private boolean backHandledInside;
 
     /** Приоритет колбэка: выше системного, чтобы шторка перехватывала жест первой. */
     private static final int BACK_CALLBACK_PRIORITY = 1_000_000;
@@ -2258,6 +2259,18 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
     protected void onCustomBackCancelled() {
 
+    }
+
+    protected boolean hasInnerBackAction() {
+        return simpleMenuOverlay != null && simpleMenuOverlay.isOpened();
+    }
+
+    private boolean overridesOnBackPressed() {
+        try {
+            return getClass().getMethod("onBackPressed").getDeclaringClass() != BottomSheet.class;
+        } catch (Throwable e) {
+            return false;
+        }
     }
 
     @android.annotation.TargetApi(34)
@@ -2289,13 +2302,14 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                 if (container != null) {
                     container.resetTouch();
                 }
+                backHandledInside = hasInnerBackAction();
                 final int edge = event.getSwipeEdge();
-                customBackAnimation = !dismissed && onCustomBackStarted(edge == android.window.BackEvent.EDGE_LEFT ? 1 : edge == android.window.BackEvent.EDGE_RIGHT ? -1 : 0);
+                customBackAnimation = !dismissed && !backHandledInside && onCustomBackStarted(edge == android.window.BackEvent.EDGE_LEFT ? 1 : edge == android.window.BackEvent.EDGE_RIGHT ? -1 : 0);
             }
 
             @Override
             public void onBackProgressed(android.window.BackEvent event) {
-                if (dismissed || container == null || containerView == null) {
+                if (dismissed || backHandledInside || container == null || containerView == null) {
                     return;
                 }
                 final float progress = event.getProgress();
@@ -2321,6 +2335,10 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                     onCustomBackCancelled();
                     return;
                 }
+                if (backHandledInside) {
+                    backHandledInside = false;
+                    return;
+                }
                 container.cancelCurrentAnimation();
                 final AnimatorSet set = new AnimatorSet();
                 set.playTogether(ObjectAnimator.ofFloat(containerView, View.TRANSLATION_Y, 0.0f));
@@ -2336,16 +2354,30 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
             @Override
             public void onBackInvoked() {
-                if (delegate != null && !delegate.canDismiss()) {
+                if (simpleMenuOverlay != null && simpleMenuOverlay.isOpened()) {
+                    onBackCancelled();
+                    simpleMenuOverlay.close(true);
+                    return;
+                }
+                if (backHandledInside || overridesOnBackPressed()) {
+                    BottomSheet.this.onBackPressed();
+                    if (!dismissed) {
+                        onBackCancelled();
+                        return;
+                    }
+                } else if (delegate != null && !delegate.canDismiss()) {
                     onBackCancelled();
                     return;
                 }
                 predictiveBackAnimationInProgress = false;
                 customBackAnimation = false;
+                backHandledInside = false;
                 if (container != null) {
                     container.resetTouch();
                 }
-                dismiss();
+                if (!dismissed) {
+                    dismiss();
+                }
             }
         };
 

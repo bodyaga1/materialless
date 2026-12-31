@@ -67,11 +67,13 @@ import org.telegram.ui.Components.AnimatedEmojiSpan;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.CheckBox2;
+import org.telegram.ui.Components.ColoredImageSpan;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.Forum.ForumUtilities;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.Premium.PremiumGradient;
 import org.telegram.ui.Components.RLottieDrawable;
+import org.telegram.ui.Components.ScamDrawable;
 import org.telegram.ui.Components.Text;
 import org.telegram.ui.Stars.StarsIntroActivity;
 
@@ -222,6 +224,18 @@ public class ShareDialogCell extends FrameLayout implements NotificationCenter.N
         return LocaleController.getString(R.string.FwdMyStory);
     }
 
+    // a private chat the server marked as spam gets the SPAM badge after the name, as in the chat list
+    private CharSequence withSpamBadge(CharSequence name) {
+        final ScamDrawable drawable = new ScamDrawable(11, ScamDrawable.TYPE_SPAM);
+        drawable.setColor(Theme.getColor(Theme.key_chats_draft, resourcesProvider));
+        final ColoredImageSpan span = new ColoredImageSpan(drawable, ColoredImageSpan.ALIGN_CENTER);
+        span.recolorDrawable = false;
+        final SpannableStringBuilder sb = new SpannableStringBuilder(name);
+        sb.append("  ");
+        sb.setSpan(span, sb.length() - 1, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return sb;
+    }
+
     public void setDialog(long uid, boolean checked, CharSequence name) {
         avatarDrawable.setScaleSize(1f);
         userName = null;
@@ -252,7 +266,12 @@ public class ShareDialogCell extends FrameLayout implements NotificationCenter.N
                 imageView.setImage(null, null, avatarDrawable, user);
             } else {
                 userName = name != null ? name : user != null ? ContactsController.formatName(user.first_name, user.last_name) : "";
-                updateNameDecoration();
+                if (user != null && MessagesController.getInstance(currentAccount).isDialogSpam(uid)) {
+                    userName = withSpamBadge(userName);
+                    nameTextView.setText(userName);
+                } else {
+                    updateNameDecoration();
+                }
                 if (isAttachedToWindow()) SharedLocalPremium.loadNameDecoration(user, onNameDecorationLoaded);
                 imageView.setForUserOrChat(user, avatarDrawable);
             }
@@ -289,6 +308,10 @@ public class ShareDialogCell extends FrameLayout implements NotificationCenter.N
 
     private void updateNameDecoration() {
         if (userName == null) return;
+        if (user != null && MessagesController.getInstance(currentAccount).isDialogSpam(user.id)) {
+            nameTextView.setText(userName);
+            return;
+        }
         long statusId = DialogObject.getEmojiStatusDocumentId(SharedLocalPremium.nameStatus(user));
         if (statusId == 0 && !SharedLocalPremium.showNameStar(user)) {
             nameTextView.setText(userName);

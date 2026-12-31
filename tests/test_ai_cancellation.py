@@ -52,6 +52,19 @@ public final class BitmapFactory {
     public static Bitmap decodeFile(String path,Options options){return null;}
 }
 """,
+        "org/telegram/messenger/ApplicationLoader.java": """
+package org.telegram.messenger;
+import java.io.File;
+public final class ApplicationLoader {
+    public static final ApplicationLoader applicationContext = new ApplicationLoader();
+    private final File cache;
+    private ApplicationLoader() {
+        try { cache = java.nio.file.Files.createTempDirectory("ai-model-cache").toFile(); }
+        catch (java.io.IOException e) { throw new IllegalStateException(e); }
+    }
+    public File getCacheDir(){return cache;}
+}
+""",
         "org/telegram/messenger/AndroidUtilities.java": """
 package org.telegram.messenger;
 public final class AndroidUtilities {
@@ -252,7 +265,7 @@ public final class FakeNetwork {
         "okio/BufferedSource.java": """
 package okio;
 import java.io.IOException;
-public interface BufferedSource {boolean exhausted()throws IOException;String readUtf8LineStrict()throws IOException;}
+public interface BufferedSource {boolean exhausted()throws IOException;String readUtf8LineStrict(long limit)throws IOException;}
 """,
         "okio/FakeBufferedSource.java": """
 package okio;
@@ -261,7 +274,7 @@ public final class FakeBufferedSource implements BufferedSource {
     private final Queue<String> lines=new ArrayDeque<>();
     public FakeBufferedSource(String... values){lines.addAll(Arrays.asList(values));}
     public boolean exhausted(){return lines.isEmpty();}
-    public String readUtf8LineStrict()throws IOException{if(lines.isEmpty())throw new IOException("exhausted");return lines.remove();}
+    public String readUtf8LineStrict(long limit)throws IOException{if(lines.isEmpty())throw new IOException("exhausted");String line=lines.remove();if(line.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>limit)throw new IOException("line exceeds limit");return line;}
 }
 """,
     }

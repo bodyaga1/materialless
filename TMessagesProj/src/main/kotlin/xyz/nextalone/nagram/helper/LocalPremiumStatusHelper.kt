@@ -4,6 +4,7 @@ import androidx.core.content.edit
 import com.google.gson.Gson
 import org.telegram.messenger.UserConfig
 import org.telegram.tgnet.TLRPC
+import java.util.concurrent.ConcurrentHashMap
 import tw.nekomimi.nekogram.NekoConfig
 import xyz.nextalone.nagram.NaConfig
 
@@ -14,8 +15,9 @@ data class LocalEmojiStatusData(
 object LocalPremiumStatusHelper {
     const val KEY_PREFIX = "useLocalEmojiStatusData_"
 
-    private val dataMap = mutableMapOf<Long, LocalEmojiStatusData?>()
-    private val loadedUsers = mutableSetOf<Long>()
+    private val GSON = Gson()
+    private val dataMap = ConcurrentHashMap<Long, LocalEmojiStatusData>()
+    private val loadedUsers: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     @JvmStatic
     fun getDocumentId(user: TLRPC.User?): Long? = getStatus(user)?.documentId
@@ -64,11 +66,9 @@ object LocalPremiumStatusHelper {
 
     @JvmStatic
     fun initForUser(userId: Long, force: Boolean = false) {
-        if (!force && loadedUsers.contains(userId)) return
-        loadedUsers.add(userId)
+        if (!loadedUsers.add(userId) && !force) return
 
         try {
-            val gson = Gson()
             val userKey = KEY_PREFIX + userId
 
             var jsonStr = NaConfig.getPreferences().getString(userKey, null)
@@ -81,13 +81,18 @@ object LocalPremiumStatusHelper {
                 }
             }
 
-            dataMap[userId] = if (!jsonStr.isNullOrEmpty()) {
-                gson.fromJson(jsonStr, LocalEmojiStatusData::class.java)
+            val parsed = if (!jsonStr.isNullOrEmpty()) {
+                GSON.fromJson(jsonStr, LocalEmojiStatusData::class.java)
             } else {
                 null
             }
+            if (parsed != null) {
+                dataMap[userId] = parsed
+            } else {
+                dataMap.remove(userId)
+            }
         } catch (_: Exception) {
-            dataMap[userId] = null
+            dataMap.remove(userId)
         }
     }
 
@@ -106,7 +111,7 @@ object LocalPremiumStatusHelper {
         val userKey = KEY_PREFIX + userId
 
         if (status == null || status is TLRPC.TL_emojiStatusEmpty) {
-            dataMap[userId] = null
+            dataMap.remove(userId)
             NaConfig.getPreferences().edit { putString(userKey, "") }
             app.exteraless.premium.SharedLocalPremium.appearanceChanged(currentAccount)
             return
@@ -128,7 +133,7 @@ object LocalPremiumStatusHelper {
 
         val localData = LocalEmojiStatusData(documentId, until)
         dataMap[userId] = localData
-        NaConfig.getPreferences().edit { putString(userKey, Gson().toJson(localData)) }
+        NaConfig.getPreferences().edit { putString(userKey, GSON.toJson(localData)) }
         app.exteraless.premium.SharedLocalPremium.appearanceChanged(currentAccount)
     }
 }

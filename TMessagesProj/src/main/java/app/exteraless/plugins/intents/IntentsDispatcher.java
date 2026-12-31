@@ -22,6 +22,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
+import app.exteraless.plugins.PluginRuntime;
 import app.exteraless.plugins.PluginsController;
 import app.exteraless.plugins.PluginPermissions;
 import app.exteraless.plugins.PluginsWatchdog;
@@ -204,6 +205,7 @@ public final class IntentsDispatcher {
             }
             PluginsWatchdog watchdog = PluginsController.getInstance().getWatchdog();
             watchdog.notePluginEnter(handler.pluginId);
+            String previous = PluginRuntime.enter(handler.pluginId);
             try {
                 if (!PluginsController.getInstance().isRuntimeDispatchAllowed(epoch)) break;
                 if (!PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
@@ -220,6 +222,7 @@ public final class IntentsDispatcher {
                 if (PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
                         && PluginPermissions.has(handler.pluginId, PluginPermissions.INTENTS)) watchdog.handlePluginError(handler.pluginId, t);
             } finally {
+                PluginRuntime.exit(previous);
                 watchdog.notePluginExit(handler.pluginId);
             }
         }
@@ -250,6 +253,7 @@ public final class IntentsDispatcher {
             }
             PluginsWatchdog watchdog = PluginsController.getInstance().getWatchdog();
             watchdog.notePluginEnter(handler.pluginId);
+            String previous = PluginRuntime.enter(handler.pluginId);
             try {
                 if (!PluginsController.getInstance().isRuntimeDispatchAllowed(epoch)) break;
                 if (!PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
@@ -260,6 +264,7 @@ public final class IntentsDispatcher {
                 if (PluginsController.getInstance().isPluginRuntimeDispatchAllowed(handler.pluginId, epoch)
                         && PluginPermissions.has(handler.pluginId, PluginPermissions.INTENTS)) watchdog.handlePluginError(handler.pluginId, t);
             } finally {
+                PluginRuntime.exit(previous);
                 watchdog.notePluginExit(handler.pluginId);
             }
         }

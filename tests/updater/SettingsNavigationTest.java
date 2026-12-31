@@ -57,14 +57,14 @@ public class SettingsNavigationTest {
         static void setEnabled(boolean value) { enabled = value; }
     }
     static class AppearanceConfig {
-        static Flag floatingDock=new Flag(),localPremiumFolderIcons=new Flag();
+        static Flag floatingDock=new Flag(),localPremiumFolderIcons=new Flag(),savedMessagesHeaderButton=new Flag(),pinInSelectionBar=new Flag();
         static boolean materialPlayer = true, exteraPlayer;
         static boolean md3Player() { return BuiltInFeatures.redesignsEnabled() && materialPlayer; }
         static boolean useExteraMusicPlayer() { return exteraPlayer; }
         static void setUseExteraMusicPlayer(boolean enabled) { exteraPlayer = enabled; }
     }
     static class ChatsConfig { static Flag textAnimation=new Flag(); }
-    static class NekoConfig { static Flag unlimitedFavedStickers=new Flag(),disableVibration=new Flag(),localPremium=new Flag(); }
+    static class NekoConfig { static Flag unlimitedFavedStickers=new Flag(),disableVibration=new Flag(),localPremium=new Flag(),saveCameraToGallery=new Flag(),dontScrollOnSend=new Flag(); }
     static class NewYearHat { static boolean value,tilt; static boolean enabled(){return value;} static void setEnabled(boolean v){value=v;} static boolean tilted(){return tilt;} static void setTilted(boolean v){tilt=v;} }
     static class MslConfig { static final String KEY_ENABLED="list"; static boolean value; static boolean enabled(){return value;} static void setBool(String k,boolean v){value=v;} }
     static class BuiltInFeatures {
@@ -383,6 +383,8 @@ public class SettingsNavigationTest {
         if (redesign) expected.put(offset++, "splashStyle");
         if (redesign) expected.put(offset++, "dialogsDockSearchOnly");
         if (redesign) expected.put(offset++, "settingsCardCollapse");
+        if (redesign) expected.put(offset++, "savedMessagesHeaderButton");
+        if (redesign) expected.put(offset++, "pinInSelectionBar");
         expect(screen.getSearchRows().equals(expected), "visual grouping changed legacy search GUID offsets");
         for (String key : expected.values()) {
             expect(key.equals(screen.rows.get(screen.rowMap.get(key)).key), "deep link no longer points to visible row: " + key);
@@ -437,7 +439,7 @@ public class SettingsNavigationTest {
                                 expected.addAll(List.of("expressiveSettings", "appearance", "cardSize", "fontFamily"));
                                 if (sdk >= 31) expected.add("customAccents");
                                 if (expressive) expected.add("profileStudio");
-                                expected.add("profilePublicDesign");
+                                expected.addAll(List.of("profilePublicDesign", "savedMessagesHeaderButton", "pinInSelectionBar"));
                                 expected.addAll(List.of("@Motion and transitions", "animationStudio", "materialMotion", "springNavigation",
                                         "sectionAnimationEditor", "profileDropdownMotion", "settingsCardCollapse", "scrollAppear", "scrollAnimationEditor"));
                                 if (sdk >= 31) expected.addAll(List.of("scrollBlur", "scrollBlurStrength"));
@@ -508,6 +510,12 @@ public class SettingsNavigationTest {
                 "setup wizard remains available from settings in manual mode");
         MateriallessSettingsActivity appearance=(MateriallessSettingsActivity)root.open("interface");appearance.updateRows();appearance.verifyRows();
         MateriallessSettingsActivity chats=(MateriallessSettingsActivity)root.open("messages");chats.updateRows();chats.verifyRows();
+        for(String key:List.of("saveCameraToGallery","dontScrollOnSend")) {
+            int position=chats.rowMap.get(key);
+            expect(position>chats.rowMap.get("quickStickers"),"new chat preferences must not shift older search IDs");
+            chats.open(key);expect(chats.find(key).checked.getAsBoolean(),"enable "+key);
+            chats.open(key);expect(!chats.find(key).checked.getAsBoolean(),"disable "+key);
+        }
         expect(!chats.rowMap.containsKey("localPremiumReactions"), "reactions moved out of chat settings");
         MateriallessSettingsActivity premium = (MateriallessSettingsActivity) root.open("localPremiumMenu");
         premium.updateRows();
@@ -602,7 +610,7 @@ public class SettingsNavigationTest {
             expect(appearance.find("cardSize").subtitle.equals("Large"),"restored card size");
             BuiltInFeatures.style = (BuiltInFeatures.style + 1) % 3;
         }
-        for(String key:new String[]{"headerSurface","bottomSurface","materialMotion","selectionGarland","newYearHat","hatTilt","dialogsSearchLeft","dialogsDockSearchOnly","dialogsGhostButton","groupHeaderButtons"}) {
+        for(String key:new String[]{"savedMessagesHeaderButton","pinInSelectionBar","headerSurface","bottomSurface","materialMotion","selectionGarland","newYearHat","hatTilt","dialogsSearchLeft","dialogsDockSearchOnly","dialogsGhostButton","groupHeaderButtons"}) {
             appearance.open(key); appearance.updateRows();
             expect(appearance.find(key).checked.getAsBoolean(),key+" enabled");
             appearance.open(key); expect(!appearance.find(key).checked.getAsBoolean(),key+" disabled");

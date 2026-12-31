@@ -171,6 +171,14 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
         buttonHolders[buttonId].visibilityAnimator.setValue(show, animated && allowMotion());
     }
 
+    private boolean centerMenuVisible;
+
+    public void setCenterMenuVisible(boolean visible) {
+        centerMenuVisible = visible;
+        container.setAlpha(visible ? 0 : 1);
+        invalidate();
+    }
+
     private BlurredBackgroundDrawable containerDrawable;
     public void setupDrawableForContainer() {
         containerDrawable = blurredBackgroundDrawableViewFactory.create(this)
@@ -306,7 +314,7 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
             if (holder == null) {
                 continue;
             }
-            paddingLeft += holder.visibilityAnimator.getValue() ? buttonSpan() : 0;
+            paddingLeft += Math.round(holder.visibilityAnimator.getFloatValue() * buttonSpan()); // [CHANNEL-BAR]
         }
 
         for (final int buttonId : buttonsOrderRight) {
@@ -314,7 +322,7 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
             if (holder == null) {
                 continue;
             }
-            paddingRight += holder.visibilityAnimator.getValue() ? buttonSpan() : 0;
+            paddingRight += Math.round(holder.visibilityAnimator.getFloatValue() * buttonSpan());
         }
 
         final MarginLayoutParams lp = (MarginLayoutParams) container.getLayoutParams();
@@ -459,7 +467,7 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
 
     @Override
     protected boolean drawChild(@NonNull Canvas canvas, View child, long drawingTime) {
-        if (child == container && containerDrawable != null) {
+        if (child == container && containerDrawable != null && !centerMenuVisible) {
             setCenterBounds(dp(1), 0);
 
             tmpRect.round(AndroidUtilities.rectTmp2);
@@ -479,7 +487,7 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
             canvas.drawRoundRect(tmpRect, tmpRect.height() / 2, tmpRect.height() / 2, backgroundAccentPaint);
         }
         final int accentAlpha = (int) (255 * totalVisibilityFactor * animatorCenterAccentBackground.getFloatValue());
-        if (accentAlpha > 0) {
+        if (accentAlpha > 0 && !centerMenuVisible) {
             setCenterBounds(dp(10), dp(9));
             backgroundAccentPaint.setColor(accentColor);
             backgroundAccentPaint.setAlpha(accentAlpha);

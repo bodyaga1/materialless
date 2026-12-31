@@ -20,6 +20,7 @@ def theme_classes(tmp_path_factory):
     if not javac or not java: pytest.skip('JDK required')
     source=THEME.read_text(encoding='utf-8')
     theme='\n'.join(java_block(source,name) for name in (
+        'public static void refreshThemeColors()', 'public static void refreshThemeColors(boolean bg, boolean messages)',
         'public static void saveAutoNightThemeConfig()', 'public static void applyTheme(ThemeInfo themeInfo)',
         'public static void applyTheme(ThemeInfo themeInfo, boolean nightTheme)',
         'public static void applyTheme(ThemeInfo themeInfo, boolean save, boolean nightTheme)',
@@ -51,16 +52,16 @@ def theme_classes(tmp_path_factory):
 
 @pytest.mark.parametrize('scenario',[
     'keep','missing','pathless-invalid','system-busy','legacy:auto','legacy:asset','legacy:default','legacy:night','legacy:preview','legacy:caught',
-    'superseded:parse','superseded:commit','superseded:same-active-commit','superseded:same-active-parse','superseded:cancel','superseded:render','superseded:blur',
+    'superseded:parse','superseded:commit','superseded:same-active-commit','superseded:same-active-parse','superseded:cancel','superseded:render','superseded:chat-render',
     'system-drift:mode','system-drift:read','system-visual-change',
 ]+[f'system:{mode}' for mode in ('NONE','EDIT_THROW','PUT_THROW','BEFORE_MEMORY_THROW','COMMIT_FALSE','AFTER_MEMORY_THROW','READ_THROW','READBACK_WRONG','MISSING_ON_ACK','INVALID_ON_ACK','LIVE_THROW')
 ]+[f'fixed:{kind}:NONE' for kind in ('default','dark-asset','dark-file','light-asset','light-file','same-light','same-dark','same-default','same-asset','night-active','fallback-active','fallback-dark','fallback-light','empty-asset','empty-file')
 ]+[f'fixed:{kind}:{mode}_ON_{key}' for kind in ('default','dark-asset','same-light') for mode in ('EDIT_THROW','PUT_THROW','BEFORE_MEMORY_THROW','COMMIT_FALSE','AFTER_MEMORY_THROW','READ_THROW','READBACK_WRONG','MISSING_ON_ACK') for key in ('MODE','KEY') if not(kind=='default' and mode=='MISSING_ON_ACK' and key=='KEY')
-]+[f'raw-drift:{stage}:{kind}' for stage in ('commit','same-commit','cancel','same-cancel','editor','render','blur','server')
+]+[f'raw-drift:{stage}:{kind}' for stage in ('commit','same-commit','cancel','same-cancel','editor','render','chat-render','server')
     for kind in ('mode','key','read','target-key','target-path','target-asset')
 ]+[f'raw-drift:{stage}:{kind}' for stage in ('parse','same-parse') for kind in ('target-key','target-path','target-asset')
 ]+['fixed:same-light:PARSE_THROW','fixed:same-light:PARSE_READ_THROW','fixed:same-light:PARSE_CLOSE_THROW','fixed:same-asset:ASSET_MISMATCH','fixed:dark-asset:INVALID_ON_ACK_ON_MODE'
-]+[f'fixed:dark-asset:{mode}' for mode in ('PARSE_THROW','PARSE_READ_THROW','PARSE_CLOSE_THROW','ASSET_MISMATCH','REFRESH_THROW','CANCEL_THROW','BLUR_THROW','PREVIEW_BUSY','WALLPAPER_BUSY','SWITCH_BUSY')])
+]+[f'fixed:dark-asset:{mode}' for mode in ('PARSE_THROW','PARSE_READ_THROW','PARSE_CLOSE_THROW','ASSET_MISMATCH','REFRESH_THROW','CANCEL_THROW','CHAT_RENDER_THROW','PREVIEW_BUSY','WALLPAPER_BUSY','SWITCH_BUSY')])
 def test_onboarding_theme_persistence(theme_classes,tmp_path,scenario):
     java,out=theme_classes
     subprocess.run([java,'-ea','-cp',str(out),'OnboardingThemePersistenceFixture',scenario],cwd=tmp_path,check=True,timeout=15)

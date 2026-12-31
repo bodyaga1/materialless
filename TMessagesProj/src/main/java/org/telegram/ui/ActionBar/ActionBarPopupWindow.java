@@ -305,7 +305,7 @@ public class ActionBarPopupWindow extends PopupWindow {
 
         public ActionBarPopupWindowLayout(Context context, int resId, Theme.ResourcesProvider resourcesProvider, int flags) {
             super(context);
-            this.resourcesProvider = resourcesProvider;
+            this.resourcesProvider = Theme.getWindowsProvider(resourcesProvider);
 
             if (resId != 0) {
                 backgroundDrawable = getResources().getDrawable(resId).mutate();
@@ -313,7 +313,7 @@ public class ActionBarPopupWindow extends PopupWindow {
             }
             if (backgroundDrawable != null) {
                 backgroundDrawable.getPadding(bgPaddings);
-                ThemeBind.backgroundColor(this, Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider);
+                ThemeBind.backgroundColor(this, Theme.key_actionBarDefaultSubmenuBackground, this.resourcesProvider);
             }
 
 
@@ -324,7 +324,7 @@ public class ActionBarPopupWindow extends PopupWindow {
             }
 
             if ((flags & FLAG_USE_SWIPEBACK) > 0) {
-                swipeBackLayout = new PopupSwipeBackLayout(context, resourcesProvider);
+                swipeBackLayout = new PopupSwipeBackLayout(context, this.resourcesProvider);
                 addView(swipeBackLayout, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
             }
 
@@ -361,7 +361,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                         super.dispatchDraw(canvas);
                         return;
                     }
-                    int surface = expressiveSurfaceColor(resourcesProvider);
+                    int surface = expressiveSurfaceColor(ActionBarPopupWindowLayout.this.resourcesProvider);
                     float radius = Math.min(dp(MENU_CORNER_DP), Math.min(getWidth(), getHeight()) / 2f);
                     menuOutline.rewind();
                     menuOutline.addRoundRect(0, 0, getWidth(), getHeight(), radius, radius, Path.Direction.CW);
@@ -451,7 +451,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                     }
                     if (child instanceof GapView && backgroundDrawable != null) return false;
                     if (drawExpressiveSurfaces && !hasExpressiveSurface(child)) {
-                        customSurfacePaint.setColor(expressiveSurfaceColor(resourcesProvider));
+                        customSurfacePaint.setColor(expressiveSurfaceColor(ActionBarPopupWindowLayout.this.resourcesProvider));
                         customSurfacePaint.setAlpha(Math.round(child.getAlpha() * 255));
                         canvas.drawRect(child.getX(), child.getY(), child.getX() + child.getWidth(),
                                 child.getY() + child.getHeight(), customSurfacePaint);
@@ -936,6 +936,54 @@ public class ActionBarPopupWindow extends PopupWindow {
             return linearLayout.getChildCount();
         }
 
+        /**
+         * The rows of a glass menu go to the top and bottom edges of its shape with an inset there: the first and last
+         * rows grow by it (padded by it, their content stays), so their ripples reach the edges; an edge that is not a
+         * row is padded instead. The same on the nested pages; 0 takes it off.
+         */
+        public void setEdgeRowsInset(int inset) {
+            View first = null, last = null;
+            for (int a = 0, N = linearLayout.getChildCount(); a < N; a++) {
+                final View child = linearLayout.getChildAt(a);
+                if (child instanceof ActionBarMenuSubItem) {
+                    ((ActionBarMenuSubItem) child).setEdgeInsets(0, 0);
+                }
+                if (child.getVisibility() != GONE) {
+                    if (first == null) {
+                        first = child;
+                    }
+                    last = child;
+                }
+            }
+            int paddingTop = 0, paddingBottom = 0;
+            if (inset > 0 && first != null) {
+                final int top = first instanceof ActionBarMenuSubItem ? inset : 0;
+                final int bottom = last instanceof ActionBarMenuSubItem ? inset : 0;
+                paddingTop = inset - top;
+                paddingBottom = inset - bottom;
+                if (first == last) {
+                    if (top > 0 || bottom > 0) {
+                        ((ActionBarMenuSubItem) first).setEdgeInsets(top, bottom);
+                    }
+                } else {
+                    if (top > 0) {
+                        ((ActionBarMenuSubItem) first).setEdgeInsets(top, 0);
+                    }
+                    if (bottom > 0) {
+                        ((ActionBarMenuSubItem) last).setEdgeInsets(0, bottom);
+                    }
+                }
+            }
+            linearLayout.setPadding(linearLayout.getPaddingLeft(), paddingTop, linearLayout.getPaddingRight(), paddingBottom);
+            if (swipeBackLayout != null) {
+                for (int i = 1; i < swipeBackLayout.getChildCount(); i++) {
+                    if (swipeBackLayout.getChildAt(i) instanceof ActionBarPopupWindowLayout) {
+                        ((ActionBarPopupWindowLayout) swipeBackLayout.getChildAt(i)).setEdgeRowsInset(inset);
+                    }
+                }
+            }
+        }
+
         public View getItemAt(int index) {
             return linearLayout.getChildAt(index);
         }
@@ -1063,6 +1111,19 @@ public class ActionBarPopupWindow extends PopupWindow {
 
     public void setAnimationEnabled(boolean value) {
         animationEnabled = value;
+    }
+
+    // [NEWS-PREVIEW] kept, so another interceptor can run before it (PopupWindow has no getter)
+    private View.OnTouchListener touchInterceptor;
+
+    @Override
+    public void setTouchInterceptor(View.OnTouchListener l) {
+        touchInterceptor = l;
+        super.setTouchInterceptor(l);
+    }
+
+    public View.OnTouchListener getTouchInterceptor() {
+        return touchInterceptor;
     }
 
     @SuppressWarnings("PrivateAPI")

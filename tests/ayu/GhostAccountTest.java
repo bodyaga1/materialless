@@ -69,6 +69,25 @@ public class GhostAccountTest {
         TLRPC.InputPeer peer = new TLRPC.InputPeer();
         peer.user_id = 42;
         UserConfig.selectedAccount = 1;
+        if (scenario.equals("schedule")) {
+            NekoConfig.sendOnlinePackets.value=false;
+            NekoConfig.markReadAfterSend.value=true;
+            xyz.nextalone.nagram.NaConfig.INSTANCE.getGhostScheduledSend().value=true;
+            TLRPC.TL_messages_sendMessage request=new TLRPC.TL_messages_sendMessage();
+            request.peer=peer;request.schedule_date=999;
+            intercept(0,request,null);
+            check(request.schedule_date==1012,"refresh a delayed send using the source account clock");
+            MessagesStorage.getInstance(0).queue.drain();
+            check(MessagesStorage.getInstance(0).lookups==0,"queued sends must not mark the source dialog read");
+            request.schedule_date=2200;intercept(0,request,null);
+            check(request.schedule_date==2200,"preserve future scheduled time");
+            request.schedule_date=0;intercept(0,request,null);
+            check(request.schedule_date==0,"do not schedule ordinary requests in transit");
+            NekoConfig.sendOnlinePackets.value=true;
+            request.schedule_date=999;intercept(0,request,null);
+            check(request.schedule_date==999,"do not retime ordinary scheduled sends");
+            return;
+        }
         if (scenario.startsWith("manual-read") || scenario.startsWith("message-read")) {
             if (scenario.startsWith("message-read")) {
                 MessageObject message = new MessageObject();

@@ -29,6 +29,7 @@ import org.telegram.ui.LaunchActivity;
 import java.io.File;
 import java.util.ArrayList;
 
+import app.exteraless.settings.MateriallessAboutActivity;
 import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.helpers.AppRestartHelper;
 import tw.nekomimi.nekogram.helpers.CloudSettingsHelper;
@@ -127,7 +128,7 @@ public class NekoSettingsActivity extends BaseNekoSettingsActivity {
         } else if (position == translatorRow) {
             presentFragment(new NekoTranslatorSettingsActivity());
         } else if (position == aboutRow) {
-            presentFragment(new NekoAboutActivity());
+            presentFragment(new MateriallessAboutActivity());
         } else if (position == importSettingsRow) {
             if (Build.VERSION.SDK_INT >= 33) {
                 openFilePicker();

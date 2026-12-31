@@ -113,7 +113,14 @@ public class TranslateController {
         }
     }
     static class MessagesController {
-        static MessagesController getInstance(int account) { return new MessagesController(); }
+        static final HashMap<Integer, MessagesController> instances = new HashMap<>();
+        static MessagesController getInstance(int account) { return instances.computeIfAbsent(account, k -> new MessagesController()); }
+        static class ConfigString {
+            String value = "enabled";
+            String get() { return value; }
+        }
+        static class AppGlobalConfig { final ConfigString translationsAutoEnabled = new ConfigString(); }
+        final AppGlobalConfig config = new AppGlobalConfig();
         Object getInputPeer(long dialog) { return dialog; }
     }
     static class LanguageDetector {
@@ -164,7 +171,9 @@ public class TranslateController {
         }
     }
     static final int GROUPING_TRANSLATIONS_TIMEOUT = 80, MAX_MESSAGES_PER_REQUEST = 20, MAX_SYMBOLS_PER_REQUEST = 25000;
-    final int currentAccount = 0;
+    final int currentAccount;
+    TranslateController() { this(0); }
+    TranslateController(int account) { currentAccount = account; }
     final HashMap<Long, Set<Integer>> manualTranslationsList = new HashMap<>();
     final HashMap<Long, Boolean> translatingDialogs = new HashMap<>();
     final HashMap<Long, String> translateDialogLanguage = new HashMap<>();
@@ -179,13 +188,11 @@ public class TranslateController {
                          BiConsumer<TLRPC.TL_textWithEntities, TLRPC.TL_error> callback) {
         return sendRequest(request, (result, error) -> ui.execute(() -> callback.accept((TLRPC.TL_textWithEntities)result, error)));
     }
-    String translationsAutoEnabled = "telegram";
     String buildLlmAutoTranslateContext(MessageObject m) { return null; }
     void saveTranslatingDialogsCache() {}
     boolean isTranslatingDialog(long dialog) { return translatingDialogs.getOrDefault(dialog, true); }
     TranslateController getConnectionsManager() { return this; }
-    TranslateController getMessagesController() { return this; }
-    long getInputPeer(long dialog) { return dialog; }
+    MessagesController getMessagesController() { return MessagesController.getInstance(currentAccount); }
     List<BiConsumer<Object, TLRPC.TL_error>> replies = new ArrayList<>();
     List<Object> requests = new ArrayList<>();
     List<Integer> cancelled = new ArrayList<>();
@@ -414,8 +421,20 @@ public class TranslateController {
                 Translator.pending.get(1).run();
                 assert !isTranslating(other);
             }
+            case "account-routes" -> {
+                var otherAccount = new TranslateController(1);
+                otherAccount.getMessagesController().config.translationsAutoEnabled.value = "alternative";
+                request("text", first, "de");
+                otherAccount.request("text", first, "es");
+                AndroidUtilities.flush();
+                assert replies.size() == 1 && otherAccount.replies.isEmpty() && Translator.pending.size() == 1;
+                cancelAllTranslations();
+                Translator.pending.get(0).run();
+                replies.get(0).accept(new TLRPC.TL_messages_translateResult(), null);
+                assert results.isEmpty() && otherAccount.results.equals(List.of("es"));
+            }
             case "alternative", "fallback" -> {
-                if (mode.equals("alternative")) translationsAutoEnabled = "alternative";
+                if (mode.equals("alternative")) getMessagesController().config.translationsAutoEnabled.value = "alternative";
                 request(mode, first, "de");
                 AndroidUtilities.flush();
                 if (mode.equals("fallback")) replies.get(0).accept(null, new TLRPC.TL_error("TRANSLATIONS_DISABLED_ALT"));

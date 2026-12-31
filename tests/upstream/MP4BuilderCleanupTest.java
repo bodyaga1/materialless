@@ -204,12 +204,9 @@ public class MP4BuilderCleanupTest {
         Faults flush = new Faults();
         flush.flush = new IOException("flush");
         failedFinish(base, flush, flush.flush, null);
-        for (int i = 1; i <= 2; i++) {
-            Faults sync = new Faults();
-            sync.syncAt = i; // mdat flush and final movie sync
-            sync.sync = new IOException("sync " + i);
-            failedFinish(base, sync, sync.sync, null);
-        }
+        Faults sync = new Faults();
+        sync.sync = new IOException("final movie sync");
+        failedFinish(base, sync, sync.sync, null);
         Faults close = new Faults();
         close.close = new IOException("close after successful finalization");
         failedFinish(base, close, close.close, null);
@@ -218,13 +215,20 @@ public class MP4BuilderCleanupTest {
         sample(success);
         FileOutputStream output = FileOutputStream.last;
         File preview = new File(args[0], "preview.mp4");
+        check(output.syncs == 0, "Recording samples must not block on intermediate descriptor sync");
+        output.faults.sync = new IOException("preview sync");
+        expect(() -> success.finishMovie(preview), output.faults.sync, null);
+        check(output.real.getFD().valid() && output.closes == 0, "Failed preview must keep the original open");
+        output.faults.sync = null;
         success.finishMovie(preview);
+        check(output.syncs == 2, "Preview still synchronizes the original before copying");
         check(output.real.getFD().valid() && output.channel.real.isOpen() && output.closes == 0,
                 "preview must not close the still-recording original");
         byte[] expected = new byte[21];
         expected[0] = 1; expected[1] = 3; expected[17] = 5; expected[18] = 6; expected[19] = 7; expected[20] = 2;
         check(Arrays.equals(Files.readAllBytes(preview.toPath()), expected), "preview bytes changed");
         success.finishMovie();
+        check(output.syncs == 3, "Final movie must still synchronize exactly once");
         closed(output);
         check(Arrays.equals(Files.readAllBytes(base.toPath()), expected), "successful final bytes changed");
         check(success.track2SampleSizes.get(success.currentMp4Movie.track)[0] == 3, "sample table lost during finalization");

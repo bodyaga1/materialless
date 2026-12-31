@@ -19,10 +19,12 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 import tw.nekomimi.nekogram.NekoConfig;
+import xyz.nextalone.nagram.NaConfig;
 
 public class AyuGhostUtils {
 
     private static final int OFFLINE_DELAY_MS = 1000;
+    public static final int GHOST_SCHEDULE_DELAY = 12;
 
     /** Legacy global override for plugins. Viewers use scoped sessions. */
     public static volatile boolean storyGhostSession;
@@ -76,6 +78,7 @@ public class AyuGhostUtils {
     }
 
     public static Long getDialogId(TLRPC.InputPeer peer) {
+        if (peer == null) return null;
         long dialogId;
         if (peer.chat_id != 0) {
             dialogId = -peer.chat_id;
@@ -89,10 +92,12 @@ public class AyuGhostUtils {
     }
 
     public static Long getDialogId(TLRPC.InputChannel peer) {
+        if (peer == null) return null;
         return -peer.channel_id;
     }
 
     public static Long getDialogId(TLRPC.TL_inputEncryptedChat peer) {
+        if (peer == null) return null;
         if (peer == null) {
             return null;
         }
@@ -272,6 +277,8 @@ public class AyuGhostUtils {
             updateStatus.offline = true;
         }
 
+        refreshGhostScheduleDate(account, object);
+
         // Handle Mark read after sending
         handleReadAfterSend(account, object);
 
@@ -282,7 +289,7 @@ public class AyuGhostUtils {
     }
 
     private static void handleReadAfterSend(int account, TLObject object) {
-        if (NekoConfig.markReadAfterSend.Bool() && !NekoConfig.sendReadMessagePackets.Bool() && isMessageSendRequest(object)) {
+        if (NekoConfig.markReadAfterSend.Bool() && !NekoConfig.sendReadMessagePackets.Bool() && isMessageSendRequest(object) && !isGhostScheduledSendRequest(object)) {
             TLRPC.InputPeer peer = extractPeerFromSendObject(object);
 
             if (peer != null) {
@@ -417,6 +424,50 @@ public class AyuGhostUtils {
                 object instanceof TLRPC.TL_messages_forwardMessages ||
                 object instanceof TLRPC.TL_messages_sendInlineBotResult ||
                 object instanceof TLRPC.TL_messages_sendScheduledMessages;
+    }
+
+    private static int getScheduleDate(TLObject object) {
+        if (object instanceof TLRPC.TL_messages_sendMessage obj) {
+            return obj.schedule_date;
+        } else if (object instanceof TLRPC.TL_messages_sendMedia obj) {
+            return obj.schedule_date;
+        } else if (object instanceof TLRPC.TL_messages_sendMultiMedia obj) {
+            return obj.schedule_date;
+        } else if (object instanceof TLRPC.TL_messages_forwardMessages obj) {
+            return obj.schedule_date;
+        } else if (object instanceof TLRPC.TL_messages_sendInlineBotResult obj) {
+            return obj.schedule_date;
+        }
+        return 0;
+    }
+
+    private static void setScheduleDate(TLObject object, int scheduleDate) {
+        if (object instanceof TLRPC.TL_messages_sendMessage obj) {
+            obj.schedule_date = scheduleDate;
+        } else if (object instanceof TLRPC.TL_messages_sendMedia obj) {
+            obj.schedule_date = scheduleDate;
+        } else if (object instanceof TLRPC.TL_messages_sendMultiMedia obj) {
+            obj.schedule_date = scheduleDate;
+        } else if (object instanceof TLRPC.TL_messages_forwardMessages obj) {
+            obj.schedule_date = scheduleDate;
+        } else if (object instanceof TLRPC.TL_messages_sendInlineBotResult obj) {
+            obj.schedule_date = scheduleDate;
+        }
+    }
+
+    private static boolean isGhostScheduledSendRequest(TLObject object) {
+        return NaConfig.INSTANCE.getGhostScheduledSend().Bool() && !NekoConfig.sendOnlinePackets.Bool() && getScheduleDate(object) != 0;
+    }
+
+    private static void refreshGhostScheduleDate(int currentAccount, TLObject object) {
+        if (!isGhostScheduledSendRequest(object)) {
+            return;
+        }
+        int minDate = ConnectionsManager.getInstance(currentAccount).getCurrentTime() + GHOST_SCHEDULE_DELAY;
+        if (getScheduleDate(object) < minDate) {
+            FileLog.d("GhostMode: Moving stale schedule date of " + object.getClass().getSimpleName() + " forward.");
+            setScheduleDate(object, minDate);
+        }
     }
 
     private static boolean isOnlineRequest(TLObject object) {

@@ -10,6 +10,7 @@ package org.telegram.messenger;
 
 import app.exteraless.OpenExteraConfig;
 
+import org.telegram.messenger.simbinding.SimBindController;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlarmManager;
@@ -82,6 +83,7 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
     @SuppressLint("StaticFieldLeak")
     public static volatile Context applicationContext;
     public static volatile NetworkInfo currentNetworkInfo;
+    private static volatile boolean lastNetworkOnline = true;
     public static volatile Handler applicationHandler;
     public static final CountDownLatch countDownLatch = new CountDownLatch(1);
 
@@ -93,6 +95,7 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
 
     public static long startTime;
 
+    public static volatile boolean themeClassLoaded;
     public static volatile boolean isScreenOn = false;
     public static volatile boolean mainInterfacePaused = true;
     public static volatile boolean mainInterfaceStopped = true;
@@ -105,6 +108,26 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
     private static IMapsProvider mapsProvider;
     private static ILocationServiceProvider locationServiceProvider;
     private Thread.UncaughtExceptionHandler systemUncaughtExceptionHandler;
+    private boolean auxiliaryProcess;
+
+    private static boolean isRestartHelperProcess() {
+        String processName = null;
+        if (Build.VERSION.SDK_INT >= 28) {
+            processName = Application.getProcessName();
+        } else {
+            try (java.io.FileInputStream in = new java.io.FileInputStream("/proc/self/cmdline")) {
+                byte[] buffer = new byte[256];
+                int read = in.read(buffer);
+                int length = 0;
+                while (length < read && buffer[length] != 0) {
+                    length++;
+                }
+                processName = new String(buffer, 0, length);
+            } catch (Throwable ignore) {
+            }
+        }
+        return processName != null && processName.endsWith(":nagramx");
+    }
 
     @Override
     protected void attachBaseContext(Context base) {
@@ -253,6 +276,7 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
                     } catch (Throwable ignore) {
 
                     }
+                    lastNetworkOnline = isNetworkOnline();
 
                     boolean isSlow = isConnectionSlow();
                     for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
@@ -263,6 +287,24 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
             };
             IntentFilter filter = new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION);
             ApplicationLoader.applicationContext.registerReceiver(networkStateReceiver, filter);
+            // the last CONNECTIVITY_ACTION can arrive before getActiveNetworkInfo reports the network as usable,
+            // e.g. a vpn default network only regains its underlying network after the broadcast
+            connectivityManager.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onBlockedStatusChanged(@NonNull Network network, boolean blocked) {
+                    AndroidUtilities.runOnUIThread(() -> networkStateReceiver.onReceive(applicationContext, null));
+                }
+
+                // is called when the app default network or the vpn's underlying network changes.
+                // may be called frequently (e.g. for bandwidth estimates on mobile data), so only recheck
+                // when we think we're offline
+                @Override
+                public void onCapabilitiesChanged(@NonNull Network network, @NonNull NetworkCapabilities networkCapabilities) {
+                    if (!lastNetworkOnline) {
+                        AndroidUtilities.runOnUIThread(() -> networkStateReceiver.onReceive(applicationContext, null));
+                    }
+                }
+            });
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -300,7 +342,7 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
         app.exteraless.utils.UtilsConfig.init();
         app.exteraless.glyph.GlyphConfig.init();
         app.exteraless.glyph.GlyphController.getInstance().init();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && themeClassLoaded) {
             // Суффикс набора Monet запекается в ThemeInfo.assetName при первой загрузке
             // класса Theme. Если она случилась до загрузки конфигов (процесс поднялся
             // ради ресивера/провайдера), палитра молча откатывалась бы на набор по
@@ -326,6 +368,7 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
             if (user != null) {
                 MessagesController.getInstance(a).putUser(user, true);
                 SendMessagesHelper.getInstance(a).checkUnsentMessages();
+                FeedReports.resume(a);
             }
         }
 
@@ -337,15 +380,28 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
 
         MediaController.getInstance();
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) { //TODO improve account
-            ContactsController.getInstance(a).checkAppAccount();
+            if (a == 0 || a == UserConfig.selectedAccount || UserConfig.getInstance(a).isClientActivated()) {
+                ContactsController.getInstance(a).checkAppAccount();
+            }
             DownloadController.getInstance(a);
         }
-        BillingController.getInstance().startConnection();
+        if (!BuildVars.useInvoiceBilling()) {
+            BillingController.getInstance().startConnection();
+        }
         FileLog.trimLogsDirInBackground();
         // HTML widgets: the isolated engine's process up front, after the app's own start, so that a widget's first
         // frame does not wait for it.
-        AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(
-                () -> org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext)), 3000);
+        AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(() -> {
+            org.telegram.ui.Dictation.DictationLid.ensureOnStartup(applicationContext);
+        }), 3000);
+    }
+
+    public static void ensureMlKitInitialized() {
+        try {
+            com.google.mlkit.common.sdkinternal.MlKitContext.initializeIfNeeded(applicationContext);
+        } catch (Throwable e) {
+            FileLog.e(e);
+        }
     }
 
     public ApplicationLoader() {
@@ -370,6 +426,11 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
 
         // The widget engine's isolated process has no files, network or accounts: none of the client starts there.
         if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+            auxiliaryProcess = true;
+            return;
+        }
+        if (isRestartHelperProcess()) {
+            auxiliaryProcess = true;
             return;
         }
         installCrashReportFilter();
@@ -418,6 +479,12 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
             applicationContext = getApplicationContext();
         }
 
+        try {
+            app.exteraless.plugins.PluginsController.warmUpHooks(applicationContext);
+        } catch (Throwable t) {
+            FileLog.e(t);
+        }
+
         NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
 
         try {
@@ -432,6 +499,16 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
                 super.onActivityStarted(activity);
                 if (wasInBackground) {
                     ensureCurrentNetworkGet(true);
+                    SimBindController.onAppForeground();
+                }
+            }
+
+            @Override
+            public void onActivityStopped(Activity activity) {
+                final boolean wasInBackground = isBackground();
+                super.onActivityStopped(activity);
+                if (!wasInBackground && isBackground()) {
+                    SimBindController.onAppBackground();
                 }
             }
         };
@@ -451,10 +528,12 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
         org.osmdroid.config.Configuration.getInstance().setOsmdroidBasePath(osmdroidBasePath);
         org.osmdroid.config.Configuration.getInstance().setOsmdroidTileCache(new File(osmdroidBasePath, "tiles"));
 
-        LauncherIconController.tryFixLauncherIconIfNeeded();
+        Utilities.globalQueue.postRunnable(() -> {
+            LauncherIconController.tryFixLauncherIconIfNeeded();
+            ensureMlKitInitialized();
+        });
         ProxyRotationController.init();
         app.exteraless.proxy.ProxyPingController.init();
-        app.exteraless.links.LinkCleaner.preloadIfEnabled();
         app.exteraless.appearance.M3CircularProgress.prewarm();
 
         //if (BuildConfig.DEBUG_PRIVATE_VERSION) {
@@ -473,6 +552,9 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
 
     private static void startPushServiceInternal() {
         SharedPreferences preferences = MessagesController.getNotificationsSettings(UserConfig.selectedAccount);
+        if (!preferences.contains("pushService")) {
+            preferences = MessagesController.getGlobalNotificationsSettings();
+        }
         final int pushServiceType = NaConfig.INSTANCE.getPushServiceType().Int();
         final boolean remoteFailed = TextUtils.isEmpty(SharedConfig.pushString)
                 && ("__FIREBASE_FAILED__".equals(SharedConfig.pushStringStatus)
@@ -482,10 +564,13 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
         boolean enabled;
         if (remotePush) {
             enabled = false;
+            if (MessagesController.getGlobalNotificationsSettings().contains("pushService")) {
+                AndroidUtilities.runOnUIThread(tw.nekomimi.nekogram.utils.AndroidUtil::clearInAppPush);
+            }
         } else if (preferences.contains("pushService")) {
             enabled = preferences.getBoolean("pushService", true);
         } else if (!remoteFailed && PushListenerController.getProvider().hasServices()) {
-            return;
+            enabled = false;
         } else {
             enabled = MessagesController.getMainSettings(UserConfig.selectedAccount).getBoolean("keepAliveService", false);
             SharedPreferences.Editor editor = preferences.edit();
@@ -522,18 +607,36 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
             if (pendingIntent != null) {
                 alarm.cancel(pendingIntent);
             }
+            PendingIntent foregroundIntent = PendingIntent.getForegroundService(applicationContext, 0, new Intent(applicationContext, NotificationsService.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_NO_CREATE);
+            if (foregroundIntent != null) {
+                alarm.cancel(foregroundIntent);
+                foregroundIntent.cancel();
+            }
         });
     }
 
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
+        if (auxiliaryProcess) {
+            return;
+        }
         try {
             if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
                 org.telegram.ui.QrShare.QrGlass.clearCache();
+                ImageLoader img = ImageLoader.peekInstance();
+                if (img != null) {
+                    img.trimMemory(level);
+                }
             }
             if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
                 app.exteraless.speech.VoskTranscriber.releaseModel();
+                org.telegram.utils.file.pkpass.PkPassLoader.clearMemory();
+                org.telegram.utils.code.highlight.CodeHighlighting.clearMemory();
+                org.telegram.ui.Dictation.DictationAsr.releaseLoaded();
+                org.telegram.ui.Dictation.DictationLid.release();
+                org.telegram.ui.Wallet.WalletCard2DMaterial.clearCaches();
+                app.exteraless.player.AudioFileCover.clearCache();
             }
         } catch (Throwable e) {
             FileLog.e(e);
@@ -543,6 +646,9 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (auxiliaryProcess) {
+            return;
+        }
         try {
             LocaleController.getInstance().onDeviceConfigurationChange(newConfig);
             AndroidUtilities.checkDisplaySize(applicationContext, newConfig);
@@ -558,6 +664,7 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
             if (getPushProvider().hasServices()) {
                 getPushProvider().onRequestPushToken();
                 AndroidUtilities.runOnUIThread(ApplicationLoader::checkPushTokenTimeout, PUSH_TOKEN_TIMEOUT_MS);
+                startPushService();
             } else {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d("No valid " + getPushProvider().getLogTitle() + " APK found.");

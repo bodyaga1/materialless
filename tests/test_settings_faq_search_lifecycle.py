@@ -41,13 +41,14 @@ def test_production_faq_load_and_search_lifecycle(tmp_path):
     methods = adapter[start:end]
     methods += "\n" + "\n".join(java_block(adapter, signature) for signature in (
         "public void loadFaqWebPage()", "private void finishFaqLoad(", "private void applyFaqSnapshot(",
-        "public void search(String text)",
+        "public void search(String text)", "private static boolean isSearchResultAvailable(",
     ))
     harness = """
     import java.util.*;
     class FaqLifecycleProbe {
         static void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
         static class Context {}
+        static class DictationAsr {static boolean available,downloaded;static boolean isLocalTranscriptionAvailable(int account){return available;}static boolean anyDownloaded(){return downloaded;}}
         static class View {}
         static class BaseFragment {
             boolean isFinished,paused,finishing;
@@ -157,8 +158,8 @@ def test_production_faq_load_and_search_lifecycle(tmp_path):
             static class Title {void setText(String s){}}
             Empty emptyView=new Empty();
             static class SearchAdapter {
-                static class SearchResult {String searchTitle;int guid;SearchResult(String s){searchTitle=s;}}
-                void ensureSearchArray(){if(searchArray==null)searchArray=new SearchResult[]{new SearchResult("Downloads"),new SearchResult("Chats")};}
+                static class SearchResult {String searchTitle;int guid;SearchResult(String s){searchTitle=s;}SearchResult(String s,int g){searchTitle=s;guid=g;}}
+                void ensureSearchArray(){if(searchArray==null)searchArray=new SearchResult[]{new SearchResult("Downloads"),new SearchResult("Chats"),new SearchResult("Local transcription",1006)};}
                 void notifyDataSetChanged(){}
                 // SEARCH_ADAPTER
             }
@@ -244,6 +245,15 @@ def test_production_faq_load_and_search_lifecycle(tmp_path):
             check(screen.listView.adapter.updates==0&&MessagesController.getInstance(0).faqWebPage==null&&MessagesController.getInstance(0).entityUpdates==0,
                 "same account slot new authorization cannot consume stale response");
             reset();screen=new SettingsActivity();screen.beginView();screen.bindView();screen.openSearch();
+            screen.search.search("Local transcription");Utilities.searchQueue.run();AndroidUtilities.flush();
+            check(screen.search.searchResults.isEmpty(),"unavailable local model is hidden");
+            DictationAsr.available=true;
+            screen.search.search("Local transcription ");Utilities.searchQueue.run();AndroidUtilities.flush();
+            check(screen.search.searchResults.isEmpty(),"missing download is hidden");
+            DictationAsr.downloaded=true;
+            screen.search.search("Local");Utilities.searchQueue.run();AndroidUtilities.flush();
+            check(screen.search.searchResults.size()==1,"downloaded local model is visible");
+            DictationAsr.available=DictationAsr.downloaded=false;
             screen.search.search("Downloads");Utilities.searchQueue.run();AndroidUtilities.flush();
             check(screen.search.searchResults.size()==1&&screen.search.faqSearchResults.isEmpty(),"query initially matches settings");
             ConnectionsManager.reply(0,page("Downloads help"));AndroidUtilities.flush();Utilities.searchQueue.run();AndroidUtilities.flush();

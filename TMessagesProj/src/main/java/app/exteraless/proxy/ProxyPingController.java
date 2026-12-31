@@ -3,6 +3,7 @@ package app.exteraless.proxy;
 import android.os.SystemClock;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
@@ -22,6 +23,10 @@ public final class ProxyPingController implements ForegroundDetector.Listener, N
 
     public static void init() {
         INSTANCE.initOnUiThread();
+    }
+
+    public static void restart() {
+        INSTANCE.schedule();
     }
 
     private void initOnUiThread() {

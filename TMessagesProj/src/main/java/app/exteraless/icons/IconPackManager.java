@@ -673,13 +673,20 @@ public class IconPackManager {
      * экрана не тормозило на синхронном декодировании десятков файлов.
      * Порт {@code IconManager.launchPrewarm} / {@code prefetchCustomPacks}.
      */
+    private volatile org.telegram.messenger.DispatchQueue prewarmQueue;
+    private synchronized org.telegram.messenger.DispatchQueue getPrewarmQueue() {
+        if (prewarmQueue == null) prewarmQueue = new org.telegram.messenger.DispatchQueue(
+                "iconPackPrewarmQueue", true, android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        return prewarmQueue;
+    }
+
     public void launchPrewarm() {
         final long generation;
         synchronized (this) {
             if (!IconPacksConfig.enabled() || prewarmGeneration == cacheGeneration) return;
             prewarmGeneration = generation = cacheGeneration;
         }
-        Utilities.globalQueue.postRunnable(() -> {
+        getPrewarmQueue().postRunnable(() -> {
             try {
                 ensureInitialized();
                 synchronized (this) {

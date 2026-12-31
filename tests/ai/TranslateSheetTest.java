@@ -77,7 +77,11 @@ public class TranslateSheetTest extends BottomSheet {
     static class MessagesController {
         static final MessagesController instance = new MessagesController();
         static MessagesController getInstance(int account) {return instance;}
-        String translationsManualEnabled = "";
+        static class AppGlobalConfig {
+            final ConfigString translationsManualEnabled = new ConfigString();
+        }
+        static class ConfigString { String value = "enabled"; String get() { return value; } }
+        final AppGlobalConfig config = new AppGlobalConfig();
     }
     static class AndroidUtilities {
         static final Queue<Runnable> ui = new ArrayDeque<>();
@@ -149,7 +153,7 @@ public class TranslateSheetTest extends BottomSheet {
                 assert "new".equals(textView.value);
                 break;
             case "alternative":
-                MessagesController.instance.translationsManualEnabled = "alternative";
+                MessagesController.instance.config.translationsManualEnabled.value = "alternative";
                 onProviderSelected(8);
                 onProviderSelected(3);
                 alternative.run(null, true);

@@ -145,6 +145,10 @@ def test_failed_stale_cleanup_never_overlays_wheel_or_publishes_ref(pip_engine, 
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("new_module.py", "fresh candidate code")
     class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *exc):
+            return False
         def raise_for_status(self):
             pass
         def iter_content(self, chunk_size):

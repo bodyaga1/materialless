@@ -55,7 +55,7 @@ public class PyMethodReplacement extends XC_MethodHook {
     @Override
     protected void beforeHookedMethod(MethodHookParam param) {
         final long epoch = XposedHooks.runtimeEpoch();
-        if (!XposedHooks.canDispatch(pluginId, epoch) || replaceCall == null || !HookFilter.evaluateAll(beforeFilters, param, false)) {
+        if (!XposedHooks.canDispatch(pluginId, epoch) || replaceCall == null || !HookFilter.evaluateAll(pluginId, beforeFilters, param, false)) {
             return;
         }
         XposedHooks.PyResult result =

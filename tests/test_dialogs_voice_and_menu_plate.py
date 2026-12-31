@@ -82,7 +82,7 @@ def test_overflow_plate_does_not_depend_on_stale_menu_width(tmp_path):
         List<View> children=new ArrayList<>();
         int getChildCount(){return children.size();}
         View getChildAt(int i){return children.get(i);}
-        """+java_block(menu,"public int getItemsWidth()")+"""
+        """+java_block(menu,"public int getItemsWidth()")+java_block(menu,"public int getItemsWidth(boolean ignoreAlpha)")+"""
         static void check(boolean b){if(!b)throw new AssertionError();}
         public static void main(String[] args) {
             AnchorWidthProbe p=new AnchorWidthProbe();
@@ -95,9 +95,9 @@ def test_overflow_plate_does_not_depend_on_stale_menu_width(tmp_path):
             ActionBarPopupWindow.anchor=null;overflow.alpha=1;
             check(p.getItemsWidth()==48);
             // Real hidden controls, such as a dock-replaced search, reserve no slot.
-            overflow.alpha=0; check(p.getItemsWidth()==0);
+            overflow.alpha=0; check(p.getItemsWidth()==0 && p.getItemsWidth(true)==48);
             overflow.visibility=8; ActionBarPopupWindow.anchor=overflow;
-            check(p.getItemsWidth()==0);
+            check(p.getItemsWidth()==0 && p.getItemsWidth(true)==0);
         }
     }""")
     subprocess.run(["java", str(probe)], check=True, timeout=30)

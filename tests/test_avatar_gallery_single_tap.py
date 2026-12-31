@@ -102,6 +102,7 @@ def test_avatar_picker_native_touch_route_uses_the_visible_photo_on_first_tap(tm
     routing = java_block(picker, "protected boolean allowSelectChildAtPosition(View child)")
     java = """
 import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 class AvatarFirstTap {
     static class Context {}
@@ -135,7 +136,12 @@ class AvatarFirstTap {
             return true;
         }
     }
-    static class Album { ArrayList<Object> photos = new ArrayList<>(); }
+    static class Album {
+        ArrayList<Object> photos = new ArrayList<>();
+        java.util.List<Object> photosForViewer() {
+            return java.util.Collections.unmodifiableList(photos);
+        }
+    }
     static class RecyclerListView {
         protected boolean allowSelectChildAtPosition(View child) { return true; }
     }
@@ -157,7 +163,7 @@ class AvatarFirstTap {
     ArrayList<Object> searchResult = new ArrayList<>();
     Object opened;
     int calls;
-    void openPickerPhoto(View view, ArrayList<Object> photos, int position) {
+    void openPickerPhoto(View view, List<Object> photos, int position) {
         opened = photos.get(position);
         calls++;
     }

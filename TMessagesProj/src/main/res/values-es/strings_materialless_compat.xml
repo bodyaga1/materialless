@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="PluginsUnsafeModeInfo">Los plugins funcionan sin restricciones</string>
+    <string name="PluginsMenuDelete">Eliminar</string>
+    <string name="PluginsPythonSdkInfo">El SDK viene incluido en la app, así que no hay nada que descargar ni actualizar.</string>
+    <string name="PluginActivityLogInfo">Muestra qué pide el plugin y qué usa realmente.</string>
+    <string name="PluginLevelIsolatedInfo">Solo sus propios menús, diálogos y ajustes. Sin mensajes, archivos ni red.</string>
+    <string name="PluginLevelGatedInfo">Concedes los permisos uno a uno; la app los hace cumplir.</string>
+    <string name="PluginLevelTrustedInfo">Desbloquea los hooks: reescribir el código de la app. Entonces nada de lo de abajo puede hacerse cumplir.</string>
+    <string name="PluginPermissionsLegacyInfo">El plugin no declaró nada, así que se lista todo lo que podría pedir.</string>
+    <string name="PluginLevelApply">Usar este nivel</string>
+    <string name="PluginPermShortMessagesRead">Leer los mensajes</string>
+    <string name="PluginPermShortMessagesSend">Actuar sobre los mensajes</string>
+    <string name="PluginPermShortNetwork">Acceso a internet</string>
+    <string name="PluginPermShortFiles">Actuar sobre tus archivos</string>
+    <string name="PluginPermShortIntents">Abrir enlaces en tu nombre</string>
+    <string name="PluginPermShortSettings">Cambiar los ajustes de la app</string>
+    <string name="PluginPermShortNative">Cargar bibliotecas nativas</string>
+    <string name="PluginPermShortHooks">Hookear / reescribir la app</string>
+</resources>

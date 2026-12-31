@@ -64,7 +64,7 @@ public final class InlineResults {
 
         private Double usdPrice(String code) {
             if ("XTR".equals(code)) {
-                float rate = MessagesController.getInstance(account).starsUsdSellRate1000;
+                float rate = (float) MessagesController.getInstance(account).config.starsUsdSellRate1000.get();
                 return rate > 0 ? rate / 100000d : null;
             }
             requestRates(onUpdated);

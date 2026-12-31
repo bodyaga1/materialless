@@ -13,7 +13,9 @@ public class AiResponseSheetLifecycleTest extends BottomSheetStub {
     interface Callback<T> {void run(T value);}
     static final class TextUtils {static boolean isEmpty(CharSequence value){return value==null||value.length()==0;}}
     static final class Theme {static final int key_text_RedRegular=1;}
-    static final class AndroidUtilities {static void cancelRunOnUIThread(Runnable runnable){}}
+    static final class AndroidUtilities {static void cancelRunOnUIThread(Runnable runnable){} static void runOnUIThread(Runnable runnable,long delay){runnable.run();}}
+    static final class Utilities {static final Queue globalQueue=new Queue(); static final class Queue {void postRunnable(Runnable runnable){runnable.run();}}}
+    static final class SystemClock {static long elapsedRealtime(){return 1000;}}
     static final class Client {int canceled;void cancel(String requestId){canceled++;}}
     static final class R {static final class string {static final int OEAiFailed=1, OEAiInsert=2, Close=3;}}
     static final class Message {
@@ -42,7 +44,12 @@ public class AiResponseSheetLifecycleTest extends BottomSheetStub {
     }
     StringBuilder answer=new StringBuilder();
     static final String CURSOR="▏";
-    boolean finished,failed,useHistory=true,cursorVisible=true;
+    boolean finished,failed,dismissed,useHistory=true,cursorVisible=true;
+    static final long ANSWER_RENDER_PERIOD=50;
+    long answerRendered;boolean answerRenderPending;
+    Runnable answerRender=()->{answerRenderPending=false;renderAnswer();};
+    // PRODUCTION_RENDER
+    // PRODUCTION_SCHEDULE
     String prompt="prompt";
     Client client=new Client();
     String requestId="request";

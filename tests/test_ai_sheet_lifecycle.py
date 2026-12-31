@@ -20,6 +20,8 @@ def sheet_classes(tmp_path_factory):
     source = SHEET.read_text(encoding="utf-8")
     (output / "AiResponseSheetLifecycleTest.java").write_text(
         harness.replace("// PRODUCTION_CALLBACK", java_block(source, "new GenerationCallback()", "private void start()"))
+        .replace("// PRODUCTION_RENDER", java_block(source, "private void renderAnswer()"))
+        .replace("// PRODUCTION_SCHEDULE", java_block(source, "private void scheduleAnswerRender()"))
         .replace("// PRODUCTION_PRIMARY", java_block(source, "private void onPrimaryClick()"))
         .replace("// PRODUCTION_FINISH", java_block(source, "private void finish()"))
         .replace("// PRODUCTION_DISMISS", java_block(source, "public void dismiss()")), encoding="utf-8")

@@ -16,14 +16,15 @@ public class LyricsFollowTest extends LyricsHost {
         protected float calculateSpeedPerPixel(DisplayMetrics metrics){return 0;}
         protected int calculateTimeForDeceleration(int dx){return dx;}
     }
-    static class View { void setVisibility(int v){} }
+    static class View { int redraws; void invalidate(){redraws++;} void setVisibility(int v){} }
     static class LineView extends View { void setRole(int n,boolean animate){} }
     static class RecyclerView extends View {
         static final int SCROLL_STATE_IDLE=0, SCROLL_STATE_DRAGGING=1, SCROLL_STATE_SETTLING=2;
         int getHeight(){return 512;}
-        int getChildCount(){return 0;}
-        View getChildAt(int i){return null;}
-        int getChildAdapterPosition(View child){return 0;}
+        final LineView activeLine = new LineView(), otherLine = new LineView();
+        int getChildCount(){return 2;}
+        View getChildAt(int i){return i == 0 ? otherLine : activeLine;}
+        int getChildAdapterPosition(View child){return child == activeLine ? 1 : 0;}
         void stopScroll(){}
     }
     static final int VISIBLE=0,GONE=8,STATE_LYRICS=0;
@@ -52,6 +53,8 @@ public class LyricsFollowTest extends LyricsHost {
         Lyrics song=Lyrics.parse("[00:00]a\n[00:01]b\n[00:02]c\n[00:03]d",Lyrics.SOURCE_FILE);
         setLyrics(song,1000);
         check(top==1,"first visible lyric");
+        setPosition(1300);
+        check(list.activeLine.redraws==1 && list.otherLine.redraws==0,"only active lyric redraws between lines");
         setPosition(2400);
         check(top==2 && smooth==0,"animation disabled");
         MaterialMotion.motion=true;

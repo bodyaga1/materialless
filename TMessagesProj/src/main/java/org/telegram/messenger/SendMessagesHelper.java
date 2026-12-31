@@ -615,6 +615,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     static {
         final int cores = Runtime.getRuntime().availableProcessors();
         mediaSendThreadPool = new ThreadPoolExecutor(cores, cores, 60, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
+        mediaSendThreadPool.allowCoreThreadTimeOut(true);
     }
 
     private static class MediaSendPrepareWorker {
@@ -2262,7 +2263,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             return 0;
         }
         if (scheduleDate == 0 && payStars == 0 && monoForumPeerId == 0 && suggestionParams == null && shouldGhostSchedule(peer)) {
-            return sendMessage(messages, peer, forwardFromMyName, hideCaption, notify, getConnectionsManager().getCurrentTime() + 12, scheduleRepeatPeriod,
+            return sendMessage(messages, peer, forwardFromMyName, hideCaption, notify, getConnectionsManager().getCurrentTime() + AyuGhostUtils.GHOST_SCHEDULE_DELAY, scheduleRepeatPeriod,
                     replyToTopMsg, video_timestamp, payStars, monoForumPeerId, suggestionParams, true);
         }
         return sendMessage(messages, peer, forwardFromMyName, hideCaption, notify, scheduleDate, scheduleRepeatPeriod,
@@ -4595,7 +4596,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
 
         boolean ghostScheduled = sendMessageParams.ghostScheduled || originalParams.ghostScheduled;
         if (scheduleDate == 0 && shouldSendAsGhostScheduled(sendMessageParams, peer, quick_reply_shortcut, quick_reply_shortcut_id)) {
-            scheduleDate = ConnectionsManager.getInstance(currentAccount).getCurrentTime() + 12;
+            scheduleDate = ConnectionsManager.getInstance(currentAccount).getCurrentTime() + AyuGhostUtils.GHOST_SCHEDULE_DELAY;
             ghostScheduled = true;
         }
         ghostScheduled = ghostScheduled && scheduleDate != 0;
@@ -5221,7 +5222,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 }
                 newMsg.reply_to.flags |= 16;
                 newMsg.reply_to.reply_to_msg_id = replyToMsg.getId();
-                if (replyToTopMsg != null && (replyToTopMsg != replyToMsg || ephemeralReceiverBotId != 0) && replyToTopMsg.getId() != 1) {
+                // bot forums need top_msg_id even for messages sent straight into the topic, or the server drops them into "All"
+                final boolean botForumTopic = replyToTopMsg != null && replyToTopMsg == replyToMsg && replyToTopMsg.isTopicMainMessage && BotForumHelper.isBotForum(currentAccount, peer);
+                if (replyToTopMsg != null && (replyToTopMsg != replyToMsg || ephemeralReceiverBotId != 0 || botForumTopic) && replyToTopMsg.getId() != 1) {
                     newMsg.reply_to.reply_to_top_id = replyToTopMsg.getId();
                     newMsg.reply_to.flags |= 2;
                     if (replyToTopMsg.isTopicMainMessage) {
@@ -8376,7 +8379,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                 lastFragment.getContext(),
                                 lastFragment.getResourceProvider(),
                                 AmountUtils.Amount.fromNano(media.ton_amount, AmountUtils.Currency.TON),
-                                false,
                                 () -> performSendMessageRequest(req, msgObj, originalPath, parentMessage, check, delayedMessage, parentObject, params, scheduled)
                             ).show();
                             final ArrayList<MessageObject> arrayList = new ArrayList<>();
@@ -9214,7 +9216,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 if (MessageObject.isNewGifDocument(sentMedia.document)) {
                     boolean save;
                     if (MessageObject.isDocumentHasAttachedStickers(sentMedia.document)) {
-                        save = getMessagesController().saveGifsWithStickers;
+                        save = getMessagesController().config.saveGifsWithStickers.get();
                     } else {
                         save = true;
                     }
@@ -10557,6 +10559,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         }
                     }
                 } else if (result.content != null) {
+                    if (!ImageLoader.isHttpUrl(result.content.url)) {
+                        return;
+                    }
                     String ext = ImageLoader.getHttpUrlExtension(result.content.url, null);
                     if (TextUtils.isEmpty(ext)) {
                         ext = FileLoader.getExtensionByMimeType(result.content.mime_type);
@@ -11178,7 +11183,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             return;
         }
         for (int a = 0, N = media.size(); a < N; a++) {
-            if (media.get(a).ttl > 0) {
+            SendingMediaInfo item = media.get(a);
+            if (item.ttl > 0 || (item.videoEditedInfo != null && item.videoEditedInfo.roundVideo)) {
                 groupMedia = false;
                 break;
             }
@@ -11562,11 +11568,12 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             File temp = new File(originalPath);
                             long startTime = 0;
                             boolean muted = false;
+                            final boolean isRound = videoEditedInfo != null && videoEditedInfo.roundVideo;
 
                             originalPath += temp.length() + "_" + temp.lastModified();
                             if (videoEditedInfo != null) {
                                 muted = videoEditedInfo.muted;
-                                originalPath += videoEditedInfo.estimatedDuration + "_" + videoEditedInfo.startTime + "_" + videoEditedInfo.endTime + (videoEditedInfo.muted ? "_m" : "");
+                                originalPath += videoEditedInfo.estimatedDuration + "_" + videoEditedInfo.startTime + "_" + videoEditedInfo.endTime + (videoEditedInfo.muted ? "_m" : "") + (isRound ? "_round" : "");
                                 if (videoEditedInfo.resultWidth != videoEditedInfo.originalWidth) {
                                     originalPath += "_" + videoEditedInfo.resultWidth;
                                 }
@@ -11574,7 +11581,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             }
                             TLRPC.TL_document document = null;
                             String parentObject = null;
-                            if (!isEncrypted && info.ttl == 0 && !forceDisableCheckSentMedia && (videoEditedInfo == null || videoEditedInfo.filterState == null && videoEditedInfo.paintPath == null && videoEditedInfo.mediaEntities == null && videoEditedInfo.cropState == null)) {
+                            if (!isEncrypted && info.ttl == 0 && !forceDisableCheckSentMedia && !isRound && (videoEditedInfo == null || videoEditedInfo.filterState == null && videoEditedInfo.paintPath == null && videoEditedInfo.mediaEntities == null && videoEditedInfo.cropState == null)) {
                                 Object[] sentData = accountInstance.getMessagesStorage().getSentFile(originalPath, !isEncrypted ? MessagesStorage.SENT_FILE_TYPE_VIDEO : MessagesStorage.SENT_FILE_TYPE_VIDEO_ENCRYPTED);
                                 if (sentData != null && sentData[0] instanceof TLRPC.TL_document) {
                                     document = (TLRPC.TL_document) sentData[0];
@@ -11630,10 +11637,41 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
 
                                 TLRPC.PhotoSize size = null;
                                 if (thumb != null) {
-                                    int side = isEncrypted || info.ttl != 0 ? 90 : Math.max(thumb.getWidth(), thumb.getHeight());
+                                    if (isRound && thumb.getWidth() != thumb.getHeight()) {
+                                        int sq = Math.min(thumb.getWidth(), thumb.getHeight());
+                                        Bitmap sqThumb = Bitmap.createBitmap(thumb, (thumb.getWidth() - sq) / 2, (thumb.getHeight() - sq) / 2, sq, sq);
+                                        if (sqThumb != thumb) {
+                                            thumb.recycle();
+                                            thumb = sqThumb;
+                                        }
+                                    }
+                                    int side = isEncrypted || info.ttl != 0 ? 90 : (isRound ? 320 : Math.max(thumb.getWidth(), thumb.getHeight()));
                                     size = ImageLoader.scaleAndSaveImage(null, thumb, videoEditedInfo != null && videoEditedInfo.isSticker ? Bitmap.CompressFormat.WEBP : Bitmap.CompressFormat.JPEG, false, side, side, side > 90 ? 80 : 55, isEncrypted, 0, 0, false);
                                     if (size != null && size.location != null) {
-                                        thumbKey = getKeyForPhotoSize(accountInstance, size, null, true, false);
+                                        if (isRound) {
+                                            if (isEncrypted) {
+                                                Bitmap scaled = Bitmap.createScaledBitmap(thumb, 90, 90, true);
+                                                if (scaled != thumb) {
+                                                    thumb.recycle();
+                                                    thumb = scaled;
+                                                }
+                                                Utilities.blurBitmap(thumb, 7);
+                                                Utilities.blurBitmap(thumb, 7);
+                                                Utilities.blurBitmap(thumb, 7);
+                                                thumbKey = String.format(size.location.volume_id + "_" + size.location.local_id + "@%d_%d_b2", (int) (AndroidUtilities.roundMessageSize / AndroidUtilities.density), (int) (AndroidUtilities.roundMessageSize / AndroidUtilities.density));
+                                            } else {
+                                                int blurSide = Math.max(1, Math.min(320, Math.min(thumb.getWidth(), thumb.getHeight())));
+                                                Bitmap scaled = Bitmap.createScaledBitmap(thumb, blurSide, blurSide, true);
+                                                if (scaled != thumb) {
+                                                    thumb.recycle();
+                                                    thumb = scaled;
+                                                }
+                                                Utilities.blurBitmap(thumb, 3);
+                                                thumbKey = String.format(size.location.volume_id + "_" + size.location.local_id + "@%d_%d_b", (int) (AndroidUtilities.roundMessageSize / AndroidUtilities.density), (int) (AndroidUtilities.roundMessageSize / AndroidUtilities.density));
+                                            }
+                                        } else {
+                                            thumbKey = getKeyForPhotoSize(accountInstance, size, null, true, false);
+                                        }
                                     }
                                 }
                                 document = new TLRPC.TL_document();
@@ -11666,6 +11704,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                     attributeVideo = new TLRPC.TL_documentAttributeVideo();
                                     attributeVideo.supports_streaming = true;
                                 }
+                                attributeVideo.round_message = isRound;
                                 document.attributes.add(attributeVideo);
 
                                 // na: Fix filename
@@ -11674,12 +11713,12 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                 document.attributes.add(fileName);
 
                                 if (videoEditedInfo != null && (videoEditedInfo.needConvert() || !info.isVideo)) {
-                                    if (info.isVideo && videoEditedInfo.muted) {
+                                    if (info.isVideo && videoEditedInfo.muted && !isRound) {
                                         fillVideoAttribute(info.path, attributeVideo, videoEditedInfo);
                                         videoEditedInfo.originalWidth = attributeVideo.w;
                                         videoEditedInfo.originalHeight = attributeVideo.h;
                                     } else {
-                                        attributeVideo.duration = (int) (videoEditedInfo.estimatedDuration / 1000);
+                                        attributeVideo.duration = isRound ? videoEditedInfo.estimatedDuration / 1000.0 : (int) (videoEditedInfo.estimatedDuration / 1000);
                                     }
                                     int w, h;
                                     int rotation = videoEditedInfo.rotationValue;
@@ -11717,10 +11756,41 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
 
                                 TLRPC.PhotoSize size = null;
                                 if (thumb != null) {
-                                    int side = isEncrypted || info.ttl != 0 ? 90 : Math.max(thumb.getWidth(), thumb.getHeight());
+                                    if (isRound && thumb.getWidth() != thumb.getHeight()) {
+                                        int sq = Math.min(thumb.getWidth(), thumb.getHeight());
+                                        Bitmap sqThumb = Bitmap.createBitmap(thumb, (thumb.getWidth() - sq) / 2, (thumb.getHeight() - sq) / 2, sq, sq);
+                                        if (sqThumb != thumb) {
+                                            thumb.recycle();
+                                            thumb = sqThumb;
+                                        }
+                                    }
+                                    int side = isEncrypted || info.ttl != 0 ? 90 : (isRound ? 320 : Math.max(thumb.getWidth(), thumb.getHeight()));
                                     size = ImageLoader.scaleAndSaveImage(null, thumb, videoEditedInfo != null && videoEditedInfo.isSticker ? Bitmap.CompressFormat.WEBP : Bitmap.CompressFormat.JPEG, false, side, side, side > 90 ? 80 : 55, isEncrypted, 0, 0, false);
                                     if (size != null && size.location != null) {
-                                        thumbKey = getKeyForPhotoSize(accountInstance, size, null, true, false);
+                                        if (isRound) {
+                                            if (isEncrypted) {
+                                                Bitmap scaled = Bitmap.createScaledBitmap(thumb, 90, 90, true);
+                                                if (scaled != thumb) {
+                                                    thumb.recycle();
+                                                    thumb = scaled;
+                                                }
+                                                Utilities.blurBitmap(thumb, 7);
+                                                Utilities.blurBitmap(thumb, 7);
+                                                Utilities.blurBitmap(thumb, 7);
+                                                thumbKey = String.format(size.location.volume_id + "_" + size.location.local_id + "@%d_%d_b2", (int) (AndroidUtilities.roundMessageSize / AndroidUtilities.density), (int) (AndroidUtilities.roundMessageSize / AndroidUtilities.density));
+                                            } else {
+                                                int blurSide = Math.max(1, Math.min(320, Math.min(thumb.getWidth(), thumb.getHeight())));
+                                                Bitmap scaled = Bitmap.createScaledBitmap(thumb, blurSide, blurSide, true);
+                                                if (scaled != thumb) {
+                                                    thumb.recycle();
+                                                    thumb = scaled;
+                                                }
+                                                Utilities.blurBitmap(thumb, 3);
+                                                thumbKey = String.format(size.location.volume_id + "_" + size.location.local_id + "@%d_%d_b", (int) (AndroidUtilities.roundMessageSize / AndroidUtilities.density), (int) (AndroidUtilities.roundMessageSize / AndroidUtilities.density));
+                                            }
+                                        } else {
+                                            thumbKey = getKeyForPhotoSize(accountInstance, size, null, true, false);
+                                        }
                                     }
                                 }
                                 if (size != null) {
@@ -11728,13 +11798,15 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                     document.flags |= 1;
                                 }
                             }
-                            if (cover == null) {
-                                cover = ImageLoader.fileToSize(info.coverPath, false);
+                            if (!isRound) {
+                                if (cover == null) {
+                                    cover = ImageLoader.fileToSize(info.coverPath, false);
+                                }
+                                if (cover == null && info.coverPhoto != null) {
+                                    cover = new ImageLoader.PhotoSizeFromPhoto(info.coverPhoto);
+                                }
                             }
-                            if (cover == null && info.coverPhoto != null) {
-                                cover = new ImageLoader.PhotoSizeFromPhoto(info.coverPhoto);
-                            }
-                            if (videoEditedInfo != null && videoEditedInfo.muted) {
+                            if (videoEditedInfo != null && videoEditedInfo.muted && !isRound) {
                                 boolean found = false;
                                 for (int b = 0, N = document.attributes.size(); b < N; b++) {
                                     if (document.attributes.get(b) instanceof TLRPC.TL_documentAttributeAnimated) {
@@ -11770,7 +11842,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             if (parentFinal != null) {
                                 params.put("parentObject", parentFinal);
                             }
-                            if (!muted && groupMediaFinal) {
+                            if (!muted && !isRound && groupMediaFinal) {
                                 mediaCount++;
                                 params.put("groupId", "" + groupId);
                                 if (!forcedPollDoNotSendFinal && (pollSendParams == null && mediaCount == 10 || a == count -1)) {
@@ -11795,7 +11867,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                 if (editingMessageObject != null || pollToAddOptionMessageObject != null) {
                                     accountInstance.getSendMessagesHelper().editMessage(editingMessageObject, pollToAddOptionMessageObject, null, videoEditedInfo, videoFinal, finalPath, null, params, false, info.hasMediaSpoilers, parentFinal);
                                 } else {
-                                    SendMessageParams sendMessageParams = SendMessageParams.of(videoFinal, videoEditedInfo, finalPath, dialogId, replyToMsg, replyToTopMsg, info.caption, info.entities, null, params, notify, scheduleDate, scheduleRepeatPeriod, info.ttl, parentFinal, null, false, info.hasMediaSpoilers);
+                                    SendMessageParams sendMessageParams = SendMessageParams.of(videoFinal, videoEditedInfo, finalPath, dialogId, replyToMsg, replyToTopMsg, isRound ? null : info.caption, isRound ? null : info.entities, null, params, notify, scheduleDate, scheduleRepeatPeriod, info.ttl, parentFinal, null, false, info.hasMediaSpoilers);
                                     sendMessageParams.replyToStoryItem = storyItem;
                                     sendMessageParams.replyQuote = quote;
                                     sendMessageParams.sendMessageChatArguments = sendMessageChatArguments;
@@ -11803,7 +11875,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                     sendMessageParams.invert_media = invertMedia;
                                     sendMessageParams.stars = info.stars;
                                     sendMessageParams.pollIndex = info.pollIndex;
-                                    sendMessageParams.cover = coverFinal;
+                                    sendMessageParams.cover = isRound ? null : coverFinal;
                                     sendMessageParams.payStars = payStars;
                                     sendMessageParams.monoForumPeer = monoForumPeerId;
                                     sendMessageParams.suggestionParams = suggestionParams;
@@ -12433,12 +12505,14 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         if (videoEditedInfo.resultWidth != videoEditedInfo.originalWidth) {
                             originalPath += "_" + videoEditedInfo.resultWidth;
                         }
+                    } else if (videoEditedInfo.needConvert()) {
+                        originalPath += "_round_" + videoEditedInfo.estimatedDuration + "_" + videoEditedInfo.startTime + "_" + videoEditedInfo.endTime + (videoEditedInfo.muted ? "_m" : "");
                     }
                     startTime = videoEditedInfo.startTime >= 0 ? videoEditedInfo.startTime : 0;
                 }
                 TLRPC.TL_document document = null;
                 String parentObject = null;
-                if (!isEncrypted && ttl == 0 && (videoEditedInfo == null || videoEditedInfo.filterState == null && videoEditedInfo.paintPath == null && videoEditedInfo.mediaEntities == null && videoEditedInfo.cropState == null)) {
+                if (!isEncrypted && ttl == 0 && (videoEditedInfo == null || !isRound && videoEditedInfo.filterState == null && videoEditedInfo.paintPath == null && videoEditedInfo.mediaEntities == null && videoEditedInfo.cropState == null || isRound && !videoEditedInfo.needConvert())) {
                     Object[] sentData = accountInstance.getMessagesStorage().getSentFile(originalPath, !isEncrypted ? MessagesStorage.SENT_FILE_TYPE_VIDEO : MessagesStorage.SENT_FILE_TYPE_VIDEO_ENCRYPTED);
                     if (sentData != null && sentData[0] instanceof TLRPC.TL_document) {
                         document = (TLRPC.TL_document) sentData[0];
@@ -12458,6 +12532,13 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     }
                     if (isRound && videoEditedInfo != null && videoEditedInfo.galleryRound && videoEditedInfo.cropState != null && !videoEditedInfo.notReadyYet) {
                         thumb = app.exteraless.media.GalleryRoundThumbnail.crop(thumb, videoEditedInfo);
+                    } else if (isRound && thumb != null && videoEditedInfo != null && videoEditedInfo.needConvert() && thumb.getWidth() != thumb.getHeight()) {
+                        int sq = Math.min(thumb.getWidth(), thumb.getHeight());
+                        Bitmap sqThumb = Bitmap.createBitmap(thumb, (thumb.getWidth() - sq) / 2, (thumb.getHeight() - sq) / 2, sq, sq);
+                        if (sqThumb != thumb) {
+                            thumb.recycle();
+                            thumb = sqThumb;
+                        }
                     }
                     int side = isEncrypted || ttl != 0 ? 90 : 320;
                     TLRPC.PhotoSize size = ImageLoader.scaleAndSaveImage(thumb, side, side, side > 90 ? 80 : 55, isEncrypted);
@@ -12511,7 +12592,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         attributeVideo.duration = videoEditedInfo.estimatedDuration / 1000.0;
                         document.size = videoEditedInfo.estimatedSize;
                     } else if (videoEditedInfo != null && videoEditedInfo.needConvert()) {
-                        if (videoEditedInfo.muted) {
+                        if (videoEditedInfo.muted && !isRound) {
                             document.attributes.add(new TLRPC.TL_documentAttributeAnimated());
                             fillVideoAttribute(videoPath, attributeVideo, videoEditedInfo);
                             videoEditedInfo.originalWidth = attributeVideo.w;
@@ -12555,6 +12636,13 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     }
                     if (isRound && videoEditedInfo != null && videoEditedInfo.galleryRound && videoEditedInfo.cropState != null && !videoEditedInfo.notReadyYet) {
                         thumb = app.exteraless.media.GalleryRoundThumbnail.crop(thumb, videoEditedInfo);
+                    } else if (isRound && thumb != null && videoEditedInfo != null && videoEditedInfo.needConvert() && thumb.getWidth() != thumb.getHeight()) {
+                        int sq = Math.min(thumb.getWidth(), thumb.getHeight());
+                        Bitmap sqThumb = Bitmap.createBitmap(thumb, (thumb.getWidth() - sq) / 2, (thumb.getHeight() - sq) / 2, sq, sq);
+                        if (sqThumb != thumb) {
+                            thumb.recycle();
+                            thumb = sqThumb;
+                        }
                     }
                     int side = isEncrypted || ttl != 0 ? 90 : 320;
                     TLRPC.PhotoSize size = ImageLoader.scaleAndSaveImage(thumb, side, side, side > 90 ? 80 : 55, isEncrypted);
@@ -12600,8 +12688,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 final HashMap<String, String> params = new HashMap<>();
                 final Bitmap thumbFinal = thumb;
                 final String thumbKeyFinal = thumbKey;
-                final String captionFinal = caption != null ? caption.toString() : "";
-                final TLRPC.PhotoSize coverFinal = cover;
+                final String captionFinal = isRound ? "" : (caption != null ? caption.toString() : "");
+                final TLRPC.PhotoSize coverFinal = isRound ? null : cover;
                 if (originalPath != null) {
                     params.put("originalPath", originalPath);
                 }
@@ -12615,7 +12703,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     if (editingMessageObject != null) {
                         accountInstance.getSendMessagesHelper().editMessage(editingMessageObject, null, videoEditedInfo, videoFinal, finalPath, coverFinal, params, false, hasMediaSpoilers, parentFinal);
                     } else {
-                        SendMessageParams sendMessageParams = SendMessageParams.of(videoFinal, videoEditedInfo, finalPath, dialogId, replyToMsg, replyToTopMsg, captionFinal, entities, null, params, notify, scheduleDate, scheduleRepeatPeriod, ttl, parentFinal, null, false, hasMediaSpoilers);
+                        SendMessageParams sendMessageParams = SendMessageParams.of(videoFinal, videoEditedInfo, finalPath, dialogId, replyToMsg, replyToTopMsg, captionFinal, isRound ? null : entities, null, params, notify, scheduleDate, scheduleRepeatPeriod, ttl, parentFinal, null, false, hasMediaSpoilers);
                         sendMessageParams.replyToStoryItem = storyItem;
                         sendMessageParams.replyQuote = quote;
                         sendMessageParams.sendMessageChatArguments = sendMessageChatArguments;

@@ -1,61 +1,45 @@
-"""The real chat attachment gallery's right circle and glyph share the header transition."""
+"""The gallery uses one real, theme-aware header for both the title and right-side menu."""
 from pathlib import Path
 from java_source import java_block
 
-SOURCE = (Path(__file__).resolve().parents[1]
-          / "TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java").read_text()
+ROOT = Path(__file__).resolve().parents[1] / "TMessagesProj/src/main/java/org/telegram/ui"
+SOURCE = (ROOT / "Components/ChatAttachAlert.java").read_text()
+BAR = (ROOT / "ActionBar/SimpleActionBar.java").read_text()
+STATE = (ROOT / "Components/ChatAttachAlertHeader.java").read_text()
 
 
 def test_gallery_menu_fill_is_never_delayed_until_end_of_header_animation():
-    style = java_block(SOURCE, "private void styleGalleryMenu()")
-    constructor = java_block(SOURCE, "public void setAlpha(float alpha)", after="actionBar = new ActionBar(context, resourcesProvider)")
-    assert "galleryMenuFill" not in SOURCE
-    assert ".setAlpha(" not in style
-    assert "alignGalleryMenuToHeader();" in constructor
-    assert "final int size = dp(46);" in style and "dp(48) - size" in style
-    assert style.count("new InsetDrawable(Theme.createCircleDrawable(size,") == 2
-    assert "setIconColor(ink)" in style
-    # Actual show/collapse route, not a detached view mock.
-    layout = java_block(SOURCE, "public void updateLayout(AttachAlertLayout layout, boolean animated, int dy)")
-    assert "updateActionBarVisibility(show, true)" in layout
-    transition = java_block(SOURCE, "private void updateActionBarVisibility(boolean show, boolean animated)")
-    assert "selectedMenuItem.setAlpha(actionBar.getAlpha());" in transition
-    assert "final boolean materialGalleryMenu = needMoreItem" in transition
-    assert "selectedMenuItem.setScaleX(1f);" in transition
-    assert "selectedMenuItem.setScaleY(1f);" in transition
-    assert "animators.add(actionBarAlphaAnimator);" in transition
-    assert "animators.add(ObjectAnimator.ofFloat(selectedMenuItem, View.ALPHA" in transition
-    assert "if (!materialGalleryMenu) {" in transition
-    assert transition.index("animators.add(actionBarAlphaAnimator);") < transition.index("actionBarAnimation.playTogether(animators);")
-    assert transition.index("animators.add(ObjectAnimator.ofFloat(selectedMenuItem, View.ALPHA") < transition.index("actionBarAnimation.playTogether(animators);")
-    assert "show || materialGalleryMenu ? 1.0f : 0.6f" in transition
+    assert "simpleActionBar.setSolidButtons(true)" in SOURCE
+    assert "headerMoreItem = simpleActionBar.createMenu().addItem(" in SOURCE
+    assert "containerView.addView(selectedMenuItem," not in SOURCE
+    draw = java_block(BAR, "private void drawSolidButtons(")
+    assert "getRowTop() + getRowHeight() / 2f" in draw
+    assert "item.getAlpha() * (1f - s) * (1f - a)" in draw
+    assert "dp(23)" in draw
+    transition = java_block(STATE, "private void apply()")
+    assert "simpleBar.setAlpha(simpleAlpha)" in transition
+    assert "simpleBar.setVisibility(simpleAlpha > 0 ? View.VISIBLE : View.INVISIBLE)" in transition
 
 
 def test_relayout_and_selection_keep_menu_in_correct_surface():
-    on_layout = java_block(SOURCE, "protected void onLayout(boolean changed, int l, int t, int r, int b)")
-    pan = java_block(SOURCE, "protected void onPanTranslationUpdate(float y, float progress, boolean keyboardVisible)")
-    assert on_layout.index("child.layout(childLeft, childTop") < on_layout.index("alignGalleryMenuToHeader()")
-    assert pan.index("actionBar.setTranslationY(currentPanTranslationY)") < pan.index("alignGalleryMenuToHeader()")
-    selection = java_block(SOURCE, "private void updateSelectedPosition(int idx)")
-    assert selection.index("galleryMenuSheetTranslationY =") < selection.index("alignGalleryMenuToHeader()")
-    align = java_block(SOURCE, "private boolean alignGalleryMenuToHeader()")
-    assert "menuShowed && avatarPicker == 0 && !storyMediaPicker" in align
-    assert "AndroidUtilities.lerp(galleryMenuSheetTranslationY, headerTranslation, headerFactor)" in align
-    assert "actionBar.getX() + actionBar.getMeasuredWidth()" in align
-    assert "selectedMenuItem.getLeft()" in align
+    placement = java_block(SOURCE, "private void applyHeaderPlacement(")
+    assert "simpleActionBar.setTranslationY(m.headerRowTop - m.insetTop)" in placement
+    assert "m.headerRowTop = Math.max(m.insetTop, m.sheetTop - dp(1))" in SOURCE
+    assert "simpleActionBar.setRowHeight(m.headerRowHeight)" in SOURCE
+    assert "simpleActionBar.setStatusBarInset" in SOURCE
+    anchor = java_block(BAR, "public boolean getMenuItemGlassRect(")
+    assert "getRowTop() + getRowHeight() / 2f" in anchor
+    assert "itemMenu.getX() + item.getX() + item.getWidth() / 2f" in anchor
 
 
 def test_selected_media_title_matches_menu_capsule_without_changing_other_pickers():
-    selection = java_block(SOURCE, "private void alignGallerySelectionHeader()")
-    assert "avatarPicker == 0 && !storyMediaPicker && !isPhotoPicker && !isPollAttach" in selection
-    assert "int height = material ? dp(48) : LayoutHelper.WRAP_CONTENT" in selection
-    assert "int right = material ? edge + dp(47) + gap : dp(21)" in selection
-    assert "Theme.createRoundRectDrawable(dp(23), fill)" in selection
-    assert "getHeaderButtonFillColor(resourcesProvider)" in selection
-    assert "dp(48) - dp(46) - inset" in selection
-    assert "selectedMenuItem.getY() - headerView.getTop()" in selection
-    assert "1f - actionBar.getAlpha()" in selection
-    assert "lp.height != height || lp.leftMargin != left || lp.rightMargin != right" in selection
-    assert "alignGallerySelectionHeader()" in java_block(SOURCE, "private boolean alignGalleryMenuToHeader()")
-    position = java_block(SOURCE, "private void updateSelectedPosition(int idx)")
-    assert position.index("headerView.setTranslationY(Math.max") < position.index("alignGallerySelectionHeader()")
+    selection = java_block(SOURCE, "void fillPhotoHeaderSpec(")
+    assert "avatarPicker != 0 || storyMediaPicker || isPhotoPicker" in selection
+    assert "spec.halfTitle = selectedTextView" in selection
+    assert "spec.halfTitleClick" in selection
+    apply = java_block(SOURCE, "private void applyHeaderSpec(")
+    assert "simpleActionBar.setTitleAnimated(title, titleArrow" in apply
+    assert "headerMoreItem.setShown(spec.more, animated)" in apply
+    assert "simpleActionBar.setSettingsTitlePlate(true)" in SOURCE
+    assert "getTitlePillLeft()" in java_block(BAR, "public boolean getMenuItemGlassRect(")
+    assert "if (solidButtons && settingsTitlePlate) return settingsTitleInset" in BAR

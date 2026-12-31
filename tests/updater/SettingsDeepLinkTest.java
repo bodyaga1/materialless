@@ -56,7 +56,7 @@ public class SettingsDeepLinkTest {
     static class NekoPasscodeSettingsActivity extends BaseNekoSettingsActivity {}
     static class NekoEmojiSettingsActivity extends BaseNekoSettingsActivity {}
     static class NekoTranslatorSettingsActivity extends BaseNekoXSettingsActivity {}
-    static class NekoAboutActivity extends BaseFragment {}
+    static class MateriallessAboutActivity extends BaseFragment {}
     static class PluginsActivity extends BaseFragment {}
     static class PrivacySettingsActivity extends BaseFragment {}
     static class LiteModeSettingsActivity extends BaseFragment {}
@@ -91,6 +91,10 @@ public class SettingsDeepLinkTest {
     }
     public static void main(String[] args) {
         roundTrip("materialless","inputPlate",MateriallessSettingsActivity.class);
+        BaseFragment[] about = {null};
+        processDeepLink(new Activity(), new Uri("nasettings/about",null), screen -> about[0] = screen,
+                () -> { throw new AssertionError("Existing legacy About link rejected"); });
+        if (!(about[0] instanceof MateriallessAboutActivity)) throw new AssertionError("Wrong About screen");
         if (!isMateriallessSettingsLink(new Uri("MATERIALLESS","MATERIALLESS/ApPeArAnCe","MD3LOADING"))
                 || !isTelegramSettingsLink("OPPOCHATT/MATERIALLESS/APPEARANCE")
                 || isMateriallessSettingsLink(new Uri("notmaterialless","MATERIALLESS/APPEARANCE","MD3LOADING"))

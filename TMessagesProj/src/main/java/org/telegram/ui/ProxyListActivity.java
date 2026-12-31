@@ -72,6 +72,7 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.SlideChooseView;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Collections;
@@ -93,6 +94,10 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     private int currentConnectionState;
 
     private boolean useProxySettings;
+    private static final int MAX_CONCURRENT_PROXY_CHECKS = 5;
+    private final ArrayList<SharedConfig.ProxyInfo> pendingProxyChecks = new ArrayList<>();
+    private int runningProxyChecks;
+    private boolean proxyChecksStopped;
 
     private int rowCount;
     @Keep
@@ -382,6 +387,11 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.proxySettingsChanged);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.proxyCheckDone);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.didUpdateConnectionState);
+        proxyChecksStopped = true;
+        for (int a = 0, count = pendingProxyChecks.size(); a < count; a++) {
+            pendingProxyChecks.get(a).checking = false;
+        }
+        pendingProxyChecks.clear();
     }
 
     private final static int na_menu_other = 1001;
@@ -501,8 +511,9 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 SharedPreferences.Editor editor = MessagesController.getGlobalMainSettings().edit();
                 editor.putBoolean("proxy_enabled", useProxySettings);
                 editor.commit();
+                tw.nekomimi.nekogram.utils.ProxyUtil.clearProxyAutoDisabled();
 
-                ConnectionsManager.setProxySettings(useProxySettings, SharedConfig.currentProxy.settings);
+                tw.nekomimi.nekogram.utils.ProxyUtil.applyProxySettings(useProxySettings, SharedConfig.currentProxy.settings);
                 NotificationCenter.getGlobalInstance().removeObserver(ProxyListActivity.this, NotificationCenter.proxySettingsChanged);
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
                 NotificationCenter.getGlobalInstance().addWeakObserver(ProxyListActivity.this, NotificationCenter.proxySettingsChanged);
@@ -547,7 +558,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                     TextCheckCell textCheckCell = (TextCheckCell) holder.itemView;
                     textCheckCell.setChecked(true);
                 }
-                ConnectionsManager.setProxySettings(useProxySettings, SharedConfig.currentProxy.settings);
+                tw.nekomimi.nekogram.utils.ProxyUtil.applyProxySettings(useProxySettings, SharedConfig.currentProxy.settings);
             } else if (position == proxyAddRow) {
                 presentFragment(new ProxySettingsActivity());
             } else if (position == deleteAllRow) {
@@ -797,25 +808,50 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     }
 
     private void checkProxyList(boolean force) {
+        if (proxyChecksStopped) {
+            return;
+        }
         for (int a = 0, count = proxyList.size(); a < count; a++) {
             final SharedConfig.ProxyInfo proxyInfo = proxyList.get(a);
             if (proxyInfo.checking || SystemClock.elapsedRealtime() - proxyInfo.availableCheckTime < (proxyInfo.available ? 20 : 5) * 1000 && !force) {
                 continue;
             }
             proxyInfo.checking = true;
-            ConnectionsManager.getInstance(currentAccount).checkProxy(proxyInfo.settings, time -> AndroidUtilities.runOnUIThread(() -> {
-                proxyInfo.availableCheckTime = SystemClock.elapsedRealtime();
-                proxyInfo.checking = false;
-                if (time == -1) {
-                    proxyInfo.available = false;
-                    proxyInfo.ping = 0;
-                } else {
-                    proxyInfo.ping = time;
-                    proxyInfo.available = true;
-                }
-                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxyCheckDone, proxyInfo);
-            }));
+            pendingProxyChecks.add(proxyInfo);
         }
+        startPendingProxyChecks();
+    }
+
+    private void startPendingProxyChecks() {
+        while (!proxyChecksStopped && runningProxyChecks < MAX_CONCURRENT_PROXY_CHECKS && !pendingProxyChecks.isEmpty()) {
+            final SharedConfig.ProxyInfo proxyInfo = pendingProxyChecks.remove(0);
+            if (!SharedConfig.proxyList.contains(proxyInfo)) {
+                proxyInfo.checking = false;
+                continue;
+            }
+            runningProxyChecks++;
+            checkProxy(currentAccount, proxyInfo, new WeakReference<>(this));
+        }
+    }
+
+    private static void checkProxy(int account, SharedConfig.ProxyInfo proxyInfo, WeakReference<ProxyListActivity> activityRef) {
+        ConnectionsManager.getInstance(account).checkProxy(proxyInfo.settings, time -> AndroidUtilities.runOnUIThread(() -> {
+            proxyInfo.availableCheckTime = SystemClock.elapsedRealtime();
+            proxyInfo.checking = false;
+            if (time == -1) {
+                proxyInfo.available = false;
+                proxyInfo.ping = 0;
+            } else {
+                proxyInfo.ping = time;
+                proxyInfo.available = true;
+            }
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxyCheckDone, proxyInfo);
+            ProxyListActivity activity = activityRef.get();
+            if (activity != null) {
+                activity.runningProxyChecks--;
+                activity.startPendingProxyChecks();
+            }
+        }));
     }
 
     @Override
@@ -845,6 +881,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
 
             updateRows(false);
         } else if (id == NotificationCenter.proxySettingsChanged) {
+            useProxySettings = MessagesController.getGlobalMainSettings().getBoolean("proxy_enabled", false) && !SharedConfig.proxyList.isEmpty();
             updateRows(true);
         } else if (id == NotificationCenter.didUpdateConnectionState) {
             int state = ConnectionsManager.getInstance(account).getConnectionState();
@@ -1103,11 +1140,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                             new app.exteraless.proxy.ProxyDisableChipsView(mContext, getResourceProvider());
                     // Колбэк сети поднимает LaunchActivity по hasProxyDisableConditions(),
                     // поэтому первое включённое здесь условие надо зарегистрировать самим.
-                    chips.setOnChanged(() -> {
-                        if (app.exteraless.OpenExteraConfig.hasProxyDisableConditions()) {
-                            tw.nekomimi.nekogram.utils.ProxyUtil.registerNetworkCallback();
-                        }
-                    });
+                    chips.setOnChanged(tw.nekomimi.nekogram.utils.ProxyUtil::onProxyDisableConditionsChanged);
                     chips.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
                     view = chips;
                     break;

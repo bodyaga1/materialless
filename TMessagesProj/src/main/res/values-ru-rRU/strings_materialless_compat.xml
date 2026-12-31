@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OEAppearanceFoldersInfo">Иконки папок синхронизируются с вашим аккаунтом.</string>
+    <string name="OEAppearanceBlurInfo">Размытие будет применяться ко всем темам, независимо от их настроек.</string>
+    <string name="OEAppearanceCustomThemesInfo">Каждый чат будет показывать выбранную для него тему.</string>
+    <string name="OEAppearanceIconPacksInfo">Заменить иконки приложения на свой набор.</string>
+    <string name="OEAppearanceEmojiSetsInfo">Заменить эмодзи приложения на другой набор.</string>
+    <string name="OEChatsDoubleTapInfo">Некоторые действия требуют прав администратора в чате или канале.</string>
+    <string name="OEChatsZoomSliderInfo">Показывать управление зумом под камерой видеосообщений.</string>
+    <string name="OEChatsAdminShortcuts">Быстрые действия администратора</string>
+    <string name="OEChatsChatSettings">Настройки чатов</string>
+    <string name="OEChatsChatSettingsInfo">Настройки медиа, значок приложения и другое</string>
+    <string name="OEChatsWideChannelPostsFooter">Посты и пересылки в каналах займут доступную ширину.</string>
+    <string name="OEChatsUnmuteWithVolumeButtonsInfo">Кнопки громкости включат звук у беззвучного видео вместо изменения громкости.</string>
+    <string name="OEChatsRememberLastUsedCameraInfo">Следующее видеосообщение начнётся с той камеры, которой вы снимали в прошлый раз.</string>
+    <string name="OEChatsLeftButtonActionHint">Это же действие можно сменить, зажав саму кнопку в чате.</string>
+    <string name="OEInlineTitleInfo">Калькулятор, валюты, единицы и часовые пояса</string>
+    <string name="OEChatsMenusInfo">Меню чата, сообщений и просмотра медиа</string>
+    <string name="OEChatsMediaInfo">Камера, фото, видео и голосовые</string>
+    <string name="OEChatsDontAutoplayWidgetsInfo">Интерактивные виджеты в сообщениях запускаются только после нажатия</string>
+    <string name="OEGeneralAyuMomentsInfo">Сохранение удалённых и изменённых сообщений, режим призрака и regex-фильтры. Функции работают, пока включены, — даже если не открывать этот экран.</string>
+    <string name="OEAyuSaveInArchivedInfo">Удалённые и изменённые сообщения из чатов в архиве тоже сохраняются.</string>
+    <string name="PluginsUnsafeModeInfo">Плагины работают без ограничений</string>
+    <string name="PluginsMenuDelete">Удалить</string>
+    <string name="PluginsPythonSdkInfo">SDK встроен в приложение — скачивать и обновлять нечего.</string>
+    <string name="PluginActivityLogInfo">Видно, что плагин запрашивает и чем на самом деле пользуется.</string>
+    <string name="PluginLevelIsolatedInfo">Только свои меню, диалоги и настройки. Ни сообщений, ни файлов, ни сети.</string>
+    <string name="PluginLevelGatedInfo">Разрешения выдаёте по одному, приложение их соблюдает.</string>
+    <string name="PluginLevelTrustedInfo">Открывает хуки — правку кода приложения. Тогда ничего ниже соблюсти нельзя.</string>
+    <string name="PluginPermissionsLegacyInfo">Плагин ничего не объявил, поэтому показано всё, что он может запросить.</string>
+    <string name="PluginLevelApply">Выбрать этот уровень</string>
+    <string name="PluginPermShortMessagesRead">Читать сообщения</string>
+    <string name="PluginPermShortMessagesSend">Действия с сообщениями</string>
+    <string name="PluginPermShortNetwork">Доступ в интернет</string>
+    <string name="PluginPermShortFiles">Действия с вашими файлами</string>
+    <string name="PluginPermShortIntents">Открывать ссылки от вас</string>
+    <string name="PluginPermShortSettings">Менять настройки приложения</string>
+    <string name="PluginPermShortNative">Загружать нативные библиотеки</string>
+    <string name="PluginPermShortHooks">Переписывать код приложения</string>
+</resources>

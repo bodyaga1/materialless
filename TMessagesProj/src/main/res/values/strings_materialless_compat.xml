@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OEAppearanceFoldersInfo">Icons are synchronized with your account.</string>
+    <string name="OEAppearanceBlurInfo">Blur effects will be applied to all themes, overriding their default settings.</string>
+    <string name="OEAppearanceCustomThemesInfo">Each chat will display the theme that was specifically chosen for it.</string>
+    <string name="OEAppearanceIconPacksInfo">Customize icons across the app</string>
+    <string name="OEAppearanceEmojiSetsInfo">Change emoji across the app</string>
+    <string name="OEChatsDoubleTapInfo">Some actions require administrator rights in the chat or channel.</string>
+    <string name="OEChatsZoomSliderInfo">Show the zoom control under the video message camera.</string>
+    <string name="OEChatsUnmuteWithVolumeButtonsInfo">The volume buttons will unmute a muted video instead of changing the volume.</string>
+    <string name="OEChatsAdminShortcuts">Quick Admin Shortcuts</string>
+    <string name="OEChatsRememberLastUsedCameraInfo">The next video message will start with the camera you used last.</string>
+    <string name="OEChatsChatSettings">Chat Settings</string>
+    <string name="OEChatsChatSettingsInfo">Media Settings, App Icon and other</string>
+    <string name="OEChatsWideChannelPostsFooter">Channel posts and forwards use the available width.</string>
+    <string name="OEChatsLeftButtonActionHint">You can also change this by holding the left button in a chat.</string>
+    <string name="OEInlineTitleInfo">Calculator, currencies, units and time zones</string>
+    <string name="OEChatsMenusInfo">Chat, message and media viewer menus</string>
+    <string name="OEChatsMediaInfo">Camera, photos, videos and voice messages</string>
+    <string name="OEChatsDontAutoplayWidgetsInfo">Interactive widgets in messages only start after you tap them</string>
+    <string name="OEGeneralAyuMomentsInfo">Saving deleted and edited messages, ghost mode and regex filters. The features keep working while they are on, whether or not you open this screen.</string>
+    <string name="OEAyuSaveInArchivedInfo">Deleted and edited messages from chats in the archive are saved too.</string>
+    <string name="PluginsUnsafeModeInfo">Plugins run with no restrictions</string>
+    <string name="PluginsMenuDelete">Delete</string>
+    <string name="PluginsPythonSdkInfo">The SDK is bundled with the app, so there is nothing to download or update.</string>
+    <string name="PluginActivityLogInfo">Shows what the plugin asks for and what it actually uses.</string>
+    <string name="PluginLevelIsolatedInfo">Only its own menus, dialogs and settings. No messages, files or network.</string>
+    <string name="PluginLevelGatedInfo">You grant permissions one by one; the app enforces them.</string>
+    <string name="PluginLevelTrustedInfo">Unlocks hooks — rewriting the app\'s code. Nothing below can be enforced then.</string>
+    <string name="PluginPermissionsLegacyInfo">The plugin declared nothing, so everything it could ask for is listed.</string>
+    <string name="PluginLevelApply">Use this level</string>
+    <string name="PluginPermShortMessagesRead">Read messages</string>
+    <string name="PluginPermShortMessagesSend">Interact with messages</string>
+    <string name="PluginPermShortNetwork">Internet access</string>
+    <string name="PluginPermShortFiles">Interact with your files</string>
+    <string name="PluginPermShortIntents">Open links as you</string>
+    <string name="PluginPermShortSettings">Change app settings</string>
+    <string name="PluginPermShortNative">Load native libraries</string>
+    <string name="PluginPermShortHooks">Hook / rewrite the app</string>
+</resources>

@@ -86,6 +86,17 @@ object GeneralConfig {
         return crashReports.Bool()
     }
 
+    @JvmField
+    val noBlurMedia = addConfig("OEGeneralNoBlurMedia", ConfigItem.configTypeBool, false)
+
+    @JvmStatic
+    fun noBlurMedia(): Boolean {
+        if (!configLoaded) {
+            loadConfig(false)
+        }
+        return noBlurMedia.Bool()
+    }
+
     private fun addConfig(key: String, type: Int, defaultValue: Any?): ConfigItem {
         val item = ConfigItem(key, type, defaultValue)
         configs.add(item)

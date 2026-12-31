@@ -33,6 +33,12 @@ public interface EditedMessageDao {
     @Query("SELECT * FROM editedmessage WHERE userId = :userId AND dialogId = :dialogId")
     List<EditedMessage> getRevisionsByDialog(long userId, long dialogId);
 
+    @Query("SELECT * FROM editedmessage WHERE userId = :userId AND dialogId = :dialogId AND messageId IN (:messageIds)")
+    List<EditedMessage> getRevisionsByMessageIds(long userId, long dialogId, List<Integer> messageIds);
+
+    @Query("SELECT COUNT(*) FROM editedmessage WHERE mediaPath = :path OR hqThumbPath = :path")
+    int countFileReferences(String path);
+
     @Query("DELETE FROM editedmessage WHERE userId = :userId AND dialogId = :dialogId")
     void delete(long userId, long dialogId);
 

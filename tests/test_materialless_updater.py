@@ -321,8 +321,9 @@ public class ProfileGiftOrbitTest {
         backing = "\n".join(java_block(overlay, signature) for signature in (
             "private float menuBackingAlpha(", "private float segmentedMenuFraction(", "private static float smooth("))
         self.run_java("PopupSurfaceTest", harness.replace("// PRODUCTION_PREDICATE", predicate).replace("// PRODUCTION_NESTED", nested).replace("// PRODUCTION_PIVOT", pivot).replace("// PRODUCTION_OVERLAY", backing))
-        self.assertIn("* menuBackingAlpha(m)", overlay)
-        self.assertIn("glass != null && glassAlpha > 0f", overlay)
+        self.assertIn("glassAlpha *= menuBackingAlpha(m)", overlay)
+        self.assertIn("glass.setAlpha((int) (255 * glassAlpha))", overlay)
+        self.assertIn("glass == null && glassAlpha > 0f", overlay)
         draw = java_block(source[source.index("public boolean hasOnlyExpressiveActions("):], "protected void dispatchDraw(")
         # Bottom chat preview supplies its own tile/sheet backing; ordinary
         # custom popup content retains its existing nonsegmented backing.

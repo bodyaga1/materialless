@@ -93,7 +93,8 @@ def _plugin_mark(fn):
     try:
         plugin_loader = _internal("plugin_loader")
         owner = plugin_loader.owner_of_function(_unwrap(fn))
-        mark = plugin_loader.java_runtime_mark(owner) if owner is not None else contextlib.nullcontext()
+        mark = plugin_loader.java_runtime_mark(owner) if owner is not None \
+            else _internal("lifecycle").owner_mark(fn)
         mark.__enter__()
     except Exception:
         yield
@@ -221,6 +222,13 @@ def _bound(fn, task=False, once=False, track=True):
     except Exception:
         return fn
     return callback if callback.scope is not None else fn
+
+
+def _owned(fn):
+    try:
+        return _internal("lifecycle").owned(fn)
+    except Exception:
+        return fn
 
 
 def run_on_ui_thread(func, delay=0):

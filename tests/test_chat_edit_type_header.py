@@ -81,9 +81,9 @@ class HeaderProbe {
         int id=1;
         CharSequence text="Speichern";
         float textWidth=100;
-        Animator activeAnimator=new Animator(), loadingAnimator=new Animator();
+        Animator activeAnimator=new Animator(), loadingAnimator=new Animator(), shownAnimator=new Animator();
         Parent parentBar=new Parent();
-        DoneButton(Style s){style=s;loadingAnimator.value=false;}
+        DoneButton(Style s){style=s;loadingAnimator.value=false;shownAnimator.value=true;}
         void updateColors(){}
         void invalidate(){}
         void requestLayout(){}
@@ -123,6 +123,7 @@ class HeaderProbe {
             b.activeAnimator.value=false; b.loadingAnimator.value=false; b.onClick(); check(b.parentBar.clicks==0);
             b.activeAnimator.value=true; b.loadingAnimator.value=true; b.onClick(); check(b.parentBar.clicks==0);
             b.loadingAnimator.value=false; b.onClick(); check(b.parentBar.clicks==1);
+                b.shownAnimator.value=false; b.onClick(); check(b.parentBar.clicks==1 && b.getTargetVisibleFactor()==0f);
         }
         // Fit-to-buttons for ordinary menu headers retains the existing separate geometry.
         density=1; p.doneButton=null; p.measure(true,48,0);

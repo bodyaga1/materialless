@@ -66,7 +66,7 @@ public class TranslationSettingsTest {
         static class AiComposeTone {String title;}
         static class TL_aiComposeTone extends AiComposeTone {
             long id, access_hash;
-            String prompt;
+            String prompt, slug;
             TL_aiComposeTone(long id, String prompt) {this.id = id; this.prompt = prompt;}
         }
         static class TL_aiComposeToneDefault extends AiComposeTone {String tone;}

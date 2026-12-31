@@ -44,7 +44,7 @@ public class AiSettingsTest extends FragmentStub {
         static class string {
             static int OEAiNotConfigured, OEAiTestOk=1, OEAiFailed=2, OEAiProvider, OEAiUrl, OEAiModel,
                     OEAiReasoning, OEAiKey, OEAiGetKey, OEAiPresets, OEAiTest, OEAiRole, OEAiClearHistory,
-                    OEAiPresetName, OEAiPresetSave, Cancel;
+                    OEAiPresetName, OEAiPresetSave, OEAiRoleAssistant, OEAiRoleSummarizer, OEAiRoleProofreader, Cancel;
         }
     }
     static class BulletinFactory {
