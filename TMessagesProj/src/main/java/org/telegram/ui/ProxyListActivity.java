@@ -103,6 +103,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     @Keep
     private int useProxyRow;
     private int disableConditionsRow;
+    private int wsProxyRow;
     private int useProxyShadowRow;
     private int connectionsHeaderRow;
     private int proxyStartRow;
@@ -525,6 +526,8 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                         cell.updateStatus();
                     }
                 }
+            } else if (position == wsProxyRow) {
+                showWsProxyOptions();
             } else if (position == rotationRow) {
                 SharedConfig.proxyRotationEnabled = !SharedConfig.proxyRotationEnabled;
                 TextCheckCell textCheckCell = (TextCheckCell) view;
@@ -686,6 +689,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         // Условия отключения показываем всегда: в exteraGram они на виду, а у нас
         // раньше лежали в настройках NagramX, спрятанных по умолчанию.
         disableConditionsRow = rowCount++;
+        wsProxyRow = rowCount++;
         if (useProxySettings && SharedConfig.currentProxy != null && SharedConfig.proxyList.size() > 1 && IS_PROXY_ROTATION_AVAILABLE) {
             rotationRow = rowCount++;
             if (SharedConfig.proxyRotationEnabled) {
@@ -758,6 +762,79 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         if (notify && listAdapter != null) {
             listAdapter.notifyDataSetChanged();
         }
+    }
+
+    private String[] wsProxyModes() {
+        return new String[]{getString(R.string.LocalWsProxyOff), getString(R.string.LocalWsProxyAuto),
+                getString(R.string.LocalWsProxyAlways), getString(R.string.LocalWsProxyCustom)};
+    }
+
+    private void showWsProxyOptions() {
+        if (getParentActivity() == null) return;
+        String[] modes = wsProxyModes();
+        int selected = app.exteraless.proxy.WsProxyConfig.getMode().ordinal();
+        java.util.function.IntConsumer onChoice = index -> {
+            if (index == app.exteraless.proxy.WsProxyConfig.Mode.CUSTOM.ordinal()) {
+                editWsRelay();
+            } else if (app.exteraless.proxy.WsProxyConfig.setMode(app.exteraless.proxy.WsProxyConfig.Mode.values()[index])) {
+                updateRows(true);
+            }
+        };
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            showDialog(app.exteraless.settingslist.ExpressiveChoiceSheet.create(getParentActivity(), getResourceProvider(),
+                    getString(R.string.LocalWsProxyTitle), modes, selected, onChoice));
+        } else {
+            showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(getParentActivity(), modes,
+                    getString(R.string.LocalWsProxyTitle), selected, (dialog, index) -> onChoice.accept(index)));
+        }
+    }
+
+    private void editWsRelay() {
+        if (getParentActivity() == null) return;
+        Context context = getParentActivity();
+        android.widget.EditText input = new android.widget.EditText(context);
+        input.setSingleLine(true);
+        input.setTextColor(getThemedColor(Theme.key_dialogTextBlack));
+        input.setHintTextColor(getThemedColor(Theme.key_windowBackgroundWhiteHintText));
+        input.setHint("wss://relay.example/path");
+        input.setText(app.exteraless.proxy.WsProxyConfig.getCustomRelay());
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        if (android.os.Build.VERSION.SDK_INT >= 26) input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                context, getResourceProvider(), getString(R.string.LocalWsProxyCustom), true);
+        sheet.addSubtitle(getString(R.string.LocalWsProxyRelayInfo));
+        sheet.addContentView(input);
+        Runnable save = () -> {
+            String value = input.getText().toString().trim();
+            if (!value.isEmpty() && app.exteraless.proxy.WsProxyTransport.isValidCustomRelay(value)
+                    && app.exteraless.proxy.WsProxyConfig.setCustomRelay(value)
+                    && app.exteraless.proxy.WsProxyConfig.setMode(app.exteraless.proxy.WsProxyConfig.Mode.CUSTOM)) {
+                updateRows(true);
+            }
+        };
+        TextView confirm = sheet.addConfirmationButtons(getString(R.string.Cancel), getString(R.string.Save), false, save);
+        Runnable validate = () -> {
+            String value = input.getText().toString().trim();
+            boolean valid = !value.isEmpty() && app.exteraless.proxy.WsProxyTransport.isValidCustomRelay(value);
+            confirm.setEnabled(valid);
+            confirm.setAlpha(valid ? 1f : .45f);
+        };
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { validate.run(); }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
+        input.setOnEditorActionListener((v, action, event) -> {
+            if (action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE && confirm.isEnabled()) {
+                confirm.performClick();
+                return true;
+            }
+            return false;
+        });
+        validate.run();
+        showDialog(sheet);
     }
 
     private void checkProxyList() {
@@ -1006,6 +1083,9 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                     ThemeBind.textColor(textCell.getTextView(), Theme.key_windowBackgroundWhiteBlackText);
                     if (position == proxyAddRow) {
                         textCell.setText(getString(R.string.AddProxy), deleteAllRow != -1);
+                    } else if (position == wsProxyRow) {
+                        textCell.setTextAndValue(getString(R.string.LocalWsProxyTitle),
+                                wsProxyModes()[app.exteraless.proxy.WsProxyConfig.getMode().ordinal()], true);
                     } else if (position == deleteAllRow) {
                         ThemeBind.textColor(textCell.getTextView(), Theme.key_text_RedRegular);
                         textCell.setText(getString(R.string.DeleteAllProxies), false);
@@ -1106,7 +1186,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
             int position = holder.getAdapterPosition();
-            return position == useProxyRow || position == rotationRow || position == proxyAddRow || position == deleteAllRow || position >= proxyStartRow && position < proxyEndRow;
+            return position == useProxyRow || position == wsProxyRow || position == rotationRow || position == proxyAddRow || position == deleteAllRow || position >= proxyStartRow && position < proxyEndRow;
         }
 
         @Override
@@ -1166,6 +1246,8 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 return -3;
             } else if (position == useProxyRow) {
                 return -4;
+            } else if (position == wsProxyRow) {
+                return -12;
             } else if (position == connectionsHeaderRow) {
                 return -6;
             } else if (position == deleteAllRow) {
@@ -1187,7 +1269,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         public int getItemViewType(int position) {
             if (position == useProxyShadowRow || position == proxyShadowRow) {
                 return VIEW_TYPE_SHADOW;
-            } else if (position == proxyAddRow || position == deleteAllRow) {
+            } else if (position == proxyAddRow || position == deleteAllRow || position == wsProxyRow) {
                 return VIEW_TYPE_TEXT_SETTING;
             } else if (position == useProxyRow || position == rotationRow) {
                 return VIEW_TYPE_TEXT_CHECK;

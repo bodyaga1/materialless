@@ -113,6 +113,7 @@ public abstract class AttachSheetDialog extends Dialog {
     protected Interpolator openInterpolator = CubicBezierInterpolator.EASE_OUT_QUINT;
 
     /** The keyboard is up (its settled inset, see {@link SheetInsets#ime}). */
+    private final app.exteraless.utils.PredictiveBackSheetHelper predictiveBack;
     protected boolean keyboardVisible;
 
     /**
@@ -176,6 +177,9 @@ public abstract class AttachSheetDialog extends Dialog {
 
         container = new RootView(context);
         focusSink = new View(context);
+        predictiveBack = new app.exteraless.utils.PredictiveBackSheetHelper(this, this::isBackClosingSheet,
+            () -> containerView != null && containerView.getTop() + getSheetVisibleTop() <= 0,
+            () -> { container.cancelCurrentAnimation(); onSheetDragged(); }, container::animateSheetBack);
         container.setClipChildren(false);
         container.setClipToPadding(false);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -352,6 +356,7 @@ public abstract class AttachSheetDialog extends Dialog {
         if (changed) {
             sheetInsets = next;
             keyboardVisible = next.ime > dp(20);
+            predictiveBack.update();
         }
         // after the snapshot: the holder's frame callback reads it; below API 30 the keyboard's motion is the compat
         // follow's (see startCompatImeFollow), the holder takes its inset at once
@@ -1275,6 +1280,7 @@ public abstract class AttachSheetDialog extends Dialog {
 
         @Override
         protected void onDetachedFromWindow() {
+            predictiveBack.detach();
             super.onDetachedFromWindow();
             Bulletin.removeDelegate(this);
             resetKeyboardState();
@@ -1291,6 +1297,10 @@ public abstract class AttachSheetDialog extends Dialog {
         @Override
         protected void onDraw(Canvas canvas) {
             if (containerView == null) {
+                return;
+            }
+            if (containerView.getScaleX() != 1f || containerView.getScaleY() != 1f) {
+                drawDim(canvas, 0, 0, getMeasuredWidth(), getMeasuredHeight());
                 return;
             }
             final float left = containerView.getLeft() + backgroundPaddingLeft;
@@ -1522,6 +1532,8 @@ public abstract class AttachSheetDialog extends Dialog {
         resetKeyboardState();
         dismissed = false;
         cancelSheetAnimation();
+        predictiveBack.reset();
+        predictiveBack.attach();
         backDrawable.setAlpha(0);
         // below the window until the open animation starts (it is invisible meanwhile)
         containerView.setTranslationY(Math.max(containerView.getHeight(), container.getHeight()));
@@ -1721,6 +1733,7 @@ public abstract class AttachSheetDialog extends Dialog {
 
     /** Removes the window at once, without an animation. */
     public void dismissInternal() {
+        predictiveBack.detach();
         try {
             super.dismiss();
         } catch (Exception e) {
@@ -1744,6 +1757,10 @@ public abstract class AttachSheetDialog extends Dialog {
             currentSheetAnimation = null;
         }
         currentSheetAnimationType = 0;
+    }
+
+    protected boolean isBackClosingSheet() {
+        return !dismissed && !isOpening() && !keyboardVisible && (delegate == null || delegate.canDismiss());
     }
 
     public boolean isDismissed() {

@@ -341,6 +341,25 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         addView(flashViews.backgroundView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         cameraContainer = new InstantViewCameraContainer(context) {
+            private app.exteraless.camera.LocalRoundVideoShape.Mask localShapeMask;
+
+            @Override
+            protected void dispatchDraw(Canvas canvas) {
+                final int shape = app.exteraless.camera.LocalRoundVideoShape.selected();
+                if (shape == 0) {
+                    super.dispatchDraw(canvas);
+                    return;
+                }
+                if (localShapeMask == null) localShapeMask = new app.exteraless.camera.LocalRoundVideoShape.Mask();
+                final int save = canvas.save();
+                try {
+                    localShapeMask.clip(canvas, shape, 0, 0, getWidth(), getHeight());
+                    super.dispatchDraw(canvas);
+                } finally {
+                    canvas.restoreToCount(save);
+                }
+            }
+
             @Override
             public void setRotationY(float rotationY) {
                 super.setRotationY(rotationY);

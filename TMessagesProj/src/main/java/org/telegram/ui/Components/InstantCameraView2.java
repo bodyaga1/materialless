@@ -171,7 +171,26 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
         cameraContainer = new CameraContainer(context);
         progressView = new RoundVideoProgressView(context, resourcesProvider);
-        previewContainer = new FrameLayout(context);
+        previewContainer = new FrameLayout(context) {
+            private app.exteraless.camera.LocalRoundVideoShape.Mask localShapeMask;
+
+            @Override
+            protected void dispatchDraw(Canvas canvas) {
+                final int shape = app.exteraless.camera.LocalRoundVideoShape.selected();
+                if (shape == 0) {
+                    super.dispatchDraw(canvas);
+                    return;
+                }
+                if (localShapeMask == null) localShapeMask = new app.exteraless.camera.LocalRoundVideoShape.Mask();
+                final int save = canvas.save();
+                try {
+                    localShapeMask.clip(canvas, shape, 0, 0, getWidth(), getHeight());
+                    super.dispatchDraw(canvas);
+                } finally {
+                    canvas.restoreToCount(save);
+                }
+            }
+        };
         textureView = createTextureView(context);
         previewContainer.addView(textureView, LayoutHelper.createFrame(
                 LayoutHelper.MATCH_PARENT,
@@ -1455,6 +1474,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
     private final class CameraContainer extends InstantCameraViewBase.InstantViewCameraContainer {
         private ImageReceiver imageReceiver;
+        private app.exteraless.camera.LocalRoundVideoShape.Mask localShapeMask;
         private float imageProgress;
         private boolean messageTransition;
 
@@ -1488,6 +1508,12 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 canvas.scale(scale, scale);
             }
             canvas.translate(-imageReceiver.getImageX(), -imageReceiver.getImageY());
+            final int localShape = app.exteraless.camera.LocalRoundVideoShape.selected();
+            if (localShape != 0) {
+                if (localShapeMask == null) localShapeMask = new app.exteraless.camera.LocalRoundVideoShape.Mask();
+                localShapeMask.clip(canvas, localShape, imageReceiver.getImageX(), imageReceiver.getImageY(),
+                        imageReceiver.getImageWidth(), imageReceiver.getImageHeight());
+            }
             float oldAlpha = imageReceiver.getAlpha();
             imageReceiver.setAlpha(imageProgress);
             imageReceiver.draw(canvas);

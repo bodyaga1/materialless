@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LocalKeyboardDismissOff">Off</string>
+    <string name="LocalKeyboardDismissNormal">Hide on scroll</string>
+    <string name="LocalKeyboardDismissInteractive">Interactive</string>
+</resources>

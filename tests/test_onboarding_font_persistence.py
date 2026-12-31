@@ -31,7 +31,7 @@ def font_classes(tmp_path_factory):
         'private static final class InvalidFontException extends IOException {', 'private static final class FontFileStamp {',
         'private static MessageDigest newFontDigest()', 'private static byte[] fontDigest(',
         'private static Typeface load(', 'public static Preview prepare(', 'public static Typeface local()', 'public static synchronized Typeface local(int family)',
-        'public static Typeface resolve(', 'public static Typeface sample(int family, boolean bold)', 'public static Typeface sample(int family, int weight, boolean bold, Preview preview)',
+        'private static String localOptions(', 'private static File fallbackFile(', 'private static Typeface variantFace(', 'public static Typeface resolve(', 'public static Typeface sample(int family, boolean bold)', 'public static Typeface sample(int family, int weight, boolean bold, Preview preview)',
         'private static Typeface face(int family, String path, int weight, Typeface preview)', 'private static Typeface weighted(',
         'public static boolean apply(int family, Preview preview)', 'public static synchronized boolean apply(int family, int weight, Preview preview)',
         'private static boolean canSubmitPreview(', 'public static synchronized ApplyResult applyChecked(', 'private static boolean reconcileAppliedSelection('))

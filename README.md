@@ -253,6 +253,8 @@ python3 -m pytest tests/ -q
 Исправление потери черновика при цитировании основано на [патче Inugram](https://github.com/teidesu/inugram/blob/4a379d80cb78e65a090f17e041c540ffe8161b06/patches/bugfix/cross-chat-reply-draft-loss.patch), [лицензия MIT](licenses/Inugram-MIT.txt).
 Сохранение поиска при выборе участников также адаптировано из [патча Inugram](https://github.com/teidesu/inugram/blob/4a379d80cb78e65a090f17e041c540ffe8161b06/patches/feature/keep-search-peer-select.patch) (MIT).
 
+Экспериментальные функции exteraGram 13.5.0 адаптированы из [исходного кода exteraGram](https://github.com/exteraSquad/exteraGram/tree/216aa7de4398173b2b7e484e08aba1a81300f521) с сохранением авторства и применимых условий GPL-3.0-or-later. Форма видеосообщений в этой версии меняется локально: протокол Telegram 237 и формат отправки остаются прежними.
+
 Лицензия репозитория — [GNU GPL v3](LICENSE). Для сторонних компонентов действуют их лицензии, включая [дополнительные условия exteraGram](ADDITIONAL_TERMS.exteragram.md). Проект не является официальным приложением Telegram.
 
 ## English

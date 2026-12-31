@@ -7307,10 +7307,19 @@ public class MessageObject {
         }
     }
 
+    private String inlineHighlightsRevision = "", captionHighlightsRevision = "";
+
     public boolean checkLayout() {
-        if (type != TYPE_TEXT && type != TYPE_EMOJIS && type != TYPE_ARTICLE || messageOwner.peer_id == null || messageText == null || messageText.length() == 0 && !isBotPendingDraft) {
-            return false;
+        final String highlightRevision = app.exteraless.math.MessageInlineHighlights.revision(currentAccount);
+        final boolean refreshCaptionHighlights = caption != null && !highlightRevision.equals(captionHighlightsRevision);
+        if (refreshCaptionHighlights) {
+            caption = null;
+            generateCaption();
         }
+        if (type != TYPE_TEXT && type != TYPE_EMOJIS && type != TYPE_ARTICLE || messageOwner.peer_id == null || messageText == null || messageText.length() == 0 && !isBotPendingDraft) {
+            return refreshCaptionHighlights;
+        }
+        if (!highlightRevision.equals(inlineHighlightsRevision)) layoutCreated = false;
         if (layoutCreated) {
             int newMinSize = AndroidUtilities.isTablet() && eventId != 0 ? dp(530) : getParentWidth();
             float newFontSize = Theme.chat_msgTextPaint != null ? Theme.chat_msgTextPaint.getTextSize() : 0;
@@ -7353,7 +7362,7 @@ public class MessageObject {
             }
             return true;
         }
-        return false;
+        return refreshCaptionHighlights;
     }
 
     public void resetLayout() {
@@ -8160,7 +8169,9 @@ public class MessageObject {
             newCaptionSummarized = false;
             newCaptionTranslated = false;
         }
+        final String highlightRevision = app.exteraless.math.MessageInlineHighlights.revision(currentAccount);
         if (caption != null &&
+            highlightRevision.equals(captionHighlightsRevision) &&
             newCaptionTranslated == captionTranslated &&
             newCaptionSummarized == captionSummarized &&
             hideLinks == captionLinksHidden &&
@@ -8168,6 +8179,7 @@ public class MessageObject {
         ) {
             return;
         }
+        captionHighlightsRevision = highlightRevision;
         captionTranslated = newCaptionTranslated;
         captionSummarized = newCaptionSummarized;
         captionLinksHidden = hideLinks;
@@ -8227,6 +8239,8 @@ public class MessageObject {
             applyTimestampsHighlightForReplyMsg(caption);
             if (captionLinksHidden) {
                 removeLinks(caption);
+            } else if (!isRestrictedMessage && !preview && !isRepostPreview) {
+                caption = app.exteraless.math.MessageInlineHighlights.decorate(caption, currentAccount);
             }
         }
     }
@@ -9150,6 +9164,7 @@ public class MessageObject {
     }
 
     private boolean applyEntities() {
+        messageText = app.exteraless.math.MessageInlineHighlights.strip(messageText);
         generateLinkDescription();
         spoilLoginCode();
 
@@ -9288,6 +9303,7 @@ public class MessageObject {
     }
 
     public void generateLayout(TLRPC.User fromUser) {
+        inlineHighlightsRevision = app.exteraless.math.MessageInlineHighlights.revision(currentAccount);
         if (type == TYPE_ARTICLE) {
             final int maxWidth = getMaxMessageTextWidth();
             if (richLayout == null || messageOwner != null && richLayout.needsUpdate(getDisplayRichMessage(), maxWidth)) {
@@ -9317,6 +9333,9 @@ public class MessageObject {
         hasSingleQuote = false;
         hasSingleCode = false;
         messageText = FormattedDateSpan.applyFormatedDateEntities(messageText);
+        if (!textLinksHidden && !isRestrictedMessage && !preview && !isRepostPreview && !isBotPendingDraft) {
+            messageText = app.exteraless.math.MessageInlineHighlights.decorate(messageText, currentAccount);
+        }
 
         if (messageText instanceof Spanned) {
             Spanned spanned = (Spanned) messageText;

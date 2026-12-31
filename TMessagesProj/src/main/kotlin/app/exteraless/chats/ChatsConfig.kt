@@ -157,6 +157,10 @@ object ChatsConfig {
     @JvmField
     val inlineMathResult = addConfig("OEChatsInlineMathResult", ConfigItem.configTypeBool, true)
 
+    /** Highlight foreign quantities in received/sent messages. Opt in separately from composing. */
+    @JvmField
+    val inlineMathHighlights = addConfig("OEChatsInlineMathHighlights", ConfigItem.configTypeBool, false)
+
     @JvmField
     val inlineMathCurrency = addConfig("OEChatsInlineMathCurrency", ConfigItem.configTypeBool, true)
 

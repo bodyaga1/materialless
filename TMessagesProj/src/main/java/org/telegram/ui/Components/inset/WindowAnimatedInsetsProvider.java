@@ -51,28 +51,29 @@ public class WindowAnimatedInsetsProvider extends WindowInsetsAnimationCompat.Ca
         return insets;
     }
 
-    private int activeAnimationsCounter;
+    // Keep platform bookkeeping for all started animations (Android 17's unstarted-end workaround),
+    // but report only IME animation ownership to keyboard layouts.
     private final HashSet<WindowInsetsAnimationCompat> unstartedAnimations = new HashSet<>();
-    private int startedAnimations;
+    private final HashSet<WindowInsetsAnimationCompat> startedAnimations = new HashSet<>();
+    private final HashSet<WindowInsetsAnimationCompat> activeImeAnimations = new HashSet<>();
 
     public boolean hasActiveAnimations() {
-        return activeAnimationsCounter > 0;
+        return !activeImeAnimations.isEmpty();
     }
 
     @Override
     public void onPrepare(@NonNull WindowInsetsAnimationCompat animation) {
-        unstartedAnimations.add(animation);
+        if (!startedAnimations.contains(animation)) unstartedAnimations.add(animation);
         super.onPrepare(animation);
     }
 
     @Override
     public WindowInsetsAnimationCompat.@NonNull BoundsCompat onStart(@NonNull WindowInsetsAnimationCompat animation, WindowInsetsAnimationCompat.@NonNull BoundsCompat bounds) {
         unstartedAnimations.remove(animation);
-        startedAnimations++;
-        if (activeAnimationsCounter == 0) {
+        startedAnimations.add(animation);
+        if (BitwiseUtils.hasFlag(animation.getTypeMask(), WindowInsetsCompat.Type.ime()) && activeImeAnimations.add(animation) && activeImeAnimations.size() == 1) {
             dispatchWindowInsetsAnimationStart();
         }
-        activeAnimationsCounter++;
         return super.onStart(animation, bounds);
     }
 
@@ -80,27 +81,17 @@ public class WindowAnimatedInsetsProvider extends WindowInsetsAnimationCompat.Ca
     public void onEnd(@NonNull WindowInsetsAnimationCompat animation) {
         super.onEnd(animation);
         if (unstartedAnimations.remove(animation)) {
-            restoreWindowInsetsAnimationCount(root, startedAnimations);
+            restoreWindowInsetsAnimationCount(root, startedAnimations.size());
             return;
         }
-        if (activeAnimationsCounter == 0) {
-            // forgotten by resetActiveAnimations()
-            return;
-        }
-        startedAnimations = Math.max(0, startedAnimations - 1);
-        activeAnimationsCounter--;
-        if (activeAnimationsCounter == 0) {
-            dispatchWindowInsetsAnimationFinish();
-        }
+        startedAnimations.remove(animation);
+        if (activeImeAnimations.remove(animation) && activeImeAnimations.isEmpty()) dispatchWindowInsetsAnimationFinish();
     }
 
-    /**
-     * Forgets the running animations (a window removed while one ran may never get its end): the next animation starts
-     * from none.
-     */
+    /** Forgets the running animations (a removed window might never receive their end). */
     public void resetActiveAnimations() {
-        activeAnimationsCounter = 0;
-        startedAnimations = 0;
+        activeImeAnimations.clear();
+        startedAnimations.clear();
         unstartedAnimations.clear();
     }
 

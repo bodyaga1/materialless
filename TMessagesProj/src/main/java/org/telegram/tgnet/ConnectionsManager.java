@@ -55,6 +55,8 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.utils.proxy.WebProxyConnectionTester;
 import org.telegram.utils.proxy.WebProxyTransport;
+import app.exteraless.proxy.WsProxyTransport;
+import app.exteraless.proxy.WsProxyAutoController;
 import org.telegram.utils.proxy.ProxySettings;
 import org.telegram.ui.Components.VideoPlayer;
 import org.telegram.ui.LoginActivity;
@@ -886,6 +888,10 @@ public class ConnectionsManager extends BaseController {
                 native_setProxySettings(currentAccount, proxySettings.getAddress(), proxySettings.getPort(),
                         proxySettings.getUser(), proxySettings.getPassword(), proxySettings.getSecret());
             }
+        } else if (WsProxyTransport.shouldUse()) {
+            WsProxyTransport.LocalEndpoint endpoint = WsProxyTransport.startEndpoint();
+            native_setProxySettings(currentAccount, "127.0.0.1",
+                    endpoint != null ? endpoint.port : 9, "", "", endpoint != null ? endpoint.secretHex : "");
         }
         String installer = cachedInstaller;
         if (installer == null) {
@@ -1232,14 +1238,27 @@ public class ConnectionsManager extends BaseController {
         setProxySettings(enabled, buildProxySettings(address, port, username, password, secret));
     }
 
-    public static void setProxySettings(boolean enabled, ProxySettings settings) {
+    /** Reapply only the explicitly enabled WS fallback, never overwrite a stored ordinary proxy. */
+    public static synchronized void refreshWsProxySettings() {
+        if (WsProxyTransport.isCustomProxyEnabled()) {
+            WsProxyTransport.stop();
+            return;
+        }
+        setProxySettings(false, null);
+    }
+
+    public static synchronized void setProxySettings(boolean enabled, ProxySettings settings) {
         String address = "";
         int port = 0;
         String username = "";
         String password = "";
         String secret = "";
 
-        if (enabled && settings != null && settings.isValid()) {
+        final boolean regularProxy = enabled && settings != null && settings.isValid();
+        boolean wsProxy = false;
+        if (regularProxy) {
+            WsProxyTransport.stop();
+            WsProxyAutoController.onCustomProxyEnabled();
             address = settings.getAddress();
             port = settings.getPort();
             username = settings.getUser();
@@ -1257,10 +1276,19 @@ public class ConnectionsManager extends BaseController {
             }
         } else {
             WebProxyTransport.stop();
+            wsProxy = WsProxyTransport.shouldUse();
+            if (wsProxy) {
+                WsProxyTransport.LocalEndpoint endpoint = WsProxyTransport.startEndpoint();
+                address = "127.0.0.1";
+                port = endpoint != null ? endpoint.port : 9;
+                secret = endpoint != null ? endpoint.secretHex : "";
+            } else {
+                WsProxyTransport.stop();
+            }
         }
 
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-            if (enabled && settings != null && settings.isValid()) {
+            if (regularProxy || wsProxy) {
                 native_setProxySettings(a, address, port, username, password, secret);
             } else {
                 native_setProxySettings(a, "", 1080, "", "", "");

@@ -833,6 +833,13 @@ public class FileLoader extends BaseController {
         return false;
     }
 
+    /** Exact operation identity for optional per-transfer notifications, not a path-only check. */
+    public Object liveTransferOperation(String path, boolean upload) {
+        if (path == null) return null;
+        return upload ? uploadOperationPaths.get(path) :
+                loadOperationPathsUI.containsKey(path) ? loadOperationPaths.get(path) : null;
+    }
+
     public boolean isLoadingFile(final String fileName) {
         return fileName != null && loadOperationPathsUI.containsKey(fileName);
     }
@@ -937,6 +944,11 @@ public class FileLoader extends BaseController {
 
         if (document != null && parentObject instanceof MessageObject && ((MessageObject) parentObject).putInDownloadsStore && !((MessageObject) parentObject).isAnyKindOfSticker()) {
             getDownloadController().startDownloadFile(document, (MessageObject) parentObject);
+            MessageObject message = (MessageObject) parentObject;
+            if (stream == null && cacheType != 10 && TextUtils.equals(fileName, message.getFileName()) &&
+                    android.os.Build.VERSION.SDK_INT >= 36) {
+                app.exteraless.notifications.LiveTransferService.download(currentAccount, fileName, document, message);
+            }
         }
 
         final String finalFileName = fileName;

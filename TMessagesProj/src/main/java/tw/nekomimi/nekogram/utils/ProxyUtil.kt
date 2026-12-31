@@ -138,6 +138,7 @@ object ProxyUtil {
 
     @JvmStatic
     fun onProxyDisableConditionsChanged() {
+        app.exteraless.proxy.WsProxyAutoController.onNetworkStateChanged()
         if (!OpenExteraConfig.hasProxyDisableConditions()) {
             lastDisableDecision = null
             applyProxyDisableConditions(false)

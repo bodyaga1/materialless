@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LiveUpdatesTitle">Live Updates</string>
+    <string name="LiveUpdatesDescription">Show ongoing file transfers, calls and live location in the Android 16+ status bar.</string>
+    <string name="LiveTransferUpload">Uploading files</string>
+    <string name="LiveTransferSpeed">%1$s/s</string>
+    <string name="LiveTransferChannel">File transfers</string>
+    <string name="LiveTransferActive">Transferring files</string>
+</resources>

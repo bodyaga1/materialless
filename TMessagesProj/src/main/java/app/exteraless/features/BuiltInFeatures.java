@@ -44,6 +44,18 @@ public final class BuiltInFeatures {
     public static boolean roundRecorderPanel() {
         return ApplicationLoader.applicationContext != null && bool(ROUND_RECORDER_PANEL, false);
     }
+
+    /** Keep the legacy bool as the master switch and migration source. */
+    public static int hideKeyboardOnScrollMode() {
+        if (ApplicationLoader.applicationContext == null || !tw.nekomimi.nekogram.NekoConfig.hideKeyboardOnChatScroll.Bool()) return 0;
+        return android.os.Build.VERSION.SDK_INT >= 30 && tw.nekomimi.nekogram.NekoConfig.hideKeyboardOnChatScrollMode.Int() == 2 ? 2 : 1;
+    }
+
+    public static void setHideKeyboardOnScrollMode(int mode) {
+        if (mode < 0 || mode > 2) return;
+        tw.nekomimi.nekogram.NekoConfig.hideKeyboardOnChatScrollMode.setConfigInt(mode == 2 && android.os.Build.VERSION.SDK_INT >= 30 ? 2 : 1);
+        tw.nekomimi.nekogram.NekoConfig.hideKeyboardOnChatScroll.setConfigBool(mode != 0);
+    }
     /** Блюр под прозрачной подложкой панели ввода (по умолчанию включён). */
     public static final String INPUT_PLATE_BLUR = "input_plate_blur";
     public static final String HEADER_PLATE_BLUR = "header_plate_blur";

@@ -7825,6 +7825,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         TLRPC.Message message = obj.messageOwner;
         boolean contains = uploadMessages.indexOfKey(message.id) >= 0;
         uploadMessages.put(message.id, message);
+        if (android.os.Build.VERSION.SDK_INT >= 36) {
+            app.exteraless.notifications.LiveTransferService.upload(currentAccount, obj);
+        }
         if (!contains && !MessageObject.isEphemeral(message)) {
             long did = MessageObject.getDialogId(message);
             uploadingMessagesIdDialogs.put(did, uploadingMessagesIdDialogs.get(did, 0) + 1);

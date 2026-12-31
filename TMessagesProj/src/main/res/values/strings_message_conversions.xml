@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OEMessageHighlights">Conversions in messages</string>
+    <string name="OEMessageHighlightsInfo">Tap highlighted prices, measurements or times to convert them. In messages, exchange rates are updated only when you tap a price. Message text stays on your device.</string>
+    <string name="OEMessageConversionRatesLoading">Updating exchange rates…</string>
+    <string name="OEMessageConversionUnavailable">Conversion unavailable</string>
+</resources>

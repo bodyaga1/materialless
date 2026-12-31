@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LocalKeyboardDismissOff">Выключено</string>
+    <string name="LocalKeyboardDismissNormal">Скрывать при прокрутке</string>
+    <string name="LocalKeyboardDismissInteractive">Интерактивно, вслед за пальцем</string>
+</resources>

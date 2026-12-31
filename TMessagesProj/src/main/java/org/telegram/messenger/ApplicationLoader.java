@@ -9,6 +9,7 @@
 package org.telegram.messenger;
 
 import app.exteraless.OpenExteraConfig;
+import app.exteraless.proxy.WsProxyAutoController;
 
 import org.telegram.messenger.simbinding.SimBindController;
 import android.annotation.SuppressLint;
@@ -269,6 +270,8 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
         try {
             connectivityManager = (ConnectivityManager) ApplicationLoader.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE);
             BroadcastReceiver networkStateReceiver = new BroadcastReceiver() {
+                private Network previousWsNetwork;
+                private boolean seenWsNetwork;
                 @Override
                 public void onReceive(Context context, Intent intent) {
                     try {
@@ -283,6 +286,16 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
                         ConnectionsManager.getInstance(a).checkConnection();
                         FileLoader.getInstance(a).onNetworkChanged(isSlow);
                     }
+                    try {
+                        Network active = connectivityManager.getActiveNetwork();
+                        if (seenWsNetwork && !java.util.Objects.equals(previousWsNetwork, active)) {
+                            WsProxyAutoController.onNetworkSwitched();
+                        }
+                        previousWsNetwork = active;
+                        seenWsNetwork = true;
+                    } catch (RuntimeException ignored) {
+                    }
+                    WsProxyAutoController.onNetworkStateChanged();
                 }
             };
             IntentFilter filter = new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION);
@@ -372,6 +385,7 @@ public class ApplicationLoader extends Application implements CameraXConfig.Prov
             }
         }
 
+        WsProxyAutoController.init();
         PushListenerController.reconcilePushRegistration();
 
         // init fcm

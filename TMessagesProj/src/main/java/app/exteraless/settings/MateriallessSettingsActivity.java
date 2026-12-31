@@ -366,6 +366,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         toggle("roundRecorderPanel", tr("Новый дизайн видеокружков", "New video message recorder"), R.drawable.msg_media,
                 BuiltInFeatures::roundRecorderPanel,
                 () -> BuiltInFeatures.setBool(BuiltInFeatures.ROUND_RECORDER_PANEL, !BuiltInFeatures.roundRecorderPanel()));
+        link("localRoundVideoShape", tr("Форма видеокружков", "Video message shape"),
+                localRoundVideoShapeNames()[app.exteraless.camera.LocalRoundVideoShape.selected()] + tr(" · Только у вас", " · Local only"),
+                R.drawable.msg_media, this::chooseLocalRoundVideoShape);
         header("Безлимитные кружки", "Long video messages");
         toggle("longRoundEnabled", tr("Безлимитные кружки", "Long video messages"), R.drawable.msg_media,
                 app.exteraless.camera.LongRoundConfig::enabled,
@@ -466,6 +469,14 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 tr("Источники, положение, звук и вибрация", "Sources, position, sound and vibration"), R.drawable.msg_notifications,
                 () -> presentFragment(new InAppNotificationsSettingsActivity()));
         header("Доставка уведомлений", "Notification delivery");
+        if (android.os.Build.VERSION.SDK_INT >= 36) {
+            toggle("liveUpdates", tr("Живые уведомления · Live Updates", "Live Updates"), R.drawable.msg_notifications,
+                    () -> BuiltInFeatures.bool(app.exteraless.notifications.LiveUpdates.PREF_KEY, false), () -> {
+                        String key = app.exteraless.notifications.LiveUpdates.PREF_KEY;
+                        BuiltInFeatures.setBool(key, !BuiltInFeatures.bool(key, false));
+                        app.exteraless.notifications.LiveUpdates.onPreferenceChanged();
+                    });
+        }
         link("pushServiceType", tr("Системные уведомления", "System notifications"),
                 tr("Push-служба и работа в фоне", "Push service and background operation"), R.drawable.msg_notifications, () -> {
                     OpenExteraGeneralActivity target = new OpenExteraGeneralActivity();
@@ -687,6 +698,53 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     updateRows();
                     if (listAdapter != null) listAdapter.notifyDataSetChanged();
                 });
+    }
+
+    private String[] localRoundVideoShapeNames() {
+        return new String[]{tr("Круг", "Circle"), tr("Сердце", "Heart"),
+                tr("Шестиугольник", "Hexagon"), tr("Скруглённый квадрат", "Squircle")};
+    }
+
+    private void chooseLocalRoundVideoShape() {
+        String title = tr("Форма видеокружков", "Video message shape");
+        String[] names = localRoundVideoShapeNames();
+        int selected = app.exteraless.camera.LocalRoundVideoShape.selected();
+        java.util.function.IntConsumer choose = which -> {
+            app.exteraless.camera.LocalRoundVideoShape.select(which);
+            updateRows();
+            if (listAdapter != null) listAdapter.notifyDataSetChanged();
+        };
+        if (!BuiltInFeatures.expressiveSettings()) {
+            showInterfaceChoice(title + tr(" · Только у вас", " · Local only"), names, selected, choose);
+            return;
+        }
+        if (getParentActivity() == null) return;
+        ExpressiveActionSheet sheet = new ExpressiveActionSheet(getParentActivity(), getResourceProvider(), title);
+        sheet.addSubtitle(tr("Форма меняется только на вашем устройстве. Получатели увидят обычный кружок.",
+                "Shapes change only on this device. Recipients receive the regular circle."));
+        ExpressiveStyle colors = new ExpressiveStyle(getResourceProvider());
+        for (int i = 0; i < names.length; i++) {
+            final int choice = i;
+            final int ink = i == selected ? colors.primary : colors.secondary;
+            android.graphics.drawable.Drawable sample = new android.graphics.drawable.Drawable() {
+                private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                private final android.graphics.Path path = new android.graphics.Path();
+                @Override public void draw(android.graphics.Canvas canvas) {
+                    android.graphics.Rect b = getBounds();
+                    paint.setColor(ink);
+                    org.telegram.utils.roundvideo.RoundVideoShapes.outline(path,
+                            org.telegram.utils.roundvideo.RoundVideoShapes.profile(choice), b.exactCenterX(), b.exactCenterY(),
+                            Math.min(b.width(), b.height()) * .5f);
+                    canvas.drawPath(path, paint);
+                }
+                @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+                @Override public void setColorFilter(android.graphics.ColorFilter filter) { paint.setColorFilter(filter); }
+                @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+            };
+            sheet.addPreviewAction(names[i] + (i == selected ? tr(" · Выбрано", " · Selected") : ""), sample, () -> choose.accept(choice));
+        }
+        sheet.addCenteredChoice(org.telegram.messenger.LocaleController.getString(R.string.Cancel), false, true, null);
+        showDialog(sheet);
     }
 
     private void chooseScrollBlurStrength() {

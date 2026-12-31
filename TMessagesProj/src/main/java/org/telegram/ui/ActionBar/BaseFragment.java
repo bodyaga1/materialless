@@ -810,6 +810,13 @@ public abstract class BaseFragment {
         return true;
     }
 
+    public app.exteraless.utils.PredictiveBackHandler getPredictiveBackHandler() {
+        if (closeOpenMenuOverlay(false) || simpleActionBar != null && simpleActionBar.hasBackAction()) return null;
+        final AttachedSheet sheet = getLastSheet();
+        return sheet instanceof StoryViewer && sheet.isShown() && ((StoryViewer) sheet).canCloseByPredictiveBack()
+            ? ((StoryViewer) sheet).predictiveBackHandler : null;
+    }
+
     public boolean closeSheet() {
         if (sheetsStack != null) {
             for (int i = sheetsStack.size() - 1; i >= 0; --i) {

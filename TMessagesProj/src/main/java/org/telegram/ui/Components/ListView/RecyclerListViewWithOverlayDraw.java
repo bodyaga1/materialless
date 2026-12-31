@@ -19,14 +19,20 @@ public class RecyclerListViewWithOverlayDraw extends RecyclerListView {
         invalidated = false;
         for (int i = 0; i < getChildCount(); i++) {
             if (getChildAt(i) instanceof OverlayView) {
-                OverlayView view = (OverlayView) getChildAt(i);
-                canvas.save();
-                canvas.translate(view.getX(), view.getY());
-                view.preDraw(this, canvas);
-                canvas.restore();
+                drawOverlayChild(canvas, getChildAt(i));
             }
         }
         super.dispatchDraw(canvas);
+    }
+
+    protected void drawOverlayChild(Canvas canvas, View child) {
+        int save = canvas.save();
+        try {
+            canvas.translate(child.getX(), child.getY());
+            ((OverlayView) child).preDraw(this, canvas);
+        } finally {
+            canvas.restoreToCount(save);
+        }
     }
 
     @Override

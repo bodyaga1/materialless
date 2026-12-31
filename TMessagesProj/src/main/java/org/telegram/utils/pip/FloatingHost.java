@@ -1077,6 +1077,22 @@ final class FloatingHost {
         });
 
         contentFrameLayout = new FrameLayout(context) {
+            private app.exteraless.camera.LocalRoundVideoShape.Mask localShapeMask;
+
+            @Override
+            protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                final int shape = isRound && child != roundProgressView ? app.exteraless.camera.LocalRoundVideoShape.selected() : 0;
+                if (shape == 0) return super.drawChild(canvas, child, drawingTime);
+                if (localShapeMask == null) localShapeMask = new app.exteraless.camera.LocalRoundVideoShape.Mask();
+                final int save = canvas.save();
+                try {
+                    localShapeMask.clip(canvas, shape, 0, 0, getWidth(), getHeight());
+                    return super.drawChild(canvas, child, drawingTime);
+                } finally {
+                    canvas.restoreToCount(save);
+                }
+            }
+
             @Override
             public boolean dispatchTouchEvent(MotionEvent ev) {
                 if (isDismissing || isSlidingOut || isHidden) {

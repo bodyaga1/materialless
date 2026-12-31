@@ -550,7 +550,8 @@ public final class PluginSinkGate {
                     }
                 }
                 String settingsOwner = foreignSettingsOwner(param.args[0]);
-                if (!PluginGrantStore.isStore(param.args[0]) && settingsOwner == null) {
+                final boolean wsProxyStore = isWsProxyStoreName(param.args[0]);
+                if (!wsProxyStore && !PluginGrantStore.isStore(param.args[0]) && settingsOwner == null) {
                     return;
                 }
                 String pluginId = enterCheck();
@@ -558,7 +559,10 @@ public final class PluginSinkGate {
                     return;
                 }
                 try {
-                    if (settingsOwner != null) {
+                    if (wsProxyStore) {
+                        deny(pluginId, owner.getName() + "." + param.method.getName(), "settings", "",
+                                "WebSocket proxy settings are private to the application", param);
+                    } else if (settingsOwner != null) {
                         if (!settingsOwner.equals(pluginId)
                                 && !PluginPermissions.has(pluginId, PluginPermissions.HOOKS)) {
                             deny(pluginId, owner.getName() + "." + param.method.getName(), "settings",
@@ -1352,6 +1356,31 @@ public final class PluginSinkGate {
         return hookAll(owner, method, pathHook(owner.getSimpleName() + "." + method, "access a private file", p -> protectedTargets(method, p), true));
     }
 
+    private static boolean isWsProxyStoreName(Object target) {
+        String name = target instanceof java.io.File ? ((java.io.File) target).getName()
+                : target instanceof String ? new java.io.File((String) target).getName() : null;
+        return "materialless_ws_proxy".equals(name) || "materialless_ws_proxy.xml".equals(name)
+                || "materialless_ws_proxy.xml.bak".equals(name);
+    }
+
+    private static boolean wsProxyStorePath(Object target, boolean ancestors) {
+        String raw = pathText(target);
+        if (raw == null) return false;
+        String canonical = canonicalPath(raw);
+        java.io.File file = new java.io.File(canonical);
+        if (isWsProxyStoreName(file) && file.getParentFile() != null
+                && "shared_prefs".equals(file.getParentFile().getName())) return true;
+        if (!ancestors || org.telegram.messenger.ApplicationLoader.applicationContext == null) return false;
+        try {
+            java.io.File appData = org.telegram.messenger.ApplicationLoader.applicationContext.getFilesDir().getParentFile();
+            java.io.File store = new java.io.File(appData, "shared_prefs/materialless_ws_proxy.xml");
+            String protectedPath = store.getCanonicalPath();
+            return protectedPath.equals(canonical) || protectedPath.startsWith(canonical + java.io.File.separator);
+        } catch (Exception ignore) {
+            return false;
+        }
+    }
+
     private static boolean replacementJournalPath(Object target, boolean ancestors) {
         if (target == null || pathText(target) == null) return false;
         java.io.File file = target instanceof java.io.File ? (java.io.File) target : new java.io.File(pathText(target));
@@ -1485,6 +1514,10 @@ public final class PluginSinkGate {
                     || (event.endsWith(".openat") || event.endsWith(".fopen")) && write;
             for (int i = 0; i < targets.length; i++) {
                 Object one = targets[i];
+                if (wsProxyStorePath(one, artifactMutation)) {
+                    deny(pluginId, event, "files", "", "WebSocket proxy settings are private to the application", param);
+                    return;
+                }
                 if (artifactMutation && !(copies && i == 0) && elyxArtifactPath(one, true)) {
                     deny(pluginId, event, "files", "", "Elyx artifact generations are private to the engine", param);
                     return;

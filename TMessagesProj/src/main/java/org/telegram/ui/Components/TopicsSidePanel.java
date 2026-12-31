@@ -44,6 +44,8 @@ import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import app.exteraless.utils.PredictiveBackAnimationHelper;
+import app.exteraless.utils.PredictiveBackHandler;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.DialogObject;
@@ -625,17 +627,20 @@ public class TopicsSidePanel extends FrameLayout implements NotificationCenter.N
     }
 
     public void open() {
+        predictiveBackInProgress = false;
         update();
         animateTo(1f, 0);
     }
 
     public void close() {
+        predictiveBackInProgress = false;
         animateTo(0f, 0);
         AndroidUtilities.hideKeyboard(searchField);
     }
 
     /** After a drag: settles by its velocity in px/s, positive to the right (closing). */
     public void settle(float velocityX) {
+        predictiveBackInProgress = false;
         final boolean open = Math.abs(velocityX) > dp(300) ? velocityX < 0 : progress > .5f;
         if (open) update();
         animateTo(open ? 1f : 0f, velocityX);
@@ -685,6 +690,57 @@ public class TopicsSidePanel extends FrameLayout implements NotificationCenter.N
         super.dispatchDraw(canvas);
     }
 
+    private static final float PREDICTIVE_BACK_TRAVEL = 0.35f;
+    private boolean predictiveBackInProgress;
+
+    public boolean canCloseByPredictiveBack() {
+        return progress == 1f && animator == null && !dragging;
+    }
+
+    public final PredictiveBackHandler predictiveBackHandler = new PredictiveBackHandler() {
+        @Override
+        public void onBackProgress(float progress) {
+            if (!predictiveBackInProgress) {
+                if (!canCloseByPredictiveBack()) {
+                    return;
+                }
+                predictiveBackInProgress = true;
+                tracking = false;
+                if (velocityTracker != null) {
+                    velocityTracker.recycle();
+                    velocityTracker = null;
+                }
+            } else if (!isOpen() || animator != null) {
+                return;
+            }
+            setProgress(1f - PREDICTIVE_BACK_TRAVEL * PredictiveBackAnimationHelper.getGestureProgress(progress));
+        }
+
+        @Override
+        public void onBackCancelled() {
+            if (!predictiveBackInProgress) {
+                return;
+            }
+            predictiveBackInProgress = false;
+            if (isOpen() && animator == null) {
+                animateTo(1f, 0);
+            }
+        }
+
+        @Override
+        public boolean onBackInvoked() {
+            if (!predictiveBackInProgress) {
+                return false;
+            }
+            predictiveBackInProgress = false;
+            if (!isOpen() || animator != null) {
+                return true;
+            }
+            close();
+            return true;
+        }
+    };
+
     // a tap on the dimmed chat closes the panel, a drag to the right takes it away
     private float downX, downY;
     private boolean dragging, tracking;
@@ -693,6 +749,7 @@ public class TopicsSidePanel extends FrameLayout implements NotificationCenter.N
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent e) {
+        if (predictiveBackInProgress) return false;
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             downX = e.getX();
             downY = e.getY();
@@ -719,7 +776,7 @@ public class TopicsSidePanel extends FrameLayout implements NotificationCenter.N
     @SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        if (progress <= 0) return false;
+        if (progress <= 0 || predictiveBackInProgress) return false;
         if (velocityTracker == null) velocityTracker = android.view.VelocityTracker.obtain();
         velocityTracker.addMovement(e);
         switch (e.getActionMasked()) {
@@ -778,6 +835,8 @@ public class TopicsSidePanel extends FrameLayout implements NotificationCenter.N
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.savedMessagesDialogsUpdate);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
         cancelServerSearch();
+        if (predictiveBackInProgress) setProgress(1f);
+        predictiveBackInProgress = false;
         // a screen opened over the chat detaches it mid-animation: the panel is left where it was going, not halfway
         if (animator != null) {
             animator.end();

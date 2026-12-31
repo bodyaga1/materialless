@@ -278,6 +278,14 @@ public abstract class ViewPagerActivity extends BaseFragment {
 
     /** child fragments live inside this page, not in the navigation stack: forward the theme hooks to them */
     @Override
+    public app.exteraless.utils.PredictiveBackHandler getPredictiveBackHandler() {
+        final app.exteraless.utils.PredictiveBackHandler handler = super.getPredictiveBackHandler();
+        if (handler != null || hasShownSheet() || closeOpenMenuOverlay(false) || getSimpleActionBar() != null && getSimpleActionBar().hasBackAction()) return handler;
+        final BaseFragment fragment = getCurrentVisibleFragment();
+        return fragment == null || fragment == this ? null : fragment.getPredictiveBackHandler();
+    }
+
+    @Override
     public void onThemeColorsChanged() {
         super.onThemeColorsChanged();
         for (int a = 0, N = fragmentsArr.size(); a < N; a++) {

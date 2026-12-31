@@ -494,6 +494,7 @@ public final class EtgBackup {
         bool(list, "hideReactionsInGroups", ChatsConfig.hideReactionsInGroups);
         bool(list, "disableGreetingSticker", NekoConfig.dontSendGreetingSticker);
         bool(list, "hideKeyboardOnScroll", NekoConfig.hideKeyboardOnChatScroll);
+        integer(list, "hideKeyboardOnScrollMode", NekoConfig.hideKeyboardOnChatScrollMode, 1, 2);
         bool(list, "addCommaAfterMention", OpenExteraConfig.addCommaAfterMention);
         bool(list, "inlineResults", ChatsConfig.inlineMathResult);
         bool(list, "inlineMathResult", ChatsConfig.inlineMathCalculator);

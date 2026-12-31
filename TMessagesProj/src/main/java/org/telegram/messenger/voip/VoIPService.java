@@ -604,6 +604,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 		for (StateListener l : stateListeners) {
 			l.onAudioSettingsChanged();
 		}
+        if (Build.VERSION.SDK_INT >= 36) AndroidUtilities.runOnUIThread(this::refreshLiveUpdateNotification);
 	}
 
 	public String getTitle() {
@@ -4276,6 +4277,36 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 		}
 	}
 
+    private final long liveUpdateSession = SystemClock.elapsedRealtimeNanos();
+    private long liveUpdateConnectedAt;
+    private Notification liveUpdateBaseNotification;
+    private boolean liveUpdateConfigured;
+
+    private long liveUpdateDuration() {
+        if (callStartTime != 0) return getCallDuration();
+        return liveUpdateConnectedAt == 0 ? -1 : SystemClock.elapsedRealtime() - liveUpdateConnectedAt;
+    }
+
+    public void refreshLiveUpdateNotification() {
+        if (Build.VERSION.SDK_INT < 36 || getSharedInstance() != this || !foregroundStarted ||
+                foregroundId != ID_ONGOING_CALL_NOTIFICATION || isCallEnded || liveUpdateBaseNotification == null ||
+                currentState == STATE_ENDED || currentState == STATE_FAILED || currentState == STATE_HANGING_UP) return;
+        final boolean enabled = app.exteraless.notifications.LiveUpdates.enabled();
+        if (!enabled && !liveUpdateConfigured) return;
+        try {
+            Notification.Builder builder = Notification.Builder.recoverBuilder(this, liveUpdateBaseNotification.clone());
+            if (enabled) {
+                app.exteraless.notifications.LiveCallNotification.configure(this, builder, liveUpdateDuration(), liveUpdateSession);
+            }
+            Notification updated = builder.build();
+            getSystemService(NotificationManager.class).notify(ID_ONGOING_CALL_NOTIFICATION, updated);
+            foregroundNotification = updated;
+            liveUpdateConfigured = enabled;
+        } catch (RuntimeException e) {
+            FileLog.e(e);
+        }
+    }
+
 	private void showNotification(String name, Bitmap photo) {
 		Intent intent = new Intent(this, LaunchActivity.class).setAction(groupCall != null ? "voip_chat" : "voip");
 		if (groupCall != null) {
@@ -4323,8 +4354,23 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 		if (!isConference() && photo != null) {
 			builder.setLargeIcon(photo);
 		}
+        if (Build.VERSION.SDK_INT >= 36) {
+            try {
+                liveUpdateBaseNotification = builder.build();
+                liveUpdateConfigured = app.exteraless.notifications.LiveUpdates.enabled();
+                if (liveUpdateConfigured) {
+                    app.exteraless.notifications.LiveCallNotification.configure(this, builder, liveUpdateDuration(), liveUpdateSession);
+                }
+            } catch (RuntimeException e) {
+                liveUpdateConfigured = false;
+                if (liveUpdateBaseNotification != null) {
+                    builder = Notification.Builder.recoverBuilder(this, liveUpdateBaseNotification.clone());
+                }
+                FileLog.e(e);
+            }
+        }
 		try {
-			if (foregroundStarted) {
+			if (foregroundStarted && (!liveUpdateConfigured || foregroundId != ID_ONGOING_CALL_NOTIFICATION)) {
 				try {
 					stopForeground(true);
 				} catch (Exception e) {
@@ -5111,6 +5157,10 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 		if (currentState == STATE_ESTABLISHED) {
 			destroyConverting();
 		}
+        if (Build.VERSION.SDK_INT >= 36 && (state == STATE_ESTABLISHED || state == STATE_RECONNECTING)) {
+            if (state == STATE_ESTABLISHED && liveUpdateConnectedAt == 0) liveUpdateConnectedAt = SystemClock.elapsedRealtime();
+            AndroidUtilities.runOnUIThread(this::refreshLiveUpdateNotification);
+        }
 		if (USE_CONNECTION_SERVICE && state == STATE_ESTABLISHED /*&& !wasEstablished*/ && systemCallConnection != null) {
 			systemCallConnection.setActive();
 		}
@@ -5916,7 +5966,9 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 	}
 
 	public void handleNotificationAction(Intent intent) {
-		if ((getPackageName() + ".END_CALL").equals(intent.getAction())) {
+        if (Build.VERSION.SDK_INT >= 36 && app.exteraless.notifications.LiveCallNotification.MICROPHONE.equals(intent.getAction())) {
+            app.exteraless.notifications.LiveCallNotification.handleMicrophone(this, intent, liveUpdateSession);
+        } else if ((getPackageName() + ".END_CALL").equals(intent.getAction())) {
 			stopForeground(true);
 			hangUp();
 		} else if ((getPackageName() + ".DECLINE_CALL").equals(intent.getAction())) {

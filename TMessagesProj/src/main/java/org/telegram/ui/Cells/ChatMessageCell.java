@@ -2639,7 +2639,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     final float left = block.textLayout.getLineLeft(line);
                     if (left <= x && left + block.textLayout.getLineWidth(line) >= x) {
                         Spannable buffer = (Spannable) currentMessageObject.messageText;
-                        CharacterStyle[] link = buffer.getSpans(off, off, ClickableSpan.class);
+                        CharacterStyle[] link = app.exteraless.math.MessageInlineHighlights.linksAt(buffer, off, block.textLayout, x, y);
                         boolean isMono = false;
                         if (link == null || link.length == 0) {
                             link = buffer.getSpans(off, off, URLSpanMono.class);
@@ -2740,7 +2740,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                                     resetPressedLink(1);
                                     pressedEmoji = null;
                                 } else if (pressedLink != null && link[0] == pressedLink.getSpan()) {
-                                    delegate.didPressUrl(this, pressedLink.getSpan(), false);
+                                    if (pressedLink.getSpan() instanceof app.exteraless.math.MessageInlineHighlights.ConversionSpan) {
+                                        app.exteraless.math.MessageInlineHighlights.show(this, currentMessageObject, pressedLink.getSpan(), getEventX(event), getEventY(event));
+                                    } else {
+                                        delegate.didPressUrl(this, pressedLink.getSpan(), false);
+                                    }
                                     resetPressedLink(1);
                                     return true;
                                 }
@@ -2892,7 +2896,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     final float left = block.textLayout.getLineLeft(line);
                     if (left <= x && left + block.textLayout.getLineWidth(line) >= x) {
                         Spannable buffer = (Spannable) currentCaption;
-                        CharacterStyle[] link = buffer.getSpans(off, off, ClickableSpan.class);
+                        CharacterStyle[] link = app.exteraless.math.MessageInlineHighlights.linksAt(buffer, off, block.textLayout, x, y);
                         boolean isMono = false;
                         if (link == null || link.length == 0) {
                             link = buffer.getSpans(off, off, URLSpanMono.class);
@@ -2994,7 +2998,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                                     resetPressedLink(1);
                                     pressedEmoji = null;
                                 } else if (pressedLink != null && link[0] == pressedLink.getSpan()) {
-                                    delegate.didPressUrl(this, pressedLink.getSpan(), false);
+                                    if (pressedLink.getSpan() instanceof app.exteraless.math.MessageInlineHighlights.ConversionSpan) {
+                                        app.exteraless.math.MessageInlineHighlights.show(this, getCaptionMessageObject(), pressedLink.getSpan(), getEventX(event), getEventY(event));
+                                    } else {
+                                        delegate.didPressUrl(this, pressedLink.getSpan(), false);
+                                    }
                                     resetPressedLink(1);
                                     return true;
                                 }
@@ -6514,6 +6522,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     private void setMessageContent(MessageObject messageObject, MessageObject.GroupedMessages groupedMessages, boolean bottomNear, boolean topNear, boolean firstInChat, boolean lastInChatList) {
         if (groupedMessages != null) {
+            MessageObject captionMessage = groupedMessages.findCaptionMessageObject();
+            if (captionMessage != null && captionMessage != messageObject && captionMessage.checkLayout()) {
+                currentMessageObject = null;
+            }
             int groupedMediaViewportWidth = WideChannelPostLayout.groupedMediaViewportWidth(
                     getGroupPhotosBaseWidth(messageObject), getWideChannelPostLeadingInset(messageObject));
             groupedMessages.ensureLayoutFor(messageObject, groupedMediaViewportWidth);
@@ -13503,7 +13515,18 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 imageDrawn = true;
                 drawTime = true;
             } else {
-                if (currentMessageObject.type == MessageObject.TYPE_ROUND_VIDEO && Theme.chat_roundVideoShadow != null) {
+                if (currentMessageObject.type == MessageObject.TYPE_ROUND_VIDEO && selectedRoundMediaShape() != 0) {
+                    if (!photoImage.hasBitmapImage() || photoImage.getCurrentAlpha() != 1) {
+                        Theme.chat_docBackPaint.setColor(getThemedColor(currentMessageObject.isOutOwner() ? Theme.key_chat_outBubble : Theme.key_chat_inBubble));
+                        int save = canvas.save();
+                        try {
+                            clipLocalRoundMedia(canvas, selectedRoundMediaShape());
+                            canvas.drawRect(photoImage.getImageX(), photoImage.getImageY(), photoImage.getImageX2(), photoImage.getImageY2(), Theme.chat_docBackPaint);
+                        } finally {
+                            canvas.restoreToCount(save);
+                        }
+                    }
+                } else if (currentMessageObject.type == MessageObject.TYPE_ROUND_VIDEO && Theme.chat_roundVideoShadow != null) {
                     float x = photoImage.getImageX() - dp(3);
                     float y = photoImage.getImageY() - dp(2);
                     int wasAlpha = 255; // Theme.chat_roundVideoShadow.getAlpha();
@@ -13563,7 +13586,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                             if (blurredPhotoImage != null && fitPhotoImage) {
                                 blurredPhotoImage.setImageCoords(photoImage.getImageX(), photoImage.getImageY(), photoImage.getImageWidth(), photoImage.getImageHeight());
                                 blurredPhotoImage.setRoundRadius(photoImage.getRoundRadius());
-                                blurredPhotoImage.draw(canvas);
+                                drawRoundAwareReceiver(canvas, blurredPhotoImage);
                             }
                             if (!pinchToZoomDrawing) {
                                 if (allowDrawPhotoImage()) {
@@ -13580,7 +13603,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                             if (blurredPhotoImage != null && fitPhotoImage) {
                                 blurredPhotoImage.setImageCoords(photoImage.getImageX(), photoImage.getImageY(), photoImage.getImageWidth(), photoImage.getImageHeight());
                                 blurredPhotoImage.setRoundRadius(photoImage.getRoundRadius());
-                                blurredPhotoImage.draw(canvas);
+                                drawRoundAwareReceiver(canvas, blurredPhotoImage);
                             }
                             if (!pinchToZoomDrawing) {
                                 if (allowDrawPhotoImage()) {
@@ -14104,6 +14127,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
         canvas.save();
         canvas.clipPath(mediaSpoilerPath);
+        int customShape = selectedRoundMediaShape();
+        if (customShape != 0) clipLocalRoundMedia(canvas, customShape);
 
         if (mediaSpoilerRevealProgress != 0f) {
             mediaSpoilerPath.rewind();
@@ -14896,6 +14921,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     }
 
                     if (needDrawTextDefault) {
+                        if (!drawOnlyText && !explanation && !block.code) {
+                            app.exteraless.math.MessageInlineHighlights.draw(canvas, block.textLayout,
+                                    getThemedColor(currentMessageObject.isOutOwner() ? Theme.key_chat_messageLinkOut : Theme.key_chat_messageLinkIn), alpha);
+                        }
                         SpoilerEffect.renderWithRipple(this, invalidateSpoilersParent, blockSpoilersColor, 0, block.spoilersPatchedTextLayout, 0, block.textLayout, block.spoilers, canvas, currentPosition != null);
                     }
                     Emoji.emojiDrawingYOffset = 0;
@@ -25564,7 +25593,35 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         );
     }
 
+    private app.exteraless.camera.LocalRoundVideoShape.Mask localRoundVideoMask;
+
+    private int selectedRoundMediaShape() {
+        return currentMessageObject != null && currentMessageObject.isRoundVideo()
+                ? app.exteraless.camera.LocalRoundVideoShape.selected() : 0;
+    }
+
+    private boolean clipLocalRoundMedia(Canvas canvas, int shape) {
+        if (localRoundVideoMask == null) localRoundVideoMask = new app.exteraless.camera.LocalRoundVideoShape.Mask();
+        return localRoundVideoMask.clip(canvas, shape, photoImage.getImageX(), photoImage.getImageY(),
+                photoImage.getImageWidth(), photoImage.getImageHeight());
+    }
+
+    private boolean drawRoundAwareReceiver(Canvas canvas, ImageReceiver receiver) {
+        int shape = selectedRoundMediaShape();
+        if (shape == 0) return receiver.draw(canvas);
+        int save = canvas.save();
+        try {
+            clipLocalRoundMedia(canvas, shape);
+            return receiver.draw(canvas);
+        } finally {
+            canvas.restoreToCount(save);
+        }
+    }
+
     protected boolean drawPhotoImage(Canvas canvas) {
+        if (selectedRoundMediaShape() != 0) {
+            return drawRoundAwareReceiver(canvas, photoImage);
+        }
         if (currentMessageObject != null && currentMessageObject.isLivePhoto()) {
             final AnimatedFileDrawable animation = photoImage.getAnimation();
             if (animation != null && animation.getDurationMs() > 0) {

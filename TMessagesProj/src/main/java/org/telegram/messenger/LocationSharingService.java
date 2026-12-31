@@ -31,6 +31,7 @@ public class LocationSharingService extends Service implements NotificationCente
     private NotificationCompat.Builder builder;
     private Handler handler;
     private Runnable runnable;
+    private boolean liveUpdateEnabled;
 
     public LocationSharingService() {
         super();
@@ -43,6 +44,9 @@ public class LocationSharingService extends Service implements NotificationCente
         handler = new Handler();
         runnable = () -> {
             handler.postDelayed(runnable, 1000);
+            if (Build.VERSION.SDK_INT >= 36 && liveUpdateEnabled != app.exteraless.notifications.LiveUpdates.enabled()) {
+                updateNotification(true);
+            }
             Utilities.stageQueue.postRunnable(() -> {
                 for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
                     LocationController.getInstance(a).update();
@@ -122,10 +126,37 @@ public class LocationSharingService extends Service implements NotificationCente
             str = LocaleController.getString(R.string.AttachLiveLocationIsSharingChats);
         }
         String text = String.format(str, LocaleController.getString(R.string.AttachLiveLocation), param);
+        if (Build.VERSION.SDK_INT >= 36) {
+            final boolean wasEnabled = liveUpdateEnabled;
+            liveUpdateEnabled = app.exteraless.notifications.LiveUpdates.enabled();
+            if (liveUpdateEnabled) {
+                long remaining = 0;
+                boolean forever = false;
+                for (LocationController.SharingLocationInfo info : infos) {
+                    if (info.stopTime == Integer.MAX_VALUE) { forever = true; break; }
+                    remaining = Math.max(remaining, info.stopTime - (long) ConnectionsManager.getInstance(info.account).getCurrentTime());
+                }
+                boolean timed = !forever && remaining > 0;
+                // Promoted surfaces never expose the names of people/chats receiving a location.
+                text = String.format(LocaleController.getString(R.string.AttachLiveLocationIsSharingChats),
+                        LocaleController.getString(R.string.AttachLiveLocation), LocaleController.formatPluralString("Chats", infos.size()));
+                builder.setOngoing(true).setOnlyAlertOnce(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                        .setRequestPromotedOngoing(forever || timed).setShowWhen(timed).setUsesChronometer(timed)
+                        .setChronometerCountDown(timed).setWhen(System.currentTimeMillis() + remaining * 1000L);
+            } else if (wasEnabled) {
+                builder.setRequestPromotedOngoing(false).setOngoing(false).setOnlyAlertOnce(false)
+                        .setShowWhen(true).setUsesChronometer(false).setChronometerCountDown(false).setWhen(System.currentTimeMillis());
+            }
+        }
         builder.setTicker(text);
         builder.setContentText(text);
         if (post) {
-            NotificationManagerCompat.from(ApplicationLoader.applicationContext).notify(6, builder.build());
+            try {
+                NotificationManagerCompat.from(ApplicationLoader.applicationContext).notify(6, builder.build());
+            } catch (SecurityException e) {
+                // Permission can be revoked while location sharing is still active.
+                FileLog.e(e);
+            }
         }
     }
 

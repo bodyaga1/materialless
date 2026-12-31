@@ -7944,6 +7944,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     @Override
+    public app.exteraless.utils.PredictiveBackHandler getPredictiveBackHandler() {
+        final app.exteraless.utils.PredictiveBackHandler handler = super.getPredictiveBackHandler();
+        if (handler != null || hasShownSheet() || closeOpenMenuOverlay(false)
+                || drawerContainer() != null && drawerContainer().isDrawerOpen()
+                || actionBar != null && (actionBar.isSearchFieldVisible() || actionBar.getOpenMenuOverlay() != null)
+                || rightSlidingDialogContainer == null || !rightSlidingDialogContainer.canCloseByPredictiveBack()
+                || !rightSlidingDialogContainer.getFragment().onBackPressed(false)) return handler;
+        return rightSlidingDialogContainer.predictiveBackHandler;
+    }
+
+    @Override
     public boolean onBackPressed(boolean invoked) {
         if (actionBar != null && actionBar.getOpenMenuOverlay() != null) {
             if (invoked) actionBar.closeMenuOverlay(true);

@@ -847,6 +847,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
                     /** Шторка перехватывает жест «назад». */
                     private boolean drawerPredictiveBackStarted = false;
+                    private app.exteraless.utils.PredictiveBackHandler innerPredictiveBack;
 
                     @Override
                     public void onBackInvoked() {
@@ -860,8 +861,16 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             onBackPressed();
                             return;
                         }
-                        if (!onBackPressed(true))
+                        if (!onBackPressed(true)) {
+                            if (innerPredictiveBack != null) innerPredictiveBack.onBackCancelled();
+                            innerPredictiveBack = null;
                             return;
+                        }
+                        if (innerPredictiveBack != null) {
+                            final app.exteraless.utils.PredictiveBackHandler handler = innerPredictiveBack;
+                            innerPredictiveBack = null;
+                            if (handler.onBackInvoked()) return;
+                        }
                         if (drawerPredictiveBackStarted && drawerLayoutContainer != null && drawerLayoutContainer.getDrawerContainer() != null) {
                             drawerLayoutContainer.getDrawerContainer().commitPredictiveBack();
                             drawerPredictiveBackStarted = false;
@@ -880,6 +889,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         invoked = false;
                         predictiveBackStarted = false;
                         drawerPredictiveBackStarted = false;
+                        if (innerPredictiveBack != null) innerPredictiveBack.onBackCancelled();
+                        innerPredictiveBack = null;
                     }
 
                     private void onBackStartedInternal(BackEvent backEvent) {
@@ -891,6 +902,12 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             return;
                         }
                         if (actionBarLayout != null) {
+                            if (app.exteraless.utils.PredictiveBackAnimationHelper.isEnabled()) {
+                                BaseFragment sheet = actionBarLayout.getSheetFragment(false);
+                                BaseFragment top = sheet != null && sheet.hasShownSheet() ? sheet : actionBarLayout.getLastFragment();
+                                innerPredictiveBack = top == null ? null : top.getPredictiveBackHandler();
+                                if (innerPredictiveBack != null) return;
+                            }
                             boolean started = actionBarLayout.onBackStarted(backEvent.getTouchX(), backEvent.getTouchY());
                             if (started && !locked) {
                                 locker.lock();
@@ -916,6 +933,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         final float fixedProgress = Math.max(0, progress - LAZY_START) / (1 - LAZY_START);
 
                         if (AndroidUtilities.isTablet()) return;
+                        if (innerPredictiveBack != null) {
+                            innerPredictiveBack.onBackProgress(fixedProgress);
+                            return;
+                        }
                         if (drawerPredictiveBackStarted && drawerLayoutContainer != null && drawerLayoutContainer.getDrawerContainer() != null) {
                             drawerLayoutContainer.getDrawerContainer().updatePredictiveBackProgress(fixedProgress);
                             return;
@@ -934,6 +955,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             locked = false;
                         }
 
+                        if (innerPredictiveBack != null) {
+                            innerPredictiveBack.onBackCancelled();
+                            innerPredictiveBack = null;
+                            return;
+                        }
                         if (AndroidUtilities.isTablet()) return;
                         if (drawerPredictiveBackStarted && drawerLayoutContainer != null && drawerLayoutContainer.getDrawerContainer() != null) {
                             drawerLayoutContainer.getDrawerContainer().cancelPredictiveBack();

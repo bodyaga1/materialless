@@ -44,6 +44,7 @@ public class InlineResultsActivity extends BaseFragment {
     private static final int ID_TARGET_CURRENCY = 8;
     private static final int ID_MEASURE = 9;
     private static final int ID_BOT = 10;
+    private static final int ID_HIGHLIGHTS = 11;
     private static final int ID_EXAMPLE_BASE = 100;
 
     private static final String[][] EXAMPLES = {
@@ -161,7 +162,8 @@ public class InlineResultsActivity extends BaseFragment {
             items.add(check(ID_CURRENCIES, R.string.OEInlineCurrencies, ChatsConfig.inlineMathCurrency));
             items.add(check(ID_UNITS, R.string.OEInlineUnits, ChatsConfig.inlineMathUnits));
             items.add(check(ID_TIME_ZONES, R.string.OEInlineTimeZones, ChatsConfig.inlineMathTimeZones));
-            items.add(UItem.asShadow(null));
+            items.add(check(ID_HIGHLIGHTS, R.string.OEMessageHighlights, ChatsConfig.inlineMathHighlights));
+            items.add(UItem.asShadow(getString(R.string.OEMessageHighlightsInfo)));
 
             items.add(UItem.asHeader(getString(R.string.Settings)));
             items.add(check(ID_GROUPING, R.string.OEInlineGrouping, ChatsConfig.inlineMathGrouping));
@@ -225,6 +227,9 @@ public class InlineResultsActivity extends BaseFragment {
                 return;
             case ID_TIME_ZONES:
                 toggle(ChatsConfig.inlineMathTimeZones);
+                return;
+            case ID_HIGHLIGHTS:
+                toggle(ChatsConfig.inlineMathHighlights);
                 return;
             case ID_GROUPING:
                 toggle(ChatsConfig.inlineMathGrouping);

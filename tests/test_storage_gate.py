@@ -514,3 +514,17 @@ def test_message_database_name_outside_the_app_files_is_an_ordinary_file(gate):
         check(gate, "sqlite3.connect", other)
     gate.granted.add("files")
     check(gate, "sqlite3.connect", other)
+
+
+def test_ws_proxy_preferences_remain_private_with_permissions_or_unsafe_mode(gate):
+    gate.granted.update({"files", "hooks", "native"})
+    prefs = gate.root / "shared_prefs"
+    for unsafe in (False, True):
+        gate.loader.unsafe_mode = lambda: unsafe
+        for name in ("materialless_ws_proxy.xml", "materialless_ws_proxy.xml.bak"):
+            target = str(prefs / name)
+            with pytest.raises(PermissionError, match="private WebSocket proxy settings"):
+                check(gate, "open", target, "r", os.O_RDONLY)
+            with pytest.raises(PermissionError, match="private WebSocket proxy settings"):
+                check(gate, "open", target, "w", os.O_WRONLY)
+        check(gate, "open", str(gate.plugins / ".data" / "p" / "ordinary.json"), "r", os.O_RDONLY)

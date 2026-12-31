@@ -678,6 +678,7 @@ def _check(event, args, loader):
     # even with the legacy unsafe compatibility toggle. Check before permission short-circuits.
     if event in _FILES or event in _DATABASE:
         _deny_replacement_journal(event, args, plugin_id)
+        _deny_ws_proxy_store(event, args, plugin_id)
         _deny_elyx_artifact_mutation(event, args, plugin_id)
 
     if loader.unsafe_mode():
@@ -895,6 +896,36 @@ def _deny_replacement_journal(event, args, plugin_id):
             raise _denial(PermissionError(f"plugin {plugin_id!r} cannot modify private replacement journals"))
 
 
+def _ws_proxy_store_path(path, ancestors=False):
+    if not path:
+        return False
+    try:
+        if isinstance(path, str) and path.startswith("file:"):
+            from urllib.parse import unquote, urlsplit
+            path = unquote(urlsplit(path).path)
+        target = os.path.realpath(path)
+        if os.path.basename(os.path.dirname(target)) == "shared_prefs" and os.path.basename(target) in (
+                "materialless_ws_proxy.xml", "materialless_ws_proxy.xml.bak"):
+            return True
+        if ancestors:
+            sealed, _ = _storage_paths()
+            return any(os.path.basename(root) == "shared_prefs" and _within(root, target)
+                       for root in sealed)
+    except (OSError, ValueError, TypeError):
+        return False
+    return False
+
+
+def _deny_ws_proxy_store(event, args, plugin_id):
+    indexes = _FILES.get(event, 0)
+    for i in indexes if isinstance(indexes, tuple) else (indexes,):
+        if i is not None and _ws_proxy_store_path(_resolved_operand(event, args, i)):
+            raise _denial(PermissionError("plugins cannot access private WebSocket proxy settings"))
+    for path in _write_targets(event, args):
+        if _ws_proxy_store_path(path, ancestors=True):
+            raise _denial(PermissionError("plugins cannot modify private WebSocket proxy settings"))
+
+
 _ELYX_ARTIFACT_ROOTS = (".elyx_extracted", "elyx_local_libs", "ElyxPlugins")
 
 
@@ -935,6 +966,8 @@ def guard_host_artifact_dirfd_open(path, flags, dir_fd, plugin_id):
         target = os.path.join(base, target)
     if _replacement_journal_path(target, ancestors=writes):
         raise _denial(PermissionError(f"plugin {plugin_id!r} cannot access private replacement journals"))
+    if _ws_proxy_store_path(target, ancestors=writes):
+        raise _denial(PermissionError("plugins cannot access private WebSocket proxy settings"))
     if writes and _elyx_artifact_path(target, ancestors=True):
         raise _denial(PermissionError(f"plugin {plugin_id!r} cannot mutate host-owned Elyx artifact directories"))
 

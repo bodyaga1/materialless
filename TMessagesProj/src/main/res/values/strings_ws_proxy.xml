@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LocalWsProxyTitle">WebSocket proxy</string>
+    <string name="LocalWsProxyOff">Off</string>
+    <string name="LocalWsProxyAuto">Automatic</string>
+    <string name="LocalWsProxyAlways">Always</string>
+    <string name="LocalWsProxyCustom">Custom relay</string>
+    <string name="LocalWsProxyRelayInfo">Enter a trusted WSS relay address. Telegram traffic may pass through that server after enabling this mode.</string>
+</resources>

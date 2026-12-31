@@ -622,6 +622,7 @@ public class ChatActivity extends BaseFragment implements
     private View roundVideoRecordBackground;
 
     private FrameLayout chatInputBubbleContainer;
+    private app.exteraless.utils.InteractiveKeyboardDismissHelper interactiveKeyboardDismissHelper;
     private FrameLayout chatInputInAppContainer;
     private WallpaperBitmapProvider wallpaperBitmapProvider = new WallpaperBitmapProvider();
 
@@ -3252,6 +3253,7 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public void onKeyboardRequested() {
+            if (interactiveKeyboardDismissHelper != null) interactiveKeyboardDismissHelper.onKeyboardRequested();
             checkAdjustResize();
         }
 
@@ -4161,6 +4163,7 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onBeginSlide() {
         super.onBeginSlide();
+        if (interactiveKeyboardDismissHelper != null) interactiveKeyboardDismissHelper.cancelIfTracking();
 
         if (selectionReactionsOverlay != null && selectionReactionsOverlay.isVisible()) {
             selectionReactionsOverlay.setHiddenByScroll(true);
@@ -4169,6 +4172,11 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onFragmentDestroy() {
+        if (interactiveKeyboardDismissHelper != null) {
+            interactiveKeyboardDismissHelper.cancel();
+            interactiveKeyboardDismissHelper = null;
+        }
+        windowInsetsStateHolder.release();
         cancelMessageSwipeActions();
         messageSwipeActions = null;
         stopLocalPremiumReactionSync();
@@ -8144,7 +8152,7 @@ public class ChatActivity extends BaseFragment implements
                         wasManualScroll = true;
                         scrollingChatListView = true;
                     } else if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
-                        if (NekoConfig.hideKeyboardOnChatScroll.Bool()) {
+                        if (app.exteraless.features.BuiltInFeatures.hideKeyboardOnScrollMode() == 1) {
                             if (isKeyboardVisible()) {
                                 AndroidUtilities.hideKeyboard(getParentActivity().getCurrentFocus());
                             } else if (chatActivityEnterView != null) {
@@ -10477,6 +10485,11 @@ public class ChatActivity extends BaseFragment implements
             windowInsetsStateHolder.setupAnimatedInsetsProvider(((LaunchActivity) context).getRootAnimatedInsetsListener(), fragmentView);
         }
 
+        if (interactiveKeyboardDismissHelper != null) interactiveKeyboardDismissHelper.cancel();
+        interactiveKeyboardDismissHelper = null;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !isInsideContainer && !inPreviewMode && !inBubbleMode) {
+            interactiveKeyboardDismissHelper = new app.exteraless.utils.InteractiveKeyboardDismissHelper(fragmentView, chatListView, chatInputViewsContainer, chatActivityEnterView, windowInsetsStateHolder);
+        }
         onBottomItemsVisibilityChanged();
         ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onApplyWindowInsets);
         Timer.finish(t);
@@ -10543,7 +10556,7 @@ public class ChatActivity extends BaseFragment implements
                 .setVisible(WindowInsetsCompat.Type.ime(), false)
                 .build();
         }
-        return insets;
+        return interactiveKeyboardDismissHelper == null ? insets : interactiveKeyboardDismissHelper.filterInsets(insets);
     }
 
     private boolean isImeOwnedByVisibleDialog() {
@@ -10576,7 +10589,7 @@ public class ChatActivity extends BaseFragment implements
         invalidateClipRectForBackgroundAndChatList();
 
         final boolean keyboardVisible = insets.isVisible(WindowInsetsCompat.Type.ime());
-        if (lastImeVisible != keyboardVisible) {
+        if (!windowInsetsStateHolder.isInteractiveImeActive() && lastImeVisible != keyboardVisible) {
             lastImeVisible = keyboardVisible;
             contentView.notifyHeightChanged();
         }
@@ -15178,6 +15191,19 @@ public class ChatActivity extends BaseFragment implements
         AndroidUtilities.cancelRunOnUIThread(destroyTextureViewRunnable);
         if (videoPlayerContainer == null) {
             videoPlayerContainer = new FrameLayout(getParentActivity()) {
+                private app.exteraless.camera.LocalRoundVideoShape.Mask localShapeMask;
+                @Override
+                protected void dispatchDraw(Canvas canvas) {
+                    final MessageObject m = MediaController.getInstance().getPlayingMessageObject();
+                    final int shape = m != null && m.isRoundVideo() ? app.exteraless.camera.LocalRoundVideoShape.selected() : 0;
+                    if (shape == 0) { super.dispatchDraw(canvas); return; }
+                    if (localShapeMask == null) localShapeMask = new app.exteraless.camera.LocalRoundVideoShape.Mask();
+                    final int save = canvas.save();
+                    try {
+                        localShapeMask.clip(canvas, shape, 0, 0, getWidth(), getHeight());
+                        super.dispatchDraw(canvas);
+                    } finally { canvas.restoreToCount(save); }
+                }
                 @Override
                 public void setTranslationY(float translationY) {
                     super.setTranslationY(translationY);
@@ -21492,6 +21518,27 @@ public class ChatActivity extends BaseFragment implements
                 }
             }
 
+            if (interactiveKeyboardDismissHelper != null && (app.exteraless.features.BuiltInFeatures.hideKeyboardOnScrollMode() == 2 || interactiveKeyboardDismissHelper.isActive())) {
+                // The original recorder hold, message swipe actions, thread panels and dialogs retain their own gestures.
+                if (!textSelectionHelper.isInSelectionMode() && !isInPreviewMode() && !isSearchListShown()
+                        && !topicsPanelSwiping && !startedTrackingSlidingView && !scrimOptionsShown
+                        && (topicsPanel == null || !topicsPanel.holdsGesture())
+                        && (mentionContainer == null || !mentionContainer.isOpen())
+                        && !isImeOwnedByVisibleDialog()
+                        && (chatAttachAlert == null || !chatAttachAlert.isShowing() && !chatAttachAlert.isGramSendDismissalInProgress())) {
+                    if (interactiveKeyboardDismissHelper.onTouch(ev)) {
+                        if (interactiveKeyboardDismissHelper.consumeNeedCancelChildren()) {
+                            MotionEvent cancel = MotionEvent.obtain(ev);
+                            cancel.setAction(MotionEvent.ACTION_CANCEL);
+                            super.dispatchTouchEvent(cancel);
+                            cancel.recycle();
+                        }
+                        return true;
+                    }
+                } else {
+                    interactiveKeyboardDismissHelper.cancelIfTracking();
+                }
+            }
             return super.dispatchTouchEvent(ev) || r;
         }
 
@@ -21571,7 +21618,7 @@ public class ChatActivity extends BaseFragment implements
                 }
                 canvas.translate(0, -pullingDownOffset - transitionOffset);
                 if (messageObject != null && messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
-                    if (Theme.chat_roundVideoShadow != null && aspectRatioFrameLayout.isDrawingReady()) {
+                    if (Theme.chat_roundVideoShadow != null && aspectRatioFrameLayout.isDrawingReady() && app.exteraless.camera.LocalRoundVideoShape.selected() == 0) {
                         int x = (int) child.getX() - AndroidUtilities.dp(3);
                         int y = (int) child.getY() - AndroidUtilities.dp(2);
                         canvas.save();
@@ -35145,6 +35192,7 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onPause() {
+        if (interactiveKeyboardDismissHelper != null) interactiveKeyboardDismissHelper.cancel();
         cancelMessageSwipeActions();
         if (channelMembershipMenu != null) channelMembershipMenu.dismissImmediately();
         org.telegram.messenger.FeedReports.pendingLink.left(); // a link cancelled here sends nothing later
@@ -40625,6 +40673,17 @@ public class ChatActivity extends BaseFragment implements
     }
 
     @Override
+    public app.exteraless.utils.PredictiveBackHandler getPredictiveBackHandler() {
+        final app.exteraless.utils.PredictiveBackHandler handler = super.getPredictiveBackHandler();
+        if (handler != null || hasShownSheet() || closeOpenMenuOverlay(false)
+                || actionBar != null && actionBar.getOpenMenuOverlay() != null
+                || chatActivityEnterView != null && chatActivityEnterView.hasVoiceLangMenu()
+                || interactiveKeyboardDismissHelper != null && interactiveKeyboardDismissHelper.isActive()) return handler;
+        if (!topicsPanelSwiping && topicsPanel != null && topicsPanel.canCloseByPredictiveBack()) return topicsPanel.predictiveBackHandler;
+        return null;
+    }
+
+    @Override
     public boolean onBackPressed(boolean invoked) {
         if (chatActivityEnterView != null && (invoked ? chatActivityEnterView.closeVoiceLangMenu() : chatActivityEnterView.hasVoiceLangMenu())) return false; // [LANG-MENU-BACK]
         // the chat's menu is opened over the topics panel: it closes first
@@ -40675,6 +40734,9 @@ public class ChatActivity extends BaseFragment implements
             return false;
         } else if (actionBar != null && actionBar.isActionModeShowed()) {
             if (invoked) clearSelectionMode();
+            return false;
+        } else if (interactiveKeyboardDismissHelper != null && interactiveKeyboardDismissHelper.isActive()) {
+            if (invoked) interactiveKeyboardDismissHelper.dismiss();
             return false;
         } else if (chatActivityEnterView != null && chatActivityEnterView.canHidePopupByBackButton()) {
             if (invoked) chatActivityEnterView.hidePopup(true);
@@ -43632,7 +43694,8 @@ public class ChatActivity extends BaseFragment implements
             return false;
         }
         return swipeBackEnabled && !scrimOptionsShown && chatActivityEnterView.swipeToBackEnabled() && pullingDownOffset == 0
-            && (quickShareSelectorOverlay == null || !quickShareSelectorOverlay.isActive());
+            && (quickShareSelectorOverlay == null || !quickShareSelectorOverlay.isActive())
+            && (interactiveKeyboardDismissHelper == null || !interactiveKeyboardDismissHelper.isActive());
     }
 
     @Override

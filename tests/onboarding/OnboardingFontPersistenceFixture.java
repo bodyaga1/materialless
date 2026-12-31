@@ -387,6 +387,11 @@ class AndroidUtilities{
 class SharedConfig{static boolean useSystemBoldFont=false;}
 class NekoConfig{static final Flag typeface=new Flag();static class Flag{boolean Bool(){return false;}}}
 class TypefaceHelper{static Typeface createTypeface(String path){return new Typeface("legacy:"+path);}static Typeface createTypefaceFromAsset(String path){return new Typeface("legacy:"+path);}static Typeface createTypeface(int weight,boolean italic){return new Typeface("system-bold");}}
+// New platform-only custom fallback / variable renderer is separately tested with real fvar
+// bytes. It is not part of this synthetic preference/edit receipt and cache fixture.
+class InterfaceFontVariants {
+    static Typeface face(File primary, File fallback, String options, int weight, boolean italic){return null;}
+}
 class InterfaceFonts{
     //PRODUCTION_FONT
     static void resetForTest(){current=-1;imported=null;selectionRecheckPending=false;recoveredTypefaceClearPending=false;}
