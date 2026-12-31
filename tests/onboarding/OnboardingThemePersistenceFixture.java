@@ -247,7 +247,7 @@ class SparseIntArray{final Map<Integer,Integer> values=new HashMap<>();int get(i
 class Color{static int parseColor(String s){return Integer.parseInt(s.substring(1),16)|0xff000000;}}
 class Build{static class VERSION{static final int SDK_INT=28;}static class VERSION_CODES{static final int S=31;}}
 class ThemeColors{static int stringKeyToInt(String key){return key.equals("windowBackgroundWhite")?2:-1;}}
-class MonetHelper{static Integer getColorOrNull(String value,String key){return null;}static void enforceLinkContrast(SparseIntArray a){}}
+class MonetHelper{static Integer getColorOrNull(String value,String key){return null;}static void enforceLinkContrast(SparseIntArray a){} static class PreviewPalette {Integer getColorOrNull(String value,String key){return null;}}}
 /** Synthetic non-file input to the actual parser implementation. The File
  * object is only a dummy argument; bytes never come from the filesystem. */
 class FileInputStream{

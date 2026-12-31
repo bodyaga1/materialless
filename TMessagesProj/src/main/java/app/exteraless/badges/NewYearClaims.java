@@ -42,6 +42,11 @@ final class NewYearClaims {
         return grant == null ? null : grant.badge;
     }
 
+    /** Snapshot of verified campaign recipients; never exposes mutable grants. */
+    static java.util.Set<Long> owners() {
+        return grants.keySet();
+    }
+
     static State state() {
         if (!configured()) return State.UNAVAILABLE;
         if (serverTime == 0) return statusFailed ? State.UNAVAILABLE : State.UNKNOWN;

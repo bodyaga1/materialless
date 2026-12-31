@@ -70,16 +70,31 @@ final class ChangelogEntries {
     }
 
     static String more(int n, boolean ru) {
-        if (!ru) return n + (n == 1 ? " more change" : " more changes");
+        return ru ? "Ещё " + quantity(n, true) : n + (n == 1 ? " more change" : " more changes");
+    }
+
+    private static String quantity(int n, boolean ru) {
+        if (!ru) return n + (n == 1 ? " change" : " changes");
         int last = n % 10;
         String noun = n % 100 >= 11 && n % 100 <= 14 ? "изменений" : last == 1 ? "изменение" : last >= 2 && last <= 4 ? "изменения" : "изменений";
-        return "Ещё " + n + " " + noun;
+        return n + " " + noun;
+    }
+
+    static String changeCount(String notes, boolean ru) {
+        int count = 0;
+        if (notes != null && !notes.trim().equals("Список изменений пуст.") && !notes.trim().equals("The changelog is empty.")) {
+            for (Section group : parse(notes)) count += group.entries.size();
+        }
+        return quantity(count, ru);
     }
 
     // Dates of version bumps in the repository. Older notes without a date show just the version.
     static String date(String version, boolean ru) {
         int day;
-        switch (version) {
+        // The published Stable 1.9.4 v1 is dated December 30, 2026.
+        // Do not attribute that date to its beta builds or future revisions.
+        if ("1.9.4 v1".equals(version)) return ru ? "30 декабря" : "December 30";
+        switch (ReleaseChangelog.base(version)) {
             case "1.7.7": day = 15; break;
             case "1.7.6": case "1.7.5": case "1.7.4": day = 14; break;
             case "1.7.3": case "1.7.1": case "1.7.0": day = 13; break;
@@ -87,6 +102,6 @@ final class ChangelogEntries {
             case "1.6.3": case "1.6.2": case "1.5.9": day = 11; break;
             default: return "";
         }
-        return " · " + (ru ? day + " декабря" : "December " + day);
+        return ru ? day + " декабря" : "December " + day;
     }
 }

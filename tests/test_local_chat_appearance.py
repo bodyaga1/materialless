@@ -61,6 +61,24 @@ def test_local_appearance_entry_and_rendering_paths():
     assert "getParentActivity(), themeDelegate, themeDelegate::getBaseColor" in menu
 
 
+def test_local_appearance_scrolls_back_before_dismissal():
+    editor = (SRC / "LocalChatAppearanceSheet.java").read_text()
+    create = java_block(editor, "public static ExpressiveActionSheet create(")
+    assert create.index("sheet.prioritizeContentScrolling()") < create.index("sheet.addContentView(editor)")
+    # This is the shared native nested-scroll route, not a second ScrollView or
+    # a custom touch listener competing with the horizontal preset galleries.
+    sheet = (JAVA / "app/exteraless/settingslist/ExpressiveActionSheet.java").read_text()
+    policy = java_block(sheet, "public void prioritizeContentScrolling()")
+    assert "setCanDismissWithSwipe(false)" in policy
+    assert "scroll.setNestedScrollingEnabled(true)" in policy
+    bottom = (JAVA / "org/telegram/ui/ActionBar/BottomSheet.java").read_text()
+    intercept = java_block(bottom, "public boolean onInterceptTouchEvent(MotionEvent event)")
+    assert "if (canDismissWithSwipe() || canSwipeToBack(event))" in intercept
+    nested = java_block(bottom, "public void onNestedScroll(@NonNull View target")
+    assert "currentTranslation -= dyUnconsumed" in nested
+    assert "new HorizontalScrollView" in java_block(editor, "private HorizontalScrollView newStrip()")
+
+
 @pytest.mark.skipif(not shutil.which("javac"), reason="JDK required")
 def test_actual_preset_storage_and_color_resolution(tmp_path):
     keys = sorted(set(re.findall(r"Theme\.(key_\w+)", (SRC / "LocalChatAppearanceColors.java").read_text())))

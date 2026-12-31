@@ -7619,10 +7619,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (rightSlidingDialogContainer != null) {
             rightSlidingDialogContainer.onResume();
         }
-        if (!parentLayout.isInPreviewMode() && blurredView != null && blurredView.getVisibility() == View.VISIBLE) {
-            blurredView.setVisibility(View.GONE);
-            blurredView.setBackground(null);
-        }
+        clearPreviewBlurWhenIdle();
         if (viewPages != null) {
             final BaseFragment lastFragment = parentLayout != null ? parentLayout.getLastFragment() : null;
             final long returnedDialogId = lastFragment instanceof ChatActivity ? ((ChatActivity) lastFragment).getDialogId() : 0;
@@ -7990,9 +7987,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (undoView[0] != null) {
             undoView[0].hide(true, 0);
         }
-        if (!isInPreviewMode() && blurredView != null && blurredView.getVisibility() == View.VISIBLE) {
-            blurredView.setVisibility(View.GONE);
-            blurredView.setBackground(null);
+        if (!isInPreviewMode()) {
+            clearPreviewBlur();
         }
         super.onBecomeFullyHidden();
         checkUi_mainTabsVisible();
@@ -8002,6 +7998,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onBecomeFullyVisible() {
         super.onBecomeFullyVisible();
+        clearPreviewBlurWhenIdle();
         if (isMainFolderList() && searchString == null) {
             AndroidUtilities.runOnUIThread(() -> {
                 if (isMainFolderList() && searchString == null && !searching) {
@@ -9545,11 +9542,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             args = new Bundle();
             args.putLong("community_id", -dialogId);
             DialogsActivity dialogsActivity = new DialogsActivity(args);
+            final boolean shown;
             if (AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y) {
-                presentFragmentAsPreview(previewActivity[0] = dialogsActivity);
+                shown = presentFragmentAsPreview(previewActivity[0] = dialogsActivity);
             } else {
-                presentFragmentAsPreviewWithMenu(previewActivity[0] = dialogsActivity, previewMenu[0]);
+                shown = presentFragmentAsPreviewWithMenu(previewActivity[0] = dialogsActivity, previewMenu[0]);
             }
+            if (!shown) clearPreviewBlurWhenIdle();
         } else if (getMessagesController().checkCanOpenChat(args, DialogsActivity.this)) {
             if (searchString != null) {
                 getNotificationCenter().postNotificationName(NotificationCenter.closeChats);
@@ -9558,11 +9557,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             parentLayout.setHighlightActionButtons(true);
             final ChatActivity chatActivity1 = new ChatActivity(args);
             chatActivity1.bottomAvatarPreview = bottomPreview;
+            final boolean shown;
             if (!bottomPreview && AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y) {
-                presentFragmentAsPreview(previewActivity[0] = chatActivity1);
+                shown = presentFragmentAsPreview(previewActivity[0] = chatActivity1);
             } else {
-                presentFragmentAsPreviewWithMenu(previewActivity[0] = chatActivity1, previewMenu[0]);
-                if (chatActivity1 != null) {
+                shown = presentFragmentAsPreviewWithMenu(previewActivity[0] = chatActivity1, previewMenu[0]);
+                if (shown) {
                     chatActivity1.allowExpandPreviewByClick = true;
                     try {
                         chatActivity1.getAvatarContainer().getAvatarImageView().performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
@@ -9570,7 +9570,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     }
                 }
             }
-            return true;
+            if (!shown) clearPreviewBlurWhenIdle();
+            return shown;
         }
         return false;
     }
@@ -9733,6 +9734,29 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         fragmentView.invalidate();
     }
 
+    // A preview never fully hides the parent tab. Its child may therefore miss
+    // a matching animation-end callback, particularly when a spring overshoots.
+    @Override
+    public void onParentBecomeFullyVisible() {
+        clearPreviewBlurWhenIdle();
+    }
+
+    private void clearPreviewBlurWhenIdle() {
+        if (parentLayout != null && parentLayout.isInPreviewMode()) {
+            return;
+        }
+        clearPreviewBlur();
+    }
+
+    private void clearPreviewBlur() {
+        if (blurredView != null && blurredView.getVisibility() == View.VISIBLE) {
+            blurredView.setVisibility(View.GONE);
+            blurredView.setBackground(null);
+            blurredView.setAlpha(0f);
+            checkUi_mainTabsVisible();
+        }
+    }
+
     private void prepareBlurBitmap() {
         if (blurredView == null) {
             return;
@@ -9770,9 +9794,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment()) {
             rightSlidingDialogContainer.getFragment().onTransitionAnimationEnd(isOpen, backward);
         } else {
-            if (isOpen && blurredView != null && blurredView.getVisibility() == View.VISIBLE) {
-                blurredView.setVisibility(View.GONE);
-                blurredView.setBackground(null);
+            if (isOpen) {
+                clearPreviewBlurWhenIdle();
             }
             if (isOpen && afterSignup) {
                 try {

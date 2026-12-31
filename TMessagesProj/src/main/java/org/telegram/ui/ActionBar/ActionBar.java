@@ -111,6 +111,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     // отдельные круглые подложки под каждую кнопку меню (стиль ChatHeaderUiHelper.isSeparateButtonsStyle)
     private boolean separateGlassButtons;
     private boolean symmetricTitlePill;
+    private boolean fitTitleToWidth;
     private boolean reserveTitleMenuSlot;
     private boolean alignChatMenuToEdge;
     private final ArrayList<BlurredBackgroundDrawable> glassButtonDrawables = new ArrayList<>();
@@ -264,6 +265,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         glassOnlyBack = true;
     }
 
+    public boolean hasSeparateGlassButtons() {
+        return separateGlassButtons;
+    }
+
     public void setSeparateGlassButtons(boolean value) {
         if (separateGlassButtons == value) return;
         separateGlassButtons = value;
@@ -286,6 +291,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             actionMode.setSeparateButtons(value);
             actionMode.setTranslationX(glassMode && !value ? -dp(10) : 0);
         }
+        requestLayout();
         invalidate();
     }
 
@@ -1095,6 +1101,26 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         symmetricTitlePill = symmetric;
         requestLayout();
         invalidate();
+    }
+
+    /** Opt in for long localized picker titles; never shrink below 16dp. */
+    public void setFitTitleToWidth(boolean fit) {
+        if (fitTitleToWidth == fit) return;
+        fitTitleToWidth = fit;
+        requestLayout();
+    }
+
+    private static int fittedTitleSize(int preferred, float desiredWidth, int availableWidth) {
+        if (availableWidth <= 0 || desiredWidth <= availableWidth) return preferred;
+        return Math.max(Math.min(preferred, 16), (int) (preferred * availableWidth / desiredWidth));
+    }
+
+    private int titleSizeForWidth(SimpleTextView title, int preferred, int availableWidth) {
+        if (!fitTitleToWidth || title.getText() == null) return preferred;
+        final float currentSize = title.getTextPaint().getTextSize();
+        if (currentSize <= 0) return preferred;
+        final float desiredWidth = title.getTextPaint().measureText(title.getText().toString()) * dp(preferred) / currentSize;
+        return fittedTitleSize(preferred, desiredWidth, availableWidth - dp(2));
     }
 
     public void setCenterTitleAndGlass(boolean value) {
@@ -2227,11 +2253,11 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 availableWidth = Math.max(availableWidth, 0);
 
                 if (((fromBottom && i == 0) || (!fromBottom && i == 1)) && overlayTitleAnimation && titleAnimationRunning) {
-                    titleTextView[i].setTextSize(centerTitleAndGlass && separateGlassButtons ? 21 : glassMode ? 17 : !AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20);
+                    titleTextView[i].setTextSize(titleSizeForWidth(titleTextView[i], centerTitleAndGlass && separateGlassButtons ? 21 : glassMode ? 17 : !AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20, availableWidth));
                 } else {
                     if (titleTextView[0] != null && titleTextView[0].getVisibility() != GONE && subtitleTextView != null && subtitleTextView.getVisibility() != GONE) {
                         if (titleTextView[i] != null) {
-                            titleTextView[i].setTextSize(glassMode ? 17 : AndroidUtilities.isTablet() ? 20 : 18);
+                            titleTextView[i].setTextSize(titleSizeForWidth(titleTextView[i], glassMode ? 17 : AndroidUtilities.isTablet() ? 20 : 18, availableWidth));
                         }
                         subtitleTextView.setTextSize(AndroidUtilities.isTablet() ? 16 : 14);
                         if (additionalSubtitleTextView != null) {
@@ -2239,7 +2265,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                         }
                     } else {
                         if (titleTextView[i] != null && titleTextView[i].getVisibility() != GONE) {
-                            titleTextView[i].setTextSize(centerTitleAndGlass && separateGlassButtons ? 21 : glassMode ? 17 : !AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20);
+                            titleTextView[i].setTextSize(titleSizeForWidth(titleTextView[i], centerTitleAndGlass && separateGlassButtons ? 21 : glassMode ? 17 : !AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20, availableWidth));
                         }
                         if (subtitleTextView != null && subtitleTextView.getVisibility() != GONE) {
                             subtitleTextView.setTextSize(!AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 14 : 16);
@@ -3247,7 +3273,12 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         final int s = dp(46);
 
         final float actionModeFactor = getActionModeFactor();
-        final int menuWidthA = hasForcedMenuWidth ? forcedMenuWidth : (int) animatorMenuItemsWidth.getFactor();
+        final int animatedMenuWidth = (int) animatorMenuItemsWidth.getFactor();
+        // Alpha and width animators can start on different frames. Keep the
+        // name plate outside every action that is actually visible now.
+        final int liveMenuWidth = menu != null && actionModeFactor == 0f && searchFactor == 0f && !isSearchActive()
+                && menu.getVisibility() == VISIBLE ? Math.max(0, menu.getItemsWidth() - dp(2)) : 0;
+        final int menuWidthA = hasForcedMenuWidth ? forcedMenuWidth : Math.max(animatedMenuWidth, liveMenuWidth);
         final int menuWidth = hasForcedMenuMinWidth ? Math.max((int) (forcedMenuMinWidth * (1f - searchFactor)), menuWidthA) : menuWidthA;
 
         final boolean hasBackButton = backButtonImageView != null && backButtonImageView.getVisibility() == View.VISIBLE;

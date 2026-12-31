@@ -14,6 +14,9 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.LaunchActivity;
+import app.exteraless.settings.FloatingDockSettingsActivity;
 
 import java.io.File;
 import java.io.IOException;
@@ -44,8 +47,11 @@ public final class FloatingDockStudio {
 
     public static boolean openFile(Activity activity, File file, String name) {
         if (activity == null || name == null || !name.toLowerCase(Locale.ROOT).endsWith(".fdock")) return false;
-        run(activity, studio -> studio.callAttr("open_file", activity, file.getAbsolutePath(), name), null);
-        return true;
+        BaseFragment fragment = LaunchActivity.getLastFragment();
+        if (fragment == null || fragment.isFinished || fragment.getParentActivity() != activity) return false;
+        FloatingDockSettingsActivity settings = new FloatingDockSettingsActivity(file);
+        settings.setCurrentAccount(fragment.getCurrentAccount());
+        return fragment.presentFragment(settings);
     }
 
     private static void run(Activity activity, Consumer<PyObject> callback, Runnable fallback) {

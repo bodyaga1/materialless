@@ -873,7 +873,7 @@ public final class SharedLocalPremium {
     }
 
     public static void requestSealPreferences(int account, long after, GiftResult result) {
-        requestForAccount(account, "/v1/seals/preferences?after=" + after + "&profile_limit=4", null, false, result);
+        requestForAccount(account, "/v1/seals/preferences?after=" + after + "&profile_limit=4" + "&name_visibility=1", null, false, result);
     }
 
     public static void requestSealShowcases(int account, long after, GiftResult result) {

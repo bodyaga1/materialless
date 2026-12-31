@@ -30,6 +30,7 @@ public final class RoundVideoProgressView extends FrameLayout {
 
     private float progress;
     private boolean recording;
+    private boolean recorderPanel;
     private final Theme.ResourcesProvider resourcesProvider;
     private RoundVideoPlaybackProgress expressiveRing;
 
@@ -64,6 +65,12 @@ public final class RoundVideoProgressView extends FrameLayout {
         invalidate();
     }
 
+    public void setRecorderPanel(boolean active) {
+        if (recorderPanel == active) return;
+        recorderPanel = active;
+        invalidate();
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
@@ -79,7 +86,7 @@ public final class RoundVideoProgressView extends FrameLayout {
                 getWidth() - ringInset,
                 getHeight() - ringInset
         );
-        if (BuiltInFeatures.expressiveSettings()) {
+        if (BuiltInFeatures.expressiveSettings() || recorderPanel) {
             if (expressiveRing == null) expressiveRing = new RoundVideoPlaybackProgress();
             expressiveRing.drawRecording(canvas, arcBounds, progress, progressPaint.getAlpha() / 255f,
                     Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), this, recording);

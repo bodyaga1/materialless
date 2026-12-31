@@ -1,0 +1,130 @@
+"""Draft palettes use the production Monet resolver and native chat components."""
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+from java_source import java_block
+
+JAVA = Path(__file__).resolve().parents[1] / "TMessagesProj/src/main/java"
+ACCENT = (JAVA / "app/exteraless/settings/MaterialAccentActivity.java").read_text()
+PREVIEW = (JAVA / "app/exteraless/settings/MaterialAccentPreview.java").read_text()
+MONET = (JAVA / "tw/nekomimi/nekogram/helpers/MonetHelper.java").read_text()
+THEME = (JAVA / "org/telegram/ui/ActionBar/Theme.java").read_text()
+
+
+@pytest.mark.skipif(not shutil.which("javac"), reason="JDK required")
+def test_draft_token_resolution_preserves_active_palette_cache(tmp_path):
+    methods = "\n".join(java_block(MONET, signature) for signature in (
+        "private static Integer customTone(",
+        "public static Integer getColorOrNull(String color, String key)",
+        "public static final class PreviewPalette",
+        "private static Integer resolveColor(",
+        "private static Integer resolveToken(",
+        "private static boolean isAccentToken(",
+        "private static boolean isAccentPaletteNeutral(",
+        "private static int makeChromaticLink(",
+        "private static Integer computeToken(",
+        "private static Integer resolveRole(",
+        "private static Integer resolveRoleTone(",
+        "private static boolean isDigitsOnly(",
+    ))
+    # The HCT stub is deliberately deterministic; we test shared routing,
+    # explicit seeds and cache separation, not Google's color math.
+    source = r'''
+import java.util.*;
+import java.util.regex.*;
+import java.util.function.*;
+class Hct {
+    final int r,g,b;
+    Hct(int r,int g,int b){this.r=r;this.g=g;this.b=b;}
+    static Hct fromInt(int argb){return new Hct(argb>>16&255,argb>>8&255,argb&255);}
+    static Hct from(double hue,double chroma,double tone){return new Hct((int)hue&255,(int)chroma&255,(int)tone&255);}
+    double getHue(){return r;} double getChroma(){return g;} double getTone(){return b;}
+    int toInt(){return 0xff000000|r<<16|g<<8|b;}
+}
+class Color {
+    static int parseColor(String s){return 0xff000000|Integer.parseInt(s.substring(1),16);}
+    static int alpha(int c){return c>>>24;}
+}
+class Blend {static int harmonize(int secondary,int primary){return secondary^ (primary&0x00010000);}}
+class ColorUtils {
+    static int blendARGB(int a,int b,float f){return f==1?b:a;}
+    static int setAlphaComponent(int c,int a){return c&0xffffff|a<<24;}
+}
+class FileLog {static void e(String s,Exception e){throw new AssertionError(s,e);}}
+class ApplicationLoader {
+    static final TestContext applicationContext=new TestContext();
+    static class TestContext {int getColor(int id){return 0xff010000|id;}}
+}
+public class AccentProbe {
+    static final Pattern MODIFIER_PATTERN=Pattern.compile("^([^(]+)\\(([^)]+)\\)?$");
+    static final HashMap<String,Integer> tokenCache=new HashMap<>();
+    static final Map<String,Integer> ids=Map.of("a1_500",1,"a1_200",2,"a2_200",3,"a3_200",4,"n1_800",5,"n1_900",6);
+    static final Map<String,Integer> harmonizedColors=Map.of(),avatarBaseColors=Map.of(),materialColors=Map.of(),paletteSeeds=Map.of();
+    static final Map<String,Integer> constantColors=Map.of("black",0xff000000);
+    static final Map<String,String> tonalPalettes=Map.of("primary","a1","secondary","a2","tertiary","a3","neutral","n1");
+    static final Map<Integer,Integer> toneToShade=Map.of(50,500,80,200,20,800,10,900);
+    static final Map<String,String> darkRoles=Map.of("primary","a1:80","secondary","a2:80","tertiary","a3:80","surface","n1:10");
+    static final Map<String,String> lightRoles=Map.of("primary","a1:80"),fixedRoles=Map.of();
+    static final Set<String> LINK_TEXT_KEYS=Set.of("link");
+    static final double NEUTRAL_ACCENT_CHROMA_THRESHOLD=8,FALLBACK_LINK_HUE=250,FALLBACK_LINK_CHROMA=70;
+    static String active="#AA3300 #BB4400 #CC5500";
+    static String getCustomAccents(){return active;}
+    static Integer resolveFrameworkRole(String role,String mode){return null;}
+    static int getCustomPaletteColor(int seed,int tone){return seed;}
+    static int harmonizeColor(int seed){return seed;}
+    static int getHarmonizedAvatarColor(int seed){return seed;}
+    static int softenColorForDarkText(int seed){return seed;}
+    static int darkenByPercent(int value,int pct){return value-pct;}
+    static int setLuminance(int value,double tone){return value;}
+''' + methods + r'''
+    static void expect(boolean v,String m){if(!v)throw new AssertionError(m);}
+    public static void main(String[] args) {
+        int global=getColorOrNull("primary_dark",null);
+        int before=tokenCache.size();
+        var draft=new PreviewPalette("#224400 #445500 #667700");
+        var other=new PreviewPalette("#113300 #335500");
+        expect(draft.getColorOrNull("primary_dark",null)==0xff224450,"primary draft role");
+        expect(draft.getColorOrNull("secondary_80",null)==0xff445550,"secondary tone");
+        expect(draft.getColorOrNull("tertiary_dark",null)==0xff667750,"tertiary draft role");
+        expect(draft.getColorOrNull("surface_dark",null)==0xff22060a,"neutral capped chroma");
+        expect(draft.getColorOrNull("monet_primary_dark(a=50)",null)==0x80224450,"recursive alias and modifier");
+        expect(other.getColorOrNull("primary_dark",null)==0xff113350,"independent second slot");
+        expect(other.getColorOrNull("tertiary_dark",null)==0xff325550,"optional tertiary derived from draft");
+        expect(draft.getColorOrNull("primary_dark",null)==0xff224450,"slot remains isolated");
+        expect(new PreviewPalette("").getColorOrNull("primary_dark",null)==0xff010002,"wallpaper mode ignores active custom seeds");
+        expect(new PreviewPalette("#230100 #445500").getColorOrNull("primary_dark","link")==0xfffa4650,"neutral link handling uses draft");
+        expect(tokenCache.size()==before && getColorOrNull("primary_dark",null)==global,"no applied cache changes");
+        expect(active.equals("#AA3300 #BB4400 #CC5500"),"no applied seed changes");
+    }
+}
+'''
+    path = tmp_path / "AccentProbe.java"
+    path.write_text(source.replace("MonetHelper::resolveToken", "AccentProbe::resolveToken"))
+    subprocess.run(["javac", "-d", str(tmp_path), str(path)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "AccentProbe"], check=True)
+
+
+def test_native_preview_uses_actual_theme_and_icon_resources():
+    preview_parser = java_block(THEME, "public static SparseIntArray getMonetPreviewColors(")
+    assert 'monetAssetName(base)' in preview_parser
+    assert 'new MonetHelper.PreviewPalette(seeds)' in preview_parser
+    assert 'applyTheme(' not in preview_parser and 'setCustomAccents(' not in preview_parser
+    assert 'previewPalette.getColorOrNull(param, key)' in THEME
+    assert 'MonetHelper.enforceLinkContrast(stringMap)' in THEME
+    render = java_block(ACCENT, "private void refreshPreview()")
+    assert 'Theme.getMonetPreviewColors(value)' in render
+    assert 'new MaterialAccentPreview(' in render
+    assert 'MonetHelper.setCustomAccents(' not in render
+    assert 'new ChatMessageCell(' in PREVIEW and 'new MessageDrawable(' in PREVIEW
+    assert 'sample.preview = true' in PREVIEW and 'return false;' in PREVIEW
+    assert 'new IconsResources(resources)' in PREVIEW
+    assert 'resources.getDrawable(id, context.getTheme())' in PREVIEW
+    for icon in ('ic_ab_back','msg_calls','ic_ab_other','input_smile','input_attach','send_plane_24','msg_check_s','msg_halfcheck'):
+        assert 'R.drawable.' + icon in PREVIEW
+    assert 'Theme.getColor(colorKey, this)' in PREVIEW
+    assert 'new ExpandedPreview(currentAccount, previewColors.clone())' in ACCENT
+    assert 'height = Math.max(dp(FOOTER_BUTTON_DP)' in ACCENT
+    assert 'form.addView(button, ExpressiveStyle.row(-1, height, 0, 10))' in ACCENT
+    assert ACCENT.count('MonetHelper.setCustomAccents(') == 1

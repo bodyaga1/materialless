@@ -63,10 +63,11 @@ public final class ExpressiveProfile {
     private int avatarPaletteSeed;
     private int studioStyle;
     private LiveProfileCover liveArt;
-    private int heroColor, profileTitleColor;
+    private int heroColor, nativeCoverHero, profileTitleColor;
+    private ExpressiveStyle nativeCoverColors;
     private LinearGradient wash;
     private int washWidth, washBase, washInk;
-    private boolean washRtl;
+    private boolean washRtl, washPeer;
     private final Rect visibleActions = new Rect();
     private int actions = -1;
     private boolean sound, ongoing;
@@ -96,9 +97,14 @@ public final class ExpressiveProfile {
 
     public void theme(Theme.ResourcesProvider provider) {
         resourcesProvider = provider;
-        colors = AvatarPalette.style(provider, effectivePaletteSeed());
+        int accentSeed = ProfileStudioStyle.accentSeed(studioStyle);
+        int actionSeed = effectivePaletteSeed();
+        colors = AvatarPalette.style(provider, actionSeed);
+        // Avatar-derived colors style actions, but never tint a genuine peer cover.
+        nativeCoverColors = accentSeed == actionSeed ? colors : AvatarPalette.style(provider, accentSeed);
         profileTitleColor = Theme.getColor(Theme.key_profile_title, provider);
-        heroColor = readableAvatarSurface(colors.hero);
+        heroColor = readableAvatarSurface(colors.hero, actionSeed);
+        nativeCoverHero = readableAvatarSurface(nativeCoverColors.hero, accentSeed);
         wash = null;
         cover.invalidate();
         actions = -1;
@@ -129,9 +135,17 @@ public final class ExpressiveProfile {
         return heroColor;
     }
 
-    private int readableAvatarSurface(int background) {
-        return effectivePaletteSeed() == 0 && ProfileStudioStyle.coverMask(studioStyle) == 1 << ProfileStudioStyle.COVER_DEFAULT
+    private int readableAvatarSurface(int background, int seed) {
+        return seed == 0 && ProfileStudioStyle.coverMask(studioStyle) == 1 << ProfileStudioStyle.COVER_DEFAULT
                 ? background : AvatarPalette.contrastSurface(background, profileTitleColor);
+    }
+
+    public static float nativeProfileGradientRadius() {
+        return dp(96) * 2f;
+    }
+
+    public static float nativeProfileGradientCenterY(float avatarTop) {
+        return avatarTop + nativeProfileGradientRadius() / 2f;
     }
 
     public static MessagesController.PeerColor userColor(
@@ -339,7 +353,7 @@ public final class ExpressiveProfile {
     void drawLiveCover(Canvas canvas, int width, int height, boolean peer, long elapsed, float tiltX, float tiltY) {
         if (!hasLiveCover()) return;
         if (liveArt == null) liveArt = new LiveProfileCover();
-        liveArt.drawStyle(canvas, studioStyle, width, height, heroColor,
+        liveArt.drawStyle(canvas, studioStyle, width, height, peer ? nativeCoverHero : heroColor,
                 profileTitleColor, peer, elapsed, tiltX, tiltY);
     }
 
@@ -349,7 +363,7 @@ public final class ExpressiveProfile {
 
     /** Called inside clipCard, above the optional peer gradient and below the avatar and gifts. */
     public void drawWash(Canvas canvas, int width, int barHeight, int bottom, boolean peer) {
-        drawWash(canvas, width, barHeight, bottom, peer, heroColor, profileTitleColor);
+        drawWash(canvas, width, barHeight, bottom, peer, peer ? nativeCoverHero : heroColor, profileTitleColor);
     }
 
     /** Settings provides its actual card and foreground colors for the same wash. */
@@ -364,17 +378,20 @@ public final class ExpressiveProfile {
                 || !material && !orbit) || peer && !material
                 && (!aurora || ProfileStudioStyle.coverMask(studioStyle) == (1 << ProfileStudioStyle.COVER_AURORA))) return;
         boolean rtl = LocaleController.isRTL;
-        if (wash == null || washWidth != width || washRtl != rtl || washBase != base || washInk != ink) {
+        if (wash == null || washWidth != width || washRtl != rtl || washPeer != peer || washBase != base || washInk != ink) {
             washWidth = width;
             washRtl = rtl;
             washBase = base;
             washInk = ink;
-            boolean profilePalette = base == heroColor && ink == profileTitleColor;
-            int source = profilePalette ? colors.hero : base;
-            int left = ExpressiveStyle.mix(source, colors.pastel(aurora ? -70 : -32), aurora ? .55f : colors.dark ? .18f : .34f);
-            int right = ExpressiveStyle.mix(source, colors.pastel(aurora ? 80 : 32), aurora ? .48f : colors.dark ? .11f : .25f);
-            left = profilePalette ? readableAvatarSurface(left) : AvatarPalette.contrastSurface(left, ink);
-            right = profilePalette ? readableAvatarSurface(right) : AvatarPalette.contrastSurface(right, ink);
+            washPeer = peer;
+            ExpressiveStyle coverColors = peer ? nativeCoverColors : colors;
+            int coverSeed = peer ? ProfileStudioStyle.accentSeed(studioStyle) : effectivePaletteSeed();
+            boolean profilePalette = base == (peer ? nativeCoverHero : heroColor) && ink == profileTitleColor;
+            int source = profilePalette ? coverColors.hero : base;
+            int left = ExpressiveStyle.mix(source, coverColors.pastel(aurora ? -70 : -32), aurora ? .55f : coverColors.dark ? .18f : .34f);
+            int right = ExpressiveStyle.mix(source, coverColors.pastel(aurora ? 80 : 32), aurora ? .48f : coverColors.dark ? .11f : .25f);
+            left = profilePalette ? readableAvatarSurface(left, coverSeed) : AvatarPalette.contrastSurface(left, ink);
+            right = profilePalette ? readableAvatarSurface(right, coverSeed) : AvatarPalette.contrastSurface(right, ink);
             wash = new LinearGradient(rtl ? width : 0, 0, rtl ? 0 : width, dp(142),
                     new int[]{left, base, right}, null, Shader.TileMode.CLAMP);
         }
@@ -769,13 +786,13 @@ public final class ExpressiveProfile {
         grid.removeAllViews();
         grid.setOrientation(LinearLayout.VERTICAL);
         grid.setPadding(dp(14), dp(tiles.isEmpty() ? 0 : CARD_GAP_DP), dp(14), dp(CARD_GAP_DP));
-        boolean single = ProfileStudioStyle.list(studioStyle) || grid.getResources().getConfiguration().fontScale > 1.35f;
+        // Keep the selected layout independent of action type and text size.
+        // Tile labels wrap and the row grows to fit larger accessibility fonts.
+        boolean single = ProfileStudioStyle.list(studioStyle);
         LinearLayout pair = null;
         for (int i = 0; i < tiles.size(); i++) {
             int key = tiles.get(i);
-            boolean pairedWithEdit = key == KEY_LEAVE && i > 0 && tiles.get(i - 1) == KEY_EDIT_INFO;
-            if (single || pair == null || pair.getChildCount() == 2 || key == KEY_EDIT_INFO
-                    || (key == KEY_LEAVE && !pairedWithEdit)) {
+            if (single || pair == null || pair.getChildCount() == 2) {
                 pair = new LinearLayout(grid.getContext());
                 grid.addView(pair, row(MATCH_PARENT, WRAP_CONTENT, 0, i == 0 ? 0 : CARD_GAP_DP));
             }

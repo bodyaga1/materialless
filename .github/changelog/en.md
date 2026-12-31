@@ -1,3 +1,51 @@
+## 1.9.5 v1
+
+**New design**
+- Redesigned ordinary and collectible Telegram gift details: the large preview collapses on scroll, while the overflow menu stays accessible. Stars conversion uses a bottom sheet with explicit confirmation.
+- Active-install statistics have a new hero card, daily and weekly figures, header refresh and expandable privacy details. Consent and deletion are retained.
+- The changelog hero uses themed colors and a morphing check-mark background without a divider; the remaining sections are unchanged.
+- Redesigned font chooser with a live specimen, system/library/custom fonts and weight selection. Theme accents use a real local message preview and active icon-pack assets.
+- The compact voice player features an M3E elapsed-only wave, seeking and smooth settling on pause. Music players are unchanged.
+- Optional integrated round-video recording panel, hold and locked states, smooth icon transitions and M3E progress. The switch in Chats and messages → New video message recorder is off by default; native gestures, zoom, flash and paused preview are retained.
+- Morphing lock backing on the access-restriction screen; dock settings now open in native app lists.
+
+**Profiles and seals**
+- Avatar appearance settings, including avatar-derived colors, are consolidated in Profile Studio. Settings and profile previews share native background and Premium emoji, and the palette applies to cards and actions.
+- For side-positioned avatars, seals orbit around the upper profile card without obscuring the name. Fixed the action grid in user, group and channel profiles.
+- Improved signed catalog and showcase refresh; New Year trees appear in the admin menu. Collection refresh moved to the header.
+- Added a choice to hide wearable collectible seals from names while preserving ownership, showcase and orbit. Public synchronization requires a separate Worker and D1 upgrade; the action is unavailable until supported.
+
+**Fixes**
+- Removed lingering blur when dismissing the bottom chat preview.
+- Fixed displaced scroll-down and neighboring controls after leaving fullscreen video.
+- Redesigned edit-history and add-subscriber headers; repaired the overlapping call action in chat headers.
+- Fixed scrolling chat appearance in both directions; settings card collapse now follows profile behavior.
+- Android build code 1392. Stable 1.9.4 is unchanged.
+
+## 1.9.5-beta.1
+
+**New design**
+- Redesigned ordinary and collectible Telegram gift details: the large preview collapses on scroll, while the overflow menu stays accessible. Stars conversion uses a bottom sheet with explicit confirmation.
+- Active-install statistics have a new hero card, daily and weekly figures, header refresh and expandable privacy details. Consent and deletion are retained.
+- The changelog hero uses themed colors and a morphing check-mark background without a divider; the remaining sections are unchanged.
+- Redesigned font chooser with a live specimen, system/library/custom fonts and weight selection. Theme accents use a real local message preview and active icon-pack assets.
+- The compact voice player features an M3E elapsed-only wave, seeking and smooth settling on pause. Music players are unchanged.
+- Optional integrated round-video recording panel, hold and locked states, smooth icon transitions and M3E progress. The switch in Chats and messages → New video message recorder is off by default; native gestures, zoom, flash and paused preview are retained.
+- Morphing lock backing on the access-restriction screen; dock settings now open in native app lists.
+
+**Profiles and seals**
+- Avatar appearance settings, including avatar-derived colors, are consolidated in Profile Studio. Settings and profile previews share native background and Premium emoji, and the palette applies to cards and actions.
+- For side-positioned avatars, seals orbit around the upper profile card without obscuring the name. Fixed the action grid in user, group and channel profiles.
+- Improved signed catalog and showcase refresh; New Year trees appear in the admin menu. Collection refresh moved to the header.
+- Added a choice to hide wearable collectible seals from names while preserving ownership, showcase and orbit. Public synchronization requires a separate Worker and D1 upgrade; the action is unavailable until supported.
+
+**Fixes**
+- Removed lingering blur when dismissing the bottom chat preview.
+- Fixed displaced scroll-down and neighboring controls after leaving fullscreen video.
+- Redesigned edit-history and add-subscriber headers; repaired the overlapping call action in chat headers.
+- Fixed scrolling chat appearance in both directions; settings card collapse now follows profile behavior.
+- Android build code 1392. Stable 1.9.4 is unchanged.
+
 ## 1.9.4 v1
 
 **Profiles and collectible seals**

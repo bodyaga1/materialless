@@ -23,6 +23,12 @@ def test_three_portrait_positions_remain_readable_across_sizes_and_collapse(tmp_
         "private double profileAvatarTargetCenter(",
         "private float profileCenteredAmount()",
         "private float profileAvatarSize(",
+        "private float profileSideAvatarSize(",
+        "private float profilePortraitLeft(",
+        "private float profileSideIdentityCenter(",
+        "private float profileSidePortraitTop(",
+        "private float profileColumnLeft(",
+        "private int profileColumnWidth(",
         "private float expressiveAvatarX()",
     ))
     harness = tmp_path / "ProfileAvatarLayout.java"
@@ -37,6 +43,7 @@ class ExpressiveProfile {
 public class ProfileAvatarLayout {
     static final int LEFT = 0, CENTER = 1, RIGHT = 2;
     static int dp(int x) { return x; }
+    static float dpf2(float x) { return x; }
     static int lerp(int a, int b, float t) { return (int) (a + t * (b - a)); }
     static float lerp(float a, float b, float t) { return a + t * (b - a); }
     int profileAvatarPosition, previousProfileAvatarPosition;
@@ -45,6 +52,10 @@ public class ProfileAvatarLayout {
     int width;
     ProfileAvatarLayout listView = this;
     int getMeasuredWidth() { return width; }
+    boolean hasSeals;
+    app.exteraless.badges.SealOrbitGeometry.SideLayout profileSealSideLayout(int width) {
+        return hasSeals ? new app.exteraless.badges.SealOrbitGeometry.SideLayout(width, 1, ExpressiveProfile.avatarSize(width)) : null;
+    }
     // PROFILE_ANCHORS
 
     static void same(float actual, double expected, String message) {
@@ -55,28 +66,39 @@ public class ProfileAvatarLayout {
     }
     public static void main(String[] args) {
         ProfileAvatarLayout state = new ProfileAvatarLayout();
-        for (int width : new int[]{240, 280, 320, 411, 600}) {
+        for (boolean hasSeals : new boolean[]{false,true}) for (int width : new int[]{240, 280, 320, 411, 600}) {
+            state.hasSeals = hasSeals;
             state.width = width;
-            float size = ExpressiveProfile.avatarSize(width);
-            float left = ExpressiveProfile.portraitLeft(width, size, LEFT);
-            float right = ExpressiveProfile.portraitLeft(width, size, RIGHT);
+            float size = state.profileSideAvatarSize(width);
+            float left = state.profilePortraitLeft(width, size, LEFT);
+            float right = state.profilePortraitLeft(width, size, RIGHT);
             same(left + right + size, width, "edge portraits should mirror");
             same((float) state.profileAvatarTargetCenter(LEFT), left + size / 2f, "left drop");
             same((float) state.profileAvatarTargetCenter(RIGHT), right + size / 2f, "right drop");
             same((float) state.profileAvatarTargetCenter(CENTER), width / 2f, "center drop");
             require(left >= 0 && right + size <= width, "portrait clipped");
-            int full = ExpressiveProfile.titleWidth(width);
+            int full = state.profileColumnWidth(width,64,1,LEFT);
             require(full >= 48, "side title too narrow");
-            require(ExpressiveProfile.textLeft(width, full, 1, LEFT) >= left + size + 18, "left text collision");
-            require(ExpressiveProfile.textLeft(width, full, 1, RIGHT) + full <= right - 18, "right text collision");
+            float gap = hasSeals ? 14 : 18;
+            require(state.profileColumnLeft(width, full, 1, LEFT) >= left + size + gap - .002f, "left text collision");
+            require(state.profileColumnLeft(width, full, 1, RIGHT) + full <= right - gap + .002f, "right text collision");
+            if (hasSeals) {
+                var layout = state.profileSealSideLayout(width);
+                same(left,layout.identityInset,"safe rail left inset");
+                same(right+size,width-layout.identityInset,"safe rail right inset");
+                same(state.profileSidePortraitTop(width,0,layout.headerHeight,1)+size/2,layout.identityCenter,"side portrait centered between rails");
+            } else {
+                same(left,ExpressiveProfile.portraitLeft(width,size,LEFT),"left layout unchanged without seals");
+                same(right,ExpressiveProfile.portraitLeft(width,size,RIGHT),"right layout unchanged without seals");
+            }
             for (int position = LEFT; position <= RIGHT; position++) {
-                int title = ExpressiveProfile.columnWidth(width, 64, 0, position);
-                same(ExpressiveProfile.textLeft(width, title, 0, position) + title / 2f, width / 2f, "collapsed title center");
+                int title = state.profileColumnWidth(width, 64, 0, position);
+                same(state.profileColumnLeft(width, title, 0, position) + title / 2f, width / 2f, "collapsed title center");
                 for (int step = 0; step <= 40; step++) {
                     float collapse = step / 40f;
                     float progress = collapse * collapse * (3 - 2 * collapse);
-                    int column = ExpressiveProfile.columnWidth(width, 64, progress, position);
-                    float x = ExpressiveProfile.textLeft(width, column, progress, position);
+                    int column = state.profileColumnWidth(width, 64, progress, position);
+                    float x = state.profileColumnLeft(width, column, progress, position);
                     require(x >= 0 && x + column <= width + .001f, "animated title clipped");
                 }
             }
@@ -100,5 +122,7 @@ public class ProfileAvatarLayout {
     }
 }
 """.replace("// GEOMETRY", "\n".join(fields) + geometry).replace("// PROFILE_ANCHORS", anchors), encoding="utf-8")
-    subprocess.run(["javac", "-d", str(tmp_path), str(harness)], check=True)
+    subprocess.run(["javac", "-d", str(tmp_path), str(harness),
+                    str(JAVA / "app/exteraless/badges/SealOrbitGeometry.java"),
+                    str(JAVA / "org/telegram/ui/Stars/ProfileGiftOrbit.java")], check=True)
     subprocess.run(["java", "-cp", str(tmp_path), "ProfileAvatarLayout"], check=True)

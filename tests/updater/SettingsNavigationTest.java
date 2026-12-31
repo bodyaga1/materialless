@@ -363,6 +363,7 @@ public class SettingsNavigationTest {
                 if (sdk < 31 && List.of("customAccents", "scrollBlur", "scrollBlurStrength").contains(key)) continue;
                 if (!expressive && List.of("centeredProfile", "hideUnusedSettings").contains(key)) continue;
                 if (!cards && "chatBackdrop".equals(key)) continue;
+                if ("centeredProfile".equals(key)) { offset++; continue; } // retired but its search ID is not reused
                 expected.put(offset++, key);
             }
         }
@@ -371,7 +372,8 @@ public class SettingsNavigationTest {
         if (redesign) expected.put(offset++, "chatHeaderStackBlur");
         if (redesign && AppearanceConfig.md3Player()) expected.put(offset++, "musicPlayerStyle");
         if (redesign && expressive) {
-            for(String key:List.of("profileAvatarShape","profileAvatarFrame","profileAvatarCrop","profileAvatarPalette","profileStudio")) expected.put(offset++,key);
+            offset += 4; // preserve the removed avatar rows' slots
+            expected.put(offset++, "profileStudio");
         }
         if (redesign) expected.put(offset++, "composerButtonShape");
         if (redesign) expected.put(offset++, "headerStyle");
@@ -432,7 +434,7 @@ public class SettingsNavigationTest {
                             if (redesign) {
                                 expected.addAll(List.of("expressiveSettings", "appearance", "cardSize", "fontFamily"));
                                 if (sdk >= 31) expected.add("customAccents");
-                                if (expressive) expected.addAll(List.of("profileStudio", "centeredProfile", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette"));
+                                if (expressive) expected.add("profileStudio");
                                 expected.add("profilePublicDesign");
                                 expected.addAll(List.of("@Motion and transitions", "animationStudio", "materialMotion", "springNavigation",
                                         "sectionAnimationEditor", "profileDropdownMotion", "settingsCardCollapse", "scrollAppear", "scrollAnimationEditor"));
@@ -453,14 +455,16 @@ public class SettingsNavigationTest {
                             // Direct case-insensitive links must resolve before presentation, but never invent a gated row.
                             for (String key : List.of("inputPlate", "customAccents", "centeredProfile", "chatBackdrop",
                                     "scrollBlur", "hideUnusedSettings", "musicPlayerStyle", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette", "profileStudio", "dialogsDockSearchOnly", "settingsCardCollapse")) {
-                                boolean available = screen.rowMap.containsKey(key);
+                                boolean relocated = List.of("centeredProfile","profileAvatarShape","profileAvatarFrame","profileAvatarCrop","profileAvatarPalette").contains(key);
+                                String target = relocated ? "profileStudio" : key;
+                                boolean available = screen.rowMap.containsKey(target);
                                 MateriallessSettingsActivity destination =
                                         MateriallessSettingsActivity.forRow(key.toUpperCase(Locale.ROOT));
                                 expect(destination.page == (available ? MateriallessSettingsActivity.PAGE_INTERFACE
                                         : MateriallessSettingsActivity.PAGE_MAIN), "case-insensitive route bypassed visibility for " + key);
                                 if (available) {
                                     String resolved = destination.resolveRowKey(key.toUpperCase(Locale.ROOT));
-                                    expect(key.equals(resolved) && key.equals(destination.rows.get(destination.rowMap.get(resolved)).key),
+                                    expect(target.equals(resolved) && target.equals(destination.rows.get(destination.rowMap.get(resolved)).key),
                                             "case-insensitive route did not identify actual row " + key);
                                 }
                             }
@@ -625,13 +629,12 @@ public class SettingsNavigationTest {
         boolean expressiveBeforeProfileCheck = BuiltInFeatures.expressiveSettings();
         BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, true);
         appearance.updateRows();
-        expect("Center".equals(appearance.find("centeredProfile").subtitle), "centered profile is enabled by default");
-        appearance.open("centeredProfile");
-        expect(appearance.avatarChoiceOpen == 1, "avatar position opens picker");
-        for (int i=0; i<3; i++){
-            BuiltInFeatures.avatarPosition=i;
-            appearance.updateRows();
-            expect(new String[]{"Left","Center","Right"}[i].equals(appearance.find("centeredProfile").subtitle), "shows chosen avatar position");
+        expect(!appearance.rowMap.containsKey("centeredProfile"), "avatar position is only in Studio");
+        appearance.open("profileStudio");
+        expect(appearance.avatarChoiceOpen == 1, "studio opens the editor");
+        for (String moved : List.of("centeredProfile","profileAvatarShape","profileAvatarFrame","profileAvatarCrop","profileAvatarPalette")) {
+            expect(!appearance.rowMap.containsKey(moved) && "profileStudio".equals(appearance.resolveRowKey(moved)),
+                    "old links route to Studio without duplicate rows");
         }
         BuiltInFeatures.avatarPosition=1;
         BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, expressiveBeforeProfileCheck);

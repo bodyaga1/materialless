@@ -752,7 +752,18 @@ public class InstantCameraZoomSlider extends CameraZoomSliderView {
         animator.start();
     }
 
+    private boolean embeddedRecorderPanel;
+
+    public void setEmbeddedRecorderPanel(boolean embedded) {
+        embeddedRecorderPanel = embedded;
+        applyPosition();
+    }
+
     private void applyPosition() {
+        if (embeddedRecorderPanel) {
+            setTranslationY(0f);
+            return;
+        }
         setTranslationY(baseTranslationY + textureViewSize / 2f + AndroidUtilities.dp(80f) - getMeasuredHeight() / 2f);
     }
 

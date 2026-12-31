@@ -265,6 +265,32 @@ public final class InputPlate {
         return true;
     }
 
+    /** Side controls and composer share a chat root; map into that root, not the scaled media-viewer window. */
+    public static boolean sideControlsAnchorIn(ChatActivityEnterView view, View ancestor, float[] out) {
+        if (!styled(view) || view.getWidth() <= 0 || ancestor == null) {
+            return false;
+        }
+        State st = existing(view);
+        out[0] = rightX(view.getWidth(), scale(view.getWidth()), RIGHT_CX);
+        out[1] = st.plateTopInset;
+        return mapPointToAncestor(view, ancestor, out);
+    }
+
+    private static boolean mapPointToAncestor(View view, View ancestor, float[] point) {
+        while (view != ancestor) {
+            ViewParent parent = view.getParent();
+            if (!(parent instanceof View)) {
+                return false;
+            }
+            View parentView = (View) parent;
+            view.getMatrix().mapPoints(point);
+            point[0] += view.getLeft() - parentView.getScrollX();
+            point[1] += view.getTop() - parentView.getScrollY();
+            view = parentView;
+        }
+        return true;
+    }
+
     /** Центр круглой кнопки слева (скрепка) в экранных координатах: зеркально правому кругу. */
     public static boolean leftCircleCenterOnScreen(ChatActivityEnterView view, float[] out) {
         if (!styled(view) || view.getWidth() <= 0) {

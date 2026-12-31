@@ -290,6 +290,7 @@ import app.exteraless.onboarding.MateriallessOnboardingActivity;
 import app.exteraless.onboarding.OnboardingPickerOrigin;
 import app.exteraless.onboarding.OnboardingState;
 import app.exteraless.settingslist.ExpressiveStyle;
+import app.exteraless.settingslist.MorphingBadgeView;
 import tw.nekomimi.nekogram.helpers.PasscodeHelper;
 import app.exteraless.contacts.SystemContacts;
 import app.exteraless.settings.OpenExteraSettingsActivity;
@@ -1689,9 +1690,15 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             content.setGravity(Gravity.CENTER);
             content.setPadding(dp(12), dp(24), dp(12), dp(24));
             scroll.addView(content, new android.widget.ScrollView.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-            ImageView lock = ExpressiveStyle.badge(this, R.drawable.baseline_lock_24, badgeColor, 12, 49);
+            MorphingBadgeView lockBadge = new MorphingBadgeView(this);
+            lockBadge.setColor(badgeColor);
+            ImageView lock = new ImageView(this);
+            lock.setImageResource(R.drawable.baseline_lock_24);
+            lock.setScaleType(ImageView.ScaleType.FIT_CENTER);
             lock.setColorFilter(colors.dark ? accent : ExpressiveStyle.ink(badgeColor));
-            content.addView(lock, LayoutHelper.createLinear(190, 190));
+            lock.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            lockBadge.addView(lock, LayoutHelper.createFrame(92, 92, Gravity.CENTER));
+            content.addView(lockBadge, LayoutHelper.createLinear(190, 190));
             TextView title = ExpressiveStyle.label(this,
                     FloatingDockConfig.tr("Доступ ограничен", "Access restricted"), 34, colors.text, true);
             title.setGravity(Gravity.CENTER);

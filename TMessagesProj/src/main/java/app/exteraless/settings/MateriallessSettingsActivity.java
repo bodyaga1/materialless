@@ -42,13 +42,8 @@ import app.exteraless.premium.LocalPremiumReactions;
 import app.exteraless.premium.SharedLocalPremium;
 import app.exteraless.premium.ProfileDesignSync;
 import app.exteraless.settingslist.PublicProfileDesign;
-import app.exteraless.settingslist.AvatarPhotoCropValues;
-import app.exteraless.settingslist.AvatarShapePicker;
 import app.exteraless.appearance.ComposerButtonShape;
-import app.exteraless.settingslist.AvatarFramePicker;
-import app.exteraless.settingslist.AvatarPhotoCropPicker;
 import app.exteraless.settingslist.MslConfig;
-import app.exteraless.settingslist.ProfileAvatarShape;
 import app.exteraless.settingslist.ExpressiveProfile;
 import app.exteraless.settingslist.ProfileStudioEditor;
 import app.exteraless.settingslist.ProfileStudioDraft;
@@ -150,10 +145,6 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         return new String[]{tr("Компактные", "Compact"), tr("Большие", "Large")};
     }
 
-    private static String[] avatarPositionNames() {
-        return new String[]{tr("Слева", "Left"), tr("По центру", "Center"), tr("Справа", "Right")};
-    }
-
     private static String[] scrollBlurStrengthNames() {
         return new String[]{tr("Мягкое", "Soft"), tr("Обычное", "Normal"), tr("Сильное", "Strong")};
     }
@@ -201,31 +192,10 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     tr("Палитра Monet из своих цветов", "Monet palette from your colors"), R.drawable.msg_theme,
                     () -> presentFragment(new MaterialAccentActivity()));
         }
-        if (BuiltInFeatures.expressiveSettings()) {
-            PublicProfileDesign design = ProfileDesignSync.own(currentAccount);
-            if (getUserConfig().getCurrentUser() != null) {
-                link("profileStudio", ProfileStudioEditor.title(),
-                        tr("Обложка, палитра и оформление профиля", "Cover, palette and profile layout"),
-                        R.drawable.msg_customize, this::chooseProfileStudio);
-            }
-            link("centeredProfile", tr("Расположение аватара", "Avatar position"),
-                    avatarPositionNames()[ProfileStudioStyle.effectivePosition(design.style(), BuiltInFeatures.profileAvatarPosition())], R.drawable.msg_openprofile,
-                    this::chooseAvatarPosition);
-            link("profileAvatarShape", AvatarShapePicker.title(),
-                    AvatarShapePicker.name(design.shape()), R.drawable.msg_openprofile,
-                    this::chooseAvatarShape);
-            link("profileAvatarFrame", AvatarFramePicker.title(), AvatarFramePicker.summary(design.frame()), R.drawable.msg_customize,
-                    this::chooseAvatarFrame);
-            link("profileAvatarCrop", AvatarPhotoCropPicker.title(), AvatarPhotoCropPicker.summary(AvatarPhotoCropValues.decode(design.crop())), R.drawable.msg_openprofile,
-                    this::chooseAvatarCrop);
-            row(TYPE_CHECK, "profileAvatarPalette",
-                    org.telegram.messenger.LocaleController.getString(R.string.ProfileAvatarColorsTitle),
-                    org.telegram.messenger.LocaleController.getString(R.string.ProfileAvatarColorsSummary), R.drawable.msg_theme,
-                    () -> {
-                        boolean palette = !ProfileDesignSync.own(currentAccount).palette();
-                        BuiltInFeatures.setBool(BuiltInFeatures.PROFILE_AVATAR_PALETTE, palette);
-                        ProfileDesignSync.editOwn(currentAccount, getUserConfig().getClientUserId(), current -> current.withPalette(palette));
-                    }).checked = () -> ProfileDesignSync.own(currentAccount).palette();
+        if (BuiltInFeatures.expressiveSettings() && getUserConfig().getCurrentUser() != null) {
+            link("profileStudio", ProfileStudioEditor.title(),
+                    tr("Обложка, палитра и оформление профиля", "Cover, palette and profile layout"),
+                    R.drawable.msg_customize, this::chooseProfileStudio);
         }
 
         if (getUserConfig().getCurrentUser() != null) {
@@ -319,8 +289,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 });
         link("floatingDockSettings", tr("Настройки dock", "Dock settings"),
                 tr("Кнопки, порядок, размеры и цвета", "Buttons, order, size and colors"), R.drawable.msg_home,
-                () -> app.exteraless.appearance.FloatingDockStudio.open(getParentActivity(), "home", null,
-                        () -> presentFragment(new FloatingDockSettingsActivity())));
+                () -> presentFragment(new FloatingDockSettingsActivity()));
         toggle("materialSettingsListSwitch", tr("Настраиваемый список настроек", "Custom settings list"), R.drawable.msg_reorder,
                 MslConfig::enabled, () -> MslConfig.setBool(MslConfig.KEY_ENABLED, !MslConfig.enabled()));
         link("materialSettingsList", tr("Настройки списка", "List settings"),
@@ -387,6 +356,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 () -> presentFragment(new OpenExteraChatsActivity(OpenExteraChatsActivity.SCREEN_HIDING)));
         toggle("nextChatPreview", tr("Карточка следующего чата", "Next chat preview"), R.drawable.msg_discussion,
                 BuiltInFeatures::nextChatPreview, () -> BuiltInFeatures.setBool(BuiltInFeatures.NEXT_CHAT_PREVIEW, !BuiltInFeatures.nextChatPreview()));
+        toggle("roundRecorderPanel", tr("Новый дизайн видеокружков", "New video message recorder"), R.drawable.msg_media,
+                BuiltInFeatures::roundRecorderPanel,
+                () -> BuiltInFeatures.setBool(BuiltInFeatures.ROUND_RECORDER_PANEL, !BuiltInFeatures.roundRecorderPanel()));
         header("Безлимитные кружки", "Long video messages");
         toggle("longRoundEnabled", tr("Безлимитные кружки", "Long video messages"), R.drawable.msg_media,
                 app.exteraless.camera.LongRoundConfig::enabled,
@@ -806,15 +778,19 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         if (getParentActivity() == null || getUserConfig().getCurrentUser() == null) return;
         final int account = currentAccount;
         final long owner = getUserConfig().getClientUserId();
-        final org.telegram.tgnet.TLRPC.User user = getUserConfig().getCurrentUser();
+        // The controller is the same live peer source that ProfileActivity uses. The stored
+        // account user may still carry an earlier Premium color, pattern or status.
+        final org.telegram.tgnet.TLRPC.User cached = getMessagesController().getUser(owner);
+        final org.telegram.tgnet.TLRPC.User user = cached != null && cached.id == owner
+                ? cached : getUserConfig().getCurrentUser();
+        if (owner <= 0 || user == null || user.id != owner) return;
         final ProfileStudioDraft initial = ProfileStudioSettings.readDraft(account, owner, true,
                 BuiltInFeatures.profileAvatarShape(), AvatarFrameStyle.current(), AvatarPhotoCrop.read());
-        final int actions = (1 << ProfileActionsView.KEY_EDIT_INFO) | (1 << ProfileActionsView.KEY_SET_PHOTO)
-                | (1 << ProfileActionsView.KEY_SETTINGS);
-        final String username = org.telegram.messenger.UserObject.getPublicUsername(user);
+        final int actions = (1 << ProfileActionsView.KEY_EDIT_INFO) | (1 << ProfileActionsView.KEY_SET_PHOTO);
+        final CharSequence subtitle = ProfileStudioEditor.ownProfileSubtitle(account, user, getMessagesController().getUserFull(owner));
         presentFragment(ProfileStudioEditor.create(getResourceProvider(), account, user, true,
-                ProfileDesignSync.own(account).palette() ? null : ExpressiveProfile.userColor(account, user, null), 0,
-                username == null ? tr("Мой профиль", "My profile") : "@" + username,
+                ExpressiveProfile.userColor(account, user, null), 0,
+                subtitle,
                 actions, initial, draft -> {
             if (isFinished || currentAccount != account || getUserConfig().getClientUserId() != owner) return;
             if (!ProfileStudioSettings.writeDraft(account, owner, owner, true, draft)) return;
@@ -825,9 +801,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 BuiltInFeatures.setProfileAvatarPosition(ProfileStudioStyle.position(draft.style()) - 1);
             }
             PublicProfileDesign design = ProfileDesignSync.own(account);
+            boolean paletteChanged = draft.palette() != initial.palette();
+            boolean palette = paletteChanged ? draft.palette() : design.palette();
+            if (paletteChanged) BuiltInFeatures.setBool(BuiltInFeatures.PROFILE_AVATAR_PALETTE, palette);
             ProfileDesignSync.saveStudio(account, owner, new PublicProfileDesign(
                     ProfileStudioStyle.withPosition(draft.style(), BuiltInFeatures.profileAvatarPosition() + 1),
-                    draft.shape(), draft.frame(), draft.crop().encode(), design.palette(), design.hideStar()), ok -> {
+                    draft.shape(), draft.frame(), draft.crop().encode(), palette, design.hideStar()), ok -> {
                         if (!isFinished && currentAccount == account && getUserConfig().getClientUserId() == owner
                                 && SharedLocalPremium.hasGiftSession(account)) {
                             onPublicDesignSynced(ok);
@@ -837,115 +816,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         }));
     }
 
-    private void chooseAvatarShape() {
-        if (getParentActivity() == null) return;
-        showDialog(AvatarShapePicker.create(getParentActivity(), getResourceProvider(), currentAccount,
-                getUserConfig().getCurrentUser(), () -> {
-                    updateRows();
-                    if (listAdapter != null) listAdapter.notifyDataSetChanged();
-                }));
-    }
-
-    private void chooseAvatarFrame() {
-        if (getParentActivity() == null) return;
-        showDialog(AvatarFramePicker.create(getParentActivity(), getResourceProvider(), currentAccount,
-                getUserConfig().getCurrentUser(), this::refreshProfileAppearanceRows));
-    }
-
-    private void chooseAvatarCrop() {
-        if (getParentActivity() == null) return;
-        showDialog(AvatarPhotoCropPicker.create(getParentActivity(), getResourceProvider(), currentAccount,
-                getUserConfig().getCurrentUser(), this::refreshProfileAppearanceRows));
-    }
-
     private void refreshProfileAppearanceRows() {
         updateRows();
         if (listAdapter != null) listAdapter.notifyDataSetChanged();
-    }
-
-    private void chooseAvatarPosition() {
-        if (getParentActivity() == null) return;
-        Context context = getParentActivity();
-        ExpressiveStyle colors = new ExpressiveStyle(getResourceProvider());
-        final int account = currentAccount;
-        final long owner = getUserConfig().getClientUserId();
-        final PublicProfileDesign design = ProfileDesignSync.own(account);
-        final int[] selected = {ProfileStudioStyle.effectivePosition(design.style(), BuiltInFeatures.profileAvatarPosition())};
-        android.widget.LinearLayout column = new android.widget.LinearLayout(context);
-        column.setOrientation(android.widget.LinearLayout.VERTICAL);
-        column.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(8), AndroidUtilities.dp(20), AndroidUtilities.dp(8));
-        View preview = new View(context) {
-            private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-            private final android.graphics.Path portrait = new android.graphics.Path();
-
-            @Override
-            protected void onDraw(android.graphics.Canvas canvas) {
-                super.onDraw(canvas);
-                float w = getWidth(), h = getHeight(), pad = AndroidUtilities.dp(14);
-                paint.setColor(colors.surface);
-                canvas.drawRoundRect(0, 0, w, h, AndroidUtilities.dp(22), AndroidUtilities.dp(22), paint);
-                boolean center = selected[0] == BuiltInFeatures.AVATAR_CENTER;
-                float r = Math.min(AndroidUtilities.dp(center ? 24 : 22), w / 8f);
-                float cx = center ? w / 2f : selected[0] == BuiltInFeatures.AVATAR_LEFT ? pad + r : w - pad - r;
-                float cy = center ? pad + r : h / 2f;
-                paint.setColor(colors.primary);
-                ProfileAvatarShape.write(portrait, design.shape(), cx - r, cy - r, 2 * r, 2 * r, 0f, 0f);
-                canvas.drawPath(portrait, paint);
-                paint.setColor(ExpressiveStyle.ink(colors.primary));
-                canvas.drawCircle(cx, cy - r * .26f, r * .22f, paint);
-                canvas.drawOval(cx - r * .43f, cy + r * .03f, cx + r * .43f, cy + r * .48f, paint);
-                float left = center ? 0 : selected[0] == BuiltInFeatures.AVATAR_LEFT ? cx + r + pad : pad;
-                float right = center ? w : selected[0] == BuiltInFeatures.AVATAR_LEFT ? w - pad : cx - r - pad;
-                float nameWidth = Math.max(0, Math.min(AndroidUtilities.dp(100), right - left));
-                float lineX = center ? (w - nameWidth) / 2f : left;
-                float y = center ? cy + r + AndroidUtilities.dp(12) : cy - AndroidUtilities.dp(10);
-                float lineH = AndroidUtilities.dp(8);
-                paint.setColor(colors.text);
-                canvas.drawRoundRect(lineX, y, lineX + nameWidth, y + lineH, lineH / 2f, lineH / 2f, paint);
-                float statusWidth = nameWidth * .66f;
-                float statusX = center ? (w - statusWidth) / 2f : lineX;
-                y += AndroidUtilities.dp(16);
-                paint.setColor(colors.secondary);
-                canvas.drawRoundRect(statusX, y, statusX + statusWidth, y + lineH * .75f, lineH / 2f, lineH / 2f, paint);
-            }
-        };
-        preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        column.addView(preview, new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(120)));
-        android.widget.RadioGroup choices = new android.widget.RadioGroup(context);
-        choices.setOrientation(android.widget.RadioGroup.VERTICAL);
-        String[] names = avatarPositionNames();
-        for (int i = 0; i < names.length; i++) {
-            android.widget.RadioButton button = new android.widget.RadioButton(context);
-            button.setId(View.generateViewId());
-            button.setText(names[i]);
-            button.setTextColor(colors.text);
-            button.setButtonTintList(android.content.res.ColorStateList.valueOf(colors.primary));
-            button.setMinHeight(AndroidUtilities.dp(48));
-            choices.addView(button);
-            if (i == selected[0]) choices.check(button.getId());
-        }
-        choices.setOnCheckedChangeListener((group, id) -> {
-            for (int i = 0; i < group.getChildCount(); i++) {
-                if (group.getChildAt(i).getId() == id) {
-                    selected[0] = i;
-                    preview.invalidate();
-                    break;
-                }
-            }
-        });
-        column.addView(choices);
-        showDialog(new org.telegram.ui.ActionBar.AlertDialog.Builder(context, getResourceProvider())
-                .setTitle(tr("Расположение аватара", "Avatar position"))
-                .setView(column)
-                .setNegativeButton(org.telegram.messenger.LocaleController.getString(R.string.Cancel), null)
-                .setPositiveButton(org.telegram.messenger.LocaleController.getString(R.string.ApplyTheme), (d, which) -> {
-                    if (owner <= 0 || currentAccount != account || getUserConfig().getClientUserId() != owner
-                            || ProfileStudioStyle.effectivePosition(ProfileDesignSync.own(account).style(), BuiltInFeatures.profileAvatarPosition()) == selected[0]) return;
-                    BuiltInFeatures.setProfileAvatarPosition(selected[0]);
-                    ProfileDesignSync.editOwn(account, owner, current -> current.withStyle(ProfileStudioStyle.withPosition(current.style(), selected[0] + 1)));
-                    updateRows();
-                    if (listAdapter != null) listAdapter.notifyDataSetChanged();
-                }).create());
     }
 
     private void chooseCardSize() {
@@ -1178,6 +1051,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private static HashMap<Integer, String> legacySearchOffsets(HashMap<Integer, String> actual, String[][] groups) {
         HashMap<Integer, String> stable = new HashMap<>();
         HashSet<String> remaining = new HashSet<>(actual.values());
+        HashSet<String> retiredSlots = new HashSet<>();
+        if (remaining.contains("profileStudio")) {
+            for (String key : new String[]{"centeredProfile", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette"}) {
+                if (remaining.add(key)) retiredSlots.add(key);
+            }
+        }
         int offset = 1;
         for (String[] group : groups) {
             boolean first = true;
@@ -1188,7 +1067,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 stable.put(offset++, key);
             }
         }
-        // The shape row appears beside avatar position, but its search ID follows all previous rows.
+        // Avatar search slots follow the legacy rows; keep retired slots reserved.
         String[] avatarRows = {"profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette", "profileStudio"};
         ArrayList<String> avatarRowsPresent = new ArrayList<>();
         for (String key : avatarRows) if (remaining.remove(key)) avatarRowsPresent.add(key);
@@ -1216,7 +1095,19 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         }
         if (dockSearchOnlyPresent) stable.put(offset++, "dialogsDockSearchOnly");
         if (settingsCardCollapsePresent) stable.put(offset, "settingsCardCollapse");
+        stable.entrySet().removeIf(entry -> retiredSlots.contains(entry.getValue()));
         return stable;
+    }
+
+    @Override
+    protected String resolveRowKey(String key) {
+        if (key != null && page == PAGE_INTERFACE
+                && super.resolveRowKey("profileStudio") != null) {
+            for (String moved : new String[]{"centeredProfile", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette"}) {
+                if (moved.equalsIgnoreCase(key)) return "profileStudio";
+            }
+        }
+        return super.resolveRowKey(key);
     }
 
     /** Resolve before presentation so a link needs only one navigation transition. */

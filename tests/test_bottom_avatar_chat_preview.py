@@ -64,6 +64,80 @@ class BottomAvatarChatPreviewTest(unittest.TestCase):
         self.assertIn("return super.dispatchTouchEvent(ev) || ev.getY() >= bottomPreviewSheetTop()", LAYOUT)
         self.assertIn("setBackground(null)", java_block(POPUP, "public void setBottomChatPreview()"))
 
+    def test_preview_blur_has_terminal_cleanup_independent_of_spring_direction(self):
+        main_tabs = (UI / "MainTabsActivity.java").read_text()
+        self.assertIn("onParentBecomeFullyVisible()", java_block(main_tabs, "public void onBecomeFullyVisible()"))
+        for signature in ("public void onParentBecomeFullyVisible()", "public void onBecomeFullyVisible()", "public void onResume()"):
+            self.assertIn("clearPreviewBlurWhenIdle();", java_block(DIALOGS, signature))
+        self.assertIn("preview ? MathUtils.clamp(springProgress, 0f, 1f) : springProgress", LAYOUT)
+        self.assertIn("newFragment.onTransitionAnimationProgress(true, callbackProgress)", LAYOUT)
+        self.assertIn("oldFragment.onTransitionAnimationProgress(false, callbackProgress)", LAYOUT)
+        self.assertEqual(java_block(DIALOGS, "public boolean showChatPreview(DialogCell cell, boolean avatarPreview)").count("if (!shown) clearPreviewBlurWhenIdle();"), 2)
+
+    @unittest.skipUnless(shutil.which("java"), "JDK required")
+    def test_preview_overlay_released_even_without_child_animation_end(self):
+        methods = "\n".join(java_block(DIALOGS, signature) for signature in (
+            "public void onParentBecomeFullyVisible()", "private void clearPreviewBlurWhenIdle()",
+            "private void clearPreviewBlur()",
+        ))
+        harness = """
+class PreviewBlurTest {
+    interface Delegate { void onParentBecomeFullyVisible(); }
+    static class View {
+        static final int VISIBLE = 0, GONE = 8;
+        int visibility = VISIBLE;
+        Object background = new Object();
+        float alpha = 1f;
+        int getVisibility() { return visibility; }
+        void setVisibility(int value) { visibility = value; }
+        void setBackground(Object value) { background = value; }
+        void setAlpha(float value) { alpha = value; }
+    }
+    static class Layout {
+        boolean preview;
+        boolean isInPreviewMode() { return preview; }
+    }
+    static class Dialogs implements Delegate {
+        View blurredView = new View();
+        Layout parentLayout = new Layout();
+        int dockUpdates;
+        void checkUi_mainTabsVisible() { dockUpdates++; }
+        // METHODS
+    }
+    public static void main(String[] args) {
+        Dialogs d = new Dialogs();
+        d.parentLayout.preview = true;
+        d.onParentBecomeFullyVisible();
+        assert d.blurredView.visibility == View.VISIBLE;
+        assert d.blurredView.background != null;
+        assert d.dockUpdates == 0;
+        // Same parent tab stayed resumed and skipped the child animation end.
+        d.parentLayout.preview = false;
+        d.onParentBecomeFullyVisible();
+        assert d.blurredView.visibility == View.GONE;
+        assert d.blurredView.background == null;
+        assert d.blurredView.alpha == 0f;
+        assert d.dockUpdates == 1;
+        d.onParentBecomeFullyVisible();
+        assert d.dockUpdates == 1;
+        d.blurredView = new View();
+        d.onParentBecomeFullyVisible();
+        assert d.blurredView.visibility == View.GONE && d.dockUpdates == 2;
+        d.blurredView = new View();
+        d.parentLayout = null;
+        d.onParentBecomeFullyVisible();
+        assert d.blurredView.visibility == View.GONE && d.dockUpdates == 3;
+        d.blurredView = null;
+        d.onParentBecomeFullyVisible();
+        assert d.dockUpdates == 3;
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "PreviewBlurTest.java"
+            path.write_text(harness.replace("// METHODS", methods))
+            subprocess.run(["java", "-ea", str(path)], check=True)
+
     @unittest.skipUnless(shutil.which("java"), "JDK required")
     def test_action_tile_grouping_at_all_counts_and_accessible_widths(self):
         methods = "\n".join(java_block(POPUP, signature) for signature in (

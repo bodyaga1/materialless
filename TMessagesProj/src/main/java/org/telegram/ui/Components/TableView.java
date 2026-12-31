@@ -23,11 +23,13 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TableLayout;
 import android.widget.TableRow;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
@@ -75,12 +77,190 @@ public class TableView extends TableLayout implements Theme.Colorable {
         setColumnStretchable(1, true);
     }
 
+    // Only the gift detail sheet opts into this layout; wallet and all other tables stay native.
+    private boolean giftCards;
+    private static final int GRID_ATTRIBUTES = 3, GRID_PAIR = 2;
+
+    public void setGiftCards(boolean cards) {
+        if (giftCards == cards) return;
+        giftCards = cards;
+        requestLayout();
+        invalidate();
+    }
+
+    public TableRow createRow() {
+        return giftCards ? new GiftCardRow(getContext()) : new TableRow(getContext());
+    }
+
+    private int giftGridKind(View row) {
+        if (!(row instanceof TableRow) || ((TableRow) row).getChildCount() != 2
+                || !(((TableRow) row).getChildAt(0) instanceof TableRowTitle)) return 0;
+        CharSequence title = ((TableRowTitle) ((TableRow) row).getChildAt(0)).getText();
+        if (TextUtils.equals(title, getString(R.string.Gift2AttributeModel))
+                || TextUtils.equals(title, getString(R.string.Gift2AttributeSymbol))
+                || TextUtils.equals(title, getString(R.string.Gift2AttributeBackdrop))) return GRID_ATTRIBUTES;
+        if (TextUtils.equals(title, getString(R.string.StarsTransactionDate))
+                || TextUtils.equals(title, getString(R.string.Gift2Value))
+                || TextUtils.equals(title, getString(R.string.Gift2Quantity))
+                || TextUtils.equals(title, getString(R.string.GiftValue2))) return GRID_PAIR;
+        return 0;
+    }
+
+    private int columnsFor(int index, int width) {
+        int kind = giftGridKind(getChildAt(index));
+        if (kind == 0 || !giftCards || getResources().getConfiguration().fontScale > 1.25f
+                || width < dp(kind == GRID_ATTRIBUTES ? 300 : 250)) return 1;
+        int n = 1;
+        while (n < kind && index + n < getChildCount()
+                && getChildAt(index + n).getVisibility() != GONE && giftGridKind(getChildAt(index + n)) == kind) n++;
+        return n;
+    }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        if (!giftCards || MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED) {
+            super.onMeasure(widthSpec, heightSpec);
+            return;
+        }
+        final int width = MeasureSpec.getSize(widthSpec), gap = dp(6);
+        int height = 0;
+        for (int i = 0; i < getChildCount();) {
+            if (getChildAt(i).getVisibility() == GONE) { i++; continue; }
+            int columns = columnsFor(i, width);
+            int rowHeight = 0;
+            final int contentWidth = Math.max(0, width - gap * (columns - 1));
+            for (int j = 0; j < columns; j++) {
+                View row = getChildAt(i + j);
+                if (row instanceof GiftCardRow) ((GiftCardRow) row).stacked = columns > 1;
+                int cardWidth = contentWidth * (j + 1) / columns - contentWidth * j / columns;
+                row.measure(MeasureSpec.makeMeasureSpec(cardWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                rowHeight = Math.max(rowHeight, row.getMeasuredHeight());
+            }
+            for (int j = 0; j < columns; j++) {
+                View row = getChildAt(i + j);
+                if (row.getMeasuredHeight() != rowHeight) {
+                    row.measure(MeasureSpec.makeMeasureSpec(row.getMeasuredWidth(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(rowHeight, MeasureSpec.EXACTLY));
+                }
+            }
+            height += rowHeight + gap;
+            i += columns;
+        }
+        setMeasuredDimension(width, resolveSize(Math.max(0, height - gap), heightSpec));
+    }
+
+    private void layoutGiftCards(int width) {
+        final int gap = dp(6);
+        int y = 0;
+        for (int i = 0; i < getChildCount();) {
+            if (getChildAt(i).getVisibility() == GONE) { i++; continue; }
+            int columns = columnsFor(i, width);
+            int x = 0, height = 0;
+            for (int j = 0; j < columns; j++) {
+                View row = getChildAt(i + j);
+                int w = row.getMeasuredWidth();
+                int left = LocaleController.isRTL ? width - x - w : x;
+                row.layout(left, y, left + w, y + row.getMeasuredHeight());
+                x += w + gap;
+                height = Math.max(height, row.getMeasuredHeight());
+            }
+            y += height + gap;
+            i += columns;
+        }
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        if (giftCards) {
+            final int bg = Theme.getColor(Theme.key_dialogBackground, resourcesProvider);
+            final int text = Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider);
+            final int color = ColorUtils.blendARGB(bg, text, .075f);
+            backgroundPaint.setColor(color);
+            backgroundPaint.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < getChildCount(); i++) {
+                View row = getChildAt(i);
+                if (row.getVisibility() == VISIBLE) {
+                    canvas.drawRoundRect(row.getLeft(), row.getTop(), row.getRight(), row.getBottom(), dp(20), dp(20), backgroundPaint);
+                }
+            }
+        }
+        super.dispatchDraw(canvas);
+    }
+
+    // Preserve the real TableRow and its child indices: callers update counters,
+    // emoji statuses, rarity spans and prices on these exact existing views.
+    private class GiftCardRow extends TableRow {
+        boolean stacked;
+        GiftCardRow(Context context) { super(context); }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            if (!giftCards || getChildCount() < 1 || getChildCount() > 2) {
+                super.onMeasure(widthSpec, heightSpec);
+                return;
+            }
+            int width = MeasureSpec.getSize(widthSpec);
+            int unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            if (getChildCount() == 1) {
+                getChildAt(0).measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), unspecified);
+                setMeasuredDimension(width, resolveSize(Math.max(dp(44), getChildAt(0).getMeasuredHeight()), heightSpec));
+                return;
+            }
+            View title = getChildAt(0), value = getChildAt(1);
+            // Keep card titles smaller and give the actual interactive value all available space.
+            if (title instanceof TableRowTitle) ((TableRowTitle) title).configureGiftCard(stacked);
+            if (value instanceof TableRowContent && ((TableRowContent) value).getChildCount() == 1) {
+                View valueText = ((TableRowContent) value).getChildAt(0);
+                if (valueText instanceof TextView && giftGridKind(this) != 0) {
+                    ((TextView) valueText).setGravity(stacked ? Gravity.CENTER : Gravity.START);
+                }
+            }
+            if (stacked) {
+                title.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), unspecified);
+                value.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), unspecified);
+                setMeasuredDimension(width, resolveSize(Math.max(dp(62), title.getMeasuredHeight() + value.getMeasuredHeight()), heightSpec));
+            } else {
+                title.measure(MeasureSpec.makeMeasureSpec(Math.max(0, width * 34 / 100), MeasureSpec.AT_MOST), unspecified);
+                value.measure(MeasureSpec.makeMeasureSpec(Math.max(0, width - title.getMeasuredWidth()), MeasureSpec.EXACTLY), unspecified);
+                setMeasuredDimension(width, resolveSize(Math.max(dp(44), Math.max(title.getMeasuredHeight(), value.getMeasuredHeight())), heightSpec));
+            }
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            if (!giftCards || getChildCount() < 1 || getChildCount() > 2) {
+                super.onLayout(changed, l, t, r, b);
+                return;
+            }
+            int width = r - l, height = b - t;
+            if (getChildCount() == 1) {
+                View child = getChildAt(0);
+                int y = (height - child.getMeasuredHeight()) / 2;
+                child.layout(0, y, width, y + child.getMeasuredHeight());
+                return;
+            }
+            View title = getChildAt(0), value = getChildAt(1);
+            if (stacked) {
+                int y = (height - title.getMeasuredHeight() - value.getMeasuredHeight()) / 2;
+                title.layout(0, y, width, y + title.getMeasuredHeight());
+                y += title.getMeasuredHeight();
+                value.layout(0, y, width, y + value.getMeasuredHeight());
+            } else {
+                int titleWidth = title.getMeasuredWidth();
+                int titleLeft = LocaleController.isRTL ? width - titleWidth : 0;
+                int valueLeft = LocaleController.isRTL ? 0 : titleWidth;
+                int ty = (height - title.getMeasuredHeight()) / 2, vy = (height - value.getMeasuredHeight()) / 2;
+                title.layout(titleLeft, ty, titleLeft + titleWidth, ty + title.getMeasuredHeight());
+                value.layout(valueLeft, vy, valueLeft + value.getMeasuredWidth(), vy + value.getMeasuredHeight());
+            }
+        }
+    }
+
     public void clear() {
         removeAllViews();
     }
 
     public TableRow addRow(CharSequence title, View content) {
-        TableRow row = new TableRow(getContext());
+        TableRow row = createRow();
         TableRow.LayoutParams lp;
         lp = new TableRow.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
         row.addView(new TableRowTitle(this, title), lp);
@@ -91,7 +271,7 @@ public class TableView extends TableLayout implements Theme.Colorable {
     }
 
     public TableRow addRowUnpadded(CharSequence title, View content) {
-        TableRow row = new TableRow(getContext());
+        TableRow row = createRow();
         TableRow.LayoutParams lp;
         lp = new TableRow.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
         row.addView(new TableRowTitle(this, title), lp);
@@ -423,7 +603,7 @@ public class TableView extends TableLayout implements Theme.Colorable {
         textView.setText(Emoji.replaceEmoji(text, textView.getPaint().getFontMetricsInt(), false));
         NotificationCenter.listenEmojiLoading(textView);
 
-        TableRow row = new TableRow(getContext());
+        TableRow row = createRow();
         TableRow.LayoutParams lp;
         lp = new TableRow.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
         TableRowTitle tableRowTitle = new TableRowTitle(this, title);
@@ -453,12 +633,15 @@ public class TableView extends TableLayout implements Theme.Colorable {
         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         final SpannableStringBuilder ssb = new SpannableStringBuilder(Emoji.replaceEmoji(text, textView.getPaint().getFontMetricsInt(), false));
         if (buttonText != null) {
-            ssb.append(" ").append(ButtonSpan.make(buttonText, buttonOnClick, resourcesProvider, buttonColor));
+            final boolean attribute = giftCards && (TextUtils.equals(title, getString(R.string.Gift2AttributeModel))
+                    || TextUtils.equals(title, getString(R.string.Gift2AttributeSymbol))
+                    || TextUtils.equals(title, getString(R.string.Gift2AttributeBackdrop)));
+            ssb.append(attribute ? "\n" : " ").append(ButtonSpan.make(buttonText, buttonOnClick, resourcesProvider, buttonColor));
         }
         textView.setText(ssb);
         NotificationCenter.listenEmojiLoading(textView);
 
-        final TableRow row = new TableRow(getContext());
+        final TableRow row = createRow();
         TableRow.LayoutParams lp;
         lp = new TableRow.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
         row.addView(new TableRowTitle(this, title), lp);
@@ -479,7 +662,7 @@ public class TableView extends TableLayout implements Theme.Colorable {
         NotificationCenter.listenEmojiLoading(textView);
         textView.setPadding(dp(12.66f), dp(9.33f), dp(12.66f), dp(9.33f));
 
-        final TableRow row = new TableRow(getContext());
+        final TableRow row = createRow();
         TableRow.LayoutParams lp;
         lp = new TableRow.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
         lp.span = 2;
@@ -500,11 +683,24 @@ public class TableView extends TableLayout implements Theme.Colorable {
         textView.setText(text);
         NotificationCenter.listenEmojiLoading(textView);
 
-        TableRow row = new TableRow(getContext());
+        TableRow row = createRow();
         TableRow.LayoutParams lp;
         lp = new TableRow.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
         lp.span = 2;
-        row.addView(new TableRowFullContent(this, textView), lp);
+        if (giftCards) {
+            LinearLayout content = new LinearLayout(getContext());
+            content.setOrientation(LinearLayout.VERTICAL);
+            TextView label = new TextView(getContext());
+            label.setText(getString(R.string.Message));
+            label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
+            label.setTypeface(AndroidUtilities.bold());
+            ThemeBind.textColor(label, Theme.key_dialogTextGray2, resourcesProvider);
+            content.addView(label, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 4));
+            content.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            row.addView(new TableRowFullContent(this, content), lp);
+        } else {
+            row.addView(new TableRowFullContent(this, textView), lp);
+        }
         addView(row);
     }
 
@@ -525,6 +721,31 @@ public class TableView extends TableLayout implements Theme.Colorable {
             setText(title);
         }
 
+        private boolean giftCardConfigured, giftCardStacked;
+        private void configureGiftCard(boolean stacked) {
+            if (giftCardConfigured && giftCardStacked == stacked) return;
+            giftCardConfigured = true;
+            giftCardStacked = stacked;
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
+            setGravity(stacked ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
+            setPadding(dp(12), dp(stacked ? 10 : 9), dp(stacked ? 12 : 4), dp(stacked ? 0 : 9));
+            ThemeBind.textColor(this, Theme.key_dialogTextGray2, resourcesProvider);
+            int icon = 0;
+            if (stacked) {
+                if (TextUtils.equals(getText(), getString(R.string.Gift2AttributeModel))) icon = R.drawable.msg_sticker;
+                else if (TextUtils.equals(getText(), getString(R.string.Gift2AttributeSymbol))) icon = R.drawable.msg_photo_sticker;
+                else if (TextUtils.equals(getText(), getString(R.string.Gift2AttributeBackdrop))) icon = R.drawable.msg_background;
+                else if (TextUtils.equals(getText(), getString(R.string.StarsTransactionDate))) icon = R.drawable.msg_calendar;
+            }
+            Drawable d = icon == 0 ? null : getResources().getDrawable(icon, getContext().getTheme()).mutate();
+            if (d != null) {
+                d.setBounds(0, 0, dp(22), dp(22));
+                d.setColorFilter(Theme.getColor(Theme.key_dialogTextGray2, resourcesProvider), PorterDuff.Mode.SRC_IN);
+            }
+            setCompoundDrawables(null, d, null, null);
+            setCompoundDrawablePadding(dp(4));
+        }
+
         private boolean first, last;
 
         public void setFirstLast(boolean first, boolean last) {
@@ -537,6 +758,10 @@ public class TableView extends TableLayout implements Theme.Colorable {
 
         @Override
         protected void onDraw(Canvas canvas) {
+            if (table.giftCards) {
+                super.onDraw(canvas);
+                return;
+            }
             if (first || last) {
                 final float r = dp(10);
                 table.radii[0] = table.radii[1] = first ? r : 0; // top left
@@ -594,6 +819,10 @@ public class TableView extends TableLayout implements Theme.Colorable {
 
         @Override
         protected void onDraw(Canvas canvas) {
+            if (table.giftCards) {
+                super.onDraw(canvas);
+                return;
+            }
             if (first || last) {
                 final float r = dp(10);
                 table.radii[0] = table.radii[1] = first ? r : 0; // top left
@@ -655,6 +884,10 @@ public class TableView extends TableLayout implements Theme.Colorable {
 
         @Override
         protected void onDraw(Canvas canvas) {
+            if (table.giftCards) {
+                super.onDraw(canvas);
+                return;
+            }
             if (first || last) {
                 final float r = dp(10);
                 table.radii[0] = table.radii[1] = first && left ? r : 0; // top left
@@ -724,6 +957,10 @@ public class TableView extends TableLayout implements Theme.Colorable {
 
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        if (giftCards) {
+            layoutGiftCards(r - l);
+            return;
+        }
         super.onLayout(changed, l, t, r, b);
 
         borderPaint.setStyle(Paint.Style.STROKE);

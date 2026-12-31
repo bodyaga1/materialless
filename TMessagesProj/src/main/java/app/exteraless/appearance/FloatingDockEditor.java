@@ -23,7 +23,11 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.SectionsScrollView;
 import org.telegram.ui.LaunchActivity;
 
 import java.util.ArrayList;
@@ -36,7 +40,7 @@ public final class FloatingDockEditor {
     private final Theme.ResourcesProvider rp;
     private final boolean ru = FloatingDockConfig.isRu();
 
-    private Dialog dialog;
+    private BaseFragment owner;
     private ScrollView scroll;
     private LinearLayout cardMain, cardOrder, cardPresets, cardLabels;
     private final ArrayList<LinearLayout> rows = new ArrayList<>();
@@ -47,7 +51,6 @@ public final class FloatingDockEditor {
 
     // палитра
     private int cPage, cCard, cText, cSub, cChip, cInd, cOnInd, cBar, cUnsel;
-    private boolean cDark;
 
     private FloatingDockEditor(Context ctx, Theme.ResourcesProvider rp) {
         this.ctx = ctx;
@@ -57,13 +60,6 @@ public final class FloatingDockEditor {
     private static Context activityContext(Context fallback) {
         LaunchActivity act = LaunchActivity.instance;
         return act != null && !act.isFinishing() && !act.isDestroyed() ? act : fallback;
-    }
-
-    public static void show(Context context, Theme.ResourcesProvider rp) {
-        try {
-            new FloatingDockEditor(activityContext(context), rp).showEditor();
-        } catch (Throwable ignore) {
-        }
     }
 
     public static void showShapePicker(Context context, Theme.ResourcesProvider rp, Runnable onChanged) {
@@ -114,7 +110,6 @@ public final class FloatingDockEditor {
         cOnInd = FloatingDockStyle.readable(c.sel, cInd);
         cBar = c.bar;
         cUnsel = c.unsel;
-        cDark = FloatingDockStyle.lum(cCard) < 128;
     }
 
     private void toast(String s) {
@@ -125,82 +120,84 @@ public final class FloatingDockEditor {
     }
 
     // ---------------------------------------------------------------- редактор
-    private void showEditor() {
-        sel = new ArrayList<>(FloatingDockConfig.enabledKeys());
-        loadColors();
-        Dialog dlg = new Dialog(ctx, android.R.style.Theme_Black_NoTitleBar);
-        dialog = dlg;
-        dlg.setContentView(buildUi());
-        dlg.setCancelable(true);
-        dlg.setCanceledOnTouchOutside(true);
-        Window w = dlg.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(cPage));
-            try {
-                w.setStatusBarColor(cPage);
-                w.setNavigationBarColor(cPage);
-                if (!cDark) {
-                    w.getDecorView().setSystemUiVisibility(0x2000 | 0x10);
+    /** The button editor is a regular Telegram fragment, including the native back gesture. */
+    public static final class ButtonsActivity extends BaseFragment {
+        private FloatingDockEditor editor;
+
+        @Override public boolean isSupportEdgeToEdge() { return true; }
+        @Override protected int getSettingsHeaderGap() { return 6; }
+
+        @Override public View createView(Context context) {
+            actionBar.setBackButtonImage(R.drawable.ic_ab_back);
+            actionBar.setTitle(FloatingDockConfig.tr("Кнопки и порядок", "Buttons and order"));
+            actionBar.createMenu().addItem(1, R.drawable.msg_reset, getResourceProvider())
+                    .setContentDescription(FloatingDockConfig.tr("Сбросить кнопки", "Reset buttons"));
+            actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+                @Override public void onItemClick(int id) {
+                    if (id == -1) finishFragment();
+                    else if (id == 1 && editor != null) {
+                        editor.setSel(new ArrayList<>(FloatingDockConfig.DEFAULT_KEYS));
+                        editor.toast(editor.tr("Кнопки сброшены", "Buttons reset"));
+                    }
                 }
-            } catch (Throwable ignore) {
+            });
+            editor = new FloatingDockEditor(context, getResourceProvider());
+            editor.owner = this;
+            editor.sel = new ArrayList<>(FloatingDockConfig.enabledKeys());
+            editor.loadColors();
+            fragmentView = editor.buildUi();
+            applyStandaloneSettingsHeader(editor.scroll);
+            editor.render();
+            return fragmentView;
+        }
+
+        @Override public void onResume() {
+            super.onResume();
+            if (editor != null) {
+                editor.sel = new ArrayList<>(FloatingDockConfig.enabledKeys());
+                editor.loadColors();
+                editor.render();
             }
         }
-        dlg.setOnDismissListener(d -> {
-            dialog = null;
-            dragIndex = -1;
-            scroll.removeCallbacks(refresh);
-            rows.clear();
-        });
-        render();
-        dlg.show();
-        if (w != null) {
-            w.setLayout(-1, -1);
+
+        private void disposeEditor() {
+            if (editor == null) return;
+            editor.scroll.removeCallbacks(editor.refresh);
+            editor.dragIndex = -1;
+            editor.rows.clear();
+            editor.scroll = null;
+            editor.owner = null;
+            editor = null;
+        }
+
+        @Override public void clearViews() {
+            disposeEditor();
+            super.clearViews();
+        }
+
+        @Override public void onFragmentDestroy() {
+            disposeEditor();
+            super.onFragmentDestroy();
         }
     }
 
     private View buildUi() {
-        LinearLayout root = new LinearLayout(ctx);
-        root.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout root = new FrameLayout(ctx);
         root.setBackgroundColor(cPage);
-
-        LinearLayout top = new LinearLayout(ctx);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(8), dp(6), dp(8), dp(4));
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            return insets;
-        });
-        FrameLayout back = new FrameLayout(ctx);
-        back.addView(headerIcon(R.drawable.ic_ab_back, cText), new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
-        back.setContentDescription(tr("Назад", "Back"));
-        FloatingDockStyle.touchFeedback(back, cText, dp(24), true);
-        back.setOnClickListener(v -> dismiss());
-        top.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView title = text(tr("Настроить панель", "Customize the dock"), 20, cText, true);
-        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        FrameLayout reset = new FrameLayout(ctx);
-        reset.addView(headerIcon(R.drawable.msg_reset, cSub), new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
-        FloatingDockStyle.touchFeedback(reset, cText, dp(24), true);
-        reset.setContentDescription(tr("Сбросить кнопки", "Reset buttons"));
-        reset.setOnClickListener(v -> {
-            setSel(new ArrayList<>(FloatingDockConfig.DEFAULT_KEYS));
-            toast(tr("Кнопки сброшены", "Buttons reset"));
-        });
-        top.addView(reset, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        root.addView(top, new LinearLayout.LayoutParams(-1, -2));
-
-        scroll = new ScrollView(ctx);
         LinearLayout content = new LinearLayout(ctx);
         content.setOrientation(LinearLayout.VERTICAL);
+        SectionsScrollView sections = new SectionsScrollView(ctx, content, rp);
+        sections.setDrawBackground(false);
+        sections.setDrawSectionSurfaces(false);
+        sections.setDrawSectionCorners(false);
+        scroll = sections;
         content.setPadding(dp(12), dp(4), dp(12), dp(24));
         cardMain = card(content);
         cardOrder = card(content);
         cardPresets = card(content);
         cardLabels = card(content);
         scroll.addView(content, new FrameLayout.LayoutParams(-1, -2));
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         return root;
     }
 
@@ -215,19 +212,8 @@ public final class FloatingDockEditor {
         return c;
     }
 
-    private void dismiss() {
-        Dialog d = dialog;
-        dialog = null;
-        if (d != null) {
-            try {
-                d.dismiss();
-            } catch (Throwable ignore) {
-            }
-        }
-    }
-
     private void render() {
-        if (dialog == null) {
+        if (scroll == null) {
             return;
         }
         renderMain();
@@ -237,7 +223,7 @@ public final class FloatingDockEditor {
     }
 
     private void renderLater() {
-        if (scroll != null && dialog != null) {
+        if (scroll != null) {
             scroll.removeCallbacks(refresh);
             scroll.post(refresh);
         }
@@ -448,16 +434,16 @@ public final class FloatingDockEditor {
     }
 
     private void choosePosition(int index) {
-        if (dialog == null || index < 0 || index >= sel.size()) return;
+        if (scroll == null || index < 0 || index >= sel.size()) return;
         String[] positions = new String[sel.size()];
         for (int j = 0; j < positions.length; j++) positions[j] = (j + 1) + ". " + FloatingDockConfig.label(sel.get(j));
-        new android.app.AlertDialog.Builder(ctx, cDark ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert)
+        if (owner != null) owner.showDialog(new AlertDialog.Builder(ctx, rp)
                 .setTitle(tr("Переместить на позицию", "Move to position"))
-                .setItems(positions, (d, target) -> move(index, target)).show();
+                .setItems(positions, (d, target) -> move(index, target)).create());
     }
 
     private void move(int from, int target) {
-        if (dialog == null || from == target || from < 0 || target < 0 || Math.max(from, target) >= sel.size()) return;
+        if (scroll == null || from == target || from < 0 || target < 0 || Math.max(from, target) >= sel.size()) return;
         ArrayList<String> next = new ArrayList<>(sel);
         next.add(target, next.remove(from));
         setSel(next);
@@ -466,7 +452,7 @@ public final class FloatingDockEditor {
     private boolean onHandle(View handle, int i, MotionEvent ev) {
         int act = ev.getActionMasked();
         int n = rows.size();
-        if (dialog == null || i < 0 || i >= n || n != sel.size()) return false;
+        if (scroll == null || i < 0 || i >= n || n != sel.size()) return false;
         float h = rowH;
         if (act == MotionEvent.ACTION_DOWN) {
             dragIndex = i;
@@ -797,10 +783,4 @@ public final class FloatingDockEditor {
         caption.setText(FloatingDockIcons.shapeLabel(selected) + " · " + FloatingDockConfig.num("search_size") + " dp");
     }
 
-    private ImageView headerIcon(int resource, int color) {
-        ImageView icon = new ImageView(ctx);
-        icon.setImageDrawable(ctx.getResources().getDrawable(resource, ctx.getTheme()).mutate());
-        icon.setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
-        return icon;
-    }
 }

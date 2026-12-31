@@ -19,6 +19,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -44,6 +45,7 @@ import static app.exteraless.appearance.FloatingDockConfig.tr;
 
 /** Only verified, actually owned seals enter the public collection. */
 public final class SealCollectionActivity extends BaseFragment {
+    private static final int MENU_REFRESH = 104;
     private final long owner;
     private LinearLayout content;
     private ExpressiveStyle colors;
@@ -52,7 +54,8 @@ public final class SealCollectionActivity extends BaseFragment {
     private boolean shownShowcaseReady;
     private boolean shownShowcaseEditable;
     private SealShowcases.Choice shownShowcase;
-    private ImageView refreshButton;
+    private ActionBarMenuItem refreshButton;
+    private boolean shownNameHidden, shownNameVisibilitySupported, shownNamesReady;
     private TextView refreshStatus, countLabel, slotLabel, emptyLabel;
     private final Runnable refreshListener = this::updateRefreshUi;
     private SealTransferUi transferUi;
@@ -103,8 +106,13 @@ public final class SealCollectionActivity extends BaseFragment {
         colors = new ExpressiveStyle(getResourceProvider());
         actionBar.setTitle(tr("Коллекция", "Collection"));
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        refreshButton = actionBar.createMenu().addItem(MENU_REFRESH, R.drawable.msg_retry, getResourceProvider());
+        refreshButton.setContentDescription(tr("Обновить витрину", "Refresh showcase"));
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
-            @Override public void onItemClick(int id) { if (id == -1) finishFragment(); }
+            @Override public void onItemClick(int id) {
+                if (id == -1) finishFragment();
+                else if (id == MENU_REFRESH && SealShowcases.state() != SealShowcases.State.LOADING) refreshCollection();
+            }
         });
         // Match the native materialless settings host: the root owns the
         // edge-to-edge surface and the glass helper applies the header inset once.
@@ -140,7 +148,10 @@ public final class SealCollectionActivity extends BaseFragment {
         TLRPC.User peer = peer();
         List<SupporterBadge> collection = peer == null ? java.util.Collections.emptyList()
                 : own() ? BadgesRepository.INSTANCE.collectionOf(owner) : BadgesRepository.INSTANCE.showcaseOf(owner);
-        SupporterBadge main = peer == null || !own() ? null : BadgesRepository.INSTANCE.firstCollectible(owner);
+        SupporterBadge main = peer == null || !own() ? null : BadgesRepository.INSTANCE.preferredCollectible(owner);
+        boolean nameHidden = SealPreferences.nameHidden(owner);
+        boolean nameVisibilitySupported = SealPreferences.nameVisibilitySupported();
+        boolean namesReady = SealPreferences.namesReady();
         SealShowcases.Choice showcaseChoice = SealShowcases.choice(owner);
         boolean showcaseReady = SealShowcases.ready();
         boolean showcaseEditable = SealShowcases.editable();
@@ -150,10 +161,14 @@ public final class SealCollectionActivity extends BaseFragment {
         if (!force && collection.equals(shown) && Objects.equals(main, shownMain) && profile.equals(shownProfile)
                 && campaignState == shownCampaignState && transferReady == shownTransferReady
                 && shownShowcaseReady == showcaseReady && shownShowcaseEditable == showcaseEditable
+                && shownNameHidden == nameHidden && shownNameVisibilitySupported == nameVisibilitySupported && shownNamesReady == namesReady
                 && Objects.equals(shownShowcase, showcaseChoice)) {
             updateRefreshUi();
             return;
         }
+        shownNameHidden = nameHidden;
+        shownNameVisibilitySupported = nameVisibilitySupported;
+        shownNamesReady = namesReady;
         shownShowcase = showcaseChoice;
         shownShowcaseReady = showcaseReady;
         shownShowcaseEditable = showcaseEditable;
@@ -163,7 +178,6 @@ public final class SealCollectionActivity extends BaseFragment {
         shownMain = main;
         shownProfile = profile;
         content.removeAllViews();
-        refreshButton = null;
         refreshStatus = countLabel = slotLabel = emptyLabel = null;
         Context context = content.getContext();
         TextView heading = ExpressiveStyle.label(context, own() ? tr("Моя коллекция", "My collection")
@@ -177,13 +191,25 @@ public final class SealCollectionActivity extends BaseFragment {
         content.addView(countLabel, ExpressiveStyle.row(-1, -2, 0, 6));
         addRefreshRow(context);
         if (own()) {
-            TextView info = ExpressiveStyle.label(context, tr("Главная печать видна в чатах и рядом с именем в профиле. Можно добавить ещё до трёх печатей. Выбор витрины и печатей вокруг аватара независим.",
-                    "Your main seal appears in chats and beside your profile name. Add up to three more seals. Showcase and avatar orbit choices are independent."), 14, colors.secondary, false);
+            TextView info = ExpressiveStyle.label(context, tr("Главную печать и ещё до трёх печатей можно показывать рядом с именем. Скрытие из ника не меняет витрину и орбиту.",
+                    "Wear your main seal and up to three more beside your name. Hiding them does not affect the showcase or orbit."), 14, colors.secondary, false);
             content.addView(info, ExpressiveStyle.row(-1, -2, 0, 10));
             slotLabel = ExpressiveStyle.label(context, tr("В профиле: ", "In profile: ")
-                    + (transferReady ? profile.size() + " / " + BadgesRepository.MAX_PROFILE_SEALS
+                    + (nameHidden ? tr("скрыты из ника", "hidden from name") : transferReady && namesReady ? profile.size() + " / " + BadgesRepository.MAX_PROFILE_SEALS
                     : tr("проверяем…", "checking…")), 15, colors.text, true);
             content.addView(slotLabel, ExpressiveStyle.row(-1, -2, 0, 8));
+            TextView visibility = button(context, nameHidden
+                    ? tr("Показывать печати в нике", "Show seals beside name")
+                    : tr("Скрыть печати из ника", "Hide seals beside name"), nameHidden);
+            visibility.setEnabled(nameVisibilitySupported && peer != null);
+            visibility.setAlpha(visibility.isEnabled() ? 1f : .45f);
+            visibility.setOnClickListener(v -> toggleNameVisibility(!SealPreferences.nameHidden(owner)));
+            content.addView(visibility, ExpressiveStyle.row(-1, -2, 0, 8));
+            if (!nameVisibilitySupported) {
+                TextView unavailable = ExpressiveStyle.label(context, tr("Скрытие доступно после обновления сервиса.", "Hiding requires the updated service."),
+                        12, colors.secondary, false);
+                content.addView(unavailable, ExpressiveStyle.row(-1, -2, 0, 4));
+            }
             int rows = showcaseChoice == null ? 2 : showcaseChoice.rows();
             TextView showcase = button(context, tr("Настроить витрину", "Edit showcase") + " · "
                     + (showcaseChoice != null && showcaseChoice.hidden() ? tr("Скрыта", "Hidden")
@@ -240,7 +266,7 @@ public final class SealCollectionActivity extends BaseFragment {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPaddingRelative(dp(12), dp(2), dp(4), dp(2));
+        row.setPaddingRelative(dp(12), dp(4), dp(12), dp(4));
         row.setBackground(ExpressiveStyle.shape(colors.surface, 20, 20));
         refreshStatus = ExpressiveStyle.label(context, "", 13, colors.secondary, false);
         // Reserve the same two lines in every state, including idle, so status
@@ -251,16 +277,6 @@ public final class SealCollectionActivity extends BaseFragment {
         refreshStatus.setEllipsize(TextUtils.TruncateAt.END);
         refreshStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         row.addView(refreshStatus, new LinearLayout.LayoutParams(0, -2, 1));
-        refreshButton = new ImageView(context);
-        refreshButton.setImageResource(R.drawable.msg_retry);
-        refreshButton.setColorFilter(colors.primary);
-        refreshButton.setScaleType(ImageView.ScaleType.CENTER);
-        refreshButton.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(colors.hero, 20, 20), colors.primary));
-        refreshButton.setContentDescription(tr("Обновить витрину", "Refresh showcase"));
-        refreshButton.setOnClickListener(v -> refreshCollection());
-        LinearLayout.LayoutParams action = new LinearLayout.LayoutParams(dp(48), dp(48));
-        action.setMarginStart(dp(8));
-        row.addView(refreshButton, action);
         content.addView(row, ExpressiveStyle.row(-1, -2, 0, 10));
     }
 
@@ -338,9 +354,14 @@ public final class SealCollectionActivity extends BaseFragment {
         // actual public showcase and preference caches throttled.
         SealShowcases.refresh(true);
         SealPreferences.refresh(true);
-        BadgesRepository.INSTANCE.refresh(null);
+        BadgesRepository.INSTANCE.refresh((ok, message) -> {
+            // The server may have completed its catalogue sync between reads.
+            if (ok && !isFinished && !BadgesRepository.INSTANCE.transferOwnershipReady()) {
+                SealTransferLedger.refresh(true);
+            }
+        });
         SealTransferLedger.refresh(true);
-        if (own()) NewYearClaims.retry();
+        NewYearClaims.retry();
     }
 
     /** Only fixed categories from the proof reader; never display server text or credentials. */
@@ -359,7 +380,7 @@ public final class SealCollectionActivity extends BaseFragment {
 
     /** Status-only changes must not rebuild the 3D tiles or restart their animations. */
     private void updateRefreshUi() {
-        if (content == null || refreshButton == null || isFinished) return;
+        if (content == null || refreshButton == null || refreshStatus == null || isFinished) return;
         SealShowcases.State state = SealShowcases.state();
         boolean refreshing = state == SealShowcases.State.LOADING;
         boolean failed = state == SealShowcases.State.FAILED;
@@ -388,7 +409,7 @@ public final class SealCollectionActivity extends BaseFragment {
             countLabel.setText(!shownTransferReady && ownershipFailed ? tr("Владение не подтверждено", "Ownership not verified")
                     : !own() && !hasShowcase && failed ? tr("Витрина недоступна", "Showcase unavailable")
                     : tr("Проверяем коллекцию…", "Checking collection…"));
-        if (slotLabel != null && !shownTransferReady)
+        if (slotLabel != null && !shownTransferReady && !shownNameHidden)
             slotLabel.setText(tr("В профиле: ", "In profile: ") + (ownershipFailed ? tr("не подтверждено", "not verified") : tr("проверяем…", "checking…")));
         if (emptyLabel != null)
             emptyLabel.setText(!own() && !hasShowcase ? failed ? tr("Витрина недоступна", "Showcase unavailable")
@@ -771,15 +792,17 @@ public final class SealCollectionActivity extends BaseFragment {
                 wear.setOnClickListener(v -> choose(badge));
                 tile.addView(wear, ExpressiveStyle.row(-1, -2, 0, 6));
             }
-            boolean inProfile = shownProfile.contains(badge);
-            TextView profile = button(context, main ? tr("Главная · в профиле", "Main · in profile") : inProfile ? tr("В профиле", "In profile") :
-                    tr("В профиль", "Wear in profile"), inProfile);
-            profile.setSelected(inProfile);
-            profile.setContentDescription(main ? tr("Главная печать всегда в профиле", "Main seal stays in profile") : inProfile ? tr("Убрать из профиля", "Remove from profile") :
-                    tr("Добавить в профиль", "Add to profile"));
-            if (!main) profile.setOnClickListener(v -> toggleProfile(badge));
-            else profile.setClickable(false);
-            tile.addView(profile, ExpressiveStyle.row(-1, -2, 0, 6));
+            if (!shownNameHidden && shownNamesReady) {
+                boolean inProfile = shownProfile.contains(badge);
+                TextView profile = button(context, main ? tr("Главная · в профиле", "Main · in profile") : inProfile ? tr("В профиле", "In profile") :
+                        tr("В профиль", "Wear in profile"), inProfile);
+                profile.setSelected(inProfile);
+                profile.setContentDescription(main ? tr("Главная печать всегда в профиле", "Main seal stays in profile") : inProfile ? tr("Убрать из профиля", "Remove from profile") :
+                        tr("Добавить в профиль", "Add to profile"));
+                if (!main) profile.setOnClickListener(v -> toggleProfile(badge));
+                else profile.setClickable(false);
+                tile.addView(profile, ExpressiveStyle.row(-1, -2, 0, 6));
+            }
             if (SealTransferProof.configured() && SealTransferProof.transferable(badge) && transferUi != null) {
                 TextView gift = button(context, tr("Подарить", "Gift"), false);
                 gift.setOnClickListener(v -> transferUi.beginOffer(badge));
@@ -835,7 +858,7 @@ public final class SealCollectionActivity extends BaseFragment {
         if (busy || !own() || peer() == null || !badge.equals(BadgesRepository.INSTANCE.collectibleOf(owner, badge.kind.displayId))) return;
         withSession(() -> {
             if (!transferReadyForChoice() || busy || !own() || peer() == null || !badge.equals(BadgesRepository.INSTANCE.collectibleOf(owner, badge.kind.displayId))) return;
-            if (badge.equals(BadgesRepository.INSTANCE.firstCollectible(owner))) return;
+            if (!SealPreferences.namesReady() || SealPreferences.nameHidden(owner) || badge.equals(BadgesRepository.INSTANCE.preferredCollectible(owner))) return;
             ArrayList<SupporterBadge> selected = new ArrayList<>(BadgesRepository.INSTANCE.profileCollectionOf(owner));
             if (!selected.remove(badge)) {
                 if (selected.size() >= BadgesRepository.MAX_PROFILE_SEALS) {
@@ -851,6 +874,21 @@ public final class SealCollectionActivity extends BaseFragment {
             }
             busy = true;
             SealPreferences.selectProfile(currentAccount, owner, selected, (data, error) -> {
+                busy = false;
+                if (isFinished || !own()) return;
+                if (data == null) showError();
+                else render(false);
+            });
+        });
+    }
+
+    private void toggleNameVisibility(boolean hidden) {
+        if (busy || !own() || peer() == null || !SealPreferences.nameVisibilitySupported()) return;
+        withSession(() -> {
+            if (busy || !own() || peer() == null || !SealPreferences.nameVisibilitySupported()) return;
+            if (SealPreferences.nameHidden(owner) == hidden) return;
+            busy = true;
+            SealPreferences.selectNameHidden(currentAccount, owner, hidden, (data, error) -> {
                 busy = false;
                 if (isFinished || !own()) return;
                 if (data == null) showError();

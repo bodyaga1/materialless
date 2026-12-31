@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Matrix;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -20,6 +21,8 @@ import android.transition.TransitionManager;
 import android.util.TypedValue;
 import android.util.StateSet;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.ViewOutlineProvider;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -151,7 +154,8 @@ public final class ExpressiveSettings {
     private final Tile tilePlugins;
     private final FrameLayout[] slots = new FrameLayout[2];
     private int topSpacePx;
-    private float identityCollapse, actionsCollapse;
+    private int collapseTop;
+    private float identityCollapse;
 
     private final LinearLayout aboutSurface;
     private final Badge aboutBadge;
@@ -186,7 +190,26 @@ public final class ExpressiveSettings {
 
         // ------------------------------------------------------------ карточка профиля
         profileBlock = new FrameLayout(context);
-        cardSurface = new FrameLayout(context);
+        cardSurface = new FrameLayout(context) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent event) {
+                // A clipped-out control must not react underneath the fixed header.
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN && event.getY() < collapseTop) return false;
+                return super.dispatchTouchEvent(event);
+            }
+        };
+        cardSurface.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                int bottom = view.getHeight();
+                if (collapseTop >= bottom || view.getWidth() == 0) {
+                    outline.setEmpty();
+                    return;
+                }
+                outline.setRoundRect(0, collapseTop, view.getWidth(), bottom,
+                        Math.min(dp(32), Math.min(view.getWidth(), bottom - collapseTop) * .5f));
+            }
+        });
         profileBlock.addView(cardSurface, fl(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP, dp(12), dp(4), dp(12), dp(4)));
         cardSurface.setMinimumHeight(dp(largeCards ? 148 : H_CARD - 8));
@@ -476,46 +499,51 @@ public final class ExpressiveSettings {
         profilePattern.invalidate();
     }
 
-    /** Scroll-driven two-stage morph. Keep the row's measured height stable for RecyclerView. */
+    /**
+     * Match the profile's collapsing rounded card: its top stays below the toolbar,
+     * its bottom follows the list. The contents travel through that moving clip.
+     * Do not change the measured row height or fade the whole background.
+     */
     public void setCollapseOffset(float offset) {
-        float height = cardSurface.getHeight();
-        float hidden = Math.max(0f, offset);
-        // Compress the identity while it is still visible, not after it has already
-        // scrolled under the header. The action row starts its own stage afterwards.
-        float split = Math.max(1f, Math.min(height - 1f, (column.getTop() + buttons.getTop()) * .72f));
-        float identity = height > 0 ? collapseStage(hidden, 0f, split) : 0f;
-        float actions = height > 0 ? collapseStage(hidden, split, height) : 0f;
+        final int height = cardSurface.getHeight();
+        if (height <= 0) return;
+        final int hidden = Math.max(0, Math.min(height, Math.round(offset)));
+        if (collapseTop != hidden) {
+            collapseTop = hidden;
+            cardSurface.invalidateOutline();
+        }
+        final int actionsTop = column.getTop() + buttons.getTop();
+        float identity = collapseStage(hidden, 0f, actionsTop);
         if (identityCollapse != identity) {
             boolean wasExpanded = identityCollapse == 0f;
             identityCollapse = identity;
-            // Do not fight the normal press-scale animator during scroll.
             if (wasExpanded && identity > 0f) avatarView.setStateListAnimator(null);
-            avatarView.setScaleX(1f - .65f * identity);
-            avatarView.setScaleY(1f - .65f * identity);
-            avatarView.setTranslationY(dp(8) * identity);
-            avatarView.setAlpha(1f - identity);
-            avatarView.setVisibility(identity == 1f ? View.INVISIBLE : View.VISIBLE);
+            float scale = 1f - .65f * identity;
+            avatarView.setScaleX(scale);
+            avatarView.setScaleY(scale);
             if (identity == 0f && !wasExpanded) press(avatarView);
-            collapseText(nameView, identity);
-            collapseText(subView, identity);
             profilePattern.invalidate();
         }
-        if (actionsCollapse != actions) {
-            actionsCollapse = actions;
-            buttons.setScaleX(1f - .28f * actions);
-            buttons.setScaleY(1f - .28f * actions);
-            buttons.setTranslationY(-dp(12) * actions);
-            cardSurface.setAlpha(1f - actions);
-            cardSurface.setVisibility(actions == 1f ? View.INVISIBLE : View.VISIBLE);
+        // Like ExpressiveProfile.position(), controls remain unmoved and opaque
+        // until their own row actually reaches the rounded card's visible top.
+        float visible = 1f - collapseStage(hidden, actionsTop, actionsTop + buttons.getHeight());
+        buttons.setAlpha(visible);
+        buttons.setPivotY(buttons.getHeight());
+        buttons.setScaleY(MaterialMotion.enabled() ? .93f + .07f * visible : 1f);
+        buttons.setVisibility(visible > 0f ? View.VISIBLE : View.INVISIBLE);
+        if (cameraButton.getParent() == cardSurface) {
+            float cameraVisible = 1f - collapseStage(hidden, cameraButton.getTop(), cameraButton.getBottom());
+            cameraButton.setAlpha(cameraVisible);
+            cameraButton.setVisibility(cameraVisible > 0f ? View.VISIBLE : View.INVISIBLE);
+        } else {
+            cameraButton.setAlpha(1f);
+            cameraButton.setVisibility(View.VISIBLE);
         }
-    }
-
-    private static void collapseText(View view, float progress) {
-        view.setAlpha(1f - progress);
-        view.setScaleX(1f - .12f * progress);
-        view.setScaleY(1f - .12f * progress);
-        view.setTranslationY(-dp(12) * progress);
-        view.setVisibility(progress == 1f ? View.INVISIBLE : View.VISIBLE);
+        // Keep real label and avatar geometry intact as they pass behind the clip.
+        avatarView.setVisibility(hidden < avatarView.getBottom() ? View.VISIBLE : View.INVISIBLE);
+        nameView.setVisibility(hidden < column.getTop() + nameView.getBottom() ? View.VISIBLE : View.INVISIBLE);
+        subView.setVisibility(hidden < column.getTop() + subView.getBottom() ? View.VISIBLE : View.INVISIBLE);
+        cardSurface.setVisibility(hidden < height ? View.VISIBLE : View.INVISIBLE);
     }
 
     static float collapseStage(float offset, float start, float end) {

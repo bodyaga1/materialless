@@ -454,6 +454,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
         flashButton = new FlashViews.ImageViewInvertable(context);
         flashButton.setScaleType(ImageView.ScaleType.CENTER);
+        configureRecorderPanelControls(buttonsLayout, switchCameraButton, flashButton, zoomSlider);
         buttonsLayout.addView(flashButton, LayoutHelper.createLinear(controlSize, controlSize));
         flashButton.setOnClickListener(v -> {
             flashing = !flashing;
@@ -634,6 +635,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
     /** Каждый кадр: стиль кнопок под тему панели ввода и подъём над верхом подложки. */
     private void updatePlateButtons() {
+        if (hasRecorderPanelControls()) return;
         final int plateTop = plateTopProvider != null ? plateTopProvider.getAsInt() : -1;
         final boolean on = plateTop >= 0;
         if (on) {
@@ -757,6 +759,17 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
     }
 
+    @Override
+    protected void onRecorderPanelChanged(boolean active) {
+        updateTextureViewSize = true;
+        if (!active) {
+            plateButtonsOn = false;
+            applyPlateButtons(false);
+            updatePlateButtons();
+        }
+        updateTranslationY();
+    }
+
     private int internalPaddingBottom;
 
     public void setInternalPadding(int padding) {
@@ -766,13 +779,14 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        if (updateTextureViewSize) {
+        if (updateTextureViewSize || hasRecorderPanelControls()) {
             int newSize;
             if ((MeasureSpec.getSize(heightMeasureSpec) - getPaddingBottom()) > MeasureSpec.getSize(widthMeasureSpec) * 1.3f) {
                 newSize = AndroidUtilities.roundPlayingMessageSize;
             } else {
                 newSize = AndroidUtilities.roundMessageSize;
             }
+            newSize = recorderPanelPreviewSize(newSize, MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec));
             if (newSize != textureViewSize) {
                 textureViewSize = newSize;
                 textureOverlayView.getLayoutParams().width = textureOverlayView.getLayoutParams().height = textureViewSize;
@@ -788,6 +802,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
 
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        if (isRecorderPanelActive()) updateTranslationY();
 
         final int flashWidthSpec = MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.EXACTLY);
         final int flashHeightSpec = MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY);
@@ -909,7 +924,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             if (!flipAnimationInProgress) {
                 canvas.scale(cameraContainer.getScaleX(), cameraContainer.getScaleY(), rect.centerX(), rect.centerY());
             }
-            if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            if (app.exteraless.features.BuiltInFeatures.expressiveSettings() || isRecorderPanelActive()) {
                 if (expressiveRecordingRing == null) {
                     expressiveRecordingRing = new app.exteraless.player.RoundVideoPlaybackProgress();
                 }
@@ -1003,6 +1018,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         if (textureView != null) {
             return;
         }
+        if (!fromPaused) snapshotRecorderPanel();
         if (useCameraX && camLifecycle == null) {
             // CameraX привязывается к чужому жизненному циклу, а у кружка своей
             // Activity нет — держим собственный.
@@ -1268,7 +1284,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     private void updateTranslationY() {
-        final float translationY = animationTranslationY + panTranslationY;
+        final float translationY = animationTranslationY + panTranslationY + recorderPanelPreviewOffset(textureViewSize);
         textureOverlayView.setTranslationY(translationY);
         cameraContainer.setTranslationY(translationY);
 

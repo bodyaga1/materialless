@@ -266,24 +266,42 @@ async function sealPreferences(request, env, url) {
   if (request.method === "GET" && url.pathname === "/v1/seals/preferences") {
     const after = Number(url.searchParams.get("after") || 0);
     if (after !== 0 && !validUserId(after)) return json({ error: "bad_cursor" }, 400);
-    const { results } = await env.DB.prepare(
-      "SELECT telegram_user_id, caption, profile_captions FROM ml_seal_preferences WHERE telegram_user_id > ? ORDER BY telegram_user_id LIMIT 151"
+    const nameVisibility = url.searchParams.get("name_visibility") === "1";
+    const { results } = await env.DB.prepare(nameVisibility
+      ? "SELECT p.telegram_user_id, p.caption, p.profile_captions, v.hidden AS name_hidden FROM ml_seal_preferences p " +
+        "LEFT JOIN ml_seal_name_visibility v ON v.telegram_user_id = p.telegram_user_id WHERE p.telegram_user_id > ? ORDER BY p.telegram_user_id LIMIT 151"
+      : "SELECT telegram_user_id, caption, profile_captions FROM ml_seal_preferences WHERE telegram_user_id > ? ORDER BY telegram_user_id LIMIT 151"
     ).bind(after).all();
     const page = results.slice(0, 150);
-    // Installed clients parse only three slots. Return their ordered prefix,
-    // never an overlong array that would discard the entire preference.
+    // Installed clients parse only three slots. Return their ordered prefix.
     const profileLimit = url.searchParams.get("profile_limit") === "4" ? 4 : 3;
-    return json({
-      preferences: page.map(row => ({ telegram_user_id: row.telegram_user_id, caption: row.caption,
-        profile: readSealProfile(row.profile_captions, profileLimit) })),
+    const response = {
+      preferences: page.map(row => {
+        const preference = { telegram_user_id: row.telegram_user_id, caption: row.caption,
+          profile: readSealProfile(row.profile_captions, profileLimit) };
+        if (nameVisibility && row.name_hidden === 1) preference.name_hidden = true;
+        return preference;
+      }),
       after: results.length > 150 ? page.at(-1).telegram_user_id : null
-    });
+    };
+    if (nameVisibility) response.name_visibility = true;
+    return json(response);
   }
   if (request.method !== "POST" || url.pathname !== "/v1/seals/me") return json({ error: "not_found" }, 404);
   const owner = Number(await userFromToken(request, env));
   if (!validUserId(owner)) return json({ error: "unauthorized" }, 401);
   const body = await request.json();
   if (!body || Object.keys(body).length !== 1) return json({ error: "bad_caption" }, 400);
+  if (Object.hasOwn(body, "name_hidden") && typeof body.name_hidden === "boolean") {
+    // The preference row keeps the public page cursor complete even for an
+    // account which has never chosen a main or profile seal.
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO ml_seal_preferences (telegram_user_id) VALUES (?) ON CONFLICT(telegram_user_id) DO NOTHING").bind(owner),
+      env.DB.prepare("INSERT INTO ml_seal_name_visibility (telegram_user_id, hidden) VALUES (?, ?) " +
+        "ON CONFLICT(telegram_user_id) DO UPDATE SET hidden = excluded.hidden").bind(owner, Number(body.name_hidden))
+    ]);
+    return json({ ok: true, name_hidden: body.name_hidden });
+  }
   if (Object.hasOwn(body, "caption") && sealKind(body.caption)) {
     await env.DB.prepare(
       "INSERT INTO ml_seal_preferences (telegram_user_id, caption) VALUES (?, ?) " +
@@ -447,20 +465,41 @@ async function transferHead(db) {
 }
 async function syncTransferCatalogue(db, fresh) {
   const cache = transferStateCache(db), started = Date.now();
+  let head = await transferHead(db);
   let catalogue = !fresh && cache.catalogue && started - cache.catalogueFetched < 30_000 ? cache.catalogue : null;
-  if (!catalogue) {
-    // Every mutation verifies a fresh owner signature; a signed but older
-    // catalogue cannot replace a newer observed revision (rollback fence).
-    const response = await fetch(transferCatalogueUrl + "?ml_transfer=" + started,
-      { headers: { "Cache-Control":"no-cache" }, redirect:"manual", cf:{cacheTtl:0, cacheEverything:false} });
-    catalogue = await verifyTransferCatalogue(await boundedCatalogue(response));
+  const matchesOrAdvances = candidate => !head || candidate.revision > head.revision ||
+    candidate.revision === head.revision && candidate.digest === head.digest;
+  if (!catalogue || !matchesOrAdvances(catalogue)) {
+    // Separate raw URLs resolve the same public main ref with different CDN
+    // cache keys. Each candidate must independently verify the owner signature.
+    // Retry an unavailable, stale or invalid primary; never roll back D1.
+    const sources = [transferCatalogueUrl, transferCatalogueUrl.replace("/main/", "/refs/heads/main/")];
+    let failure = new Error("catalogue_unavailable");
+    catalogue = null;
+    for (const source of sources) {
+      try {
+        const response = await fetch(source + "?ml_transfer=" + Date.now(),
+          { headers: { "Cache-Control":"no-cache", "Accept":"application/json" }, redirect:"manual", cf:{cacheTtl:0, cacheEverything:false} });
+        const candidate = await verifyTransferCatalogue(await boundedCatalogue(response));
+        head = await transferHead(db);
+        if (!matchesOrAdvances(candidate)) { failure = new Error("stale_catalogue"); continue; }
+        catalogue = candidate;
+        break;
+      } catch (error) {
+        failure = error;
+      }
+    }
+    if (!catalogue) {
+      cache.catalogue = null;
+      throw new Error(String(failure).includes("stale_catalogue") ? "stale_catalogue" : "catalogue_unavailable");
+    }
     cache.catalogue = catalogue;
     cache.catalogueFetched = started;
   }
   const { revision, digest, origins, reserved } = catalogue;
-  let head = await transferHead(db);
+  head = await transferHead(db);
   if (head?.revision === revision && head.digest === digest) return catalogue;
-  if (head && head.revision >= revision) throw new Error("stale_catalogue");
+  if (head && head.revision >= revision) { cache.catalogue = null; throw new Error("stale_catalogue"); }
   // Atomic head fence: an overlapping request fetching an older snapshot
   // does not mutate origins, invalidate assets, or cancel offers.
   const fence = "EXISTS (SELECT 1 FROM ml_seal_transfer_head WHERE singleton=1 AND revision=? AND digest=?)";

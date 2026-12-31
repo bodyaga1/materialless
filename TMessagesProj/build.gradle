@@ -25,7 +25,7 @@ idea {
 def buildTimestamp = System.getenv('BUILD_TIMESTAMP') ?: '0'
 def commitId = System.getenv('COMMIT_ID')
 def shortCommit = commitId?.take(7) ?: ''
-def appVersionName = '1.9.4'
+def appVersionName = '1.9.5'
 def upstreamVersionName = findProperty('UPSTREAM_VERSION_NAME') ?: '13.3.1'
 // Count every main-line interval in which the current base version was active.
 // Returning to a previous base version resumes its revision numbering.
@@ -75,7 +75,7 @@ if (activeInstallsUrl) {
 }
 def buildVersionName = buildVersionBase + buildVersionSuffix
 def verName = "${buildVersionName}${shortCommit ? "-${shortCommit}" : ''}"
-def verCode = 1391
+def verCode = 1392
 
 def releaseVersionLabel = buildVersionSuffix ? buildVersionName : "${buildVersionBase} v${appSubVersion}"
 tasks.register('writeReleaseMetadata') {

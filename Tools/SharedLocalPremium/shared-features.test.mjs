@@ -207,6 +207,38 @@ test("Pioneer preference is authenticated and remains only a public presentation
 });
 
 
+test("nickname visibility is owner-bound and independent of all collectible choices", async () => {
+    const { call, sqlite } = await setup();
+    const prefix = "materialless Supporter #0001 · 2026-12-29 · ";
+    const main = prefix + "Orbit", second = prefix + "GuitarMio";
+    assert.equal((await call("me", 0, { name_hidden: true }, "seals")).status, 401);
+    for (const body of [{name_hidden: "true"}, {name_hidden: true, owner: 2}, {name_hidden: 1}])
+        assert.equal((await call("me", 1, body, "seals")).status, 400);
+    assert.equal((await call("me", 1, { caption: main }, "seals")).ok, true);
+    assert.equal((await call("me", 1, { profile: [main, second] }, "seals")).ok, true);
+    assert.equal((await call("showcases/me", 1, {rows: 1, captions: [second], orbit: true, orbit_captions: [main]}, "seals")).ok, true);
+    assert.deepEqual(await call("me", 1, { name_hidden: true }, "seals"), {status:200,ok:true,name_hidden:true});
+    // A user without previous preferences still appears in the paginated table.
+    assert.equal((await call("me", 2, {name_hidden:true}, "seals")).ok, true);
+    let response = await call("preferences?profile_limit=4&name_visibility=1", 0, null, "seals");
+    assert.equal(response.name_visibility,true);
+    assert.deepEqual(response.preferences,[
+        {telegram_user_id:1,caption:main,profile:[main,second],name_hidden:true},
+        {telegram_user_id:2,caption:null,profile:null,name_hidden:true}
+    ]);
+    // Old writes do not revert visibility or overwrite the showcase/orbit.
+    assert.equal((await call("me", 1, {caption:second}, "seals")).ok,true);
+    assert.equal((await call("me", 1, {profile:[second,main]}, "seals")).ok,true);
+    assert.equal((await call("preferences?name_visibility=1",0,null,"seals")).preferences[0].name_hidden,true);
+    assert.equal((await call("preferences",0,null,"seals")).preferences[0].name_hidden,undefined);
+    assert.deepEqual(await call("me", 1, {name_hidden:false}, "seals"),{status:200,ok:true,name_hidden:false});
+    response = await call("preferences?profile_limit=4&name_visibility=1",0,null,"seals");
+    assert.deepEqual(response.preferences[0],{telegram_user_id:1,caption:second,profile:[second,main]});
+    assert.equal(response.preferences[1].name_hidden,true);
+    assert.deepEqual((await call("showcases?orbit_limit=8",0,null,"seals")).showcases[0].orbit_captions,[main]);
+    assert.equal(sqlite.prepare("SELECT count(*) n FROM ml_seal_name_visibility").get().n,2);
+});
+
 test("four longest distinct seal captions and a full page fit existing storage and client response bounds", async () => {
     const { call, sqlite } = await setup();
     const prefix = "materialless Supporter #999999999 · 9999-12-31 · ";
@@ -221,6 +253,11 @@ test("four longest distinct seal captions and a full page fit existing storage a
     assert.equal(page.preferences.length, 150);
     assert.ok(Buffer.byteLength(JSON.stringify({preferences: page.preferences, after: page.after}), "utf8") < 65536);
     assert.deepEqual(page.preferences.at(-1).profile, four);
+    sqlite.exec("INSERT INTO ml_seal_name_visibility SELECT telegram_user_id, 1 FROM ml_seal_preferences");
+    const hiddenPage = await call("preferences?after=1&profile_limit=4&name_visibility=1", 0, null, "seals");
+    assert.equal(hiddenPage.preferences.length, 150);
+    assert.ok(hiddenPage.preferences.every(row => row.name_hidden === true));
+    assert.ok(Buffer.byteLength(JSON.stringify({preferences:hiddenPage.preferences,after:hiddenPage.after,name_visibility:true}),"utf8") < 65536);
 });
 
 

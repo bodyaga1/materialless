@@ -1747,12 +1747,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             int gradientX = getWidth() / 2;
             if (backgroundGradient == null || backgroundGradientColor1 != color1 || backgroundGradientColor2 != color2 || backgroundGradientX != gradientX) {
-                backgroundGradientRadius = dp(96) * 2;
+                backgroundGradientRadius = ExpressiveProfile.nativeProfileGradientRadius();
                 backgroundGradientY = (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0)
                         + ActionBar.getCurrentActionBarHeight()
                         - 21 * AndroidUtilities.density
                         + actionBar.getTranslationY();
-                backgroundGradient = new RadialGradient(backgroundGradientX = gradientX, backgroundGradientY + backgroundGradientRadius / 2f, backgroundGradientRadius, new int[]{backgroundGradientColor2 = color2, backgroundGradientColor1 = color1}, new float[]{0, 1}, Shader.TileMode.CLAMP);
+                backgroundGradient = new RadialGradient(backgroundGradientX = gradientX, ExpressiveProfile.nativeProfileGradientCenterY(backgroundGradientY), backgroundGradientRadius, new int[]{backgroundGradientColor2 = color2, backgroundGradientColor1 = color1}, new float[]{0, 1}, Shader.TileMode.CLAMP);
                 backgroundGradient.setLocalMatrix(backgroundGradientMatrix);
                 backgroundPaint.setShader(backgroundGradient);
             }
@@ -6526,7 +6526,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             sealOrbitView = new app.exteraless.badges.ProfileSealOrbitView(context, userId, avatarContainer, resourcesProvider, badge -> {
                 TLRPC.User user = getMessagesController().getUser(userId);
                 if (!isFinished && user != null) app.exteraless.badges.SupporterSheet.show(this, user, badge);
-            });
+            }, this::updateProfileAvatarPlacement);
             avatarContainer2.addView(sealOrbitView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         }
         if (expressiveProfile != null) {
@@ -7259,9 +7259,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     BuiltInFeatures.setProfileAvatarPosition(ProfileStudioStyle.position(draft.style()) - 1);
                 }
                 PublicProfileDesign design = ProfileDesignSync.own(account);
+                boolean paletteChanged = draft.palette() != initial.palette();
+                boolean palette = paletteChanged ? draft.palette() : design.palette();
+                if (paletteChanged) BuiltInFeatures.setBool(BuiltInFeatures.PROFILE_AVATAR_PALETTE, palette);
                 ProfileDesignSync.saveStudio(account, owner, new PublicProfileDesign(
                         ProfileStudioStyle.withPosition(draft.style(), BuiltInFeatures.profileAvatarPosition() + 1),
-                        draft.shape(), draft.frame(), draft.crop().encode(), design.palette(), design.hideStar()), ignored -> {});
+                        draft.shape(), draft.frame(), draft.crop().encode(), palette, design.hideStar()), ignored -> {});
             }
             refreshStudioAppearance();
             syncProfileAvatarShape();
@@ -7292,8 +7295,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private double profileAvatarTargetCenter(int position) {
         int width = listView.getMeasuredWidth();
         float size = position == BuiltInFeatures.AVATAR_CENTER
-                ? ExpressiveProfile.centeredAvatarSize() : ExpressiveProfile.avatarSize(width);
-        return ExpressiveProfile.portraitLeft(width, size, position) + size / 2f;
+                ? ExpressiveProfile.centeredAvatarSize() : profileSideAvatarSize(width);
+        return profilePortraitLeft(width, size, position) + size / 2f;
     }
 
     private int profileTextPosition() {
@@ -7307,7 +7310,84 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private float profileAvatarSize(int width) {
-        return lerp(ExpressiveProfile.avatarSize(width), ExpressiveProfile.centeredAvatarSize(), profileCenteredAmount());
+        return lerp(profileSideAvatarSize(width), ExpressiveProfile.centeredAvatarSize(), profileCenteredAmount());
+    }
+
+    private app.exteraless.badges.SealOrbitGeometry.SideLayout cachedSealSideLayout;
+    private int cachedSealSideWidth;
+    private float cachedSealSideDensity;
+
+    private app.exteraless.badges.SealOrbitGeometry.SideLayout profileSealSideLayout(int width) {
+        final float density = dpf2(1f);
+        if (sealOrbitView == null || !sealOrbitView.hasSeals()
+                || !app.exteraless.badges.SealOrbitGeometry.sideFits(width, density)) return null;
+        if (cachedSealSideLayout == null || cachedSealSideWidth != width || cachedSealSideDensity != density) {
+            cachedSealSideWidth = width;
+            cachedSealSideDensity = density;
+            cachedSealSideLayout = new app.exteraless.badges.SealOrbitGeometry.SideLayout(width, density, ExpressiveProfile.avatarSize(width));
+        }
+        if (listView != null && listView.getMeasuredHeight() > 0
+                && listView.getMeasuredHeight() < cachedSealSideLayout.headerHeight + dp(18)) return null;
+        return cachedSealSideLayout;
+    }
+
+    private float profileSideAvatarSize(int width) {
+        var layout = profileSealSideLayout(width);
+        return layout == null ? ExpressiveProfile.avatarSize(width) : layout.avatarSize;
+    }
+
+    private float profilePortraitLeft(int width, float size, int position) {
+        var layout = profileSealSideLayout(width);
+        if (layout == null || position == BuiltInFeatures.AVATAR_CENTER) {
+            return ExpressiveProfile.portraitLeft(width, size, position);
+        }
+        return position == BuiltInFeatures.AVATAR_RIGHT ? width - layout.identityInset - size : layout.identityInset;
+    }
+
+    private float profileSideIdentityCenter(int width) {
+        var layout = profileSealSideLayout(width);
+        return layout == null ? dpf2(72f) : layout.identityCenter;
+    }
+
+    private float profileSidePortraitTop(int width, float bar, float available, float progress) {
+        var layout = profileSealSideLayout(width);
+        if (layout == null) return ExpressiveProfile.portraitTop(width, bar, available, progress);
+        float end = bar + layout.identityCenter - layout.avatarSize * .5f;
+        float size = lerp(dp(24), layout.avatarSize, progress);
+        return Math.min(lerp(-dp(29), end, progress), bar + available - size - dp(11));
+    }
+
+    private float profileColumnLeft(int width, float textWidth, float progress, int position) {
+        var layout = profileSealSideLayout(width);
+        if (layout == null || position == BuiltInFeatures.AVATAR_CENTER) {
+            return ExpressiveProfile.textLeft(width, textWidth, progress, position);
+        }
+        float edge = position == BuiltInFeatures.AVATAR_RIGHT ? layout.identityInset
+                : width - layout.identityInset - layout.titleWidth;
+        return lerp((width - textWidth) * .5f, edge, progress);
+    }
+
+    private int profileColumnWidth(int width, int side, float progress, int position) {
+        var layout = profileSealSideLayout(width);
+        if (layout == null || position == BuiltInFeatures.AVATAR_CENTER) {
+            return ExpressiveProfile.columnWidth(width, side, progress, position);
+        }
+        return Math.max(1, (int) lerp(Math.max(dp(24), width - 2 * side), layout.titleWidth, progress));
+    }
+
+    // Keep native pinned gifts in a separate shelf, below the seal rail.
+    private int profileSealGiftShelf() {
+        return giftsView != null && !giftsView.gifts.isEmpty() ? dp(46) : 0;
+    }
+
+    private void updateProfilePinnedGifts() {
+        if (giftsView == null) return;
+        boolean empty = giftsView.gifts.isEmpty();
+        giftsView.update();
+        if (empty != giftsView.gifts.isEmpty() && sealOrbitView != null && sealOrbitView.hasSeals()
+                && profileAvatarPosition != BuiltInFeatures.AVATAR_CENTER && fragmentView != null) {
+            fragmentView.post(this::updateProfileAvatarPlacement);
+        }
     }
 
     private void updateProfileAvatarPlacement() {
@@ -7369,7 +7449,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private int getHeaderOnlyExtraHeight() {
-        if (expressiveProfile != null) return lerp(dp(134), ExpressiveProfile.centeredHeaderHeight(), profileCenteredAmount());
+        if (expressiveProfile != null) {
+            int width = listView != null && listView.getMeasuredWidth() > 0 ? listView.getMeasuredWidth()
+                    : AndroidUtilities.isTablet() ? dp(490) : AndroidUtilities.displaySize.x;
+            var layout = profileSealSideLayout(width);
+            int sideHeight = layout == null ? dp(134) : (int) Math.ceil(layout.headerHeight) + profileSealGiftShelf();
+            return lerp(sideHeight, ExpressiveProfile.centeredHeaderHeight(), profileCenteredAmount());
+        }
         if (getActionsExtraHeight() == 0) {
             return dp(168f);
         }
@@ -10194,7 +10280,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             float h = openAnimationInProgress ? initialAnimationExtraHeight : extraHeight;
             if (expressiveProfile != null && !(openAnimationInProgress && playProfileAnimation == 2)) {
-                avatarY = lerp(ExpressiveProfile.portraitTop(listView.getMeasuredWidth(), newTop, h - getActionsExtraHeight(), diff),
+                avatarY = lerp(profileSidePortraitTop(listView.getMeasuredWidth(), newTop, h - getActionsExtraHeight(), diff),
                         lerp(-dp(29), ExpressiveProfile.centeredPortraitTop(newTop), diff), profileCenteredAmount());
             }
             if (expressiveProfile != null) {
@@ -10500,7 +10586,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     avatarScale = lerp(hidden, size / (float) dp(100), diff);
                     if (!openAnimationInProgress) {
                         float centerY = avatarGooey.getHiddenAvatarCenterY(-dp(16));
-                        avatarY = lerp(centerY, newTop + dp(144) * .5f, diff) - dp(100) * avatarScale * .5f;
+                        avatarY = lerp(centerY, newTop + profileSideIdentityCenter(width), diff) - dp(100) * avatarScale * .5f;
                         avatarY = lerp(avatarY, lerp(centerY - dp(12), ExpressiveProfile.centeredPortraitTop(newTop), diff), profileCenteredAmount());
                         avatarImage.invalidate();
                     }
@@ -10568,8 +10654,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (expressiveProfile != null) {
                     int position = profileTextPosition();
                     if (position != BuiltInFeatures.AVATAR_CENTER) {
-                        nameX = ExpressiveProfile.textLeft(viewportWidth, Math.min(nameTextView.getExactWidth(), params1.width) * nameScale, diff, position) - params1.leftMargin;
-                        onlineX = ExpressiveProfile.textLeft(viewportWidth, Math.min(onlineTextView.getExactWidth(), onlineMaxWidth), diff, position) - params2.leftMargin - lerp(onlinePadding, dp(4), diff);
+                        nameX = profileColumnLeft(viewportWidth, Math.min(nameTextView.getExactWidth(), params1.width) * nameScale, diff, position) - params1.leftMargin;
+                        onlineX = profileColumnLeft(viewportWidth, Math.min(onlineTextView.getExactWidth(), onlineMaxWidth), diff, position) - params2.leftMargin - lerp(onlinePadding, dp(4), diff);
                     }
                     if (userId != 0) {
                         // The button for a hidden status fades out on collapse. Center the text itself at that endpoint.
@@ -10707,14 +10793,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         int width = listView.getMeasuredWidth();
         float size = dp(100) * avatarScale;
         if (profileAvatarLayoutAnimator != null) return (float) profileAvatarTargetCenter(profileAvatarPosition) - size / 2f;
-        return ExpressiveProfile.portraitLeft(width, size, profileAvatarPosition);
+        return profilePortraitLeft(width, size, profileAvatarPosition);
     }
 
     private void refreshNameAndOnlineYBasedOnExpand(float diff, float newTop) {
         if (expressiveProfile != null) {
             float toolbar = newTop - ActionBar.getCurrentActionBarHeight() / 2f * (1f - diff)
                     - dp(21) + actionBar.getTranslationY();
-            float center = newTop + dp(giftsView != null && !giftsView.gifts.isEmpty() ? 54 : 72);
+            int width = listView.getMeasuredWidth();
+            var side = profileSealSideLayout(width);
+            float center = newTop + (side == null ? dp(giftsView != null && !giftsView.gifts.isEmpty() ? 54 : 72) : side.identityCenter);
             float centered = profileCenteredAmount();
             float title = lerp(center - dp(26), ExpressiveProfile.centeredTitleTop(newTop), centered);
             float status = lerp(center + dp(7), ExpressiveProfile.centeredStatusTop(newTop), centered);
@@ -10792,7 +10880,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             int actual = listView.getMeasuredWidth();
             viewWidth = actual;
             float title = ExpressiveProfile.photoTitleProgress(currentExpandAnimatorValue);
-            int columnWidth = ExpressiveProfile.columnWidth(actual, titleSide, diff, profileTextPosition());
+            int columnWidth = profileColumnWidth(actual, titleSide, diff, profileTextPosition());
             minOnlineWidth = maxOnlineWidth = lerp(columnWidth, actual - dp(18) * 2, title);
             maxScale = Math.max(.1f, nameTextView.getScaleX());
             minWidth = (int) (minOnlineWidth / maxScale);
@@ -10976,7 +11064,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     storyView.setStories(chatInfo.stories);
                 }
                 if (giftsView != null) {
-                    giftsView.update();
+                    updateProfilePinnedGifts();
                 }
                 if (avatarImage != null) {
                     avatarImage.setHasStories(needInsetForStories());
@@ -11037,7 +11125,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     storyView.setStories(chatInfo.stories);
                 }
                 if (giftsView != null) {
-                    giftsView.update();
+                    updateProfilePinnedGifts();
                 }
                 if (avatarImage != null) {
                     avatarImage.setHasStories(needInsetForStories());
@@ -11081,7 +11169,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     storyView.setStories(userInfo.stories);
                 }
                 if (giftsView != null) {
-                    giftsView.update();
+                    updateProfilePinnedGifts();
                 }
                 if (avatarImage != null) {
                     avatarImage.setHasStories(needInsetForStories());
@@ -11468,7 +11556,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private void syncProfileAvatarPalette() {
         if (avatarPalette == null || avatarImage == null) return;
         avatarPalette.update(avatarImage.getImageReceiver(), studioAvatarPaletteEnabled()
-                && peerColor == null && !isFinished && !isPaused() && avatarImage.isAttachedToWindow());
+                && !isFinished && !isPaused() && avatarImage.isAttachedToWindow());
     }
 
     private void clearProfileAvatarPalette() {
@@ -11480,7 +11568,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     private void applyProfileAvatarPalette(ExpressiveProfile boundProfile, int seed) {
         if (isFinished || expressiveProfile != boundProfile || avatarPalette == null) return;
-        if (!studioAvatarPaletteEnabled() || peerColor != null) seed = 0;
+        if (!studioAvatarPaletteEnabled()) seed = 0;
         if (!boundProfile.setAvatarPaletteSeed(seed)) return;
         if (ratingView != null) ratingView.setMaterialColors(boundProfile.colors);
         if (musicView != null) musicView.setMaterialStyle(boundProfile.colors);
@@ -12549,7 +12637,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             storyView.setStories(chatInfo.stories);
         }
         if (giftsView != null) {
-            giftsView.update();
+            updateProfilePinnedGifts();
         }
         if (avatarImage != null) {
             avatarImage.setHasStories(needInsetForStories());
@@ -12582,7 +12670,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             storyView.setStories(userInfo.stories);
         }
         if (giftsView != null) {
-            giftsView.update();
+            updateProfilePinnedGifts();
         }
         if (avatarImage != null) {
             avatarImage.setHasStories(needInsetForStories());
@@ -13745,11 +13833,23 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 float photoAlpha = ExpressiveProfile.photoPatternAlpha(currentExpandAnimatorValue);
                 int width = listView.getMeasuredWidth();
                 float size = profileAvatarSize(width);
-                float expandedTop = lerp(ExpressiveProfile.portraitTop(width, newTop, getHeaderOnlyExtraHeight(), 1f),
+                float expandedTop = lerp(profileSidePortraitTop(width, newTop, getHeaderOnlyExtraHeight(), 1f),
                         ExpressiveProfile.centeredPortraitTop(newTop), profileCenteredAmount());
                 float expandedBottom = newTop + getHeaderOnlyExtraHeight() + getActionRowSpace() + searchTransitionOffset - dp(74);
-                sealOrbitView.setGeometry(newTop, bottom - dp(74), expandedBottom,
-                        ExpressiveProfile.portraitLeft(width, size, profileAvatarPosition), expandedTop, size, reveal, photoAlpha, photo);
+                boolean wideOrbit = profileAvatarPosition != BuiltInFeatures.AVATAR_CENTER;
+                var side = profileSealSideLayout(width);
+                float orbitBottom = bottom - dp(74);
+                if (wideOrbit) {
+                    orbitBottom -= profileSealGiftShelf();
+                    expandedBottom -= profileSealGiftShelf();
+                } else {
+                    float titleTop = ExpressiveProfile.centeredTitleTop(newTop) - dp(4);
+                    orbitBottom = Math.min(orbitBottom, titleTop);
+                    expandedBottom = Math.min(expandedBottom, titleTop);
+                }
+                sealOrbitView.setGeometry(newTop, orbitBottom, expandedBottom,
+                        profilePortraitLeft(width, size, profileAvatarPosition), expandedTop, size, reveal, photoAlpha, photo,
+                        wideOrbit, side == null ? 0f : side.radius);
             }
         }
 
@@ -13860,8 +13960,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             final SharedLocalPremium.Appearance shared = user.self ? null : SharedLocalPremium.appearance(userId);
             final MessagesController.PeerColor wasPeerColor = peerColor;
-            // Avatar-derived colors are a fallback, not an override of the owner's
-            // native or separately consented Local Premium profile color.
+            // The native or Local Premium cover is independent of the avatar-derived action palette.
             peerColor = ExpressiveProfile.userColor(currentAccount, user, shared == null ? null : shared.color);
             if (wasPeerColor != peerColor) {
                 updatedPeerColor();
@@ -13924,16 +14023,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         fallbackImage.setImage(ImageLocation.getForPhoto(smallSize, getUserInfo().fallback_photo), "50_50", (Drawable) null, 0, null, UserConfig.getInstance(currentAccount).getCurrentUser(), 0);
                     }
                 } else {
-                    if (userInfo != null && userInfo.stars_rating != null && userInfo.stars_rating.stars < 0) {
-                        newString2 = getString(R.string.StarRatingLevelNegative).toLowerCase(Locale.ROOT);
-                    } else {
-                        if (!NekoConfig.sendOnlinePackets.Bool() || NekoConfig.sendOfflinePacketAfterOnline.Bool()) {
-                            final int lastSeen = app.exteraless.ghost.OwnLastSeen.seconds(currentAccount, user);
-                            newString2 = lastSeen > 0 ? app.exteraless.ghost.OwnLastSeen.format(lastSeen) : getString(R.string.VoipOfflineTitle);
-                        } else {
-                            newString2 = LocaleController.getString(R.string.Online);
-                        }
-                    }
+                    newString2 = ProfileStudioEditor.ownProfileSubtitle(currentAccount, user, userInfo);
                 }
             } else if (user.id == UserObject.VERIFY) {
                 newString2 = LocaleController.getString(R.string.VerifyCodesNotifications);
@@ -14478,7 +14568,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             storyView.update();
         }
         if (giftsView != null) {
-            giftsView.update();
+            updateProfilePinnedGifts();
         }
     }
 
@@ -16887,7 +16977,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     app.exteraless.badges.ProfileSealCollectionCard sealCard =
                             (app.exteraless.badges.ProfileSealCollectionCard) holder.itemView;
                     sealCard.bind(userId, app.exteraless.badges.BadgesRepository.INSTANCE.collectionOf(userId),
-                            app.exteraless.badges.BadgesRepository.INSTANCE.firstCollectible(userId),
+                            app.exteraless.badges.BadgesRepository.INSTANCE.preferredCollectible(userId),
                             ProfileActivity.this::openSealCollection);
                     sealCard.setOnCardLongClickListener(expressiveProfile != null
                             && (imageUpdater == null || myProfile) ? ProfileActivity.this::showSealPillDesignDialog : null);

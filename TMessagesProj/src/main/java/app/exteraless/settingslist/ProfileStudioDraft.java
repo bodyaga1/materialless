@@ -3,8 +3,12 @@ package app.exteraless.settingslist;
 import app.exteraless.features.AvatarShapeIds;
 
 /** A reversible local edit. Foreign profiles can inherit the shared avatar appearance. */
-public record ProfileStudioDraft(int style, int shape, int frame, AvatarPhotoCropValues crop) {
+public record ProfileStudioDraft(int style, int shape, int frame, AvatarPhotoCropValues crop, boolean palette) {
     public static final int INHERIT = -1;
+
+    public ProfileStudioDraft(int style, int shape, int frame, AvatarPhotoCropValues crop) {
+        this(style, shape, frame, crop, false);
+    }
 
     public boolean valid(boolean self) {
         return ProfileStudioStyle.valid(style) && crop != null
@@ -55,7 +59,7 @@ public record ProfileStudioDraft(int style, int shape, int frame, AvatarPhotoCro
         int frame = (int) Long.parseLong(fields[3], 16);
         int encoded = Integer.parseInt(fields[4], 16);
         if (!AvatarPhotoCropValues.validPreference(encoded)) return null;
-        ProfileStudioDraft imported = new ProfileStudioDraft(style, shape, frame, AvatarPhotoCropValues.decode(encoded));
+        ProfileStudioDraft imported = new ProfileStudioDraft(style, shape, frame, AvatarPhotoCropValues.decode(encoded), previous.palette());
         if (!imported.valid(false)) return null;
         // An inherited avatar in a shared preset must not unexpectedly reset the owner's global settings.
         if (self) {
@@ -68,8 +72,10 @@ public record ProfileStudioDraft(int style, int shape, int frame, AvatarPhotoCro
         return imported.valid(self) ? imported : null;
     }
 
-    public ProfileStudioDraft withStyle(int value) { return new ProfileStudioDraft(value, shape, frame, crop); }
-    public ProfileStudioDraft withShape(int value) { return new ProfileStudioDraft(style, value, frame, crop); }
-    public ProfileStudioDraft withFrame(int value) { return new ProfileStudioDraft(style, shape, value, crop); }
-    public ProfileStudioDraft withCrop(AvatarPhotoCropValues value) { return new ProfileStudioDraft(style, shape, frame, value); }
+    public ProfileStudioDraft withStyle(int value) { return new ProfileStudioDraft(value, shape, frame, crop, palette); }
+    public ProfileStudioDraft withShape(int value) { return new ProfileStudioDraft(style, value, frame, crop, palette); }
+    public ProfileStudioDraft withFrame(int value) { return new ProfileStudioDraft(style, shape, value, crop, palette); }
+    // Local extraction preference stays independent of portable MLP appearance codes.
+    public ProfileStudioDraft withPalette(boolean value) { return new ProfileStudioDraft(style, shape, frame, crop, value); }
+    public ProfileStudioDraft withCrop(AvatarPhotoCropValues value) { return new ProfileStudioDraft(style, shape, frame, value, palette); }
 }

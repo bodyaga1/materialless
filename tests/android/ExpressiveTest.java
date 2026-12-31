@@ -96,14 +96,11 @@ public class ExpressiveTest extends Instrumentation {
         save(sheet, "changelog-" + id, height);
         LinearLayout content = (LinearLayout)scroll.getChildAt(0);
         View stamp = ((LinearLayout)content.getChildAt(0)).getChildAt(0);
-        Bitmap rendered = Bitmap.createBitmap(stamp.getWidth(), stamp.getHeight(), Bitmap.Config.ARGB_8888);
-        stamp.draw(new Canvas(rendered));
-        int ink = 0;
-        for (int x = dp(13); x < dp(63); x++) for (int y = dp(27); y < dp(49); y++) {
-            if (ColorUtils.calculateLuminance(rendered.getPixel(x,y)) < .15) ink++;
-        }
-        rendered.recycle();
-        check(ink > dp(20), "missing version digits: " + ink);
+        check(stamp instanceof MorphingBadgeView, "changelog must use the shared morphing shape");
+        ImageView mark = (ImageView)((ViewGroup)stamp).getChildAt(0);
+        check(mark.getDrawable()!=null && mark.getRotation()==0f, "stationary hero check missing");
+        check(Math.abs(mark.getLeft()+mark.getRight()-stamp.getWidth())<=1
+                && Math.abs(mark.getTop()+mark.getBottom()-stamp.getHeight())<=1, "hero check is not centered");
         LinearLayout tabs = (LinearLayout)((HorizontalScrollView)content.getChildAt(1)).getChildAt(0);
         for(int i=0;i<tabs.getChildCount();i++){
             TextView chip=(TextView)tabs.getChildAt(i);

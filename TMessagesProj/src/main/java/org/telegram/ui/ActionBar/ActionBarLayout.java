@@ -2773,11 +2773,14 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 if (useActionBarCrossfade) {
                     swipeProgress = MathUtils.clamp(open ? (1f - animationProgress) : animationProgress, 0f, 1f);
                 }
+                // Preview lifecycle callbacks consume a normalized visibility fraction,
+                // unlike the visual spring which may briefly overshoot either endpoint.
+                final float callbackProgress = preview ? MathUtils.clamp(springProgress, 0f, 1f) : springProgress;
                 if (newFragment != null) {
-                    newFragment.onTransitionAnimationProgress(true, animationProgress);
+                    newFragment.onTransitionAnimationProgress(true, callbackProgress);
                 }
                 if (oldFragment != null) {
-                    oldFragment.onTransitionAnimationProgress(false, animationProgress);
+                    oldFragment.onTransitionAnimationProgress(false, callbackProgress);
                 }
                 if (preview) {
                     Integer oldNavigationBarColor = oldFragment != null ? oldFragment.getNavigationBarColor() : null;

@@ -44,6 +44,17 @@ public class WavySeekBar extends View {
     private long lastFrame;
     private boolean frozen;
     private float maxAmplitude = dp(4);
+    private float wavelengthDp = 34f;
+    private float phaseSpeed = 6f;
+
+    /** Material 3 determinate progress metrics, while retaining the existing
+     * player's legacy wave configuration for all other callers. */
+    public void useMaterialWave() {
+        maxAmplitude = dp(3);
+        wavelengthDp = 40f;
+        phaseSpeed = TAU * 15f / wavelengthDp;
+        invalidate();
+    }
 
     public WavySeekBar(Context context) {
         super(context);
@@ -202,7 +213,7 @@ public class WavySeekBar extends View {
             amplitude = targetAmp;
         }
         if (amplitude > 0f) {
-            phase = (phase + 6f * dt) % TAU;
+            phase = (phase + phaseSpeed * dt) % TAU;
         }
 
         float cy = getHeight() / 2f;
@@ -213,7 +224,7 @@ public class WavySeekBar extends View {
         float x = left + p * (right - left);
         float gap = dp(6);
         float waveEnd = x - gap - thumbW / 2f;
-        float lambda = dp(34);
+        float lambda = dp(wavelengthDp);
         float step = dp(2);
         if (waveEnd > left) {
             path.rewind();

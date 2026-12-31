@@ -2959,6 +2959,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
+            if (roundRecorderPanelActive) return false;
             final int x = (int) event.getX();
             final int y = (int) event.getY();
 
@@ -3423,7 +3424,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             if (startTranslation - lockAnimatedTranslation >= dp(57)) {
                 sendButtonVisible = true;
-                if (controlsView != null) {
+                if (controlsView != null && !roundRecorderPanelActive) {
                     controlsView.showPauseHint();
                 }
                 return 2;
@@ -4724,18 +4725,9 @@ public class ChatActivityEnterView extends FrameLayout implements
                         if (!hasRecordVideo || calledRecordRunnable) {
                             startedDraggingX = -1;
                             if (hasRecordVideo && isInVideoMode()) {
-                                if (AlertsCreator.needsPaidMessageAlert(currentAccount, dialog_id)) {
-                                    if (slideText != null) {
-                                        slideText.setEnabled(false);
-                                    }
-                                    delegate.toggleVideoRecordingPause();
-                                    AlertsCreator.ensurePaidMessageConfirmation(currentAccount, dialog_id, 1, payStars -> {
-                                        sendMessageInternal(!NaConfig.INSTANCE.getSilentMessageByDefault().Bool(), 0, 0, payStars, false);
-                                    });
-                                    return true;
-                                }
-                                delegate.needStartRecordVideo(NekoConfig.confirmAVMessage.Bool() ? 3 : 1, true, 0, 0, voiceOnce ? 0x7FFFFFFF : 0, effectId, 0);
-                                sendButton.setEffect(effectId = 0);
+                                sendLockedVideoRecording();
+                                getParent().requestDisallowInterceptTouchEvent(true);
+                                return true;
                             } else if (NekoConfig.confirmAVMessage.Bool()) {
                                 MediaController.getInstance().stopRecording(2, true, 0, voiceOnce, 0);
                             } else {
@@ -10151,6 +10143,134 @@ public class ChatActivityEnterView extends FrameLayout implements
     public boolean isRecordLocked() {
         return recordingAudioVideo && recordCircle.isSendButtonVisible();
     }
+
+    private boolean roundRecorderPanelActive;
+    private int roundRecorderOldControlsAccess, roundRecorderOldCircleAccess, roundRecorderOldPanelAccess, roundRecorderOldSendAccess;
+
+    public boolean canDisplayRoundRecorderPanel() {
+        return !destroyed && !isStories && recordingAudioVideo && isInVideoMode() && !dictHold()
+                && recordCircle != null && recordPanel != null && recordPanel.getVisibility() == VISIBLE
+                && (recordedAudioPanel == null || recordedAudioPanel.getVisibility() != VISIBLE);
+    }
+
+    public void setRoundRecorderPanelActive(boolean active) {
+        if (roundRecorderPanelActive == active) return;
+        roundRecorderPanelActive = active;
+        if (controlsView != null) {
+            if (active) roundRecorderOldControlsAccess = controlsView.getImportantForAccessibility();
+            controlsView.setImportantForAccessibility(active ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : roundRecorderOldControlsAccess);
+        }
+        if (recordCircle != null) {
+            if (active) roundRecorderOldCircleAccess = recordCircle.getImportantForAccessibility();
+            recordCircle.setImportantForAccessibility(active ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : roundRecorderOldCircleAccess);
+        }
+        if (recordPanel != null) {
+            if (active) roundRecorderOldPanelAccess = recordPanel.getImportantForAccessibility();
+            recordPanel.setImportantForAccessibility(active ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : roundRecorderOldPanelAccess);
+        }
+        if (audioVideoButtonContainer != null) {
+            if (active) roundRecorderOldSendAccess = audioVideoButtonContainer.getImportantForAccessibility();
+            audioVideoButtonContainer.setImportantForAccessibility(active ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : roundRecorderOldSendAccess);
+        }
+    }
+
+    public float roundRecorderLockProgress() {
+        return isRecordLocked() ? Math.max(snapAnimationProgress, slideText == null ? 0f : slideText.cancelToProgress) : 0f;
+    }
+
+    public float roundRecorderDragProgress() {
+        return startTranslation == -1 || lockAnimatedTranslation == -1 ? 0f
+                : Utilities.clamp((startTranslation - lockAnimatedTranslation) / dp(57f), 1f, 0f);
+    }
+
+    public long roundRecorderElapsed() {
+        if (recordTimerView == null || recordTimerView.startTime <= 0L) return Math.max(0L, millisecondsRecorded);
+        return Math.max(0L, recordTimerView.isRunning
+                ? recordTimerView.externalFrameClock ? recordTimerView.externalElapsedMs : System.currentTimeMillis() - recordTimerView.startTime
+                : recordTimerView.stopTime - recordTimerView.startTime);
+    }
+
+    public String roundRecorderTimerText(long ms) {
+        final String time = AndroidUtilities.formatTimerDurationFast(ms / 1000L, (int) (ms % 1000L) / 10);
+        if (parentFragment != null && parentFragment.roundRecordingPolicy().enabled && parentFragment.roundRecordingPolicy().ring) {
+            return parentFragment.roundRecordingPolicy().partNumber(ms) + " · " + time;
+        }
+        return time;
+    }
+
+    public void lockRoundRecorderPanel() {
+        if (!roundRecorderPanelActive || !canDisplayRoundRecorderPanel() || isRecordLocked()) return;
+        sendButtonVisible = true;
+        startLockTransition();
+    }
+
+    public boolean canPauseRoundRecorderPanel() {
+        return roundRecorderPanelActive && canDisplayRoundRecorderPanel() && isRecordLocked()
+                && roundRecorderElapsed() < (parentFragment == null ? 59_000L : parentFragment.roundRecordingPolicy().limitMs - 1000L);
+    }
+
+    public void pauseRoundRecorderPanel() {
+        if (!canPauseRoundRecorderPanel() || delegate == null || slideText == null || !slideText.isEnabled()) return;
+        slideText.setEnabled(false);
+        delegate.toggleVideoRecordingPause();
+    }
+
+    public void cancelRoundRecorderPanel() {
+        if (roundRecorderPanelActive && canDisplayRoundRecorderPanel() && isRecordLocked()
+                && slideText != null && slideText.isEnabled()) slideText.onCancelButtonPressed();
+    }
+
+    public boolean canUseRoundRecorderOnce() {
+        return delegate != null && delegate.onceVoiceAvailable();
+    }
+
+    public void toggleRoundRecorderOnce() {
+        if (!roundRecorderPanelActive || !canDisplayRoundRecorderPanel() || !isRecordLocked() || !canUseRoundRecorderOnce()) return;
+        if (parentFragment != null && parentFragment.roundRecordingPolicy().enabled) {
+            BulletinFactory.of(parentFragment).createSimpleBulletin(R.raw.chats_infotip,
+                    app.exteraless.appearance.FloatingDockConfig.tr("Для одного просмотра отключи длинные кружки.", "Disable long video messages for view-once.")).show();
+            return;
+        }
+        voiceOnce = !voiceOnce;
+        if (controlsView != null) controlsView.periodDrawable.setValue(1, voiceOnce, true);
+        MediaDataController.getInstance(currentAccount).toggleDraftVoiceOnce(dialog_id, parentFragment != null && parentFragment.isTopic ? parentFragment.getTopicId() : 0, voiceOnce);
+        invalidate();
+    }
+
+    /** The same native locked-video send path, including paid-message confirmation and preview setting. */
+    private void sendLockedVideoRecording() {
+        startedDraggingX = -1;
+        if (AlertsCreator.needsPaidMessageAlert(currentAccount, dialog_id)) {
+            if (slideText != null) slideText.setEnabled(false);
+            delegate.toggleVideoRecordingPause();
+            AlertsCreator.ensurePaidMessageConfirmation(currentAccount, dialog_id, 1, payStars ->
+                    sendMessageInternal(!NaConfig.INSTANCE.getSilentMessageByDefault().Bool(), 0, 0, payStars, false));
+            return;
+        }
+        delegate.needStartRecordVideo(NekoConfig.confirmAVMessage.Bool() ? 3 : 1, true, 0, 0, voiceOnce ? 0x7FFFFFFF : 0, effectId, 0);
+        sendButton.setEffect(effectId = 0);
+        if (!NekoConfig.confirmAVMessage.Bool()) {
+            recordingAudioVideo = false;
+            messageTransitionIsRunning = false;
+            AndroidUtilities.runOnUIThread(moveToSendStateRunnable = () -> {
+                moveToSendStateRunnable = null;
+                updateRecordInterface(RECORD_STATE_SENDING, true);
+            }, 200);
+        }
+    }
+
+    public boolean canSendRoundRecorderPanel() {
+        return roundRecorderPanelActive && canDisplayRoundRecorderPanel() && isRecordLocked()
+                && calledRecordRunnable && delegate != null && (slideText == null || slideText.isEnabled());
+    }
+
+    public void sendRoundRecorderPanel() {
+        if (!canSendRoundRecorderPanel()) return;
+        // A second tap while native camera stops/pauses must not submit another send.
+        if (slideText != null) slideText.setEnabled(false);
+        sendLockedVideoRecording();
+    }
+
 
     public boolean isVoiceOnce() {
         return voiceOnce;

@@ -49,6 +49,7 @@ import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Components.Bulletin;
 import org.telegram.ui.Components.BulletinFactory;
@@ -62,6 +63,8 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+
+import app.exteraless.appearance.ChatHeaderUiHelper;
 
 import kotlin.Unit;
 import tw.nekomimi.nekogram.helpers.MessageHelper;
@@ -183,16 +186,24 @@ public class AyuMessageHistory extends NekoDelegateFragment {
         int currentAccount = getCurrentAccount();
 
         String name = switch (peer) {
-            case null -> getString(R.string.EditsHistoryMenuText);
+            case null -> null;
             case TLRPC.User user -> user.first_name;
             case TLRPC.Chat chat -> chat.title;
-            default -> getString(R.string.EditsHistoryMenuText);
+            default -> null;
         };
+        final String historyTitle = getString(R.string.EditsHistoryMenuText);
+        final boolean materialHeader = ChatHeaderUiHelper.isSeparateButtonsStyle();
 
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(true);
-        actionBar.setTitle(name);
-        actionBar.setSubtitle(String.valueOf(messageObject.getId()));
+        if (materialHeader) {
+            actionBar.setTitle(historyTitle);
+            final String messageId = "#" + messageObject.getId();
+            actionBar.setSubtitle(TextUtils.isEmpty(name) ? messageId : name + " · " + messageId);
+        } else {
+            actionBar.setTitle(TextUtils.isEmpty(name) ? historyTitle : name);
+            actionBar.setSubtitle(String.valueOf(messageObject.getId()));
+        }
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
@@ -204,7 +215,8 @@ public class AyuMessageHistory extends NekoDelegateFragment {
 
         ActionBarMenu menu = actionBar.createMenu();
         searchItem = menu.addItem(0, R.drawable.outline_header_search).setIsSearchField(true);
-        searchItem.setSearchPaddingStart(12);
+        searchItem.setSearchPaddingStart(materialHeader ? 23 : 12);
+        searchItem.setContentDescription(getString(R.string.Search));
         searchItem.setSearchFieldHint(getString(R.string.Search));
         searchItem.setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
             @Override
@@ -310,6 +322,16 @@ public class AyuMessageHistory extends NekoDelegateFragment {
         updateEmptyView();
 
         setupGlassActionBar(frameLayout, listView);
+        if (materialHeader) {
+            actionBar.setSeparateGlassButtons(true);
+            actionBar.setCenterTitleAndGlass(true);
+            actionBar.setDrawGlassMiddlePill(true);
+            actionBar.setTransparentHeaderSurface(true);
+            actionBar.setAlignChatMenuToEdge(true);
+            ThemeBind.actionBarItemsColor(actionBar, Theme.key_chat_messagePanelIcons, getResourceProvider(), false);
+            ThemeBind.actionBarTitleColor(actionBar, Theme.key_windowBackgroundWhiteBlackText, getResourceProvider());
+            ThemeBind.actionBarSubtitleColor(actionBar, Theme.key_windowBackgroundWhiteGrayText2, getResourceProvider());
+        }
 
         return fragmentView;
     }

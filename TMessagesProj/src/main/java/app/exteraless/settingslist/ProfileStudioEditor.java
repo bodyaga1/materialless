@@ -77,6 +77,21 @@ public final class ProfileStudioEditor extends BaseFragment {
         return tr("Студия профиля", "Profile studio");
     }
 
+    /** Same own-profile status used by the real header, including Ghost and fallback-photo rules. */
+    public static String ownProfileSubtitle(int account, TLRPC.User user, TLRPC.UserFull full) {
+        if (org.telegram.messenger.UserObject.hasFallbackPhoto(full)) return "";
+        if (full != null && full.stars_rating != null && full.stars_rating.stars < 0) {
+            return LocaleController.getString(R.string.StarRatingLevelNegative).toLowerCase(java.util.Locale.ROOT);
+        }
+        if (!tw.nekomimi.nekogram.NekoConfig.sendOnlinePackets.Bool()
+                || tw.nekomimi.nekogram.NekoConfig.sendOfflinePacketAfterOnline.Bool()) {
+            int lastSeen = app.exteraless.ghost.OwnLastSeen.seconds(account, user);
+            return lastSeen > 0 ? app.exteraless.ghost.OwnLastSeen.format(lastSeen)
+                    : LocaleController.getString(R.string.VoipOfflineTitle);
+        }
+        return LocaleController.getString(R.string.Online);
+    }
+
     public static ProfileStudioEditor create(Theme.ResourcesProvider provider, int account, TLObject peer,
                                              boolean self, MessagesController.PeerColor nativeColor,
                                              int inheritedAccent, CharSequence subtitle, int actionMask,
@@ -403,8 +418,8 @@ public final class ProfileStudioEditor extends BaseFragment {
         switch (tab) {
             case AVATAR -> {
                 description(self
-                        ? tr("Зажмите и перетащите аватар в предпросмотре. Форма и рамка также изменятся в настройках.",
-                             "Hold and drag the avatar in the preview. Shape and frame also update in Settings.")
+                        ? tr("Зажмите и перетащите аватар в предпросмотре. Форма и рамка применятся к вашему профилю.",
+                             "Hold and drag the avatar in the preview. Shape and frame apply to your profile.")
                         : tr("Зажмите и перетащите аватар в предпросмотре. Изменения видны только вам.",
                              "Hold and drag the avatar in the preview. Changes are visible only to you."));
                 panel.addView(ProfileStudioAvatarPanel.create(context, getResourceProvider(), self, inheritedShape,
@@ -463,17 +478,30 @@ public final class ProfileStudioEditor extends BaseFragment {
     }
 
     private void showColors() {
+        if (self) {
+            ExpressivePreference avatarColors = new ExpressivePreference(context, getResourceProvider(), true, false);
+            avatarColors.setSettingKey("profileAvatarPalette");
+            avatarColors.bind(R.drawable.msg_theme,
+                    LocaleController.getString(R.string.ProfileAvatarColorsTitle),
+                    LocaleController.getString(R.string.ProfileAvatarColorsSummary),
+                    true, true, draft.palette());
+            avatarColors.setOnClickListener(v -> {
+                update(draft.withPalette(!draft.palette()));
+                avatarColors.setChecked(draft.palette());
+            });
+            panel.addView(avatarColors, ExpressiveStyle.row(-1, -2, 0, 9));
+        }
         section(tr("Палитра", "Palette"));
         description(nativeColor == null
                 ? tr("Цвета обложки и карточек. Авто использует палитру аватара или темы.",
                       "Cover and card colors. Auto follows the avatar palette or the theme.")
-                : tr("Палитра меняет карточки, не затрагивая цвет и эмодзи профиля Telegram.",
-                      "The palette styles cards without changing Telegram profile color or emoji."));
+                : tr("Палитра меняет кнопки и карточки. Цвет и фоновые эмодзи профиля Telegram остаются прежними.",
+                      "The palette styles buttons and cards without changing your Telegram profile color or background emoji."));
         grid(new String[]{tr("Авто", "Auto"), tr("Лаванда", "Lavender"), tr("Лёд", "Ice"), tr("Мята", "Mint"),
                 tr("Роза", "Rose"), tr("Персик", "Peach"), tr("Лайм", "Lime")},
                 ProfileStudioStyle::accent, ProfileStudioStyle::withAccent,
                 i -> new PaletteSwatch(AvatarPalette.style(getResourceProvider(),
-                        i == 0 && nativeColor == null ? inheritedAccent
+                        i == 0 ? preview.avatarPaletteSeed()
                                 : ProfileStudioStyle.accentSeed(ProfileStudioStyle.withAccent(0, i))), context));
     }
 

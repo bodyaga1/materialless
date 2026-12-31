@@ -255,6 +255,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
         flashButton = new FlashViews.ImageViewInvertable(context);
         flashButton.setScaleType(ImageView.ScaleType.CENTER);
+        configureRecorderPanelControls(buttonsLayout, switchCameraButton, flashButton, null);
         buttonsLayout.addView(flashButton, LayoutHelper.createLinear(44, 44));
         flashButton.setOnClickListener(view -> toggleFlash());
 
@@ -376,6 +377,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     @Override
     public void showCamera(boolean fromPaused) {
         if (session != null) return;
+        if (!fromPaused) snapshotRecorderPanel();
         setVisibilityFromPause = fromPaused;
         setVisibility(VISIBLE);
         progressView.getPaint().setAlpha(255);
@@ -668,6 +670,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 > MeasureSpec.getSize(widthMeasureSpec) * 1.3f
                 ? AndroidUtilities.roundPlayingMessageSize
                 : AndroidUtilities.roundMessageSize;
+        newSize = recorderPanelPreviewSize(newSize, MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec));
         if (textureViewSize != newSize) {
             textureViewSize = newSize;
             cameraContainer.getLayoutParams().width = newSize + dp(28);
@@ -675,6 +678,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             ((LayoutParams) muteImageView.getLayoutParams()).topMargin = newSize / 2 - dp(24);
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        if (isRecorderPanelActive()) updateTranslationY();
         int width = MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.EXACTLY);
         int height = MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY);
         flashViews.backgroundView.measure(width, height);
@@ -1183,8 +1187,30 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         activity.getWindow().setAttributes(attributes);
     }
 
+    @Override
+    protected void onRecorderPanelChanged(boolean active) {
+        progressView.setRecorderPanel(active);
+        updateTranslationY();
+    }
+
+    private final java.util.function.DoubleConsumer recorderPanelZoomAction = this::setRecorderPanelZoom;
+
+    private void setRecorderPanelZoom(double ratio) {
+        final float max = capabilities == null ? 1f : Math.max(1f, capabilities.getMaximumZoomRatio());
+        if (session == null || stateInfo == null || !stateInfo.canControlCamera() || max <= 1f) return;
+        if (zoomResetAnimator != null) zoomResetAnimator.cancel();
+        zoomProgress = clamp(((float) ratio - 1f) / (max - 1f), 0f, 1f);
+        session.setZoom(zoomProgress);
+    }
+
+    @Override
+    protected void updateRecorderPanelZoom(RoundRecorderPanel panel) {
+        final float max = capabilities == null ? 1f : Math.max(1f, capabilities.getMaximumZoomRatio());
+        panel.updateCamera2Zoom(max, 1f + zoomProgress * (max - 1f), recorderPanelZoomAction);
+    }
+
     private void updateTranslationY() {
-        cameraContainer.setTranslationY(animationTranslationY + panTranslationY);
+        cameraContainer.setTranslationY(animationTranslationY + panTranslationY + recorderPanelPreviewOffset(textureViewSize + dp(28)));
     }
 
     private void showInitialPlaceholder() {

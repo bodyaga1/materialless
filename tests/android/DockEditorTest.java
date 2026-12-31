@@ -22,7 +22,36 @@ class AndroidUtilities {
 class ApplicationLoader {static Context applicationContext;}
 class LaunchActivity extends Activity {static LaunchActivity instance;}
 class DialogsActivity {}
-class BaseFragment {}
+class BaseFragment {
+    View fragmentView;
+    ActionBar actionBar = new ActionBar();
+    Theme.ResourcesProvider getResourceProvider(){return null;}
+    boolean isSupportEdgeToEdge(){return false;}
+    protected int getSettingsHeaderGap(){return 0;}
+    View createView(Context context){return null;}
+    void applyStandaloneSettingsHeader(ViewGroup scroll){}
+    void finishFragment(){}
+    void onResume(){}
+    void clearViews(){}
+    void onFragmentDestroy(){}
+    void showDialog(Dialog dialog){dialog.show();}
+}
+class ActionBar {
+    void setBackButtonImage(int icon){}
+    void setTitle(String title){}
+    Menu createMenu(){return new Menu();}
+    void setActionBarMenuOnItemClick(ActionBarMenuOnItemClick action){}
+    static class Menu {
+        View addItem(int id,int icon,Theme.ResourcesProvider rp){return new View(ApplicationLoader.applicationContext);}
+    }
+    static class ActionBarMenuOnItemClick {public void onItemClick(int id){}}
+}
+class SectionsScrollView extends ScrollView {
+    SectionsScrollView(Context context,LinearLayout content,Theme.ResourcesProvider rp){super(context);}
+    void setDrawBackground(boolean enabled){}
+    void setDrawSectionSurfaces(boolean enabled){}
+    void setDrawSectionCorners(boolean enabled){}
+}
 class LocaleController {
     static final LocaleController locale=new LocaleController();
     Locale currentLocale=new Locale("ru");
@@ -260,6 +289,14 @@ public class DockEditorTest extends Instrumentation {
         FloatingDockConfig.applyAppearancePreset(16);
         FloatingDockConfig.set("search_size",57);
         check(FloatingDockConfig.num("style_preset")==16,"search cleared preset");
+        var prefs=NekoConfig.getPreferences();
+        prefs.edit().remove("OEFD_styles:native_v2").putString("OEFD_studio:_dock_styles_v1",
+                "[{\"id\":\"0123456789abcdef\",\"name\":\"Мой старый стиль\",\"settings\":{\"bar_color\":\"#123456\"}}]").apply();
+        var migrated = new FloatingDockConfig.Library(true);
+        check("#123456".equals(migrated.get("Мой старый стиль").get("bar_color")), "Studio style wasn't migrated");
+        migrated.delete("Мой старый стиль");
+        check(new FloatingDockConfig.Library(true).get("Мой старый стиль")==null, "deleted migrated style returned");
+        check(prefs.contains("OEFD_studio:_dock_styles_v1"), "old library was destroyed");
         var styles=new FloatingDockConfig.Library(true);
         String a=styles.add("Мята",null), b=styles.add("Мята",a);
         check("Мята (2)".equals(b)&&styles.get(a).equals(styles.get(b)),"duplicate style");
@@ -300,9 +337,6 @@ public class DockEditorTest extends Instrumentation {
         check(icon!=null&&icon==IconPackManager.lastIcon,"same-size replacement ignored");
         FloatingDockConfig.set("icon_source",1);
         check(FloatingDockIcons.stockIcon(ctx,"chats",Color.BLACK,true)==null,"material override");
-        IconPackManager.target=R.drawable.ic_ab_back;IconPackManager.lastIcon=null;
-        var editor=new FloatingDockEditor(ctx,null);editor.loadColors();editor.buildUi();
-        check(IconPackManager.lastIcon!=null,"back icon skipped resources");
         for(int start:new int[]{0,1}){
             var resources=new IconsResources(host.getResources());
             for(int selected:new int[]{start,1-start,start}){
@@ -406,7 +440,7 @@ public class DockEditorTest extends Instrumentation {
         config.fontScale=fontScale;config.screenWidthDp=width;config.screenHeightDp=height;
         Context ctx=new ContextThemeWrapper(host.createConfigurationContext(config),android.R.style.Theme_Material_Light_NoActionBar);
         FloatingDockConfig.resetAll();FloatingDockConfig.set("icon_source",1);
-        var editor=new FloatingDockEditor(ctx,null);editor.loadColors();editor.dialog=new Dialog(host);
+        var editor=new FloatingDockEditor(ctx,null);editor.loadColors();
         editor.sel=new ArrayList<>(FloatingDockConfig.enabledKeys());
         View root=editor.buildUi();editor.render();layout(root,width,height);
         String key=width+(dark?"-dark":"-light");save(root,"editor-"+key);

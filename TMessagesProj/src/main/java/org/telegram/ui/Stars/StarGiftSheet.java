@@ -454,6 +454,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             @Override
             public boolean dispatchTouchEvent(MotionEvent ev) {
                 if (!currentPage.is(PAGE_INFO)) return false;
+                // Scrolled metadata hidden behind the pinned hero must not
+                // receive taps (especially price, profile or transfer actions).
+                if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && topView != null
+                        && topView.canCollapseGiftInfo()
+                        && ev.getY() + getY() < topView.getY() + topView.getDisplayedHeight()) return false;
                 return super.dispatchTouchEvent(ev);
             }
         };
@@ -716,6 +721,9 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             fixNavigationBarKey(Theme.key_dialogBackground);
             if (topView != null) {
                 topView.updateTitleColors();
+                if (topView.materialGiftCard) topView.onSwitchPage(currentPage);
+                updateGiftDetailSurface();
+                topView.invalidate();
             }
             if (upgradeIconSpan != null && upgradeIconSpan.drawable instanceof UpgradeIcon) {
                 ((UpgradeIcon) upgradeIconSpan.drawable).setStrokeColor(Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
@@ -1192,6 +1200,9 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             .setOnTopOfScrim()
             .setDimAlpha(0)
             .translate(containerLocation[0] + backgroundPaddingLeft, -dp(2));
+        if (topView.materialGiftCard && options.getItemsCount() == 0) {
+            options.add(R.drawable.msg_close, getString(R.string.Close), this::onBackPressed);
+        }
         showSimpleMenu(btn, options);
     }
 
@@ -1412,7 +1423,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         } else {
             switchPage(PAGE_INFO, true, showHint);
         }
-        button.setText(getString(R.string.OK), !firstSet);
+        button.setText(giftDoneText(), !firstSet);
         button.setSubText(null, !firstSet);
         button.setOnClickListener(v -> onBackPressed());
     }
@@ -1773,6 +1784,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         private final RectF rect = new RectF();
         private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
+        private float giftOpenTop = Float.NaN;
 
         public ContainerView(Context context) {
             super(context);
@@ -1796,7 +1808,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             canvas.save();
 
             final float top = top();
-            final float r = dp(12);
+            final float r = dp(topView.isMaterialGiftInfo() ? 28 : 12);
             rect.set(backgroundPaddingLeft, top, getWidth() - backgroundPaddingLeft, getHeight() + r);
             backgroundPaint.setColor(getThemedColor(Theme.key_dialogBackground));
             path.rewind();
@@ -1849,6 +1861,9 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             if (child != actionView) {
                 canvas.save();
                 canvas.clipPath(path);
+                if (child == infoLayout && topView.canCollapseGiftInfo()) {
+                    canvas.clipRect(0, topView.getY() + topView.getDisplayedHeight(), getWidth(), getHeight());
+                }
                 boolean r = super.drawChild(canvas, child, drawingTime);
                 canvas.restore();
                 return r;
@@ -1869,7 +1884,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         }
 
         public void updateTranslations() {
-            float top = top();
+            final float raw = rawTop();
+            if (topView.canCollapseGiftInfo() && topView.giftCollapseDistance <= 0) topView.updateGiftCollapse(0);
+            final float top = giftVisualTop(raw);
+            topView.updateGiftCollapse(top - raw);
             actionView.setTranslationY(top - actionView.getHeight());
             final float actionAlpha = Utilities.clamp01(AndroidUtilities.ilerp(top - actionView.getHeight(), 0, dp(32)));
             actionView.setAlpha(currentPage.at(PAGE_INFO) * actionAlpha);
@@ -1877,7 +1895,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             actionView.setScaleY(lerp(0.5f, 1.0f, actionAlpha));
 
             topView.setTranslationY(top);
-            infoLayout.setTranslationY(top + topView.getRealHeight());
+            infoLayout.setTranslationY(raw + topView.getRealHeight());
             upgradeLayout.setTranslationY(top + topView.getRealHeight());
             wearLayout.setTranslationY(top + topView.getRealHeight());
             craftLayout.setTranslationY(top + topView.getRealHeight());
@@ -1906,6 +1924,17 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         }
 
         public float top() {
+            return giftVisualTop(rawTop());
+        }
+
+        private float giftVisualTop(float raw) {
+            if (!topView.canCollapseGiftInfo()) return raw;
+            if (topView.giftCollapseDistance <= 0 || recyclerListView.getChildCount() == 0) return Math.max(0, raw);
+            if (Float.isNaN(giftOpenTop) || raw > giftOpenTop) giftOpenTop = Math.max(0, raw);
+            return TopView.giftPinnedTop(raw, giftOpenTop, topView.giftCollapseDistance);
+        }
+
+        private float rawTop() {
             float top = Math.max(0, getHeight() - height());
             for (int i = recyclerListView.getChildCount() - 1; i >= 0; --i) {
                 final View child = recyclerListView.getChildAt(i);
@@ -2154,6 +2183,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         private int currentImageIndex = 0;
 
         private final LinearLayout[] layout = new LinearLayout[5];
+        private final LinearLayout infoHeading;
         private final FrameLayout.LayoutParams[] layoutLayoutParams = new FrameLayout.LayoutParams[5];
 
         private final GiftSheet.Ribbon ribbon;
@@ -2182,6 +2212,128 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         public final ImageView optionsView;
         private boolean showOptions;
         private Boolean optionsViewLight;
+
+        private boolean materialGiftCard;
+        private float displayedHeight, giftHeroBottom, giftCollapse, giftCollapseDistance;
+        private final RectF giftCardRect = new RectF();
+        private final Path giftCardPath = new Path();
+        private final Paint giftCardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        public void setMaterialGiftCard(boolean enabled) {
+            if (materialGiftCard == enabled) return;
+            if (!enabled) resetGiftTransforms();
+            materialGiftCard = enabled;
+            optionsViewLight = null;
+            layoutLayoutParams[PAGE_INFO].leftMargin = layoutLayoutParams[PAGE_INFO].rightMargin = dp(enabled ? 24 : 16);
+            layout[PAGE_INFO].setLayoutParams(layoutLayoutParams[PAGE_INFO]);
+            onSwitchPage(currentPage);
+            requestLayout();
+        }
+
+        private boolean isMaterialGiftInfo() {
+            return materialGiftCard && currentPage != null && currentPage.is(PAGE_INFO)
+                    && currentPage.at(PAGE_INFO) == 1f;
+        }
+
+        private boolean canCollapseGiftInfo() {
+            return isMaterialGiftInfo() && getWidth() - getPaddingLeft() - getPaddingRight() >= dp(280)
+                    && getResources().getConfiguration().fontScale <= 1.3f;
+        }
+
+        private float getDisplayedHeight() {
+            return isMaterialGiftInfo() && displayedHeight > 0 ? displayedHeight : getRealHeight();
+        }
+
+        private void resetGiftTransforms() {
+            displayedHeight = 0;
+            giftHeroBottom = 0;
+            giftCollapse = 0;
+            giftCollapseDistance = 0;
+            layout[PAGE_INFO].setTranslationY(0);
+            infoHeading.setTranslationX(0);
+            infoHeading.setScaleX(1);
+            infoHeading.setScaleY(1);
+            messageTextView[PAGE_INFO].setTranslationY(0);
+            buttonsLayout.setTranslationY(0);
+        }
+
+        static float giftPinnedTop(float raw, float opened, float distance) {
+            // Pin at the opening edge while collapsing, then let the compact
+            // sheet rise with further scroll, never past the viewport top.
+            return Math.max(0, Math.max(raw, Math.min(opened, raw + Math.max(0, distance))));
+        }
+
+        static float giftCollapseFraction(float scroll, float distance) {
+            return distance <= 0 ? 0f : Math.max(0f, Math.min(1f, scroll / distance));
+        }
+
+        static float giftCompactHeight(float expanded, float headingTop, float headingHeight, float compactHeadingHeight) {
+            return Math.min(expanded, Math.max(0, expanded - headingTop - headingHeight + compactHeadingHeight));
+        }
+
+        private float lineWidth(TextView view) {
+            if (view.getVisibility() != VISIBLE || view.getLayout() == null) return 0;
+            float max = 0;
+            for (int i = 0; i < view.getLayout().getLineCount(); i++) {
+                max = Math.max(max, view.getLayout().getLineWidth(i));
+            }
+            return max;
+        }
+
+        private void updateGiftCollapse(float scroll) {
+            if (!isMaterialGiftInfo() || infoHeading.getWidth() <= 0 || infoHeading.getHeight() <= 0
+                    || imageLayout.getWidth() <= 0) return;
+            if (!canCollapseGiftInfo()) scroll = 0;
+            final float expanded = getRealHeight();
+            final float left = getPaddingLeft() + dp(14), right = getWidth() - getPaddingRight() - dp(14);
+            final float imageSize = dp(64);
+            final float imageCx = LocaleController.isRTL ? right - dp(12) - imageSize / 2f : left + dp(12) + imageSize / 2f;
+            final float textLeft = LocaleController.isRTL ? left + dp(48) : left + imageSize + dp(20);
+            final float textRight = LocaleController.isRTL ? right - imageSize - dp(20) : right - dp(48);
+            final float headingWidth = Math.max(dp(48), textRight - textLeft);
+            float longest = Math.max(lineWidth(titleView[PAGE_INFO]), lineWidth(subtitleView[PAGE_INFO]));
+            longest = Math.max(longest, Math.max(lineWidth(releasedView), lineWidth(collectionReleasedView)));
+            final float headingScale = Math.min(.86f, headingWidth / Math.max(1f, longest));
+            final float headingHeight = infoHeading.getMeasuredHeight();
+            final float compactHeading = Math.max(dp(92), headingHeight * headingScale + dp(20));
+            final float compactHeight = giftCompactHeight(expanded, layout[PAGE_INFO].getTop(), headingHeight, compactHeading);
+            giftCollapseDistance = expanded - compactHeight;
+            final float fraction = giftCollapseFraction(scroll, giftCollapseDistance);
+            final float headingY = (compactHeading - headingHeight * headingScale) / 2f;
+
+            // Reuse the same live image, title, menu, rarity text and action views throughout.
+            final float scale = lerp(1, imageSize / imageLayout.getWidth(), fraction);
+            imageLayout.setScaleX(scale);
+            imageLayout.setScaleY(scale);
+            imageLayout.setTranslationX((imageCx - imageLayout.getLeft() - imageLayout.getWidth() / 2f) * fraction);
+            imageLayout.setTranslationY((compactHeading / 2f - imageLayout.getTop() - imageLayout.getHeight() / 2f) * fraction);
+            infoHeading.setPivotX(infoHeading.getWidth() / 2f);
+            infoHeading.setPivotY(0);
+            infoHeading.setScaleX(lerp(1, headingScale, fraction));
+            infoHeading.setScaleY(lerp(1, headingScale, fraction));
+            final float headingCx = layout[PAGE_INFO].getLeft() + infoHeading.getLeft() + infoHeading.getWidth() / 2f;
+            infoHeading.setTranslationX(((textLeft + textRight) / 2f - headingCx) * fraction);
+            layout[PAGE_INFO].setTranslationY((headingY - layout[PAGE_INFO].getTop()) * fraction);
+            final float afterHeading = (compactHeading - headingY - headingHeight) * fraction;
+            messageTextView[PAGE_INFO].setTranslationY(afterHeading);
+            buttonsLayout.setTranslationY(afterHeading);
+            float previous = displayedHeight;
+            displayedHeight = lerp(expanded, compactHeight, fraction);
+            // Expanded buttons live on the collectible artwork; in the compact
+            // state the same buttons form a separate row below the short card.
+            giftHeroBottom = lerp(expanded, Math.min(compactHeight, compactHeading + dp(4)), fraction);
+            if (giftCollapse != fraction || previous != displayedHeight) {
+                giftCollapse = fraction;
+                invalidate();
+            }
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN && isMaterialGiftInfo()
+                    && event.getY() >= getDisplayedHeight()) return false;
+            return super.dispatchTouchEvent(event);
+        }
 
         public void setShowOptions(boolean show) {
             showOptions = show;
@@ -2362,9 +2514,18 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             buttonsLayout.addView(colorButton, 1, LayoutHelper.createLinear(0, 56, 1, Gravity.FILL, 0, 0, 11, 0));
 
             subtitleContainer = new FrameLayout(context);
+            infoHeading = new LinearLayout(context);
+            infoHeading.setOrientation(LinearLayout.VERTICAL);
+            infoHeading.setClipChildren(false);
             for (int i = 0; i < layout.length; ++i) {
                 layout[i] = new LinearLayout(context);
                 layout[i].setOrientation(LinearLayout.VERTICAL);
+                final LinearLayout heading = i == PAGE_INFO ? infoHeading : layout[i];
+                if (i == PAGE_INFO) {
+                    layout[i].setClipChildren(false);
+                    layout[i].setClipToPadding(false);
+                    layout[i].addView(infoHeading, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+                }
 
                 if (i == PAGE_WEAR) {
                     userLayout = new FrameLayout(context);
@@ -2409,11 +2570,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                     titleView[i].setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
                     titleView[i].setTypeface(AndroidUtilities.bold());
                     titleView[i].setGravity(Gravity.CENTER);
-                    layout[i].addView(titleView[i], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 24, i == PAGE_CRAFT ? 10 : 0, 24, 0));
+                    heading.addView(titleView[i], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 24, i == PAGE_CRAFT ? 10 : 0, 24, 0));
 
                     if (i == 0) {
-                        layout[i].addView(releasedView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 0, 4, 0, 4));
-                        layout[i].addView(collectionReleasedView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 19.33f, Gravity.CENTER, 0, 6, 0, 2));
+                        heading.addView(releasedView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 0, 4, 0, 4));
+                        heading.addView(collectionReleasedView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 19.33f, Gravity.CENTER, 0, 6, 0, 2));
                     }
 
                     if (i == PAGE_INFO) {
@@ -2433,7 +2594,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                         // the designs keep the price pill 4dp further from the title than the subtitle it replaces
                         subtitleContainer.addView(resellPriceView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 20.33f, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 4, 0, 0));
 
-                        layout[i].addView(subtitleContainer, subtitleViewLayoutParams[i] = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 24, 0, 24, i == PAGE_CRAFT ? 6 : 0));
+                        heading.addView(subtitleContainer, subtitleViewLayoutParams[i] = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 24, 0, 24, i == PAGE_CRAFT ? 6 : 0));
                     } else {
                         subtitleView[i] = new LinkSpanDrawable.LinksTextView(context);
                         if (i == PAGE_CRAFT) {
@@ -2490,7 +2651,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             craftView.setVisibility(View.GONE);
 
             optionsView = new ImageView(context);
-            optionsView.setContentDescription(getString(R.string.AccDescrGoBack));
+            optionsView.setContentDescription(getString(R.string.AccDescrMoreOptions));
             optionsView.setImageResource(R.drawable.media_more);
             optionsView.setScaleType(ImageView.ScaleType.CENTER);
             optionsView.setBackground(Theme.createSelectorDrawable(0x20ffffff, Theme.RIPPLE_MASK_CIRCLE_20DP));
@@ -2576,7 +2737,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             }
             closeView.setAlpha(Math.max(backdrop[0] != null ? p.at(PAGE_WEAR) : 0.0f, backdrop[1] != null ? p.at(PAGE_UPGRADE) : 0.0f));
             closeView.setVisibility(backdrop[0] != null && p.to == PAGE_WEAR || backdrop[1] != null && p.to == PAGE_UPGRADE ? View.VISIBLE : View.GONE);
-            final boolean hasOptions = backdrop[0] != null || showOptions;
+            final boolean hasOptions = backdrop[0] != null || showOptions || materialGiftCard;
             optionsView.setAlpha(lerp(false, hasOptions, p.at(PAGE_INFO)));
             optionsView.setVisibility(hasOptions && p.to == PAGE_INFO ? View.VISIBLE : View.GONE);
             final boolean optionsLight = backdrop[0] != null;
@@ -2589,6 +2750,22 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                     ThemeBind.colorFilter(optionsView, Theme.key_dialogIcon, resourcesProvider, PorterDuff.Mode.SRC_IN);
                     ThemeBind.selectorBackground(optionsView, Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), Theme.RIPPLE_MASK_CIRCLE_20DP), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
                 }
+            }
+            if (isMaterialGiftInfo()) {
+                final int fill = backdrop[0] != null ? 0x26000000 : ColorUtils.blendARGB(
+                        Theme.getColor(Theme.key_dialogBackground, resourcesProvider),
+                        Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider), .12f);
+                optionsView.setBackground(Theme.createRadSelectorDrawable(fill, 0x20FFFFFF, 24, 24));
+                optionsView.setTranslationX(-dp(12));
+                optionsView.setTranslationY(dp(4));
+                craftView.setTranslationX(-dp(12));
+                craftView.setTranslationY(dp(4));
+            } else {
+                optionsView.setTranslationX(0);
+                optionsView.setTranslationY(0);
+                craftView.setTranslationX(0);
+                craftView.setTranslationY(0);
+                if (materialGiftCard) resetGiftTransforms();
             }
             if (!resellPriceViewInProgress) {
                 resellPriceView.setAlpha(lerp(false, hasResellPrice, p.at(PAGE_INFO)));
@@ -3177,13 +3354,29 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
 
         @Override
         protected void dispatchDraw(@NonNull Canvas canvas) {
-            final float height = getRealHeight();
+            final float height = getDisplayedHeight();
 
             canvas.save();
             canvas.clipRect(0, 0, getWidth(), height);
+            final int giftCardSave;
+            if (isMaterialGiftInfo()) {
+                giftCardSave = canvas.save();
+                giftCardRect.set(getPaddingLeft() + dp(14), dp(4), getWidth() - getPaddingRight() - dp(14),
+                        giftHeroBottom > 0 ? Math.min(height, giftHeroBottom) : height);
+                giftCardPath.rewind();
+                giftCardPath.addRoundRect(giftCardRect, dp(24), dp(24), Path.Direction.CW);
+                canvas.clipPath(giftCardPath);
+                if (backdrop[0] == null) {
+                    giftCardPaint.setColor(ColorUtils.blendARGB(Theme.getColor(Theme.key_dialogBackground, resourcesProvider),
+                            Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), .16f));
+                    canvas.drawPath(giftCardPath, giftCardPaint);
+                }
+            } else {
+                giftCardSave = -1;
+            }
 
-            final float cx = getWidth() / 2.0f;
-            final float cy = lerp(dp(8), dp(24), currentPage.at(PAGE_UPGRADE)) + dp(160 / 2);
+            final float cx = isMaterialGiftInfo() ? imageLayout.getX() + imageLayout.getWidth() / 2.0f : getWidth() / 2.0f;
+            final float cy = isMaterialGiftInfo() ? imageLayout.getY() + imageLayout.getHeight() / 2.0f : lerp(dp(8), dp(24), currentPage.at(PAGE_UPGRADE)) + dp(160 / 2);
 
             final float infoBackdrop = currentPage.at(PAGE_INFO, PAGE_WEAR, PAGE_CRAFT);
             if (infoBackdrop > 0 && backdrop[0] != null) {
@@ -3277,6 +3470,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 drawPattern(canvas, cx, cy, getWidth(), getRealHeight());
             }
 
+            if (giftCardSave >= 0) canvas.restoreToCount(giftCardSave);
             super.dispatchDraw(canvas);
             canvas.restore();
         }
@@ -3419,6 +3613,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         if (!firstSet) {
             lastTop = container.top();
         }
+        if (page != PAGE_INFO || currentPage == null || !currentPage.is(PAGE_INFO)) container.giftOpenTop = Float.NaN;
         currentPage = new PageTransition(currentPage == null ? PAGE_INFO : currentPage.to, page, 0.0f);
         adapter.setHeights(topView.getFinalHeight(), getBottomHeight() + (currentPage.to(PAGE_UPGRADE) && underButtonContainer.getVisibility() == View.VISIBLE ? underButtonContainer.getMeasuredHeight() : 0));
         if (currentPage.to == PAGE_INFO && roller != null) {
@@ -3608,7 +3803,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         if (rolling || roller != null && roller.isRolling()) {
             TextViewRoll textView = new TextViewRoll(getContext(), resourcesProvider, this::showHint);
 
-            final TableRow row = new TableRow(getContext());
+            final TableRow row = tableView.createRow();
             TableRow.LayoutParams lp;
             lp = new TableRow.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
             row.addView(new TableView.TableRowTitle(tableView, name), lp);
@@ -4818,6 +5013,36 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
     }
 
     private View ownerTextView;
+
+    private void configureGiftDetails() {
+        final boolean expressive = app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && walletTransaction == null && walletCollectible == null
+                && !rolling && (roller == null || !roller.isRolling());
+        if (firstSet || topView.materialGiftCard != expressive) container.giftOpenTop = Float.NaN;
+        tableView.setGiftCards(expressive);
+        topView.setMaterialGiftCard(expressive);
+        updateGiftDetailSurface();
+    }
+
+    private void updateGiftDetailSurface() {
+        final boolean expressive = topView != null && topView.materialGiftCard;
+        if (afterTableTextView == null) return;
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) afterTableTextView.getLayoutParams();
+        if (lp != null) {
+            lp.width = expressive ? LayoutHelper.MATCH_PARENT : LayoutHelper.WRAP_CONTENT;
+            afterTableTextView.setLayoutParams(lp);
+        }
+        afterTableTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, expressive ? 13 : 12);
+        afterTableTextView.setPadding(dp(expressive ? 12 : 5), dp(expressive ? 10 : 0), dp(expressive ? 12 : 5), dp(expressive ? 10 : 0));
+        afterTableTextView.setBackground(expressive ? Theme.createRoundRectDrawable(dp(20), ColorUtils.blendARGB(
+                Theme.getColor(Theme.key_dialogBackground, resourcesProvider),
+                Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider), .075f)) : null);
+    }
+
+    private CharSequence giftDoneText() {
+        return getString(topView.materialGiftCard ? R.string.Done : R.string.OK);
+    }
+
     public void set(TL_stars.TL_starGiftUnique gift, boolean refunded) {
         set(gift, refunded, null, null);
     }
@@ -4836,6 +5061,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         } else if (rolling && roller == null) {
             roller = new Roller(topView);
         }
+        configureGiftDetails();
         final boolean withActions = walletTransaction == null;
         topView.setInWallet(withActions && walletCollectible == null && sitsInBuiltInWallet(gift));
         topView.setGift(gift, withActions && isMineWithActions(currentAccount, owner_id), withActions && isMineWithActions(currentAccount, host_id), isWorn(currentAccount, getUniqueGift()), getLink() != null, rolling);
@@ -5053,7 +5279,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 });
                 layout.addView(deleteView, LayoutHelper.createLinear(32, 32, 0, Gravity.CENTER_VERTICAL | Gravity.RIGHT, 8, 0, 0, 0));
 
-                final TableRow row = new TableRow(getContext());
+                final TableRow row = tableView.createRow();
                 TableRow.LayoutParams lp;
                 lp = new TableRow.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
                 lp.span = 2;
@@ -5076,7 +5302,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         if (!(roller != null && roller.isRolling())) {
             if (walletTransaction != null) {
                 button.setFilled(true);
-                button.setText(getString(R.string.OK), !firstSet);
+                button.setText(giftDoneText(), !firstSet);
                 button.setSubText(null, !firstSet);
                 button.setOnClickListener(v -> onBackPressed());
             } else if (isMyOnchainLot(gift) && canSellOnchain()) {
@@ -5109,7 +5335,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 });
             } else {
                 button.setFilled(true);
-                button.setText(getString(R.string.OK), !firstSet);
+                button.setText(giftDoneText(), !firstSet);
                 button.setSubText(null, !firstSet);
                 button.setOnClickListener(v -> onBackPressed());
             }
@@ -5363,7 +5589,8 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             gift_address = null;
             hosted = false;
 
-                    topView.setGift(savedStarGift.gift, false, false, isWorn(currentAccount, getUniqueGift()), getLink() != null, false);
+            configureGiftDetails();
+            topView.setGift(savedStarGift.gift, false, false, isWorn(currentAccount, getUniqueGift()), getLink() != null, false);
             topView.setShowOptions(canDelete());
             tableView.clear();
             if (self) {
@@ -5479,7 +5706,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 });
             } else {
                 button.setFilled(true);
-                button.setText(getString(R.string.OK), !firstSet);
+                button.setText(giftDoneText(), !firstSet);
                 button.setSubText(null, !firstSet);
                 button.setOnClickListener(v -> onBackPressed());
             }
@@ -5708,6 +5935,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             final boolean fromBot = UserObject.isBot(MessagesController.getInstance(currentAccount).getUser(dialogId));
             final boolean isForChannel = peer != null && DialogObject.getPeerDialogId(peer) < 0;
 
+            configureGiftDetails();
             topView.setGift(stargift, false, false, isWorn(currentAccount, getUniqueGift()), getLink() != null, false);
             topView.setShowOptions(canDelete());
             if (self) {
@@ -5835,7 +6063,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 });
             } else {
                 button.setFilled(true);
-                button.setText(getString(R.string.OK), !firstSet);
+                button.setText(giftDoneText(), !firstSet);
                 button.setSubText(null, !firstSet);
                 button.setOnClickListener(v -> onBackPressed());
             }
@@ -6146,6 +6374,9 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
     }
 
     private void convert() {
+        if (!canConvert()) return;
+        final MessageObject sourceMessage = messageObject;
+        final TL_stars.SavedStarGift sourceGift = savedStarGift;
         final long selfId = UserConfig.getInstance(currentAccount).getClientUserId();
         final long fromId;
         final long dialogId;
@@ -6184,79 +6415,119 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         }
         final int within = MessagesController.getInstance(currentAccount).stargiftsConvertPeriodMax - (ConnectionsManager.getInstance(currentAccount).getCurrentTime() - date);
         final int withinDays = Math.max(1, within / (60 * 60 * 24));
-        new AlertDialog.Builder(getContext(), resourcesProvider)
-            .setTitle(getString(R.string.Gift2ConvertTitle))
-            .setMessage(AndroidUtilities.replaceTags(formatPluralString("Gift2ConvertText2", withinDays, UserObject.isService(fromId) || fromId == UserObject.ANONYMOUS ? getString(R.string.StarsTransactionHidden) : DialogObject.getShortName(fromId), formatPluralStringComma("Gift2ConvertStars", (int) convert_stars))))
-            .setPositiveButton(getString(R.string.Gift2ConvertButton), (di, w) -> {
-                final AlertDialog progressDialog = new AlertDialog(ApplicationLoader.applicationContext, AlertDialog.ALERT_TYPE_SPINNER);
-                progressDialog.showDelayed(500);
-                final TL_stars.convertStarGift req = new TL_stars.convertStarGift();
-                req.stargift = inputStarGift;
-                ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                    progressDialog.dismissUnless(400);
-                    BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
-                    if (lastFragment == null) return;
-                    if (res instanceof TLRPC.TL_boolTrue) {
-                        dismiss();
-                        StarsController.getInstance(currentAccount).invalidateProfileGifts(dialogId);
-                        if (dialogId >= 0) {
-                            final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(selfId);
-                            if (userFull != null) {
-                                userFull.stargifts_count = Math.max(0, userFull.stargifts_count - 1);
-                                if (userFull.stargifts_count <= 0) {
-                                    userFull.flags2 &= ~256;
-                                }
+        final CharSequence confirmationText = AndroidUtilities.replaceTags(formatPluralString("Gift2ConvertText2", withinDays,
+                UserObject.isService(fromId) || fromId == UserObject.ANONYMOUS ? getString(R.string.StarsTransactionHidden) : DialogObject.getShortName(fromId),
+                formatPluralStringComma("Gift2ConvertStars", (int) convert_stars)));
+        final Runnable confirm = () -> {
+            // A stale sheet must not convert another gift or account, or an expired offer.
+            if (isDismissed() || selfId != UserConfig.getInstance(currentAccount).getClientUserId()
+                    || messageObject != sourceMessage || savedStarGift != sourceGift || !canConvert()) return;
+            if (messageObject != null) {
+                if (!(messageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGift action)
+                        || action.convert_stars != convert_stars) return;
+            } else if (savedStarGift == null || savedStarGift.convert_stars != convert_stars) {
+                return;
+            }
+            final AlertDialog progressDialog = new AlertDialog(ApplicationLoader.applicationContext, AlertDialog.ALERT_TYPE_SPINNER);
+            progressDialog.showDelayed(500);
+            final TL_stars.convertStarGift req = new TL_stars.convertStarGift();
+            req.stargift = inputStarGift;
+            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                progressDialog.dismissUnless(400);
+                BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
+                if (lastFragment == null) return;
+                if (res instanceof TLRPC.TL_boolTrue) {
+                    dismiss();
+                    StarsController.getInstance(currentAccount).invalidateProfileGifts(dialogId);
+                    if (dialogId >= 0) {
+                        final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(selfId);
+                        if (userFull != null) {
+                            userFull.stargifts_count = Math.max(0, userFull.stargifts_count - 1);
+                            if (userFull.stargifts_count <= 0) {
+                                userFull.flags2 &= ~256;
                             }
-                            StarsController.getInstance(currentAccount).invalidateBalance();
-                            StarsController.getInstance(currentAccount).invalidateTransactions(true);
-                            if (!(lastFragment instanceof StarsIntroActivity)) {
-                                final StarsIntroActivity fragment = new StarsIntroActivity();
-                                fragment.whenFullyVisible(() -> {
-                                    BulletinFactory.of(fragment)
-                                        .createSimpleBulletin(
-                                            R.raw.stars_topup,
-                                            LocaleController.getString(R.string.Gift2ConvertedTitle),
-                                            LocaleController.formatPluralStringComma("Gift2Converted", (int) convert_stars)
-                                        )
-                                        .show(true);
-                                });
-                                lastFragment.presentFragment(fragment);
-                            } else {
-                                BulletinFactory.of(lastFragment)
+                        }
+                        StarsController.getInstance(currentAccount).invalidateBalance();
+                        StarsController.getInstance(currentAccount).invalidateTransactions(true);
+                        if (!(lastFragment instanceof StarsIntroActivity)) {
+                            final StarsIntroActivity fragment = new StarsIntroActivity();
+                            fragment.whenFullyVisible(() -> {
+                                BulletinFactory.of(fragment)
                                     .createSimpleBulletin(
                                         R.raw.stars_topup,
                                         LocaleController.getString(R.string.Gift2ConvertedTitle),
                                         LocaleController.formatPluralStringComma("Gift2Converted", (int) convert_stars)
                                     )
                                     .show(true);
-                            }
-                        } else {
-                            Bundle args = new Bundle();
-                            args.putLong("chat_id", -dialogId);
-                            args.putBoolean("start_from_monetization", true);
-                            final StatisticActivity fragment = new StatisticActivity(args);
-                            BotStarsController.getInstance(currentAccount).invalidateStarsBalance(dialogId);
-                            BotStarsController.getInstance(currentAccount).invalidateTransactions(dialogId, true);
-                            fragment.whenFullyVisible(() -> {
-                                BulletinFactory.of(fragment)
-                                    .createSimpleBulletin(
-                                        R.raw.stars_topup,
-                                        LocaleController.getString(R.string.Gift2ConvertedTitle),
-                                        LocaleController.formatPluralStringComma("Gift2ConvertedChannel", (int) convert_stars)
-                                    )
-                                    .show(true);
                             });
                             lastFragment.presentFragment(fragment);
+                        } else {
+                            BulletinFactory.of(lastFragment)
+                                .createSimpleBulletin(
+                                    R.raw.stars_topup,
+                                    LocaleController.getString(R.string.Gift2ConvertedTitle),
+                                    LocaleController.formatPluralStringComma("Gift2Converted", (int) convert_stars)
+                                )
+                                .show(true);
                         }
-                    } else if (err != null) {
-                        getBulletinFactory().createErrorBulletin(BulletinFactory.errorText(err.text)).show(false);
                     } else {
-                        getBulletinFactory().createErrorBulletin(getString(R.string.UnknownError)).show(false);
+                        Bundle args = new Bundle();
+                        args.putLong("chat_id", -dialogId);
+                        args.putBoolean("start_from_monetization", true);
+                        final StatisticActivity fragment = new StatisticActivity(args);
+                        BotStarsController.getInstance(currentAccount).invalidateStarsBalance(dialogId);
+                        BotStarsController.getInstance(currentAccount).invalidateTransactions(dialogId, true);
+                        fragment.whenFullyVisible(() -> {
+                            BulletinFactory.of(fragment)
+                                .createSimpleBulletin(
+                                    R.raw.stars_topup,
+                                    LocaleController.getString(R.string.Gift2ConvertedTitle),
+                                    LocaleController.formatPluralStringComma("Gift2ConvertedChannel", (int) convert_stars)
+                                )
+                                .show(true);
+                        });
+                        lastFragment.presentFragment(fragment);
                     }
-                }));
-            })
-            .setNegativeButton(getString(R.string.Cancel), null)
-            .show();
+                } else if (err != null) {
+                    getBulletinFactory().createErrorBulletin(BulletinFactory.errorText(err.text)).show(false);
+                } else {
+                    getBulletinFactory().createErrorBulletin(getString(R.string.UnknownError)).show(false);
+                }
+            }));
+        };
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            showExpressiveConvertConfirmation(confirmationText, convert_stars, confirm);
+        } else {
+            new AlertDialog.Builder(getContext(), resourcesProvider)
+                    .setTitle(getString(R.string.Gift2ConvertTitle))
+                    .setMessage(confirmationText)
+                    .setPositiveButton(getString(R.string.Gift2ConvertButton), (di, w) -> confirm.run())
+                    .setNegativeButton(getString(R.string.Cancel), null)
+                    .show();
+        }
+    }
+
+    private void showExpressiveConvertConfirmation(CharSequence message, long stars, Runnable confirm) {
+        final Context context = getContext();
+        final app.exteraless.settingslist.ExpressiveStyle colors = new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider);
+        final app.exteraless.settingslist.ExpressiveActionSheet sheet =
+                new app.exteraless.settingslist.ExpressiveActionSheet(context, resourcesProvider, getString(R.string.Gift2ConvertTitle));
+        sheet.prioritizeContentScrolling();
+
+        TextView amount = app.exteraless.settingslist.ExpressiveStyle.label(context,
+                replaceStarsWithPlain("⭐️ " + LocaleController.formatNumber(stars, ','), .9f), 32,
+                app.exteraless.settingslist.ExpressiveStyle.ink(colors.hero), true);
+        amount.setGravity(Gravity.CENTER);
+        amount.setPadding(dp(16), dp(18), dp(16), dp(18));
+        amount.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(colors.hero, 26, 26));
+        sheet.addContentView(amount);
+        TextView detail = app.exteraless.settingslist.ExpressiveStyle.label(context, message, 16, colors.text, false);
+        detail.setPadding(dp(4), dp(8), dp(4), dp(4));
+        sheet.addContentView(detail);
+        // Conversion is irreversible. The original warning, sender, expiry and
+        // native confirmation request remain intact; cancellation is inert.
+        sheet.addConfirmationButtons(getString(R.string.Cancel), getString(R.string.Gift2ConvertButton), true, confirm);
+        sheet.show();
     }
 
     private static boolean isDeletableGift(TL_stars.StarGift gift) {

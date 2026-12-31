@@ -1984,7 +1984,12 @@ public class FloatingDockView extends LinearLayout {
     }
 
     private void openEditor() {
-        FloatingDockStudio.open(getContext(), "buttons", null, () -> FloatingDockEditor.show(getContext(), resourcesProvider));
+        BaseFragment fragment = host.getFragment();
+        if (!attached || fragment == null || fragment.isFinished || host instanceof PreviewHost) return;
+        dismissPopup();
+        FloatingDockEditor.ButtonsActivity settings = new FloatingDockEditor.ButtonsActivity();
+        settings.setCurrentAccount(host.getCurrentAccount());
+        fragment.presentFragment(settings);
     }
 
     // ---------------------------------------------------------------- меню по долгому нажатию

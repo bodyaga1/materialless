@@ -39,6 +39,11 @@ public final class BuiltInFeatures {
     /** Общая подложка под панелью ввода (бывший плагин input_plate). */
     public static final String INPUT_PLATE = "input_plate";
     public static final String COMPOSER_BUTTON_SHAPE = "composer_button_shape";
+    public static final String ROUND_RECORDER_PANEL = "round_recorder_panel";
+
+    public static boolean roundRecorderPanel() {
+        return ApplicationLoader.applicationContext != null && bool(ROUND_RECORDER_PANEL, false);
+    }
     /** Блюр под прозрачной подложкой панели ввода (по умолчанию включён). */
     public static final String INPUT_PLATE_BLUR = "input_plate_blur";
     public static final String HEADER_PLATE_BLUR = "header_plate_blur";

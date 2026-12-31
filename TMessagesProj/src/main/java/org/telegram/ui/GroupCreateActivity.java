@@ -128,6 +128,7 @@ public class GroupCreateActivity extends BaseFragment implements NotificationCen
     private GroupCreateActivityDelegate delegate;
     private ContactsAddActivityDelegate delegate2;
     private ExpressiveStyle groupDesign;
+    private boolean materialSubscriberHeader;
     private FragmentFloatingButton floatingButton;
     private boolean doneButtonVisible;
     private FrameLayout buttonsContainer;
@@ -315,6 +316,10 @@ public class GroupCreateActivity extends BaseFragment implements NotificationCen
                 && app.exteraless.features.BuiltInFeatures.expressiveSettings()
                 ? new ExpressiveStyle(resourceProvider) : null;
 
+        materialSubscriberHeader = app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && TextUtils.isEmpty(customTitle) && !isCall
+                && (chatType == ChatObject.CHAT_TYPE_CHANNEL || (addToGroup && channelId != 0));
+
         actionBar.setBackgroundColor(0);
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(true);
@@ -355,6 +360,16 @@ public class GroupCreateActivity extends BaseFragment implements NotificationCen
             actionBar.setTitle(chatType == ChatObject.CHAT_TYPE_CHAT ? getString(R.string.NewGroup) : getString(R.string.NewBroadcastList));
         }
 
+        if (materialSubscriberHeader) {
+            applyStandaloneSettingsHeader();
+            // The picker has no action on the right, so give the long localized
+            // title that space instead of reserving a second empty circle.
+            actionBar.setSymmetricTitlePill(false);
+            actionBar.setFitTitleToWidth(true);
+            ThemeBind.actionBarTitleColor(actionBar, Theme.key_windowBackgroundWhiteBlackText, resourceProvider);
+            ThemeBind.actionBarSubtitleColor(actionBar, Theme.key_windowBackgroundWhiteGrayText, resourceProvider);
+        }
+
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
@@ -369,7 +384,7 @@ public class GroupCreateActivity extends BaseFragment implements NotificationCen
         });
 
         searchField = new FragmentSearchField(context, resourceProvider);
-        searchField.setSolidFill(groupDesign != null);
+        searchField.setSolidFill(groupDesign != null || materialSubscriberHeader);
         FrameLayout contentView;
         fragmentView = contentView = new FrameLayout(context) {
             @Override
@@ -670,7 +685,7 @@ public class GroupCreateActivity extends BaseFragment implements NotificationCen
                 final int firstViewTop = topChild != null ? topChild.getTop() : 0;
 
                 final boolean shadowVisible = !(firstVisibleItem == 0 && firstViewTop >= listView.getPaddingTop());
-                headerShadowView.setShadowVisible(shadowVisible, true);
+                headerShadowView.setShadowVisible(!materialSubscriberHeader && shadowVisible, true);
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && scrollableViewNoiseSuppressor != null) {
                     scrollableViewNoiseSuppressor.onScrolled(dx, dy);
@@ -778,8 +793,15 @@ public class GroupCreateActivity extends BaseFragment implements NotificationCen
                 super.dispatchDraw(canvas);
                 final int searchH = dp(DialogsActivity.SEARCH_FIELD_HEIGHT) + (int) (animatorSelectorContainerHeight.getFactor());
 
-                paint.setColor(groupDesign == null ? getThemedColor(Theme.key_actionBarDefault) : groupDesign.canvas);
                 rectTmp.set(0, 0, getMeasuredWidth(), actionBar.getMeasuredHeight() + searchH);
+                if (materialSubscriberHeader) {
+                    // Mask the clipped list above its first row without bringing
+                    // back the old contrasting full-width action bar surface.
+                    paint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                    canvas.drawRect(rectTmp, paint);
+                    return;
+                }
+                paint.setColor(groupDesign == null ? getThemedColor(Theme.key_actionBarDefault) : groupDesign.canvas);
                 if (groupDesign == null) {
                     drawBlurRect(canvas, rectTmp, paint);
                     return;
@@ -795,7 +817,11 @@ public class GroupCreateActivity extends BaseFragment implements NotificationCen
         };
         contentView.addView(actionBarBackgroundView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP));
         contentView.addView(actionBar);
-        contentView.addView(searchField, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 40, Gravity.TOP, 11, 0, 11, 0));
+        FrameLayout.LayoutParams searchParams = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 40, Gravity.TOP, 11, 0, 11, 0);
+        if (materialSubscriberHeader) {
+            searchParams.leftMargin = searchParams.rightMargin = app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
+        }
+        contentView.addView(searchField, searchParams);
         contentView.addView(spansContainer);
 
         iBlur3Capture = new ViewGroupPartRenderer(listView, contentView, listView::drawChild);
@@ -806,7 +832,7 @@ public class GroupCreateActivity extends BaseFragment implements NotificationCen
 
         headerShadowView = new HeaderShadowView(context, parentLayout);
         headerShadowView.setShadowVisible(false, false);
-        if (groupDesign != null) headerShadowView.setVisibility(View.GONE);
+        if (groupDesign != null || materialSubscriberHeader) headerShadowView.setVisibility(View.GONE);
         contentView.addView(headerShadowView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 5, Gravity.TOP));
 
         if (LaunchActivity.instance != null) {
@@ -827,6 +853,13 @@ public class GroupCreateActivity extends BaseFragment implements NotificationCen
         paint.setAlpha(ChatActivity.ACTION_BAR_BLUR_ALPHA);
         canvas.drawRect(rect, paint);
         paint.setAlpha(oldScrimAlpha);
+    }
+
+    @Override
+    public boolean isLightStatusBar() {
+        return materialSubscriberHeader
+                ? androidx.core.graphics.ColorUtils.calculateLuminance(getThemedColor(Theme.key_windowBackgroundWhite)) > 0.7f
+                : super.isLightStatusBar();
     }
 
     @Override
@@ -1949,6 +1982,9 @@ public class GroupCreateActivity extends BaseFragment implements NotificationCen
     public void onThemeColorsChanged() {
         try {
             super.onThemeColorsChanged();
+            if (materialSubscriberHeader && actionBarBackgroundView != null) {
+                actionBarBackgroundView.invalidate();
+            }
             cellDelegateThemeColors();
             updateThemeColorsExtra();
     

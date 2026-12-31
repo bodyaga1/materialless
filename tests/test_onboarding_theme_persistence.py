@@ -33,7 +33,8 @@ def theme_classes(tmp_path_factory):
         'public static boolean isCurrentThemeNight()', 'public static ThemeInfo getActiveTheme()'))
     parser='\n'.join(java_block(source,name) for name in (
         'public static SparseIntArray getThemeFileValues(File file, String assetName, String[] wallpaperLink)',
-        'private static SparseIntArray getThemeFileValues(File file, String assetName, String[] wallpaperLink,'))
+        'private static SparseIntArray getThemeFileValues(File file, String assetName, String[] wallpaperLink,\n            boolean[] completed) {',
+        'private static SparseIntArray getThemeFileValues(File file, String assetName, String[] wallpaperLink,\n            boolean[] completed, MonetHelper.PreviewPalette previewPalette) {'))
     source=PERSONALIZATION.read_text(encoding='utf-8')
     apply='\n'.join(java_block(source,name) for name in (
         'public boolean apply()', 'private boolean checkedBooleanWrite(', 'private static boolean applyThemeChoice('))

@@ -27,7 +27,7 @@ def test_showcase_refresh_ui_is_bounded_and_does_not_rebuild_tiles():
     assert "SealTransferLedger.addListener(refreshListener)" in screen
     assert "SealTransferLedger.removeListener(refreshListener)" in screen
     assert "SealShowcases.refresh(true)" in refresh and "SealPreferences.refresh(true)" in refresh
-    assert "SealTransferLedger.refresh(true)" in refresh and "BadgesRepository.INSTANCE.refresh(null)" in refresh
+    assert "SealTransferLedger.refresh(true)" in refresh and "BadgesRepository.INSTANCE.refresh((ok, message)" in refresh
     assert "refreshButton.setEnabled(!refreshing)" in status and "SealShowcases.State.FAILED" in status
     assert "removeAllViews" not in status and "render(" not in status
     assert render.index("updateRefreshUi();") < render.index("content.removeAllViews()")

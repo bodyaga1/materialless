@@ -6,6 +6,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
 
 import app.exteraless.features.AvatarShapeIds;
+import app.exteraless.features.BuiltInFeatures;
 import app.exteraless.premium.ProfileDesignSync;
 
 /** Account + signed peer scoped, independent of global avatar preferences. */
@@ -62,12 +63,13 @@ public final class ProfileStudioSettings {
                                                int inheritedShape, int inheritedFrame, AvatarPhotoCropValues ownCrop) {
         PublicProfileDesign own = self && peer == UserConfig.getInstance(account).getClientUserId()
                 ? ProfileDesignSync.ownSnapshot(peer) : null;
-        if (own != null) return new ProfileStudioDraft(own.style(), own.shape(), own.frame(), AvatarPhotoCropValues.decode(own.crop()));
+        if (own != null) return new ProfileStudioDraft(own.style(), own.shape(), own.frame(), AvatarPhotoCropValues.decode(own.crop()), own.palette());
         int shape = readOverride(account, peer, "_shape"), frame = readOverride(account, peer, "_frame");
         return new ProfileStudioDraft(read(account, peer),
                 self ? AvatarShapeIds.resolve(inheritedShape) : AvatarShapeIds.available(shape) ? shape : ProfileStudioDraft.INHERIT,
                 self ? AvatarFrameValues.resolve(inheritedFrame) : AvatarFrameValues.validPreference(frame) ? frame : ProfileStudioDraft.INHERIT,
-                self && ownCrop != null ? ownCrop : AvatarPhotoCropValues.DEFAULT);
+                self && ownCrop != null ? ownCrop : AvatarPhotoCropValues.DEFAULT,
+                self && BuiltInFeatures.profileAvatarPalette());
     }
 
     /** Persist the local peer overrides together with its original style key. */

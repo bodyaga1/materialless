@@ -1,0 +1,386 @@
+package org.telegram.ui.Components;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.core.graphics.ColorUtils;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.Theme;
+
+import app.exteraless.appearance.MaterialMotion;
+import app.exteraless.camera.InstantCameraZoomSlider;
+
+import static org.telegram.messenger.AndroidUtilities.dp;
+
+/** A recording-only surface. The original host owns recording, gestures and sending. */
+final class RoundRecorderPanel extends FrameLayout {
+    static final int HEIGHT = 140;
+    static final int CAMERA_ROW = 48;
+    private final Theme.ResourcesProvider colors;
+    private final ChatActivityEnterView host;
+    private final LinearLayout cameraRow, lockedRow, holdRow;
+    private final FrameLayout zoomSlot, actions, send;
+    private final TextView holdTimer, lockedTimer, hint;
+    private final FrameLayout pause;
+    private final ImageView cameraGlyph, sendGlyph, trashGlyph, pauseGlyph, onceGlyph;
+    private final LinearLayout lockHint;
+    private final ImageView lockGlyph;
+    private final org.telegram.ui.Stories.recorder.CaptionContainerView.PeriodDrawable onceDrawable;
+    private final int surface, tonal, accent, onAccent, onSurface, strongTonal;
+    private final int cameraTint;
+    private ImageView switchCamera, flash;
+    private LinearLayout oldButtons;
+    private ViewGroup.LayoutParams switchParams, flashParams, zoomParams;
+    private Drawable switchBackground, flashBackground;
+    private ColorFilter switchFilter, flashFilter;
+    private InstantCameraZoomSlider zoom;
+    private ViewGroup oldZoomParent;
+    private int oldZoomIndex;
+    private boolean bound;
+    private int bottomInset = -1;
+    private int lastPauseRadius = -1;
+    private int lastHintRadius = -1;
+    private boolean hasState;
+    private boolean lastLocked, lastOnce;
+    private int lastCamera2Maximum = -1;
+    private final LinearLayout camera2ZoomRow;
+    private final java.util.ArrayList<TextView> camera2Stops = new java.util.ArrayList<>();
+    private java.util.function.DoubleConsumer camera2ZoomAction;
+
+    RoundRecorderPanel(Context context, Theme.ResourcesProvider colors, ChatActivityEnterView host) {
+        super(context);
+        this.colors = colors;
+        this.host = host;
+        setClipChildren(false);
+        setClipToPadding(false);
+        setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        // Empty areas of the recording surface cannot accidentally hit the old send button underneath.
+        setClickable(true);
+        onSurface = color(Theme.key_dialogTextBlack) | 0xff000000;
+        surface = color(Theme.key_chat_messagePanelBackground) | 0xff000000;
+        accent = color(Theme.key_chat_messagePanelSend) | 0xff000000;
+        onAccent = AndroidUtilities.computePerceivedBrightness(accent) > .5f ? 0xff181820 : Color.WHITE;
+        tonal = ColorUtils.blendARGB(surface, onSurface, .07f);
+        strongTonal = ColorUtils.blendARGB(surface, accent, .27f);
+        cameraTint = ColorUtils.calculateContrast(accent, tonal) >= 3 ? accent : onSurface;
+        GradientDrawable sheet = rounded(surface, 28);
+        float r = dp(28);
+        sheet.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
+        setBackground(sheet);
+        setVisibility(GONE);
+
+        cameraRow = new LinearLayout(context);
+        cameraRow.setGravity(Gravity.CENTER_VERTICAL);
+        cameraRow.setClipChildren(false);
+        cameraRow.setClipToPadding(false);
+        addView(cameraRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, CAMERA_ROW, Gravity.TOP, 16, 12, 16, 0));
+        zoomSlot = new FrameLayout(context);
+        zoomSlot.setClipChildren(false);
+        zoomSlot.setClipToPadding(false);
+        camera2ZoomRow = new LinearLayout(context);
+        camera2ZoomRow.setGravity(Gravity.CENTER);
+        camera2ZoomRow.setBackground(rounded(ColorUtils.blendARGB(surface, onSurface, .045f), 24));
+        zoomSlot.addView(camera2ZoomRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 44, Gravity.CENTER));
+        camera2ZoomRow.setVisibility(GONE);
+
+        LinearLayout row = new LinearLayout(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClipChildren(false);
+        addView(row, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 56, Gravity.TOP, 16, 72, 16, 0));
+        actions = new FrameLayout(context);
+        row.addView(actions, new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1));
+        holdRow = new LinearLayout(context);
+        holdRow.setGravity(Gravity.CENTER_VERTICAL);
+        holdRow.setPadding(dp(12),0,dp(8),0);
+        holdRow.setBackground(rounded(tonal, 24));
+        actions.addView(holdRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        holdTimer = text(14, onSurface);
+        holdRow.addView(holdTimer, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT));
+        hint = text(13, cameraTint);
+        hint.setText(LocaleController.getString(R.string.SlideToCancel2));
+        hint.setSingleLine(true);
+        hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        holdRow.addView(hint, new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1));
+
+        lockedRow = new LinearLayout(context);
+        lockedRow.setGravity(Gravity.CENTER_VERTICAL);
+        actions.addView(lockedRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        trashGlyph = icon(R.drawable.msg_delete, onSurface);
+        trashGlyph.setBackground(rounded(tonal, 21));
+        trashGlyph.setContentDescription(LocaleController.getString(R.string.Cancel));
+        trashGlyph.setOnClickListener(v -> host.cancelRoundRecorderPanel());
+        lockedRow.addView(trashGlyph, LayoutHelper.createLinear(56, LayoutHelper.MATCH_PARENT));
+        pause = new FrameLayout(context);
+        pause.setBackground(rounded(strongTonal, 22));
+        LinearLayout.LayoutParams pauseLp = new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1f);
+        pauseLp.leftMargin = dp(4);
+        lockedRow.addView(pause, pauseLp);
+        LinearLayout pauseContent = new LinearLayout(context);
+        pauseContent.setGravity(Gravity.CENTER);
+        pauseContent.setPadding(dp(5), 0, dp(5), 0);
+        pause.addView(pauseContent, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        pauseGlyph = icon(R.drawable.baseline_pause_24, onSurface);
+        pauseContent.addView(pauseGlyph, LayoutHelper.createLinear(30, 30));
+        lockedTimer = text(14, onSurface);
+        lockedTimer.setSingleLine(true);
+        lockedTimer.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        pauseContent.addView(lockedTimer, new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1));
+        pause.setContentDescription(LocaleController.getString(R.string.Stop));
+        pause.setOnClickListener(v -> host.pauseRoundRecorderPanel());
+
+        send = new FrameLayout(context);
+        send.setBackground(rounded(accent, 24));
+        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(dp(64), LayoutHelper.MATCH_PARENT);
+        sendLp.leftMargin = dp(4);
+        row.addView(send, sendLp);
+        cameraGlyph = icon(R.drawable.input_video, onAccent);
+        sendGlyph = icon(R.drawable.send_plane_24, onAccent);
+        send.addView(cameraGlyph, LayoutHelper.createFrame(32, 32, Gravity.CENTER));
+        send.addView(sendGlyph, LayoutHelper.createFrame(32, 32, Gravity.CENTER));
+        send.setOnClickListener(v -> host.sendRoundRecorderPanel());
+        send.setContentDescription(LocaleController.getString(R.string.Send));
+
+        lockHint = new LinearLayout(context);
+        lockHint.setOrientation(LinearLayout.VERTICAL);
+        lockHint.setGravity(Gravity.CENTER);
+        lockHint.setBackground(rounded(accent, 22));
+        lockGlyph = icon(R.drawable.menu_unlock, onAccent);
+        lockHint.addView(lockGlyph, LayoutHelper.createLinear(24, 24));
+        ImageView arrow = icon(R.drawable.baseline_keyboard_arrow_up_24, onAccent);
+        lockHint.addView(arrow, LayoutHelper.createLinear(24, 24));
+        addView(lockHint, LayoutHelper.createFrame(40, 58, Gravity.TOP | Gravity.RIGHT, 0, 0, 16, 0));
+        lockHint.setTranslationY(-dp(64));
+        lockHint.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        androidx.core.view.ViewCompat.addAccessibilityAction(holdRow,
+                app.exteraless.appearance.FloatingDockConfig.tr("Зафиксировать запись", "Lock recording"),
+                (v, args) -> { host.lockRoundRecorderPanel(); return true; });
+        onceGlyph = new ImageView(context);
+        onceGlyph.setScaleType(ImageView.ScaleType.CENTER);
+        onceDrawable = new org.telegram.ui.Stories.recorder.CaptionContainerView.PeriodDrawable();
+        onceDrawable.setValue(1, false, false);
+        onceDrawable.updateColors(onSurface, accent, onAccent);
+        onceGlyph.setImageDrawable(onceDrawable);
+        onceGlyph.setBackground(rounded(tonal, 22));
+        onceGlyph.setContentDescription(app.exteraless.appearance.FloatingDockConfig.tr("Одноразовый просмотр", "View once"));
+        onceGlyph.setOnClickListener(v -> host.toggleRoundRecorderOnce());
+        addView(onceGlyph, LayoutHelper.createFrame(40, 40, Gravity.LEFT | Gravity.TOP, 16, 0, 0, 0));
+        onceGlyph.setTranslationY(-dp(48));
+        onceGlyph.setVisibility(GONE);
+        MaterialMotion.applyPress(trashGlyph, .95f, 1f);
+        MaterialMotion.applyPress(pause, .97f, 1f);
+        MaterialMotion.applyPress(send, .95f, 1f);
+        lockedRow.setAlpha(0f);
+        sendGlyph.setAlpha(0f);
+    }
+
+    private int color(int key) { return Theme.getColor(key, colors); }
+
+    private GradientDrawable rounded(int fill, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(dp(radius));
+        return d;
+    }
+
+    private ImageView icon(int resource, int tint) {
+        ImageView v = new ImageView(getContext());
+        v.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        v.setImageDrawable(new tw.nekomimi.nekogram.ui.icons.IconsResources(getResources()).getDrawable(resource));
+        v.setColorFilter(tint);
+        v.setPadding(dp(3), dp(3), dp(3), dp(3));
+        return v;
+    }
+
+    private TextView text(int size, int tint) {
+        TextView v = new TextView(getContext());
+        v.setTextSize(size);
+        v.setTextColor(tint);
+        v.setTypeface(AndroidUtilities.bold());
+        v.setGravity(Gravity.CENTER);
+        v.setSingleLine(true);
+        return v;
+    }
+
+    void updateInsets(int inset, int parentPadding) {
+        if (bottomInset == inset && getLayoutParams() instanceof FrameLayout.LayoutParams
+                && ((FrameLayout.LayoutParams)getLayoutParams()).bottomMargin == -parentPadding) return;
+        bottomInset = inset;
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(LayoutHelper.MATCH_PARENT, dp(HEIGHT) + inset, Gravity.BOTTOM);
+        lp.bottomMargin = -parentPadding;
+        setLayoutParams(lp);
+    }
+
+    boolean isBound() { return bound; }
+
+    void bind(LinearLayout controls, ImageView camera, ImageView flash, InstantCameraZoomSlider slider) {
+        if (bound) return;
+        bound = true;
+        hasState = false;
+        oldButtons = controls;
+        switchCamera = camera;
+        this.flash = flash;
+        switchParams = camera.getLayoutParams();
+        flashParams = flash.getLayoutParams();
+        switchBackground = camera.getBackground();
+        flashBackground = flash.getBackground();
+        switchFilter = camera.getColorFilter();
+        flashFilter = flash.getColorFilter();
+        controls.removeView(camera);
+        controls.removeView(flash);
+        cameraRow.addView(camera, LayoutHelper.createLinear(48, 48));
+        LinearLayout.LayoutParams zoomLp = new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1);
+        zoomLp.setMargins(dp(8),0,dp(8),0);
+        cameraRow.addView(zoomSlot, zoomLp);
+        cameraRow.addView(flash, LayoutHelper.createLinear(48, 48));
+        camera.setBackground(rounded(tonal, 18));
+        flash.setBackground(rounded(tonal, 18));
+        camera.setColorFilter(cameraTint);
+        flash.setColorFilter(cameraTint);
+        zoom = slider;
+        if (zoom != null) {
+            oldZoomParent = (ViewGroup) zoom.getParent();
+            oldZoomIndex = oldZoomParent.indexOfChild(zoom);
+            zoomParams = zoom.getLayoutParams();
+            oldZoomParent.removeView(zoom);
+            zoomSlot.addView(zoom, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 100, Gravity.CENTER));
+            zoom.setEmbeddedRecorderPanel(true);
+            zoom.setPlateStyle(true, ColorUtils.blendARGB(surface, onSurface, .045f), accent, onAccent);
+        }
+        camera2ZoomRow.setVisibility(zoom == null ? VISIBLE : GONE);
+    }
+
+    void unbind() {
+        if (!bound) return;
+        bound = false;
+        setVisibility(GONE);
+        cameraRow.removeView(switchCamera);
+        cameraRow.removeView(flash);
+        cameraRow.removeView(zoomSlot);
+        oldButtons.addView(switchCamera, 0, switchParams);
+        oldButtons.addView(flash, 1, flashParams);
+        switchCamera.setBackground(switchBackground);
+        flash.setBackground(flashBackground);
+        switchCamera.setColorFilter(switchFilter);
+        flash.setColorFilter(flashFilter);
+        if (zoom != null) {
+            zoomSlot.removeView(zoom);
+            oldZoomParent.addView(zoom, Math.min(oldZoomIndex, oldZoomParent.getChildCount()), zoomParams);
+            zoom.setEmbeddedRecorderPanel(false);
+            zoom.setPlateStyle(false, 0, 0, 0);
+        }
+        hasState = false;
+    }
+
+    /** All positions are fixed through the actual native lock animation. */
+    void update(float alpha) {
+        boolean locked = host.isRecordLocked();
+        float t = MaterialMotion.enabled() ? host.roundRecorderLockProgress() : (locked ? 1f : 0f);
+        t = Math.max(0f, Math.min(1f, t));
+        setAlpha(alpha);
+        lockedRow.setAlpha(t);
+        lockedRow.setTranslationX(dp(6) * (1f - t));
+        holdRow.setAlpha(1f-t);
+        holdRow.setTranslationX(-dp(6) * t);
+        cameraGlyph.setAlpha(1f-t);
+        cameraGlyph.setScaleX(1f-.15f*t);
+        cameraGlyph.setScaleY(1f-.15f*t);
+        sendGlyph.setAlpha(t);
+        sendGlyph.setScaleX(.85f+.15f*t);
+        sendGlyph.setScaleY(.85f+.15f*t);
+        lockHint.setAlpha(1f-t);
+        lockHint.setTranslationY(-dp(64) - dp(7) * host.roundRecorderDragProgress());
+        lockHint.setVisibility(t >= .999f ? INVISIBLE : VISIBLE);
+
+        int radius = 22 - Math.round(t*5f);
+        if (radius != lastPauseRadius) {
+            ((GradientDrawable)send.getBackground()).setCornerRadius(dp(24f - t * 5f));
+            lastPauseRadius = radius;
+            ((GradientDrawable)pause.getBackground()).setCornerRadius(dp(radius));
+        }
+        int hintRadius = 24 - Math.round(t*8f);
+        if(hintRadius != lastHintRadius) {
+            lastHintRadius = hintRadius;
+            ((GradientDrawable)holdRow.getBackground()).setCornerRadius(dp(hintRadius));
+        }
+        if (!hasState || locked != lastLocked) {
+            hasState = true;
+            lastLocked = locked;
+            lockedRow.setVisibility(locked ? VISIBLE : INVISIBLE);
+            lockedRow.setImportantForAccessibility(locked ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            holdRow.setImportantForAccessibility(locked ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+            send.setEnabled(locked);
+            send.setImportantForAccessibility(locked ? IMPORTANT_FOR_ACCESSIBILITY_YES : IMPORTANT_FOR_ACCESSIBILITY_NO);
+            trashGlyph.setEnabled(locked);
+            pause.setEnabled(locked);
+        }
+        holdRow.setVisibility(t >= .999f && locked ? INVISIBLE : VISIBLE);
+        long ms = Math.max(0, host.roundRecorderElapsed());
+        String time = "● " + host.roundRecorderTimerText(ms);
+        if (!time.contentEquals(holdTimer.getText())) {
+            android.text.SpannableString styled = new android.text.SpannableString(time);
+            styled.setSpan(new android.text.style.ForegroundColorSpan(0xffe6a3a3),0,1,0);
+            holdTimer.setText(styled);
+            lockedTimer.setText(styled);
+        }
+        send.setEnabled(locked && host.canSendRoundRecorderPanel());
+        if (pause.isEnabled() != host.canPauseRoundRecorderPanel()) pause.setEnabled(host.canPauseRoundRecorderPanel());
+        pause.setAlpha(pause.isEnabled() ? 1f : .45f);
+        boolean once = host.canUseRoundRecorderOnce();
+        onceGlyph.setVisibility(locked && once && t > .9f ? VISIBLE : GONE);
+        if (lastOnce != host.isVoiceOnce() || !hasState) {
+            lastOnce = host.isVoiceOnce();
+            onceGlyph.setBackground(rounded(lastOnce ? accent : tonal, 22));
+            onceDrawable.updateColors(lastOnce ? onAccent : onSurface, accent, onAccent);
+            onceDrawable.setValue(1, lastOnce, MaterialMotion.enabled());
+        }
+    }
+
+    void updateCamera2Zoom(float maxRatio, float currentRatio, java.util.function.DoubleConsumer action) {
+        if (zoom != null || !bound || !Float.isFinite(maxRatio) || maxRatio < 1f) return;
+        camera2ZoomAction = action;
+        int maximum = Math.round(maxRatio * 100f);
+        if (maximum != lastCamera2Maximum) {
+            lastCamera2Maximum = maximum;
+            camera2ZoomRow.removeAllViews();
+            camera2Stops.clear();
+            for(float ratio : new float[]{1f, 2f, 3f, 6f}) {
+                if(ratio > maxRatio+.001f) continue;
+                TextView stop = text(13,cameraTint);
+                stop.setText((int)ratio + "×");
+                stop.setTag(ratio);
+                stop.setOnClickListener(v -> {
+                    if (camera2ZoomAction != null) camera2ZoomAction.accept(ratio);
+                });
+                camera2ZoomRow.addView(stop, new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1f));
+                camera2Stops.add(stop);
+            }
+        }
+        TextView selected = null;
+        float best = Float.MAX_VALUE;
+        for(TextView stop : camera2Stops) {
+            float distance = Math.abs((Float)stop.getTag()-currentRatio);
+            if(distance < best) { best=distance; selected=stop; }
+        }
+        for(TextView stop : camera2Stops) {
+            boolean active=stop==selected;
+            if(stop.isSelected()!=active || stop.getBackground()==null) {
+                stop.setSelected(active);
+                stop.setBackground(rounded(active?accent:Color.TRANSPARENT,22));
+                stop.setTextColor(active?onAccent:cameraTint);
+            }
+        }
+    }
+}

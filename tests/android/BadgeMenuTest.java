@@ -65,6 +65,7 @@ class BadgeMenuTest {
     static void publish(BaseFragment f, String text) {f.publish(text);}
     static void toast(BaseFragment f, boolean ok, String text) {f.toast(ok, text);}
     static void prompt(BaseFragment f, String title, String value, Consumer<String> callback) {f.input = callback;}
+    void showCampaignTree(long id, boolean canAdd) {throw new AssertionError("Unexpected campaign grant");}
     // ADMIN_MENU
 
     void run(String scenario) {

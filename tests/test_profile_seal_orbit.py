@@ -52,7 +52,46 @@ public class OrbitProbe {
         check(Math.abs(g.x(g.phase(0,0,1))-g.x(g.phase(12,0,1)))<.01);
         check(Math.abs(g.y(g.phase(0,0,1))-g.y(g.phase(12,0,1)))<.01);
     }
+    static void capsule(float d, int widthDp, int count) {
+        float width=widthDp*d;
+        float preferred=Math.max(24, Math.min(Math.max(72, Math.min(92,widthDp-248)),Math.max(24,widthDp-110)))*d;
+        var layout = new SealOrbitGeometry.SideLayout(width,d,preferred);
+        float top=16*d,bottom=layout.headerHeight+14*d, l=18*d,r=width-l;
+        SealOrbitGeometry g=new SealOrbitGeometry();
+        check(SealOrbitGeometry.sideFits(width,d));
+        check(g.fitSide(l,top,r,bottom,layout.radius,count));
+        float identityHalf=Math.max(76*d,layout.avatarSize+20*d)*.5f;
+        float identityTop=layout.identityCenter-identityHalf, identityBottom=layout.identityCenter+identityHalf;
+        ProfileGiftOrbit.Body[] bodies=new ProfileGiftOrbit.Body[count];
+        for(int i=0;i<count;i++)bodies[i]=new ProfileGiftOrbit.Body();
+        float extent=layout.radius*1.3f;
+        float minSpeed=Float.MAX_VALUE,maxSpeed=0;
+        for(int frame=0;frame<1000;frame++){
+            float lastX=bodies[0].x,lastY=bodies[0].y;
+            ProfileGiftOrbit.Body held=null;
+            if(frame>=760&&frame<900){held=bodies[0];held.x=width*(frame%2);held.y=(frame%3==0)?top:bottom;held.vx=1100*d;held.vy=-1100*d;}
+            g.step(bodies,count,held,frame*.016,.016f,true);
+            for(ProfileGiftOrbit.Body a:bodies){
+                check(a.x-extent>=l-.02f && a.x+extent<=r+.02f && a.y-extent>=top-.02f && a.y+extent<=bottom+.02f);
+                // Both left and right identity placements fit the same protected rect.
+                float dx=Math.max(0, Math.max(layout.identityInset-a.x,a.x-(width-layout.identityInset)));
+                float dy=Math.max(0, Math.max(identityTop-a.y,a.y-identityBottom));
+                check(Math.hypot(dx,dy)>=extent-.03f);
+                // Top corners of actual cover (32dp radius, 14dp left/right and 12dp top).
+                float cornerDX=Math.max(0, Math.max(46*d-a.x,a.x-(width-46*d)));
+                float cornerDY=Math.max(0,44*d-a.y);
+                if(cornerDX>0 && cornerDY>0)check(Math.hypot(cornerDX,cornerDY)<=32*d-extent+.04f);
+            }
+            for(int i=0;i<count;i++)for(int j=i+1;j<count;j++)check(Math.hypot(bodies[i].x-bodies[j].x,bodies[i].y-bodies[j].y)>=2*layout.radius-.05f);
+            if(frame>0&&frame<750){float speed=(float)Math.hypot(bodies[0].x-lastX,bodies[0].y-lastY);minSpeed=Math.min(minSpeed,speed);maxSpeed=Math.max(maxSpeed,speed);}
+        }
+        check(maxSpeed/minSpeed<1.035f);
+        g.step(bodies,count,null,0,0,false);
+        for(ProfileGiftOrbit.Body a:bodies)check(a.vx==0&&a.vy==0);
+        check(!SealOrbitGeometry.sideFits(179*d,d));
+    }
     public static void main(String[] args) {
+        for(float d:new float[]{1,1.25f,2,2.75f,3.5f})for(int w:new int[]{180,240,296,360,412,700})for(int count=1;count<=8;count++)capsule(d,w,count);
         for (float d : new float[]{1, 1.25f, 2, 2.75f, 3.5f}) {
             for (int w : new int[]{240, 296, 360, 412, 700}) {
                 fit((w-120)*d/2,32*d,120*d,12*d,12*d,(w-12)*d,163*d,d);
@@ -69,13 +108,13 @@ public class OrbitProbe {
             float progress=SealOrbitGeometry.collapseProgress(diff);
             float actualCenter=210*diff+65*(1-diff);
             float position=SealOrbitGeometry.collapseCoordinate(actualCenter,210,310,progress);
-            check(position>=actualCenter && position<=actualCenter+100);
+            check(position>=actualCenter && position<=310);
             if(step>0) check(progress>=SealOrbitGeometry.collapseProgress((step-1)/100f));
             if(step<=17) check(Math.abs(position-actualCenter)<.001f);
-            if(step>=85) check(Math.abs(position-actualCenter-100)<.001f);
+            if(step>=85) check(Math.abs(position-310)<.001f);
             for (float dx : new float[]{-180,-50,0,50,180}) {
                 float x=SealOrbitGeometry.collapseCoordinate(actualCenter,210,210+dx,progress);
-                check(Math.abs(x-actualCenter)<=Math.abs(dx)+.001f);
+                check(Math.abs(x-actualCenter)<=Math.abs(210+dx-actualCenter)+.001f);
             }
         }
         // Entry is slow enough to remain visible, eased and exact at the endpoints.
@@ -176,10 +215,10 @@ def test_live_profile_layer_routes_only_seal_touches_and_real_models():
     assert 'searchMode || openAnimationInProgress || profileAvatarLayoutAnimator != null' in geometry
     assert 'photo || searchMode' not in geometry
     assert 'ExpressiveProfile.photoPatternAlpha(currentExpandAnimatorValue)' in geometry
-    assert 'expandedTop, size, reveal, photoAlpha, photo)' in geometry
-    assert 'sealOrbitView.setGeometry(newTop, bottom - dp(74), expandedBottom,' in geometry
+    assert 'expandedTop, size, reveal, photoAlpha, photo,' in geometry
+    assert 'sealOrbitView.setGeometry(newTop, orbitBottom, expandedBottom,' in geometry
     assert '? 0f : calculateHeaderExtraDiff()' in geometry
-    assert 'ExpressiveProfile.portraitLeft(width, size, profileAvatarPosition)' in geometry
+    assert 'profilePortraitLeft(width, size, profileAvatarPosition)' in geometry
     assert 'ready = reveal >= 1f && entry >= 1f && !photoTransition' in draw
     assert 'boolean useLiveAvatar = reveal >= 1f && !photoTransition' in draw
     assert 'float alpha = collapse * avatar.getAlpha() * photoAlpha;' in draw
@@ -193,7 +232,7 @@ def test_live_profile_layer_routes_only_seal_touches_and_real_models():
     assert 'hideBodiesForCollapse()' in java_block(RENDERER, 'public void setGeometry(')
     assert 'if (!hasRenderableSeals())' in draw
     assert 'geometry.fit(fitX, fitY, fitW, fitH' in draw
-    assert 'Math.min(expandedBottom + dpf2(24), getHeight())' in draw
+    assert 'Math.min(expandedBottom - dpf2(4), getHeight())' in draw
     assert 'collapseCoordinate(cx, geometry.centerX, body.x, collapse)' in draw
     assert 'collapseCoordinate(cy, geometry.centerY, body.y, collapse)' in draw
     assert 'radiusScale = .35f + .65f * collapse' in draw
@@ -220,7 +259,7 @@ def test_bubbles_tinted_and_drawn_below_unmodified_models():
 def test_seal_grab_uses_nft_press_scale_without_changing_physics():
     draw = java_block(RENDERER, 'protected void dispatchDraw(Canvas canvas)')
     assert '1f + .30f * press[i].set(i == held, !motion || !ready)' in draw
-    assert 'getChildAt(i).getScaleX() * getChildAt(i).getWidth() / (2 * body.radius)' in draw
+    assert 'model.getScaleX() * model.getWidth() / (2 * body.radius)' in draw
     assert 'geometry.step(bodies, count, held < 0 ? null : bodies[held]' in draw
     touch = java_block(RENDERER, 'public boolean dispatchTouchEvent(MotionEvent event)')
     assert 'getChildAt(index).setTranslationZ(dp(2))' in touch
@@ -231,3 +270,19 @@ def test_seal_grab_uses_nft_press_scale_without_changing_physics():
     assert 'press[i].force(0f)' in java_block(RENDERER, 'private void hideBodiesForCollapse()')
     assert 'System.arraycopy(press' in java_block(RENDERER, 'private void refresh()')
     assert 'model.getWidth() * model.getScaleX() * .5f' in java_block(RENDERER, 'private int hit(')
+
+
+
+def test_side_rail_reserves_only_for_real_seals_and_keeps_native_gifts():
+    layout = java_block(PROFILE, 'private app.exteraless.badges.SealOrbitGeometry.SideLayout profileSealSideLayout(')
+    assert 'sealOrbitView.hasSeals()' in layout and 'sideFits(width, density)' in layout
+    header = java_block(PROFILE, 'private int getHeaderOnlyExtraHeight()')
+    assert 'layout == null ? dp(134)' in header and 'profileSealGiftShelf()' in header
+    geometry = java_block(PROFILE, 'private void updateActionsPosition()')
+    assert 'orbitBottom -= profileSealGiftShelf()' in geometry and 'centeredTitleTop(newTop)' in geometry
+    assert 'this::updateProfileAvatarPlacement' in PROFILE and 'giftsView.update();' in PROFILE
+    draw = java_block(RENDERER, 'protected void dispatchDraw(Canvas canvas)')
+    assert 'geometry.fitSide(left, top, right, fitBottom, wideRadius, count)' in draw
+    assert 'wideOrbit ? body.x' in draw and 'wideOrbit ? body.y' in draw
+    hit = java_block(RENDERER, 'private int hit(')
+    assert 'model.getTranslationX()' in hit and 'model.getTranslationY()' in hit

@@ -219,7 +219,7 @@ public class ProfileGiftOrbitTest {
         cache = source[source.index('    public static void invalidateCache('):source.index('    private static boolean isAccentToken(')]
         refresh = source[source.index('    public static void refreshMonetThemeIfChanged('):source.rfind('}')]
         harness = (ROOT / 'tests/updater/MonetRefreshTest.java').read_text(encoding='utf-8')
-        self.run_java('MonetRefreshTest', harness.replace('// PRODUCTION_MONET', cache + refresh))
+        self.run_java('MonetRefreshTest', harness.replace('// PRODUCTION_MONET', (cache + refresh).replace('MonetHelper::resolveToken', 'MonetRefreshTest::resolveToken')))
 
     def test_material_player_rebind_and_queue_order(self):
         from java_source import java_block

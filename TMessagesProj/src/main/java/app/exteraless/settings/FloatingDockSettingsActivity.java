@@ -48,6 +48,7 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -92,6 +93,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     }
 
     private final int page;
+    private File incomingFile;
     private final ArrayList<Row> rows = new ArrayList<>();
     private RecyclerListView listView;
     private final app.exteraless.settings.utils.SettingsRowScroll.Route linkedRow
@@ -101,13 +103,26 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     @Override public void clearViews() { linkedRow.cancel(); super.clearViews(); }
     @Override public void onTransitionAnimationEnd(boolean open, boolean backward) {
         super.onTransitionAnimationEnd(open, backward);
-        if (open) linkedRow.resume();
+        if (open) {
+            linkedRow.resume();
+            if (incomingFile != null) {
+                File file = incomingFile;
+                incomingFile = null;
+                readConfig(() -> new FileInputStream(file));
+            }
+        }
     }
 
     private Adapter adapter;
 
     public FloatingDockSettingsActivity() {
         this(PAGE_MAIN);
+    }
+
+    /** The .fdock attachment entry uses the same native settings and import dialog. */
+    public FloatingDockSettingsActivity(File file) {
+        this(PAGE_MAIN);
+        incomingFile = file;
     }
 
     public FloatingDockSettingsActivity(int page) {
@@ -209,28 +224,16 @@ public class FloatingDockSettingsActivity extends BaseFragment {
             final String rowKey = row.key;
             results.add(new tw.nekomimi.nekogram.helpers.SettingsSearchResult(30000 + page * 100 + i,
                     row.title, "materialless", "Floating Dock", R.drawable.msg_home, () -> {
-                var fragment = org.telegram.ui.LaunchActivity.getLastFragment();
-                Context activity = fragment == null ? null : fragment.getParentActivity();
-                String studioPage = switch (page) {
-                    case PAGE_SIZE -> "spacing";
-                    case PAGE_SEARCH -> "search";
-                    case PAGE_COLORS -> "finish";
-                    case PAGE_BEHAVIOR -> "motion";
-                    case PAGE_LABELS -> "details";
-                    default -> "home";
-                };
-                Runnable legacy = () -> {
-                    resetFragment();
-                    callback.presentFragment(this);
-                    AndroidUtilities.runOnUIThread(() -> {
-                        linkedRow.request(() -> {
-                            for (int j = 0; j < rows.size(); j++) if (rowKey != null && rowKey.equals(rows.get(j).key)) return j;
-                            return RecyclerView.NO_POSITION;
-                        }, null);
-                    });
-                };
-                if (activity == null) legacy.run();
-                else app.exteraless.appearance.FloatingDockStudio.open(activity, studioPage, row.key, legacy);
+                resetFragment();
+                callback.presentFragment(this);
+                AndroidUtilities.runOnUIThread(() -> linkedRow.request(() -> {
+                    for (int j = 0; j < rows.size(); j++) {
+                        Row candidate = rows.get(j);
+                        if (rowKey != null ? rowKey.equals(candidate.key)
+                                : candidate.type == row.type && row.title.equals(candidate.title)) return j;
+                    }
+                    return RecyclerView.NO_POSITION;
+                }, null));
             }));
         }
     }
@@ -241,7 +244,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
         action(tr("Найти настройку", "Find a setting"), null, this::searchRows, false);
         header(tr("Кнопки", "Buttons"));
         action(tr("Кнопки и порядок", "Buttons and order"), String.valueOf(FloatingDockConfig.enabledKeys().size()),
-                () -> FloatingDockEditor.show(getParentActivity(), getResourceProvider()), false);
+                () -> presentFragment(new FloatingDockEditor.ButtonsActivity()), false);
         action(tr("Названия и значки", "Labels and icons"), null,
                 () -> presentFragment(new FloatingDockSettingsActivity(PAGE_LABELS)), false);
         select("search_placement", tr("Кнопка поиска", "Search button"),
@@ -760,11 +763,17 @@ public class FloatingDockSettingsActivity extends BaseFragment {
     @Override public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
         if (requestCode != PICK_DOCK) { super.onActivityResultFragment(requestCode, resultCode, data); return; }
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null || isFinished) return;
-        int generation = ++fileGeneration;
         Uri uri = data.getData();
+        readConfig(() -> ApplicationLoader.applicationContext.getContentResolver().openInputStream(uri));
+    }
+
+    private interface ConfigSource { InputStream open() throws IOException; }
+
+    private void readConfig(ConfigSource source) {
+        int generation = ++fileGeneration;
         Utilities.globalQueue.postRunnable(() -> {
             FloatingDockConfig.Document doc;
-            try (InputStream in = ApplicationLoader.applicationContext.getContentResolver().openInputStream(uri)) {
+            try (InputStream in = source.open()) {
                 doc = FloatingDockConfig.readDocument(in);
             } catch (IOException | RuntimeException error) {
                 AndroidUtilities.runOnUIThread(() -> {
@@ -1080,13 +1089,12 @@ public class FloatingDockSettingsActivity extends BaseFragment {
 
     @Override
     public View createView(Context context) {
-        String[] titles = {"Floating Dock", tr("Размеры и форма", "Size and shape"),
+        String[] titles = {tr("Настройки дока", "Dock settings"), tr("Размеры и форма", "Size and shape"),
                 tr("Поиск", "Search"), tr("Цвета", "Colors"), tr("Нажатия и анимация", "Taps and animation"),
                 tr("Названия и значки", "Labels and icons")};
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(true);
         actionBar.setTitle(titles[Math.max(0, Math.min(titles.length - 1, page))]);
-        applyStandaloneSettingsHeader(listView);
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
@@ -1114,6 +1122,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
             }
         });
         frame.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        applyStandaloneSettingsHeader(listView);
         return fragmentView;
     }
 

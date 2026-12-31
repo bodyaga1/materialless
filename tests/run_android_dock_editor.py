@@ -31,6 +31,9 @@ def generate(out):
     private List<Entry> accountEntries(){throw new AssertionError("read accounts");}
     private List<Entry> folderEntries(TextView label){throw new AssertionError("read folders");}
 ''' + code[code.index('    private void dismissPopup()'):code.index('    private List<Entry> accountEntries()')] + code[code.index('    private Entry entry('):]
+        if name == 'FloatingDockEditor':
+            # The extracted instrumentation host substitutes Telegram's native dialog.
+            code = code.replace('new AlertDialog.Builder(ctx, rp)', 'new android.app.AlertDialog.Builder(ctx)')
         if name in ('FloatingDockEditor', 'FloatingDockView'):
             code = code.replace('    private ', '    ')
         write(name, code)

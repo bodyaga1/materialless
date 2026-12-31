@@ -170,6 +170,7 @@ public final class BadgesRepository {
     private long revision;
     private long updated;
     private String verifiedJson;
+    private String verifiedFingerprint = "";
     private long lastCheck;
     private volatile long displayVersion;
     private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
@@ -246,6 +247,32 @@ public final class BadgesRepository {
             if (!isInternalRecord(e.id)) result.add(new Entry(e.id, e.badges));
         }
         return result;
+    }
+
+    /** Presentation only. Campaign grants come from their independently signed issuer;
+     * never insert them into entries, the editable owner catalogue or publication queue. */
+    public synchronized ArrayList<Entry> adminRecipients() {
+        ensureStarted();
+        TreeMap<Long, Entry> display = new TreeMap<>();
+        for (Entry entry : list()) display.put(entry.id, entry);
+        for (long id : NewYearClaims.owners()) {
+            SupporterBadge tree = campaignTree(id);
+            if (tree == null) continue;
+            Entry manual = display.get(id);
+            ArrayList<Badge> badges = manual == null ? new ArrayList<>() : new ArrayList<>(manual.badges);
+            badges.add(new Badge(0, tree.caption()));
+            display.put(id, new Entry(id, badges));
+        }
+        return new ArrayList<>(display.values());
+    }
+
+    public synchronized SupporterBadge adminCampaignTree(long id) {
+        ensureStarted();
+        return campaignTree(id);
+    }
+
+    public void refreshCampaignClaims() {
+        NewYearClaims.retry();
     }
 
     /** All issued badges, including the independent guitar set; empty if none. */
@@ -415,8 +442,9 @@ public final class BadgesRepository {
         return SealShowcases.visible(owned, SealShowcases.choice(id));
     }
 
-    /** The verified main seal stays beside the name, independently of the showcase and orbit. */
+    /** Only the explicitly visible name selection; showcase and orbit remain independent. */
     public synchronized List<SupporterBadge> profileCollectionOf(long id) {
+        if (!SealPreferences.showInName(id)) return Collections.emptyList();
         List<SupporterBadge> owned = collectionOf(id);
         if (owned.isEmpty()) return Collections.emptyList();
         SupporterBadge main = SealPreferences.preferred(id);
@@ -472,21 +500,25 @@ public final class BadgesRepository {
         List<BadgeDTO> all = badgesOf(id);
         if (all.isEmpty()) return all;
         SupporterBadge main = firstCollectible(id);
-        if (main == null) return all;
         ArrayList<BadgeDTO> result = new ArrayList<>();
         for (BadgeDTO badge : all) {
-            if (!SupporterBadge.isDisplayId(badge.getDocumentId()) || badge.getDocumentId() == main.kind.displayId)
+            if (!SupporterBadge.isDisplayId(badge.getDocumentId()) || main != null && badge.getDocumentId() == main.kind.displayId)
                 result.add(badge);
         }
         return visibleBadges(result, MAX_BADGES);
     }
 
-    /** Single-slot headers prefer the authenticated choice if it is still officially owned. */
-    public synchronized SupporterBadge firstCollectible(long id) {
+    /** Raw preferred collectible for the collection / showcase, even while hidden beside names. */
+    public synchronized SupporterBadge preferredCollectible(long id) {
         List<SupporterBadge> owned = collectionOf(id);
         SupporterBadge choice = SealPreferences.preferred(id);
         if (choice != null && owned.contains(choice)) return choice;
         return owned.isEmpty() ? null : owned.get(0);
+    }
+
+    /** All single-slot nickname renderers honor the public visibility preference. */
+    public synchronized SupporterBadge firstCollectible(long id) {
+        return SealPreferences.showInName(id) ? preferredCollectible(id) : null;
     }
 
     private SupporterBadge verifiedSupporter(long id, SupporterBadge.Kind kind) {
@@ -986,7 +1018,7 @@ public final class BadgesRepository {
             if (!list.isEmpty()) merged.put(owner, new Entry(owner, list));
         }
         Snapshot snapshot = new Snapshot(json, updated, root.optInt("refresh", -1), authoritative, merged);
-        if (authoritative) snapshot.fingerprint = catalogueFingerprint(message);
+        snapshot.fingerprint = catalogueFingerprint(message);
         return snapshot;
     }
 
@@ -1013,6 +1045,7 @@ public final class BadgesRepository {
         boolean changed = !canonical(0, entries.values()).equals(canonical(0, snapshot.entries.values()));
         updated = snapshot.updated;
         verifiedJson = snapshot.json;
+        verifiedFingerprint = snapshot.fingerprint;
         dirty = false;
         entries.clear();
         entries.putAll(snapshot.entries);
@@ -1128,52 +1161,85 @@ public final class BadgesRepository {
         new Thread(() -> fetch(request), "badges-refresh").start();
     }
 
-    private void fetch(Download request) {
-        Snapshot result = null;
-        String error = null;
-        String etag = null;
+    private record Downloaded(Snapshot snapshot, String etag) {}
+
+    private static Downloaded readCatalogue(String source, String etag) throws Exception {
+        String url = source + (source.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis();
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
-            String url = BadgesConfig.DATA_URL + (BadgesConfig.DATA_URL.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis();
-            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-            try {
-                c.setConnectTimeout(10000);
-                c.setReadTimeout(15000);
-                c.setUseCaches(false);
-                c.setRequestProperty("Cache-Control", "no-cache");
-                if (!request.etag.isEmpty()) c.setRequestProperty("If-None-Match", request.etag);
-                int code = c.getResponseCode();
-                if (code == 200) {
-                    result = parse(readAll(c));
-                    etag = c.getHeaderField("ETag");
-                } else if (code != 304 || request.etag.isEmpty()) {
-                    throw new IOException("HTTP " + code);
-                }
-            } finally {
-                c.disconnect();
-            }
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(15000);
+            c.setUseCaches(false);
+            c.setRequestProperty("Cache-Control", "no-cache");
+            if (!etag.isEmpty()) c.setRequestProperty("If-None-Match", etag);
+            int code = c.getResponseCode();
+            if (code == 200) return new Downloaded(parse(readAll(c)), c.getHeaderField("ETag"));
+            if (code == 304 && !etag.isEmpty()) return new Downloaded(null, null);
+            throw new IOException("HTTP " + code);
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private String catalogueError(Snapshot candidate) {
+        if (candidate == null) return null;
+        if (SealTransferProof.configured() && !officialCatalogueFingerprint.isEmpty() && !candidate.authoritative) {
+            return "untrusted catalogue response";
+        }
+        // Compare signed canonical bytes, not whitespace, JSON ordering or a
+        // new ECDSA signature over the same bytes. Different contents at the
+        // same revision and genuinely older catalogues still fail closed.
+        if (candidate.updated < updated || candidate.updated == updated && verifiedJson != null
+                && !candidate.fingerprint.equals(verifiedFingerprint)) return "stale response";
+        return null;
+    }
+
+    private void fetch(Download request) {
+        Downloaded downloaded = null;
+        String error = null;
+        try {
+            downloaded = readCatalogue(BadgesConfig.DATA_URL, request.etag);
         } catch (Exception e) {
             error = String.valueOf(e.getMessage());
+        }
+        boolean retryOfficial;
+        synchronized (this) {
+            retryOfficial = request == download && request.revision == revision
+                    && (!officialCatalogueFingerprint.isEmpty() || BadgesConfig.localPublicKey().isEmpty()
+                        || BadgesConfig.OWNER_PUBLIC_KEY.equals(BadgesConfig.localPublicKey()))
+                    && (error != null || downloaded != null && catalogueError(downloaded.snapshot()) != null);
+        }
+        if (retryOfficial) {
+            // Different GitHub raw cache key for the same public main ref.
+            // Never send the catalogue admin token to this public read.
+            try {
+                Downloaded alternative = readCatalogue(BadgesConfig.DATA_URL.replace("/main/", "/refs/heads/main/"), "");
+                synchronized (this) {
+                    if (alternative.snapshot() != null && alternative.snapshot().authoritative
+                            && catalogueError(alternative.snapshot()) == null) {
+                        downloaded = alternative;
+                        error = null;
+                    }
+                }
+            } catch (Exception ignored) {
+                // Preserve the original real error and the last verified snapshot.
+            }
         }
         synchronized (this) {
             if (request != download || request.revision != revision) {
                 error = "list changed";
-            } else if (error == null) {
-                if (result == null) {
+            } else if (error == null && downloaded != null) {
+                Snapshot result = downloaded.snapshot();
+                error = catalogueError(result);
+                if (error == null && result == null) {
                     BadgesConfig.setFetchedAt(System.currentTimeMillis());
                     lastCheck = SystemClock.elapsedRealtime();
-                } else if (SealTransferProof.configured() && !officialCatalogueFingerprint.isEmpty() && !result.authoritative) {
-                    error = "untrusted catalogue response";
-                } else if (result.updated < updated || result.updated == updated && verifiedJson != null
-                        && !result.json.trim().equals(verifiedJson.trim())) {
-                    error = "stale response";
-                } else {
+                } else if (error == null) {
                     install(result);
-                    saveCache(result.json, etag, result.minutes);
+                    saveCache(result.json, downloaded.etag(), result.minutes);
                 }
             }
-            if (request == download) {
-                download = null;
-            }
+            if (request == download) download = null;
         }
         for (Result cb : request.callbacks) post(cb, error == null, error);
     }
@@ -1237,12 +1303,13 @@ public final class BadgesRepository {
             try {
                 String json = upload(job, base, timestamp);
                 synchronized (this) {
+                    Snapshot published = parse(json);
                     updated = timestamp;
                     verifiedJson = json;
+                    verifiedFingerprint = published.fingerprint;
                     if (revision == job.revision) dirty = false;
                     saveCache(json, null, job.minutes);
                     if (BadgesConfig.isOfficialCatalog(job.repo, job.branch, job.path)) {
-                        Snapshot published = parse(json);
                         // Publish and ordinary refresh must advance the same
                         // signed catalogue identity. Otherwise a fresh set of
                         // origins could be paired with the previous proof.

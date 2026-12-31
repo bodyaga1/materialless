@@ -53,6 +53,13 @@ public class MessagesController {
     }
 }
 """,
+        "app/exteraless/features/BuiltInFeatures.java": """
+package app.exteraless.features;
+public class BuiltInFeatures {
+    public static boolean palette;
+    public static boolean profileAvatarPalette() { return palette; }
+}
+""",
         "app/exteraless/settingslist/PublicProfileDesign.java": """
 package app.exteraless.settingslist;
 public record PublicProfileDesign(int style, int shape, int frame, int crop, boolean palette, boolean hideStar) {}
@@ -260,6 +267,12 @@ public class StudioHarness {
         expect(ProfileStudioSettings.readShape(0,123)==-1 && ProfileStudioSettings.readFrame(0,123)==-1,"own shape/frame remain globally managed");
         var ownerDraft=ProfileStudioSettings.readDraft(0,123,true,2,frame,crop);
         expect(ownerDraft.shape()==2 && ownerDraft.frame()==frame && ownerDraft.crop().equals(crop),"own draft reflects shared values");
+        app.exteraless.features.BuiltInFeatures.palette=true;
+        expect(ProfileStudioSettings.readDraft(0,123,true,2,frame,crop).palette(),"legacy palette imported into own draft");
+        app.exteraless.premium.ProfileDesignSync.own=new app.exteraless.settingslist.PublicProfileDesign(v, 2, frame, crop.encode(), false, true);
+        expect(!ProfileStudioSettings.readDraft(0,123,true,2,frame,crop).palette(),"account snapshot wins over global palette");
+        app.exteraless.premium.ProfileDesignSync.own=null;
+        app.exteraless.features.BuiltInFeatures.palette=false;
         var loaded=ProfileStudioSettings.readDraft(0,777,false,2,AvatarFrameValues.DEFAULT,crop);
         expect(loaded.equals(foreign),"foreign editor loads only its own overrides");
         // Public presentation is inherited, not persisted as a local override. Explicit local customization wins.

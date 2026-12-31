@@ -78,6 +78,12 @@ class ProfilePhoto extends FrameLayout {
         // ROWS
     }
 
+    // This synthetic profile has no verified seals. The real rail geometry and
+    // both active/inactive avatar layouts are covered by the dedicated JDK probes.
+    static final class SealSideLayout { float headerHeight, avatarSize, identityInset, titleWidth, identityCenter; }
+    SealSideLayout profileSealSideLayout(int width) { return null; }
+    int profileSealGiftShelf() { return 0; }
+
     // The synthetic probe has no pager count; exercise counter geometry separately.
     float photoCounterReservedWidth() { return 0f; }
 
@@ -98,13 +104,13 @@ class ProfilePhoto extends FrameLayout {
         int width = getMeasuredWidth();
         float diff = calculateHeaderExtraDiff();
         avatarScale = lerp(.24f, profileAvatarSize(width) / dp(100), diff);
-        avatarY = lerp(ExpressiveProfile.portraitTop(width, newTop, height - getActionsExtraHeight(), diff),
+        avatarY = lerp(profileSidePortraitTop(width, newTop, height - getActionsExtraHeight(), diff),
                 lerp(-dp(29), ExpressiveProfile.centeredPortraitTop(newTop), diff), profileCenteredAmount());
         layoutPhotoFrame(value, newTop);
         refreshNameAndOnlineYBasedOnExpand(diff, newTop);
-        int column = ExpressiveProfile.columnWidth(width, dp(64), diff, profileTextPosition());
-        nameX = ExpressiveProfile.textLeft(width, column, diff, profileTextPosition()) - dp(109);
-        onlineX = ExpressiveProfile.textLeft(width, column, diff, profileTextPosition()) - dp(105) - dp(4);
+        int column = profileColumnWidth(width, dp(64), diff, profileTextPosition());
+        nameX = profileColumnLeft(width, column, diff, profileTextPosition()) - dp(109);
+        onlineX = profileColumnLeft(width, column, diff, profileTextPosition()) - dp(105) - dp(4);
         positionPhotoTitles(value, diff, newTop);
         AndroidUtilities.displaySize.x = width;
         needLayoutText(diff, 0, true);

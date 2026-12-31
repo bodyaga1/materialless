@@ -22,7 +22,8 @@ public class MonetRefreshTest {
     static final HashMap<String,Integer> tokenCache=new HashMap<>();
     static int lastMonetColor,systemColor=0xff556677;
     static void invalidateRoleTrust(){}
-    static Integer computeToken(String token){return systemColor;}
+    static String getCustomAccents(){return "";}
+    static Integer computeToken(String token, String seeds, java.util.function.Function<String,Integer> resolver){return systemColor;}
     static int getColor(String token){return resolveToken(token);}
     // PRODUCTION_MONET
     public static void main(String[] args){

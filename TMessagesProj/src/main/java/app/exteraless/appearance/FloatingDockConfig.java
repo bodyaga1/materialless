@@ -885,17 +885,51 @@ public final class FloatingDockConfig {
 
         public Library(boolean style) {
             this.style = style;
-            key = PREFIX + (style ? "styles" : "profiles");
+            String previousKey = PREFIX + (style ? "styles" : "profiles");
+            key = previousKey + ":native_v2";
             limit = style ? 24 : 40;
-            JSONArray list = loadArray(key);
-            for (int i = 0; i < list.length() && entries.size() < limit; i++) {
+            SharedPreferences p = prefs();
+            if (p == null) return;
+            if (p.contains(key)) {
+                readEntries(loadArray(key), false);
+                return;
+            }
+            // The former Python Studio had its own library, initially imported from
+            // the old native library. Prefer that newer snapshot (including deletions).
+            // Leave both originals intact; only persist after successfully parsing.
+            String studioKey = STUDIO_PREFIX + (style ? "_dock_styles_v1" : "_dock_profiles_v1");
+            String studio = p.getString(studioKey, null);
+            if (studio != null) {
+                try {
+                    readEntries(new JSONArray(studio), true);
+                    persist();
+                    return;
+                } catch (JSONException | IllegalArgumentException ignored) {
+                    entries.clear();
+                }
+            }
+            readEntries(loadArray(previousKey), false);
+            if (studio == null) persist();
+        }
+
+        private void readEntries(JSONArray list, boolean studio) {
+            for (int i = 0; i < list.length(); i++) {
                 JSONObject entry = list.optJSONObject(i);
                 if (entry == null || entry.optString("name").isEmpty()) continue;
                 try {
-                    Map<String, Object> data = parseJson(entry.getJSONObject("data").toString());
+                    JSONObject document = studio
+                            ? new JSONObject(Map.of("plugin", "floatingdock", "schema", 1, "settings", entry.getJSONObject("settings")))
+                            : entry.getJSONObject("data");
+                    Map<String, Object> data = parseJson(document.toString());
                     if (style) data.keySet().removeIf(k -> !styleKey(k));
-                    if (!data.isEmpty()) entries.put(entry.getString("name"), Collections.unmodifiableMap(data));
-                } catch (JSONException | IllegalArgumentException ignored) { }
+                    if (!data.isEmpty()) {
+                        String name = entry.getString("name");
+                        if (entries.containsKey(name)) name = uniqueName(name);
+                        entries.put(name, Collections.unmodifiableMap(data));
+                    }
+                } catch (JSONException | IllegalArgumentException ignored) {
+                    if (studio) throw new IllegalArgumentException("Invalid Studio library", ignored);
+                }
             }
         }
 

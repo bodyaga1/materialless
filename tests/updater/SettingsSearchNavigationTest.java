@@ -7,13 +7,6 @@ public class SettingsSearchNavigationTest {
         static BaseFragment fragment;
         static BaseFragment getLastFragment() { return fragment; }
     }
-    static class FloatingDockStudio {
-        static String page, key;
-        static void open(Context context, String targetPage, String targetKey, Runnable fallback) {
-            page = targetPage;
-            key = targetKey;
-        }
-    }
     static class BaseFragment {
         Context getParentActivity() { return new Context(); }
         boolean isFinished, finishing;
@@ -83,8 +76,8 @@ public class SettingsSearchNavigationTest {
         dockResults.clear();
         dock.addSearchResults(dockResults, callback);
         dockResults.get(1).open.run();
-        if (!"search".equals(FloatingDockStudio.page) || !"Value".equals(FloatingDockStudio.key)) {
-            throw new AssertionError("Search did not open the matching Studio page and setting");
+        if (dock.listView.manager.position != 2) {
+            throw new AssertionError("Search did not highlight the native dock setting");
         }
         MaterialSettingsListActivity list=new MaterialSettingsListActivity();list.addSearchResults(listResults,callback);verify(list,listResults);
         System.out.println("Repeated settings search navigation: all checks passed");

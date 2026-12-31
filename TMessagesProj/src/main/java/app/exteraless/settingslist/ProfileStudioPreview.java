@@ -56,6 +56,9 @@ public final class ProfileStudioPreview extends ViewGroup {
     private final Theme.ResourcesProvider provider;
     private final ProfileStudioIdentity identity;
     private final MessagesController.PeerColor nativeColor;
+    private final boolean ownPaletteEditor;
+    private final AvatarPalette photoPalette;
+    private boolean avatarColors;
     private final ProfileShapeAvatarView avatar;
     private final AvatarPhotoCropValues inheritedRemoteCrop;
     private final TextView name, subtitle;
@@ -85,6 +88,7 @@ public final class ProfileStudioPreview extends ViewGroup {
         this.provider = provider;
         this.identity = identity;
         this.nativeColor = nativeColor;
+        this.ownPaletteEditor = self;
         this.actionMask = actionMask;
         this.onPositionChanged = onPositionChanged;
 
@@ -92,7 +96,7 @@ public final class ProfileStudioPreview extends ViewGroup {
         TLRPC.User user = peer instanceof TLRPC.User ? (TLRPC.User) peer : null;
         boolean channel = ChatObject.isChannelAndNotMegaGroup(chat);
         renderer = new ExpressiveProfile(context, provider, chat != null && !channel, channel, false, (key, anchor) -> {});
-        renderer.setAvatarPaletteSeed(nativeColor == null ? inheritedAccent : 0);
+        renderer.setAvatarPaletteSeed(inheritedAccent);
 
         MessagesController controller = MessagesController.getInstance(account);
         long dialogId = chat != null ? -chat.id : user != null ? user.id : 0L;
@@ -158,14 +162,19 @@ public final class ProfileStudioPreview extends ViewGroup {
                 () -> position, target -> hero.avatarLeft(target) + avatar.getWidth() / 2f, this::onDrop);
         PublicProfileDesign ownDesign = self && user != null
                 ? app.exteraless.premium.ProfileDesignSync.ownSnapshot(user.id) : null;
-        final boolean avatarColors = ownDesign != null ? ownDesign.palette()
-                : design != null ? design.palette() : BuiltInFeatures.profileAvatarPalette();
-        if (nativeColor == null && avatarColors) {
-            AvatarPalette palette = new AvatarPalette(seed -> {
-                if (renderer.setAvatarPaletteSeed(seed)) updateActions();
-            });
-            avatar.observeImage(receiver -> palette.update(receiver, true), palette::clear);
+        avatarColors = self ? ownDesign != null ? ownDesign.palette() : BuiltInFeatures.profileAvatarPalette()
+                : user != null ? design != null && design.palette() : BuiltInFeatures.profileAvatarPalette();
+        if (!avatarColors && renderer.setAvatarPaletteSeed(0)) updateActions();
+        photoPalette = self || avatarColors ? new AvatarPalette(seed -> {
+            if (renderer.setAvatarPaletteSeed(seed)) updateActions();
+        }) : null;
+        if (photoPalette != null) {
+            avatar.observeImage(receiver -> photoPalette.update(receiver, avatarColors), photoPalette::clear);
         }
+    }
+
+    int avatarPaletteSeed() {
+        return avatarColors && photoPalette != null ? photoPalette.seed() : 0;
     }
 
     private static TextView label(Context context, CharSequence text, int size, int ink, boolean bold) {
@@ -326,6 +335,13 @@ public final class ProfileStudioPreview extends ViewGroup {
             ignoreDragCommit = false;
             position = nextPosition;
             hero.requestLayout();
+        }
+        if (ownPaletteEditor) {
+            avatarColors = draft.palette();
+            if (photoPalette != null) photoPalette.update(avatar.getImageReceiver(),
+                    avatarColors && avatar.isAttachedToWindow());
+            // Clear even an inherited seed while the image worker has not produced a result.
+            if (!avatarColors && renderer.setAvatarPaletteSeed(0)) updateActions();
         }
         avatar.setDraftAppearance(draft.effectiveShape(inheritedShape), draft.effectiveFrame(inheritedFrame),
                 inheritedRemoteCrop == null ? draft.crop() : inheritedRemoteCrop);
@@ -510,7 +526,7 @@ public final class ProfileStudioPreview extends ViewGroup {
 
     private final class Hero extends ViewGroup {
         private final Paint nativePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int gradientWidth, color1, color2;
+        private int gradientWidth, gradientY, color1, color2;
         private int size, side, top, identityHeight, textWidth, primaryTop, primaryHeight;
         private int currentTitleSize = 23;
         private long elapsed, lastFrame;
@@ -670,11 +686,14 @@ public final class ProfileStudioPreview extends ViewGroup {
             if (nativeColor != null) {
                 boolean dark = Theme.isCurrentThemeDark();
                 int darkColor = nativeColor.getBgColor1(dark), lightColor = nativeColor.getBgColor2(dark);
-                if (gradientWidth != w || color1 != darkColor || color2 != lightColor) {
+                // ProfileActivity translates the native radial gradient to the avatar top.
+                int centerY = Math.round(ExpressiveProfile.nativeProfileGradientCenterY(avatar.getY()));
+                if (gradientWidth != w || gradientY != centerY || color1 != darkColor || color2 != lightColor) {
                     gradientWidth = w;
+                    gradientY = centerY;
                     color1 = darkColor;
                     color2 = lightColor;
-                    nativePaint.setShader(new RadialGradient(w / 2f, dp(91), dp(192),
+                    nativePaint.setShader(new RadialGradient(w / 2f, centerY, ExpressiveProfile.nativeProfileGradientRadius(),
                             lightColor, darkColor, Shader.TileMode.CLAMP));
                 }
                 canvas.drawRect(0, 0, w, h, nativePaint);

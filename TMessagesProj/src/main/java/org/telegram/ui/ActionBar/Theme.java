@@ -8021,6 +8021,22 @@ public class Theme {
 
     private static SparseIntArray getThemeFileValues(File file, String assetName, String[] wallpaperLink,
             boolean[] completed) {
+        return getThemeFileValues(file, assetName, wallpaperLink, completed, null);
+    }
+
+    /** Resolve the exact active Monet asset against a draft without applying a global theme. */
+    public static SparseIntArray getMonetPreviewColors(String seeds) {
+        ThemeInfo active = getActiveTheme();
+        String base = active != null && active.isMonetAmoled() ? "monet_amoled"
+                : isCurrentThemeDark() ? "monet_dark" : "monet_light";
+        boolean[] completed = {false};
+        SparseIntArray result = getThemeFileValues(null, monetAssetName(base), null, completed,
+                new MonetHelper.PreviewPalette(seeds));
+        return completed[0] ? result : null;
+    }
+
+    private static SparseIntArray getThemeFileValues(File file, String assetName, String[] wallpaperLink,
+            boolean[] completed, MonetHelper.PreviewPalette previewPalette) {
         if (completed != null) completed[0] = false;
         FileInputStream stream = null;
         SparseIntArray stringMap = new SparseIntArray();
@@ -8067,7 +8083,8 @@ public class Theme {
                                     }
                                 } else {
                                     Integer monetValue = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                                            ? MonetHelper.getColorOrNull(param, key)
+                                            ? (previewPalette == null ? MonetHelper.getColorOrNull(param, key)
+                                                : previewPalette.getColorOrNull(param, key))
                                             : null;
                                     if (monetValue != null) {
                                         hasMonetColors = true;

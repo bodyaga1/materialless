@@ -24,6 +24,7 @@ import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 
 import java.util.HashMap;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -61,8 +62,7 @@ public class MonetHelper {
         }
     }
 
-    private static Integer customTone(String palette, int tone) {
-        String seeds = getCustomAccents();
+    private static Integer customTone(String palette, int tone, String seeds) {
         if (seeds.isEmpty()) return null;
         String[] parts = seeds.split(" ");
         if (parts.length < 2) return null;
@@ -372,6 +372,32 @@ public class MonetHelper {
     }
 
     public static Integer getColorOrNull(String color, String key) {
+        return resolveColor(color, key, MonetHelper::resolveToken);
+    }
+
+    /** Draft-only token cache; the applied palette and its global cache are never changed. */
+    public static final class PreviewPalette {
+        private final String seeds;
+        private final HashMap<String, Integer> cache = new HashMap<>();
+
+        public PreviewPalette(String seeds) {
+            this.seeds = seeds;
+        }
+
+        private Integer resolve(String token) {
+            Integer cached = cache.get(token);
+            if (cached != null) return cached;
+            Integer value = computeToken(token, seeds, this::resolve);
+            if (value != null) cache.put(token, value);
+            return value;
+        }
+
+        public Integer getColorOrNull(String color, String key) {
+            return resolveColor(color, key, this::resolve);
+        }
+    }
+
+    private static Integer resolveColor(String color, String key, Function<String, Integer> resolver) {
         try {
             String rawColor = color == null ? "" : color.trim();
             if (rawColor.isEmpty()) {
@@ -423,7 +449,7 @@ public class MonetHelper {
                 }
             }
 
-            Integer resolved = resolveToken(rawColor);
+            Integer resolved = resolver.apply(rawColor);
             if (resolved == null) {
                 return null;
             }
@@ -442,7 +468,7 @@ public class MonetHelper {
             if (alpha != 100) {
                 value = ColorUtils.setAlphaComponent(value, Math.round(alpha * 2.55f));
             }
-            if (key != null && LINK_TEXT_KEYS.contains(key) && isAccentToken(rawColor) && isAccentPaletteNeutral()) {
+            if (key != null && LINK_TEXT_KEYS.contains(key) && isAccentToken(rawColor) && isAccentPaletteNeutral(resolver)) {
                 return makeChromaticLink(value);
             }
             return value;
@@ -465,7 +491,7 @@ public class MonetHelper {
             if (cached != null) {
                 return cached;
             }
-            Integer resolved = computeToken(token);
+            Integer resolved = computeToken(token, getCustomAccents(), MonetHelper::resolveToken);
             if (resolved != null) tokenCache.put(token, resolved);
             return resolved;
         }
@@ -484,9 +510,9 @@ public class MonetHelper {
                 || token.startsWith("surface_tint");
     }
 
-    private static boolean isAccentPaletteNeutral() {
+    private static boolean isAccentPaletteNeutral(Function<String, Integer> resolver) {
         try {
-            return Hct.fromInt(getColor("a1_500")).getChroma()
+            return Hct.fromInt(resolver.apply("a1_500")).getChroma()
                     < NEUTRAL_ACCENT_CHROMA_THRESHOLD;
         } catch (Exception e) {
             return false;
@@ -579,9 +605,9 @@ public class MonetHelper {
         return ColorUtils.setAlphaComponent(adjusted, Color.alpha(linkColor));
     }
 
-    private static Integer computeToken(String token) {
+    private static Integer computeToken(String token, String seeds, Function<String, Integer> resolver) {
         if (token.startsWith("monet_")) {
-            return resolveToken(token.substring(6));
+            return resolver.apply(token.substring(6));
         }
         Integer harmonized = harmonizedColors.get(token);
         if (harmonized != null) {
@@ -594,10 +620,10 @@ public class MonetHelper {
 
         Integer id = ids.get(token);
         if (id != null) {
-            if (!getCustomAccents().isEmpty() && token.length() > 3 && token.charAt(2) == '_') {
+            if (!seeds.isEmpty() && token.length() > 3 && token.charAt(2) == '_') {
                 int shade = Integer.parseInt(token.substring(3));
                 int tone = shade == 10 ? 99 : shade == 50 ? 95 : 100 - shade / 10;
-                return customTone(token.substring(0, 2), tone);
+                return customTone(token.substring(0, 2), tone, seeds);
             }
             return ApplicationLoader.applicationContext.getColor(id);
         }
@@ -619,7 +645,7 @@ public class MonetHelper {
             return materialColor;
         }
 
-        Integer role = resolveRole(token);
+        Integer role = resolveRole(token, seeds);
         if (role != null) {
             return role;
         }
@@ -645,7 +671,7 @@ public class MonetHelper {
             if (shadeId == null) {
                 return null;
             }
-            return resolveToken(tonalPalette + "_" + shade);
+            return resolver.apply(tonalPalette + "_" + shade);
         }
 
         Integer seed = paletteSeeds.get(prefix);
@@ -653,14 +679,14 @@ public class MonetHelper {
             return getCustomPaletteColor(seed, number);
         }
 
-        Integer base = resolveToken(prefix);
+        Integer base = resolver.apply(prefix);
         if (base != null) {
             return darkenByPercent(base, number);
         }
         return null;
     }
 
-    private static Integer resolveRole(String token) {
+    private static Integer resolveRole(String token, String seeds) {
         String mode;
         if (token.endsWith("_light")) {
             mode = "light";
@@ -668,7 +694,7 @@ public class MonetHelper {
             mode = "dark";
         } else {
             String fixed = fixedRoles.get(token);
-            return fixed == null ? null : resolveRoleTone(fixed);
+            return fixed == null ? null : resolveRoleTone(fixed, seeds);
         }
 
         String role = token.substring(0, token.length() - mode.length() - 1);
@@ -677,11 +703,11 @@ public class MonetHelper {
             return null;
         }
 
-        Integer framework = getCustomAccents().isEmpty() ? resolveFrameworkRole(role, mode) : null;
+        Integer framework = seeds.isEmpty() ? resolveFrameworkRole(role, mode) : null;
         if (framework != null) {
             return framework;
         }
-        return resolveRoleTone(tone);
+        return resolveRoleTone(tone, seeds);
     }
 
     private static Boolean frameworkRolesTrusted;
@@ -709,7 +735,7 @@ public class MonetHelper {
                 continue;
             }
             Integer framework = readFrameworkRole(probe[0], probe[1]);
-            Integer computed = resolveRoleTone(descriptor);
+            Integer computed = resolveRoleTone(descriptor, "");
             if (framework == null || computed == null) {
                 continue;
             }
@@ -767,11 +793,11 @@ public class MonetHelper {
         }
     }
 
-    private static Integer resolveRoleTone(String descriptor) {
+    private static Integer resolveRoleTone(String descriptor, String seeds) {
         int separator = descriptor.indexOf(':');
         String palette = descriptor.substring(0, separator);
         int tone = Integer.parseInt(descriptor.substring(separator + 1));
-        Integer custom = customTone(palette, tone);
+        Integer custom = customTone(palette, tone, seeds);
         if (custom != null) return custom;
 
         Integer shade = toneToShade.get(tone);

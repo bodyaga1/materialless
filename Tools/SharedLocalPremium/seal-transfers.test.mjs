@@ -46,13 +46,15 @@ async function setup(t,rows=[row(10,orbit,seal("",4),seal("NewYear2027",1)),row(
   const transferKey=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
   const env={DB,SEAL_TRANSFER_ISSUER_PKCS8:transferKey.privateKey.export({type:"pkcs8",format:"der"}).toString("base64")};
   let revision=100, payload=catalog(revision,rows), time=Date.parse("2026-12-29T12:00:00Z");
-  let onFetch=null, fetches=0;
+  let onFetch=null, fetches=0, fallbackPayload=null, primaryUnavailable=false;
   t.mock.method(Date,"now",()=>time);
   t.mock.method(globalThis,"fetch",async url=>{
-    assert.match(url,/^https:\/\/raw\.githubusercontent\.com\/bodyaga1\/materialless-badges\/main\/badges\.json\?ml_transfer=/);
+    assert.match(url,/^https:\/\/raw\.githubusercontent\.com\/bodyaga1\/materialless-badges\/(?:main|refs\/heads\/main)\/badges\.json\?ml_transfer=/);
     fetches++;
     if(onFetch)onFetch();
-    return new Response(payload,{status:200});
+    const fallback=url.includes("/refs/heads/main/");
+    if (primaryUnavailable && !fallback) return new Response("temporary", {status:503});
+    return new Response(fallback && fallbackPayload !== null ? fallbackPayload : payload,{status:200});
   });
   const call=async(path,id=0,body)=>{
     const response=await worker.fetch(new Request("https://worker.test/v1/seals/transfers/"+path,{
@@ -68,7 +70,8 @@ async function setup(t,rows=[row(10,orbit,seal("",4),seal("NewYear2027",1)),row(
   };
   return {sqlite,env,call,make,proofValid,fetchCount:()=>fetches,
     advance(ms){time+=ms;},update(newRows){payload=catalog(++revision,newRows);},
-    forge(text){payload=text;},setFetch(fn){onFetch=fn;},old(){payload=catalog(100,rows);}};
+    forge(text){payload=text;},setFetch(fn){onFetch=fn;},old(){payload=catalog(100,rows);},
+    fallbackUnavailable(value){primaryUnavailable=value;},fallback(rows){fallbackPayload=catalog(revision,rows);}};
 }
 
 test("public proof fails closed until transfer schema is installed, then recovers without linking", async t=>{
@@ -195,4 +198,18 @@ test("reserved zero is not a transferable origin and blocks ordinary gifts of th
   advance(60_000);
   const proof=await call("proof");assert.equal(proof.status,200);
   assert.equal(proof.rows[0].invalidated,1);
+});
+
+test("proof recovers from an unavailable or stale raw CDN without rolling back signed head", async t => {
+  const {sqlite,call,proofValid,advance,update,old,fallback,fallbackUnavailable}=await setup(t);
+  const initial=await call("proof"); assert.equal(initial.status,200);
+  advance(31_000); update([row(10,orbit),row(14,orbit2)]);
+  fallback([row(10,orbit),row(14,orbit2)]);
+  fallbackUnavailable(true);
+  const next=await call("proof");
+  assert.equal(next.status,200); assert.ok(proofValid(next)); assert.equal(next.revision,101);
+  advance(31_000); fallbackUnavailable(false); old();
+  const recovered=await call("proof");
+  assert.equal(recovered.status,200); assert.ok(proofValid(recovered)); assert.equal(recovered.revision,101);
+  assert.equal(sqlite.prepare("SELECT revision FROM ml_seal_transfer_head").get().revision,101);
 });

@@ -141,6 +141,7 @@ public class BadgesAdminActivity extends BaseFragment {
         fragmentView = content;
         // подтянуть свежий список, чтобы не затереть чужие правки
         BadgesRepository.INSTANCE.ensureStarted();
+        BadgesRepository.INSTANCE.refreshCampaignClaims();
         BadgesRepository.INSTANCE.refresh((ok, message) -> update());
         return fragmentView;
     }
@@ -226,7 +227,7 @@ public class BadgesAdminActivity extends BaseFragment {
         }
         items.add(UItem.asHeader(tr("Выданные бейджи", "Issued badges")));
         items.add(UItem.asButton(ID_GIVE, R.drawable.msg_add, tr("Выдать бейдж", "Give a badge")));
-        for (BadgesRepository.Entry e : BadgesRepository.INSTANCE.list()) {
+        for (BadgesRepository.Entry e : BadgesRepository.INSTANCE.adminRecipients()) {
             UItem row = UItem.asButton(ID_USER, userTitle(e.id), entrySubtitle(e));
             row.dialogId = e.id;
             items.add(row);
@@ -250,7 +251,7 @@ public class BadgesAdminActivity extends BaseFragment {
     private void fillDashboard(ArrayList<UItem> items) {
         Context context = actionBar.getContext();
         boolean owner = BadgesConfig.hasOfficialSigningKey();
-        var entries = BadgesRepository.INSTANCE.list();
+        var entries = BadgesRepository.INSTANCE.adminRecipients();
         List<BadgesRepository.AccessRestriction> restrictions = owner
                 ? BadgesRepository.INSTANCE.clientAccessRestrictions() : java.util.Collections.emptyList();
         if (selectedTab == TAB_ACCESS && !owner) selectedTab = TAB_BADGES;
@@ -292,9 +293,7 @@ public class BadgesAdminActivity extends BaseFragment {
                     tr("Пока нет получателей", "No recipients yet"), tr("Выдай первый бейдж по ID или имени пользователя.", "Give the first badge by ID or username.")), 0, 8);
             for (BadgesRepository.Entry entry : entries) {
                 LinearLayout row = recipientTile(context, entry.id, badgeCaptions(entry), String.valueOf(entry.badges.size()), dashboardAccent, () -> {
-                    BadgesRepository.Entry current = BadgesRepository.INSTANCE.get(entry.id);
-                    if (current != null) showEntryMenu(current);
-                    else update();
+                    showRecipientMenu(entry.id);
                 });
                 UItem item = addDashboardRow(items, ID_USER, row, 0, 5);
                 item.dialogId = entry.id;
@@ -614,9 +613,7 @@ public class BadgesAdminActivity extends BaseFragment {
             return;
         }
         if (item.id == ID_USER) {
-            BadgesRepository.Entry entry = BadgesRepository.INSTANCE.get(item.dialogId);
-            if (entry != null) showEntryMenu(entry);
-            else update();
+            showRecipientMenu(item.dialogId);
             return;
         }
         runAction(item.id);
@@ -693,6 +690,7 @@ public class BadgesAdminActivity extends BaseFragment {
 
     private void reload(long revision) {
         if (isFinished || isFinishing() || getParentActivity() == null) return;
+        BadgesRepository.INSTANCE.refreshCampaignClaims();
         BadgesRepository.INSTANCE.refresh(revision, (ok, message) -> {
             toast(ok, ok ? tr("Список обновлён", "List reloaded")
                     : tr("Не удалось обновить: ", "Reload failed: ") + message);
@@ -954,6 +952,27 @@ public class BadgesAdminActivity extends BaseFragment {
         }
     }
 
+    private void showRecipientMenu(long id) {
+        if (isFinished || getParentActivity() == null || !canOpen(currentAccount)) return;
+        BadgesRepository.Entry manual = BadgesRepository.INSTANCE.get(id);
+        if (manual != null) showEntryMenu(manual);
+        else if (BadgesRepository.INSTANCE.adminCampaignTree(id) != null) showCampaignTree(id, true);
+        else update();
+    }
+
+    private void showCampaignTree(long id, boolean canAdd) {
+        if (isFinished || getParentActivity() == null) return;
+        SupporterBadge tree = BadgesRepository.INSTANCE.adminCampaignTree(id);
+        if (tree == null) { update(); return; }
+        AlertDialog.Builder info = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(SupporterSheet.kindName(tree.kind) + " " + tree.label())
+                .setMessage(tr("Получено в новогодней акции. Подтверждено подписью акции; печать не редактируется и не отзывается из каталога бейджей.",
+                        "Claimed in the New Year event. Verified by the event signature; this seal cannot be edited or revoked from the badge catalogue."))
+                .setPositiveButton(tr("Закрыть", "Close"), null);
+        if (canAdd && BadgesConfig.hasOfficialSigningKey()) info.setNeutralButton(tr("Добавить бейдж", "Add a badge"), (d, w) -> addBadgeTo(id));
+        showDialog(info.create());
+    }
+
     private void showEntryMenu(BadgesRepository.Entry e) {
         final ArrayList<CharSequence> labels = new ArrayList<>();
         final boolean canAdd = BadgesRepository.legacyBadgeCount(e) < BadgesRepository.MAX_BADGES;
@@ -964,10 +983,17 @@ public class BadgesAdminActivity extends BaseFragment {
             BadgesRepository.Badge badge = e.badges.get(i);
             labels.add(tr("Бейдж ", "Badge ") + (i + 1) + ": " + (badge.text.isEmpty() ? "—" : badge.text));
         }
+        final SupporterBadge campaign = BadgesRepository.INSTANCE.adminCampaignTree(e.id);
+        final int campaignIndex = campaign == null ? -1 : labels.size();
+        if (campaign != null) labels.add(tr("Новогодняя печать ", "New Year seal ") + campaign.label() + tr(" · акция", " · event"));
         final boolean canRevokeSeals = !BadgesRepository.INSTANCE.revocableSeals(e).isEmpty();
         if (canRevokeSeals) labels.add(tr("Забрать все печати", "Revoke all seals"));
         labels.add(tr("Забрать все бейджи", "Revoke all badges"));
         BadgePicker.showBadgeListActions(this, userTitle(e.id), labels.toArray(new CharSequence[0]), canAdd, which -> {
+            if (which == campaignIndex) {
+                showCampaignTree(e.id, false);
+                return;
+            }
             if (!ready()) {
                 return;
             }

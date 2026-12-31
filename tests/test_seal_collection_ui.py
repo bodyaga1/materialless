@@ -213,9 +213,11 @@ def test_refresh_has_a_fixed_single_status_row_and_accessible_retry():
     assert render.count("addRefreshRow(context)") == 1
     assert "refreshStatus.setMinLines(statusLines)" in row
     assert "refreshStatus.setMaxLines(statusLines)" in row
-    assert "new LinearLayout.LayoutParams(dp(48), dp(48))" in row
-    assert "action.setMarginStart(dp(8))" in row
-    assert "refreshButton.setOnClickListener(v -> refreshCollection())" in row
+    view = java_block(screen, "public View createView(Context context)")
+    assert "actionBar.createMenu().addItem(MENU_REFRESH, R.drawable.msg_retry, getResourceProvider())" in view
+    assert "else if (id == MENU_REFRESH" in view and "refreshCollection();" in view
+    assert "refreshButton = null" not in render
+    assert "refreshButton" not in row
     assert "refreshStatus.setVisibility" not in update
     assert "refreshStatus.setContentDescription(status)" in update
     assert "refreshButton.setEnabled(!refreshing)" in update

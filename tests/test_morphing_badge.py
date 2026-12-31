@@ -98,3 +98,22 @@ public class MorphLifecycle {
 }
 '''
     run(tmp_path,'MorphLifecycle',stubs+source+test)
+
+
+def test_access_restriction_lock_keeps_stationary_icon_and_morphing_plate():
+    from java_source import java_block
+    launch = (JAVA / "org/telegram/ui/LaunchActivity.java").read_text()
+    access = java_block(launch, "private void updateClientAccess()")
+    assert "MorphingBadgeView lockBadge = new MorphingBadgeView(this)" in access
+    assert "lockBadge.setColor(badgeColor)" in access
+    assert "lock.setImageResource(R.drawable.baseline_lock_24)" in access
+    assert "lockBadge.addView(lock, LayoutHelper.createFrame(92, 92, Gravity.CENTER))" in access
+    assert "content.addView(lockBadge, LayoutHelper.createLinear(190, 190))" in access
+    assert "lock.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO)" in access
+    assert "ExpressiveStyle.badge(this, R.drawable.baseline_lock_24" not in access
+    # The existing guard hides the entire view, stopping the same shared morph
+    # lifecycle when access resumes, without touching permission decisions.
+    assert "if (!ClientAccess.isDenied(currentAccount))" in access
+    assert "clientAccessScreen.setVisibility(View.GONE)" in access
+    assert "clientAccessScreen.setVisibility(View.VISIBLE)" in access
+    assert "if (next != -1) switchToAccount(next, true)" in access

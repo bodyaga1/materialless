@@ -42,6 +42,7 @@ public final class LocalChatAppearanceSheet {
     public static ExpressiveActionSheet create(Context context, Theme.ResourcesProvider provider, IntUnaryOperator base,
                                                 int account, long owner, long dialog, Runnable applied) {
         ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, provider, title());
+        sheet.prioritizeContentScrolling();
         sheet.addSubtitle(tr("Только этот чат на этом устройстве. У собеседника ничего не изменится.",
                 "Only this chat on this device. Nothing changes for other participants."));
         Editor editor = new Editor(context, provider, base, LocalChatAppearanceStore.read(account, dialog));

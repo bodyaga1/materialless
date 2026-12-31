@@ -1491,6 +1491,13 @@ public class ActionBarMenuItem extends FrameLayout {
         } else if (alpha < oldAlpha) {
             centerTitleVisibleForPartialAlpha = false;
         }
+        // A lazy action can be laid out at alpha=0 and fade in afterwards.
+        // Menu width must be recomputed at the visibility boundary even with
+        // a left-aligned title, otherwise the name plate retains the old width.
+        if ((oldAlpha > 0f) != (alpha > 0f) && getVisibility() == VISIBLE
+                && parentMenu != null && parentMenu.parentActionBar != null) {
+            parentMenu.parentActionBar.checkMenuItemsWidth();
+        }
         if (!isCenterTitleEnabled() || wasVisibleForCenterTitle == isVisibleForCenterTitle()) {
             return;
         }

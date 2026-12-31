@@ -595,6 +595,26 @@ class BadgesRepositoryTest {
             assert repo.profileBadgesOf(12).stream().map(b -> b.getDocumentId()).toList()
                     .equals(List.of(tree.kind.displayId, orbit.kind.displayId, support.kind.displayId));
             assert repo.firstCollectible(12).equals(tree);
+            var hiddenNames = preferenceClass.getDeclaredField("hiddenNames");
+            hiddenNames.setAccessible(true);
+            var readyNames = preferenceClass.getDeclaredField("preferenceSnapshotReady");
+            readyNames.setAccessible(true);
+            readyNames.setBoolean(null, false);
+            assert repo.firstCollectible(12) == null && repo.profileBadgesOf(12).isEmpty();
+            assert repo.preferredCollectible(12).equals(tree) && repo.collectionOf(12).size() == 3;
+            readyNames.setBoolean(null, true);
+            hiddenNames.set(null, Set.of(12L));
+            assert repo.firstCollectible(12) == null;
+            assert repo.preferredCollectible(12).equals(tree);
+            assert repo.displayBadgesOf(12).isEmpty() && repo.profileBadgesOf(12).isEmpty();
+            assert repo.profileCollectionOf(12).isEmpty();
+            assert repo.collectionOf(12).equals(List.of(support, tree, orbit));
+            assert repo.badgesOf(12).size() == 3;
+            assert choices.get(null).equals(Map.of(12L, tree, 13L, orbit));
+            assert profileChoices.get(null).equals(Map.of(12L, List.of(orbit, support), 13L, List.of(tree)));
+            hiddenNames.set(null, Set.of());
+            assert repo.firstCollectible(12).equals(tree);
+            assert repo.profileCollectionOf(12).equals(List.of(tree, orbit, support));
             assert repo.profileCollectionOf(13).isEmpty();
             profileChoices.set(null, Map.of(12L, List.of()));
             assert repo.profileCollectionOf(12).equals(List.of(tree));
@@ -1059,6 +1079,12 @@ class BadgesRepositoryTest {
             assert Boolean.TRUE.equals(merge.invoke(null, List.of(grant), false));
             SupporterBadge tree = new SupporterBadge(SupporterBadge.Kind.TREE, 2, java.time.LocalDate.parse(date));
             assert repo.get(37) == null; // not injected into the offline owner's signed catalogue
+            assert repo.list().stream().noneMatch(entry -> entry.id == 37);
+            var display = repo.adminRecipients().stream().filter(entry -> entry.id == 37).findFirst().orElseThrow();
+            assert display.badges.size() == 1 && display.badges.get(0).text.equals(tree.caption());
+            assert tree.equals(repo.adminCampaignTree(37));
+            assert repo.get(37) == null && repo.pendingRevision() < 0;
+
             assert tree.equals(repo.collectibleOf(37, tree.kind.displayId));
             assert tree.equals(repo.firstCollectible(37));
             assert repo.collectionOf(37).equals(List.of(tree));
@@ -1406,6 +1432,11 @@ class BadgesRepositoryTest {
                 check(ok ? 52 : 51);
                 assert requests.isEmpty();
             }
+            case "same-signed-revision" -> {
+                repo.refresh(BadgesRepositoryTest::done);
+                request("GET").respond(200, new JSONObject(base).toString(2));
+                expect(true); check(51);
+            }
             case "reject-old", "unchanged-time", "invalid", "truncated", "edit", "remove", "retry", "atomic-cache",
                  "close-refresh", "close-error", "close-read-error" -> {
                 repo.refresh(BadgesRepositoryTest::done);
@@ -1491,6 +1522,12 @@ class BadgesRepositoryTest {
         URL.setURLStreamHandlerFactory(protocol -> protocol.equals("https") ? new URLStreamHandler() {
             protected URLConnection openConnection(URL url) {return new Connection(url);}
         } : null);
+        // Most catalogue-only fixtures start with a previously confirmed, empty
+        // legacy preference snapshot. The cold-start gate itself is tested above.
+        var preferences = Class.forName("app.exteraless.badges.SealPreferences");
+        var ready = preferences.getDeclaredField("preferenceSnapshotReady");
+        ready.setAccessible(true);
+        ready.setBoolean(null, true);
         try {run(args[0]);} catch (Throwable t) {t.printStackTrace(); System.exit(1);}
     }
 }

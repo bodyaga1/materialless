@@ -5187,19 +5187,17 @@ public class ChatActivity extends BaseFragment implements
             searchItemVisible = false;
         }
 
+        // A recreated view must not keep a lazy action from the old menu.
+        audioCallIconItem = null;
+        showAudioCallAsIcon = false;
         if (chatMode == 0 && (threadMessageId == 0 || isTopic) && !UserObject.isReplyUser(currentUser) && !isReport() && !isTitleCentered() && !ChatsConfig.hideCallButton.Bool() && !app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
             TLRPC.UserFull userFull = null;
             if (currentUser != null) {
                 audioCallIconItem = menu.lazilyAddItem(call, R.drawable.call, themeDelegate);
                 audioCallIconItem.setContentDescription(LocaleController.getString(R.string.Call));
                 userFull = getMessagesController().getUserFull(currentUser.id);
-                if (userFull != null && userFull.phone_calls_available) {
-                    showAudioCallAsIcon = !inPreviewMode;
-                    audioCallIconItem.setVisibility(View.VISIBLE);
-                } else {
-                    showAudioCallAsIcon = false;
-                    audioCallIconItem.setVisibility(View.GONE);
-                }
+                showAudioCallAsIcon = canShowDirectAudioCall(userFull);
+                audioCallIconItem.setVisibility(showAudioCallAsIcon ? View.VISIBLE : View.GONE);
             }
         }
         /*
@@ -12922,6 +12920,7 @@ public class ChatActivity extends BaseFragment implements
         );
         instantCameraView.setClipToPadding(false);
         instantCameraView.setButtonsBackground(glassBackgroundDrawableFactory, blurredBackgroundColorProvider);
+        instantCameraView.setRecorderPanelHost(chatActivityEnterView, themeDelegate);
         if (instantCameraView instanceof InstantCameraView) {
             // materialless: вспышка и смена камеры стоят над подложкой панели ввода и в её цветах
             ((InstantCameraView) instantCameraView).setPlateTopProvider(() -> chatActivityEnterView != null
@@ -13087,55 +13086,44 @@ public class ChatActivity extends BaseFragment implements
 
     private BlurredBackgroundColorProviderThemed sideButtonsPlateColorProvider;
 
-    /** Стрелка вниз и @ встают в одну колонку с кнопкой микрофона/отправки. */
-    private void alignSideButtonsWithSendCircle() {
+    private final float[] sideControlsAnchor = new float[2];
+
+    /** All floating chat buttons share the composer's right column and the same local coordinate system. */
+    private boolean alignSideButtonsWithSendCircle() {
         if (sideControlsButtonsLayout == null || chatActivityEnterView == null
-                || !app.exteraless.appearance.InputPlate.styled(chatActivityEnterView)
-                || sideControlsButtonsLayout.getWidth() <= 0) {
-            return;
+                || sideControlsButtonsLayout.getWidth() <= 0 || contentView == null
+                || sideControlsButtonsLayout.getParent() != contentView
+                || !app.exteraless.appearance.InputPlate.sideControlsAnchorIn(chatActivityEnterView, contentView, sideControlsAnchor)) {
+            return false;
         }
-        final float[] c = new float[2];
-        if (!app.exteraless.appearance.InputPlate.sendCircleCenterOnScreen(chatActivityEnterView, c)) {
-            return;
+        final int wantDp = Math.round(app.exteraless.appearance.InputPlate.circleDiameterPx(chatActivityEnterView.getWidth()) / AndroidUtilities.density);
+        if (sideControlsButtonsLayout.getButtonSizeDp() != wantDp) {
+            sideControlsButtonsLayout.setButtonSizeDp(wantDp);
         }
-        // ширина кнопок = ширина круга голосового (по реальной ширине панели ввода)
-        if (chatActivityEnterView.getWidth() > 0) {
-            final int wantDp = Math.round(app.exteraless.appearance.InputPlate.circleDiameterPx(chatActivityEnterView.getWidth()) / AndroidUtilities.density);
-            if (sideControlsButtonsLayout.getButtonSizeDp() != wantDp) {
-                sideControlsButtonsLayout.setButtonSizeDp(wantDp);
-            }
-        }
-        final int[] loc = new int[2];
-        sideControlsButtonsLayout.getLocationOnScreen(loc);
-        // кнопки стоят у левого края контейнера (gravity LEFT), их центр — левый край + половина размера
-        final float current = loc[0] - sideControlsButtonsLayout.getTranslationX()
+        // Direct child of contentView: its un-translated bounds are already in chat-local pixels.
+        final float current = sideControlsButtonsLayout.getLeft() - contentView.getScrollX()
                 + dp(sideControlsButtonsLayout.getButtonSizeDp()) / 2f;
-        final float tx = c[0] - current;
+        final float tx = sideControlsAnchor[0] - current;
         if (Math.abs(sideControlsButtonsLayout.getTranslationX() - tx) > 0.5f) {
             sideControlsButtonsLayout.setTranslationX(tx);
         }
+        return true;
     }
 
     private void updatePagedownButtonsPosition() {
-        alignSideButtonsWithSendCircle();
+        final boolean aligned = alignSideButtonsWithSendCircle();
         if (sideControlsButtonsLayout != null) {
             float baseTranslationY2 = -windowInsetsStateHolder.getAnimatedMaxBottomInset()
                 - chatInputViewsContainer.getInputBubbleHeight()
                 - getTopicTabsSideSize(TopicsTabsView.Position.BOTTOM)
                 - dp(ChatInputViewsContainer.INPUT_BUBBLE_BOTTOM + 4)
-                // подложка панели ввода выше «таблетки»: стрелка и @ встают над подложкой, а не на ней
                 - (app.exteraless.appearance.InputPlate.styled(chatActivityEnterView)
                     ? app.exteraless.appearance.InputPlate.plateOverhangPx(chatActivityEnterView) : 0f);
-            // materialless: низ круга стоит ровно над реальным верхом подложки (с запасом 8dp), а не по расчёту от высоты поля —
-            // при многострочном поле кнопка больше не заезжает на подложку и не обрезается ею
-            if (app.exteraless.appearance.InputPlate.styled(chatActivityEnterView) && sideControlsButtonsLayout.getHeight() > 0) {
-                final int plateTop = app.exteraless.appearance.InputPlate.plateTopOnScreen(chatActivityEnterView);
-                if (plateTop > 0) {
-                    final int[] sl = new int[2];
-                    sideControlsButtonsLayout.getLocationOnScreen(sl);
-                    final float bottomNoTranslation = sl[1] + sideControlsButtonsLayout.getHeight() - sideControlsButtonsLayout.getTranslationY();
-                    baseTranslationY2 = plateTop - dp(8) - bottomNoTranslation;
-                }
+            // PhotoViewer scales the chat root while closing. Do not mix absolute screen
+            // positions with local sizes/translations: that feeds the scale back into the stack.
+            if (aligned && sideControlsButtonsLayout.getHeight() > 0) {
+                final float bottomNoTranslation = sideControlsButtonsLayout.getBottom() - contentView.getScrollY();
+                baseTranslationY2 = sideControlsAnchor[1] - dp(8) - bottomNoTranslation;
             }
             sideControlsButtonsLayout.setTranslationY(baseTranslationY2);
         }
@@ -20688,6 +20676,7 @@ public class ChatActivity extends BaseFragment implements
         int lastHeight;
 
         int lastWidth;
+        boolean lastAudioCallAsIcon;
 
         ArrayList<ChatMessageCell> drawTimeAfter = new ArrayList<>();
         ArrayList<ChatMessageCell> drawNamesAfter = new ArrayList<>();
@@ -21059,6 +21048,11 @@ public class ChatActivity extends BaseFragment implements
             if (child == instantCameraView) {
                 return true;
             }
+            if (instantCameraView != null && instantCameraView.isRecorderPanelActive()
+                    && chatActivityEnterView != null && chatActivityEnterView.isRecordCircleOrControlsView(child)) {
+                return true;
+            }
+
             if (getTag(BlurBehindDrawable.TAG_DRAWING_AS_BACKGROUND) != null) {
                 boolean needBlur;
                 if (((int) getTag(BlurBehindDrawable.TAG_DRAWING_AS_BACKGROUND)) == BlurBehindDrawable.STATIC_CONTENT) {
@@ -21110,10 +21104,15 @@ public class ChatActivity extends BaseFragment implements
                 }
                 canvas.restore();
             } else {
-                if (child == chatInputViewsContainer && instantCameraView != null && instantCameraView.getVisibility() == VISIBLE) {
+                final boolean showRound = child == chatInputViewsContainer && instantCameraView != null
+                        && instantCameraView.getVisibility() == VISIBLE;
+                if (showRound && !instantCameraView.isRecorderPanelActive()) {
                     super.drawChild(canvas, instantCameraView, drawingTime);
                 }
                 result = super.drawChild(canvas, child, drawingTime);
+                if (showRound && instantCameraView.isRecorderPanelActive()) {
+                    super.drawChild(canvas, instantCameraView, drawingTime);
+                }
                 if (isVideo && child == chatListView && messageObject.type != MessageObject.TYPE_ROUND_VIDEO && videoPlayerContainer != null && videoPlayerContainer.getTag() != null) {
                     canvas.save();
                     float transitionOffset = 0;
@@ -21763,9 +21762,16 @@ public class ChatActivity extends BaseFragment implements
                 ((GlassSourceBitmap) navbarContentSourceWallpaper.getSource())
                     .setParentSize(widthSize, heightSize, 0);
             }
-            if (lastWidth != widthSize) {
+            if (audioCallIconItem != null && currentUser != null) {
+                showAudioCallAsIcon = canShowDirectAudioCall(userInfo != null
+                        ? userInfo : getMessagesController().getUserFull(currentUser.id));
+            }
+            if (lastWidth != widthSize || lastAudioCallAsIcon != showAudioCallAsIcon) {
+                // UserFull can arrive at exactly the same width, including
+                // while opening a chat preview or returning from search.
                 globalIgnoreLayout = false;
                 lastWidth = widthSize;
+                lastAudioCallAsIcon = showAudioCallAsIcon;
                 if (!inPreviewMode && currentUser != null && currentUser.self) {
                     SimpleTextView textView = avatarContainer.getTitleTextView();
                     int textWidth = (int) textView.getPaint().measureText(textView.getText(), 0, textView.getText().length());
@@ -21813,7 +21819,7 @@ public class ChatActivity extends BaseFragment implements
                 }
                 if (headerItem != null) {
                     TLRPC.UserFull userInfo = getCurrentUserInfo();
-                    if (showAudioCallAsIcon) {
+                    if (showAudioCallAsIcon && !showSearchAsIcon) {
                         headerItem.hideSubItem(call);
                     } else if (userInfo != null && userInfo.phone_calls_available) {
                         headerItem.showSubItem(call, true);
@@ -21917,6 +21923,7 @@ public class ChatActivity extends BaseFragment implements
                     int contentHeightSpec = View.MeasureSpec.makeMeasureSpec(Math.max(AndroidUtilities.dp(10), heightSize - inputFieldHeight - (inPreviewMode ? AndroidUtilities.statusBarHeight : 0) + AndroidUtilities.dp(2 + (chatActivityEnterView.isTopViewVisible() ? 48 : 0))), View.MeasureSpec.EXACTLY);
                     child.measure(contentWidthSpec, contentHeightSpec);
                 } else if (child == instantCameraView) {
+                    instantCameraView.setRecorderPanelInset(windowInsetsStateHolder.getCurrentMaxBottomInset());
                     int contentWidthSpec = View.MeasureSpec.makeMeasureSpec(widthSize, View.MeasureSpec.EXACTLY);
                     int contentHeightSpec = View.MeasureSpec.makeMeasureSpec(allHeight, View.MeasureSpec.EXACTLY);
                     instantCameraView.setInternalPadding(windowInsetsStateHolder.getCurrentMaxBottomInset()
@@ -27971,9 +27978,11 @@ public class ChatActivity extends BaseFragment implements
                     }
                 }
                 if (headerItem != null) {
-                    showAudioCallAsIcon = userInfo.phone_calls_available && !inPreviewMode && !isTitleCentered() && !ChatsConfig.hideCallButton.Bool() && !app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+                    showAudioCallAsIcon = canShowDirectAudioCall(userInfo);
                     if (userInfo.phone_calls_available) {
-                        if (showAudioCallAsIcon) {
+                        if (showAudioCallAsIcon && !showSearchAsIcon && actionBar != null
+                                && !actionBar.isSearchFieldVisible() && !actionBar.isActionModeShowed() && !inMenuMode) {
+                            headerItem.hideSubItem(call);
                             if (audioCallIconItem != null) {
                                 View item = audioCallIconItem.createView();
                                 if (openAnimationStartTime != 0 && item.getVisibility() != View.VISIBLE) {
@@ -27983,6 +27992,7 @@ public class ChatActivity extends BaseFragment implements
                                 audioCallIconItem.setVisibility(View.VISIBLE);
                             }
                         } else {
+                            if (audioCallIconItem != null) audioCallIconItem.setVisibility(View.GONE);
                             headerItem.showSubItem(call, true);
                         }
                         if (userInfo.video_calls_available) {
@@ -34080,13 +34090,8 @@ public class ChatActivity extends BaseFragment implements
         }
         if (currentUser != null && audioCallIconItem != null) {
             TLRPC.UserFull userFull = getMessagesController().getUserFull(currentUser.id);
-            if (userFull != null && userFull.phone_calls_available) {
-                showAudioCallAsIcon = !inPreviewMode;
-                audioCallIconItem.setVisibility(View.VISIBLE);
-            } else {
-                showAudioCallAsIcon = false;
-                audioCallIconItem.setVisibility(View.GONE);
-            }
+            showAudioCallAsIcon = canShowDirectAudioCall(userFull);
+            audioCallIconItem.setVisibility(showAudioCallAsIcon ? View.VISIBLE : View.GONE);
         }
         if (avatarContainer != null) {
             avatarContainer.setOccupyStatusBar(!value);
@@ -53842,6 +53847,15 @@ public class ChatActivity extends BaseFragment implements
         return app.exteraless.appearance.AppearanceConfig.iosChatHeader()
                 && chatMode == MODE_DEFAULT && isSavedMessagesSidebar()
                 && startLoadFromDate == 0 && !isInsideContainer && !inPreviewMode && !inBubbleMode;
+    }
+
+    private boolean canShowDirectAudioCall(TLRPC.UserFull full) {
+        return audioCallIconItem != null && currentUser != null && full != null && full.phone_calls_available
+                && chatMode == MODE_DEFAULT && (threadMessageId == 0 || isTopic)
+                && !UserObject.isReplyUser(currentUser) && !isReport() && !inPreviewMode
+                && !isTitleCentered() && !ChatsConfig.hideCallButton.Bool()
+                && !app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
+                && (actionBar == null || !actionBar.hasSeparateGlassButtons());
     }
 
     private boolean isTitleCentered() {

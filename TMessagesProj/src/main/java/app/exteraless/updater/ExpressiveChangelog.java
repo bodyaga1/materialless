@@ -7,33 +7,30 @@ import static app.exteraless.appearance.FloatingDockConfig.tr;
 import static app.exteraless.settingslist.ExpressiveStyle.label;
 import static app.exteraless.settingslist.ExpressiveStyle.row;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.os.Build;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.messenger.R;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 
 import java.util.List;
 import java.util.ArrayList;
 
-import app.exteraless.settingslist.ExpressiveSettings;
 import app.exteraless.settingslist.ExpressiveStyle;
+import app.exteraless.settingslist.MorphingBadgeView;
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.appearance.PlateStyle;
 import app.exteraless.features.BuiltInFeatures;
@@ -51,8 +48,7 @@ final class ExpressiveChangelog extends FrameLayout {
     private final FrameLayout footer;
     private PlateStyle footerPlate;
     private int headerInset, navigationInset;
-    private final TextView subtitle, number, betaBadge;
-    private final Stamp stamp;
+    private final TextView subtitle, versionTitle, channelBadge;
     private int page;
     private boolean restorePage, animateTab, showAll;
 
@@ -94,36 +90,46 @@ final class ExpressiveChangelog extends FrameLayout {
 
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(0, dp(16), 0, dp(6));
-        stamp = new Stamp(context);
-        number = label(context, "", 17, colors.text, true);
-        number.setGravity(Gravity.CENTER);
-        number.setMaxLines(1);
-        number.setTextDirection(TEXT_DIRECTION_LTR);
-        number.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        if (Build.VERSION.SDK_INT >= 26) number.setAutoSizeTextTypeUniformWithConfiguration(9, 17, 1, TypedValue.COMPLEX_UNIT_DIP);
-        stamp.addView(number, new FrameLayout.LayoutParams(dp(56), dp(35), Gravity.CENTER));
-        header.addView(stamp, row(dp(76), dp(76), 0, 0));
+        header.setBaselineAligned(false);
+        header.setPadding(dp(16), dp(14), dp(16), dp(14));
+        header.setBackground(ExpressiveStyle.shape(colors.hero, 28, 28));
+        MorphingBadgeView stamp = new MorphingBadgeView(context);
+        stamp.setColor(colors.primary);
+        ImageView check = new ImageView(context);
+        check.setImageResource(R.drawable.ic_ab_done);
+        check.setColorFilter(ExpressiveStyle.ink(colors.primary));
+        check.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        check.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        // Only the shape morphs; the check remains a regular stationary child.
+        stamp.addView(check, new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER));
+        header.addView(stamp, row(dp(56), dp(56), 0, 0));
         LinearLayout titles = column(context);
         titles.setPaddingRelative(dp(14), 0, 0, 0);
-        TextView title = label(context, tr("Что нового", "What’s new"), 24, colors.text, true);
-        if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
-        titles.addView(title);
+        LinearLayout versionRow = new LinearLayout(context);
+        boolean stacked = context.getResources().getConfiguration().screenWidthDp < 350
+                || context.getResources().getConfiguration().fontScale > 1.25f;
+        versionRow.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        versionRow.setGravity(stacked ? Gravity.START : Gravity.CENTER_VERTICAL);
+        versionRow.setBaselineAligned(false);
+        versionTitle = label(context, "", 26, colors.text, true);
+        versionTitle.setTextDirection(TEXT_DIRECTION_LTR);
+        if (Build.VERSION.SDK_INT >= 28) versionTitle.setAccessibilityHeading(true);
+        versionRow.addView(versionTitle, stacked ? row(MATCH_PARENT, WRAP_CONTENT, 0, 0) : row(0, WRAP_CONTENT, 1, 0));
+        channelBadge = label(context, "", 11, ExpressiveStyle.ink(colors.primary), true);
+        channelBadge.setGravity(Gravity.CENTER);
+        channelBadge.setPadding(dp(9), dp(4), dp(9), dp(4));
+        channelBadge.setBackground(ExpressiveStyle.shape(colors.primary, 14, 14));
+        LinearLayout.LayoutParams badgeParams = row(WRAP_CONTENT, WRAP_CONTENT, 0, stacked ? 5 : 0);
+        if (!stacked) badgeParams.setMarginStart(dp(6));
+        versionRow.addView(channelBadge, badgeParams);
+        titles.addView(versionRow);
         subtitle = label(context, "", 13, colors.secondary, false);
         subtitle.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-        LinearLayout subtitleRow = new LinearLayout(context);
-        subtitleRow.setOrientation(LinearLayout.HORIZONTAL);
-        subtitleRow.setGravity(Gravity.CENTER_VERTICAL);
-        subtitleRow.addView(subtitle, row(WRAP_CONTENT, WRAP_CONTENT, 0, 0));
-        betaBadge = label(context, "Beta", 11, ExpressiveStyle.ink(colors.primary), true);
-        betaBadge.setTextDirection(TEXT_DIRECTION_LTR);
-        betaBadge.setPadding(dp(8), dp(3), dp(8), dp(3));
-        LinearLayout.LayoutParams betaParams = row(WRAP_CONTENT, WRAP_CONTENT, 0, 0);
-        betaParams.setMarginStart(dp(7));
-        subtitleRow.addView(betaBadge, betaParams);
-        titles.addView(subtitleRow, row(MATCH_PARENT, WRAP_CONTENT, 0, 5));
+        titles.addView(subtitle, row(MATCH_PARENT, WRAP_CONTENT, 0, 5));
         header.addView(titles, row(0, WRAP_CONTENT, 1, 0));
-        content.addView(header);
+        LinearLayout.LayoutParams heroParams = row(MATCH_PARENT, WRAP_CONTENT, 0, 16);
+        heroParams.bottomMargin = dp(6);
+        content.addView(header, heroParams);
 
         tabs = new LinearLayout(context);
         strip = new HorizontalScrollView(context);
@@ -295,13 +301,16 @@ final class ExpressiveChangelog extends FrameLayout {
         String version = versions.get(page);
         String base = ReleaseChangelog.base(version);
         boolean russian = tr("ru", "en").equals("ru");
-        subtitle.setText(tr("Версия ", "Version ") + (showAll ? base : org.telegram.messenger.BuildVars.displayVersion(version)) + ChangelogEntries.date(base, russian));
+        String notes = showAll ? allNotes(versions, bodies, base) : bodies.get(page);
         final boolean beta = ReleaseChangelog.isBeta(version);
-        betaBadge.setVisibility(beta ? VISIBLE : GONE);
-        betaBadge.setTextColor(ExpressiveStyle.ink(colors.primary));
-        betaBadge.setBackground(ExpressiveStyle.shape(colors.primary, 11, 11));
-        number.setText(base);
-        stamp.change(bases.indexOf(base), animate);
+        String title = showAll ? base : org.telegram.messenger.BuildVars.displayVersion(version);
+        versionTitle.setText(title.isEmpty() ? tr("Что нового", "What’s new") : title);
+        versionTitle.setTextSize(beta && !showAll ? 21 : 26);
+        channelBadge.setText(showAll ? tr("Всё", "All") : beta ? "Beta" : "Stable");
+        channelBadge.setVisibility(title.isEmpty() ? GONE : VISIBLE);
+        String date = ChangelogEntries.date(showAll ? base : version, russian);
+        String count = ChangelogEntries.changeCount(notes, russian);
+        subtitle.setText(date.isEmpty() ? count : date + " · " + count);
         styleChips(tabs, bases.indexOf(base));
         revisions.removeAllViews();
         revisionSelection = showAll ? 0 : -1;
@@ -321,7 +330,7 @@ final class ExpressiveChangelog extends FrameLayout {
         }
         revisionStrip.setVisibility(revisions.getChildCount() > 1 ? VISIBLE : GONE);
         styleChips(revisions, revisionSelection);
-        sections.bind(showAll ? allNotes(versions, bodies, base) : bodies.get(page),
+        sections.bind(notes,
                 showAll ? base + " all" : version, colors, animate);
         restorePage = true;
         animateTab = animate;
@@ -343,56 +352,4 @@ final class ExpressiveChangelog extends FrameLayout {
         if (animateTab) strip.smoothScrollTo(x, 0); else strip.scrollTo(x, 0);
     }
 
-    private final class Stamp extends FrameLayout {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
-        private int petals = 8;
-        private int version = -1;
-        private float angle;
-        private ValueAnimator turn;
-
-        Stamp(Context context) { super(context); setWillNotDraw(false); }
-
-        void change(int index, boolean animate) {
-            int color = colors.pastel(new int[]{-22, 18, -42, 62, 185}[index % 5]);
-            paint.setColor(color);
-            number.setTextColor(ExpressiveStyle.ink(color));
-            if (version == index) { invalidate(); return; }
-            version = index;
-            if (turn != null) turn.cancel();
-            // Pick one of the other ten silhouettes even when paging backwards.
-            petals = 4 + (petals - 4 + 1 + (int) (Math.random() * 10)) % 11;
-            angle = 0;
-            rebuild();
-            if (animate) {
-                turn = ValueAnimator.ofFloat(-38f, 0f);
-                turn.setDuration(460);
-                turn.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-                turn.addUpdateListener(a -> { angle = (float) a.getAnimatedValue(); invalidate(); });
-                turn.start();
-            }
-        }
-        @Override protected void onDetachedFromWindow() {
-            if (turn != null) turn.cancel();
-            super.onDetachedFromWindow();
-        }
-        @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) { rebuild(); }
-        private void rebuild() {
-            ExpressiveSettings.cookie(path, getWidth() / 2f, getHeight() / 2f, getWidth() / 2f, petals, petals <= 6 ? .12f : .079f);
-            invalidate();
-        }
-        @Override protected void onDraw(Canvas canvas) {
-            canvas.save();
-            boolean spin = motion() && isShown() && getWindowVisibility() == VISIBLE && hasWindowFocus();
-            float rotation = spin ? (android.os.SystemClock.uptimeMillis() % 24000L) * .015f : 0f;
-            canvas.rotate(angle + rotation, getWidth() / 2f, getHeight() / 2f);
-            canvas.drawPath(path, paint);
-            canvas.restore();
-            if (spin) postInvalidateDelayed(32);
-        }
-        @Override public void onWindowFocusChanged(boolean focused) {
-            super.onWindowFocusChanged(focused);
-            if (focused) invalidate();
-        }
-    }
 }
