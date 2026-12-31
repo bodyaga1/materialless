@@ -135,3 +135,40 @@ def test_predictive_route_cancellation_and_modal_precedence(tmp_path):
     assert 'actionBar.getOpenMenuOverlay() != null' in java_block(chat,'public app.exteraless.utils.PredictiveBackHandler getPredictiveBackHandler()')
     assert 'predictiveBack.detach()' in java_block(attach,'public void dismissInternal()')
     assert 'BottomSheet.this.onBackPressed()' in sheet and 'delegate != null && !delegate.canDismiss()' in sheet
+
+
+def test_predictive_sheet_scale_restores_original_clip_outline_and_pivot(tmp_path):
+    src=(UTIL/'PredictiveBackSheetScale.java').read_text()
+    methods=java_block(src,'private static final class SavedTransform')+java_block(src,'public static void apply(View sheet, int sidePadding, float progress, boolean roundTopCorners)')+java_block(src,'public static void reset(View sheet)')+java_block(src,'private static final class TopCornerOutlineProvider')
+    run(tmp_path,'ScaleProbe','''import java.util.*;
+        class ScaleProbe {
+            static final int MAX_SCALE_X_DISTANCE_DP=48;
+            static final Rect CLIP_RECT=new Rect();
+            static final WeakHashMap<View,SavedTransform> SAVED=new WeakHashMap<>();
+            static class Rect {int l,t,r,b;void set(int l,int t,int r,int b){this.l=l;this.t=t;this.r=r;this.b=b;}}
+            static class Build {static class VERSION {static int SDK_INT=34;}}
+            static class Outline {void setRoundRect(int a,int b,int c,int d,float r) {if(r<0)throw new AssertionError();}}
+            static abstract class ViewOutlineProvider {public abstract void getOutline(View view,Outline out);}
+            static interface ViewParent{}
+            static class View implements ViewParent {
+                int width=400,height=800;float scaleX=1,scaleY=1,pivotX=30,pivotY=40;boolean clipped,pivotSet=true;Rect clip=new Rect();ViewOutlineProvider provider;ViewParent parent;
+                int getWidth(){return width;}int getHeight(){return height;}int getLeft(){return 0;}int getRight(){return width;}
+                float getScaleY(){return scaleY;}void setScaleX(float v){scaleX=v;}void setScaleY(float v){scaleY=v;}
+                void setPivotX(float v){pivotX=v;pivotSet=true;}void setPivotY(float v){pivotY=v;pivotSet=true;}float getPivotX(){return pivotX;}float getPivotY(){return pivotY;}boolean isPivotSet(){return pivotSet;}void resetPivot(){pivotSet=false;}
+                Rect getClipBounds(){return clip;}void setClipBounds(Rect v){clip=v;}void setClipToOutline(boolean v){clipped=v;}boolean getClipToOutline(){return clipped;}
+                ViewOutlineProvider getOutlineProvider(){return provider;}void setOutlineProvider(ViewOutlineProvider v){provider=v;}void invalidateOutline(){}ViewParent getParent(){return parent;}
+            }
+            static float dpf2(float x){return x;}static float clamp01(float x){return Math.max(0,Math.min(x,1));}static float lerp(float a,float b,float t){return a+(b-a)*t;}static float getDisplayTopCornerRadius(View v){return 12;}
+            '''+methods+'''
+            static void ck(boolean ok){if(!ok)throw new AssertionError();}
+            public static void main(String[] args){
+                for(int width:new int[]{50,160,320,400,900})for(boolean round:new boolean[]{false,true})for(boolean clip:new boolean[]{false,true}){
+                    View sheet=new View(),parent=new View();sheet.width=width;parent.width=width;sheet.parent=parent;
+                    ViewOutlineProvider old=new ViewOutlineProvider(){public void getOutline(View s,Outline o){}};sheet.provider=old;sheet.clipped=clip;Rect prior=sheet.clip;
+                    apply(sheet,4,0.5f,round); ck(sheet.scaleX>0&&sheet.scaleX<1&&sheet.scaleX==sheet.scaleY); ck(sheet.pivotY==sheet.height); if(round)ck(sheet.provider!=old&&sheet.clipped);else ck(sheet.clip!=prior);
+                    apply(sheet,4,2f,round);ck(sheet.scaleX>=.5f);reset(sheet);ck(sheet.scaleX==1&&sheet.scaleY==1&&sheet.provider==old&&sheet.clip==prior&&sheet.clipped==clip&&sheet.pivotX==30&&sheet.pivotY==40);
+                    // Never reset an unrelated sheet or destroy its original geometry.
+                    sheet.scaleX=.8f;reset(sheet);ck(sheet.scaleX==.8f&&sheet.provider==old&&sheet.clip==prior);
+                }
+            }
+        }''')
