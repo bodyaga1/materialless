@@ -3481,6 +3481,12 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             roundPip.invalidate();
         }
         hideRoundFrame();
+        if (playingMessageObject != null && playingMessageObject.isRoundVideo()) {
+            if (currentAspectRatioFrameLayout != null) {
+                currentAspectRatioFrameLayout.setDrawingReady(false);
+            }
+            isDrawingWasReady = false;
+        }
         videoPlayer.setTextureView(roundPip.getTarget());
     }
 
@@ -3548,13 +3554,21 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             if (currentAspectRatioFrameLayout.getParent() == null) {
                 currentTextureViewContainer.addView(currentAspectRatioFrameLayout);
             }
-            if (isDrawingWasReady) {
+            final boolean returningRound = wasInPip && playingMessageObject != null && playingMessageObject.isRoundVideo();
+            if (returningRound) {
+                // A decoded frame in the old PiP surface does not make the chat texture ready.
+                currentAspectRatioFrameLayout.setDrawingReady(false);
+                isDrawingWasReady = false;
+            } else if (isDrawingWasReady) {
                 currentAspectRatioFrameLayout.setDrawingReady(true);
             }
             videoPlayer.setTextureView(currentTextureView);
             if (wasInPip) {
                 showRoundFrame(frame);
                 closeRoundPip();
+                if (returningRound && frame != null) {
+                    currentAspectRatioFrameLayout.setDrawingReady(true);
+                }
             }
         } else {
             if (roundPip == null) {
@@ -3756,6 +3770,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
             @Override
             public void onRenderedFirstFrame() {
+                if (tag != playerNum) {
+                    return;
+                }
                 hideRoundFrame();
                 if (currentAspectRatioFrameLayout != null && !currentAspectRatioFrameLayout.isDrawingReady()) {
                     isDrawingWasReady = true;
@@ -4063,8 +4080,11 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
                 @Override
                 public void onRenderedFirstFrame() {
+                    if (tag != playerNum || messageObject.isRoundVideo() && roundPip != null) {
+                        return;
+                    }
                     hideRoundFrame();
-                    if (currentAspectRatioFrameLayout != null && !currentAspectRatioFrameLayout.isDrawingReady()) {
+                    if (currentAspectRatioFrameLayout != null) {
                         isDrawingWasReady = true;
                         currentAspectRatioFrameLayout.setDrawingReady(true);
                         currentTextureViewContainer.setTag(1);
@@ -4733,7 +4753,24 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public boolean isVideoDrawingReady() {
-        return currentAspectRatioFrameLayout != null && currentAspectRatioFrameLayout.isDrawingReady();
+        if (currentAspectRatioFrameLayout == null || !currentAspectRatioFrameLayout.isDrawingReady()) {
+            return false;
+        }
+        if (playingMessageObject == null || !playingMessageObject.isRoundVideo()) {
+            return true;
+        }
+        if (roundPip != null || currentTextureView == null || currentTextureViewContainer == null
+                || currentAspectRatioFrameLayout.getParent() != currentTextureViewContainer
+                || !currentTextureViewContainer.isAttachedToWindow()) {
+            return false;
+        }
+        if (roundFrameView != null) {
+            return true;
+        }
+        // Keep the real message preview until the chat output has a latched frame.
+        // A renderer's first-frame event alone can be for a previous surface.
+        final SurfaceTexture texture = currentTextureView.isAvailable() ? currentTextureView.getSurfaceTexture() : null;
+        return texture != null && texture.getTimestamp() != 0;
     }
 
     public ArrayList<MessageObject> getPlaylist() {

@@ -68,6 +68,14 @@ public class PipTextureView extends TextureView implements TextureView.SurfaceTe
     }
 
     @Override
+    public @Nullable SurfaceTextureListener getSurfaceTextureListener() {
+        // Media3 compares the registered listener before clearing an old video output.
+        // Return its listener, not our forwarding listener, so that a dismissed PiP
+        // cannot continue to send callbacks to the player now bound to the chat.
+        return externalListener;
+    }
+
+    @Override
     public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surface, int width, int height) {
         // created by this view: keep it from now on
         surfaceTexture = surface;
