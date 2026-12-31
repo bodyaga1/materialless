@@ -52,6 +52,9 @@ import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.RadialProgress;
 import org.telegram.ui.ProfileActivity;
 
+import app.exteraless.appearance.ChatHeaderUiHelper;
+import app.exteraless.settingslist.ExpressiveProfile;
+import app.exteraless.settingslist.ExpressiveStyle;
 import app.exteraless.settingslist.ProfileAvatarShape;
 
 import java.util.ArrayList;
@@ -79,9 +82,28 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
     private final ProfileActivity.AvatarImageView avatarImage;
     private final Theme.ResourcesProvider resourcesProvider;
     private boolean materialStoryRing;
+    private final RectF materialStoryPill = new RectF();
+    private final Paint materialStoryPillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    // All parts depend on the same reversible profile expansion value, never a
+    // separate timer. The frame fades as its contour opens; the story previews
+    // reveal in their final header slot instead of duplicating the growing avatar.
+    static float materialFrameAlpha(float progress) {
+        return 1f - smoothWindow(progress, .04f, .46f);
+    }
+
+    static float materialHeaderReveal(float progress) {
+        return smoothWindow(progress, .12f, .70f);
+    }
+
+    private static float smoothWindow(float progress, float start, float end) {
+        float t = Math.max(0f, Math.min(1f, (progress - start) / (end - start)));
+        return t * t * (3f - 2f * t);
+    }
 
     public void setMaterialStoryRing(boolean enabled) {
         materialStoryRing = enabled;
+        if (!enabled) titleDrawable.setTextColor(Color.WHITE);
         invalidate();
     }
 
@@ -433,7 +455,7 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
         float rright = rightAnimated.set(this.right);
         float avatarPullProgress = Utilities.clamp((avatarContainer.getScaleX() - 1f) / 0.4f, 1f, 0f);
         float insetMain = lerp(dpf2(4f), dpf2(3.5f), avatarPullProgress);
-        insetMain *= progressToInsets;
+        insetMain = materialStoryRing ? avatarImage.getStoryImageInset() : insetMain * progressToInsets;
         float ax = avatarContainer.getX() + insetMain * avatarContainer.getScaleX();
         float ay = avatarContainer.getY() + insetMain * avatarContainer.getScaleY();
         float aw = (avatarContainer.getWidth() - insetMain * 2) * avatarContainer.getScaleX();
@@ -462,7 +484,11 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
             Collections.sort(circles, (a, b) -> (int) (b.cachedIndex - a.cachedIndex));
         }
 
-        float segmentsAlpha = clamp(1f - expandProgress / 0.2f, 1, 0);
+        final float frameAlpha = materialStoryRing ? materialFrameAlpha(expandProgress)
+                : clamp(1f - expandProgress / 0.2f, 1, 0);
+        final float headerReveal = materialStoryRing ? materialHeaderReveal(expandProgress) : expandProgress;
+        float segmentsAlpha = frameAlpha;
+        materialStoryPill.setEmpty();
         boolean isFailed = storiesController.isLastUploadingFailed(dialogId);
         boolean hasUploadingStories = storiesController.hasUploadingStories(dialogId);
         if (!hasUploadingStories && lastUploadingStory != null && lastUploadingStory.canceled) {
@@ -477,7 +503,7 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
         canvas.save();
         canvas.scale(bounceScale, bounceScale, rect1.centerX(), rect1.centerY());
 
-        float cy = lerp(rect1.centerY(), this.expandY, expandProgress);
+        float cy = materialStoryRing ? this.cy : lerp(rect1.centerY(), this.expandY, expandProgress);
 
         Paint unreadPaint = null;
         lastUploadingStory = null;
@@ -536,7 +562,7 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
             progressWasDrawn = false;
         }
         if (progressToUploading < 1f) {
-            segmentsAlpha = clamp(1f - expandProgress / 0.2f, 1, 0) * (1f - progressToUploading);
+            segmentsAlpha = frameAlpha * (1f - progressToUploading);
             final float segmentsCount = segmentsCountAnimated.set(count);
             final float segmentsUnreadCount = segmentsUnreadCountAnimated.set(unreadCount);
 
@@ -677,8 +703,13 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
             }
         }
 
+        // The small header group is independent of the avatar bounce/scale.
+        if (materialStoryRing) {
+            canvas.restore();
+            canvas.save();
+        }
         final float expandRight = getExpandRight();
-        if (expandProgress > 0 && segmentsAlpha < 1) {
+        if (headerReveal > 0 && (materialStoryRing ? count > 0 : segmentsAlpha < 1)) {
             float ix = 0;
             w = 0;
             for (int i = 0; i < circles.size(); ++i) {
@@ -693,20 +724,46 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
                 float read = circle.cachedRead;
 
                 float r = dp(28) / 2f * scale;
-                float cx = left + r + ix;
+                float cx = left + (materialStoryRing ? dp(9) : 0) + r + ix;
 //                float cx = expandRight - w + r + ix;
                 ix += dp(18) * scale;
 
                 maxX = Math.max(maxX, cx + r);
 
                 rect2.set(cx - r, cy - r, cx + r, cy + r);
-                lerpCentered(rect1, rect2, expandProgress, rect3);
+                if (materialStoryRing) {
+                    // Start and end at the header, never at the large avatar.
+                    rect3.set(rect2);
+                    final float shrink = r * .12f * (1f - headerReveal);
+                    rect3.inset(shrink, shrink);
+                } else {
+                    lerpCentered(rect1, rect2, expandProgress, rect3);
+                }
 
                 circle.cachedRect.set(rect3);
                 circle.borderRect.set(rect3);
-                final float inset = lerp(dpf2(2.66f), lerp(dpf2(1.33f), dpf2(2.33f), expandProgress), read * expandProgress);
+                final float inset = materialStoryRing ? lerp(dpf2(1.33f), dpf2(2.33f), read)
+                        : lerp(dpf2(2.66f), lerp(dpf2(1.33f), dpf2(2.33f), expandProgress), read * expandProgress);
                 circle.borderRect.inset(-inset * scale, -inset * scale);
             }
+            if (materialStoryRing) {
+                final float textLeft = maxX + dp(8);
+                final float textWidth = Math.max(dp(60), titleDrawable.getWidth());
+                materialStoryPill.set(left, cy - dp(23), Math.min(rright, textLeft + textWidth + dp(12)), cy + dp(23));
+                if (materialStoryPill.width() <= 0f) {
+                    materialStoryPill.setEmpty();
+                    canvas.restore();
+                    return;
+                }
+                final int fill = ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider) | 0xff000000;
+                materialStoryPillPaint.setColor(fill);
+                materialStoryPillPaint.setAlpha(Math.round(255f * headerReveal));
+                canvas.drawRoundRect(materialStoryPill, dp(23), dp(23), materialStoryPillPaint);
+                canvas.clipRect(materialStoryPill);
+                final int titleInk = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider) | 0xff000000;
+                titleDrawable.setTextColor(ColorUtils.calculateContrast(titleInk, fill) >= 4.5 ? titleInk : ExpressiveStyle.ink(fill));
+            }
+            final float previewAlpha = materialStoryRing ? headerReveal : 1f - segmentsAlpha;
             readPaint.setColor(ColorUtils.blendARGB(0x5affffff, 0x80BBC4CC, expandProgress));
             readPaintAlpha = readPaint.getAlpha();
             unreadPaint = gradientTools.getPaint(rect2);
@@ -733,19 +790,23 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
 
                 if (B.cachedRead < 1) {
                     int wasAlpha = unreadPaint.getAlpha();
-                    unreadPaint.setAlpha((int) (wasAlpha * B.cachedScale * (1f - B.cachedRead) * (1f - segmentsAlpha)));
+                    unreadPaint.setAlpha((int) (wasAlpha * B.cachedScale * (1f - B.cachedRead) * previewAlpha));
                     drawArcs(canvas, A, B, C, unreadPaint);
                     unreadPaint.setAlpha(wasAlpha);
                 }
                 if (B.cachedRead > 0) {
                     Paint paint = B.live ? livePaint : readPaint;
                     final int wasAlpha = paint.getAlpha();
-                    paint.setAlpha((int) (wasAlpha * B.cachedScale * B.cachedRead * (1f - segmentsAlpha)));
+                    paint.setAlpha((int) (wasAlpha * B.cachedScale * B.cachedRead * previewAlpha));
                     drawArcs(canvas, A, B, C, paint);
                     paint.setAlpha(wasAlpha);
                 }
             }
-            canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (0xFF * expandProgress * (1f - segmentsAlpha)), Canvas.ALL_SAVE_FLAG);
+            if (materialStoryRing) {
+                canvas.saveLayerAlpha(materialStoryPill, Math.round(255f * headerReveal), Canvas.ALL_SAVE_FLAG);
+            } else {
+                canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (0xFF * expandProgress * (1f - segmentsAlpha)), Canvas.ALL_SAVE_FLAG);
+            }
             for (int i = circles.size() - 1; i >= 0; i--) {
                 StoryCircle circle = circles.get(i);
                 if (!circle.imageReceiver.getVisible()) {
@@ -767,14 +828,16 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
 
         canvas.restore();
 
-        float titleAlpha = Math.max(0, (expandProgress - .5f) * 2f);
-        if (titleAlpha > 0) {
-            float left = lerp(rect1.right + dp(16), maxX + dp(12), expandProgress);
-            float right = lerp(getWidth(), rright, expandProgress);
-            float y = lerp(rect1.centerY(), this.cy, expandProgress);
-            titleDrawable.setBounds((int) (left), (int) (y - dp(18)), (int) (right), (int) (y  + dp(18)));
-            titleDrawable.setAlpha((int) (0xFF * titleAlpha));
-            titleDrawable.draw(canvas);
+        float titleAlpha = materialStoryRing ? headerReveal : Math.max(0, (expandProgress - .5f) * 2f);
+        if (titleAlpha > 0 && (!materialStoryRing || !materialStoryPill.isEmpty())) {
+            float left = materialStoryRing ? maxX + dp(8) : lerp(rect1.right + dp(16), maxX + dp(12), expandProgress);
+            float right = materialStoryRing ? Math.max(left, materialStoryPill.right - dp(12)) : lerp(getWidth(), rright, expandProgress);
+            float y = materialStoryRing ? this.cy : lerp(rect1.centerY(), this.cy, expandProgress);
+            if (!materialStoryRing || right > left) {
+                titleDrawable.setBounds((int) (left), (int) (y - dp(18)), (int) (right), (int) (y  + dp(18)));
+                titleDrawable.setAlpha((int) (0xFF * titleAlpha));
+                titleDrawable.draw(canvas);
+            }
         }
     }
 
@@ -884,13 +947,15 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
         final PathMeasure measure = new PathMeasure();
         final RectF rect = new RectF();
         int shapeRevision = -1;
+        float frameProgress = -1f;
 
-        void update(RectF bounds, ProfileAvatarShape.Morph shape) {
+        void update(RectF bounds, ProfileAvatarShape.Morph shape, float progress) {
             int revision = shape.update();
-            if (rect.equals(bounds) && shapeRevision == revision) return;
+            if (rect.equals(bounds) && shapeRevision == revision && frameProgress == progress) return;
             shapeRevision = revision;
+            frameProgress = progress;
             rect.set(bounds);
-            shape.write(path, bounds.left, bounds.top, bounds.width(), bounds.height(), 0f, 0f);
+            shape.write(path, bounds.left, bounds.top, bounds.width(), bounds.height(), progress, 0f);
             measure.setPath(path, false);
         }
     }
@@ -902,7 +967,7 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
             return;
         }
         MaterialRingPath ring = bounds == rect3 ? materialReadRing : materialUnreadRing;
-        ring.update(bounds, shape);
+        ring.update(bounds, shape, ExpressiveProfile.photoFrameProgress(expandProgress));
         final float coverage = Math.abs(sweep) / 360f;
         if (coverage >= 1f) {
             canvas.drawPath(ring.path, paint);
@@ -1096,7 +1161,7 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
         public boolean findView(long dialogId, int messageId, int storyId, int type, StoryViewer.TransitionViewHolder holder) {
             holder.avatarImage = null;
             holder.storyImage = null;
-            if (expandProgress < .2f) {
+            if (materialStoryRing ? materialHeaderReveal(expandProgress) < .5f : expandProgress < .2f) {
                 holder.avatarImage = avatarImage.getImageReceiver();
                 holder.storyImage = null;
                 holder.view = avatarImage;
@@ -1197,7 +1262,20 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         boolean hit;
-        if (expandProgress < .9f) {
+        if (materialStoryRing) {
+            // Do not steal the portrait's native tap when there is no story.
+            final boolean hasStory = count > 0 || storiesController.hasStories(dialogId)
+                    || storiesController.hasUploadingStories(dialogId) || storiesController.isLastUploadingFailed(dialogId);
+            if (!hasStory) {
+                hit = false;
+            } else if (materialHeaderReveal(expandProgress) >= .5f && !materialStoryPill.isEmpty()) {
+                hit = materialStoryPill.contains(event.getX(), event.getY());
+            } else {
+                hit = materialFrameAlpha(expandProgress) >= .5f
+                        && event.getX() >= rect1.left - dp(6) && event.getX() <= rect1.right + dp(6)
+                        && event.getY() >= rect1.top - dp(6) && event.getY() <= rect1.bottom + dp(6);
+            }
+        } else if (expandProgress < .9f) {
             hit = rect2.contains(event.getX(), event.getY());
         } else {
             hit = event.getX() >= left && event.getX() <= right && Math.abs(event.getY() - cy) < dp(32);

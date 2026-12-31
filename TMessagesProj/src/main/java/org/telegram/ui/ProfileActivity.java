@@ -1419,6 +1419,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return 0f;
         }
 
+        public float getStoryImageInset() {
+            float inset = hasStories ? (int) AndroidUtilities.dpf2(3.5f) : 0;
+            return inset * (1f - progressToExpand) * progressToInsets * (1f - foregroundAlpha);
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             int thisWidth = getMeasuredWidth();
@@ -1433,9 +1438,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 shouldDrawBlur = blurView != null;
             }
 
-            float inset = hasStories ? (int) AndroidUtilities.dpf2(3.5f) : 0;
-            inset *= (1f - progressToExpand);
-            inset *= progressToInsets * (1f - foregroundAlpha);
+            float inset = getStoryImageInset();
 
             ImageReceiver imageReceiver = animatedEmojiDrawable != null ? animatedEmojiDrawable.getImageReceiver() : this.imageReceiver;
 

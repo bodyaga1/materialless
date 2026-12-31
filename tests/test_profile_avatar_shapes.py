@@ -228,4 +228,4 @@ def test_shape_picker_and_both_headers_share_the_localized_contours():
     assert "avatarDrawable.setBackgroundClippedByParent(true)" in settings
     assert "placeholder.setBackgroundClippedByParent(true)" in picker
     ring = (MAIN / "java/org/telegram/ui/Stories/ProfileStoriesView.java").read_text()
-    assert "ring.update(bounds, shape)" in ring and "shape.write(avatarMorph" in ring
+    assert "ring.update(bounds, shape, ExpressiveProfile.photoFrameProgress(expandProgress))" in ring and "shape.write(avatarMorph" in ring
