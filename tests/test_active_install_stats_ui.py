@@ -12,7 +12,7 @@ def test_release_endpoint_disabled_by_default_and_not_a_secret():
     assert "uri.scheme != 'https'" in gradle and "uri.userInfo" in gradle
     assert "groovy.json.JsonOutput.toJson(activeInstallsUrl)" in gradle
     workflow = (ROOT / ".github/workflows/release.yml").read_text()
-    assert "MATERIALLESS_ACTIVE_INSTALLS_URL: ${{ (github.repository == 'bodyaga1/materialless' && steps.release.outputs.publish == 'true') && (vars.MATERIALLESS_ACTIVE_INSTALLS_URL || 'https://materialless-active-installs.bonanalama.workers.dev') || '' }}" in workflow
+    assert "MATERIALLESS_ACTIVE_INSTALLS_URL: ${{ (github.repository == 'bodyaga1/materialless' && (steps.release.outputs.publish == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish == false && inputs.beta == true && (github.ref == 'refs/heads/ci/exteragram-13.5.0-20261231' || github.ref == 'refs/heads/closed-beta/polish-20270101-15')))) && (vars.MATERIALLESS_ACTIVE_INSTALLS_URL || 'https://materialless-active-installs.bonanalama.workers.dev') || '' }}" in workflow
 
 
 def test_prompt_only_on_unlocked_settled_chat_list_once():
