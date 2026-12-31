@@ -36,6 +36,9 @@ public final class ExpressiveActionSheet extends BottomSheet {
     private final ArrayList<Integer> actionStyles = new ArrayList<>();
     private final ExpressiveStyle colors;
     private final IconsResources iconResources;
+    private InputSheetImeMotion inputImeMotion;
+    private Runnable onInputReady;
+    private boolean showInputWithoutAnimation;
 
     public ExpressiveActionSheet(Context context, Theme.ResourcesProvider provider, CharSequence title) {
         this(context, provider, title, false);
@@ -152,14 +155,74 @@ public final class ExpressiveActionSheet extends BottomSheet {
         return sheet;
     }
 
+    /** For this one resize-driven editor; other action sheets keep their existing motion. */
+    public void synchronizeInputWithKeyboard(Runnable afterEntrance) {
+        if (inputImeMotion != null) return;
+        inputImeMotion = new InputSheetImeMotion(getContainer(), getContainerView(),
+                () -> isShowing() && !isDismissed(), this::isKeyboardVisible);
+        onInputReady = afterEntrance;
+    }
+
+    @Override public void setShowWithoutAnimation(boolean value) {
+        super.setShowWithoutAnimation(value);
+        showInputWithoutAnimation = value;
+    }
+
+    @Override public void show() {
+        super.show();
+        // BottomSheet's non-animated show returns without onOpenAnimationEnd.
+        if (showInputWithoutAnimation) onInputEntranceFinished();
+    }
+
+    @Override public void onOpenAnimationEnd() {
+        super.onOpenAnimationEnd();
+        onInputEntranceFinished();
+    }
+
+    private void onInputEntranceFinished() {
+        if (inputImeMotion != null && isShowing() && !isDismissed()) {
+            inputImeMotion.opened();
+            Runnable ready = onInputReady;
+            onInputReady = null;
+            if (ready != null) ready.run();
+        }
+    }
+
+    @Override protected boolean canDismissWithSwipe() {
+        return (inputImeMotion == null || !inputImeMotion.moving()) && super.canDismissWithSwipe();
+    }
+
+    @Override protected boolean isTouchOutside(float x, float y) {
+        // During the closing-keyboard translation the layout top is already
+        // down but the upper part of the visible sheet is still interactive.
+        if (inputImeMotion != null && inputImeMotion.moving() && getContainerView() != null
+                && x >= getContainerView().getLeft() && x <= getContainerView().getRight()
+                && y >= getContainerView().getY() && y <= getContainerView().getY() + getContainerView().getHeight()) return false;
+        return super.isTouchOutside(x, y);
+    }
+
+    private int contentBottomInset() {
+        int bottom = getSystemBottomInset();
+        if (inputImeMotion != null) {
+            // Legacy system-window insets may include the whole IME. Card
+            // padding is only for the navigation bar, never the keyboard.
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.view.WindowInsets insets = getContainer().getRootWindowInsets();
+                if (insets != null) return insets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.navigationBars()).bottom;
+            }
+            return Math.min(bottom, org.telegram.messenger.AndroidUtilities.navigationBarHeight);
+        }
+        return bottom;
+    }
+
     @Override public int getLeftInset() { return 0; }
     @Override public int getRightInset() { return 0; }
 
     @Override protected void onInsetsChanged() {
         super.onInsetsChanged();
         if (card != null) {
-            card.setPadding(dp(16) + super.getLeftInset(), dp(24), dp(16) + super.getRightInset(),
-                    dp(16) + getSystemBottomInset());
+            int paddingBottom = inputImeMotion == null ? dp(16) + getSystemBottomInset() : dp(16) + contentBottomInset();
+            card.setPadding(dp(16) + super.getLeftInset(), dp(24), dp(16) + super.getRightInset(), paddingBottom);
         }
     }
 

@@ -21149,12 +21149,18 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 AndroidUtilities.hideKeyboard(editText);
                 save.run();
             });
-            sheet.setOnShowListener(dialog -> {
+            // The input window must not resize while its own entrance animation
+            // is still using the sheet translation. Follow the actual IME
+            // transition afterwards, including user-triggered re-openings.
+            editText.setFocusable(false);
+            sheet.synchronizeInputWithKeyboard(() -> {
+                if (!valid.getAsBoolean()) return;
+                editText.setFocusableInTouchMode(true);
                 editText.requestFocus();
                 editText.setSelection(0, editText.getText().length());
-                editText.postDelayed(() -> {
+                editText.post(() -> {
                     if (sheet.isShowing() && !sheet.isDismissed() && valid.getAsBoolean()) AndroidUtilities.showKeyboard(editText);
-                }, 120);
+                });
             });
             showDialog(sheet);
             return;
