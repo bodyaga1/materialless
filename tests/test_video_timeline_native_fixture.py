@@ -21,4 +21,7 @@ def test_native_timeline_geometry_source(tmp_path):
     assert "createConfigurationContext(configuration)" in fixture and "configuration.densityDpi=densityDpi" in fixture
     assert "new MediaMetadataRetriever" not in fixture and "setVideoPath(" not in fixture
     assert "import org.telegram" not in fixture and "import androidx" not in fixture
+    assert "s.resize(s.timeline.narrowFixtureWidth())" in fixture
+    assert "Math.floor(dpf2(12)*2+dp(20))+1" in fixture
+    assert "track>0f&&track<=1.0001f" in fixture and "near(s.pixel(1)-s.pixel(0),track" in fixture
     assert "startActivitySync" not in fixture

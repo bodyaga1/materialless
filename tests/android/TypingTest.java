@@ -4,6 +4,8 @@ import android.app.*;
 import android.content.*;
 import android.graphics.*;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.text.Layout;
 import android.text.style.ForegroundColorSpan;
 import android.widget.EditText;
 import java.io.OutputStream;
@@ -37,7 +39,11 @@ class EditTextBoldCursor extends EditText {
 public class TypingTest extends Instrumentation {
     public static class Host extends Activity {}
     int count;
-    String movingProbe="";
+    String movingProbe="", readinessProbe="", initialReadinessProbe="";
+    int readinessPolls;
+    long readinessWaitMs;
+    boolean focusRequested;
+    private static final long READY_TIMEOUT_MS=5000, READY_POLL_MS=25;
     final ArrayList<String> failures = new ArrayList<>();
     final Bitmap bitmap = Bitmap.createBitmap(820,280,Bitmap.Config.ARGB_8888);
     final int[] pixels = new int[bitmap.getWidth()*bitmap.getHeight()];
@@ -47,7 +53,9 @@ public class TypingTest extends Instrumentation {
     Settings settings;
     void check(boolean ok,String label) {if(ok)count++;else failures.add(label);}
     void text(String s) {
-        field.setText(s);field.setSelection(s.length());
+        field.setText(s);field.setSelection(s.length());layoutField();
+    }
+    void layoutField() {
         field.measure(android.view.View.MeasureSpec.makeMeasureSpec(820,1073741824),android.view.View.MeasureSpec.makeMeasureSpec(280,1073741824));
         field.layout(0,0,820,280);
     }
@@ -110,14 +118,47 @@ public class TypingTest extends Instrumentation {
         graphemeEdit(core,"separator deletion","Xa \u0301Y",2,3,"",2,4,3,4);
         graphemeEdit(core,"variation selector","XaY",2,2,"\ufe0f",2,2,3,3);
     }
-    void run(Host host) throws Exception {
-        field=new EditTextBoldCursor(host);host.setContentView(field);field.requestFocus();
+    void prepare(Host host) {
+        field=new EditTextBoldCursor(host);
+        // The fixture uses synthetic native Editable changes, not an IME. Keep
+        // the real Window/View focus predicates while avoiding keyboard layout churn.
+        field.setShowSoftInputOnFocus(false);
+        host.setContentView(field);focusRequested=field.requestFocus();
         field.setGravity(android.view.Gravity.TOP|android.view.Gravity.START);
         field.setPadding(32,24,32,24);field.setTextSize(19);field.setTextColor(0xff192239);field.setBackground(null);
         text("Пишу сообщение");
         TextAnimationCore core=TextAnimationCore.get();settings=core.settings;cursor=core.cursor;
+    }
+    boolean cursorReady() {
+        if(field==null||settings==null||!settings.cursorEnabled||!field.isAttachedToWindow()
+                ||!field.isFocused()||!field.hasWindowFocus()||!field.isShown()
+                ||!field.allowed||!field.isCursorVisible()) return false;
+        Layout layout=field.getLayout();
+        int start=field.getSelectionStart(),end=field.getSelectionEnd();
+        return layout!=null&&start>=0&&end>=0&&Math.max(start,end)<=layout.getText().length();
+    }
+    String cursorFlags(Host host,AnimationState state) {
+        if(field==null) return "field=null, hostWindowFocus="+host.hasWindowFocus();
+        Layout layout=field.getLayout();
+        return "focusRequested="+focusRequested+", attached="+field.isAttachedToWindow()
+                +", focused="+field.isFocused()+", windowFocus="+field.hasWindowFocus()
+                +", hostWindowFocus="+host.hasWindowFocus()+", shown="+field.isShown()
+                +", windowVisibility="+field.getWindowVisibility()+", cursorVisible="+field.isCursorVisible()
+                +", allowed="+field.allowed+", cursorEnabled="+(settings!=null&&settings.cursorEnabled)
+                +", layout="+(layout==null?"null":layout.getWidth()+"x"+layout.getHeight()+"/"+layout.getText().length())
+                +", selection="+field.getSelectionStart()+".."+field.getSelectionEnd()+"/"+field.length()
+                +", view="+field.getWidth()+"x"+field.getHeight()
+                +(state==null?"":", suppressed="+state.cursorDrawSuppressed+", originalAllow="+state.originalAllowDrawCursor
+                +", hasOriginalVisible="+state.hasOriginalCursorVisible+", originalVisible="+state.originalCursorVisible
+                +", cursorRect="+state.cursorRect);
+    }
+    void requireRect(Host host,AnimationState state,String label) {
+        if(state.cursorRect==null) throw new AssertionError(label+": "+cursorFlags(host,state));
+    }
+    void run(Host host) throws Exception {
+        TextAnimationCore core=TextAnimationCore.get();
         AnimationState state=new AnimationState();
-        check(draw(state,1000)>220,"cursor missing");
+        check(draw(state,1000)>220,"cursor missing: "+cursorFlags(host,state));
         check(field.nextFrame==0&&field.delayed==1,"idle scheduled display frame "+field.nextFrame+"/"+field.delayed);
         check(draw(state,1500)<8,"idle blink never faded");
         check(draw(state,2000)>220,"blink failed to return");
@@ -132,7 +173,7 @@ public class TypingTest extends Instrumentation {
         int movingAlpha=draw(state,3016), legacyAlpha=0;
         for(int y=0;y<bitmap.getHeight();y+=2) for(int x=0;x<bitmap.getWidth();x+=2)
             legacyAlpha=Math.max(legacyAlpha,Color.alpha(pixels[y*bitmap.getWidth()+x]));
-        movingProbe="; moving cursor actual alpha="+movingAlpha+", stride2 alpha="+legacyAlpha+", nextFrame="+field.nextFrame+", rect="+state.cursorRect;
+        movingProbe="; moving cursor actual alpha="+movingAlpha+", stride2 alpha="+legacyAlpha+", nextFrame="+field.nextFrame+", rect="+state.cursorRect+", flags="+cursorFlags(host,state);
         check(movingAlpha>220,"moving cursor not opaque: alpha="+movingAlpha+", rect="+state.cursorRect);
         check(field.nextFrame==1,"moving cursor not scheduled: nextFrame="+field.nextFrame+", rect="+state.cursorRect);
         for(int t=32;t<=768;t+=16)draw(state,3000+t);
@@ -147,14 +188,18 @@ public class TypingTest extends Instrumentation {
         cursor.triggerBackspaceCursorPulse(field,state);draw(state,4400);
         check(state.backspacePulseStartTime==0,"pulse retained after finish");settings.liquidCursorEnabled=false;
         text("Первая строка\nВторая");field.setSelection(1);state=new AnimationState();draw(state,5000);
+        requireRect(host,state,"initial wrapped cursor has no rect");
         float previousY=state.cursorRect.centerY();field.setSelection(field.length());draw(state,5016);
+        requireRect(host,state,"moving wrapped cursor has no rect");
         check(state.cursorRect.centerY()>previousY&&state.cursorRect.centerY()<field.getTotalPaddingTop()+field.getLayout().getLineTop(1)+field.getLineHeight()/2f,"jumped to next line");
         for(int t=32;t<=592;t+=16)draw(state,5000+t);
+        requireRect(host,state,"settled wrapped cursor has no rect");
         check(Math.abs(state.cursorRect.centerY()-field.getTotalPaddingTop()-(field.getLayout().getLineTop(1)+field.getLayout().getLineBottom(1))*.5f)<.51f,"wrong line after wrap");
         bitmap.eraseColor(0xffedf2fc);field.setCursorVisible(false);field.draw(canvas);field.setCursorVisible(true);
         cursor.drawCursor(field,canvas,new AnimationState());
         try(OutputStream output=getTargetContext().openFileOutput("wrapped.png",0)){bitmap.compress(Bitmap.CompressFormat.PNG,100,output);}
         text("مرحبا");state=new AnimationState();draw(state,5700);
+        requireRect(host,state,"RTL cursor has no rect");
         check(state.cursorRect.right<=field.getPaddingLeft()+field.getLayout().getPrimaryHorizontal(field.length())+.5f,"RTL overlaps last letter");
         field.setSelection(0,field.length());settings.selectionCursorEffect=1;
         check(draw(state,5750)>220&&field.nextFrame==1,"selection handles missing");
@@ -162,6 +207,7 @@ public class TypingTest extends Instrumentation {
         text("Пишу сообщение");state=new AnimationState();Clock.now=6000;
         bitmap.eraseColor(0xffedf2fc);field.setCursorVisible(false);field.draw(canvas);field.setCursorVisible(true);
         cursor.drawCursor(field,canvas,state);
+        requireRect(host,state,"final cursor has no rect");
         check(state.cursorRect.left>=target-.5f&&state.cursorRect.width()<=2.01f*field.getResources().getDisplayMetrics().density,"cursor covers last letter");
         try(OutputStream output=getTargetContext().openFileOutput("cursor.png",0)){bitmap.compress(Bitmap.CompressFormat.PNG,100,output);}
         graphemeEdits(core);
@@ -184,10 +230,50 @@ public class TypingTest extends Instrumentation {
         check(field.allowed&&field.masks()==0&&!core.states.containsKey(field),"transformed field retained input");
     }
     public void onCreate(Bundle args){start();}
+    void awaitReadyAndRun(Host host) {
+        long started=SystemClock.uptimeMillis(),deadline=started+READY_TIMEOUT_MS;
+        boolean[] ran={false};
+        // Poll on the instrumentation thread so window focus/attach/traversal
+        // callbacks can actually run on the main looper. Once ready, all cursor
+        // and grapheme assertions still execute in one synchronous main task.
+        do {
+            runOnMainSync(()->{
+                readinessProbe=cursorFlags(host,null);
+                if(readinessPolls++==0) initialReadinessProbe=readinessProbe;
+                if(!cursorReady()) return;
+                ran[0]=true;
+                try {
+                    // A host traversal/focus change may have relaid out the field
+                    // or moved its selection. Restore the original collapsed end
+                    // selection and offscreen bitmap geometry once, now focused.
+                    field.setSelection(field.length());
+                    layoutField();
+                    readinessProbe=cursorFlags(host,null);
+                    readinessWaitMs=SystemClock.uptimeMillis()-started;
+                    if(!cursorReady()||field.getSelectionStart()!=field.length()
+                            ||field.getSelectionEnd()!=field.length())
+                        throw new AssertionError("typing cursor not ready after fixture layout: "+readinessProbe);
+                    run(host);
+                } catch(Throwable t) { failures.add(android.util.Log.getStackTraceString(t)); }
+            });
+            if(ran[0]) return;
+            SystemClock.sleep(READY_POLL_MS);
+        } while(SystemClock.uptimeMillis()<deadline);
+        readinessWaitMs=SystemClock.uptimeMillis()-started;
+        failures.add("typing cursor preconditions unavailable after "+READY_TIMEOUT_MS+"ms: "+readinessProbe);
+    }
     public void onStart(){
+        // Ensure the fixture output directory exists even if preflight fails;
+        // the runner can then report the instrumentation failure without a
+        // secondary missing-files-directory error.
+        getTargetContext().getFilesDir();
         Host host=(Host)startActivitySync(new Intent(getTargetContext(),Host.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        runOnMainSync(()->{try{run(host);}catch(Throwable t){failures.add(android.util.Log.getStackTraceString(t));}finally{host.finish();}});
-        Bundle result=new Bundle();result.putString("stream",(failures.isEmpty()?count+" Android typing checks passed":failures.toString())+movingProbe);
+        try {
+            runOnMainSync(()->{try{prepare(host);}catch(Throwable t){failures.add(android.util.Log.getStackTraceString(t));}});
+            if(failures.isEmpty()) awaitReadyAndRun(host);
+        } finally { runOnMainSync(host::finish); }
+        Bundle result=new Bundle();result.putString("stream",(failures.isEmpty()?count+" Android typing checks passed":failures.toString())+"; cursor preflight: first={"+initialReadinessProbe+"}, polls="+readinessPolls
+                +", waitedMs="+readinessWaitMs+", final={"+readinessProbe+"}"+movingProbe);
         finish(failures.isEmpty()?-1:0,result);
     }
 }

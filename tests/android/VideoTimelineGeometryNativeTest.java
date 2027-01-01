@@ -34,6 +34,7 @@ public final class VideoTimelineGeometryNativeTest extends Instrumentation {
         // Use the fixture's real configuration-context density with the production dp rounding contract.
         int dp(float v){return (int)Math.ceil(v*getResources().getDisplayMetrics().density);}
         float dpf2(float v){return v*getResources().getDisplayMetrics().density;}
+        int narrowFixtureWidth(){return (int)Math.floor(dpf2(12)*2+dp(20))+1;}
         // PRODUCTION_GEOMETRY
         // PRODUCTION_TOUCH
         // PRODUCTION_PLAYHEAD
@@ -106,7 +107,11 @@ public final class VideoTimelineGeometryNativeTest extends Instrumentation {
             check(s.touch(MotionEvent.ACTION_DOWN,x),"native overlap hit rejected");check(s.timeline.delegate.starts.get(0)==Timeline.TYPE_PROGRESS,"playhead lost overlap priority");
             check(s.touch(MotionEvent.ACTION_CANCEL,x),"native CANCEL rejected");check(!s.timeline.pressedPlay&&s.timeline.delegate.stops.size()==1,"CANCEL left active playhead");});
         tryScenario(160,300,s->{s.render();float x=s.timeline.drawnLeft-s.timeline.dp(15);s.drag(Timeline.TYPE_LEFT,x,x);near(s.timeline.progressLeft,.25f,"trim hit width or grab offset changed");});
-        tryScenario(208,58,s->{s.render();near(s.timeline.drawnLeft,s.pixel(.25f),"narrow fractional left boundary");near(s.timeline.drawnRight,s.pixel(.75f),"narrow fractional right boundary");
+        tryScenario(208,60,s->{s.resize(s.timeline.narrowFixtureWidth());
+            float track=s.width-s.timeline.dpf2(12)*2-s.timeline.dp(20);
+            check(track>0f&&track<=1.0001f,"native minimum positive track: "+track);
+            near(s.pixel(1)-s.pixel(0),track,"narrow native rendered span");
+            s.render();near(s.timeline.drawnLeft,s.pixel(.25f),"narrow fractional left boundary");near(s.timeline.drawnRight,s.pixel(.75f),"narrow fractional right boundary");
             s.timeline.progressLeft=0;s.timeline.progressRight=1;s.render();s.drag(Timeline.TYPE_PROGRESS,s.timeline.drawnPlay,s.pixel(.9f));near(s.timeline.playProgress,.9f,"very narrow valid mapping");});
         tryScenario(160,44,s->{s.render();check(!s.touch(MotionEvent.ACTION_DOWN,22)&&s.timeline.delegate.starts.isEmpty(),"zero-width native track accepted touch");});
         tryScenario(160,300,s->{s.render();check(s.touch(MotionEvent.ACTION_DOWN,s.timeline.drawnPlay),"resize drag precondition");s.resize(44);

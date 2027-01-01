@@ -132,3 +132,24 @@ def test_native_typing_fixture_uses_actual_core_and_native_editable(tmp_path, mo
     assert "TextAnimationCore.onDrawBefore(field,canvas);" in fixture
     runner = (Path(__file__).with_name("run_android_text_motion.py")).read_text(encoding="utf-8")
     assert "permissions=" not in runner and "INTERNET" not in runner
+    # Fixture lifecycle must not bypass the production visibility/focus guard.
+    cursor = (tmp_path / "CursorRenderer.java").read_text(encoding="utf-8")
+    production_cursor = (JAVA / "app/exteraless/textanimation/CursorRenderer.java").read_text(encoding="utf-8")
+    assert java_block(production_cursor, "private boolean wantsCursor(") in cursor
+    ready = java_block(fixture, "boolean cursorReady()")
+    for flag in ("field.isAttachedToWindow()", "field.isFocused()", "field.hasWindowFocus()",
+                 "field.isShown()", "settings.cursorEnabled", "field.isCursorVisible()", "field.allowed",
+                 "layout.getText().length()"):
+        assert flag in ready
+    assert fixture.count("field.requestFocus()") == 1
+    wait = java_block(fixture, "void awaitReadyAndRun(")
+    assert "runOnMainSync(" in wait and "if(!cursorReady()) return;" in wait and "run(host);" in wait
+    assert wait.index("});") < wait.index("SystemClock.sleep(READY_POLL_MS)")
+    assert "SystemClock.uptimeMillis()<deadline" in wait and "failures.add(" in wait
+    assert "layoutField();" in wait and "typing cursor not ready after fixture layout" in wait
+    assert "field.setSelection(field.length());" in wait
+    assert "initialReadinessProbe=readinessProbe" in wait and "readinessPolls++" in wait
+    assert "readinessWaitMs=SystemClock.uptimeMillis()-started" in wait
+    assert "getTargetContext().getFilesDir();" in fixture
+    assert "ready" in fixture.lower() and "cursor preflight:" in fixture
+    assert "bitmap.getPixels(pixels" in fixture and "stride2 alpha=" in fixture
