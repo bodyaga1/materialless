@@ -51,6 +51,7 @@ public class CropRotationWheel extends FrameLayout {
     protected float rotation;
     private RectF tempRect;
     private float prevX;
+    private int activePointerId = -1;
 
     private RotationWheelListener rotationListener;
 
@@ -172,19 +173,34 @@ public class CropRotationWheel extends FrameLayout {
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
         int action = ev.getActionMasked();
-        float x = ev.getX();
 
         if (action == MotionEvent.ACTION_DOWN) {
-            prevX = x;
+            activePointerId = ev.getPointerId(0);
+            prevX = ev.getX(0);
 
             if (rotationListener != null) {
                 rotationListener.onStart();
             }
+        } else if (action == MotionEvent.ACTION_POINTER_UP) {
+            int liftedIndex = ev.getActionIndex();
+            if (ev.getPointerCount() > 1 && ev.getPointerId(liftedIndex) == activePointerId) {
+                int nextIndex = liftedIndex == 0 ? 1 : 0;
+                activePointerId = ev.getPointerId(nextIndex);
+                prevX = ev.getX(nextIndex);
+            }
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            if (rotationListener != null)
-                rotationListener.onEnd(this.rotation);
-            AndroidUtilities.makeAccessibilityAnnouncement(String.format("%.1f°", this.rotation));
+            if (activePointerId != -1) {
+                activePointerId = -1;
+                if (rotationListener != null)
+                    rotationListener.onEnd(this.rotation);
+                AndroidUtilities.makeAccessibilityAnnouncement(String.format("%.1f°", this.rotation));
+            }
         } else if (action == MotionEvent.ACTION_MOVE) {
+            int pointerIndex = ev.findPointerIndex(activePointerId);
+            if (pointerIndex < 0) {
+                return true;
+            }
+            float x = ev.getX(pointerIndex);
             float delta = prevX - x;
 
             float newAngle = this.rotation + (float)(delta / AndroidUtilities.density / Math.PI / 1.65f);
