@@ -65,7 +65,7 @@ public class PhotoFilterBlurControl extends FrameLayout {
     private boolean isMoving;
     private boolean isZooming;
     private boolean checkForMoving = true;
-    private boolean checkForZooming;
+    private boolean checkForZooming = true;
 
     private int type;
 
