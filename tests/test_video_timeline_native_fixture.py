@@ -24,4 +24,10 @@ def test_native_timeline_geometry_source(tmp_path):
     assert "s.resize(s.timeline.narrowFixtureWidth())" in fixture
     assert "Math.floor(dpf2(12)*2+dp(20))+1" in fixture
     assert "track>0f&&track<=1.0001f" in fixture and "near(s.pixel(1)-s.pixel(0),track" in fixture
+    assert "return super.dispatchTouchEvent(event)" in fixture and "deliveredDown=event.getX()" in fixture and "deliveredMove=event.getX()" in fixture
+    assert "NATIVE_SUBPIXEL_LIMIT=1f/256f" in fixture
+    assert "Math.abs(deliveredDown-requestedDown)<=NATIVE_SUBPIXEL_LIMIT" in fixture and "Math.abs(deliveredMove-requestedMove)<=NATIVE_SUBPIXEL_LIMIT" in fixture
+    assert "progressFromDeliveredDelta(initial,requestedDown,requestedMove,track),.9f" in fixture
+    assert "near(s.timeline.playProgress,expected" in fixture and "near(s.timeline.delegate.play,expected" in fixture
+    assert "near(s.timeline.pressDx,expectedGrab" in fixture and "downDeliveries==1&&s.timeline.moveDeliveries==1" in fixture
     assert "startActivitySync" not in fixture

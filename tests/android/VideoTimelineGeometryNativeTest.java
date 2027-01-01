@@ -11,6 +11,12 @@ import java.util.ArrayList;
 
 public final class VideoTimelineGeometryNativeTest extends Instrumentation {
     int count;
+    final StringBuilder diagnostics=new StringBuilder();
+    // Bound the native input transport error in pixels, never relax progress equality.
+    static final float NATIVE_SUBPIXEL_LIMIT=1f/256f;
+    static float progressFromDeliveredDelta(float initial,float down,float move,float width){
+        return (float)Math.max(0d,Math.min(1d,initial+((double)move-down)/width));
+    }
     void check(boolean yes,String label){if(!yes)throw new AssertionError(label);count++;}
     void near(float actual,float expected,String label){check(Math.abs(actual-expected)<.0001f,label+" actual="+actual+" expected="+expected);}
 
@@ -19,6 +25,8 @@ public final class VideoTimelineGeometryNativeTest extends Instrumentation {
         float progressLeft=.25f,progressRight=.75f,playProgress=.5f,pressDx,maxProgressDiff=1f,minProgressDiff;
         boolean pressedLeft,pressedRight,pressedPlay;
         float drawnLeft,drawnRight,drawnPlay;
+        float deliveredDown=Float.NaN,deliveredMove=Float.NaN;
+        int downDeliveries,moveDeliveries;
         final RectF rect3=new RectF();
         final Paint shadowPaint=new Paint(Paint.ANTI_ALIAS_FLAG),whitePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
         final Listener delegate=new Listener();
@@ -35,6 +43,11 @@ public final class VideoTimelineGeometryNativeTest extends Instrumentation {
         int dp(float v){return (int)Math.ceil(v*getResources().getDisplayMetrics().density);}
         float dpf2(float v){return v*getResources().getDisplayMetrics().density;}
         int narrowFixtureWidth(){return (int)Math.floor(dpf2(12)*2+dp(20))+1;}
+        @Override public boolean dispatchTouchEvent(MotionEvent event){
+            if(event.getActionMasked()==MotionEvent.ACTION_DOWN){deliveredDown=event.getX();downDeliveries++;}
+            if(event.getActionMasked()==MotionEvent.ACTION_MOVE){deliveredMove=event.getX();moveDeliveries++;}
+            return super.dispatchTouchEvent(event);
+        }
         // PRODUCTION_GEOMETRY
         // PRODUCTION_TOUCH
         // PRODUCTION_PLAYHEAD
@@ -112,7 +125,25 @@ public final class VideoTimelineGeometryNativeTest extends Instrumentation {
             check(track>0f&&track<=1.0001f,"native minimum positive track: "+track);
             near(s.pixel(1)-s.pixel(0),track,"narrow native rendered span");
             s.render();near(s.timeline.drawnLeft,s.pixel(.25f),"narrow fractional left boundary");near(s.timeline.drawnRight,s.pixel(.75f),"narrow fractional right boundary");
-            s.timeline.progressLeft=0;s.timeline.progressRight=1;s.render();s.drag(Timeline.TYPE_PROGRESS,s.timeline.drawnPlay,s.pixel(.9f));near(s.timeline.playProgress,.9f,"very narrow valid mapping");});
+            s.timeline.progressLeft=0;s.timeline.progressRight=1;s.render();
+            float initial=s.timeline.playProgress,origin=s.timeline.dpf2(12)+s.timeline.dp(10);
+            float requestedDown=s.timeline.drawnPlay,requestedMove=s.pixel(.9f);
+            near(progressFromDeliveredDelta(initial,requestedDown,requestedMove,track),.9f,"narrow requested renderer mapping");
+            s.drag(Timeline.TYPE_PROGRESS,requestedDown,requestedMove);
+            float deliveredDown=s.timeline.deliveredDown,deliveredMove=s.timeline.deliveredMove;
+            float expectedGrab=deliveredDown-(origin+track*initial);
+            float expected=progressFromDeliveredDelta(initial,deliveredDown,deliveredMove,track);
+            diagnostics.append("narrow track=").append(track).append(" origin=").append(origin)
+                .append(" requestedDown=").append(requestedDown).append(" requestedMove=").append(requestedMove)
+                .append(" deliveredDown=").append(deliveredDown).append(" deliveredMove=").append(deliveredMove)
+                .append(" grab=").append(s.timeline.pressDx).append(" expected=").append(expected)
+                .append(" actual=").append(s.timeline.playProgress).append('\n');
+            check(s.timeline.downDeliveries==1&&s.timeline.moveDeliveries==1,"native narrow input not delivered exactly once");
+            check(Math.abs(deliveredDown-requestedDown)<=NATIVE_SUBPIXEL_LIMIT &&
+                  Math.abs(deliveredMove-requestedMove)<=NATIVE_SUBPIXEL_LIMIT,"native narrow subpixel input mismatch");
+            near(s.timeline.pressDx,expectedGrab,"native narrow grab offset");
+            near(s.timeline.playProgress,expected,"very narrow delivered-input mapping");
+            near(s.timeline.delegate.play,expected,"very narrow delivered-input callback");});
         tryScenario(160,44,s->{s.render();check(!s.touch(MotionEvent.ACTION_DOWN,22)&&s.timeline.delegate.starts.isEmpty(),"zero-width native track accepted touch");});
         tryScenario(160,300,s->{s.render();check(s.touch(MotionEvent.ACTION_DOWN,s.timeline.drawnPlay),"resize drag precondition");s.resize(44);
             check(s.touch(MotionEvent.ACTION_MOVE,22),"active drag lost during narrow resize");check(Float.isNaN(s.timeline.delegate.play)&&s.timeline.playProgress==.5f,"zero-width divide or callback");
@@ -124,7 +155,7 @@ public final class VideoTimelineGeometryNativeTest extends Instrumentation {
     @Override public void onStart(){
         Bundle result=new Bundle();final Throwable[] failure={null};
         runOnMainSync(()->{try{run();}catch(Throwable t){failure[0]=t;}});
-        result.putString("stream",failure[0]==null?count+" Android video timeline geometry checks passed":android.util.Log.getStackTraceString(failure[0]));
+        result.putString("stream",diagnostics.toString()+(failure[0]==null?count+" Android video timeline geometry checks passed":android.util.Log.getStackTraceString(failure[0])));
         finish(failure[0]==null?-1:0,result);
     }
 }
