@@ -156,6 +156,9 @@ jobs:
           if ! timeout 180 python3 tests/run_android_autocheck_chips.py "$serial" "$out/screenshots" | tee "$out/autocheck.log"; then
             failed=1
           fi
+          if ! timeout 180 python3 tests/run_android_player_layout.py "$serial" "$out/screenshots" | tee "$out/player-layout.log"; then
+            failed=1
+          fi
           exit "$failed"
       - name: Upload synthetic UI fixture evidence (not app screenshots)
         if: ${{ always() }}

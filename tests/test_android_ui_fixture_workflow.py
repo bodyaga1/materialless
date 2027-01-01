@@ -59,6 +59,7 @@ def test_fixture_has_only_read_permissions_and_synthetic_artifacts():
     assert "tests/run_android_previews.py" in fixture
     assert "tests/run_android_plugin_slider.py" in fixture
     assert "tests/run_android_autocheck_chips.py" in fixture
+    assert "tests/run_android_player_layout.py" in fixture
     assert "system-images;android-36;google_apis;x86_64" in fixture
     assert "platforms;android-37.0" in fixture
     assert "build-tools;36.0.0" in fixture
