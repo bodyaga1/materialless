@@ -3813,6 +3813,14 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
+            if ((event.getActionMasked() == MotionEvent.ACTION_CANCEL || progress < 1f)
+                    && videoPlayerSeekbar.cancelDrag()) {
+                needShowOnReady = false;
+                showVideoSeekPreviewPosition(false);
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                videoPlayerSeekbarView.invalidate();
+                return true;
+            }
             if (progress < 1f) {
                 return false;
             }

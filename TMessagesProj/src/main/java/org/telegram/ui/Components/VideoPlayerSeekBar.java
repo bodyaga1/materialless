@@ -55,6 +55,7 @@ public class VideoPlayerSeekBar {
     private int thumbDX = 0;
     private boolean pressed = false;
     private boolean pressedDelayed = false;
+    private float dragRestoreProgress;
     private int width;
     private int height;
     private SeekBarDelegate delegate;
@@ -120,6 +121,7 @@ public class VideoPlayerSeekBar {
             }
             int additionWidth = (height - thumbWidth) / 2;
             if (x >= -additionWidth && x <= width + additionWidth && y >= 0 && y <= height) {
+                dragRestoreProgress = getProgress();
                 if (!(thumbX - additionWidth <= x && x <= thumbX + thumbWidth + additionWidth)) {
                     thumbX = (int) x - thumbWidth / 2;
                     if (thumbX < 0) {
@@ -161,6 +163,20 @@ public class VideoPlayerSeekBar {
         return false;
     }
 
+    /** Cancel ordinary viewer scrubbing without committing the preview position. */
+    public boolean cancelDrag() {
+        if (!pressed) return false;
+        pressed = pressedDelayed = false;
+        progress = dragRestoreProgress;
+        thumbX = Math.round(Math.max(0, width - thumbWidth) * progress);
+        draggingThumbX = fromThumbX = thumbX;
+        animatedThumbX = thumbX;
+        animateThumbProgress = 1f;
+        animateThumbLoopBackProgress.set(0f, true);
+        loopBackWasThumbX = thumbX;
+        return true;
+    }
+
     public void setColors(int background, int cache, int progress, int circle, int selected, int smallLineColor) {
         backgroundColor = background;
         cacheColor = cache;
@@ -172,6 +188,7 @@ public class VideoPlayerSeekBar {
 
     public void setProgress(float progress, boolean animated) {
         progress = Float.isFinite(progress) ? Math.max(0f, Math.min(1f, progress)) : 0f;
+        if (pressed) dragRestoreProgress = progress;
         if (Math.abs(this.progress - 1f) < 0.04f && Math.abs(progress) < 0.04f) {
             animateThumbLoopBackProgress.set(1, true);
             loopBackWasThumbX = thumbX;
