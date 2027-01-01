@@ -146,8 +146,8 @@ class RecyclerListView extends RecyclerView {
     boolean isInsideForcedSection(int position){return position==42;}
     boolean setSegmentedSectionRect(View child,RectF rect){return true;}
     int getSettingsRowSurface(View child,int surface){return surface;}
-    float getSegmentedSectionTopRadius(View child,RectF rect){return 6;}
-    float getSegmentedSectionBottomRadius(View child,RectF rect){return 26;}
+    final float[] segmentRadii=new float[8];
+    void resolveSegmentedSectionRadii(View child,RectF rect){segmentRadii[0]=6;segmentRadii[4]=26;}
     void drawSegmentedRowSurface(Canvas c,RectF rect,float top,float bottom,float alpha,int materialColor){c.events.add("surface");}
     // LIST_METHODS
     static void expect(boolean v,String m){if(!v)throw new AssertionError(m);}

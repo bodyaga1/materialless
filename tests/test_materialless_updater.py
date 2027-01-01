@@ -561,6 +561,9 @@ public class SaveHeaderTest {
         harness = harness.replace("// PRODUCTION_ACCOUNT", "\n".join(java_block(fragment, sig) for sig in (
             "public void setCurrentAccount(int account)", "public int getCurrentAccount()",
         )))
+        msl = (JAVA / "app/exteraless/settingslist/MslConfig.java").read_text(encoding="utf-8")
+        harness = harness.replace("// MSL_KEYS", "\n".join(
+            re.findall(r'public static final String (?:KEY_\w+|DEBLOAT_\w+) = "[^"]+";', msl)))
         for marker, name in (("DOCK", "FloatingDockSettingsActivity"), ("LIST", "MaterialSettingsListActivity")):
             source = (JAVA / f"app/exteraless/settings/{name}.java").read_text(encoding="utf-8")
             start = source.index("    public void addSearchResults(")

@@ -4315,22 +4315,18 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         return rect.bottom >= rect.top;
     }
 
-    private float getSegmentedSectionTopRadius(View child, RectF rect) {
+    private void resolveSegmentedSectionRadii(View child, RectF rect) {
         final boolean above = hasSegmentedSectionNeighbor(child, -1);
         final boolean below = hasSegmentedSectionNeighbor(child, 1);
+        final float topRadius, bottomRadius;
         if (!above && !below && isRoundSectionView(child)) {
-            return getSingleSectionRadius(rect);
+            topRadius = bottomRadius = getSingleSectionRadius(rect);
+        } else {
+            topRadius = above ? segmentInnerRadius() : sectionRadius;
+            bottomRadius = below ? segmentInnerRadius() : sectionRadius;
         }
-        return above ? segmentInnerRadius() : sectionRadius;
-    }
-
-    private float getSegmentedSectionBottomRadius(View child, RectF rect) {
-        final boolean above = hasSegmentedSectionNeighbor(child, -1);
-        final boolean below = hasSegmentedSectionNeighbor(child, 1);
-        if (!above && !below && isRoundSectionView(child)) {
-            return getSingleSectionRadius(rect);
-        }
-        return below ? segmentInnerRadius() : sectionRadius;
+        segmentRadii[0] = segmentRadii[1] = segmentRadii[2] = segmentRadii[3] = topRadius;
+        segmentRadii[4] = segmentRadii[5] = segmentRadii[6] = segmentRadii[7] = bottomRadius;
     }
 
     private void drawSegmentedSectionBackground(Canvas canvas, View child) {
@@ -4339,9 +4335,9 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         app.exteraless.appearance.ScrollMotion.Frame frame = scrollAppearance(child);
         int materialColor = materialSettings ? getSettingsRowSurface(child, settingsPalette().surface) : 0;
         if (frame == null && !settingsPressBounces.containsKey(child)) {
+            resolveSegmentedSectionRadii(child, AndroidUtilities.rectTmp);
             drawSegmentedRowSurface(canvas, AndroidUtilities.rectTmp,
-                    getSegmentedSectionTopRadius(child, AndroidUtilities.rectTmp),
-                    getSegmentedSectionBottomRadius(child, AndroidUtilities.rectTmp), child.getAlpha(), materialColor);
+                    segmentRadii[0], segmentRadii[4], child.getAlpha(), materialColor);
             return;
         }
         if (frame != null && frame.alpha <= 0f) return;
@@ -4349,9 +4345,9 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         try {
             if (frame != null) transformScrollAppearance(canvas, child, frame);
             transformSettingsPress(canvas, child);
+            resolveSegmentedSectionRadii(child, AndroidUtilities.rectTmp);
             drawSegmentedRowSurface(canvas, AndroidUtilities.rectTmp,
-                    getSegmentedSectionTopRadius(child, AndroidUtilities.rectTmp),
-                    getSegmentedSectionBottomRadius(child, AndroidUtilities.rectTmp),
+                    segmentRadii[0], segmentRadii[4],
                     child.getAlpha() * (frame == null ? 1f : frame.alpha), materialColor);
         } finally {
             canvas.restoreToCount(saved);
@@ -4387,10 +4383,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
     private void clipChildWithSegmentedSection(Canvas canvas, View child) {
         if (!setSegmentedSectionRect(child, AndroidUtilities.rectTmp)) return;
-        final float topRadius = getSegmentedSectionTopRadius(child, AndroidUtilities.rectTmp);
-        final float bottomRadius = getSegmentedSectionBottomRadius(child, AndroidUtilities.rectTmp);
-        segmentRadii[0] = segmentRadii[1] = segmentRadii[2] = segmentRadii[3] = topRadius;
-        segmentRadii[4] = segmentRadii[5] = segmentRadii[6] = segmentRadii[7] = bottomRadius;
+        resolveSegmentedSectionRadii(child, AndroidUtilities.rectTmp);
         clipPath.rewind();
         clipPath.addRoundRect(AndroidUtilities.rectTmp, segmentRadii, Path.Direction.CW);
         canvas.clipPath(clipPath);

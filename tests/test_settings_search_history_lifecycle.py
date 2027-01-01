@@ -206,7 +206,7 @@ class HistoryProbe {
         self.assertIn("data.writeInt32(1);", writer)
         self.assertIn("data.writeInt32(guid);", writer)
         reader = java_block(source, "private void updateSearchArray()")
-        self.assertIn("resultHashMap.get(data.readInt32(false))", reader)
+        self.assertIn("resultHashMap.get(SettingsHelper.normalizeLegacySearchGuid(data.readInt32(false)))", reader)
         self.assertIn('getStringSet("settingsSearchRecent2", null)', reader)
 
 

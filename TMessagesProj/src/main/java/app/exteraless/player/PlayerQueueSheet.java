@@ -40,7 +40,6 @@ import org.telegram.ui.Components.RecyclerListView;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Locale;
 
 public class PlayerQueueSheet extends BottomSheet implements NotificationCenter.NotificationCenterDelegate {
 
@@ -447,6 +446,7 @@ public class PlayerQueueSheet extends BottomSheet implements NotificationCenter.
     private class Row extends FrameLayout {
 
         private final CoverImage cover;
+        private final LinearLayout texts;
         private final TextView title;
         private final TextView artist;
         private final TextView duration;
@@ -465,7 +465,7 @@ public class PlayerQueueSheet extends BottomSheet implements NotificationCenter.
             cover.setRadius(dp(14));
             cover.setColors(colors.primaryContainer, colors.onPrimaryContainer);
             addView(cover, LayoutHelper.createFrame(52, 52, Gravity.LEFT | Gravity.CENTER_VERTICAL));
-            LinearLayout texts = new LinearLayout(context);
+            texts = new LinearLayout(context);
             texts.setOrientation(LinearLayout.VERTICAL);
             title = new TextView(context);
             title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
@@ -503,6 +503,19 @@ public class PlayerQueueSheet extends BottomSheet implements NotificationCenter.
             addView(handle, LayoutHelper.createFrame(22, 22, Gravity.RIGHT | Gravity.CENTER_VERTICAL));
         }
 
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            LayoutParams params = (LayoutParams) texts.getLayoutParams();
+            int rightMargin = dp(88);
+            if (duration.getVisibility() != GONE) {
+                int durationWidth = (int) Math.ceil(duration.getPaint().measureText(duration.getText().toString()))
+                        + duration.getCompoundPaddingLeft() + duration.getCompoundPaddingRight();
+                rightMargin = Math.max(rightMargin, ((LayoutParams) duration.getLayoutParams()).rightMargin + durationWidth);
+            }
+            params.rightMargin = rightMargin;
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        }
+
         void setDragging(boolean value) {
             draggingRow = value;
             setElevation(value ? dp(4) : 0);
@@ -518,7 +531,7 @@ public class PlayerQueueSheet extends BottomSheet implements NotificationCenter.
             title.setText(mo.getMusicTitle());
             artist.setText(mo.getMusicAuthor());
             int d = (int) Math.round(mo.getDuration());
-            duration.setText(String.format(Locale.US, "%d:%02d", d / 60, d % 60));
+            duration.setText(AndroidUtilities.formatShortDuration(d));
             updateState();
         }
 

@@ -98,9 +98,13 @@ public class SettingsLinkLifecycleTest {
         // NAVIGATION
     }
     static class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
-        static final int SCREEN_HIDING = 3;
+        static final int SCREEN_CHATS = 0, SCREEN_HIDING = 3;
         final int screen = SCREEN_HIDING;
         boolean hideAiExpanded, hideSettingsExpanded, hideReactionsExpanded, premiumElementsExpanded;
+        boolean repliesExpanded, unlimitedExpanded, quickTransitionExpanded;
+        // The link lifecycle probe uses visible rows, not legacy search indexing.
+        private boolean legacySearchRows;
+        protected final boolean legacySearchOrder() { return legacySearchRows; }
         final boolean premium;
         OpenExteraChatsActivity(boolean premium) { this.premium = premium; userConfig.premium=premium; updateRows(); }
         @Override protected void updateRows() {

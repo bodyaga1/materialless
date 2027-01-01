@@ -71,7 +71,11 @@ public class SettingsSearchNavigationTest {
         // DOCK_LIFECYCLE_PRODUCTION
         // PRODUCTION_DOCK
     }
+    static class MslConfig {
+        // MSL_KEYS
+    }
     static class MaterialSettingsListActivity extends SearchScreen {
+        @Override void buildRows(){rows.clear();rows.add(new Row(0,"Header"));rows.add(new Row(T_SWITCH,"Dividers",MslConfig.KEY_DIVIDERS));rows.add(new Row(T_VALUE,"Style","style"));}
         // PRODUCTION_LIST
     }
     static void verifyLegacyList(SearchScreen screen,ArrayList<SettingsSearchResult> results) {

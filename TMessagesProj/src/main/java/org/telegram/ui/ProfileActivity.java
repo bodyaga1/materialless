@@ -17384,7 +17384,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             result.num = num;
                             recentSearches.add(result);
                         } else if (type == 1 && data.remaining() == 4) {
-                            SearchResult result = resultHashMap.get(data.readInt32(false));
+                            SearchResult result = resultHashMap.get(SettingsHelper.normalizeLegacySearchGuid(data.readInt32(false)));
                             if (result != null) {
                                 if (recentSearches.contains(result)) {
                                     result.num = Math.min(result.num, num);

@@ -599,10 +599,17 @@ public class SettingsHelper {
     public static boolean isAmbiguousLegacySearchGuid(int guid) {
         // Native search rows sharing IDs moved to the reserved 0x8D13 namespace.
         if (guid == 121 || guid == 122 || guid == 326) return true;
+        // Expressive omits the regroup row, shifting these nine Settings List IDs.
+        if ((guid >= 31002 && guid <= 31004) || (guid >= 31011 && guid <= 31016)) return true;
         // Both screens used 25000 + row position. Only these four positions
         // had a single meaning for every Pill Stack layout.
         return guid >= 25000 && guid < 26000
                 && guid != 25000 && guid != 25001 && guid != 25003 && guid != 25004;
+    }
+
+    public static int normalizeLegacySearchGuid(int guid) {
+        // Both old Settings List positions represented the same order editor.
+        return guid == 31007 ? 31008 : guid;
     }
 
     public static ArrayList<SettingsSearchResult> onCreateSearchArray(Callback callback) {
@@ -668,6 +675,8 @@ public class SettingsHelper {
             }
         }
 
+        addNestedChatSearchRows(items, callback, e_title);
+
         items.add(new SettingsSearchResult(29900, FloatingDockConfig.tr("Обновления", "Updates"), m_title,
                 m_title, R.drawable.msg_download, () -> callback.presentFragment(new MateriallessUpdateActivity())));
         items.add(new SettingsSearchResult(29901, FloatingDockConfig.tr("О приложении", "About"), m_title,
@@ -719,6 +728,26 @@ public class SettingsHelper {
         }
         return items;
     }
+    private static void addNestedChatSearchRows(ArrayList<SettingsSearchResult> items, Callback callback, String section) {
+        addNestedChatSearchRow(items, callback, section, 0x8D150001, R.string.OEChatsSearchReplyColors, "replyColors");
+        addNestedChatSearchRow(items, callback, section, 0x8D150002, R.string.OEChatsSearchReplyEmoji, "replyEmoji");
+        addNestedChatSearchRow(items, callback, section, 0x8D150003, R.string.OEChatsSearchReplyBackground, "replyBackground");
+        addNestedChatSearchRow(items, callback, section, 0x8D150004, R.string.OEChatsSearchUnlimitedStickers, "unlimitedRecentStickersOption");
+        addNestedChatSearchRow(items, callback, section, 0x8D150005, R.string.OEChatsSearchUnlimitedGifs, "unlimitedSavedGifsOption");
+        addNestedChatSearchRow(items, callback, section, 0x8D150006, R.string.OEChatsSearchQuickTransitionChannels, "quickSwipeChannels");
+        addNestedChatSearchRow(items, callback, section, 0x8D150007, R.string.OEChatsSearchQuickTransitionTopics, "quickSwipeTopics");
+    }
+
+    private static void addNestedChatSearchRow(ArrayList<SettingsSearchResult> items, Callback callback,
+                                               String section, int guid, int titleRes, String key) {
+        items.add(new SettingsSearchResult(guid, getString(titleRes), section,
+                getString(R.string.OpenExteraChats), R.drawable.msg_discussion, () -> {
+            OpenExteraChatsActivity target = new OpenExteraChatsActivity();
+            callback.presentFragment(target);
+            AndroidUtilities.runOnUIThread(() -> target.scrollToRow(key, null));
+        }));
+    }
+
     private static final Pattern LOCAL_SETTINGS_LINK = Pattern.compile(
             "(?<![\\p{Alnum}_@/])https://materialless/materialless(?:/[A-Za-z0-9_]+)?\\?r=[A-Za-z0-9._%~!()*'-]+(?:&v=[A-Za-z0-9._%~!()*'-]*)?",
             Pattern.CASE_INSENSITIVE);

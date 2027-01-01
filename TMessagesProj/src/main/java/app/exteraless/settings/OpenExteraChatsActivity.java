@@ -425,6 +425,13 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
 
     @Override
     protected List<CollapsibleGroup> collapsibleGroups() {
+        // These child routes are indexed separately with stable IDs. Do not shift the legacy row map.
+        if (screen == SCREEN_CHATS && !legacySearchOrder()) {
+            return Arrays.asList(
+                    new CollapsibleGroup(() -> repliesExpanded, expanded -> repliesExpanded = expanded),
+                    new CollapsibleGroup(() -> unlimitedExpanded, expanded -> unlimitedExpanded = expanded),
+                    new CollapsibleGroup(() -> quickTransitionExpanded, expanded -> quickTransitionExpanded = expanded));
+        }
         if (screen != SCREEN_HIDING) {
             return super.collapsibleGroups();
         }
@@ -504,8 +511,8 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         lockedEmojiAsStickerRow = addRow(NaConfig.INSTANCE.getSendLockedCustomEmojiAsSticker().getKey());
         unlimitedGroupRow = addRow("unlimited", "unlimitedRecentStickers");
         if (unlimitedExpanded) {
-            unlimitedStickersRow = addRow();
-            unlimitedGifsRow = addRow();
+            unlimitedStickersRow = legacySearchOrder() ? addRow() : addRow("unlimitedRecentStickersOption");
+            unlimitedGifsRow = legacySearchOrder() ? addRow() : addRow("unlimitedSavedGifsOption");
         } else {
             unlimitedStickersRow = unlimitedGifsRow = -1;
         }
@@ -540,8 +547,8 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         chatsHeaderRow = addRow("chatsHeader");
         quickTransitionGroupRow = addRow("quickTransition");
         if (quickTransitionExpanded) {
-            quickTransitionChannelsRow = addRow();
-            quickTransitionTopicsRow = addRow();
+            quickTransitionChannelsRow = legacySearchOrder() ? addRow() : addRow("quickSwipeChannels");
+            quickTransitionTopicsRow = legacySearchOrder() ? addRow() : addRow("quickSwipeTopics");
         } else {
             quickTransitionChannelsRow = quickTransitionTopicsRow = -1;
         }
@@ -572,9 +579,9 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
     private void addReplyAppearanceRows() {
         repliesGroupRow = addRow("replies");
         if (repliesExpanded) {
-            replyColorsRow = addRow();
-            replyEmojiRow = addRow();
-            replyBackgroundRow = addRow();
+            replyColorsRow = legacySearchOrder() ? addRow() : addRow("replyColors");
+            replyEmojiRow = legacySearchOrder() ? addRow() : addRow("replyEmoji");
+            replyBackgroundRow = legacySearchOrder() ? addRow() : addRow("replyBackground");
         } else {
             replyColorsRow = replyEmojiRow = replyBackgroundRow = -1;
         }

@@ -155,18 +155,29 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         return usesDockPager() ? dockPagerKeys().indexOf(key) : fallback;
     }
 
+    // The local snapshot is shared by one update of all the tabs, never cached across updates.
+    private java.util.List<String> dockPageSnapshot() {
+        if (!MainTabsUiHelper.isFloatingDock()) return null;
+        java.util.List<String> pages = dockPagerKeys();
+        return pages.contains("chats") ? pages : null;
+    }
+
     private int indexToPosition(int index) {
-        if (usesDockPager()) return dockPagerKeys().indexOf(DOCK_KEYS[index]);
+        return indexToPosition(index, dockPageSnapshot());
+    }
+
+    private int indexToPosition(int index, java.util.List<String> dockPages) {
+        if (dockPages != null) return dockPages.indexOf(DOCK_KEYS[index]);
         if (index == INDEX_CHATS) {
-            return getPositionChats();
+            return MainTabsHelper.getChatsPosition();
         } else if (index == INDEX_CONTACTS) {
-            return MainTabsHelper.isContactsTabHidden() || isFeedTabEnabled() ? -1 : getPositionContacts();
+            return MainTabsHelper.isContactsTabHidden() || isFeedTabEnabled() ? -1 : MainTabsHelper.getContactsPosition();
         } else if (index == INDEX_FEED) {
-            return isFeedTabEnabled() ? getPositionContacts() : -1;
+            return isFeedTabEnabled() ? MainTabsHelper.getContactsPosition() : -1;
         } else if (index == INDEX_PROFILE) {
-            return getPositionProfile();
+            return MainTabsHelper.getProfilePosition();
         } else {
-            return getPositionCallsOrSettings();
+            return MainTabsHelper.getCallsOrSettingsPosition();
         }
     }
 
@@ -1271,9 +1282,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     public GlassTabView[] tabs;
 
     public void selectTab(int position, boolean animated) {
+        final java.util.List<String> dockPages = dockPageSnapshot();
         for (int a = 0; a < tabs.length; a++) {
             GlassTabView tab = tabs[a];
-            tab.setSelected(indexToPosition(a) == position, animated);
+            tab.setSelected(indexToPosition(a, dockPages) == position, animated);
         }
         if (dockView != null) {
             dockView.onStockChanged();
@@ -1282,8 +1294,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     public void setGestureSelectedOverride(float animatedPosition, boolean allow) {
+        final java.util.List<String> dockPages = dockPageSnapshot();
         for (int index = 0; index < tabs.length; index++) {
-            final int position = indexToPosition(index);
+            final int position = indexToPosition(index, dockPages);
             final float visibility = Math.max(0, 1f - Math.abs(position - animatedPosition));
             tabs[index].setGestureSelectedOverride(visibility, allow);
         }
@@ -1906,7 +1919,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private void blur3_updateFadeColors() {
-        iBlur3SourceColor.setColor(getEstBackgroundColor());
+        final int color = getEstBackgroundColor();
+        if (iBlur3SourceColor.getColor() == color) {
+            return;
+        }
+        iBlur3SourceColor.setColor(color);
         if (fadeView != null) {
             fadeView.invalidate();
         }

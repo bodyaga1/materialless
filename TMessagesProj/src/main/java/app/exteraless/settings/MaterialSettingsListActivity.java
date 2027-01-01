@@ -136,11 +136,35 @@ public class MaterialSettingsListActivity extends BaseFragment {
         buildRows();
         for (int i = 0; i < rows.size(); i++) {
             Row row = rows.get(i);
-            if (row.type != T_SWITCH && row.type != T_VALUE && row.type != T_ORDER) continue;
+            // Preserve only unambiguous old IDs; new row keys use the reserved 0x8D14 namespace.
+            final int guid;
+            if (row.type == T_ORDER && row.key == null) {
+                guid = 31008;
+            } else if (row.type == T_VALUE && "style".equals(row.key)) {
+                guid = 31001;
+            } else if (row.type == T_SWITCH && row.key != null) {
+                guid = switch (row.key) {
+                    case MslConfig.KEY_REGROUP -> 0x8D140001;
+                    case MslConfig.KEY_DIVIDERS -> 0x8D140002;
+                    case MslConfig.KEY_DIVIDERS_FROM_TEXT -> 0x8D140003;
+                    case MslConfig.KEY_CHANGELOG_BUTTON -> 31005;
+                    case MslConfig.DEBLOAT_PREMIUM -> 31010;
+                    case MslConfig.DEBLOAT_STARS -> 0x8D140004;
+                    case MslConfig.DEBLOAT_TON -> 0x8D140005;
+                    case MslConfig.DEBLOAT_WALLET -> 0x8D140006;
+                    case MslConfig.DEBLOAT_BUSINESS -> 0x8D140007;
+                    case MslConfig.DEBLOAT_GIFT -> 0x8D140008;
+                    case MslConfig.DEBLOAT_HELP -> 31017;
+                    default -> Integer.MIN_VALUE;
+                };
+                if (guid == Integer.MIN_VALUE) continue;
+            } else {
+                continue;
+            }
             final String rowKey = row.key;
             final int rowType = row.type;
             String title = row.type == T_ORDER ? tr("Порядок кнопок", "Items order") : row.title;
-            results.add(new tw.nekomimi.nekogram.helpers.SettingsSearchResult(31000 + i,
+            results.add(new tw.nekomimi.nekogram.helpers.SettingsSearchResult(guid,
                     title, "materialless", tr("Список настроек", "Settings list"), R.drawable.msg_reorder, () -> {
                 resetFragment();
                 callback.presentFragment(this);

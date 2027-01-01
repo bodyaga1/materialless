@@ -207,4 +207,11 @@
     <string name="OEChatsPinnedHashtagsInstructions">Enter one hashtag per line, up to %1$d. Suggestions follow this order and are only saved on this device for this account.</string>
     <string name="OEChatsPinnedHashtagsExample">#Notes</string>
     <string name="OEChatsPinnedHashtagsInvalid">Use one valid hashtag per line and stay within the limit. A hashtag needs at least one letter.</string>
+    <string name="OEChatsSearchReplyColors">Reply background colors</string>
+    <string name="OEChatsSearchReplyEmoji">Reply emoji</string>
+    <string name="OEChatsSearchReplyBackground">Reply background decoration</string>
+    <string name="OEChatsSearchUnlimitedStickers">Recent and favorite sticker limits</string>
+    <string name="OEChatsSearchUnlimitedGifs">Unlimited saved GIFs</string>
+    <string name="OEChatsSearchQuickTransitionChannels">Quick swipe transition in channels</string>
+    <string name="OEChatsSearchQuickTransitionTopics">Quick swipe transition in topics</string>
 </resources>

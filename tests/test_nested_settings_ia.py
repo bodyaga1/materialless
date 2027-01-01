@@ -166,6 +166,55 @@ class NestedIaProbe {
             expect(page.rowMap.containsKey("doubleTapReaction")==reaction&&page.rowMap.get("DeleteChatForBothSides").equals(page.rowMap.get("deleteChatForBothSides")),"chat setting aliases or reaction gate changed");
         }
     }
+
+    static final String[] CHILDREN={"replyColors","replyEmoji","replyBackground",
+        "unlimitedRecentStickersOption","unlimitedSavedGifsOption","quickSwipeChannels","quickSwipeTopics"};
+    static int childGroup(int i){return i<3?1:i<5?2:4;}
+    static List<String> chatsLegacy(boolean reaction,int expanded){
+        var old=chatsLegacy(reaction);
+        if((expanded&1)!=0)old.addAll(old.indexOf("replies")+1,Arrays.asList(null,null,null));
+        if((expanded&2)!=0)old.addAll(old.indexOf("unlimited")+1,Arrays.asList(null,null));
+        if((expanded&4)!=0)old.addAll(old.indexOf("quickTransition")+1,Arrays.asList(null,null));
+        return old;
+    }
+    static int expansionBits(OpenExteraChatsActivity page){
+        return (page.repliesExpanded?1:0)|(page.unlimitedExpanded?2:0)|(page.quickTransitionExpanded?4:0);
+    }
+    static void verifyChildPositions(OpenExteraChatsActivity page,int mask){
+        int[] actual={page.replyColorsRow,page.replyEmojiRow,page.replyBackgroundRow,
+            page.unlimitedStickersRow,page.unlimitedGifsRow,page.quickTransitionChannelsRow,page.quickTransitionTopicsRow};
+        for(int i=0;i<CHILDREN.length;i++){
+            boolean visible=(mask&childGroup(i))!=0;
+            expect(page.rowMap.containsKey(CHILDREN[i])==visible,"wrong visibility for nested search route "+CHILDREN[i]);
+            if(visible) expect(page.rowMap.get(CHILDREN[i])==actual[i]&&actual[i]>=0,
+                "nested route points to wrong setting "+CHILDREN[i]);
+        }
+        expect(page.rowMap.get("unlimitedRecentStickers").equals(page.rowMap.get("unlimited")),
+            "legacy parent alias was reassigned to child");
+    }
+    static void checkNestedChatDiscovery(){
+        for(boolean reaction:new boolean[]{false,true})for(int initial=0;initial<8;initial++)
+                for(int target=0;target<CHILDREN.length;target++){
+            NaConfig.INSTANCE.incoming.value=reaction?5:0;
+            var page=new OpenExteraChatsActivity();
+            page.repliesExpanded=(initial&1)!=0;
+            page.unlimitedExpanded=(initial&2)!=0;
+            page.quickTransitionExpanded=(initial&4)!=0;
+            page.updateRows();
+            verifyChildPositions(page,initial);
+            checkSearch(page,chatsLegacy(reaction,initial),"nested search before navigation");
+            String key=CHILDREN[target].toUpperCase(Locale.ROOT);
+            if(page.resolveRowKey(key)==null)expect(page.expandGroupFor(key),"child route unavailable: "+key);
+            expect(CHILDREN[target].equals(page.resolveRowKey(key)),"child route not case-insensitively resolved");
+            int expected=initial|childGroup(target);
+            expect(expansionBits(page)==expected,"unrelated group expanded/closed");
+            verifyChildPositions(page,expected);
+            checkSearch(page,chatsLegacy(reaction,expected),"nested search after navigation");
+            expect(expansionBits(page)==expected,"search indexing changed expansion");
+            expect(!page.expandGroupFor("unknownNestedSetting"),"unknown key opened a group");
+            expect(expansionBits(page)==expected,"unknown key changed group state");
+        }
+    }
     static void checkOther(){
         for(boolean separate:new boolean[]{false,true}){
             BuiltInFeatures.separate=separate;var page=new OpenExteraOtherActivity();page.updateRows();
@@ -176,7 +225,7 @@ class NestedIaProbe {
             expect(page.rowMap.containsKey("ayuMoments")==!separate,"Ayu visibility changed");
         }
     }
-    public static void main(String[] args){checkAppearance();checkGeneral();checkChats();checkOther();}
+    public static void main(String[] args){checkAppearance();checkGeneral();checkChats();checkNestedChatDiscovery();checkOther();}
 }
 '''
     code = harness.replace('// ADDROWS', add_rows).replace('// SEARCH', search).replace('// LEGACY', legacy)
@@ -223,3 +272,28 @@ def test_nested_menu_section_headers_and_footer_bindings():
             assert strings.get(key), f'{locale}: missing {key}'
         assert strings['OEGeneralDiagnosticsHeader'] != 'Google'
         assert 'Telegram' in strings['OEGeneralDeleteAccount']
+
+def test_nested_chat_search_titles_are_specific_and_localized():
+    resources = JAVA.parent / 'res'
+    keys = ('ReplyColors', 'ReplyEmoji', 'ReplyBackground', 'UnlimitedStickers', 'UnlimitedGifs',
+            'QuickTransitionChannels', 'QuickTransitionTopics')
+    # SearchAdapter matches each query word inside the localized title, not its breadcrumb.
+    query_words = {
+        'values': ('background colors', 'reply emoji', 'reply background decoration',
+                   'recent favorite sticker', 'saved gifs', 'swipe channels', 'swipe topics'),
+        'values-ru-rRU': ('цветной фон ответов', 'эмодзи ответах', 'подложка ответов',
+                         'лимиты недавних избранных стикеров', 'сохранённые gif',
+                         'свайп каналах', 'свайп темах'),
+    }
+    helper = (JAVA / 'tw/nekomimi/nekogram/helpers/SettingsHelper.java').read_text()
+    for locale, queries in query_words.items():
+        path = resources / locale / 'strings_oe_chats.xml'
+        values = {node.attrib['name']: node.text for node in ElementTree.parse(path).findall('string')}
+        titles = []
+        for suffix, query in zip(keys, queries):
+            key = 'OEChatsSearch' + suffix
+            assert key in values and values[key], f'{locale}: missing {key}'
+            assert f'R.string.{key}' in helper
+            assert all(word in values[key].lower() for word in query.split()), f'{locale}: vague search title {values[key]}'
+            titles.append(values[key])
+        assert len(set(titles)) == len(keys)

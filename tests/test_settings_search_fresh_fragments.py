@@ -50,7 +50,7 @@ class SettingsSearchFreshProbe {
         HashMap<Integer,String> getRowMapReverse(){return new HashMap<>(Map.of(1,"target"));}
     }
     static class OpenExteraChatsActivity extends BaseNekoSettingsActivity {
-        static final int SCREEN_MENUS=1,SCREEN_MEDIA=2,SCREEN_HIDING=3;
+        static final int SCREEN_CHATS=0,SCREEN_MENUS=1,SCREEN_MEDIA=2,SCREEN_HIDING=3;
         final int screen;
         OpenExteraChatsActivity(){this(0);}
         OpenExteraChatsActivity(int screen){this.screen=screen;}
@@ -87,8 +87,10 @@ class SettingsSearchFreshProbe {
         static void flush(){while(!queue.isEmpty())queue.remove(0).run();}
     }
     static class R {
-        static class string {static int OpenExtera=1, OEAppearanceTitle=2, OEAppearanceUseSystemEmoji=3,EmojiSets=4,Language=5;}
-        static class drawable {static int msg_download=1,msg_info=2,msg_reorder=3,msg_list=4,msg_emoji_smiles=5;}
+        static class string {static int OpenExtera=1, OEAppearanceTitle=2, OEAppearanceUseSystemEmoji=3,EmojiSets=4,Language=5,OpenExteraChats=6,
+            OEChatsSearchReplyColors=7,OEChatsSearchReplyEmoji=8,OEChatsSearchReplyBackground=9,
+            OEChatsSearchUnlimitedStickers=10,OEChatsSearchUnlimitedGifs=11,OEChatsSearchQuickTransitionChannels=12,OEChatsSearchQuickTransitionTopics=13;}
+        static class drawable {static int msg_download=1,msg_info=2,msg_reorder=3,msg_list=4,msg_emoji_smiles=5,msg_discussion=6;}
     }
     static String getString(int n){return "text"+n;}
     static class FloatingDockConfig {static String tr(String ru,String en){return en;}}
@@ -133,6 +135,26 @@ class SettingsSearchFreshProbe {
         var reindexed=onCreateSearchArray(fragment->AndroidUtilities.runOnUIThread(()->presented.add(fragment)));
         expect(hidden.guid==findRow(reindexed,"PillStackSettingsActivity","hiddenPills").guid,"real factory changed history identity after a row position moved");
         expect("activePills".equals(open(pill).scrolled)&&"OEGlyphNewMessage".equals(open(glyph).scrolled),"stable IDs changed search destination");
+
+        String[] keys={"replyColors","replyEmoji","replyBackground","unlimitedRecentStickersOption",
+            "unlimitedSavedGifsOption","quickSwipeChannels","quickSwipeTopics"};
+        int[] titleIds={R.string.OEChatsSearchReplyColors,R.string.OEChatsSearchReplyEmoji,R.string.OEChatsSearchReplyBackground,
+            R.string.OEChatsSearchUnlimitedStickers,R.string.OEChatsSearchUnlimitedGifs,
+            R.string.OEChatsSearchQuickTransitionChannels,R.string.OEChatsSearchQuickTransitionTopics};
+        HashSet<Integer> nestedIds=new HashSet<>();
+        for(int i=0;i<keys.length;i++){
+            final int stable=0x8D150001+i;
+            var matches=results.stream().filter(r->r.guid==stable).toList();
+            expect(matches.size()==1,"missing or duplicate nested chat result "+keys[i]);
+            var row=matches.getFirst();
+            expect(nestedIds.add(row.guid)&&!isAmbiguousLegacySearchGuid(row.guid),"new nested id is not stable");
+            expect(row.searchTitle.equals(getString(titleIds[i]))&&row.path2.equals(getString(R.string.OpenExteraChats)),"nested title or breadcrumb lost");
+            provider=2;var first=(OpenExteraChatsActivity)open(row);
+            expect(first.screen==OpenExteraChatsActivity.SCREEN_CHATS&&keys[i].equals(first.scrolled)&&first.preferenceAtConstruction==2,"wrong nested target");
+            first.finished=true;provider=3;var second=(OpenExteraChatsActivity)open(row);
+            expect(first!=second&&keys[i].equals(second.scrolled)&&second.preferenceAtConstruction==3,"nested route retained stale screen");
+            expect(reindexed.stream().filter(r->r.guid==stable).count()==1,"nested id moved after reindexing");
+        }
         verify(find(results,"Translator"),NekoTranslatorSettingsActivity.class);
         verify(find(results,"OpenExteraAppearanceActivity"),OpenExteraAppearanceActivity.class);
         var menus=(OpenExteraChatsActivity)open(find(results,"Chats1"));

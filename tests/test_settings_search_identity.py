@@ -23,7 +23,21 @@ def identity_methods():
     fields = "\n".join(re.findall(r"private static final int (?:SEARCH_GUID_UNMAPPED|PILL_STACK_HISTORY_V1|GLYPH_HISTORY_V1)\s*=\s*[^;]+;", source))
     return fields + "\n" + "\n".join(java_block(source, name) for name in (
         "private static int stableSettingsSearchGuid(", "public static boolean isAmbiguousLegacySearchGuid(",
+        "public static int normalizeLegacySearchGuid(",
     ))
+
+
+def material_list_methods():
+    source = (JAVA / "app/exteraless/settings/MaterialSettingsListActivity.java").read_text()
+    config = (JAVA / "app/exteraless/settingslist/MslConfig.java").read_text()
+    fields = "\n".join(re.findall(r'public static final String (?:KEY_\w+|DEBLOAT_\w+) = "[^"]+";', config))
+    row_model = java_block(source, "private static final class Row")
+    row_types = re.search(r"private static final int T_HEADER = [^;]+;", source)[0]
+    methods = "\n".join(java_block(source, name) for name in (
+        "private Row add(", "private void buildRows()", "public void addSearchResults(",
+    )).replace("tw.nekomimi.nekogram.helpers.SettingsSearchResult", "SettingsSearchResult").replace(
+        "tw.nekomimi.nekogram.helpers.SettingsHelper.Callback", "Callback")
+    return fields, row_types + "\n" + row_model + "\n" + methods
 
 
 def row_methods():
@@ -162,12 +176,13 @@ class IdentityProbe {
             "private void updateSearchArray()", "public void addRecent(Object object)", "private int getNum(Object o)",
         ))
         hex_methods = "\n".join(java_block(utility, name) for name in ("public static String bytesToHex(", "public static byte[] hexToBytes("))
+        msl_fields, msl_methods = material_list_methods()
         harness = r'''
 import java.util.*;
 import org.telegram.tgnet.SerializedData;
 class HistoryIdentityProbe {
     static class INavigationLayout {}
-    static class AndroidUtilities {static void scrollToFragmentRow(INavigationLayout l,String row){}}
+    static class AndroidUtilities {static void scrollToFragmentRow(INavigationLayout l,String row){}static void runOnUIThread(Runnable r){r.run();}}
     static class Utilities {static final char[] hexArray="0123456789ABCDEF".toCharArray();
         // HEX
     }
@@ -176,6 +191,36 @@ class HistoryIdentityProbe {
     static class OpenExteraGlyphActivity extends BaseNekoSettingsActivity {}
     static class SettingsHelper {
         // IDENTITY
+    }
+    static boolean expressiveSettings,russian;
+    static class BuiltInFeatures {static boolean expressiveSettings(){return expressiveSettings;}}
+    static class MslConfig {
+        // MSL_FIELDS
+    }
+    static class R {
+        static class drawable {static final int msg_reorder=1;}
+        static class string {static final int TelegramPremium=1,TelegramStars=2,GramEarnings=3,WalletAttachMoney=4,TelegramBusiness=5,SendAGift=6;}
+    }
+    static class LocaleController {static String getString(int n){return (russian ? "ru:" : "en:")+n;}}
+    static class RecyclerView {static final int NO_POSITION=-1;}
+    interface Callback {void presentFragment(MaterialSettingsListActivity f);}
+    static class SettingsSearchResult {
+        final int guid;final String title;final Runnable open;
+        SettingsSearchResult(int g,String t,String section,String screen,int icon,Runnable open){guid=g;title=t;this.open=open;}
+    }
+    static class MaterialSettingsListActivity {
+        final ArrayList<Row> rows=new ArrayList<>();
+        boolean finished;
+        String focused;
+        int resetCount;
+        void resetFragment(){finished=false;resetCount++;}
+        static String tr(String ru,String en){return russian ? ru : en;}
+        String key(Row r){return r.type==T_ORDER?"items_order":r.key;}
+        class Route {void request(java.util.function.IntSupplier position,Runnable unknown){
+            int index=position.getAsInt();focused=index<0?null:key(rows.get(index));
+        }}
+        final Route linkedRow=new Route();
+        // MSL_METHODS
     }
     // RESULT
     static class MessagesController {
@@ -295,12 +340,114 @@ class HistoryIdentityProbe {
         expect(next.names().equals(List.of("LinkDesktopDevice","PauseMusicOnMedia","TerminateAllSessions","PrivacyP2P","other")),"limited click retargeted after optional rows appeared: "+next.names());
         expect(next.recentSearches.size()==6&&((MessagesController.FaqSearchResult)next.recentSearches.get(5)).url.equals(faq.url),"FAQ lost on new click");
     }
-    public static void main(String[] args){switch(args[0]){case "wire"->wire();case "migration"->migration();case "repeat"->repeat();case "malformed"->malformed();case "native_legacy"->nativeLegacy();case "native_new"->nativeNew();}}
+    record MslIndex(HistoryIdentityProbe adapter,MaterialSettingsListActivity indexed,
+                    List<MaterialSettingsListActivity> presented,Map<String,SearchResult> byKey,Map<Integer,String> legacy){}
+    static MslIndex mslIndex(boolean expressive,boolean ru){
+        expressiveSettings=expressive;russian=ru;
+        var f=new HistoryIdentityProbe();var screen=new MaterialSettingsListActivity();var results=new ArrayList<SettingsSearchResult>();
+        var presented=new ArrayList<MaterialSettingsListActivity>();
+        screen.addSearchResults(results,target->{presented.add(target);target.buildRows();});
+        Map<String,SearchResult> byKey=new LinkedHashMap<>();
+        Map<Integer,String> legacy=new HashMap<>();
+        var list=new ArrayList<SearchResult>();list.add(row(42,"other"));
+        int i=0;
+        for(int p=0;p<screen.rows.size();p++){
+            var entry=screen.rows.get(p);
+            if(entry.type!=screen.T_SWITCH&&entry.type!=screen.T_VALUE&&entry.type!=screen.T_ORDER)continue;
+            String key=screen.key(entry);
+            var result=results.get(i++);
+            var actual=new SearchResult(result.guid,result.title,1,result.open);
+            expect(byKey.put(key,actual)==null,"duplicate source key");
+            legacy.put(31000+p,key);list.add(actual);
+        }
+        expect(i==results.size(),"unexpected or missing searchable row");
+        f.searchArray=list.toArray(new SearchResult[0]);
+        return new MslIndex(f,screen,presented,byKey,legacy);
+    }
+    static final Set<Integer> MSL_AMBIGUOUS=Set.of(31002,31003,31004,31011,31012,31013,31014,31015,31016);
+    static Map<String,Integer> idsByKey(MslIndex a){
+        var ids=new LinkedHashMap<String,Integer>();a.byKey.forEach((key,result)->ids.put(key,result.guid));return ids;
+    }
+    static void mslRows(){
+        var compact=mslIndex(false,false);var expressive=mslIndex(true,false);
+        var all=idsByKey(compact);
+        expect(all.size()==13&&idsByKey(expressive).size()==12,"wrong count of actual MSL keys");
+        for(var pair:idsByKey(expressive).entrySet())
+            expect(Objects.equals(all.get(pair.getKey()),pair.getValue()),"history identity changed after mode change: "+pair.getKey());
+        expect(new HashSet<>(all.values()).size()==13,"two source row keys share a history ID");
+        expect(all.equals(idsByKey(mslIndex(false,true)))&&idsByKey(expressive).equals(idsByKey(mslIndex(true,true))),"locale changed identity");
+        Set<Integer> ambiguous=new HashSet<>();
+        for(var pair:compact.legacy.entrySet()){
+            String other=expressive.legacy.get(pair.getKey());
+            if(other!=null&&!other.equals(pair.getValue()))ambiguous.add(pair.getKey());
+        }
+        expect(ambiguous.equals(MSL_AMBIGUOUS),"actual row layout changed; review legacy migration");
+        for(int guid=31000;guid<=31019;guid++)
+            expect(SettingsHelper.isAmbiguousLegacySearchGuid(guid)==MSL_AMBIGUOUS.contains(guid),"incorrect legacy quarantine for "+guid);
+        var safe=Map.of("style",31001,"changelog_button",31005,"items_order",31008,"debloat_prem",31010,"debloat_help",31017);
+        for(var pair:safe.entrySet())expect(Objects.equals(all.get(pair.getKey()),pair.getValue()),"safe legacy history lost: "+pair);
+        for(int guid:all.values())expect(!SettingsHelper.isAmbiguousLegacySearchGuid(guid),"new identity is quarantined: "+guid);
+        // Existing navigation remains by key/type, not old index/title.
+        expressiveSettings=true;russian=true;compact.byKey.get("dividers").open(null);
+        expect(compact.presented.get(0)==compact.indexed&&"dividers".equals(compact.indexed.focused),"navigation no longer selects actual row");
+        compact.indexed.finished=true;compact.byKey.get("items_order").open(null);
+        expect(compact.presented.get(1)==compact.indexed&&!compact.indexed.finished&&"items_order".equals(compact.indexed.focused),"order row navigation/lifecycle changed");
+    }
+    static void mslLegacy(){
+        var prefs=MessagesController.prefs;
+        for(int old:MSL_AMBIGUOUS)prefs.history.add(history(old,1));
+        for(int other:new int[]{31000,31006,31009,31018,1234567})prefs.history.add(history(other,0));
+        prefs.history.add(history(31001,4));prefs.history.add(history(31005,5));
+        prefs.history.add(history(31008,7));prefs.history.add(history(31007,2));
+        prefs.history.add(history(31010,3));prefs.history.add(history(31017,6));prefs.history.add(history(42,0));
+        var faq=new MessagesController.FaqSearchResult("FAQ",new String[]{"Settings"},"https://example.invalid/faq");faq.num=8;
+        prefs.history.add(faq.toString());var original=new LinkedHashSet<>(prefs.history);
+        for(boolean mode:new boolean[]{false,true}){
+            var i=mslIndex(mode,mode);var f=i.adapter;f.updateSearchArray();
+            expect(f.ids().equals(List.of(42,31008,31010,31001,31005,31017)),"legacy MSL migration retargeted or discarded rows: "+f.ids());
+            expect(f.recentSearches.size()==7&&((MessagesController.FaqSearchResult)f.recentSearches.get(6)).url.equals(faq.url),"FAQ lost");
+            expect(prefs.history.equals(original)&&prefs.writes==0,"legacy read wrote preferences");
+        }
+        var a=mslIndex(true,true).adapter;a.updateSearchArray();a.addRecent(null);a.addRecent(123);
+        expect(prefs.history.equals(original)&&prefs.writes==0,"invalid interaction cleaned history");
+        a.addRecent(a.recentSearches.get(2));
+        expect(a.ids().equals(List.of(31010,42,31008,31001,31005,31017))&&prefs.writes==1&&prefs.history.size()==7,"valid click failed to normalize order alias");
+        for(Object entry:a.recentSearches)expect(prefs.history.contains(entry.toString()),"normalized click lost valid history");
+        var back=mslIndex(false,false).adapter;back.updateSearchArray();
+        expect(back.ids().equals(a.ids()),"canonicalized history changed after reversing mode");
+    }
+    static List<Integer> reversedIds(MslIndex index){
+        var ids=new ArrayList<Integer>();for(var row:index.byKey.values())ids.add(0,row.guid);return ids;
+    }
+    static void mslNew(){
+        var prefs=MessagesController.prefs;var faq=new MessagesController.FaqSearchResult("FAQ",new String[]{"Settings"},"https://example.invalid/faq");faq.num=19;
+        prefs.history.add(faq.toString());
+        var compact=mslIndex(false,false);compact.adapter.updateSearchArray();
+        for(var item:compact.byKey.values())compact.adapter.addRecent(item);
+        var expected=reversedIds(compact);
+        expect(compact.adapter.ids().equals(expected),"distinct MSL rows merged");
+        var original=new LinkedHashSet<>(prefs.history);int writes=prefs.writes;
+        var expressive=mslIndex(true,true);expressive.adapter.updateSearchArray();
+        var available=new ArrayList<>(expected);available.remove(Integer.valueOf(compact.byKey.get("regroup").guid));
+        expect(expressive.adapter.ids().equals(available),"mode change restored wrong row IDs");
+        expect(prefs.history.equals(original)&&prefs.writes==writes,"mode switch purged unavailable row");
+        var back=mslIndex(false,true);back.adapter.updateSearchArray();
+        expect(back.adapter.ids().equals(expected),"temporarily unavailable row did not restore after returning");
+        var click=expressive.byKey.get("dividers_from_text");expressive.adapter.addRecent(click);
+        available.remove(Integer.valueOf(click.guid));available.add(0,click.guid);
+        var next=mslIndex(false,false).adapter;next.updateSearchArray();
+        expect(next.ids().equals(available)&&next.recentSearches.size()==13,"new click across mode retargeted history");
+        expect(((MessagesController.FaqSearchResult)next.recentSearches.get(12)).url.equals(faq.url),"FAQ lost");
+        var wire=new SerializedData(Utilities.hexToBytes(click.toString()));
+        expect(wire.readInt32(true)==0&&wire.readInt32(true)==1&&wire.readInt32(true)==click.guid&&wire.remaining()==0&&click.guid<0,"new signed MSL ID wire round-trip failed");
+    }
+    public static void main(String[] args){switch(args[0]){case "wire"->wire();case "migration"->migration();case "repeat"->repeat();case "malformed"->malformed();case "native_legacy"->nativeLegacy();case "native_new"->nativeNew();case "msl_rows"->mslRows();case "msl_legacy"->mslLegacy();case "msl_new"->mslNew();}}
 }
 '''
         self.run_java(harness.replace("// IDENTITY", identity_methods()).replace("// HEX", hex_methods)
                       .replace("// RESULT", result).replace("// FAQ", faq).replace("// METHODS", methods)
-                      .replace("// NATIVE_IDS", ", ".join(native_ids)),
+                      .replace("// NATIVE_IDS", ", ".join(native_ids))
+                      .replace("// MSL_FIELDS", msl_fields).replace("// MSL_METHODS", msl_methods),
                       "HistoryIdentityProbe", scenario, wire=True)
 
     def test_real_wire_round_trip_preserves_signed_ids_and_language_change(self):
@@ -320,6 +467,15 @@ class HistoryIdentityProbe {
 
     def test_new_native_clicks_retain_distinct_results_across_configurations(self):
         self.run_history("native_new")
+
+    def test_material_settings_list_identity_tracks_real_row_keys_not_positions(self):
+        self.run_history("msl_rows")
+
+    def test_material_settings_list_legacy_alias_preserves_unambiguous_history(self):
+        self.run_history("msl_legacy")
+
+    def test_material_settings_list_new_history_survives_mode_and_locale_changes(self):
+        self.run_history("msl_new")
 
 if __name__ == "__main__":
     unittest.main()

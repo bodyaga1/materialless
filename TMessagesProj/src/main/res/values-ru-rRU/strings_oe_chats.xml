@@ -204,4 +204,11 @@
     <string name="OEChatsPinnedHashtagsInstructions">По одному хештегу на строку, не более %1$d. Подсказки сохраняют этот порядок и доступны только на этом устройстве для этого аккаунта.</string>
     <string name="OEChatsPinnedHashtagsExample">#Заметки</string>
     <string name="OEChatsPinnedHashtagsInvalid">Укажите по одному хештегу на строку и не превышайте лимит. В хештеге должна быть хотя бы одна буква.</string>
+    <string name="OEChatsSearchReplyColors">Цветной фон ответов</string>
+    <string name="OEChatsSearchReplyEmoji">Эмодзи в ответах</string>
+    <string name="OEChatsSearchReplyBackground">Подложка ответов</string>
+    <string name="OEChatsSearchUnlimitedStickers">Лимиты недавних и избранных стикеров</string>
+    <string name="OEChatsSearchUnlimitedGifs">Сохранённые GIF без ограничений</string>
+    <string name="OEChatsSearchQuickTransitionChannels">Быстрый свайп-переход в каналах</string>
+    <string name="OEChatsSearchQuickTransitionTopics">Быстрый свайп-переход в темах</string>
 </resources>
