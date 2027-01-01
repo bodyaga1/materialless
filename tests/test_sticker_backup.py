@@ -39,7 +39,7 @@ def sticker_backup(tmp_path_factory):
     "selected", "installed", "archive", "pages", "overlap", "stalled", "archive-error", "bad-response",
     "delayed", "import-error", "order", "duplicate", "malformed", "archived-flag", "refresh", "cancel",
     "owner", "fragment", "timeout", "partial", "archive-result", "cold", "cold-error", "old-page",
-    "ui-limit", "ui-exact", "ui-io", "ui-null", "ui-file", "ui-invalid", "ui-open", "ui-closed",
+    "ui-limit", "ui-exact", "ui-io", "ui-null", "ui-file", "ui-invalid", "ui-open", "ui-open-eager-decode", "ui-open-queued-decode", "ui-closed",
     "ui-cancel", "ui-write", "ui-share-error", "ui-replaced", "ui-export", "ui-account", "ui-reject",
 ])
 def test_sticker_backup(sticker_backup, scenario):

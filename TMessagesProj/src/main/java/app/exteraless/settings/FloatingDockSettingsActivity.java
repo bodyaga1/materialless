@@ -1107,6 +1107,39 @@ public class FloatingDockSettingsActivity extends BaseFragment {
         return Math.max(minimum, value);
     }
 
+    private static final class PreviewUpdateThrottle {
+        private final View preview;
+        private final Runnable task;
+        private boolean pending, closed;
+
+        PreviewUpdateThrottle(View preview, Runnable update) {
+            this.preview = preview;
+            task = () -> {
+                pending = false;
+                if (closed) return;
+                if (preview.isAttachedToWindow()) {
+                    update.run();
+                } else {
+                    // A detached View queues the retry for its next attachment.
+                    request();
+                }
+            };
+        }
+
+        void request() {
+            if (pending || closed) return;
+            pending = true;
+            // Keep the first deadline while the user drags; update reads the latest value.
+            if (!preview.postDelayed(task, 100)) pending = false;
+        }
+
+        void cancel() {
+            closed = true;
+            pending = false;
+            preview.removeCallbacks(task);
+        }
+    }
+
     private void showInput(final Row r) {
         Context ctx = getParentActivity();
         if (ctx == null) return;
@@ -1137,6 +1170,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
                 }
             } catch (NumberFormatException ignored) { }
         };
+        PreviewUpdateThrottle updates = slider != null ? new PreviewUpdateThrottle(preview, update) : null;
         if (slider != null) {
             slider.setMax(limits[1] - limits[0]);
             slider.setContentDescription(r.title);
@@ -1154,8 +1188,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
                 @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
                 @Override public void onTextChanged(CharSequence value, int start, int before, int count) { }
                 @Override public void afterTextChanged(Editable value) {
-                    preview.removeCallbacks(update);
-                    preview.postDelayed(update, 100);
+                    updates.request();
                 }
             });
             box.addView(preview, -1, -2);
@@ -1200,7 +1233,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
             refresh();
             });
         });
-        showDialog(dialog, dismissed -> { if (preview != null) preview.removeCallbacks(update); });
+        showDialog(dialog, dismissed -> { if (updates != null) updates.cancel(); });
     }
 
     private void editColor(Row row) {
@@ -1220,6 +1253,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
             String value = hex.getText().toString().trim();
             if (FloatingDockConfig.parseHex(value) != null) live.setDraft(Map.of(row.key, value));
         };
+        PreviewUpdateThrottle updates = new PreviewUpdateThrottle(live, update);
         String[] labels = {tr("Оттенок", "Hue"), tr("Насыщенность", "Saturation"), tr("Яркость", "Brightness")};
         SeekBar[] sliders = new SeekBar[3];
         float[] hsv = new float[3];
@@ -1253,8 +1287,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
                 Integer color = FloatingDockConfig.parseHex(text.toString());
                 if (color == null) return;
                 sample.setBackground(FloatingDockStyle.pill(color, dp(16)));
-                live.removeCallbacks(update);
-                live.postDelayed(update, 100);
+                updates.request();
                 if (writing[0]) return;
                 Color.colorToHSV(color, hsv);
                 for (int i = 0; i < 3; i++) sliders[i].setProgress(Math.round(hsv[i] * (i == 0 ? 1 : 100)));
@@ -1290,7 +1323,7 @@ public class FloatingDockSettingsActivity extends BaseFragment {
             dialog.dismiss();
             refresh();
         }));
-        showDialog(dialog, dismissed -> live.removeCallbacks(update));
+        showDialog(dialog, dismissed -> updates.cancel());
     }
 
     // ---------------------------------------------------------------- BaseFragment

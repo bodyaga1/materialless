@@ -195,6 +195,18 @@ public final class MessageSwipeActionsHelper {
         parent.invalidate();
     }
 
+    // Automatic settings demo only: animate a logical step without inventing off-screen pointer travel.
+    boolean advanceDemoStep() {
+        int count = actions.size();
+        int last = count - 1 + (selection.loop && count > 1 ? 1 : 0);
+        if (!selection.armed || selection.slot < 0 || selection.slot >= last) return false;
+        selection.slot++;
+        selection.stepped = selection.scrubbing = true;
+        aim(positionSpring, position, selection.slot * SPRING);
+        parent.invalidate();
+        return true;
+    }
+
     public MessageSwipeAction selected(float releasedOffset) {
         return selection.canCommit(releasedOffset) && selection.index() < actions.size()
                 ? actions.get(selection.index()) : null;

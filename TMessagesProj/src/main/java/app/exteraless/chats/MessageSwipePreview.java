@@ -175,21 +175,21 @@ public final class MessageSwipePreview extends LinearLayout {
         }
 
         void play() {
-            if (actions.isEmpty() || getWidth() <= 0 || !isAttachedToWindow()) return;
+            if (actions.isEmpty() || getWidth() <= 0 || getHeight() <= 0 || !isAttachedToWindow()) return;
             cancel();
             begin();
             final float y = center();
-            final float x = getWidth() - dp(28);
+            final float x = Math.max(0, getWidth() - dp(28));
             final float shift = -dp(72);
             if (!MaterialMotion.enabled()) {
                 // Reduced-motion users can still inspect the real action column without animation.
                 offset(shift);
-                helper.update(shift, x + shift, y, false);
+                helper.update(shift, Math.max(0, x + shift), y, false);
                 select(helper.selected(shift));
                 return;
             }
             final int steps = actions.size() - 1 + (loop && actions.size() > 1 ? 1 : 0);
-            final float travel = steps <= 0 ? 0 : (dp(44) + dp(36) * (steps - 1) + dp(1)) * (reversed ? -1 : 1);
+            final int[] shownStep = {-1};
             ValueAnimator running = ValueAnimator.ofFloat(0f, 1f);
             animator = running;
             running.setDuration(1500L + steps * 340L);
@@ -197,16 +197,26 @@ public final class MessageSwipePreview extends LinearLayout {
             running.addUpdateListener(value -> {
                 if (animator != running) return;
                 float t = (float) value.getAnimatedValue();
-                if (t <= .20f) {
+                if (t < .20f) {
                     offset(shift * t / .20f);
-                    helper.update(slide, x + slide, y, false);
-                } else if (t <= .80f) {
+                    helper.update(slide, Math.max(0, x + slide), y, false);
+                    return;
+                }
+                if (shownStep[0] < 0) {
+                    // Arm even when a delayed frame skipped the entire reveal.
                     offset(shift);
-                    helper.update(slide, x + slide, y + travel * (t - .20f) / .60f, false);
-                    select(helper.selected(slide));
-                } else {
+                    helper.update(shift, Math.max(0, x + shift), y, false);
+                    select(helper.selected(shift));
+                    shownStep[0] = 0;
+                }
+                int target = Math.min(steps, (int) ((t - .20f) / .60f * (steps + 1)));
+                while (shownStep[0] < target && helper.advanceDemoStep()) {
+                    shownStep[0]++;
+                    select(helper.selected(shift));
+                }
+                if (t > .80f) {
                     offset(shift * (1f - (t - .80f) / .20f));
-                    helper.update(slide, x + slide, y + travel, false);
+                    helper.update(slide, Math.max(0, x + slide), y, false);
                 }
             });
             running.addListener(new AnimatorListenerAdapter() {

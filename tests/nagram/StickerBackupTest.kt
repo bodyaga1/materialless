@@ -64,7 +64,32 @@ object Dispatchers {
         override fun dispatch(context: CoroutineContext, block: Runnable) { tasks.add(block) }
         fun step() = checkNotNull(tasks.poll(2, TimeUnit.SECONDS)) { "No UI task" }.run()
     }
-    val IO = kotlinx.coroutines.Dispatchers.IO
+    // Deterministically exercise both legal completion orderings of withContext(IO):
+    // the worker finishes before its caller suspends, or after it returns to Main.
+    enum class DecodeOrder { NATURAL, EAGER, QUEUED }
+    private var decodeOrder: DecodeOrder? = null
+    private var ioDispatches = 0
+    private val deferredIo = LinkedBlockingQueue<Runnable>()
+    fun controlIo(order: DecodeOrder) { decodeOrder = order }
+    private fun runWorker(block: Runnable) {
+        FutureTask { block.run() }.also { task -> thread(isDaemon = true) { task.run() } }
+            .get(2, TimeUnit.SECONDS)
+    }
+    fun releaseIo() = runWorker(checkNotNull(deferredIo.poll()) { "No held IO task" })
+    private val controlledIO = object : CoroutineDispatcher() {
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            when (++ioDispatches) {
+                1 -> deferredIo.add(block) // pause read until the first Main dispatch returns
+                2 -> when (checkNotNull(decodeOrder)) {
+                    DecodeOrder.NATURAL -> kotlinx.coroutines.Dispatchers.IO.dispatch(context, block)
+                    DecodeOrder.EAGER -> runWorker(block)
+                    DecodeOrder.QUEUED -> deferredIo.add(block)
+                }
+                else -> error("Unexpected controlled IO dispatch")
+            }
+        }
+    }
+    val IO: CoroutineDispatcher get() = if (decodeOrder == null) kotlinx.coroutines.Dispatchers.IO else controlledIO
 }
 object R { object string {
     const val InstalledEmojiSet = 1
@@ -208,6 +233,16 @@ fun checkScreen(scenario: String, screen: BaseFragment) {
         while (!screen.dialogs.first().isDismissed) ui.step()
         drain()
     }
+    fun nextUiCall(label: String): Call {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        while (true) {
+            // A fast IO result may already have reached the transport without dispatching to Main.
+            ConnectionsManager.calls.poll()?.let { return it }
+            val remaining = deadline - System.nanoTime()
+            check(remaining > 0 && !screen.dialogs.first().isDismissed) { "Missing UI request: $label" }
+            checkNotNull(ui.tasks.poll(remaining, TimeUnit.NANOSECONDS)) { "Missing UI task for request: $label" }.run()
+        }
+    }
     fun checkError(id: Int) {
         check(screen.dialogs.size == 2 && screen.dialogs.last().messages == listOf(getString(id)))
     }
@@ -242,23 +277,41 @@ fun checkScreen(scenario: String, screen: BaseFragment) {
                     check(screen.isFinished)
                 } else check(screen.dialogs.size == 1)
             }
-            "ui-open", "ui-closed" -> {
+            "ui-open", "ui-open-eager-decode", "ui-open-queued-decode", "ui-closed" -> {
+                val order = when (scenario) {
+                    "ui-open-eager-decode" -> Dispatchers.DecodeOrder.EAGER
+                    "ui-open-queued-decode" -> Dispatchers.DecodeOrder.QUEUED
+                    else -> Dispatchers.DecodeOrder.NATURAL
+                }
+                Dispatchers.controlIo(order)
                 val input = TrackedInput(data)
                 backup.importUri(Uri(input))
                 ui.step()
+                Dispatchers.releaseIo()
                 val afterRead = checkNotNull(ui.tasks.poll(2, TimeUnit.SECONDS))
                 check(input.closed)
                 if (scenario == "ui-closed") screen.dialogs.single().dismiss()
                 afterRead.run()
-                if (scenario == "ui-open") {
-                    ui.step()
-                    next().page()
-                    ui.step()
-                    next().apply { install("pack1"); reply(TL_messages_stickerSetInstallResultSuccess()) }
+                when (order) {
+                    Dispatchers.DecodeOrder.EAGER -> {
+                        check(ConnectionsManager.calls.peek()?.request is TL_messages_getArchivedStickers) {
+                            "Eager decode must queue the archived request without another Main dispatch"
+                        }
+                    }
+                    Dispatchers.DecodeOrder.QUEUED -> {
+                        check(ConnectionsManager.calls.isEmpty())
+                        Dispatchers.releaseIo()
+                        check(ui.tasks.isNotEmpty())
+                    }
+                    else -> Unit
+                }
+                if (scenario != "ui-closed") {
+                    nextUiCall("archive").page()
+                    nextUiCall("install pack1").apply { install("pack1"); reply(TL_messages_stickerSetInstallResultSuccess()) }
                 }
                 finish()
                 check(screen.dialogs.size == 1)
-                check(MediaDataController.reloads == if (scenario == "ui-open") 1 else 0)
+                check(MediaDataController.reloads == if (scenario != "ui-closed") 1 else 0)
             }
             "ui-cancel", "ui-replaced" -> {
                 backup.export(false, true)

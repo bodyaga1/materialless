@@ -128,7 +128,9 @@ def test_swipe_editor_entry_point_translation_and_preview():
     assert "helper.start(actions, loop, reversed, center())" in preview
     assert "helper.update(slide, event.getX(), event.getY())" in preview
     assert "helper.draw(canvas, slide, false, center(), bubble.getX() + bubble.getWidth(), 0, getHeight())" in preview
-    assert "travel * (t - .20f) / .60f, false)" in preview  # no haptic during automatic demo
+    play = java_block(preview, "void play()")
+    assert "helper.advanceDemoStep()" in play  # explicit demo timeline, not synthetic off-screen motion
+    assert all(call.endswith(", false);") for call in play.splitlines() if "helper.update(" in call)
     # The preview can't execute actions against chats, accounts, the clipboard or the network.
     assert not any(token in preview for token in ("ChatActivity", "MessagesController", "SendMessagesHelper", "addToClipboard", "deleteMessages"))
     config = (MAIN / "kotlin/app/exteraless/chats/ChatsConfig.kt").read_text()
