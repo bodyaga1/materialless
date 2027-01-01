@@ -43,7 +43,7 @@ final class ChangelogActivity extends BaseFragment {
         frame.addView(document, -1, -1);
         var glass = getBaseSimpleGlass();
         headerBackdrop = null;
-        if (BuiltInFeatures.expressiveSettings()) {
+        if (BuiltInFeatures.expressiveSettings() && BuiltInFeatures.headerRedesignsEnabled()) {
             headerBackdrop = new View(context);
             headerBackdrop.setBackground(glass.createHeaderContinuation(headerBackdrop, dp(24)));
             frame.addView(headerBackdrop, -1, 0);

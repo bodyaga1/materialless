@@ -1872,6 +1872,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         md3Music = value;
         if (value && md3Bar == null) {
             md3Bar = new app.exteraless.player.PlayerBarView(getContext(), resourcesProvider, this::performClick, () -> closeButton.performClick());
+            md3Bar.setPlateInvalidator(this::invalidateAudioTopPanel);
             addView(md3Bar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, app.exteraless.player.PlayerBarView.HEIGHT_DP, Gravity.TOP | Gravity.LEFT));
         }
         if (md3Bar != null) {
@@ -2939,7 +2940,9 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
 
     public boolean hasMaterialVoiceBar() {
         return currentStyle == STYLE_AUDIO_PLAYER && !md3Music
-                && app.exteraless.features.BuiltInFeatures.expressiveSettings();
+                && app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && (!(fragment instanceof ChatActivity || fragment instanceof DialogsActivity)
+                    || !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders());
     }
 
     public boolean hasDialogSpeechBar() {
@@ -2949,11 +2952,29 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     private boolean hasChatVoicePill() {
         return hasDialogSpeechBar() || hasMaterialVoiceBar() && (
                 chatSpeech && fragment instanceof ProfileActivity
-                || fragment instanceof ChatActivity && app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle());
+                || fragment instanceof ChatActivity && ((ChatActivity) fragment).pinnedPlateStyle());
     }
 
     public boolean hasMaterialMusicBar() {
         return currentStyle == STYLE_AUDIO_PLAYER && md3Music;
+    }
+
+    public void setJoinedMusicPlate(boolean joined) {
+        if (md3Bar != null) md3Bar.setJoinedTopPanel(joined && hasMaterialMusicBar());
+    }
+
+    public int getJoinedMusicPlateColor() {
+        return md3Bar == null ? getThemedColor(Theme.key_inappPlayerBackground) : md3Bar.getTopPanelColor();
+    }
+
+    public float getJoinedMusicPlateRadius() {
+        return md3Bar == null ? dp(20) : md3Bar.getTopPanelRadius();
+    }
+
+    private void invalidateAudioTopPanel() {
+        if (getParent() instanceof View && getParent().getParent() instanceof ChatActivityTopPanelLayout) {
+            ((ChatActivityTopPanelLayout) getParent().getParent()).invalidate();
+        }
     }
 
     private void updateAudioSurfaceBackground() {

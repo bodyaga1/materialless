@@ -326,8 +326,9 @@ public abstract class BaseFragment {
             }
 
             if (useFadeDrawableForActionBar() && header != null) {
-                if (useMaterialSettingsHeaderContinuation() || app.exteraless.features.BuiltInFeatures.expressiveSettings()
-                        || (listViewForGlass != null && listViewForGlass.hasMaterialSettings())) {
+                if (app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled()
+                        && (useMaterialSettingsHeaderContinuation() || app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                        || (listViewForGlass != null && listViewForGlass.hasMaterialSettings()))) {
                     simpleGlass.applyMaterialHeader(header, getResourceProvider());
                     if (useMaterialSettingsHeaderContinuation()) {
                         simpleGlass.installSettingsHeaderContinuation((FrameLayout) view, header);
@@ -1673,7 +1674,8 @@ public abstract class BaseFragment {
     protected int getSimpleGlassBottomInset() { return mSystemInsets.bottom; }
 
     protected boolean applyStandaloneSettingsHeader() {
-        standaloneMaterialSettingsHeader = RecyclerListView.materialSettingsEnabled();
+        standaloneMaterialSettingsHeader = RecyclerListView.materialSettingsEnabled()
+                && app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled();
         actionBar.setTransparentHeaderSurface(standaloneMaterialSettingsHeader);
         if (!standaloneMaterialSettingsHeader) return false;
         actionBar.setSymmetricTitlePill(true);

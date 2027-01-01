@@ -406,7 +406,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         switchCameraButton = new FlashViews.ImageViewInvertable(context);
         switchCameraButton.setScaleType(ImageView.ScaleType.CENTER);
         switchCameraButton.setContentDescription(LocaleController.getString(R.string.AccDescrSwitchCamera));
-        final boolean separateControls = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+        final boolean separateControls = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle();
         int controlSize = separateControls ? 46 : 44;
         buttonsLayout.addView(switchCameraButton, LayoutHelper.createLinear(controlSize, controlSize));
         switchCameraButton.setOnClickListener(v -> {
@@ -628,7 +628,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private void stylePlateButton(FlashViews.ImageViewInvertable button, boolean on) {
         if (on) {
             // кнопки светлые, значки на них тёмные
-            button.setBackground(app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
+            button.setBackground(app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle()
                     ? Theme.createSimpleSelectorRoundRectDrawable(dp(23), plateIconColor, Theme.getColor(Theme.key_listSelector, resourcesProvider))
                     : makePlateCircle(plateIconColor));
             button.setColorFilter(plateIconFilter);
@@ -644,7 +644,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private void applyPlateButtons(boolean on) {
         if (on) {
             buttonsLayout.setBackground(null); // materialless: без общей подложки, только круглые кнопки
-            int vertical = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() ? 5 : 6;
+            int vertical = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle() ? 5 : 6;
             buttonsLayout.setPadding(dp(6), dp(vertical), dp(6), dp(vertical));
         } else {
             buttonsLayout.setBackground(buttonsGlass);

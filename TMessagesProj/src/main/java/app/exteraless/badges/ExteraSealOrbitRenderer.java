@@ -12,6 +12,7 @@ import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Region;
 import android.graphics.Shader;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.HapticFeedbackConstants;
@@ -32,22 +33,22 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.function.BiConsumer;
-import java.util.function.Consumer;
-import java.util.function.ToIntFunction;
+import java.util.function.Supplier;
 
 /**
  * Materialless adapter for the exteraGram 13.5.0 profile drops:
  * https://github.com/exteraSquad/exteraGram/blob/216aa7de4398173b2b7e484e08aba1a81300f521/TMessagesProj/src/main/java/org/telegram/ui/Stars/ProfileGiftsView.java
  *
  * Retains verified materialless 3D seal art, the full hero playfield and local motion policy.
- * The imported glass/star shaders and touch physics use Materialless geometry and live music rhythm.
+ * The imported glass/star shaders use Materialless geometry, native spring physics and live music rhythm.
  */
 final class ExteraSealOrbitRenderer {
     private static final float CRUISE = (float) (2 * Math.PI / SealOrbitGeometry.PERIOD_SECONDS), FLOW = .9f, WOBBLE = 1.05f;
     private final ViewGroup host;
     private final View avatar;
-    private final ToIntFunction<SupporterBadge.Kind> colors;
-    private final Consumer<SupporterBadge> open;
+    /** Both verified local seals and Telegram's pinned collectible gifts use one solver. */
+    record Item(long id, int color, SupporterBadge.Kind kind, View model,
+                Supplier<Bitmap> artwork, Runnable open) {}
     private ExteraSealOrbitPhysics orbit = new ExteraSealOrbitPhysics();
     private final HashMap<Long, Visual> visuals = new HashMap<>();
     private final ArrayList<Visual> sorted = new ArrayList<>();
@@ -57,8 +58,11 @@ final class ExteraSealOrbitRenderer {
     private final Path avatarPath = new Path();
     private final Region avatarRegion = new Region(), clipRegion = new Region();
     private final RhythmTap.State rhythm = new RhythmTap.State();
+    private final SealRhythmEnvelope musicPulse = new SealRhythmEnvelope();
     private boolean rhythmConsumerActive;
-    private float beatEnvelope, avatarPulse;
+    private float avatarPulse, streamGain = 1f;
+    private AudioManager audioManager;
+    private long volumeCheckAt;
     private final AvatarFrameStyle.Lighting frameLighting = new AvatarFrameStyle.Lighting();
     private ProfileAvatarShape.Morph shape;
     private View background;
@@ -71,12 +75,9 @@ final class ExteraSealOrbitRenderer {
     private float downX, downY;
     private VelocityTracker tracker;
 
-    ExteraSealOrbitRenderer(ViewGroup host, View avatar, ToIntFunction<SupporterBadge.Kind> colors,
-                            Consumer<SupporterBadge> open) {
+    ExteraSealOrbitRenderer(ViewGroup host, View avatar) {
         this.host = host;
         this.avatar = avatar;
-        this.colors = colors;
-        this.open = open;
     }
 
     void setBackdrop(View background, ProfileAvatarShape.Morph shape) {
@@ -86,25 +87,32 @@ final class ExteraSealOrbitRenderer {
 
     boolean hasActiveTouch() { return holding || spinning; }
 
+    void invalidateHitState() {
+        ready = false;
+        cancelTouch();
+    }
+
     /** Number, kind, date form the verified caption identity; no server or ownership data is written. */
-    private static long id(SupporterBadge seal) {
+    static long sealId(SupporterBadge seal) {
         return ((long) seal.kind.ordinal() << 52) | ((long) seal.number << 22) | (seal.since.toEpochDay() & 0x3fffffL);
     }
 
-    void sync(List<SupporterBadge> seals, boolean motion) {
-        long[] next = new long[seals.size()];
-        for (int i = 0; i < next.length; i++) next[i] = id(seals.get(i));
-        if (Arrays.equals(ids, next)) return;
-        // A removed/expired proof must never keep rendering during the upstream leaving spring.
-        cancelTouch();
-        orbit.setIds(next, motion);
-        orbit.satellites.removeIf(s -> !contains(next, s.id));
-        visuals.keySet().removeIf(id -> !contains(next, id));
-        for (SupporterBadge seal : seals) {
-            long key = id(seal);
-            if (!visuals.containsKey(key)) visuals.put(key, new Visual(seal, key));
+    void sync(List<Item> items, boolean motion) {
+        long[] next = new long[items.size()];
+        for (int i = 0; i < next.length; i++) next[i] = items.get(i).id();
+        if (!Arrays.equals(ids, next)) {
+            // A removed/expired proof or unpinned gift must never keep rendering.
+            cancelTouch();
+            orbit.setIds(next, motion);
+            orbit.satellites.removeIf(s -> !contains(next, s.id));
+            visuals.keySet().removeIf(id -> !contains(next, id));
+            ids = next;
         }
-        ids = next;
+        for (Item item : items) {
+            Visual visual = visuals.get(item.id());
+            if (visual == null || visual.item.color() != item.color()) visuals.put(item.id(), new Visual(item));
+            else visual.item = item; // the current gift/model and click callback, even after a content refresh
+        }
     }
 
     private static boolean contains(long[] array, long value) {
@@ -132,6 +140,52 @@ final class ExteraSealOrbitRenderer {
         if (rhythmConsumerActive == active) return;
         rhythmConsumerActive = active;
         RhythmTap.setOrbitConsumer(host, active);
+        if (!active) volumeCheckAt = 0;
+    }
+
+    private float mediaStreamGain(long now) {
+        // Stream volume is not represented in PCM or ExoPlayer's track gain.
+        // Observe it at most four times a second, only while music is playing.
+        if (volumeCheckAt == 0 || now - volumeCheckAt >= 250) {
+            volumeCheckAt = now;
+            try {
+                if (audioManager == null) {
+                    audioManager = (AudioManager) host.getContext().getSystemService(Context.AUDIO_SERVICE);
+                }
+                if (audioManager != null) {
+                    int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                    streamGain = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                            && audioManager.isStreamMute(AudioManager.STREAM_MUSIC)) ? 0f
+                            : max > 0 ? clamp((float) audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) / max) : 1f;
+                }
+            } catch (RuntimeException ignored) {
+                // Restricted devices still expose the real PCM and player gain.
+                streamGain = 1f;
+            }
+        }
+        return streamGain;
+    }
+
+    private boolean updateRhythm(boolean active, long now, double dt) {
+        setRhythmActive(active);
+        RhythmTap tap = active ? RhythmTap.getCurrent() : null;
+        rhythm.clearEvents();
+        final boolean music = tap != null && tap.readOrbit(host, rhythm);
+        musicPulse.advance(music, rhythm, music ? mediaStreamGain(now) : 0f, dt);
+        return music;
+    }
+
+    /** The native bubbles use the same local music source, not a second FFT or timer. */
+    float updateClassicRhythm(boolean active, long now, double dt) {
+        updateRhythm(active, now, dt);
+        if (updateAvatarPulse(musicPulse.pulse())) invalidateAvatar();
+        return musicPulse.pulse();
+    }
+
+    private boolean updateAvatarPulse(float next) {
+        final boolean changed = Math.abs(next - avatarPulse) > .0001f;
+        avatarPulse = next;
+        return changed;
     }
 
     void pause() {
@@ -139,7 +193,7 @@ final class ExteraSealOrbitRenderer {
         ready = false;
         setRhythmActive(false);
         orbit.clearMusic();
-        beatEnvelope = 0f;
+        musicPulse.reset();
         boolean hadLights = frameLighting.clear();
         if (avatarPulse != 0f || hadLights) {
             avatarPulse = 0f;
@@ -163,10 +217,10 @@ final class ExteraSealOrbitRenderer {
      * The ETG center lane is even-distance and avoids the nickname; seal size and
      * the full, freely draggable hero stay the same.
      */
-    void draw(Canvas canvas, SealOrbitGeometry geometry, List<SupporterBadge> seals,
+    void draw(Canvas canvas, SealOrbitGeometry geometry, List<Item> items,
               float actualX, float actualY, float actualW, float actualH, float cardBottom,
               float collapse, float alpha, boolean openHeader, boolean sideAvatar,
-              boolean motion, BiConsumer<Canvas, View> drawChild) {
+              boolean motion, boolean glassSeals, BiConsumer<Canvas, View> drawChild) {
         this.motion = motion;
         ready = openHeader;
         final float density = AndroidUtilities.density;
@@ -188,23 +242,19 @@ final class ExteraSealOrbitRenderer {
         orbit.maxX = right / density;
         orbit.maxY = geometry.bottom / density; // the full, expanded card (including music/Gram)
         orbit.setCruise(motion ? CRUISE : 0);
-        sync(seals, motion);
+        sync(items, motion);
 
         final long now = SystemClock.uptimeMillis();
         double dt = frame == 0 ? 0 : Math.min(Math.max(0, now - frame), 32) / 1000.0;
         frame = now;
-        final boolean rhythmActive = motion && ready;
-        setRhythmActive(rhythmActive);
-        RhythmTap tap = rhythmActive ? RhythmTap.getCurrent() : null;
-        rhythm.clearEvents();
-        final boolean music = tap != null && tap.readOrbit(host, rhythm);
-        beatEnvelope = music ? Math.max(clamp(rhythm.beat), beatEnvelope * (float) Math.exp(-dt / .16)) : 0f;
-        final float bass = music ? clamp(rhythm.bass) : 0f;
-        orbit.setMusic(music, beatEnvelope, bass, music ? clamp(rhythm.energy) : 0f);
+        // Do not cut a beat the instant scrolling starts. The geometry and
+        // opacity contract it with the rest of the seal until fully hidden.
+        final boolean rhythmActive = motion && collapse > 0f;
+        final boolean music = updateRhythm(rhythmActive, now, dt);
+        if (!rhythmActive) orbit.clearMusic();
+        else orbit.setMusic(music, musicPulse.pulse(), musicPulse.bass(), musicPulse.energy());
         orbit.step(dt, now / 1000.0, !motion);
-        final float nextPulse = rhythmActive ? clamp((float) orbit.throb() + bass / 6f) : 0f;
-        final boolean pulseChanged = Math.abs(nextPulse - avatarPulse) > .0001f;
-        avatarPulse = nextPulse;
+        final boolean pulseChanged = updateAvatarPulse(rhythmActive ? clamp((float) orbit.throb()) : 0f);
         if (motion && dt > 0) {
             time = (float) ((time + dt) % 3600);
             flow = (float) ((flow + FLOW * dt) % 3600);
@@ -224,21 +274,21 @@ final class ExteraSealOrbitRenderer {
 
         final float cx = actualX + actualW * .5f, cy = actualY + actualH * .5f;
         sorted.clear();
-        for (int i = 0; i < ids.length && i < host.getChildCount(); i++) {
+        for (int i = 0; i < ids.length; i++) {
             Visual visual = visuals.get(ids[i]);
             ExteraSealOrbitPhysics.Satellite s = orbit.find(ids[i]);
             if (visual == null || s == null) continue;
             visual.s = s;
-            visual.model = host.getChildAt(i);
+            visual.model = visual.item.model();
             if (motion && dt > 0) visual.sparkles.step(dt, s.x - orbit.centerX, s.y - orbit.centerY, s.radius, s.grow);
             float gx = (float) s.x * density, gy = (float) s.y * density, radius = (float) s.radius;
-            gx = SealOrbitGeometry.collapseCoordinate(cx, geometry.centerX, gx, collapse);
+            gx = SealOrbitGeometry.collapseXCoordinate(cx, geometry.centerX, gx, collapse);
             gy = SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, gy, collapse);
             radius *= collapse; // positions and solid glass shrink in the same proportion
             visual.x = gx;
             visual.y = gy;
             visual.radius = radius;
-            visual.alpha = alpha * collapse;
+            visual.alpha = alpha * SealOrbitGeometry.collapseOpacity(collapse);
             // The shell is .89 of the native physics radius. Undo that ratio
             // for the original 3D model, so its diameter matches Materialless.
             float extent = radius * density * 2f / .89f;
@@ -253,16 +303,22 @@ final class ExteraSealOrbitRenderer {
             sorted.add(visual);
         }
         sorted.sort((a, b) -> Double.compare(a.s.order(), b.s.order()));
-        if (updateFrameTint(cx, cy, actualW, actualH, density, collapse) || pulseChanged) invalidateAvatar();
+        if (updateFrameTint(cx, cy, actualW, actualH, density, collapse, glassSeals) || pulseChanged) invalidateAvatar();
         boolean liquid = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 && canvas.isHardwareAccelerated() && SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_HIGH;
         if (liquid && background != null) prepareBackdrops();
         canvas.save();
-        canvas.clipRect(left, top, right, bottom);
+        canvas.clipRect(left, SealOrbitGeometry.collapseClipTop(top, collapse), right, bottom);
         // Same surface order as Materialless: glass drops remain in front of the portrait.
         for (Visual v : sorted) {
             if (v.alpha <= 0f || v.radius < .5f) continue;
             canvas.save();
+            if (v.item.kind() != null && !glassSeals) {
+                drawClassicShell(canvas, v, density);
+                drawChild.accept(canvas, v.model);
+                canvas.restore();
+                continue;
+            }
             ExteraSealDropShader shader = liquid ? v.shader() : null;
             if (shader != null) {
                 float grow = (float) v.s.grow;
@@ -286,8 +342,8 @@ final class ExteraSealOrbitRenderer {
                 fallback.setAlpha(Math.round(v.alpha * 255));
                 canvas.drawCircle(0, 0, 1f, fallback);
                 fallback.setShader(null);
-                fallback.setColor(colors.applyAsInt(v.seal.kind));
-                fallback.setAlpha(Math.round(v.alpha * 135));
+                fallback.setColor(v.item.color());
+                fallback.setAlpha(Math.round(v.alpha * (135f + 100f * (float) v.s.glow)));
                 fallback.setStyle(Paint.Style.STROKE);
                 fallback.setStrokeWidth(.04f);
                 canvas.drawCircle(0, 0, .98f, fallback);
@@ -301,15 +357,38 @@ final class ExteraSealOrbitRenderer {
         if (motion || orbit.isMoving()) host.postInvalidateOnAnimation();
     }
 
+    /** A mixed orbit keeps the user's classic seal shell if that style is selected;
+     * its footprint still collides with the glass NFT gifts in the very same solver. */
+    private void drawClassicShell(Canvas canvas, Visual v, float density) {
+        float r = v.radius * density;
+        float dent = (float) Math.min(1, Math.hypot(v.s.squashX, v.s.squashY) * 4);
+        canvas.save();
+        canvas.translate(v.x, v.y);
+        canvas.rotate((float) Math.toDegrees(Math.atan2(v.s.squashY, v.s.squashX)));
+        float rx = r * (1f - .20f * dent), ry = r * (1f + .085f * dent);
+        fallback.setShader(null);
+        fallback.setColor(v.item.color());
+        fallback.setStyle(Paint.Style.FILL);
+        fallback.setAlpha(Math.round(72 * v.alpha));
+        canvas.drawOval(-rx, -ry, rx, ry, fallback);
+        fallback.setStyle(Paint.Style.STROKE);
+        fallback.setStrokeWidth(Math.min(AndroidUtilities.dpf2(1.25f), r * .055f));
+        fallback.setAlpha(Math.round(140 * v.alpha));
+        canvas.drawOval(-rx, -ry, rx, ry, fallback);
+        fallback.setStyle(Paint.Style.FILL);
+        canvas.restore();
+    }
+
     private static float clamp(float x) {
         return Float.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0f;
     }
     private boolean updateFrameTint(float cx, float cy, float width, float height, float density,
-                                    float collapse) {
+                                    float collapse, boolean glassSeals) {
         frameLighting.beginUpdate();
         if (width <= 0 || height <= 0 || collapse <= 0) return frameLighting.finishUpdate();
         final float range = 30f * density;
         for (Visual v : sorted) {
+            if (v.item.kind() != null && !glassSeals) continue;
             float radius = (float) v.s.collisionRadius * density * collapse;
             float dx = v.x - cx, dy = v.y - cy;
             // Keep only lights whose halo can reach the avatar's bounding rectangle.
@@ -319,7 +398,7 @@ final class ExteraSealOrbitRenderer {
             float ey = Math.max(0, Math.abs(dy) - height * .5f);
             if (Math.hypot(ex, ey) >= radius + range || v.alpha <= 0) continue;
             frameLighting.add(.5f + dx / width, .5f + dy / height, radius / width,
-                    (radius + range) / width, colors.applyAsInt(v.seal.kind), v.alpha * collapse);
+                    (radius + range) / width, v.item.color(), v.alpha * collapse);
         }
         return frameLighting.finishUpdate();
     }
@@ -360,7 +439,7 @@ final class ExteraSealOrbitRenderer {
         for (int i = sorted.size() - 1; i >= 0; i--) {
             Visual v = sorted.get(i);
             if (v.s.presence <= .5 || v.alpha <= 0) continue;
-            if (Math.hypot(x - v.x, y - v.y) < v.radius * AndroidUtilities.density * 1.1f) return v;
+            if (Math.hypot(x - v.x, y - v.y) < Math.max(v.radius * 1.1f, (float) v.s.collisionRadius) * AndroidUtilities.density) return v;
         }
         return null;
     }
@@ -471,7 +550,7 @@ final class ExteraSealOrbitRenderer {
     private void end(float x, float y) {
         final ExteraSealOrbitPhysics.Satellite held = orbit.holding();
         final float density = AndroidUtilities.density;
-        tracker.computeCurrentVelocity(1000);
+        tracker.computeCurrentVelocity(1000, holding ? AndroidUtilities.dp(1150) : Float.MAX_VALUE);
         int result = orbit.release((x - downX) / density, (y - downY) / density,
                 tracker.getXVelocity(pointer) / density, tracker.getYVelocity(pointer) / density,
                 SystemClock.uptimeMillis() / 1000.0, !motion);
@@ -479,7 +558,7 @@ final class ExteraSealOrbitRenderer {
         host.invalidate();
         if (result == ExteraSealOrbitPhysics.EVENT_TAPPED && held != null) {
             Visual v = visuals.get(held.id);
-            if (v != null) open.accept(v.seal);
+            if (v != null) v.item.open().run();
         }
     }
 
@@ -503,18 +582,18 @@ final class ExteraSealOrbitRenderer {
     }
 
     private final class Visual {
-        final SupporterBadge seal;
+        Item item;
         final ExteraSealSparkles sparkles;
         final RadialGradient gradient;
         ExteraSealOrbitPhysics.Satellite s;
         View model;
         float x, y, radius, alpha;
         private ExteraSealDropShader shader;
-        private boolean triedShader;
-        Visual(SupporterBadge seal, long id) {
-            this.seal = seal;
-            sparkles = new ExteraSealSparkles(id);
-            int color = colors.applyAsInt(seal.kind);
+        private boolean triedShader, iconInstalled;
+        Visual(Item item) {
+            this.item = item;
+            sparkles = new ExteraSealSparkles(item.id());
+            int color = item.color();
             gradient = new RadialGradient(-.2f, -.3f, 1.2f, new int[] {
                     0x65ffffff, 0x44000000 | (color & 0xffffff), 0x65000000 | (color & 0xffffff), color & 0xffffff
             }, new float[] {0, .42f, .8f, 1f}, Shader.TileMode.CLAMP);
@@ -522,18 +601,23 @@ final class ExteraSealOrbitRenderer {
         ExteraSealDropShader shader() {
             if (!triedShader) {
                 triedShader = true;
-                shader = ExteraSealDropShader.create(colors.applyAsInt(seal.kind));
-                if (shader != null) shader.setIcon(atlas(host.getContext(), seal.kind));
+                shader = ExteraSealDropShader.create(item.color());
+            }
+            if (shader != null && !iconInstalled) {
+                Bitmap source = item.artwork().get();
+                if (source != null && !source.isRecycled()
+                        && (Build.VERSION.SDK_INT < 26 || source.getConfig() != Bitmap.Config.HARDWARE)) {
+                    shader.setIcon(atlas(source));
+                    iconInstalled = true;
+                }
             }
             return shader;
         }
     }
 
     /** The same 64/32/16px silhouette atlas used by the original snow-globe shader. */
-    private static Bitmap atlas(Context context, SupporterBadge.Kind kind) {
-        Bitmap source = SupporterSealDrawable.artwork(context, kind);
+    private static Bitmap atlas(Bitmap source) {
         Bitmap atlas = Bitmap.createBitmap(118, 64, Bitmap.Config.ARGB_8888);
-        if (source == null) return atlas;
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         paint.setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN));
         Canvas c = new Canvas(atlas);

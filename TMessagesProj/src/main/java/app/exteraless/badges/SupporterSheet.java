@@ -289,8 +289,9 @@ public final class SupporterSheet extends BottomSheet {
 
         SupporterSealView seal = new SupporterSealView(context, badge, kind, fragment.getResourceProvider());
         if (claimed) seal.setCelebration();
-        int height = Math.min(244, Math.max(164, (int) (org.telegram.messenger.AndroidUtilities.displaySize.y /
-                org.telegram.messenger.AndroidUtilities.density * .29f)));
+        seal.setDetailPreview();
+        int height = Math.min(kind.isModelCollectible() ? 272 : 244, Math.max(164, (int) (org.telegram.messenger.AndroidUtilities.displaySize.y /
+                org.telegram.messenger.AndroidUtilities.density * (kind.isModelCollectible() ? .32f : .29f))));
         content.addView(seal, LayoutHelper.createLinear(-1, height));
         TextView hint = centered(context, tr("Проведи пальцем, чтобы вращать", "Drag to rotate"), 12, style.secondary, false);
         content.addView(hint, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 12));

@@ -36,7 +36,7 @@ class DialogsHeaderRoute {
     Object context,resourceProvider;
     Object iBlur3FactoryFrostedLiquidGlass=new Object(), iBlur3FactoryLiquidGlass=new Object();
     static class BuiltInFeatures { static boolean redesigns,expressive; static int headerStyle,plateStyle;
-        static boolean redesignsEnabled(){return redesigns;} }
+        static boolean redesignsEnabled(){return redesigns;} static boolean headerRedesignsEnabled(){return redesigns&&headerStyle!=3;} }
     static class HeaderPlate {
         static boolean enabled; Object factory; boolean edge;
         static boolean enabled(){return enabled;}
@@ -81,21 +81,21 @@ class DialogsHeaderRoute {
         for(boolean redesigns:new boolean[]{false,true})
         for(boolean expressive:new boolean[]{false,true})
         for(boolean backdrop:new boolean[]{false,true})
-        for(int preset=0;preset<3;preset++)
+        for(int preset=0;preset<4;preset++)
         for(int plate=0;plate<3;plate++)
         for(int route=0;route<5;route++){
             BuiltInFeatures.redesigns=redesigns;BuiltInFeatures.expressive=expressive;
             BuiltInFeatures.headerStyle=preset;BuiltInFeatures.plateStyle=plate;
-            HeaderPlate.enabled=redesigns&&backdrop;
+            HeaderPlate.enabled=redesigns&&preset!=3&&backdrop;
             DialogsHeaderRoute d=new DialogsHeaderRoute();
             d.onlySelect=route==1;d.initialDialogsType=route==2?DIALOGS_TYPE_FORWARD:DIALOGS_TYPE_DEFAULT;
             d.inPreviewMode=route==3;d.communityId=route==4?123:0;
             d.bind();
-            boolean material=redesigns&&route<3;
-            boolean common=redesigns&&backdrop&&(route==0||route==2);
+            boolean material=redesigns&&preset!=3&&route<3;
+            boolean common=redesigns&&preset!=3&&backdrop&&(route==0||route==2);
             check(d.actionBar.glass==material&&d.actionBar.separate==material);
             check(d.actionBar.transparent==material);
-            check(d.actionBar.center==(redesigns&&(route==1||route==2)));
+            check(d.actionBar.center==(redesigns&&preset!=3&&(route==1||route==2)));
             check(d.actionBar.blurBackdrop==(!material&&!d.onlySelect));
             check(d.actionBlur()==!material);
             check((d.headerPlate!=null)==common);

@@ -17,6 +17,7 @@ public final class ProfileAudioBadge extends View {
     private final Path play = new Path();
     private int fill, ink;
     private boolean playing;
+    private float pressMorph;
 
     public static final class Record extends android.graphics.drawable.Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -77,6 +78,11 @@ public final class ProfileAudioBadge extends View {
         invalidate();
     }
 
+    public void setPressMorph(float progress) {
+        pressMorph = progress;
+        invalidate();
+    }
+
     public void setPlaying(boolean active) {
         if (playing == active) return;
         playing = active;
@@ -89,7 +95,8 @@ public final class ProfileAudioBadge extends View {
         canvas.translate(getWidth() / 2f, getHeight() / 2f);
         canvas.scale(radius / 22f, radius / 22f);
         paint.setColor(fill);
-        canvas.drawCircle(0, 0, 22, paint);
+        float corner = app.exteraless.appearance.PressMorph.radius(22, 12, pressMorph);
+        canvas.drawRoundRect(-22, -22, 22, 22, corner, corner, paint);
         paint.setColor(ink);
         if (playing) {
             boolean moving = MaterialMotion.enabled() && getWindowVisibility() == VISIBLE && isShown() && hasWindowFocus();

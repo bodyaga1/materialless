@@ -16,10 +16,13 @@ import app.exteraless.settingslist.ProfileAvatarShape;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Stars.ProfileGiftOrbit;
+import org.telegram.ui.Stars.ProfileGiftsView;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.function.Consumer;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -36,6 +39,9 @@ public final class ProfileSealOrbitView extends ViewGroup {
     private final ProfileGiftOrbit.Body[] bodies = new ProfileGiftOrbit.Body[SealOrbitGeometry.MAX_SEALS];
     private final AnimatedFloat[] press = new AnimatedFloat[SealOrbitGeometry.MAX_SEALS];
     private List<SupporterBadge> seals = Collections.emptyList();
+    private final ArrayList<ExteraSealOrbitRenderer.Item> items = new ArrayList<>();
+    private ProfileGiftsView giftSource;
+    private boolean hasNft;
     private final BadgesRepository.Listener listener = this::refresh;
     private boolean active, ready, photoTransition, sideAvatar;
     private float cardBottom, expandedCardBottom;
@@ -56,10 +62,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
         this.avatar = avatar;
         this.open = open;
         resourcesProvider = provider;
-        extera = new ExteraSealOrbitRenderer(this, avatar, ProfileSealOrbitView::bubbleColor,
-                badge -> {
-                    if (canRender() && BadgesRepository.INSTANCE.orbitSealsOf(peer).contains(badge)) open.accept(badge);
-                });
+        extera = new ExteraSealOrbitRenderer(this, avatar);
         setClipChildren(false);
         setClipToPadding(false);
         setClickable(false);
@@ -73,7 +76,9 @@ public final class ProfileSealOrbitView extends ViewGroup {
 
     public boolean hasActiveSealTouch() { return held >= 0 || extera.hasActiveTouch(); }
 
-    public float getAvatarPulse() { return exteraMode ? extera.getAvatarPulse() : 0f; }
+    public float getAvatarPulse() {
+        return extera.getAvatarPulse() * SealOrbitGeometry.collapseProgress(reveal);
+    }
     public app.exteraless.settingslist.AvatarFrameStyle.Lighting getFrameLighting() {
         return exteraMode ? extera.getFrameLighting() : null;
     }
@@ -83,14 +88,16 @@ public final class ProfileSealOrbitView extends ViewGroup {
     }
 
     private boolean updateOrbitMode() {
-        boolean next = BuiltInFeatures.exteraSealOrbit();
+        boolean next = BuiltInFeatures.exteraSealOrbit() || hasNft;
         if (next != exteraMode) {
             finishTouch(false, false);
             extera.reset();
             for (int i = 0; i < getChildCount(); i++) {
                 getChildAt(i).setRotation(0f);
-                bodies[i].placed = false;
-                press[i].force(0f);
+                if (i < bodies.length) {
+                    bodies[i].placed = false;
+                    press[i].force(0f);
+                }
             }
             exteraMode = next;
             entryElapsed = 0;
@@ -147,58 +154,135 @@ public final class ProfileSealOrbitView extends ViewGroup {
         invalidate();
     }
 
-    private void refresh() {
-        List<SupporterBadge> next = BadgesRepository.INSTANCE.orbitSealsOf(peer);
-        if (!seals.equals(next)) {
-            extera.cancelTouch();
-            // Proof expiry may remove only transferable seals. Keep the
-            // confirmed survivors in their existing positions and animation.
-            ArrayList<SupporterBadge> survivors = new ArrayList<>(seals);
-            survivors.retainAll(next);
-            if (!next.isEmpty() && survivors.equals(next)) {
-                finishTouch(false, false);
-                for (int i = seals.size() - 1; i >= 0; i--) {
-                    if (next.contains(seals.get(i))) continue;
-                    removeViewAt(i);
-                    System.arraycopy(bodies, i + 1, bodies, i, bodies.length - i - 1);
-                    System.arraycopy(press, i + 1, press, i, press.length - i - 1);
-                    System.arraycopy(geometry.bubbles, i + 1, geometry.bubbles, i, geometry.bubbles.length - i - 1);
-                    bodies[bodies.length - 1] = new ProfileGiftOrbit.Body();
-                    press[press.length - 1] = new AnimatedFloat(0f, this);
-                    geometry.bubbles[geometry.bubbles.length - 1] = new SealOrbitGeometry.Bubble();
-                }
-                seals = next;
-                requestLayout();
-                invalidate();
-                return;
-            }
-            hideBodies();
-            seals = next;
-            removeAllViews();
-            for (int i = 0; i < Math.min(seals.size(), bodies.length); i++) {
-                SupporterBadge badge = seals.get(i);
-                bodies[i].placed = false;
-                bodies[i].vx = bodies[i].vy = 0;
-                // Actual beveled mesh or original Claude miniature frames, with their own
-                // rotation clocks and per-kind particles; no flat bitmap substitute.
-                SupporterSealView model = new SupporterSealView(getContext(), badge, badge.kind, resourcesProvider, true);
-                model.setContinuousShowcase(true);
-                model.setVisibility(INVISIBLE);
-                addView(model, new LayoutParams(dp(48), dp(48)));
-            }
-            requestLayout();
+    /** Telegram's source retains the server-pinned list and original animated artwork.
+     * This view is the sole renderer/hit owner for both collectible kinds. */
+    public void setGiftSource(ProfileGiftsView source) {
+        giftSource = source;
+        refresh();
+    }
+
+    public void refreshPinnedGifts() {
+        refresh();
+    }
+
+    /** AnimatedEmojiDrawable invalidates its original source. Re-record the
+     * actual gift model child that is now drawn by the shared orbit. */
+    public void invalidateGiftArtwork() {
+        for (ExteraSealOrbitRenderer.Item item : items) {
+            if (item.kind() == null) item.model().invalidate();
         }
         invalidate();
     }
 
+    private static long nftId(long id) {
+        // Telegram collectible IDs are positive; negative keys are reserved for NFT gifts.
+        return id | Long.MIN_VALUE;
+    }
+
+    private void refresh() {
+        List<SupporterBadge> next = peer > 0 ? BadgesRepository.INSTANCE.orbitSealsOf(peer) : Collections.emptyList();
+        List<ProfileGiftsView.Gift> gifts = giftSource == null ? Collections.emptyList() : giftSource.getPinnedOrbitGifts();
+        HashMap<Long, Integer> previous = new HashMap<>();
+        for (int i = 0; i < items.size(); i++) previous.put(items.get(i).id(), i);
+        ArrayList<ExteraSealOrbitRenderer.Item> updated = new ArrayList<>();
+        HashSet<Long> keys = new HashSet<>();
+        for (SupporterBadge badge : next) {
+            long key = ExteraSealOrbitRenderer.sealId(badge);
+            if (!keys.add(key)) continue;
+            Integer index = previous.get(key);
+            View art;
+            if (index != null) {
+                art = items.get(index).model();
+            } else {
+                SupporterSealView model = new SupporterSealView(getContext(), badge, badge.kind, resourcesProvider, true);
+                model.setContinuousShowcase(true);
+                art = model;
+            }
+            updated.add(new ExteraSealOrbitRenderer.Item(key, bubbleColor(badge.kind), badge.kind, art,
+                    () -> SupporterSealDrawable.artwork(getContext(), badge.kind),
+                    () -> {
+                        if (canRender() && BadgesRepository.INSTANCE.orbitSealsOf(peer).contains(badge)) open.accept(badge);
+                    }));
+        }
+        boolean nextHasNft = false;
+        for (ProfileGiftsView.Gift gift : gifts) {
+            long key = nftId(gift.id);
+            if (!keys.add(key)) continue;
+            Integer index = previous.get(key);
+            GiftArt art = index == null ? new GiftArt(getContext(), gift) : (GiftArt) items.get(index).model();
+            art.gift = gift;
+            art.invalidate();
+            updated.add(new ExteraSealOrbitRenderer.Item(key, gift.color, null, art,
+                    art::artwork, () -> {
+                        if (canRender() && giftSource != null) giftSource.openPinnedOrbitGift(gift.id);
+                    }));
+            nextHasNft = true;
+        }
+        boolean changed = updated.size() != items.size();
+        if (!changed) {
+            for (int i = 0; i < updated.size(); i++) {
+                if (updated.get(i).id() != items.get(i).id()) { changed = true; break; }
+            }
+        }
+        if (changed) {
+            extera.invalidateHitState();
+            finishTouch(false, false);
+            if (items.isEmpty() || updated.isEmpty()) hideBodies();
+            ready = false;
+            // Keep surviving models, animation clocks, and spring bodies. A removed
+            // proof or an unpinned NFT is dropped before the next draw or hit test.
+            ProfileGiftOrbit.Body[] oldBodies = bodies.clone();
+            AnimatedFloat[] oldPress = press.clone();
+            SealOrbitGeometry.Bubble[] oldBubbles = geometry.bubbles.clone();
+            for (int i = getChildCount() - 1; i >= 0; i--) {
+                if (!keys.contains(items.get(i).id())) removeViewAt(i);
+            }
+            for (int i = 0; i < updated.size(); i++) {
+                ExteraSealOrbitRenderer.Item item = updated.get(i);
+                Integer index = previous.get(item.id());
+                View model = item.model();
+                if (model.getParent() != this) {
+                    model.setVisibility(INVISIBLE);
+                    addView(model, new LayoutParams(dp(48), dp(48)));
+                }
+                bringChildToFront(model);
+                // Only classic seal rendering uses these bodies, while mixed glass
+                // rendering uses the shared ETG solver for any number of gifts.
+                if (i < bodies.length) {
+                    bodies[i] = index != null && index < oldBodies.length ? oldBodies[index] : new ProfileGiftOrbit.Body();
+                    press[i] = index != null && index < oldPress.length ? oldPress[index] : new AnimatedFloat(0f, this);
+                    geometry.bubbles[i] = index != null && index < oldBubbles.length ? oldBubbles[index] : new SealOrbitGeometry.Bubble();
+                }
+            }
+            requestLayout();
+        }
+        seals = next;
+        items.clear();
+        items.addAll(updated);
+        hasNft = nextHasNft;
+        invalidate();
+    }
+
+    private static final class GiftArt extends View {
+        ProfileGiftsView.Gift gift;
+        GiftArt(Context context, ProfileGiftsView.Gift gift) {
+            super(context);
+            this.gift = gift;
+        }
+        android.graphics.Bitmap artwork() { return gift.orbitArtwork(); }
+        @Override protected void onDraw(Canvas canvas) {
+            gift.drawOrbitArt(canvas, getWidth(), getHeight());
+        }
+    }
+
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        BadgesRepository.INSTANCE.addListener(listener);
+        if (peer > 0) BadgesRepository.INSTANCE.addListener(listener);
         refresh();
     }
 
     @Override protected void onDetachedFromWindow() {
-        BadgesRepository.INSTANCE.removeListener(listener);
+        if (peer > 0) BadgesRepository.INSTANCE.removeListener(listener);
         hideBodies();
         super.onDetachedFromWindow();
     }
@@ -227,7 +311,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
         finishTouch(false, false);
         if (extera != null) extera.pause();
         for (int i = 0; i < getChildCount(); i++) {
-            press[i].force(0f);
+            if (i < press.length) press[i].force(0f);
             getChildAt(i).setVisibility(INVISIBLE);
         }
     }
@@ -250,7 +334,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
     }
 
     private boolean hasRenderableSeals() {
-        return active && !seals.isEmpty() && isAttachedToWindow() && isShown()
+        return active && !items.isEmpty() && isAttachedToWindow() && isShown()
                 && getWindowVisibility() == VISIBLE;
     }
 
@@ -298,7 +382,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
         float fitY = useLiveAvatar ? avatar.getY() : expandedY;
         float fitW = useLiveAvatar ? width : expandedSize;
         float fitH = useLiveAvatar ? height : expandedSize;
-        if (bottom <= top || !geometry.fit(fitX, fitY, fitW, fitH, left, top, right,
+        if (bottom <= 0f || !geometry.fit(fitX, fitY, fitW, fitH, left, top, right,
                 Math.min(expandedBottom + dpf2(24), getHeight()), dpf2(24), dpf2(2), count)) {
             hideBodies();
             return;
@@ -316,15 +400,16 @@ public final class ProfileSealOrbitView extends ViewGroup {
         float entry = SealOrbitGeometry.entryProgress(entryElapsed);
         float collapse = SealOrbitGeometry.collapseProgress(reveal) * entry;
         ready = reveal >= 1f && entry >= 1f && !photoTransition;
-        float radiusScale = .35f + .65f * collapse;
-        float alpha = collapse * avatar.getAlpha() * photoAlpha;
+        float radiusScale = collapse;
+        float alpha = SealOrbitGeometry.collapseOpacity(collapse) * avatar.getAlpha() * photoAlpha;
         if (useExtera) {
-            extera.draw(canvas, geometry, seals, avatar.getX(), avatar.getY(), width, height,
+            extera.draw(canvas, geometry, items, avatar.getX(), avatar.getY(), width, height,
                     bottom, collapse, avatar.getAlpha() * photoAlpha, ready, sideAvatar,
-                    motion, (c, model) -> drawChild(c, model, getDrawingTime()));
+                    motion, BuiltInFeatures.exteraSealOrbit(), (c, model) -> drawChild(c, model, getDrawingTime()));
             return;
         }
-        geometry.step(bodies, count, held < 0 ? null : bodies[held], seconds, elapsed, motion);
+        float musicPulse = extera.updateClassicRhythm(motion && collapse > 0f, now, elapsed);
+        geometry.step(bodies, count, held < 0 ? null : bodies[held], seconds, elapsed, motion, musicPulse);
         for (int i = 0; i < count; i++) {
             View model = getChildAt(i);
             ProfileGiftOrbit.Body body = bodies[i];
@@ -333,7 +418,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
             // visual response independent of the shared collision solver.
             float scale = 2 * body.radius * radiusScale * (1f + .30f * press[i].set(i == held, !motion || !ready))
                     / Math.max(1, model.getWidth());
-            model.setTranslationX(SealOrbitGeometry.collapseCoordinate(cx, geometry.centerX, body.x, collapse) - model.getWidth() / 2f);
+            model.setTranslationX(SealOrbitGeometry.collapseXCoordinate(cx, geometry.centerX, body.x, collapse) - model.getWidth() / 2f);
             model.setTranslationY(SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, body.y, collapse) - model.getHeight() / 2f);
             model.setScaleX(scale);
             model.setScaleY(scale);
@@ -341,13 +426,13 @@ public final class ProfileSealOrbitView extends ViewGroup {
             model.setVisibility(VISIBLE);
         }
         canvas.save();
-        canvas.clipRect(left, top, right, bottom);
+        canvas.clipRect(left, SealOrbitGeometry.collapseClipTop(top, collapse), right, bottom);
         // All tinted shells are below the real 3D models and their particles.
-        // The shell and renderer scale together; physical radius is unchanged.
+        // Both shell and renderer follow the same collision radius and collapse scale.
         for (int i = 0; i < count; i++) {
             ProfileGiftOrbit.Body body = bodies[i];
             drawBubble(canvas, body, geometry.bubbles[i], seals.get(i).kind, alpha,
-                    SealOrbitGeometry.collapseCoordinate(cx, geometry.centerX, body.x, collapse),
+                    SealOrbitGeometry.collapseXCoordinate(cx, geometry.centerX, body.x, collapse),
                     SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, body.y, collapse),
                     getChildAt(i).getScaleX() * getChildAt(i).getWidth() / (2 * body.radius));
         }

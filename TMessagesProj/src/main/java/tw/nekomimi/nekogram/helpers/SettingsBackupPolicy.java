@@ -101,7 +101,8 @@ final class SettingsBackupPolicy {
             case PROFILE_AVATAR_CROP: return app.exteraless.settingslist.AvatarPhotoCropValues.validPreference(value);
             case "OEAppearanceAvatarCorners": return value >= 0 && value <= 28;
             case "OEAppearanceMonetStyle": return value >= 0 && value <= 1;
-            case HEADER_STYLE: case SPLASH_STYLE: case "plate_style": case "scroll_blur_strength": case "splash_speed": case "profile_avatar_position": return value >= 0 && value <= 2;
+            case HEADER_STYLE: return value >= 0 && value <= 3;
+            case SPLASH_STYLE: case "plate_style": case "scroll_blur_strength": case "splash_speed": case "profile_avatar_position": return value >= 0 && value <= 2;
             case "scroll_appear_speed": return value >= 50 && value <= 150;
             case "scroll_appear_distance": case "scroll_appear_scale": return value >= 0 && value <= 150;
             case "scroll_appear_bounce": return value >= 0 && value <= 100;

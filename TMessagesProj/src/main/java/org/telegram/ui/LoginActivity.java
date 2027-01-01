@@ -1149,6 +1149,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     }
 
     private void setCustomKeyboardVisible(boolean visible, boolean animate) {
+        keyboardView.setViewToFindFocus(views[currentViewNum]);
         if (customKeyboardWasVisible == visible && animate) return;
         customKeyboardWasVisible = visible;
 
@@ -2643,7 +2644,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     if (keyCode == KeyEvent.KEYCODE_DEL && phoneField.length() == 0) {
                         codeField.requestFocus();
                         codeField.setSelection(codeField.length());
-                        codeField.dispatchKeyEvent(event);
+                        if (codeField.length() > 0) {
+                            codeField.getText().delete(codeField.length() - 1, codeField.length());
+                        }
+                        return true;
                     }
                     return super.onKeyDown(keyCode, event);
                 }
@@ -2652,6 +2656,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 @Override
                 public boolean onTouchEvent(MotionEvent event) {
                     if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                        keyboardView.setEditText(this);
+                        keyboardView.setDispatchBackWhenEmpty(true);
                         if (!showKeyboard(this)) {
                             clearFocus();
                             requestFocus();
@@ -3749,19 +3755,26 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 syncContactsBox.setChecked(syncContacts, false);
             }
             AndroidUtilities.runOnUIThread(() -> {
-                if (phoneField != null) {
+                if (phoneField != null && currentViewNum == VIEW_PHONE_INPUT) {
                     if (needRequestPermissions) {
                         codeField.clearFocus();
                         phoneField.clearFocus();
                     } else {
                         if (codeField.length() != 0) {
                             phoneField.requestFocus();
+                            if (phoneField.isFocused()) {
+                                keyboardView.setEditText(phoneField);
+                                keyboardView.setDispatchBackWhenEmpty(true);
+                            }
                             if (!numberFilled) {
                                 phoneField.setSelection(phoneField.length());
                             }
                             showKeyboard(phoneField);
                         } else {
                             codeField.requestFocus();
+                            if (codeField.isFocused()) {
+                                keyboardView.setEditText(codeField);
+                            }
                             showKeyboard(codeField);
                         }
                     }

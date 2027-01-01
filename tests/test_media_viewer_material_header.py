@@ -64,6 +64,7 @@ def test_material_media_header_and_popup(tmp_path):
         static class Size {int y=800;}
         static class app {static class exteraless {static class features {static class BuiltInFeatures {
           static boolean enabled=true;static boolean expressiveSettings(){return enabled;}
+            static boolean headerRedesignsEnabled(){return enabled&&ChatHeaderUiHelper.style!=3;}
         }}}}
         static class MeasureSpec {
             static int EXACTLY=1;
@@ -135,6 +136,8 @@ def test_material_media_header_and_popup(tmp_path):
             h.sendPhotoTypeIsGif=true;check(!h.useMaterialPickerHeader());h.sendPhotoTypeIsGif=false;
             h.isDocumentsPicker=true;check(!h.useMaterialPickerHeader());h.isDocumentsPicker=false;
             h.setAvatarFor=new Object();check(!h.useMaterialPickerHeader());h.setAvatarFor=null;
+            ChatHeaderUiHelper.style=3;check(!h.useMaterialMediaHeader()&&!h.useMaterialPickerHeader());
+            ChatHeaderUiHelper.style=0;
             app.exteraless.features.BuiltInFeatures.enabled=false;check(!h.useMaterialMediaHeader()&&!h.useMaterialPickerHeader());
         }
     }''')

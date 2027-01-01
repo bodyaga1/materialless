@@ -16914,14 +16914,16 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         return !editing && !sendPhotoTypeIsPollMedia
                 && (!imagesArr.isEmpty() || pageBlocksAdapter != null
                     || sendPhotoType == SELECT_TYPE_NO_SELECT && !imagesArrLocals.isEmpty())
-                && app.exteraless.features.BuiltInFeatures.expressiveSettings();
+                && app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled();
     }
 
     private boolean useMaterialPickerHeader() {
         return !imagesArrLocals.isEmpty() && !sendPhotoTypeIsPollMedia && !sendPhotoTypeIsGif
                 && setAvatarFor == null && !isDocumentsPicker
                 && (sendPhotoType == 0 || sendPhotoType == 2 || sendPhotoType == 4 || sendPhotoType == 5)
-                && app.exteraless.features.BuiltInFeatures.expressiveSettings();
+                && app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled();
     }
 
     private boolean materialPickerHeaderStyled;
@@ -17115,8 +17117,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
         final boolean profilePlate = useMaterialProfileViewer();
         final boolean sendPreviewPlate = useMaterialPickerHeader();
-        final boolean mediaPlate = useMaterialMediaHeader() || profilePlate || sendPreviewPlate;
-        final boolean largePlate = profilePlate || sendPreviewPlate;
+        final boolean profileHeaderPlate = profilePlate && app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled();
+        final boolean mediaPlate = useMaterialMediaHeader() || profileHeaderPlate || sendPreviewPlate;
+        final boolean largePlate = profileHeaderPlate || sendPreviewPlate;
         // Some shared-media entry points pass the fragment without an explicit theme provider.
         // Match that fragment's header without recoloring the dark media controls.
         final Theme.ResourcesProvider headerProvider = resourcesProvider != null || parentFragment == null
@@ -17189,7 +17192,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             actionBar.setBackgroundColor(Color.TRANSPARENT);
         }
         final boolean pickerPlate = editing && setAvatarFor == null
-                && app.exteraless.features.BuiltInFeatures.expressiveSettings();
+                && app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled();
         final boolean needGlass = sendPhotoTypeIsPollMedia && !pickerPlate;
         if (needGlass && actionBarBackButtonDrawableGlass == null) {
             actionBarBackButtonDrawableGlass = Blur3Utils.wrapCenteredDrawable(

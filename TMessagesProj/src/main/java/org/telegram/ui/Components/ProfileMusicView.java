@@ -112,6 +112,18 @@ public class ProfileMusicView extends View {
     private final Path clipPath = new Path();
 
     private final ButtonBounce bounce = new ButtonBounce(this);
+    private final app.exteraless.appearance.PressMorph.Progress pressMorph =
+            new app.exteraless.appearance.PressMorph.Progress(this, this::invalidate);
+
+    private void setPillPressed(boolean pressed) {
+        setPillPressed(pressed, true);
+    }
+
+    private void setPillPressed(boolean pressed, boolean pulseShortRelease) {
+        bounce.setPressed(pressed);
+        if (isMaterial()) pressMorph.setPressed(pressed, pulseShortRelease);
+        else pressMorph.reset();
+    }
 
     public ProfileMusicView(Context context, Theme.ResourcesProvider resourcesProvider) {
         this(context, resourcesProvider, R.drawable.files_music);
@@ -316,6 +328,7 @@ public class ProfileMusicView extends View {
         final float alpha = Utilities.clamp01(currentHeight / dp(21));
         if (alpha <= 0 || getAlpha() <= 0 || getVisibility() != VISIBLE) {
             bounce.setPressed(false);
+            pressMorph.reset();
             removeCallbacks(longPressRunnable);
             ownsTouch = false;
             return false;
@@ -328,28 +341,27 @@ public class ProfileMusicView extends View {
             ownsTouch = inside;
             downX = event.getX();
             downY = event.getY();
-            bounce.setPressed(inside);
+            setPillPressed(inside);
             if (inside && isLongClickable()) {
                 postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
             }
             return ownsTouch;
         }
         if (!ownsTouch) return false;
-        if (action == MotionEvent.ACTION_MOVE && bounce.isPressed()) {
+        if (action == MotionEvent.ACTION_MOVE && (bounce.isPressed() || longPressed)) {
             int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
             if (!inside || Math.hypot(event.getX() - downX, event.getY() - downY) > slop) {
-                bounce.setPressed(false);
+                setPillPressed(false, false);
                 removeCallbacks(longPressRunnable);
             }
         } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
-            bounce.setPressed(false);
+            setPillPressed(false, false);
             removeCallbacks(longPressRunnable);
         } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) {
             removeCallbacks(longPressRunnable);
-            if (action == MotionEvent.ACTION_UP && inside && bounce.isPressed() && !longPressed) {
-                performClick();
-            }
-            bounce.setPressed(false);
+            final boolean click = action == MotionEvent.ACTION_UP && inside && bounce.isPressed() && !longPressed;
+            if (click) performClick();
+            setPillPressed(false, click);
             ownsTouch = false;
         }
         return true;
@@ -407,7 +419,7 @@ public class ProfileMusicView extends View {
         if (this.author == null || this.title == null) return;
 
         final float alpha = Utilities.clamp01((currentHeight) / dp(21));
-        final float scale = bounce.getScale(0.02f);
+        final float scale = isMaterial() ? 1f : bounce.getScale(0.02f);
         if (alpha <= 0) {
             if (glass != null) {
                 glass.setAlpha(0);
@@ -454,10 +466,12 @@ public class ProfileMusicView extends View {
         canvas.save();
         canvas.scale(scale, scale, rect.centerX(), getHeight() / 2f);
 
+        final float corner = isMaterial() ? app.exteraless.appearance.PressMorph.radius(rect.height() / 2f, dp(9), pressMorph.value())
+                : rect.height() / 2f;
         if (isMaterial()) {
             backgroundPaint.setColor(app.exteraless.settingslist.ExpressiveStyle.mix(material.surface, material.primary, .075f));
             backgroundPaint.setAlpha(Math.round(255 * alpha));
-            canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, backgroundPaint);
+            canvas.drawRoundRect(rect, corner, corner, backgroundPaint);
         } else if (glass != null) {
             final float radius = rect.height() / 2f;
             if (glassRadius != radius) {
@@ -492,7 +506,7 @@ public class ProfileMusicView extends View {
         }
 
         clipPath.rewind();
-        clipPath.addRoundRect(rect, rect.height() / 2f, rect.height() / 2f, Path.Direction.CW);
+        clipPath.addRoundRect(rect, corner, corner, Path.Direction.CW);
 
         canvas.save();
         canvas.clipPath(clipPath);
@@ -508,6 +522,7 @@ public class ProfileMusicView extends View {
         removeCallbacks(longPressRunnable);
         ownsTouch = false;
         bounce.setPressed(false);
+        pressMorph.reset();
         super.onDetachedFromWindow();
     }
 }

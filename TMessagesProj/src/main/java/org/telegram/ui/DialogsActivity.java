@@ -11060,7 +11060,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             updateAnimated = true;
         } else {
-            selectionKeepsHeader = usesMaterialFolderSpacing() || searchIsShowed;
+            selectionKeepsHeader = (usesMaterialFolderSpacing() && app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled()) || searchIsShowed;
             if (searchIsShowed) {
                 createActionMode(ACTION_MODE_SEARCH_DIALOGS_TAG);
                 if (actionBar.getBackButton() != null && actionBar.getBackButton().getDrawable() instanceof MenuDrawable) {
@@ -15095,7 +15095,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         final int idleSearchHeight = getIdleSearchFieldHeight();
         final float alphaByScrollOffset = idleSearchHeight > 0 ? 1f - MathUtils.clamp((-scrollYOffset - maxScrollWithoutSearch) / idleSearchHeight, 0, 1) : 0f;
 
-        final float actionModeVisible = usesMaterialFolderSpacing() || (selectionKeepsHeader && searchIsShowed) ? 0f
+        final float actionModeVisible = (usesMaterialFolderSpacing() && app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled()) || (selectionKeepsHeader && searchIsShowed) ? 0f
                 : Math.max(progressToActionMode, animatorActionModeVisible.getFloatValue());
         final float searchFieldVisible = animatorSearchVisible.getFloatValue();
 
@@ -15778,12 +15778,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private boolean usesMaterialDialogsHeader() {
-        return app.exteraless.features.BuiltInFeatures.redesignsEnabled()
+        return app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled()
                 && !onlySelect && !inPreviewMode && communityId == 0;
     }
 
     private boolean usesMaterialPickerHeader() {
-        return app.exteraless.features.BuiltInFeatures.redesignsEnabled()
+        return app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled()
                 && !inPreviewMode && (onlySelect || initialDialogsType == DIALOGS_TYPE_FORWARD);
     }
 
@@ -15801,7 +15801,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private int getFolderListSpacingAdjustment(float foldersVisible, float panelsVisible) {
-        return usesMaterialFolderSpacing() ? getDialogsHeaderGapOffset()
+        return usesMaterialFolderSpacing() && app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled() ? getDialogsHeaderGapOffset()
                 : -dp(5 * Math.max(foldersVisible, panelsVisible));
     }
 

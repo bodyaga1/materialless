@@ -96,6 +96,7 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
             static class exteraless {
                 static class features {static class BuiltInFeatures {
                     static boolean enabled=true;static boolean expressiveSettings(){return enabled;}
+            static boolean headerRedesignsEnabled(){return enabled&&ChatHeaderUiHelper.style!=3;}
                 }}
                 static class appearance {static class MaterialMotion {
                     static boolean enabled(){return false;}
@@ -298,6 +299,8 @@ def test_shared_header_colors_in_profile_and_other_viewer_modes(tmp_path):
                 check(v.actionBarBackButton.translation==(preset==1?11:-1), "selected physical edge");
                 check(v.menu.translation==-v.actionBarBackButton.translation, "symmetric menu edge");
             }
+            ChatHeaderUiHelper.style=3; v.checkActionBarStyle();
+            check(!v.actionBarContainer.enabled && v.actionBarBackButton.background==v.actionBarBackButtonDrawableDeafult, "original Telegram header does not require disabling other redesigns");
             ChatHeaderUiHelper.style=0;
             app.exteraless.features.BuiltInFeatures.enabled=false;
             v.checkActionBarStyle();

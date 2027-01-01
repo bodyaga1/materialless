@@ -94,7 +94,7 @@ def test_real_scroll_callback_updates_card_without_parent_draw(tmp_path):
     morphs = "\n".join(java_block(card, signature) for signature in (
         "public void setCollapseOffset(",
         "static float collapseStage(", "private int getTopSpaceDp()", "public int getTopSpaceHeight()",
-        "public int getCollapseHeight()", "public int getCollapsedActionsHeight()"))
+        "public int getCollapseHeight()", "public int getCollapsedActionsHeight()", "public float getIdentityCollapse()"))
     probe = tmp_path / "SettingsScrollProbe.java"
     collapse_helper = (JAVA / "app/exteraless/settingslist/ProfileHeaderCollapse.java").read_text().replace("package app.exteraless.settingslist;", "").replace("public final class ProfileHeaderCollapse", "final class ProfileHeaderCollapse")
     probe.write_text(collapse_helper + """
@@ -113,6 +113,8 @@ class View {
 class RecyclerView extends View {
     int paddingTop=120; boolean scrollingByUser=true;
     int getPaddingTop(){return paddingTop;}
+    int firstPosition=0;
+    int getChildCount(){return 1;} View getChildAt(int i){return this;} int getChildAdapterPosition(View v){return firstPosition;}
     View findContainingItemView(View v){while(v!=null && v.parent!=this)v=v.parent;return v;}
 }
 class MaterialMotion { static boolean on=true; static boolean enabled(){return on;} }
@@ -135,6 +137,8 @@ public class SettingsScrollProbe {
     RecyclerView listView=new RecyclerView();
     Search searchItem=new Search();
     View fragmentView=new View(), holder=new View();
+    float headerProgress;
+    void updateSettingsIdentityHeader(float value){headerProgress=value;}
     void updateActionBarVisible(){} void updateAvatarHide(){}
     // UPDATE
     // SCROLL
@@ -182,6 +186,9 @@ public class SettingsScrollProbe {
         s.searchItem.open=true; s.scrollTo(180); check(c.collapseTop==0,"search resets");
         s.searchItem.open=false; s.scrollTo(180); check(c.collapseTop==180,"rebound settings card");
         c.profileBlock.attached=false; s.scrollTo(180); check(c.collapseTop==0,"detach resets");
+        s.listView.firstPosition=2; s.scrollTo(280); check(s.headerProgress==1,"recycled card retains collapsed header");
+        s.searchItem.open=true; s.scrollTo(280); check(s.headerProgress==0,"search restores Settings title");
+        s.searchItem.open=false; s.listView.firstPosition=0; s.scrollTo(0); check(s.headerProgress==0,"scrolling above card restores title");
         c.profileBlock.attached=true; c.cameraButton.parent=c.cardSurface; c.cameraButton.top=210; c.cameraButton.height=44;
         s.scrollTo(232); check(c.cameraButton.alpha>0 && c.cameraButton.alpha<1,"side camera follows its own clipped bounds");
         s.scrollTo(254); check(c.cameraButton.visibility==View.INVISIBLE,"side camera gone");
@@ -294,3 +301,113 @@ public class CollapseFlingProbe {
 }""")
     subprocess.run(["javac", "-d", str(tmp_path), str(helper), str(harness)], check=True)
     subprocess.run(["java", "-cp", str(tmp_path), "CollapseFlingProbe"], check=True)
+
+def test_identity_morph_tracks_scroll_and_restores_native_header(tmp_path):
+    if not shutil.which("javac"):
+        pytest.skip("JDK required")
+    helper = JAVA / "app/exteraless/settingslist/ProfileHeaderCollapse.java"
+    harness = tmp_path / "IdentityHandoffProbe.java"
+    harness.write_text("""
+import app.exteraless.settingslist.ProfileHeaderCollapse;
+public class IdentityHandoffProbe {
+    static void check(boolean yes) {if(!yes)throw new AssertionError();}
+    public static void main(String[] args) {
+        check(ProfileHeaderCollapse.settingsTitleAlpha(0f)==1f);
+        check(ProfileHeaderCollapse.settingsTitleAlpha(.5f)==0f);
+        check(ProfileHeaderCollapse.settingsTitleAlpha(1f)==1f);
+        for(int i=820;i<=1000;i++) {
+            float t=i/1000f;
+            float a=ProfileHeaderCollapse.settingsTitleAlpha(t);
+            float b=ProfileHeaderCollapse.movingTitleAlpha(t);
+            check(Math.abs(a+b-1f)<.00001f);
+        }
+        check(ProfileHeaderCollapse.movingTitleAlpha(0f)==1f);
+        check(ProfileHeaderCollapse.movingTitleAlpha(1f)==0f);
+    }
+}""")
+    subprocess.run(["javac", "-d", str(tmp_path), str(helper), str(harness)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "IdentityHandoffProbe"], check=True)
+    card=CARD.read_text()
+    activity=ACTIVITY.read_text()
+    draw=java_block(card, "public void drawCollapsingIdentity(")
+    assert "hiddenX, t * t * t" in draw and "hiddenY, t" in draw
+    assert "cardLocation[1] - overlayLocation[1] + collapseTop" in draw
+    assert "centerY - dp(9)" in draw and "centerY + dp(11)" in draw
+    assert "ProfileHeaderCollapse.movingTitleAlpha(t)" in draw
+    assert "view.draw(canvas)" in java_block(card, "private static void drawMovingView(")
+    assert "headerRedesignsEnabled()" in java_block(activity, "private void updateSettingsIdentityHeader(")
+    assert "settingsIdentityNotch.bounds.centerY()" in java_block(activity, "private void drawSettingsIdentity(")
+    assert "simpleActionBar.setTitle(expressive.getProfileName())" in activity
+    assert "simpleActionBar.setSubtitle(expressive.getProfileSubtitle())" in activity
+    assert "settingsIdentityStatus.detach()" in activity
+    assert "settingsIdentitySeal.detach()" in activity
+
+
+def test_actual_identity_overlay_to_notch_and_pinned_title(tmp_path):
+    if not shutil.which("javac"):
+        pytest.skip("JDK required")
+    helper = JAVA / "app/exteraless/settingslist/ProfileHeaderCollapse.java"
+    implementation = CARD.read_text()
+    methods = "\n".join(java_block(implementation, signature) for signature in (
+        "public void drawCollapsingIdentity(", "private float identityTextCenter(", "static float collapseStage("))
+    harness = tmp_path / "IdentityGeometryProbe.java"
+    harness.write_text("""
+import app.exteraless.settingslist.ProfileHeaderCollapse;
+import java.util.ArrayList;
+public class IdentityGeometryProbe {
+    static class Canvas {ArrayList<float[]> draws=new ArrayList<>();}
+    static class BuiltInFeatures {static final int AVATAR_CENTER=1;}
+    static class LocaleController {static boolean isRTL=false;}
+    static class AndroidUtilities {static float lerp(float a,float b,float t){return a+(b-a)*t;}}
+    static class Paint {float measureText(String text){return 84f;}}
+    static class View {
+        int x,y,left,top,w,h;
+        boolean attached=true;
+        View(int x,int y,int left,int top,int w,int h){this.x=x;this.y=y;this.left=left;this.top=top;this.w=w;this.h=h;}
+        void getLocationInWindow(int[] dest){dest[0]=x;dest[1]=y;}
+        int getWidth(){return w;} int getHeight(){return h;} int getLeft(){return left;} int getTop(){return top;}
+        boolean isAttachedToWindow(){return attached;} float getExactWidth(){return 90f;}
+        String getText(){return "identity";} Paint getPaint(){return new Paint();}
+    }
+    int avatarPosition=BuiltInFeatures.AVATAR_CENTER, collapseTop;
+    float identityCollapse; boolean identityOverlay=true;
+    final int[] overlayLocation=new int[2], cardLocation=new int[2], toolbarLocation=new int[2];
+    View host=new View(0,0,0,0,360,760), cardSurface=new View(12,104,0,0,336,300),
+        toolbar=new View(12,44,0,0,46,46),
+        avatarView=new View(0,0,108,18,120,120), column=new View(0,0,12,150,312,110),
+        nameView=new View(0,0,0,0,312,28), subView=new View(0,0,0,30,312,20),
+        realName=new View(130,46,0,0,100,24), realSub=new View(140,72,0,0,80,20);
+    static int dp(int d){return d;}
+    static void drawMovingView(Canvas canvas, View view,float x,float y,float local,float scale,float alpha){
+        canvas.draws.add(new float[]{x,y,scale,alpha});
+    }
+""" + methods + """
+    Canvas at(float t,int hidden) {
+        identityCollapse=t;collapseTop=hidden;cardSurface.y=104-hidden;
+        Canvas c=new Canvas();
+        drawCollapsingIdentity(c,host,toolbar,realName,realSub,180,13,16);
+        return c;
+    }
+    static void check(boolean b,String why){if(!b)throw new AssertionError(why);}
+    static boolean near(float a,float b){return Math.abs(a-b)<.8;}
+    public static void main(String[] args) {
+        IdentityGeometryProbe p=new IdentityGeometryProbe();
+        check(p.at(0,0).draws.isEmpty(),"expanded original views only");
+        Canvas early=p.at(.001f,1);
+        check(early.draws.size()==3,"all three identity views move");
+        check(near(early.draws.get(0)[0],180)&&near(early.draws.get(0)[1],182),"avatar starts at actual card center");
+        check(near(early.draws.get(1)[1],268),"name starts at original card row");
+        Canvas middle=p.at(.5f,90), again=p.at(.5f,175);
+        for(int i=0;i<3;i++) for(int j=0;j<4;j++)check(near(middle.draws.get(i)[j],again.draws.get(i)[j]),"pinned card coordinates stable");
+        Canvas end=p.at(.999f,220);
+        check(near(end.draws.get(0)[1],13)&&near(end.draws.get(0)[0],180),"avatar goes to center camera");
+        check(near(end.draws.get(1)[0],180)&&near(end.draws.get(1)[1],58),"name converges on measured toolbar title");
+        check(near(end.draws.get(2)[1],82),"subtitle converges on toolbar subtitle");
+        check(p.at(1,270).draws.isEmpty(),"real collapsed header only");
+        p.avatarPosition=0;p.avatarView.left=16;
+        Canvas side=p.at(.001f,0);check(near(side.draws.get(0)[0],88),"side portrait moves from actual left");
+        check(near(p.at(.999f,220).draws.get(0)[0],180),"side portrait ends at camera too");
+    }
+}""")
+    subprocess.run(["javac", "-d", str(tmp_path), str(helper), str(harness)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "IdentityGeometryProbe"], check=True)

@@ -3444,7 +3444,8 @@ public class ChatActivity extends BaseFragment implements
             menuFactory.setLinkedViewsRef(glassAttachedViews);
             actionBar.setMenuGlass(menuFactory, menuSource);
         }
-        if (app.exteraless.appearance.HeaderPlate.enabled() || app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+        if (app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled()
+                && (app.exteraless.appearance.HeaderPlate.enabled() || app.exteraless.features.BuiltInFeatures.expressiveSettings())) {
             actionBar.setCornerMenu(BlurredBackgroundProviderImpl.simpleActionBar(resourceProvider));
         }
         headerItem.setSubMenuOverlayProvider(this::getSimpleMenuOverlay);
@@ -5389,7 +5390,8 @@ public class ChatActivity extends BaseFragment implements
         });
 
         ActionBarMenu menu = actionBar.createMenu();
-        if (avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions()) {
+        if (!app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()
+                && (avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions())) {
             // The iOS layout is independently selectable from the Material 3
             // header toggle, but uses the same opaque themed button surfaces.
             actionBar.setSeparateGlassButtons(true);
@@ -5414,8 +5416,7 @@ public class ChatActivity extends BaseFragment implements
             searchIconItem = menu.addItem(search, isSupportedTags() ? R.drawable.navbar_search_tag : R.drawable.outline_header_search);
             searchIconItem.setContentDescription(LocaleController.getString(R.string.Search));
             searchItem = menu.addItem(chat_menu_search, R.drawable.outline_header_search, themeDelegate);
-            searchItem.setSearchPaddingStart(app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
-                    || avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions() ? 23 : 7);
+            searchItem.setSearchPaddingStart(pinnedPlateStyle() ? 23 : 7);
             searchItem.setIsSearchField(true);
             searchItem.setActionBarMenuItemSearchListener(getSearchItemListener());
             searchItem.setSearchFieldHint(isSupportedTags() ? LocaleController.getString(R.string.SavedTagSearchHint) : LocaleController.getString(R.string.Search));
@@ -9661,7 +9662,7 @@ public class ChatActivity extends BaseFragment implements
         });
         // left button action end
         bottomViewsVisibilityController.setViewVisible(MESSAGE_ACTION_CONTAINER, false, false);
-        final int actionInset = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
+        final int actionInset = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle()
                 ? Math.max(0, app.exteraless.appearance.ChatHeaderUiHelper.getInputEdgeMargin()
                         - dp(ChatActivityBlurredRoundButton.CLICK_ZONE_MARGIN + 1)) : 0;
         actionsButtonsLayout.setPadding(actionInset, dp(56), actionInset, 0);
@@ -9866,7 +9867,7 @@ public class ChatActivity extends BaseFragment implements
                 public void updateColors() {
                     try {
                         final int color = getThemedColor(Theme.key_chat_replyPanelName);
-                        final boolean separate = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+                        final boolean separate = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle();
                         final int fill = separate
                                 ? app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(getResourceProvider()) | 0xff000000
                                 : color & 0x19ffffff;
@@ -10587,7 +10588,8 @@ public class ChatActivity extends BaseFragment implements
         checkUi_topPanelLayoutWidth();
         // A shared native row (including a pin in non-separated mode) must use
         // the chosen surface material, not the global Liquid Glass capability.
-        final boolean nativeTopPanel = !app.exteraless.features.BuiltInFeatures.redesignsEnabled();
+        final boolean nativeTopPanel = !app.exteraless.features.BuiltInFeatures.redesignsEnabled()
+                || app.exteraless.features.BuiltInFeatures.originalTelegramHeaders();
         final var topPanelFactory = nativeTopPanel ? glassBackgroundDrawableFactory
                 : app.exteraless.appearance.PlateStyle.factory(glassBackgroundDrawableFactoryFrosted, glassBackgroundDrawableFactory);
         final var topPanelBackground = topPanelFactory.create(topPanelLayout)
@@ -11473,7 +11475,7 @@ public class ChatActivity extends BaseFragment implements
 
         topChatPanelView = new LinearLayout(getContext());
         topChatPanelView.setGravity(Gravity.CENTER_VERTICAL);
-        final boolean solidPanels = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+        final boolean solidPanels = pinnedPlateStyle();
         if (solidPanels) topChatPanelView.setPadding(dp(6), dp(6), dp(6), dp(6));
         topChatPanelView.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         invalidateChatListViewTopPadding();
@@ -11495,9 +11497,11 @@ public class ChatActivity extends BaseFragment implements
                 solidPanels ? app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelRowHeightDp() : 44));
         topPanelLayout.setPriority(topChatPanelView, 2);
         topPanelLayout.setDebugName(topChatPanelView, "top chat panel view");
-        topPanelLayout.setIndependentBackground(topChatPanelView, () -> solidPanels
-                ? app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(getResourceProvider())
-                : getThemedColor(Theme.key_chat_messagePanelBackground));
+        if (!app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
+            topPanelLayout.setIndependentBackground(topChatPanelView, () -> solidPanels
+                    ? app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(getResourceProvider())
+                    : getThemedColor(Theme.key_chat_messagePanelBackground));
+        }
 
         reportSpamButton = new TextView(getContext());
         ThemeBind.textColor(reportSpamButton, Theme.key_text_RedBold, getResourceProvider());
@@ -11693,7 +11697,7 @@ public class ChatActivity extends BaseFragment implements
 
             @Override
             protected boolean useGlassMenu() {
-                return app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+                return pinnedPlateStyle();
             }
 
             @Override
@@ -11703,7 +11707,7 @@ public class ChatActivity extends BaseFragment implements
 
         };
         translateButton.applyGlassMenuStyle();
-        topPanelLayout.addView(translateButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
+        topPanelLayout.addView(translateButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, pinnedPlateStyle()
                 ? app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelRowHeightDp() : 36, Gravity.LEFT | Gravity.BOTTOM));
         topPanelLayout.setTranslationPanel(translateButton);
         topPanelLayout.setPriority(translateButton, 12);
@@ -11726,7 +11730,7 @@ public class ChatActivity extends BaseFragment implements
         sb.append(" ");
         sb.append(getString(R.string.SetProfilePhoto));
         addProfilePictureButton.setText(sb);
-        final boolean separate = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+        final boolean separate = pinnedPlateStyle();
         if (separate) {
             final int inset = app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillInset();
             final Drawable pill = Theme.createSimpleSelectorRoundRectDrawable(dp(23),
@@ -12540,7 +12544,11 @@ public class ChatActivity extends BaseFragment implements
         topPanelLayout.addView(bizBotButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
         topPanelLayout.setPriority(bizBotButton, 7);
         topPanelLayout.setDebugName(bizBotButton, "bot biz");
-        topPanelLayout.setIndependentBackground(bizBotButton, () -> getThemedColor(Theme.key_chat_messagePanelBackground));
+        if (!app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
+            topPanelLayout.setIndependentBackground(bizBotButton, () -> pinnedPlateStyle()
+                    ? app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(getResourceProvider())
+                    : getThemedColor(Theme.key_chat_messagePanelBackground));
+        }
     }
 
     public void createUndoView() {
@@ -14126,10 +14134,12 @@ public class ChatActivity extends BaseFragment implements
     /** Ширина кнопки справа внутри панели (бот/звонок), 0 — кнопки нет. */
     private int pinnedButtonWidthPx;
 
-    private boolean pinnedPlateStyle() {
+    /** Effective material top-panel style, shared by every row and the voice mini-player. */
+    public boolean pinnedPlateStyle() {
         // Use the effective header, not only the global M3/stack option. The
         // centered chat and Saved Messages can use the same opaque pills independently.
-        return actionBar != null && (actionBar.hasSeparateGlassButtons()
+        return !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()
+                && actionBar != null && (actionBar.hasSeparateGlassButtons()
                 || app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle());
     }
 
@@ -14392,7 +14402,7 @@ public class ChatActivity extends BaseFragment implements
 
     /** Одна длинная сплошная подложка под кнопкой «Открепить все сообщения» / «Скрыть закреплённые»: цвет и скругление как у кругов шапки. */
     private void applyPinnedBottomPlate() {
-        if (bottomOverlayChatText == null || !app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
+        if (bottomOverlayChatText == null || !app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle()) {
             return;
         }
         final int fill = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(themeDelegate);
@@ -33300,7 +33310,7 @@ public class ChatActivity extends BaseFragment implements
         bottomChannelButtonsLayout.showButton(ChatActivityChannelButtonsLayout.BUTTON_GIFT, !showSuggestButton && showGiftButton && !NaConfig.INSTANCE.getHideGiftButtonInChannel().Bool() && bottomChannelButtonsLayout.getVisibility() == View.VISIBLE, barAnimated);
         bottomChannelButtonsLayout.showButton(ChatActivityChannelButtonsLayout.BUTTON_GIGA_GROUP_INFO, showGigaGroupButton && bottomChannelButtonsLayout.getVisibility() == View.VISIBLE, barAnimated);
 
-        boolean singlePlate = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
+        boolean singlePlate = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle()
                 && bottomChannelButtonsLayout.getVisibility() == View.VISIBLE && !bottomOverlayLinks
                 && !bottomChannelButtonsLayout.isButtonVisible(ChatActivityChannelButtonsLayout.BUTTON_SEARCH)
                 && !bottomChannelButtonsLayout.isButtonVisible(ChatActivityChannelButtonsLayout.BUTTON_DIRECT)
@@ -54950,7 +54960,8 @@ public class ChatActivity extends BaseFragment implements
 
     /** Saved Messages is an organizer, not a peer with a right-side profile avatar. */
     private boolean useSavedHeaderActions() {
-        return app.exteraless.appearance.AppearanceConfig.iosChatHeader()
+        return !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()
+                && app.exteraless.appearance.AppearanceConfig.iosChatHeader()
                 && chatMode == MODE_DEFAULT && isSavedMessagesSidebar()
                 && startLoadFromDate == 0 && !isInsideContainer && !inPreviewMode && !inBubbleMode;
     }
@@ -55014,7 +55025,8 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private boolean canShowCenteredTitle(ChatActivity parentFragment) {
-        if (!app.exteraless.appearance.AppearanceConfig.iosChatHeader()) {
+        if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()
+                || !app.exteraless.appearance.AppearanceConfig.iosChatHeader()) {
             return false;
         }
         if (parentFragment == null) {

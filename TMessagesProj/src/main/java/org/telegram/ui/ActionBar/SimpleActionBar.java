@@ -177,6 +177,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
      * и поле поиска. Отступы кнопок от краёв экрана равны {@link app.exteraless.appearance.ChatHeaderUiHelper#getEdgeMargin()}.
      */
     public void setSolidButtons(boolean value) {
+        value &= !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders();
         if (solidButtons == value) {
             return;
         }
@@ -972,6 +973,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
     }
 
     public void setSettingsTitlePlate(boolean value) {
+        value &= !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders();
         if (settingsTitlePlate == value) return;
         settingsTitlePlate = value;
         for (SimpleTextView title : titleLayout.titleViews) {

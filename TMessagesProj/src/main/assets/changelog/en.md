@@ -58,6 +58,25 @@
 ## 1.9.5
 
 **Current closed Beta**
+
+- The Settings Accounts button expands directly into a single accent-colored menu. Tap to open or hold and drag to select a row with gentle haptic feedback; releasing outside cancels, and logout still opens the native confirmation flow.
+
+- Pinned NFT gifts use the same glass renderer, sizes, elastic physics and music pulse as exteraGram seals. Gifts and seals share a single collision orbit; original animated NFT artwork and gift opening are preserved. The chosen classic seal appearance remains available.
+
+- The music mini-player now joins pinned messages, translation and other adjacent chat top panels into one gapless outline, preserving album colors, controls and its standalone style.
+
+- Both seal orbits and the avatar respond more strongly to real materialless player audio: bass, transients, tempo, playback speed and volume. Collision radii follow the pulse; pause, silence and reduced motion stop the effect.
+
+- Profile seals now contract into the moving avatar along the NFT gift collapse path, shrinking and fading only near it; reverse scrolling brings them back out continuously.
+
+- Removed profile and settings action flicker: one continuous shape animation replaces overlapping ripple and scale effects, and palette refreshes preserve the current press phase.
+- exteraGram orbit retains its glass appearance, path, beat pulse and local frame lighting. A seal follows the finger throughout the card; throws use the native materialless spring and elastic contacts, transfer momentum to neighboring seals, rebound from the playfield edges and return to reserved slots without overlaps.
+- Added shape-morph feedback on both quick taps and held presses for Edit, Accounts, Photo, the profile player, Gram and the collapsed seal showcase. Shapes return smoothly without changing click or long-press actions.
+- The Settings account card now collapses the portrait toward the camera cutout and moves the name and subtitle into the fixed header, matching the profile. The camera and edit shortcuts use the profile action surface while Accounts keeps its accent.
+- Fixed the login keypad: digits and backspace target the active phone editor, retain formatting and cursor position, and empty-number backspace returns to the country code.
+- Refined lighting, colors and materials on the four new seals, enlarged model previews and added themed particles. Collection and detail rotation use 48 views, gesture rendering no longer switches resolution partway through and return motion is softer. Hidden previews pause; issuance permissions and serials are unchanged.
+- The chat-top voice mini-player, translation and pinned rows now follow the effective header style, including centered headers and Saved Messages. Restored the avatar, circular progress, rounded surfaces and consistent row geometry; the independent music player is preserved.
+- Added a separate Telegram · original choice under Interface → Headers → Header style. It restores native header and top-panel routing while preserving card, composer and recorder redesigns and the saved preferences of the other styles.
 - Preserved the original Settings account card layout. Accounts, camera and edit buttons now draw colors directly from the avatar photo, independently of the native Premium cover.
 - Claude Orange turns smoothly over 4.8 seconds and no longer jumps between vertical angles in the orbit. Native 3D detail supports unrestricted rotation on both axes with softened inertia and return motion.
 - Re-rendered the four new seals from their supplied 3D models: 320px transparent detail frames, smooth 24 FPS loops, and 48 sharp manual yaw views without ghosted silhouette blending. The crystal and rune ring hover above the fixed base, the Totem gently rocks, Skippy retains facial expression, and the apple keeps its vivid golden glint. Existing seals and serials are unchanged.

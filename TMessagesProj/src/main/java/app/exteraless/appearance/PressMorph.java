@@ -1,0 +1,188 @@
+package app.exteraless.appearance;
+
+import android.animation.ValueAnimator;
+import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+
+import java.util.Arrays;
+import android.util.StateSet;
+import android.view.View;
+
+import org.telegram.messenger.AndroidUtilities;
+
+/** Shape-state feedback shared by profile actions. Hit targets and content never change. */
+public final class PressMorph {
+    private PressMorph() {}
+
+    public static float radius(float normal, float pressed, float progress) {
+        return normal + (Math.min(normal, pressed) - normal) * Math.max(0f, Math.min(1f, progress));
+    }
+
+    /** A reversible transition; even a tap shorter than a frame gets a small visible pulse. */
+    public static final class Progress {
+        private final View host;
+        private final Runnable invalidate;
+        private ValueAnimator animator;
+        private float value;
+        private boolean pressed;
+
+        public Progress(View host, Runnable invalidate) {
+            this.host = host;
+            this.invalidate = invalidate;
+        }
+
+        public float value() {
+            return MaterialMotion.enabled() ? value : 0f;
+        }
+
+        public void setPressed(boolean next) {
+            setPressed(next, true);
+        }
+
+        public void setPressed(boolean next, boolean pulseShortRelease) {
+            if (!host.isAttachedToWindow() || !MaterialMotion.enabled()) {
+                reset();
+                return;
+            }
+            if (pressed == next) return;
+            pressed = next;
+            if (animator != null) animator.cancel();
+            boolean pulse = !next && pulseShortRelease && value < .35f;
+            animator = next ? ValueAnimator.ofFloat(value, 1f)
+                    : pulse ? ValueAnimator.ofFloat(value, .35f, 0f)
+                    : ValueAnimator.ofFloat(value, 0f);
+            animator.setDuration(MaterialMotion.duration(next ? 110 : pulse ? 210 : 190));
+            animator.setInterpolator(MaterialMotion.easing(MaterialMotion.ROUTE_EASING));
+            animator.addUpdateListener(a -> {
+                if (!host.isAttachedToWindow() || !host.isShown() || !MaterialMotion.enabled()) {
+                    reset();
+                    return;
+                }
+                value = (float) a.getAnimatedValue();
+                invalidate.run();
+            });
+            animator.start();
+        }
+
+        public void reset() {
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+            pressed = false;
+            if (value != 0f) {
+                value = 0f;
+                invalidate.run();
+            }
+        }
+    }
+
+    /** One shape animation and a bounded state layer; no independent hardware ripple. */
+    public static final class Surface extends LayerDrawable {
+        private final GradientDrawable body;
+        private final GradientDrawable stateLayer;
+        private final float[] normalDp;
+        private final float pressedDp;
+        private int stateColor;
+        private boolean pressed;
+        private final float[] normal;
+        private final float[] current = new float[8];
+        private final float pressedRadius;
+        private final boolean uniform;
+        private final Progress progress;
+        private final View host;
+        private Runnable follower;
+
+        public Surface(View host, GradientDrawable body, int ripple, float pressedDp, float... normalDp) {
+            super(new android.graphics.drawable.Drawable[]{body, new GradientDrawable()});
+            stateLayer = (GradientDrawable) getDrawable(1);
+            this.normalDp = normalDp.clone();
+            this.pressedDp = pressedDp;
+            stateColor = ripple;
+            this.host = host;
+            this.body = body;
+            this.pressedRadius = AndroidUtilities.dpf2(pressedDp);
+            uniform = normalDp.length == 1;
+            normal = new float[8];
+            for (int i = 0; i < 8; i++) normal[i] = AndroidUtilities.dpf2(normalDp[uniform ? 0 : i / 2]);
+            progress = new Progress(host, this::updateShape);
+            updateShape();
+        }
+
+        /** Rebinding a profile with the same geometry must not restart a press. */
+        public static Surface flat(View host, int fill, int ink, float pressedDp, float... normalDp) {
+            int stateColor = (ink & 0xffffff) | 0x14000000;
+            if (host.getBackground() instanceof Surface current
+                    && current.pressedDp == pressedDp && Arrays.equals(current.normalDp, normalDp)) {
+                if (current.body.getColor() == null || current.body.getColor().getDefaultColor() != fill) {
+                    current.body.setColor(fill);
+                }
+                current.stateColor = stateColor;
+                current.updateShape();
+                return current;
+            }
+            GradientDrawable body = new GradientDrawable();
+            body.setColor(fill);
+            return new Surface(host, body, stateColor, pressedDp, normalDp);
+        }
+
+        public void setFollower(Runnable follower) {
+            this.follower = follower;
+        }
+
+        public float value() {
+            return progress.value();
+        }
+
+        private void updateShape() {
+            for (int i = 0; i < 8; i++) current[i] = radius(normal[i], pressedRadius, progress.value());
+            if (uniform) {
+                body.setCornerRadius(current[0]);
+                stateLayer.setCornerRadius(current[0]);
+            } else {
+                body.setCornerRadii(current);
+                stateLayer.setCornerRadii(current);
+            }
+            float opacity = MaterialMotion.enabled() ? progress.value() : pressed ? 1f : 0f;
+            stateLayer.setColor((stateColor & 0xffffff) | (Math.round(Color.alpha(stateColor) * opacity) << 24));
+            host.invalidateOutline();
+            invalidateSelf();
+            if (follower != null) follower.run();
+        }
+
+        @Override public void getOutline(Outline outline) { body.getOutline(outline); }
+
+        @Override public boolean isStateful() { return true; }
+
+        @Override protected boolean onStateChange(int[] state) {
+            boolean changed = super.onStateChange(state);
+            if (progress != null) {
+                pressed = StateSet.stateSetMatches(
+                        new int[]{android.R.attr.state_enabled, android.R.attr.state_pressed}, state);
+                progress.setPressed(pressed);
+                if (!MaterialMotion.enabled()) updateShape();
+            }
+            return changed;
+        }
+
+        @Override public boolean setVisible(boolean visible, boolean restart) {
+            if (!visible && progress != null) {
+                pressed = false;
+                progress.reset();
+                updateShape();
+            }
+            return super.setVisible(visible, restart);
+        }
+
+        @Override public void jumpToCurrentState() {
+            super.jumpToCurrentState();
+            if (progress != null && !host.isAttachedToWindow()) {
+                pressed = false;
+                progress.reset();
+                updateShape();
+            }
+        }
+    }
+}

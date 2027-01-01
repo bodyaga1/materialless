@@ -309,6 +309,11 @@ public class BaseFragmentSimpleGlass {
     }
 
     public void applyMaterialHeader(View header, Theme.ResourcesProvider colors) {
+        if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
+            if (contentView != null) header.setBackground(createActionBarFadeDrawable(header));
+            else header.setBackgroundColor(Theme.getColor(Theme.key_actionBarDefault, colors));
+            return;
+        }
         if (header instanceof ActionBar bar) {
             bar.setCastShadows(false);
             if (contentView == null) {
@@ -330,6 +335,7 @@ public class BaseFragmentSimpleGlass {
     }
 
     public void installSettingsHeaderContinuation(FrameLayout root, View header) {
+        if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) return;
         if (header instanceof ActionBar bar) {
             bar.setSymmetricTitlePill(true);
             bar.setTransparentHeaderSurface(true);

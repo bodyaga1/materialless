@@ -8,6 +8,7 @@ import static org.telegram.ui.Stars.StarsController.findAttribute;
 import android.animation.TimeInterpolator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
@@ -98,6 +99,33 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     private VelocityTracker orbitVelocity;
 
     private boolean materialPortraitOnRight;
+    private app.exteraless.badges.ProfileSealOrbitView sharedOrbit;
+
+    /** Keep Telegram's pinned gift source, but hand drawing and touch ownership
+     * to the single profile orbit in Materialless mode. */
+    public void setSharedOrbit(app.exteraless.badges.ProfileSealOrbitView orbit) {
+        sharedOrbit = orbit;
+        if (orbit != null) {
+            finishOrbitTouch(false, false);
+            orbit.setGiftSource(this);
+        }
+        invalidate();
+    }
+
+    public List<Gift> getPinnedOrbitGifts() {
+        return MessagesController.getInstance(currentAccount).config.enableGiftsInProfile.get()
+                ? gifts : Collections.emptyList();
+    }
+
+    public void openPinnedOrbitGift(long id) {
+        if (!active) return;
+        for (Gift gift : getPinnedOrbitGifts()) {
+            if (gift.id == id) {
+                onGiftClick(gift);
+                return;
+            }
+        }
+    }
 
     public void setMaterialProfile(app.exteraless.settingslist.ExpressiveProfile profile, int position) {
         boolean orbit = position == app.exteraless.features.BuiltInFeatures.AVATAR_CENTER;
@@ -182,6 +210,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
         if (frontLayer != null) {
             frontLayer.invalidate();
         }
+        if (sharedOrbit != null) sharedOrbit.invalidateGiftArtwork();
     }
 
     @Override
@@ -190,6 +219,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
         if (frontLayer != null) {
             frontLayer.invalidate();
         }
+        if (sharedOrbit != null) sharedOrbit.invalidate();
     }
 
     public float expandProgress, collapseProgress;
@@ -389,6 +419,21 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
         /* Where the bubble is this frame, see layoutBubbles */
         float bubbleX, bubbleY, bubbleScale, bubbleDepth, bubbleAlpha;
 
+        /** Real collectible animation, not a local imitation or a second glass shell. */
+        public void drawOrbitArt(Canvas canvas, int width, int height) {
+            if (emojiDrawable == null) return;
+            int side = Math.max(1, Math.round(Math.min(width, height) * .70f));
+            int x = (width - side) / 2, y = (height - side) / 2;
+            emojiDrawable.setBounds(x, y, x + side, y + side);
+            emojiDrawable.setAlpha(255);
+            emojiDrawable.draw(canvas);
+        }
+
+        public Bitmap orbitArtwork() {
+            if (emojiDrawable == null || emojiDrawable.getImageReceiver() == null) return null;
+            return emojiDrawable.getImageReceiver().getBitmap();
+        }
+
         void drawBubble(Canvas canvas) {
             if (bubbleAlpha <= 0f) return;
             final float scale = bubbleScale * bounce.getScale(0.1f);
@@ -425,6 +470,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
 
     public void update() {
         if (!MessagesController.getInstance(currentAccount).config.enableGiftsInProfile.get()) {
+            if (sharedOrbit != null) sharedOrbit.refreshPinnedGifts();
             return;
         }
 
@@ -536,6 +582,8 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
             }
         }
 
+        // Even when IDs are unchanged the server may have refreshed the model/backdrop.
+        if (sharedOrbit != null) sharedOrbit.refreshPinnedGifts();
         if (changed && material != null) requestLayout();
         if (changed)
             invalidate();
@@ -633,6 +681,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
+        if (sharedOrbit != null) return;
         if (bubbles) {
             layoutBubbles();
             drawBubbles(canvas, false);
@@ -850,6 +899,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     }
 
     public Gift getGiftUnder(float x, float y) {
+        if (sharedOrbit != null) return null;
         if (material != null && (!rowVisible() || getAlpha() <= 0 || rowBottom - headerBottom <= dp(112))) return null;
         if (bubbles && material == null) {
             // the nearest first; the ones behind the avatar are hidden by it
@@ -931,6 +981,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
 
     /** Whether a horizontal swipe from (x, y) of this view turns the orbits. */
     public boolean isInSpinArea(float x, float y) {
+        if (sharedOrbit != null) return false;
         if (!bubbles || !active || !bubblesVisible || getVisibility() != VISIBLE || getAlpha() < 1f || expandProgress > 0f || collapseProgress < 1f || y > expandY) {
             return false;
         }
@@ -1038,6 +1089,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (sharedOrbit != null) return false;
         if (orbitEnabled) return onOrbitTouch(event);
         if (!active) return false;
         final Gift hit = getGiftUnder(event.getX(), event.getY());

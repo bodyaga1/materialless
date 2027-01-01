@@ -258,6 +258,10 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         return ChatCardStyle.enabled() && !openedForSelect;
     }
 
+    private boolean usesExpressiveTopicsHeader() {
+        return usesExpressiveTopics() && app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled();
+    }
+
     private int bottomPanelHeight() {
         return dp(usesExpressiveTopics() ? 68 : 51);
     }
@@ -473,7 +477,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
             @Override
             protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-                if (child == actionBar && !isInPreviewMode() && !usesExpressiveTopics()) {
+                if (child == actionBar && !isInPreviewMode() && !usesExpressiveTopicsHeader()) {
                     int y = (int) (actionBar.getY() + getActionBarFullHeight());
                     getParentLayout().drawHeaderShadow(canvas, (int) (255 * (1f - searchAnimationProgress)), y);
                     if (searchAnimationProgress > 0) {
@@ -844,7 +848,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             }
         });
         ActionBarMenu menu = actionBar.createMenu();
-        if (usesExpressiveTopics()) {
+        if (usesExpressiveTopicsHeader()) {
             actionBar.setupGlass(getBaseSimpleGlass().factoryColor, BlurredBackgroundProviderImpl.simpleActionBar(getResourceProvider()));
             actionBar.setSeparateGlassButtons(true);
             actionBar.setDrawGlassMiddlePill(true);
@@ -900,12 +904,12 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         deleteChatSubmenu = other.addSubItem(delete_chat_id, R.drawable.msg_leave, getString(R.string.LeaveMegaMenu), themeDelegate);
 
         avatarContainer = new ChatAvatarContainer(context, this, false, resourceProvider);
-        avatarContainer.getAvatarImageView().setRoundRadius(AndroidUtilities.dp(usesExpressiveTopics() ? 20 : 16));
+        avatarContainer.getAvatarImageView().setRoundRadius(AndroidUtilities.dp(usesExpressiveTopicsHeader() ? 20 : 16));
         avatarContainer.setOccupyStatusBar((!AndroidUtilities.isTablet() || parentLayout != null && parentLayout.isSheet()) && !inPreviewMode);
         avatarContainer.allowDrawStories = getDialogId() < 0;
         avatarContainer.setClipChildren(false);
         actionBar.addView(avatarContainer, 0, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 56, 0, 86, 0));
-        if (usesExpressiveTopics()) {
+        if (usesExpressiveTopicsHeader()) {
             avatarContainer.setGlassMode();
         }
 
@@ -1471,7 +1475,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         ThemeBind.backgroundColor(searchContainer, Theme.key_windowBackgroundWhite, getResourceProvider());
 
         actionBar.setDrawBlurBackground(this::drawActionBarBlur);
-        if (usesExpressiveTopics()) actionBar.setDrawBlurBackdrop(false);
+        if (usesExpressiveTopicsHeader()) actionBar.setDrawBlurBackdrop(false);
 
         getMessagesStorage().loadChatInfo(chatId, true, null, true, false, 0);
 
@@ -1664,7 +1668,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         final int bottom = navigationBarHeight + additionNavigationBarHeight
             + (bottomPannelVisible ? bottomPanelHeight() : 0);
 
-        recyclerListView.setPadding(0, (int) (top) + (usesExpressiveTopics() ? dp(6) : 0), 0, bottom);
+        recyclerListView.setPadding(0, (int) (top) + (usesExpressiveTopicsHeader() ? dp(6) : 0), 0, bottom);
     }
 
     float transitionPadding;
@@ -4196,7 +4200,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     @Override
     public void setPreviewOpenedProgress(float progress) {
         if (avatarContainer != null) {
-            float alpha = usesExpressiveTopics() ? 1f : progress;
+            float alpha = usesExpressiveTopicsHeader() ? 1f : progress;
             avatarContainer.setAlpha(alpha);
             other.setAlpha(alpha);
             if (searchItem != null) searchItem.setAlpha(alpha);
@@ -4207,7 +4211,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     @Override
     public void setPreviewReplaceProgress(float progress) {
         if (avatarContainer != null) {
-            boolean expressive = usesExpressiveTopics();
+            boolean expressive = usesExpressiveTopicsHeader();
             avatarContainer.setAlpha(expressive ? 1f : progress);
             avatarContainer.setTranslationX(expressive ? 0f : (1f - progress) * AndroidUtilities.dp(40));
         }

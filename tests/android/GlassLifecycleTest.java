@@ -11,10 +11,11 @@ class GlassFadeBlurredDrawable {
 }
 class Theme {
     static final Paint DEBUG_GREEN_STROKE = new Paint(), DEBUG_RED_STROKE = new Paint();
-    static int key_windowBackgroundWhiteBlackText;
+    static int key_windowBackgroundWhiteBlackText,key_actionBarDefault;
     interface ResourcesProvider {}
     static int getColor(int key, ResourcesProvider provider) {return Color.BLACK;}
 }
+class BuiltInFeatures {static boolean original; static boolean originalTelegramHeaders(){return original;}}
 class ActionBar extends View {
     ActionBar(android.content.Context context){super(context);}
     void setExtraHeight(int v){} void alwaysApplyColorFilterToBackButton(){}
@@ -23,7 +24,7 @@ class ActionBar extends View {
 class ChatHeaderUiHelper { static float getPlateBottomExtra(ActionBar bar){return 6f;} }
 class SimpleActionBar extends View {
     SimpleActionBar(android.content.Context context){super(context);}
-    void setSolidButtons(boolean value){} void setTitleColor(int color){}
+    void setSolidButtons(boolean value){} void setSettingsTitlePlate(boolean value){} void setTitleColor(int color){}
 }
 class BlurredBackgroundDrawableViewFactory {}
 class PlateStyle {
@@ -66,6 +67,7 @@ class BaseFragmentSimpleGlass {
     IBlur3Capture capture;
     Runnable onCaptured;
     BaseFragmentSimpleGlass(GlassEngine engine){glassEngine=engine; engine.glassInvalidationListener=this::invalidate;}
+    ColorDrawable createActionBarFadeDrawable(View header){return new ColorDrawable(Color.GRAY);}
     // HEADER
     // INVALIDATE
 }
@@ -116,6 +118,9 @@ public class GlassLifecycleTest extends Instrumentation {
         };
         screen.applyMaterialHeader(header,null);
         check(((ColorDrawable)header.getBackground()).getColor()==Color.BLUE,"bound header lost its glass");
+        BuiltInFeatures.original=true;screen.applyMaterialHeader(header,null);
+        check(((ColorDrawable)header.getBackground()).getColor()==Color.GRAY,"original mode did not restore native fade");
+        BuiltInFeatures.original=false;screen.applyMaterialHeader(header,null);
         engine.frame(GlassEngine.FLAG_INVALIDATED_OTHER);
         check(captures==1 && notifications==1,"late binding lost the first region");
         engine.isBlurEnabled=false;

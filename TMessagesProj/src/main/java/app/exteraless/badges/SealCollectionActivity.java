@@ -797,7 +797,7 @@ public final class SealCollectionActivity extends BaseFragment {
         seal.setOnClickListener(v -> open.run());
         seal.setContentDescription(SupporterSheet.kindName(badge.kind) + " " + badge.label()
                 + " · " + tr("Нажми для просмотра, проведи для вращения", "Tap to view, drag to rotate"));
-        tile.addView(seal, new LinearLayout.LayoutParams(-1, dp(main ? 196 : 130)));
+        tile.addView(seal, new LinearLayout.LayoutParams(-1, dp(main ? 196 : badge.kind.isModelCollectible() ? 144 : 130)));
         TextView name = ExpressiveStyle.label(context, SupporterSheet.kindName(badge.kind), main ? 20 : 16, colors.text, true);
         name.setGravity(main ? Gravity.CENTER : Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         tile.addView(name, new LinearLayout.LayoutParams(-1, -2));

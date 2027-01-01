@@ -295,6 +295,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
     public void setSeparateGlassButtons(boolean value) {
+        value &= !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders();
         if (separateGlassButtons == value) return;
         separateGlassButtons = value;
         if (backButtonImageView != null) {
@@ -1132,6 +1133,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
     public void setSymmetricTitlePill(boolean symmetric) {
+        symmetric &= !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders();
         if (symmetricTitlePill == symmetric) return;
         symmetricTitlePill = symmetric;
         requestLayout();
@@ -1807,6 +1809,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     private boolean transparentHeaderSurface;
 
     public void setTransparentHeaderSurface(boolean enabled) {
+        enabled &= !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders();
         transparentHeaderSurface = enabled;
         if (enabled) {
             setBackground(null);

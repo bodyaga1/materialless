@@ -648,7 +648,7 @@ public class ExpressiveTest extends Instrumentation {
 
     private ExpressiveSettings settingsWithActionLog(Context context, List<String> actions) {
         return new ExpressiveSettings(context, new ExpressiveSettings.Actions(){
-            public void openAvatarMenu(){actions.add("photo");} public void showAccounts(View v){actions.add("accounts");}
+            public void openAvatarMenu(){actions.add("photo");} public AccountsMorphMenu showAccounts(View v,int fill,int ink,CharSequence label,boolean centered){actions.add("accounts");return null;}
             public void editProfile(){actions.add("edit");} public void openMaterialless(){actions.add("client");}
             public void openPlugins(){actions.add("plugins");} public void openUpdate(){actions.add("update");}
             public void openAbout(){actions.add("about");} public boolean aboutLongPress(){return true;}

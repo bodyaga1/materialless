@@ -495,9 +495,9 @@ public class SnowClockProbe {
     final float[] Z = {SupporterSealGeometry.HALF_DEPTH,.065f,-.065f,-SupporterSealGeometry.HALF_DEPTH};
     final SupporterSealGeometry geometry = new SupporterSealGeometry();
     final SupporterSealGeometry.StarField stars = null;
-    static final class CollectibleModelFrames { void pause() {} }
+    static final class CollectibleModelFrames { void suspend() {} }
     final CollectibleModelFrames collectibleFrames = null; // ordinary tree has no model decoder
-    boolean automaticMotion, thumbnailOnly;
+    boolean automaticMotion, thumbnailOnly, dragging;
     final Paint ambientPaint = new Paint();
     long ambientTime;
     float ambientPhase, ambientElapsed, ambientSpeed = 1f;
@@ -507,6 +507,7 @@ public class SnowClockProbe {
     int requests;
     boolean ambientVisible() { return visible; }
     void postInvalidateOnAnimation() { requests++; }
+    void postInvalidateDelayed(long delay) { requests++; }
     float dp(float value) { return value; }
     int getWidth() { return 240; }
     int getHeight() { return 240; }

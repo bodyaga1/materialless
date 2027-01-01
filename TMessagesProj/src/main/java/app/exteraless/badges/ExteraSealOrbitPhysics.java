@@ -6,6 +6,8 @@
  */
 package app.exteraless.badges;
 
+import org.telegram.ui.Stars.ProfileGiftOrbit;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -63,6 +65,8 @@ public final class ExteraSealOrbitPhysics {
         double speed;
         /** Away from the ring, and its velocity. */
         double ox, oy, oz, ovx, ovy, ovz;
+        // The moving slot's screen velocity is added for real elastic contact.
+        double homeVX, homeVY;
         /** 0 at rest, 1 {@link #HELD_SCALE} times as large: a spring, a little past both. */
         public double grow;
         double growVelocity;
@@ -75,6 +79,7 @@ public final class ExteraSealOrbitPhysics {
         boolean hasLast;
         /** A knock's dent, its direction and depth. */
         public double squashX, squashY;
+        double squashVX, squashVY;
         /** Where it is: x, y on the screen, z towards the viewer (below 0 behind the avatar). */
         public double x, y, z;
         /** Its radius this frame, the tap's pop included. */
@@ -140,6 +145,7 @@ public final class ExteraSealOrbitPhysics {
     private double musicOn, musicBeat, musicBass, musicEnergy;
     private double materialPhase = -Math.PI / 3, materialSpeed = cruise;
     private double holdAnchorX, holdAnchorY;
+    private double heldX, heldY, lastHeldTargetX, lastHeldTargetY, heldVX, heldVY;
 
     void setMaterialPath(SealOrbitGeometry path, float density) {
         materialPath = path;
@@ -165,7 +171,7 @@ public final class ExteraSealOrbitPhysics {
             s.liquid = 1;
         }
     }
-    /** The beat, eased over 80 ms. */
+    /** A fast attack follows the actual kick; release retains a soft physical tail. */
     public double throb() {
         return throb;
     }
@@ -332,8 +338,37 @@ public final class ExteraSealOrbitPhysics {
         // even at 30Hz a drop cannot tunnel through a neighbouring bubble.
         final double dt = Math.min(Math.max(rawDt, 0), 1.0 / 30.0);
         int steps = materialPath == null ? 1 : Math.max(1, (int) Math.ceil(dt * 120));
+        double fromX = 0, fromY = 0, targetX = 0, targetY = 0;
+        final boolean sweep = materialPath != null && holding != null;
+        if (sweep) {
+            // The finger owns the seal's world position, with the original
+            // grab offset. Sweep the entire segment so a fast swipe cannot
+            // teleport through other glass bodies between display frames.
+            final double r = Math.max(materialBubbleRadius() / .89, holding.collisionRadius);
+            fromX = holding.x;
+            fromY = holding.y;
+            targetX = Math.max(minX + r, Math.min(Math.max(minX + r, maxX - r), holdAnchorX + translationX));
+            targetY = Math.max(minY + r, Math.min(Math.max(minY + r, maxY - r), holdAnchorY + translationY));
+            steps = Math.max(steps, Math.min(96, (int) Math.ceil(Math.hypot(targetX - fromX, targetY - fromY) / Math.max(2, r * .42))));
+            heldVX = dt > 0 ? (targetX - lastHeldTargetX) / dt : 0;
+            heldVY = dt > 0 ? (targetY - lastHeldTargetY) / dt : 0;
+            double velocity = Math.hypot(heldVX, heldVY);
+            if (velocity > 1500) {
+                heldVX *= 1500 / velocity;
+                heldVY *= 1500 / velocity;
+            }
+            lastHeldTargetX = targetX;
+            lastHeldTargetY = targetY;
+        }
         double step = dt / steps;
-        for (int i = 0; i < steps; i++) advance(step, now - dt + step * (i + 1), reduceMotion);
+        for (int i = 0; i < steps; i++) {
+            if (sweep) {
+                double t = (i + 1.0) / steps;
+                heldX = fromX + (targetX - fromX) * t;
+                heldY = fromY + (targetY - fromY) * t;
+            }
+            advance(step, now - dt + step * (i + 1), reduceMotion);
+        }
     }
 
     private void advance(double dt, double now, boolean reduceMotion) {
@@ -352,7 +387,7 @@ public final class ExteraSealOrbitPhysics {
         crowd += (crowdScale(Math.max(members, 1)) - crowd) * (1 - Math.exp(-dt / 0.4));
         final double on = reduceMotion ? 0 : musicOn, beat = on * musicBeat, bass = on * musicBass, energy = on * musicEnergy;
         groove += ((materialPath == null ? cruise * direction * on * 0.35 * energy : 0) - groove) * (1 - Math.exp(-dt / 0.4));
-        throb = reduceMotion ? 0 : throb + (beat - throb) * (1 - Math.exp(-dt / 0.08));
+        throb = reduceMotion ? 0 : throb + (beat - throb) * (1 - Math.exp(-dt / (beat > throb ? .018 : .045)));
         for (int i = 0; i < satellites.size(); ++i) {
             final Satellite s = satellites.get(i);
             s.held = s == holding;
@@ -387,36 +422,54 @@ public final class ExteraSealOrbitPhysics {
             final double lift = Math.min(Math.max(s.grow, 0), 1);
             ringPoint(s.ring, s.angle, point);
             final double homeX = point[0], homeY = point[1], homeZ = point[2];
-            // the held drop follows the finger on a tether, softly held at the header's edges; let go, it springs back
-            double tx = 0, ty = 0, tz = 0;
-            if (s.held) {
-                final double margin = s.restRadius * 0.45;
-                final double length = Math.hypot(translationX, translationY);
-                final double k = length > 0.01 ? (length - 55 * Math.tanh(length / 110)) / length : 0;
-                final double anchorX = materialPath != null ? holdAnchorX : homeX;
-                final double anchorY = materialPath != null ? holdAnchorY : homeY;
-                final double px = soften(anchorX + translationX * k - 34 * lift, minX + margin, maxX - margin);
-                final double py = soften(anchorY + translationY * k - 46 * lift, minY + margin, maxY - margin);
-                tx = px - homeX;
-                ty = py - homeY;
-                tz = Math.max(0, 40 - homeZ);
+            if (materialPath != null) {
+                tangent(s.ring, s.angle, rate);
+                s.homeVX = rate[0] * materialSpeed;
+                s.homeVY = rate[1] * materialSpeed;
+                if (s.held) {
+                    // Same unrestricted screen-space attachment as Materialless.
+                    // No tether, lift offset or forced slowdown beneath a finger.
+                    s.ox = heldX - homeX;
+                    s.oy = heldY - homeY;
+                    s.ovx = heldVX - s.homeVX;
+                    s.ovy = heldVY - s.homeVY;
+                } else if (reduceMotion) {
+                    s.ovx += (-90 * s.ox - damping(90) * s.ovx) * dt;
+                    s.ovy += (-90 * s.oy - damping(90) * s.ovy) * dt;
+                    s.ox += s.ovx * dt;
+                    s.oy += s.ovy * dt;
+                } else {
+                    // Apply the native underdamped spring in the moving slot's
+                    // reference frame. The idle orbit stays precise while a
+                    // thrown or knocked seal preserves inertia and overshoots.
+                    s.ovx = ProfileGiftOrbit.springVelocity((float) s.ovx, (float) -s.ox, (float) dt);
+                    s.ovy = ProfileGiftOrbit.springVelocity((float) s.ovy, (float) -s.oy, (float) dt);
+                    s.ox += s.ovx * dt;
+                    s.oy += s.ovy * dt;
+                }
+                s.oz = s.ovz = 0; // the Materialless playfield is a single plane.
+            } else {
+                // Original exteraGram three-ring mode keeps its native tether.
+                double tx = 0, ty = 0, tz = 0;
+                if (s.held) {
+                    final double margin = s.restRadius * 0.45;
+                    final double length = Math.hypot(translationX, translationY);
+                    final double k = length > 0.01 ? (length - 55 * Math.tanh(length / 110)) / length : 0;
+                    final double px = soften(homeX + translationX * k - 34 * lift, minX + margin, maxX - margin);
+                    final double py = soften(homeY + translationY * k - 46 * lift, minY + margin, maxY - margin);
+                    tx = px - homeX;
+                    ty = py - homeY;
+                    tz = Math.max(0, 40 - homeZ);
+                }
+                final double k = s.held ? 260 : 90;
+                final double c = s.held ? (reduceMotion ? damping(260) : 26) : (reduceMotion ? damping(90) : 9);
+                s.ovx += ((tx - s.ox) * k - s.ovx * c) * dt;
+                s.ovy += ((ty - s.oy) * k - s.ovy * c) * dt;
+                s.ovz += ((tz - s.oz) * k - s.ovz * c) * dt;
+                s.ox += s.ovx * dt;
+                s.oy += s.ovy * dt;
+                s.oz += s.ovz * dt;
             }
-            final double k = s.held ? 260 : 90;
-            final double c = s.held ? (reduceMotion ? damping(260) : 26)
-                    : (materialPath != null || reduceMotion ? damping(90) : 9);
-            // The held drop follows screen coordinates, not its virtual slot
-            // underneath the finger. Compensate for the slot's own motion.
-            if (materialPath != null && s.held && s.hasLast) {
-                s.ox = s.x - homeX;
-                s.oy = s.y - homeY;
-                s.oz = s.z - homeZ;
-            }
-            s.ovx += ((tx - s.ox) * k - s.ovx * c) * dt;
-            s.ovy += ((ty - s.oy) * k - s.ovy * c) * dt;
-            s.ovz += ((tz - s.oz) * k - s.ovz * c) * dt;
-            s.ox += s.ovx * dt;
-            s.oy += s.ovy * dt;
-            s.oz += s.ovz * dt;
             s.x = homeX + s.ox;
             s.y = homeY + s.oy;
             s.z = homeZ + s.oz;
@@ -424,7 +477,7 @@ public final class ExteraSealOrbitPhysics {
             final double stiffness = 170 - 35 * s.ringIndex;
             s.jellyVelocity += (stiffness * (throb - s.jelly) - (reduceMotion ? damping(stiffness) : 12) * s.jellyVelocity) * dt;
             s.jelly += s.jellyVelocity * dt;
-            s.glow = Math.min(0.25 * on * bass + 0.55 * throb, 1);
+            s.glow = Math.min(0.20 * on * bass + 0.80 * throb, 1);
             s.liquid = Math.min(1 + 0.4 * on * bass + 0.5 * Math.abs(s.jelly), 1.5);
             // back on its ring: it knocks no more
             if (s.launched && Math.sqrt(s.ox * s.ox + s.oy * s.oy + s.oz * s.oz) < 3 && Math.sqrt(s.ovx * s.ovx + s.ovy * s.ovy + s.ovz * s.ovz) < 30) {
@@ -436,8 +489,7 @@ public final class ExteraSealOrbitPhysics {
             if (materialPath != null) {
                 // Match the native shell and model size at every point, including its 30% press growth.
                 s.restRadius = materialBubbleRadius() * (1 + .30 * lift) * Math.max(0, Math.min(1, s.presence))
-                        * (1 + .12 * beatPulse + .02 * bass);
-                containMaterialDrop(s, homeX, homeY);
+                        * (1 + (.22 * beatPulse + .035 * bass) * (1 - .45 * lift));
             } else {
                 s.restRadius = s.ring.size * scale * crowd * (1 + (HELD_SCALE - 1) * lift) * perspective * Math.max(s.presence, 0) * (1 + 0.12 * beatPulse + 0.02 * on * bass);
             }
@@ -448,7 +500,8 @@ public final class ExteraSealOrbitPhysics {
                 satellites.remove(i);
             }
         }
-        strike(dt);
+        if (materialPath == null) strike(dt);
+        else advanceMaterialDents(dt, reduceMotion);
         for (int i = 0; i < satellites.size(); ++i) {
             final Satellite s = satellites.get(i);
             final double rx = s.x - centerX, ry = s.y - centerY;
@@ -463,7 +516,7 @@ public final class ExteraSealOrbitPhysics {
             s.hasLast = true;
             // the liquid lags: its pull springs towards minus the velocity; a held drop is also stretched home
             double lagX = -s.vx * 0.03, lagY = -s.vy * 0.03;
-            if (s.held) {
+            if (s.held && materialPath == null) {
                 final double away = Math.hypot(s.ox, s.oy);
                 if (away > 1) {
                     final double tension = Math.min(away / 220, 1) * s.restRadius * 0.4;
@@ -486,7 +539,7 @@ public final class ExteraSealOrbitPhysics {
             }
             s.radius = s.restRadius * (1 + 0.1 * bounce);
         }
-        if (materialPath != null) separateMaterialDrops(dt);
+        if (materialPath != null) separateMaterialDrops(dt, reduceMotion);
     }
 
     /**
@@ -511,7 +564,7 @@ public final class ExteraSealOrbitPhysics {
      * when it is simply cruising, held, popping or being pushed by the music. Correct
      * the spring offsets (never the chosen size or home trajectory); respect the full
      * card bounds and give the finger-owned seal priority unless a wall blocks its peer. */
-    private void separateMaterialDrops(double dt) {
+    private void separateMaterialDrops(double dt, boolean reduceMotion) {
         for (Satellite s : satellites) {
             // Bound the existing liquid dent so the rendered footprint is finite.
             double dent = Math.hypot(s.squashX, s.squashY);
@@ -533,7 +586,12 @@ public final class ExteraSealOrbitPhysics {
             s.collisionRadius = visualRadius(s);
             containVisualDrop(s);
         }
-        for (int pass = 0; pass < 48; pass++) {
+        // Mixed profiles may contain eight seals plus six native gifts.
+        // Leave the common case unchanged; only a jammed larger pack gets extra passes.
+        final boolean mixedCrowd = satellites.size() > 8;
+        final int maxPasses = mixedCrowd ? 128 : 64;
+        final double clearance = mixedCrowd ? 1.0 : .4;
+        for (int pass = 0; pass < maxPasses; pass++) {
             double maximum = 0;
             for (int i = 0; i < satellites.size(); i++) {
                 Satellite a = satellites.get(i);
@@ -543,12 +601,16 @@ public final class ExteraSealOrbitPhysics {
                     if (b.collisionRadius < .05) continue;
                     double dx = b.x - a.x, dy = b.y - a.y;
                     double distance = Math.hypot(dx, dy);
-                    double overlap = a.collisionRadius + b.collisionRadius + .4 - distance;
+                    double overlap = a.collisionRadius + b.collisionRadius + clearance - distance;
                     if (overlap <= .005) continue;
                     maximum = Math.max(maximum, overlap);
                     double nx = distance > .001 ? dx / distance : Math.cos(a.angle);
                     double ny = distance > .001 ? dy / distance : Math.sin(a.angle);
-                    double aShare = a.held ? .25 : b.held ? .75 : .5;
+                    double impulseShare = a.held ? 0 : b.held ? 1 : .5;
+                    // The finger has absolute priority in the normal case.
+                    // Give a little positional slack only if a packed chain
+                    // against the wall cannot resolve after several passes.
+                    double aShare = pass < 8 ? impulseShare : a.held ? .25 : b.held ? .75 : .5;
                     double aRoom = roomAlong(a, -nx, -ny);
                     double bRoom = roomAlong(b, nx, ny);
                     double aMove = Math.min(aRoom, Math.max(overlap * aShare, overlap - bRoom));
@@ -563,16 +625,25 @@ public final class ExteraSealOrbitPhysics {
                     if (pass >= 8 && pass % 4 == 0 && overlap > .12) {
                         unjam(a, b, -ny, nx, Math.min(5, Math.sqrt(overlap * (a.collisionRadius + b.collisionRadius))));
                     }
-                    if (pass == 0 && dt > 0) {
-                        // Cancel the normal approaching component while preserving tangential
-                        // motion and the native throw/tether springs.
-                        double closing = (a.ovx - b.ovx) * nx + (a.ovy - b.ovy) * ny;
+                    if (pass < 4 && dt > 0 && !reduceMotion) {
+                        // Use the real screen velocity of both bodies, including
+                        // their moving home slots. The native 65% restitution
+                        // sends momentum through a chain instead of absorbing it.
+                        double closing = (a.ovx + a.homeVX - b.ovx - b.homeVX) * nx
+                                + (a.ovy + a.homeVY - b.ovy - b.homeVY) * ny;
                         if (closing > 0) {
-                            double impulse = closing * .65;
-                            a.ovx -= nx * impulse * aShare;
-                            a.ovy -= ny * impulse * aShare;
-                            b.ovx += nx * impulse * (1 - aShare);
-                            b.ovy += ny * impulse * (1 - aShare);
+                            double impulse = ProfileGiftOrbit.collisionImpulse((float) closing);
+                            a.ovx -= nx * impulse * impulseShare;
+                            a.ovy -= ny * impulse * impulseShare;
+                            b.ovx += nx * impulse * (1 - impulseShare);
+                            b.ovy += ny * impulse * (1 - impulseShare);
+                        }
+                        if (pass == 0 || closing > 0) {
+                            // Carry actual collisions into the existing ETG glass shader.
+                            double dent = Math.min(.25, overlap / Math.max(1, Math.min(a.restRadius, b.restRadius))
+                                    + Math.max(0, closing) * .00018);
+                            addDent(a, nx * dent, ny * dent);
+                            addDent(b, -nx * dent, -ny * dent);
                         }
                     }
                 }
@@ -620,6 +691,20 @@ public final class ExteraSealOrbitPhysics {
         double r = s.collisionRadius;
         double x = Math.max(minX + r, Math.min(Math.max(minX + r, maxX - r), s.x));
         double y = Math.max(minY + r, Math.min(Math.max(minY + r, maxY - r), s.y));
+        if (!s.held) {
+            if (x != s.x) {
+                double v = s.ovx + s.homeVX;
+                if (x > s.x && v < 0 || x < s.x && v > 0) {
+                    s.ovx = ProfileGiftOrbit.wallVelocity((float) v, x > s.x) - s.homeVX;
+                }
+            }
+            if (y != s.y) {
+                double v = s.ovy + s.homeVY;
+                if (y > s.y && v < 0 || y < s.y && v > 0) {
+                    s.ovy = ProfileGiftOrbit.wallVelocity((float) v, y > s.y) - s.homeVY;
+                }
+            }
+        }
         moveDrop(s, x - s.x, y - s.y);
     }
 
@@ -674,19 +759,29 @@ public final class ExteraSealOrbitPhysics {
     }
 
     /** A thrown drop knocks others on its depth with a damped spring, and goes round the avatar. */
-    private void containMaterialDrop(Satellite s, double homeX, double homeY) {
-        // Bounded like the native seal lane, but a held/thrown drop can reach the entire hero.
-        final double r = s.restRadius;
-        final double x = Math.max(minX + r, Math.min(Math.max(minX + r, maxX - r), s.x));
-        final double y = Math.max(minY + r, Math.min(Math.max(minY + r, maxY - r), s.y));
-        if (x != s.x) {
-            s.ovx = x > s.x ? Math.abs(s.ovx) * .55 : -Math.abs(s.ovx) * .55;
-            s.x = x; s.ox = x - homeX;
+    /** The visual shell rebounds on the same underdamped compression used
+     * by the native bubbles; the next substep measures its actual footprint. */
+    private void advanceMaterialDents(double dt, boolean reduceMotion) {
+        if (dt <= 0) return;
+        for (Satellite s : satellites) {
+            double[] target = dents.get(s);
+            double x = target == null || reduceMotion ? 0 : target[0];
+            double y = target == null || reduceMotion ? 0 : target[1];
+            double magnitude = Math.hypot(x, y);
+            if (magnitude > .25) { x *= .25 / magnitude; y *= .25 / magnitude; }
+            double c = reduceMotion ? damping(324) : 14;
+            s.squashVX += (324 * (x - s.squashX) - c * s.squashVX) * dt;
+            s.squashVY += (324 * (y - s.squashY) - c * s.squashVY) * dt;
+            s.squashX += s.squashVX * dt;
+            s.squashY += s.squashVY * dt;
+            double actual = Math.hypot(s.squashX, s.squashY);
+            if (actual > .25) {
+                s.squashX *= .25 / actual;
+                s.squashY *= .25 / actual;
+                s.squashVX = s.squashVY = 0;
+            }
         }
-        if (y != s.y) {
-            s.ovy = y > s.y ? Math.abs(s.ovy) * .55 : -Math.abs(s.ovy) * .55;
-            s.y = y; s.oy = y - homeY;
-        }
+        dents.clear();
     }
 
     private void strike(double dt) {
@@ -786,8 +881,9 @@ public final class ExteraSealOrbitPhysics {
         holding = s;
         holdSince = now;
         s.speed = 0;
-        holdAnchorX = s.x;
-        holdAnchorY = s.y;
+        holdAnchorX = heldX = lastHeldTargetX = s.x;
+        holdAnchorY = heldY = lastHeldTargetY = s.y;
+        heldVX = heldVY = 0;
         s.launched = false;
         translationX = translationY = lastTranslationX = 0;
     }
@@ -843,11 +939,12 @@ public final class ExteraSealOrbitPhysics {
                 restX *= 1500 / restSpeed;
                 restY *= 1500 / restSpeed;
             }
-            s.ovx = restX;
-            s.ovy = restY;
+            final boolean tap = now - holdSince < TAP_DURATION && tapSized;
+            s.ovx = materialPath != null && (reduceMotion || tap) ? 0 : restX;
+            s.ovy = materialPath != null && (reduceMotion || tap) ? 0 : restY;
             s.ovz = 0;
-            s.launched = true;
-            if (now - holdSince < TAP_DURATION && tapSized) {
+            s.launched = !tap || materialPath == null;
+            if (tap) {
                 if (!reduceMotion) {
                     s.pop = now;
                 }

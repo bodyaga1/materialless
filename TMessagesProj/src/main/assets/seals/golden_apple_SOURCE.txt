@@ -2,13 +2,18 @@ Golden Apple (Enchanted Apple) seal art
 Source: user-provided Orchard.zip, EnchantedApple.blend (packed Gold.png texture).
 Archive SHA-256: ff5f57d52505f7791b802e60a06ec503af53fa6b2309a036f82c1bd1ab2a18a2
 Blend SHA-256: 29bcc6da21934b643a0bac35b79ea29badfa02a69fee701788e6e9d35ac34588
-Rendered directly from the six authored meshes and their original pixel texture, using the
-native Enchanted gold material including its 72-frame procedural purple shimmer driver.
-Only the studio camera/lighting and render transforms were added. Front/back are 320x320;
-detail yaw is 48 real views in four 4x3 pages (320px cells), and detail loop is a
-72-frame native transparent 24fps WebP over 3 seconds, one revolution and a small
-periodic vertical float. Small fallback yaw/loop atlases contain 24/48 192px cells.
-Standard color management and tuned exposure preserve the source saturated gold and glint.
-Offline Open Image Denoise CPU removes sampling noise without changing alpha.
+GLB SHA-256: abbd93867726e95e0f091d43d84e36caaf87524b3d291ecc65ed2e4136abac85
+Gold.png SHA-256: a9f311e0013a88f6f1ab1cb85d3a1990c40dd1dba6dea90a6493a0e6046c9162
+The GLB contains the six authored meshes and an embedded texture verified
+pixel-identical to Gold.png. The deterministic supersampled rasterizer
+uses their original triangles and UVs, guaranteeing clean pixel-art facets.
+The glint preserves the source Blender node equation: position dot with
+(-6.635, -4.122, 10.053) in Blender XYZ, plus (frame-1)*0.0872664626,
+then max(0, cos(angle))^8, with original glint tint (1.10, .42, 3.40).
+Display exposure is bounded to retain saturated gold and readable shading.
+Front/back are 320x320; detail yaw is 48 real views in four 4x3 pages
+(320px cells), and detail loop is a 72-frame native transparent 24fps WebP
+over 3 seconds, one revolution and a small periodic vertical float.
+Small fallback yaw/loop atlases contain 48 real 192px cells.
 No author name or license was bundled in the source archive. Do not infer publication rights
 from this provenance record; obtain appropriate permission before public distribution.

@@ -773,8 +773,7 @@ public final class ExpressiveProfile {
         button.setGravity(Gravity.CENTER);
         int bg = iconOnly ? colors.surface : colors.primary;
         int ink = iconOnly ? colors.text : ExpressiveStyle.ink(bg);
-        GradientDrawable shape = ExpressiveStyle.shape(bg, 26, 26);
-        button.setBackground(ExpressiveStyle.ripple(shape, ink));
+        button.setBackground(app.exteraless.appearance.PressMorph.Surface.flat(button, bg, ink, 13, 26));
         ImageView picture = new ImageView(c);
         picture.setImageResource(icon);
         picture.setColorFilter(ink);
@@ -788,7 +787,6 @@ public final class ExpressiveProfile {
             button.addView(text);
         }
         button.setContentDescription(title);
-        pressFeedback(button);
         button.setOnClickListener(click);
         return button;
     }

@@ -74,7 +74,7 @@ public final class ExpressiveSettings {
     public interface Actions {
         void openAvatarMenu();
 
-        void showAccounts(View anchor);
+        AccountsMorphMenu showAccounts(View anchor, int fill, int ink, CharSequence label, boolean centered);
 
         void editProfile();
 
@@ -139,6 +139,7 @@ public final class ExpressiveSettings {
     private final LinearLayout accountsButton;
     private final ImageView accountsIcon;
     private final TextView accountsText;
+    private int accountsMenuFill, accountsMenuInk;
     private final FrameLayout editButton;
     private final ImageView editIcon;
 
@@ -156,6 +157,10 @@ public final class ExpressiveSettings {
     private int topSpacePx;
     private int collapseTop;
     private float identityCollapse;
+    private boolean identityOverlay;
+    private final int[] overlayLocation = new int[2];
+    private final int[] cardLocation = new int[2];
+    private final int[] toolbarLocation = new int[2];
     private AvatarPositionDrag avatarPositionDrag;
 
     private final LinearLayout aboutSurface;
@@ -195,7 +200,17 @@ public final class ExpressiveSettings {
             @Override
             public boolean dispatchTouchEvent(MotionEvent event) {
                 // A clipped-out control must not react underneath the fixed header.
-                if (event.getActionMasked() == MotionEvent.ACTION_DOWN && event.getY() < collapseTop) return false;
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    if (event.getY() < collapseTop) return false;
+                    if (identityOverlay && column != null && buttons != null
+                            && event.getY() < column.getTop() + buttons.getTop()) {
+                        // Side-aligned cards still have an independent, visible camera button.
+                        boolean sideCamera = cameraButton != null && cameraButton.getParent() == this
+                                && event.getX() >= cameraButton.getX() && event.getX() <= cameraButton.getX() + cameraButton.getWidth()
+                                && event.getY() >= cameraButton.getY() && event.getY() <= cameraButton.getY() + cameraButton.getHeight();
+                        if (!sideCamera) return false;
+                    }
+                }
                 return super.dispatchTouchEvent(event);
             }
         };
@@ -271,7 +286,6 @@ public final class ExpressiveSettings {
         cameraButton.addView(cameraIcon, fl(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER, 0, 0, 0, 0));
         cameraButton.setContentDescription(LocaleController.getString(R.string.SetProfilePhoto));
         cameraButton.setOnClickListener(v -> actions.openAvatarMenu());
-        press(cameraButton);
 
         column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -322,8 +336,9 @@ public final class ExpressiveSettings {
         if (android.os.Build.VERSION.SDK_INT >= 26) accountsText.setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, TypedValue.COMPLEX_UNIT_SP);
         accountsButton.addView(accountsText, ll(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
         buttons.addView(accountsButton, ll(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f, 0, 0, 0, 0));
-        accountsButton.setOnClickListener(v -> actions.showAccounts(v));
-        press(accountsButton);
+        AccountsMorphMenu.bind(accountsButton, () -> actions.showAccounts(accountsButton,
+                accountsMenuFill, accountsMenuInk, accountsText.getText(),
+                avatarPosition == BuiltInFeatures.AVATAR_CENTER));
 
         editButton = new FrameLayout(context);
         editIcon = icon(R.drawable.msg_edit);
@@ -331,7 +346,6 @@ public final class ExpressiveSettings {
         buttons.addView(editButton);
         editButton.setOnClickListener(v -> actions.editProfile());
         editButton.setContentDescription(LocaleController.getString(R.string.Edit));
-        press(editButton);
 
         // ------------------------------------------------------------ баннер обновления
         bannerBlock = new FrameLayout(context);
@@ -561,6 +575,110 @@ public final class ExpressiveSettings {
         cardSurface.setVisibility(hidden < height ? View.VISIBLE : View.INVISIBLE);
     }
 
+    public float getIdentityCollapse() {
+        return identityCollapse;
+    }
+
+    public CharSequence getProfileName() { return nameView.getText(); }
+    public CharSequence getProfileSubtitle() { return subView.getText(); }
+
+    /** While the identity travels outside the clipped card, draw the same
+     * views once in the fragment overlay. Layout/touch bounds stay in the card. */
+    public void setIdentityOverlay(boolean active) {
+        if (identityOverlay == active) return;
+        identityOverlay = active;
+        float alpha = active ? 0f : 1f;
+        avatarView.setAlpha(alpha);
+        avatarView.setClickable(!active);
+        nameView.setAlpha(alpha);
+        subView.setAlpha(alpha);
+        int importance = active ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO;
+        avatarView.setImportantForAccessibility(importance);
+        nameView.setImportantForAccessibility(importance);
+        subView.setImportantForAccessibility(importance);
+    }
+
+    public void drawCollapsingIdentity(Canvas canvas, View host, View toolbarButton,
+                                       View toolbarName, View toolbarSubtitle, float hiddenX, float hiddenY, float hiddenSize) {
+        final float t = identityCollapse;
+        if (!identityOverlay || t <= 0f || t >= 1f || !cardSurface.isAttachedToWindow()
+                || avatarView.getWidth() == 0 || toolbarButton.getHeight() == 0) return;
+        host.getLocationInWindow(overlayLocation);
+        cardSurface.getLocationInWindow(cardLocation);
+        toolbarButton.getLocationInWindow(toolbarLocation);
+        float cardX = cardLocation[0] - overlayLocation[0];
+        float cardTop = cardLocation[1] - overlayLocation[1] + collapseTop;
+        // The avatar goes to the same status-bar/cutout coordinate used by
+        // ProfileActivity, not the top of the clipped scrolling card.
+        float avatarSize = avatarView.getWidth();
+        float avatarX = cardX + avatarView.getLeft() + avatarSize / 2f;
+        float avatarY = cardTop + avatarView.getTop() + avatarView.getHeight() / 2f;
+        float scale = AndroidUtilities.lerp(1f, hiddenSize / Math.max(1f, avatarSize), t);
+        float x = AndroidUtilities.lerp(avatarX, hiddenX, t * t * t);
+        float y = AndroidUtilities.lerp(avatarY, hiddenY, t);
+        drawMovingView(canvas, avatarView, x, y, avatarSize / 2f, scale,
+                Math.min(1f, (1f - t) / .4f));
+
+        // The name and subtitle converge on the two lines of the pinned
+        // header, at the same progress as the portrait. The real toolbar
+        // titles take over only at the end, for correct accessibility.
+        final float centerX = host.getWidth() / 2f;
+        final float centerY = toolbarLocation[1] - overlayLocation[1] + toolbarButton.getHeight() / 2f;
+        float nameTargetX = centerX, nameTargetY = centerY - dp(9);
+        float subTargetX = centerX, subTargetY = centerY + dp(11);
+        // When the real two-line title has been measured, converge on its
+        // actual coordinates (asymmetric search/header styles included).
+        // Ease the small correction in rather than jump when the title is rebound.
+        float targetBlend = Math.max(0f, Math.min(1f, (t - .5f) / .3f));
+        float targetProgress = targetBlend * targetBlend * (3f - 2f * targetBlend);
+        if (toolbarName != null && toolbarName.getWidth() > 0) {
+            toolbarName.getLocationInWindow(toolbarLocation);
+            nameTargetX = AndroidUtilities.lerp(nameTargetX, toolbarLocation[0] - overlayLocation[0] + toolbarName.getWidth() / 2f, targetProgress);
+            nameTargetY = AndroidUtilities.lerp(nameTargetY, toolbarLocation[1] - overlayLocation[1] + toolbarName.getHeight() / 2f, targetProgress);
+        }
+        if (toolbarSubtitle != null && toolbarSubtitle.getWidth() > 0) {
+            toolbarSubtitle.getLocationInWindow(toolbarLocation);
+            subTargetX = AndroidUtilities.lerp(subTargetX, toolbarLocation[0] - overlayLocation[0] + toolbarSubtitle.getWidth() / 2f, targetProgress);
+            subTargetY = AndroidUtilities.lerp(subTargetY, toolbarLocation[1] - overlayLocation[1] + toolbarSubtitle.getHeight() / 2f, targetProgress);
+        }
+        final float nameWidth = Math.min(nameView.getWidth(), nameView.getExactWidth());
+        final float subWidth = Math.min(subView.getWidth(), subView.getPaint().measureText(subView.getText().toString()));
+        float nameLocal = identityTextCenter(nameView, nameWidth);
+        float subLocal = identityTextCenter(subView, subWidth);
+        float alpha = ProfileHeaderCollapse.movingTitleAlpha(t);
+        float columnX = cardX + column.getLeft();
+        float columnY = cardTop + column.getTop();
+        float maxTitleWidth = Math.max(dp(40), host.getWidth() - dp(138));
+        drawMovingView(canvas, nameView,
+                AndroidUtilities.lerp(columnX + nameView.getLeft() + nameLocal, nameTargetX, t),
+                AndroidUtilities.lerp(columnY + nameView.getTop() + nameView.getHeight() / 2f, nameTargetY, t),
+                nameLocal, AndroidUtilities.lerp(1f, Math.min(.95f, maxTitleWidth / Math.max(1f, nameWidth)), t), alpha);
+        drawMovingView(canvas, subView,
+                AndroidUtilities.lerp(columnX + subView.getLeft() + subLocal, subTargetX, t),
+                AndroidUtilities.lerp(columnY + subView.getTop() + subView.getHeight() / 2f, subTargetY, t),
+                subLocal, AndroidUtilities.lerp(1f, Math.min(1f, maxTitleWidth / Math.max(1f, subWidth)), t), alpha);
+    }
+
+    private float identityTextCenter(View view, float textWidth) {
+        if (avatarPosition == BuiltInFeatures.AVATAR_CENTER) return view.getWidth() / 2f;
+        return LocaleController.isRTL ? view.getWidth() - textWidth / 2f : textWidth / 2f;
+    }
+
+    private static void drawMovingView(Canvas canvas, View view, float centerX, float centerY,
+                                       float localCenterX, float scale, float alpha) {
+        if (alpha <= 0f || view.getWidth() == 0 || view.getHeight() == 0) return;
+        int save = canvas.save();
+        canvas.translate(centerX - localCenterX * scale, centerY - view.getHeight() * scale / 2f);
+        canvas.scale(scale, scale);
+        if (alpha < 1f) {
+            canvas.saveLayerAlpha(0, 0, view.getWidth(), view.getHeight(), Math.round(255f * alpha));
+        }
+        // View.draw renders the original masked avatar/text without the
+        // parent's alpha/outline, which applies only to its normal child pass.
+        view.draw(canvas);
+        canvas.restoreToCount(save);
+    }
+
     public int getCollapseHeight() {
         return cardSurface.getHeight();
     }
@@ -705,10 +823,13 @@ public final class ExpressiveSettings {
 
     // Use the collapsed profile name's status tint, not the cover-pattern ink.
     // AnimatedEmojiDrawable applies this only to colorable/text-color emoji; artwork retains its colors.
-    private void applyStatusEmojiColor() {
-        final int ink = profileColor == null ? colors.get(Theme.key_profile_verifiedBackground)
+    public int getIdentityStatusTint() {
+        return profileColor == null ? colors.get(Theme.key_profile_verifiedBackground)
                 : ColorUtils.blendARGB(profileColor.getStoryColor1(Theme.isCurrentThemeDark()), 0xffffffff, .25f);
-        statusEmoji.setColor(ink);
+    }
+
+    private void applyStatusEmojiColor() {
+        statusEmoji.setColor(getIdentityStatusTint());
         nameView.invalidate();
     }
 
@@ -855,22 +976,34 @@ public final class ExpressiveSettings {
 
     private void applyProfileActionColors() {
         final boolean centered = avatarPosition == BuiltInFeatures.AVATAR_CENTER;
-        final int onButton = colors.get(Theme.key_windowBackgroundWhiteBlackText) | 0xff000000;
-        final int primary = avatarPaletteSeed != 0
-                ? new ExpressiveStyle(colors.get(Theme.key_windowBackgroundGray), avatarPaletteSeed).primary
+        final int seed = avatarPaletteSeed != 0 ? avatarPaletteSeed
                 : colors.get(Theme.getActiveTheme().isMonetNight()
                         ? Theme.key_featuredStickers_unread : Theme.key_featuredStickers_addButton);
-        final int buttonBg = ExpressiveStyle.actionSurface(colors.get(Theme.key_windowBackgroundWhite), primary, onButton);
+        final ExpressiveStyle actionColors = new ExpressiveStyle(colors.get(Theme.key_windowBackgroundGray), seed);
+        final int primary = avatarPaletteSeed != 0 ? actionColors.primary : seed;
+        // Same dark surface and icon contrast as ExpressiveProfile's icon-only pills.
+        final int buttonBg = actionColors.surface;
+        final int onButton = actionColors.text;
         // For a split button, the outside corners are rounded and the seam stays small.
         final int accountsFill = centered ? primary | 0xff000000 : buttonBg;
         final int accountsInk = centered ? ExpressiveStyle.ink(accountsFill) : onButton;
-        accountsButton.setBackground(ExpressiveStyle.ripple(centered ? round(accountsFill, 26) : round(buttonBg, 26, 26, 7, 7), accountsInk));
+        accountsMenuFill = accountsFill;
+        accountsMenuInk = accountsInk;
+        accountsButton.setBackground(profileActionSurface(accountsButton, accountsFill, accountsInk, centered, true));
         accountsText.setTextColor(accountsInk);
         tint(accountsIcon, accountsInk);
-        editButton.setBackground(ExpressiveStyle.ripple(centered ? round(buttonBg, 26) : round(buttonBg, 7, 7, 26, 26), onButton));
+        editButton.setBackground(profileActionSurface(editButton, buttonBg, onButton, centered, false));
         tint(editIcon, onButton);
-        cameraButton.setBackground(ExpressiveStyle.button(buttonBg, centered ? 26 : 22, 0));
+        cameraButton.setBackground(app.exteraless.appearance.PressMorph.Surface.flat(cameraButton,
+                buttonBg, onButton, 13, centered ? 26 : 22));
         tint(cameraIcon, onButton);
+    }
+
+    private static Drawable profileActionSurface(View view, int fill, int ink, boolean centered, boolean leading) {
+        if (centered) return app.exteraless.appearance.PressMorph.Surface.flat(view, fill, ink, 13, 26);
+        boolean left = leading != LocaleController.isRTL;
+        return app.exteraless.appearance.PressMorph.Surface.flat(view, fill, ink, 13,
+                left ? 26 : 7, left ? 7 : 26, left ? 7 : 26, left ? 26 : 7);
     }
 
     /** Строка «Обновления»: обычная плашка, а при новом релизе яркая, с версией. */

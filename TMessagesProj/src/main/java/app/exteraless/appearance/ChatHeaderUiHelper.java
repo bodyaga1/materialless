@@ -144,7 +144,14 @@ public final class ChatHeaderUiHelper {
      * поменять это условие.
      */
     public static boolean isSeparateButtonsStyle() {
-        return getHeaderStyle() != 0 || app.exteraless.appearance.HeaderPlate.enabled() || isMaterial3ChatHeaderStyle();
+        return !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()
+                && (getHeaderStyle() != 0 || app.exteraless.appearance.HeaderPlate.enabled() || isMaterial3ChatHeaderStyle());
+    }
+
+    /** Composer/recording controls must not be disabled by the independent header preset. */
+    public static boolean isSeparateControlsStyle() {
+        return app.exteraless.features.BuiltInFeatures.redesignsEnabled()
+                && (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders() || isSeparateButtonsStyle());
     }
 
     /**

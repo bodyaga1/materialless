@@ -204,8 +204,17 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private UniversalAdapter searchBoundAdapter;
     private boolean settingsSearchOpen;
     private boolean settingsContentReady;
+    private float settingsIdentityProgress;
+    private boolean settingsIdentityTitleBound;
+    private SimpleTextView settingsIdentityTitleView;
+    private AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable settingsIdentityStatus, settingsIdentitySeal;
+    private org.telegram.messenger.NotchInfoUtils.NotchInfo settingsIdentityNotch;
 
     private void disposeSettingsSearchView() {
+        dismissAccountsMenu();
+        clearSettingsIdentityTitle();
+        settingsIdentityProgress = 0f;
+        settingsIdentityNotch = null;
         searchViewGeneration++;
         settingsSearchOpen = false;
         settingsContentReady = false;
@@ -273,7 +282,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     /** Главный экран в стиле Material 3 Expressive; null, пока переключатель в настройках materialless выключен. */
     private app.exteraless.settingslist.ExpressiveSettings expressive;
     private boolean settingsCardTouchActive, settingsCardUserScroll;
-    private ItemOptions settingsAccountsMenu;
+    private app.exteraless.settingslist.AccountsMorphMenu settingsAccountsMenu;
     public boolean hasMainTabs;
 
     private View navigationBar;
@@ -372,6 +381,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public void onPause() {
+        dismissAccountsMenu();
         super.onPause();
         if (expressive != null) expressive.setCoverActive(false);
         Bulletin.removeDelegate(this);
@@ -403,7 +413,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 // the place of the avatar in the list also changes without scroll: item animations, adapter updates
                 updateAvatarHide();
                 watchListPadding();
+                // Re-read the actual card geometry even after adapter and inset
+                // changes, not just when RecyclerView reports a scroll event.
+                updateExpressiveCardCollapse();
                 super.dispatchDraw(canvas);
+                drawSettingsIdentity(canvas);
                 glassEngine.invalidate();
                 if (!hasMainTabs) {
                     AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundWhite), navigationBarHeight);
@@ -457,6 +471,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
                 animatorSearchPageVisible.setValue(false, true);
                 updateSettingsBottomPadding();
+                updateExpressiveCardCollapse();
                 updateActionBarVisible();
                 if (isSettingsSearchViewBound(search, viewGeneration)) searchBoundAdapter.update(false);
             }
@@ -469,6 +484,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 updateSettingsBottomPadding();
                 search.search(query = "");
                 loadSettingsFaqOnDemand(search, viewGeneration);
+                updateExpressiveCardCollapse();
                 updateActionBarVisible();
                 if (isSettingsSearchViewBound(search, viewGeneration)) searchBoundAdapter.update(false);
             }
@@ -596,7 +612,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         contentView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         actionBarFadeView = new View(context);
-        if (!app.exteraless.features.BuiltInFeatures.redesignsEnabled()
+        if (!app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled()
                 || app.exteraless.features.BuiltInFeatures.headerPlateBlur()) {
             actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
         }
@@ -828,7 +844,15 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     /** Создаёт или убирает Expressive-шапку по переключателю в настройках materialless. */
     private void setupExpressive(Context context) {
-        if (expressive != null) expressive.setCoverActive(false);
+        dismissAccountsMenu();
+        if (expressive != null) {
+            expressive.setIdentityOverlay(false);
+            expressive.setCoverActive(false);
+        }
+        clearSettingsIdentityTitle();
+        settingsIdentityProgress = 0f;
+        settingsIdentityNotch = org.telegram.messenger.NotchInfoUtils.getInfo(context);
+        if (settingsIdentityNotch != null && settingsIdentityNotch.gravity != Gravity.CENTER) settingsIdentityNotch = null;
         expressive = null;
         if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
             expressive = new app.exteraless.settingslist.ExpressiveSettings(context, new app.exteraless.settingslist.ExpressiveSettings.Actions() {
@@ -838,8 +862,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
 
                 @Override
-                public void showAccounts(View anchor) {
-                    showAccountsMenu(anchor);
+                public app.exteraless.settingslist.AccountsMorphMenu showAccounts(View anchor, int fill, int ink,
+                                                                                   CharSequence label, boolean centered) {
+                    return showAccountsMenu(anchor, fill, ink, label, centered);
                 }
 
                 @Override
@@ -892,7 +917,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             updateAvatarHide();
         }
         if (headerPlate != null) {
-            headerPlate.setVisibility(expressive != null ? View.VISIBLE : View.GONE);
+            headerPlate.setVisibility(expressive != null && app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled() ? View.VISIBLE : View.GONE);
             headerPlate.updateColors();
         }
         // как в шапке чата: у каждой кнопки своя сплошная подложка, отступы по краям одинаковые
@@ -978,6 +1003,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             expressive.avatarView.getImageReceiver().setCurrentAccount(currentAccount);
             expressive.avatarView.setImage(null, null, ImageLocation.getForUserOrChat(currentAccount, user, ImageLocation.TYPE_BIG), "90_90", ImageLocation.getForUserOrChat(currentAccount, user, ImageLocation.TYPE_SMALL), "50_50", expressive.avatarDrawable, user);
             expressive.setProfile(currentAccount, user, sb, getVersionName());
+            if (settingsIdentityTitleBound) bindSettingsIdentityTitle(user);
         }
     }
 
@@ -1019,6 +1045,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         if (expressive != null) {
             expressive.applyColors();
+            if (settingsIdentityStatus != null) settingsIdentityStatus.setColor(expressive.getIdentityStatusTint());
         }
         if (headerPlate != null) {
             headerPlate.updateColors();
@@ -1085,11 +1112,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void setActionBarVisibilityFactor(float factor) {
-        // в Expressive-режиме надпись «Настройки» всегда в панели, а вместо затухания рисуется подложка
-        final boolean plate = expressive != null;
-        simpleActionBar.setTitlesAlpha(plate ? 1f : factor);
+        final boolean plate = expressive != null && app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled();
+        final float titleFactor = expressive != null
+                ? app.exteraless.settingslist.ProfileHeaderCollapse.settingsTitleAlpha(settingsIdentityProgress) : factor;
+        simpleActionBar.setTitlesAlpha(titleFactor);
         if (actionBarFadeView != null) {
-            actionBarFadeView.setAlpha(plate ? 0f : factor);
+            actionBarFadeView.setAlpha(plate ? 0f : expressive != null ? 1f : titleFactor);
         }
     }
 
@@ -1153,16 +1181,118 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private void updateExpressiveCardCollapse() {
         if (expressive == null || listView == null || searchItem == null) return;
         View card = expressive.profileBlock;
-        // This is a direct scroll transform, not a time-based Material animation.
-        // Its explicit switch is authoritative, even in Lite Mode.
+        // Direct scroll transform; explicit preference remains authoritative
+        // in Lite Mode. Search and original Telegram header mode stay native.
         if (!app.exteraless.features.BuiltInFeatures.settingsCardCollapse()
-                || searchItem.isSearchFieldVisible2() || !card.isAttachedToWindow()
-                || listView.findContainingItemView(card) == null) {
+                || searchItem.isSearchFieldVisible2()) {
             expressive.setCollapseOffset(0f);
+            updateSettingsIdentityHeader(0f);
+            return;
+        }
+        if (!card.isAttachedToWindow() || listView.findContainingItemView(card) == null) {
+            expressive.setCollapseOffset(0f);
+            // The card is item 1, just after the header spacer. A recycled
+            // card below the visible scroll range must not reset the title.
+            boolean pastCard = listView.getChildCount() > 0
+                    && listView.getChildAdapterPosition(listView.getChildAt(0)) > 1;
+            updateSettingsIdentityHeader(pastCard ? 1f : 0f);
             return;
         }
         // Both positions are in list coordinates. Insets, overscan and tab translations cancel out.
         expressive.setCollapseOffset(listView.getPaddingTop() + expressive.getTopSpaceHeight() - getListItemTop(card));
+        updateSettingsIdentityHeader(expressive.getIdentityCollapse());
+    }
+
+    private void updateSettingsIdentityHeader(float progress) {
+        if (!app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled()) progress = 0f;
+        if (expressive == null) progress = 0f;
+        if (expressive != null) expressive.setIdentityOverlay(progress > 0f && progress < 1f);
+        boolean bound = progress >= .5f;
+        if (settingsIdentityTitleBound != bound) {
+            if (bound) bindSettingsIdentityTitle(getUserConfig().getCurrentUser());
+            else clearSettingsIdentityTitle();
+        }
+        if (settingsIdentityProgress != progress) {
+            settingsIdentityProgress = progress;
+            setActionBarVisibilityFactor(actionBarVisible ? 1f : 0f);
+            if (contentView != null) contentView.invalidate();
+        }
+    }
+
+    private void drawSettingsIdentity(Canvas canvas) {
+        if (expressive == null || settingsIdentityProgress <= 0f || settingsIdentityProgress >= 1f
+                || searchItem == null || searchItem.isSearchFieldVisible2()) return;
+        // Match ProfileGooeyView's actual hidden portrait size/center.
+        float hiddenX = contentView.getWidth() / 2f, hiddenY = -dp(16), hiddenSize = dp(24);
+        if (settingsIdentityNotch != null && settingsIdentityNotch.isLikelyCircle
+                && contentView.getWidth() <= contentView.getHeight()) {
+            hiddenX = settingsIdentityNotch.bounds.centerX();
+            hiddenY = settingsIdentityNotch.bounds.centerY();
+            hiddenSize = settingsIdentityNotch.bounds.width() * .5f;
+        }
+        expressive.drawCollapsingIdentity(canvas, contentView, simpleActionBar.getBackButton(),
+                settingsIdentityTitleBound ? simpleActionBar.getTitleTextView() : null,
+                settingsIdentityTitleBound ? simpleActionBar.getSubtitleTextView() : null, hiddenX, hiddenY, hiddenSize);
+    }
+
+    private void bindSettingsIdentityTitle(TLRPC.User user) {
+        if (expressive == null || simpleActionBar == null || user == null) {
+            clearSettingsIdentityTitle();
+            return;
+        }
+        settingsIdentityTitleBound = true;
+        simpleActionBar.setTitle(expressive.getProfileName());
+        simpleActionBar.setSubtitle(expressive.getProfileSubtitle());
+        SimpleTextView title = simpleActionBar.getTitleTextView();
+        if (title == null) return;
+        if (settingsIdentityTitleView != title || settingsIdentityStatus == null || settingsIdentitySeal == null) {
+            clearSettingsIdentityDrawables();
+            settingsIdentityTitleView = title;
+            settingsIdentityStatus = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(title, dp(22), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD);
+            settingsIdentitySeal = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(title, dp(22), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD);
+            settingsIdentityStatus.attach();
+            settingsIdentitySeal.attach();
+        }
+        settingsIdentityStatus.setCurrentAccount(currentAccount);
+        TLRPC.EmojiStatus status = app.exteraless.premium.SharedLocalPremium.nameStatus(user);
+        long documentId = DialogObject.getEmojiStatusDocumentId(status);
+        settingsIdentityStatus.setParticles(documentId != 0 && status instanceof TLRPC.TL_emojiStatusCollectible, false);
+        if (documentId != 0) settingsIdentityStatus.set(documentId, false);
+        else if (app.exteraless.premium.SharedLocalPremium.showNameStar(user)) {
+            settingsIdentityStatus.set(contentView.getContext().getDrawable(R.drawable.msg_premium_prolfilestar).mutate(), false);
+        } else settingsIdentityStatus.set((Drawable) null, false);
+        settingsIdentityStatus.setColor(expressive.getIdentityStatusTint());
+        title.setRightDrawable(settingsIdentityStatus.isEmpty() ? null : settingsIdentityStatus);
+        settingsIdentitySeal.setCurrentAccount(currentAccount);
+        app.exteraless.badges.SupporterBadge seal = user.scam || user.fake || user.verified ? null
+                : app.exteraless.badges.BadgesRepository.INSTANCE.firstCollectible(user.id);
+        if (seal != null) {
+            app.exteraless.badges.SupporterSealDrawable.set(title, settingsIdentitySeal, seal.kind.displayId, false);
+            title.setRightDrawable2(settingsIdentitySeal);
+        } else {
+            settingsIdentitySeal.set((Drawable) null, false);
+            title.setRightDrawable2(null);
+        }
+    }
+
+    private void clearSettingsIdentityDrawables() {
+        if (settingsIdentityTitleView != null) {
+            settingsIdentityTitleView.setRightDrawable(null);
+            settingsIdentityTitleView.setRightDrawable2(null);
+        }
+        if (settingsIdentityStatus != null) settingsIdentityStatus.detach();
+        if (settingsIdentitySeal != null) settingsIdentitySeal.detach();
+        settingsIdentityTitleView = null;
+        settingsIdentityStatus = settingsIdentitySeal = null;
+    }
+
+    private void clearSettingsIdentityTitle() {
+        clearSettingsIdentityDrawables();
+        if (settingsIdentityTitleBound && simpleActionBar != null) {
+            simpleActionBar.setTitle(getString(R.string.Settings));
+            simpleActionBar.setSubtitle(null);
+        }
+        settingsIdentityTitleBound = false;
     }
 
     /** Same three stable positions as ProfileActivity, only for a user scroll.
@@ -1718,29 +1848,45 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }, 0);
     }
 
-    private void showAccountsMenu(View anchor) {
-        final ItemOptions options = ItemOptions.makeOptions(this, anchor);
-        settingsAccountsMenu = options;
-        options.setOnDismiss(() -> { if (settingsAccountsMenu == options) settingsAccountsMenu = null; });
+    private void dismissAccountsMenu() {
+        if (settingsAccountsMenu != null) settingsAccountsMenu.dismiss(false);
+        settingsAccountsMenu = null;
+    }
+
+    private app.exteraless.settingslist.AccountsMorphMenu showAccountsMenu(View anchor, int fill, int ink,
+                                                                           CharSequence label, boolean centered) {
+        if (settingsAccountsMenu != null && settingsAccountsMenu.isShown()) return settingsAccountsMenu;
+        final ArrayList<app.exteraless.settingslist.AccountsMorphMenu.Row> rows = new ArrayList<>();
         for (int i = 0; i < accountNumbers.size(); i++) {
             final int account = accountNumbers.get(i);
+            if (PasscodeHelper.isAccountHidden(account) || !UserConfig.getInstance(account).isClientActivated()) continue;
             final TLRPC.User accountUser = UserConfig.getInstance(account).getCurrentUser();
             final String name = accountUser != null ? UserObject.getUserName(accountUser) : String.valueOf(account + 1);
-            options.add(R.drawable.msg_openprofile, name, () -> {
-                if (LaunchActivity.instance != null) {
+            rows.add(new app.exteraless.settingslist.AccountsMorphMenu.Row(R.drawable.msg_openprofile, name, false, () -> {
+                if (!isPaused() && !isFinished && LaunchActivity.instance != null
+                        && !PasscodeHelper.isAccountHidden(account) && UserConfig.getInstance(account).isClientActivated()) {
                     LaunchActivity.instance.switchToAccount(account, true);
                 }
-            });
+            }));
         }
         for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
             if (!UserConfig.getInstance(account).isClientActivated()) {
                 final int free = account;
-                options.add(R.drawable.msg_contact_add, getString(R.string.AddAnotherAccount), () -> presentFragment(new LoginActivity(free)));
+                rows.add(new app.exteraless.settingslist.AccountsMorphMenu.Row(R.drawable.msg_contact_add,
+                        getString(R.string.AddAnotherAccount), false, () -> {
+                    if (!isPaused() && !isFinished && !UserConfig.getInstance(free).isClientActivated()) {
+                        presentFragment(new LoginActivity(free));
+                    }
+                }));
                 break;
             }
         }
-        options.add(R.drawable.msg_leave, getString(R.string.LogOut), () -> presentSettingFragment(new LogoutActivity()));
-        options.show();
+        // Selection only opens the existing logout screen. Its separate confirmation is mandatory.
+        rows.add(new app.exteraless.settingslist.AccountsMorphMenu.Row(R.drawable.msg_leave, getString(R.string.LogOut),
+                true, () -> { if (!isPaused() && !isFinished) presentSettingFragment(new LogoutActivity()); }));
+        settingsAccountsMenu = app.exteraless.settingslist.AccountsMorphMenu.show(getParentActivity(), anchor,
+                fill, ink, label, centered, rows, () -> settingsAccountsMenu = null);
+        return settingsAccountsMenu;
     }
 
     private void showClearSearchHistoryDialog() {
@@ -2009,6 +2155,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public boolean onBackPressed(boolean invoked) {
+        if (settingsAccountsMenu != null && settingsAccountsMenu.isShown()) {
+            if (invoked) settingsAccountsMenu.dismiss(true);
+            return false;
+        }
         if (simpleActionBar.isSearchFieldVisible()) {
             if (invoked) simpleActionBar.closeSearchField();
             return false;
@@ -2915,7 +3065,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public boolean isSwipeBackEnabled(MotionEvent event) {
-        return !animatorSearchPageVisible.getValue();
+        return (settingsAccountsMenu == null || !settingsAccountsMenu.isShown())
+                && !animatorSearchPageVisible.getValue();
     }
 
     @Override

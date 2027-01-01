@@ -65,6 +65,7 @@ def test_chat_header_capsule_geometry_and_blur(tmp_path):
       static final String CHAT_HEADER_STACK_BLUR="chat_header_stack_blur",HEADER_PLATE_BLUR="header_plate_blur";
       static HashMap<String,Boolean> values=new HashMap<>();
       static boolean redesignsEnabled(){return redesign;}
+      static boolean headerRedesignsEnabled(){return redesign;}
       static boolean bool(String key,boolean fallback){return values.getOrDefault(key,fallback);}
       static IntSupplier itemSpacing=HeaderProbe::getTopPanelPillGap;
     '''+gap+row+inset+align+originalY+pref+spacing+'''

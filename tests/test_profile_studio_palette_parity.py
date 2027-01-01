@@ -127,10 +127,14 @@ def test_settings_header_actions_follow_avatar_even_with_native_cover_or_studio_
     assert "avatarPalette.update(avatarView.getImageReceiver(), avatarView.isAttachedToWindow())" in sync
     assert "profileColor" not in sync and "avatarPaletteEnabled()" not in sync
     actions = java_block(settings, "private void applyProfileActionColors()")
-    assert "final int primary = avatarPaletteSeed != 0" in actions
-    assert "new ExpressiveStyle(colors.get(Theme.key_windowBackgroundGray), avatarPaletteSeed).primary" in actions
+    assert "final int seed = avatarPaletteSeed != 0 ? avatarPaletteSeed" in actions
+    assert "new ExpressiveStyle(colors.get(Theme.key_windowBackgroundGray), seed)" in actions
+    assert "final int primary = avatarPaletteSeed != 0 ? actionColors.primary : seed" in actions
     assert "useAvatarPalette()" not in actions and "profileColor" not in actions
-    assert "ExpressiveStyle.actionSurface(colors.get(Theme.key_windowBackgroundWhite), primary, onButton)" in actions
+    assert "final int buttonBg = actionColors.surface" in actions
+    assert "final int onButton = actionColors.text" in actions
+    profile = (STUDIO / "ExpressiveProfile.java").read_text()
+    assert "int bg = iconOnly ? colors.surface : colors.primary" in profile
     assert "accountsButton.setBackground" in actions and "editButton.setBackground" in actions
     assert "cameraButton.setBackground" in actions
     # The original cover and separate Studio preference remain unchanged.

@@ -34,7 +34,7 @@ def test_settings_rebind_and_theme_refresh_use_status_tint():
 def test_settings_and_profile_real_color_methods_match(tmp_path):
     if not shutil.which('javac') or not shutil.which('java'):
         pytest.skip('JDK required')
-    settings = java_block(SETTINGS, 'private void applyStatusEmojiColor()')
+    settings = java_block(SETTINGS, 'public int getIdentityStatusTint()') + '\n' + java_block(SETTINGS, 'private void applyStatusEmojiColor()')
     profile = java_block(PROFILE, 'private void updateEmojiStatusDrawableColor(float progress)')
     probe = tmp_path / 'TintProbe.java'
     probe.write_text('''

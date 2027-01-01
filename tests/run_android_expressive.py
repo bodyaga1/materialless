@@ -51,7 +51,7 @@ def generate(out):
     player_config = set()
     for path in ('settingslist/ExpressiveStyle', 'settingslist/MaterialSvgShapes', 'settingslist/MorphingBadgeView', 'settingslist/ExpressiveProfile', 'settingslist/ProfileStudioStyle', 'settingslist/ExpressiveAbout', 'settingslist/AvatarPositionDrag',
                  'settingslist/ExpressivePreference', 'components/ProfileAudioBadge', 'components/ProfileMusicCard', 'pillstack/AppTime', 'ActionBar/BackDrawable', 'ActionBar/MenuDrawable', 'features/MessageMotion',
-                 'settingslist/ExpressiveSettings', 'settingslist/ProfileAvatarShape', 'settingslist/MaterialAvatarContours', 'features/AvatarShapeIds', 'settingslist/ProfileShapeAvatarView',
+                 'settingslist/ExpressiveSettings', 'settingslist/AccountsMorphMenu', 'settingslist/AccountsMenuGeometry', 'settingslist/ProfileAvatarShape', 'settingslist/MaterialAvatarContours', 'features/AvatarShapeIds', 'settingslist/ProfileShapeAvatarView',
                  'settingslist/AvatarFrameStyle', 'settingslist/AvatarFrameValues', 'settingslist/AvatarPhotoCrop', 'settingslist/AvatarPhotoCropValues', 'settingslist/AvatarPalette', 'appearance/InterfaceFonts', 'appearance/SelectionGarland',
                  'appearance/MaterialMotion', 'appearance/MotionPreset', 'appearance/ScrollMotion', 'appearance/M3CircularProgress', 'appearance/PlateStyle', 'appearance/HeaderButtonPills',
                  'appearance/Material3SwitchHelper', 'player/WavySeekBar', 'player/PlayerStyleEditor', 'player/PlayerStyle',
@@ -354,6 +354,8 @@ class BuiltInFeatures {
     static boolean bool(String key,boolean def){return MessageMotion.CASCADE.equals(key)?cascade:motion;}
     static int integer(String key,int def){return def;}
     static boolean redesignsEnabled(){return true;}
+    static boolean originalTelegramHeaders(){return false;}
+    static boolean headerRedesignsEnabled(){return true;}
     static boolean headerSurface(){return true;}
     static boolean headerPlateBlur(){return true;}
     static boolean groupHeaderButtons(){return false;}

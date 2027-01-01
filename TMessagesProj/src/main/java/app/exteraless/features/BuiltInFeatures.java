@@ -50,16 +50,26 @@ public final class BuiltInFeatures {
     public static final String CHAT_HEADER_STACK_BLUR = "chat_header_stack_blur";
     public static final String SEPARATE_MEDIA_ACTIONS = "separate_media_actions";
     public static final String HEADER_STYLE = "header_style";
+    public static final int HEADER_STYLE_ORIGINAL = 3;
 
     /** Independent from the old chat-header and backdrop switches. */
     public static int headerStyle() {
         if (ApplicationLoader.applicationContext == null) return 0;
         try {
             int style = integer(HEADER_STYLE, 0);
-            return style >= 0 && style <= 2 ? style : 0;
+            return style >= 0 && style <= HEADER_STYLE_ORIGINAL ? style : 0;
         } catch (ClassCastException malformed) {
             return 0;
         }
+    }
+
+    /** The native header is independent from profile cards, input and other redesigns. */
+    public static boolean originalTelegramHeaders() {
+        return headerStyle() == HEADER_STYLE_ORIGINAL;
+    }
+
+    public static boolean headerRedesignsEnabled() {
+        return redesignsEnabled() && !originalTelegramHeaders();
     }
 
     public static final String HEADER_SURFACE = "header_surface";
@@ -77,11 +87,11 @@ public final class BuiltInFeatures {
     public static boolean hideViaBot() { return bool(HIDE_VIA_BOT, false); }
     public static boolean hideUnusedSettings() { return bool(HIDE_UNUSED_SETTINGS, false); }
 
-    public static boolean headerSurface() { return redesignsEnabled() && bool(HEADER_SURFACE, true); }
+    public static boolean headerSurface() { return headerRedesignsEnabled() && bool(HEADER_SURFACE, true); }
     public static boolean bottomSurface() { return redesignsEnabled() && bool(BOTTOM_SURFACE, true); }
 
     public static boolean headerPlateBlur() {
-        return redesignsEnabled() && (bool(HEADER_PLATE_BLUR, true) || chatHeaderStackBlur());
+        return headerRedesignsEnabled() && (bool(HEADER_PLATE_BLUR, true) || chatHeaderStackBlur());
     }
 
     /** Reuse the two historical preference keys; no profile or backup migration is required. */
@@ -104,7 +114,7 @@ public final class BuiltInFeatures {
 
     /** Independent chat-only blur; existing users inherit their current header blur preference until changed. */
     public static boolean chatHeaderStackBlur() {
-        return redesignsEnabled() && bool(CHAT_HEADER_STACK_BLUR, bool(HEADER_PLATE_BLUR, true));
+        return headerRedesignsEnabled() && bool(CHAT_HEADER_STACK_BLUR, bool(HEADER_PLATE_BLUR, true));
     }
 
     public static boolean separateMediaActions() {
@@ -113,7 +123,7 @@ public final class BuiltInFeatures {
 
     /** Group adjacent header actions by default whenever materialless redesigns are enabled. */
     public static boolean groupHeaderButtons() {
-        return redesignsEnabled();
+        return headerRedesignsEnabled();
     }
 
     /** Общая подложка под всей шапкой чата с блюром. */
@@ -411,7 +421,7 @@ public final class BuiltInFeatures {
     }
 
     public static boolean headerPlate() {
-        return redesignsEnabled() && bool(HEADER_PLATE, true);
+        return headerRedesignsEnabled() && bool(HEADER_PLATE, true);
     }
 
     public static boolean inputPlateBlur() {

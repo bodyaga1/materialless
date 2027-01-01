@@ -14,6 +14,7 @@ def test_context_player_fit_title_and_essential_controls(tmp_path):
     apply=java_block(source,'public void applyStyle(boolean animated)')
     adaptive='private void fitWidth(int width)' in source
     fit=java_block(source,'private void fitWidth(int width)') if adaptive else ''
+    plate='\n'.join(java_block(source, marker) for marker in ('public void setJoinedTopPanel(', 'public int getTopPanelColor(', 'private void updatePlate('))
     if adaptive:
         measure=java_block(source,'protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec)')
         assert 'MeasureSpec.getSize(widthMeasureSpec)' in measure
@@ -38,7 +39,7 @@ public class PlayerBarWidthProbe {
         void setListener(int seed,java.util.function.BiConsumer<Object,Integer> listener){}
     }
     static class TypedValue {static final int COMPLEX_UNIT_DIP=1;}
-    static class Background {void setCornerRadius(float r){}void setColor(int c){}void invalidateSelf(){}}
+    static class Background {int alpha=255,color;void setAlpha(int a){alpha=a;}void setCornerRadius(float r){}void setColor(int c){color=c;}void invalidateSelf(){}}
     static class Colors {int primaryContainer;}
     static class PlayerStyle {
         static final int MINI_SHAPE_PILL=1,MINI_SHAPE_SQUARE=2,MINI_COVER_HIDDEN=2,MINI_COVER_ROUND=1,MINI_PROGRESS_RING=0;
@@ -54,6 +55,10 @@ public class PlayerBarWidthProbe {
         static boolean miniThemeColors(){return true;}
     }
     float cardRadius;int seed,progressStyle,width;
+    boolean joinedTopPanel,clipToOutline=true;Runnable plateInvalidator;int plateNotifications;
+    Background background;
+    void setBackground(Background bg){background=bg;}
+    void setClipToOutline(boolean clip){clipToOutline=clip;}
     View cover=new View(new FrameLayout.LayoutParams(36,36,12,0));
     View texts=new View(new FrameLayout.LayoutParams(0,0,60,170));
     View prevButton=new View(new LinearLayout.LayoutParams(40,40));
@@ -64,7 +69,7 @@ public class PlayerBarWidthProbe {
     Background barBg=new Background();Colors colors=new Colors();
     void invalidateOutline(){}void invalidate(){}void bindTexts(){}void onSeed(Object m,Integer v){}void refreshColors(boolean a){}
     int getWidth(){return width;}
-'''+apply+'\n'+fit+r'''
+'''+apply+'\n'+fit+'\n'+plate+r'''
     void resize(int totalDp){width=dp(totalDp);'''+('fitWidth(width);' if adaptive else 'applyStyle(false);')+r'''}
     static void check(boolean yes,String msg){if(!yes)throw new AssertionError(msg);}
     void checkLayout(int width){
@@ -82,6 +87,13 @@ public class PlayerBarWidthProbe {
         for(float d:new float[]{1f,1.25f,2.625f,3.5f})for(boolean compact:new boolean[]{false,true}){
             density=d;PlayerStyle.compact=compact;PlayerStyle.coverMode=0;PlayerStyle.previous=true;PlayerStyle.next=true;PlayerStyle.close=true;
             PlayerBarWidthProbe bar=new PlayerBarWidthProbe();bar.applyStyle(false);
+            bar.plateInvalidator=()->bar.plateNotifications++;
+            bar.setJoinedTopPanel(true);
+            check(bar.background==null&&!bar.clipToOutline,"joined bar still paints/clips its own plate");
+            bar.colors.primaryContainer=0xff1a3344;bar.applyStyle(false);
+            check(bar.background==null&&bar.getTopPanelColor()==0xff1a3344&&bar.plateNotifications>0,"palette/style refresh lost join");
+            bar.setJoinedTopPanel(false);
+            check(bar.background==bar.barBg&&bar.clipToOutline,"standalone appearance not restored");
             bar.checkLayout(420);check(bar.cover.visibility==VISIBLE&&bar.prevButton.visibility==VISIBLE&&bar.nextButton.visibility==VISIBLE,"wide window changed choices");
             bar.checkLayout(320);bar.checkLayout(280);bar.checkLayout(240);
             bar.checkLayout(420);check(bar.cover.visibility==VISIBLE&&bar.prevButton.visibility==VISIBLE&&bar.nextButton.visibility==VISIBLE,"wide window did not restore choices");

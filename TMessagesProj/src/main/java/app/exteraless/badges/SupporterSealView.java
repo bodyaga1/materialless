@@ -112,7 +112,7 @@ final class SupporterSealView extends FrameLayout {
         returnHome();
     };
     private float yaw, pitch, downX, downY, lastX, lastY;
-    private boolean dragging;
+    private boolean dragging, modelManualGesture;
     private VelocityTracker velocity;
     private ValueAnimator motion;
 
@@ -169,7 +169,7 @@ final class SupporterSealView extends FrameLayout {
         bitmap = thumbnailOnly ? SupporterSealDrawable.thumbnail(context, kind) : SupporterSealDrawable.artwork(context, kind);
         backside = thumbnailOnly ? null : SupporterSealDrawable.backside(context, kind);
         claudeFrames = !thumbnailOnly && kind == SupporterBadge.Kind.CLAUDE_ORANGE ? new ClaudeOrangeFrames(this, bitmap, backside) : null;
-        collectibleFrames = !thumbnailOnly && kind.isModelCollectible() ? new CollectibleModelFrames(this, kind, bitmap, backside, miniature) : null;
+        collectibleFrames = !thumbnailOnly && kind.isModelCollectible() ? new CollectibleModelFrames(this, kind, bitmap, miniature) : null;
         // Large Claude seals render the original mesh directly on the GPU.
         // Orbit miniatures reuse the tiny atlas to avoid extra EGL contexts.
         claudeModel = claudeFrames != null && !miniature ? new ClaudeOrangeModelView(context, this::invalidate) : null;
@@ -189,7 +189,9 @@ final class SupporterSealView extends FrameLayout {
         snowOrigins = new float[snowCount * 3];
         snowAge = new float[snowCount];
         Arrays.fill(snowAge, -1f);
-        stars = kind == SupporterBadge.Kind.TREE ? null : new SupporterSealGeometry.StarField(
+        stars = kind == SupporterBadge.Kind.TREE ? null : kind.isModelCollectible()
+                ? new SupporterSealGeometry.StarField(miniature ? 10 : 24, miniature ? 6 : 16)
+                : new SupporterSealGeometry.StarField(
                 miniature ? (count >= 90 ? 22 : count >= 50 ? 16 : 12) : count >= 90 ? 110 : count >= 50 ? 76 : 44,
                 thumbnailOnly ? 0 : miniature ? 16 : count >= 90 ? 150 : count >= 50 ? 100 : 60);
         // Thin, tapered four-point stars like the existing status sparkles.
@@ -293,6 +295,10 @@ final class SupporterSealView extends FrameLayout {
 
     void setCelebration() { celebration = true; }
 
+    void setDetailPreview() {
+        if (collectibleFrames != null) collectibleFrames.setDetailPreview();
+    }
+
     void setContinuousShowcase(boolean continuous) {
         continuousShowcase = continuous;
     }
@@ -385,7 +391,7 @@ final class SupporterSealView extends FrameLayout {
         if (MaterialMotion.enabled() && isAttachedToWindow() && isShown()
                 && getWindowVisibility() == VISIBLE && getLocalVisibleRect(visibleRect)) {
             animateRotation(yaw, pitch, SupporterSealGeometry.nearestRest(yaw),
-                    SupporterSealGeometry.nearestRest(pitch), claudeFrames != null ? 950 : 580);
+                    SupporterSealGeometry.nearestRest(pitch), claudeFrames != null || collectibleFrames != null ? 950 : 580);
         } else {
             stopMotion();
             yaw = pitch = 0;
@@ -405,7 +411,7 @@ final class SupporterSealView extends FrameLayout {
         stopMotion();
         motion = ValueAnimator.ofFloat(0, 1);
         motion.setDuration(millis);
-        motion.setInterpolator(claudeFrames != null && millis == 950
+        motion.setInterpolator((claudeFrames != null || collectibleFrames != null) && millis == 950
                 ? new android.view.animation.AccelerateDecelerateInterpolator() : new DecelerateInterpolator(1.7f));
         motion.addUpdateListener(a -> {
             float t = (float) a.getAnimatedValue();
@@ -434,12 +440,14 @@ final class SupporterSealView extends FrameLayout {
                 downX = lastX = event.getX();
                 downY = lastY = event.getY();
                 dragging = false;
+                modelManualGesture = collectibleFrames != null && collectibleFrames.hasManualPose();
+                if (collectibleFrames != null) collectibleFrames.prepareForTouch(Math.min(getWidth(), getHeight()));
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (velocity == null) return false;
                 if (event.getPointerCount() != 1) {
                     finishTouch();
-                    scheduleReturn();
+                    if (collectibleFrames == null || modelManualGesture) scheduleReturn();
                     return true;
                 }
                 velocity.addMovement(event);
@@ -447,14 +455,21 @@ final class SupporterSealView extends FrameLayout {
                 if (!dragging && Math.hypot(x - downX, y - downY) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
                     if (collectibleFrames != null && Math.abs(y - downY) > Math.abs(x - downX)) {
                         finishTouch();
-                        scheduleReturn();
+                        if (modelManualGesture) scheduleReturn();
                         return false;
                     }
                     dragging = true;
-                    if (collectibleFrames != null && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    if (collectibleFrames != null) {
+                        // Only freeze the actual displayed model after the touch
+                        // exceeds slop; a tap or vertical scroll keeps idle motion.
+                        yaw = collectibleFrames.beginManual(yaw, Math.min(getWidth(), getHeight()));
+                        modelManualGesture = true;
+                        lastX = downX;
+                        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    }
                 }
                 if (dragging) {
-                    float yawSensitivity = collectibleFrames == null ? 280f : 220f;
+                    float yawSensitivity = collectibleFrames == null ? 280f : 180f;
                     yaw = SupporterSealGeometry.wrap(yaw + (x - lastX) * yawSensitivity / Math.max(1, getWidth()));
                     if (collectibleFrames == null) {
                         pitch = SupporterSealGeometry.wrap(pitch - (y - lastY) * (claudeFrames != null ? 360f : 280f) / Math.max(1, getHeight()));
@@ -490,12 +505,12 @@ final class SupporterSealView extends FrameLayout {
                     }
                 }
                 finishTouch();
-                scheduleReturn();
+                if (collectibleFrames == null || modelManualGesture) scheduleReturn();
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
             case MotionEvent.ACTION_CANCEL:
                 finishTouch();
-                scheduleReturn();
+                if (collectibleFrames == null || modelManualGesture) scheduleReturn();
                 return true;
             default:
                 return true;
@@ -518,7 +533,7 @@ final class SupporterSealView extends FrameLayout {
         returnPending = false;
         cancelIdleTurn();
         opening = false;
-        returnHome();
+        if (collectibleFrames == null || modelManualGesture) returnHome();
         return true;
     }
 
@@ -538,8 +553,10 @@ final class SupporterSealView extends FrameLayout {
             return;
         }
         if (collectibleFrames != null) {
-            boolean idle = velocity == null && !returnPending && (motion == null || !motion.isRunning());
-            collectibleFrames.draw(canvas, yaw, extent, idle, ambientVisible(), ambientElapsed);
+            boolean idle = !dragging && !returnPending && (motion == null || !motion.isRunning())
+                    && !(velocity != null && collectibleFrames.hasManualPose());
+            if (idle && velocity == null) modelManualGesture = false;
+            collectibleFrames.draw(canvas, yaw, extent, idle, ambientVisible());
             return;
         }
         if (claudeFrames != null) {
@@ -817,8 +834,22 @@ final class SupporterSealView extends FrameLayout {
         engraving.addPath(glyph);
     }
 
+    @Override public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (collectibleFrames != null) {
+            if (!hasWindowFocus) {
+                removeCallbacks(returnToFront);
+                returnPending = false;
+                stopMotion();
+                finishTouch();
+                yaw = pitch = 0;
+                resetAmbient();
+            } else invalidate();
+        }
+    }
+
     private void resetAmbient() {
-        if (collectibleFrames != null) collectibleFrames.pause();
+        if (collectibleFrames != null) collectibleFrames.suspend();
         ambientTime = 0;
         ambientElapsed = ambientPhase = 0f;
         ambientSpeed = 1f;
@@ -828,7 +859,8 @@ final class SupporterSealView extends FrameLayout {
 
     private boolean ambientVisible() {
         return isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE
-                && MaterialMotion.enabled() && getLocalVisibleRect(visibleRect);
+                && MaterialMotion.enabled() && getLocalVisibleRect(visibleRect)
+                && (collectibleFrames == null || hasWindowFocus());
     }
 
     private void wakeAmbient() {
@@ -867,7 +899,11 @@ final class SupporterSealView extends FrameLayout {
         // Seed visible stars on the very first frame (dt == 0).
         if (stars != null && particlesEnabled) stars.advance(dt, ambientSpeed, geometry, outline);
         ambientTime = now;
-        postInvalidateOnAnimation();
+        if (collectibleFrames != null && !dragging && (motion == null || !motion.isRunning())) {
+            postInvalidateDelayed(33);
+        } else {
+            postInvalidateOnAnimation();
+        }
     }
 
     private void drawSnowflakes(Canvas canvas, float extent) {
@@ -1032,7 +1068,24 @@ final class SupporterSealView extends FrameLayout {
             ambientPaint.setColor(color);
             ambientPaint.setAlpha(Math.round(255f * opacity));
             float size = dp(star.size) * (.80f + .20f * (float) Math.sin(star.age * 8f + star.phase));
-            if (supporterTier) {
+            if (kind.isModelCollectible()) {
+                // Pixel sparks suit the Minecraft objects; Skippy gets a
+                // small, warm/blue glint rather than a noisy field of stars.
+                int tint = switch (kind) {
+                    case END_CRYSTAL -> star.index % 3 == 0 ? 0xff9cdeff : 0xffee8dff;
+                    case TOTEM -> star.index % 2 == 0 ? 0xffb5f27e : 0xffffce62;
+                    case GOLDEN_APPLE -> star.index % 3 == 0 ? 0xffd5a4ff : 0xffffd66b;
+                    default -> star.index % 3 == 0 ? 0xff92ccff : 0xffffd788;
+                };
+                ambientPaint.setColor(tint);
+                ambientPaint.setAlpha(Math.round(230f * opacity));
+                float pixel = size * (miniature ? .66f : 1.15f);
+                if (kind == SupporterBadge.Kind.SKIPPY) {
+                    canvas.drawCircle(x, y, pixel * .55f, ambientPaint);
+                } else {
+                    canvas.drawRect(x - pixel, y - pixel, x + pixel, y + pixel, ambientPaint);
+                }
+            } else if (supporterTier) {
                 drawSupporterParticle(canvas, star, x, y, angle, size, opacity, color);
             } else if (guitar && star.index % 9 == 0) {
                 canvas.save();

@@ -29,7 +29,7 @@ def test_dialogs_share_chat_speech_controls_without_joining_other_rows(tmp_path)
     source = source.replace("app.exteraless.appearance.ChatHeaderUiHelper", "ChatHeaderUiHelper")
     probe = tmp_path / "SpeechProbe.java"
     probe.write_text("""class SpeechProbe {
-        static class ChatActivity {}
+        static class ChatActivity {boolean pinnedPlateStyle(){return ChatHeaderUiHelper.separate;}}
         static class DialogsActivity {}
         static class ProfileActivity {}
         static class ChatHeaderUiHelper {

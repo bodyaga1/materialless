@@ -13,28 +13,38 @@ material factor and embedded PNG preserved. Full-size viewing uses continuous
 real-time GLES rotation and stable studio shading; the original viewpoint
 atlas is retained for small orbit seals and as a fallback if GLES is unavailable.
 
-New model seals: end_crystal, totem, skippy and golden_apple use the
-project owner's supplied 3D models. The front/back PNGs and alpha WebP
-atlases retain the original shape and materials. Each yaw atlas has
-24 viewpoints (15-degree yaw), 6 columns by 4 rows; intrinsic loop
-atlases have 24 or 48 evenly sampled frames, 6 columns by 4 or 8 rows.
-The Android renderer decodes atlases off the UI thread, shares a byte-bounded
-cache, and uses static artwork if motion is disabled or an atlas cannot be
-read. The latest detail renderer deliberately does not alpha-blend different
-viewpoints. Art is cosmetic only.
+New model seals use the project owner's supplied 3D assets. All 320px
+transparent detail loops preserve the original source geometry, textures and
+animations, run at 24fps and sample one complete seamless period (Crystal 4s,
+Totem 3s, Skippy 4s, Golden Apple 3s). Detail manual yaw has 48 real views,
+split into four 4x3 pages (1280x960); legacy/miniature yaw and loop atlases
+both have 48 192px cells (6x8). Front/back PNGs use the identical yaw poses.
+No competing silhouettes are crossfaded and no sound/video dependency ships.
+The renderer decodes atlases off the UI thread, shares a bounded cache and
+uses static source artwork when motion is disabled.
 
-Closed beta detail upgrade: each user-supplied model has 320px transparent
-native animated WebP at its actual visible 24fps loop (Crystal 4s repeated,
-Totem 3s repeated, Skippy 4s repeated, Golden Apple 3s). The earlier approval
-videos of Crystal/Skippy included two repeated loops; no idle full-turn is
-substituted for the Totem or Skippy. Crystal's core and rune ring hover
-together, and the original fixed stand remains separate. All 96 sampled
-poses have positive world-space clearance from the stand (minimum 0.1795).
-Manual yaw uses 48 actual camera views in four 1280x960 atlas pages; no
-crossfade of competing silhouettes. Legacy and small orbit views retain
-48 loop / 24 yaw 192px atlases of the same corrected poses.
-Raw frames were rendered with the actual supplied GLBs / Apple .blend and
-denoised offline by Intel Open Image Denoise CPU, preserving the original
-alpha channel. No denoising library, video decoder or audio dependency
-ships in the Android app. Regenerate via Tools/render_collectible_model.py
-and Tools/pack_collectible_model.py.
+End Crystal, Totem and Golden Apple use deterministic supersampled real-mesh
+rasterization (480 to 320px), preserving sharp pixel textures without path
+tracer sampling noise or overexposed white surfaces. Crystal uses original
+blue glass, pink rune glyph masks and a lifted charcoal pedestal. Its original
+rotating shells, rune ring and core preserve positive clearance from its own
+fixed stand during all 96 poses (minimum 0.1828146 in source world units).
+The small vertical hovering movement is shared by the shell/core/rune ring.
+Totem uses the source gold texture, metallic/roughness and emerald emissive
+masks, with a gentle periodic float and 8-degree rocking motion. Golden Apple
+uses the actual Orchard model and Gold.png, with the original .blend glint's
+position-dot/cosine-to-eighth-power equation, tinted purple and exposure
+controlled to retain the gold texture. It rotates at one turn per 3s and bobs
+gently. The 48 yaw views use the same front camera and base pose.
+Regenerate these raw frames with Tools/render_pixel_collectible.py as
+documented in that script, then pack with Tools/pack_collectible_model.py
+NAME RAW OUTPUT COUNT --clean-input.
+
+Skippy uses the original user-provided GLB with the authored wave, eye lids,
+wink, smile and expression animation. All source-derived frames are enlarged
+by the same fixed crop (260 to 320px), leaving the motion intact, and receive
+subtle color and contrast correction. Original rendered source frames retain
+their OIDN-denoised, transparent alpha. Repack the previous 320px source pack
+with Tools/pack_collectible_model.py skippy RAW OUTPUT 96 --packed-skippy,
+where RAW is the prior unrefined seals directory. The regular Blender path
+remains available for new source renders (Tools/render_collectible_model.py).

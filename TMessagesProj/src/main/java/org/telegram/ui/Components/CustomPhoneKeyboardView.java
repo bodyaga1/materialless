@@ -19,6 +19,7 @@ import android.view.SoundEffectConstants;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.EditText;
 import android.widget.ImageView;
 
@@ -50,14 +51,26 @@ public class CustomPhoneKeyboardView extends ViewGroup {
     private boolean runningLongClick;
     private final Runnable onBackButton = () -> {
         checkFindEditText();
-        if (editText == null || editText.length() == 0 && !dispatchBackWhenEmpty) return;
+        final EditText target = editText;
+        if (target == null || target.length() == 0 && !dispatchBackWhenEmpty) return;
 
         try {
             if (!NekoConfig.disableVibration.Bool()) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
             playSoundEffect(SoundEffectConstants.CLICK);
         } catch (Exception ignore) {}
-        editText.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL));
-        editText.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL));
+        if (target instanceof AnimatedPhoneNumberEditText) {
+            if (target.length() == 0) {
+                // The phone field forwards an empty backspace to the country code.
+                // Call the field directly; this keyboard has no IME input connection.
+                target.onKeyDown(KeyEvent.KEYCODE_DEL, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL));
+            } else {
+                editPhoneNumber(target, "");
+            }
+        } else {
+            // Keep the code/PIN fields' key handling (including advancing between fields).
+            target.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL));
+            target.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL));
+        }
 
         if (runningLongClick) {
             postDelayed(this.onBackButton, 50);
@@ -120,27 +133,38 @@ public class CustomPhoneKeyboardView extends ViewGroup {
             views[i] = new NumberButtonView(context, num, loginStyle ? "" : symbols, loginStyle);
             views[i].setOnClickListener(v -> {
                 checkFindEditText();
-                if (editText == null) return;
+                final EditText target = editText;
+                if (target == null) return;
 
                 try {
                     if (!NekoConfig.disableVibration.Bool()) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                 } catch (Exception ignore) {}
-                if (editText instanceof EditTextBoldCursor) {
-                    ((EditTextBoldCursor) editText).setTextWatchersSuppressed(true, false);
+                // Phone number formatters must see the real insertion/deletion and cursor,
+                // not a synthetic notification of replacing the entire field.
+                if (target instanceof AnimatedPhoneNumberEditText) {
+                    editPhoneNumber(target, num);
+                    return;
+                }
+                if (target instanceof EditTextBoldCursor) {
+                    ((EditTextBoldCursor) target).setTextWatchersSuppressed(true, false);
                 }
 
-                Editable text = editText.getText();
-                int newSelection = editText.getSelectionEnd() == editText.length() ? -1 : editText.getSelectionStart() + num.length();
-                if (editText.getSelectionStart() != -1 && editText.getSelectionEnd() != -1) {
-                    editText.setText(text.replace(editText.getSelectionStart(), editText.getSelectionEnd(), num));
-                    editText.setSelection(newSelection == -1 ? editText.length() : newSelection);
-                } else {
-                    editText.setText(num);
-                    editText.setSelection(editText.length());
-                }
-
-                if (editText instanceof EditTextBoldCursor) {
-                    ((EditTextBoldCursor) editText).setTextWatchersSuppressed(false, true);
+                try {
+                    Editable text = target.getText();
+                    int newSelection = target.getSelectionEnd() == target.length() ? -1 : target.getSelectionStart() + num.length();
+                    if (target.getSelectionStart() != -1 && target.getSelectionEnd() != -1) {
+                        target.setText(text.replace(target.getSelectionStart(), target.getSelectionEnd(), num));
+                        target.setSelection(newSelection == -1 ? target.length() : newSelection);
+                    } else {
+                        target.setText(num);
+                        target.setSelection(target.length());
+                    }
+                } finally {
+                    // A watcher can move focus to the next code cell. Always restore the
+                    // exact field whose listeners we suppressed, not the mutable binding.
+                    if (target instanceof EditTextBoldCursor) {
+                        ((EditTextBoldCursor) target).setTextWatchersSuppressed(false, true);
+                    }
                 }
             });
             addView(views[i]);
@@ -224,13 +248,46 @@ public class CustomPhoneKeyboardView extends ViewGroup {
 
     public void setViewToFindFocus(View viewToFindFocus) {
         this.viewToFindFocus = viewToFindFocus;
+        if (viewToFindFocus != null) {
+            for (View key : views) {
+                if (key != null) key.setFocusable(false);
+            }
+        }
+    }
+
+    private static void editPhoneNumber(EditText target, String digit) {
+        Editable number = target.getText();
+        int start = target.getSelectionStart(), end = target.getSelectionEnd();
+        if (start < 0 || end < 0) {
+            start = end = number.length();
+            target.setSelection(end);
+        }
+        int from = Math.min(start, end), to = Math.max(start, end);
+        if (digit.isEmpty() && from == to) {
+            if (from == 0) return;
+            from--;
+        }
+        number.replace(from, to, digit);
     }
 
     public void checkFindEditText() {
-        if (editText == null && viewToFindFocus != null) {
-            View focus = viewToFindFocus.findFocus();
-            if (focus instanceof EditText) {
-                editText = (EditText) focus;
+        if (viewToFindFocus == null) return;
+        View focus = viewToFindFocus.findFocus();
+        if (focus instanceof EditText && focus.isShown() && focus.isEnabled()) {
+            if (focus != editText) {
+                setEditText((EditText) focus);
+            }
+            return;
+        }
+        // A previous login step can remain alive (or visible during its exit
+        // animation). Never let its cached field consume this step's taps.
+        if (editText != null) {
+            ViewParent parent = editText.getParent();
+            while (parent != null && parent != viewToFindFocus) {
+                parent = parent.getParent();
+            }
+            if (parent == null || !editText.isShown() || !editText.isEnabled()) {
+                setEditText(null);
             }
         }
     }

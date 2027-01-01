@@ -64,11 +64,12 @@ def test_appearance_recent_ids_follow_keys_across_feature_visibility(tmp_path):
     fixture = r'''
 import java.util.*;
 class AppearanceRecentProbe {
-    static boolean redesign,expressive,cards,profile,holiday,music,russian;
+    static boolean redesign,expressive,cards,profile,holiday,music,russian,original;
     static int sdkInt;
     static String tr(String ru,String en){return russian?ru:en;}
     static class BuiltInFeatures{
         static boolean redesignsEnabled(){return redesign;}
+        static boolean originalTelegramHeaders(){return original;}
         static boolean expressiveSettings(){return expressive;}
     }
     static class ChatCardStyle{static boolean enabled(){return cards;}}
@@ -115,10 +116,10 @@ class AppearanceRecentProbe {
     static Map<Integer,String> byGuid=new HashMap<>();
     public static void main(String[] args){
         int cases=0;
-        for(int flags=0;flags<256;flags++){
+        for(int flags=0;flags<512;flags++){
             redesign=(flags&1)!=0;expressive=(flags&2)!=0;cards=(flags&4)!=0;
             profile=(flags&8)!=0;holiday=(flags&16)!=0;music=(flags&32)!=0;
-            russian=(flags&64)!=0;sdkInt=(flags&128)!=0?31:30;
+            russian=(flags&64)!=0;sdkInt=(flags&128)!=0?31:30;original=(flags&256)!=0;
             var screen=new MateriallessSettingsActivity(1);screen.addAppearanceRows();
             expect(screen.getSearchGuid()==32100,"appearance legacy range changed");
             var slots=legacySearchOffsets(screen.actual,LEGACY_INTERFACE_ROW_GROUPS);

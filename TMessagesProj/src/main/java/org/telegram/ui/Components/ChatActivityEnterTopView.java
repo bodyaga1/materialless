@@ -111,7 +111,7 @@ public class ChatActivityEnterTopView extends FrameLayout {
         }
 
         private boolean isEqualMode() {
-            return app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
+            return app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle()
                     && buttons[0] != null && buttons[1] != null && buttons[1].getVisibility() == VISIBLE
                     && buttons[0].isEditButton();
         }

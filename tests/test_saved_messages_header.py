@@ -12,7 +12,7 @@ BAR = (ROOT / "ActionBar/ActionBar.java").read_text()
 
 
 def test_saved_header_uses_native_actions_and_paired_surface():
-    assert "if (avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions()) {" in CHAT
+    assert "&& (avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions())) {" in CHAT
     assert "actionBar.setGroupChatHeaderActions(useSavedHeaderActions());" in CHAT
     assert "showSearchAsIcon = useSavedHeaderActions() || showSearchAsIcon && !isTitleCentered();" in CHAT
     assert "headerItem.setForceHidden(isTitleCentered() && avatarContainer.hasVisibleAvatar());" in CHAT
@@ -37,13 +37,14 @@ def test_saved_style_gate_real_entry_predicate(tmp_path):
     javac, java = shutil.which("javac"), shutil.which("java")
     if not javac or not java:
         pytest.skip("JDK required")
-    gate = java_block(CHAT, "private boolean useSavedHeaderActions()").replace("app.exteraless.appearance.", "")
+    gate = java_block(CHAT, "private boolean useSavedHeaderActions()").replace("app.exteraless.appearance.", "").replace("app.exteraless.features.", "")
     sidebar = java_block(CHAT, "private boolean isSavedMessagesSidebar()")
     source = tmp_path / "SavedHeaderProbe.java"
     source.write_text("""
 class SavedHeaderProbe {
     static final int MODE_DEFAULT=0, MODE_SAVED=3;
     static class AppearanceConfig {static boolean ios=true; static boolean iosChatHeader(){return ios;}}
+    static class BuiltInFeatures {static boolean nativeHeader;static boolean originalTelegramHeaders(){return nativeHeader;}}
     static class Config {long getClientUserId(){return 100;}}
     Config getUserConfig(){return new Config();}
     int chatMode=0, startLoadFromDate=0; long threadMessageId=0, dialog_id=100;
@@ -63,6 +64,7 @@ class SavedHeaderProbe {
             p.isInsideContainer=(mask&64)!=0;
             p.inPreviewMode=(mask&128)!=0;
             check(p.useSavedHeaderActions()==(mask==0));
+            BuiltInFeatures.nativeHeader=true;check(!p.useSavedHeaderActions());BuiltInFeatures.nativeHeader=false;
             p.inBubbleMode=true;
             check(!p.useSavedHeaderActions());
         }

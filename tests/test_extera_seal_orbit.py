@@ -281,6 +281,11 @@ public class MaterialPathProbe {
         for(int i=0;i<200;i++){
             now+=.016;p.step(.016,now,false);separated(p);sameSlots(p,8);
         }
+        // The native spring intentionally has a much longer, elastic tail.
+        check(Math.hypot(held.ox,held.oy)<25,"throw has not come back near its slot");
+        for(int i=0;i<180;i++){
+            now+=.016;p.step(.016,now,false);separated(p);sameSlots(p,8);
+        }
         check(Math.hypot(held.ox,held.oy)<5 && !held.launched,"return settles on its original slot");
         p.startSpin();p.drag(80,0);p.step(.016,now+=.016,false);sameSlots(p,8);
         p.release(80,0,1100,0,now,false);
@@ -321,3 +326,97 @@ def test_spatial_lighting_is_evaluated_on_actual_frame_path():
     assert 'lighting.draw(canvas, contour, visibility)' in frame
     assert 'paintContour(canvas, contour' in frame
     assert 'orbitVisual ? sealOrbitView.getFrameLighting() : null' in PROFILE
+
+
+def test_material_extera_uses_native_spring_and_transfers_fling_momentum(tmp_path):
+    javac, java = shutil.which('javac'), shutil.which('java')
+    if not javac or not java:
+        pytest.skip('JDK required')
+    source = tmp_path / 'MaterialSpringProbe.java'
+    source.write_text(r'''
+package app.exteraless.badges;
+import org.telegram.ui.Stars.ProfileGiftOrbit;
+public class MaterialSpringProbe {
+    static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+    static void near(double a,double b,double e){check(Math.abs(a-b)<e,a+" != "+b);}
+    static SealOrbitGeometry geometry(int count){
+        var g=new SealOrbitGeometry();
+        check(g.fit(250,220,90,90,0,0,600,550,24,2,count),"fit");
+        g.setPlayfield(550,false,0,550,2);
+        return g;
+    }
+    static ExteraSealOrbitPhysics model(SealOrbitGeometry g,long... ids){
+        var p=new ExteraSealOrbitPhysics();
+        p.centerX=g.centerX;p.centerY=g.centerY;
+        p.minX=g.left;p.minY=g.top;p.maxX=g.right;p.maxY=g.bottom;
+        p.setMaterialPath(g,1);p.setCruise(0);p.setIds(ids,false);p.step(0,0,false);
+        return p;
+    }
+    static void place(SealOrbitGeometry g,ExteraSealOrbitPhysics.Satellite s,double x,double y){
+        double[] home=new double[3];g.exteraOrbitPoint(s.angle,1,home);
+        s.x=x;s.y=y;s.ox=x-home[0];s.oy=y-home[1];s.ovx=s.ovy=0;
+    }
+    static void separate(ExteraSealOrbitPhysics p){
+        for(int i=0;i<p.satellites.size();i++){
+            var a=p.satellites.get(i);
+            check(Double.isFinite(a.x+a.y+a.ovx+a.ovy+a.squashX+a.squashY),"nonfinite");
+            for(int j=i+1;j<p.satellites.size();j++){
+                var b=p.satellites.get(j);
+                check(Math.hypot(a.x-b.x,a.y-b.y)+.08>=a.collisionRadius+b.collisionRadius,"overlap");
+            }
+        }
+    }
+    public static void main(String[] args){
+        var g=geometry(1);var p=model(g,1);var s=p.find(1);
+        double homeX=s.x,homeY=s.y;
+        p.grab(s,1);p.drag(-35,80);p.step(.016,1.016,false);
+        near(s.x,homeX-35,.03);near(s.y,homeY+80,.03); // no tether, no fixed upward offset
+        p.drag(20,100);p.step(.016,1.032,false);
+        near(s.x,homeX+20,.03);near(s.y,homeY+100,.03);
+        p.release(20,100,-125,180,1.04,false);
+        var nativeBody=new ProfileGiftOrbit.Body();
+        nativeBody.placed=true;nativeBody.x=(float)s.x;nativeBody.y=(float)s.y;
+        nativeBody.vx=(float)s.ovx;nativeBody.vy=(float)s.ovy;
+        boolean overshot=false;
+        for(int i=0;i<240;i++){
+            nativeBody.advance((float)homeX,(float)homeY,.008f);
+            nativeBody.advance((float)homeX,(float)homeY,.008f);
+            p.step(.016,1.04+.016*(i+1),false);
+            near(s.x,nativeBody.x,.04);near(s.y,nativeBody.y,.04);
+            if(s.y<homeY-2)overshot=true;
+        }
+        check(overshot,"native spring must swing past its home before settling");
+
+        // A wide one-frame swipe cannot teleport past intervening seals;
+        // the dragged seal imparts momentum while keeping its exact finger anchor.
+        g=geometry(3);p=model(g,1,2,3);
+        var a=p.find(1);var b=p.find(2);var c=p.find(3);
+        place(g,a,70,280);place(g,b,155,280);place(g,c,240,280);
+        p.grab(a,1);p.drag(235,0);
+        p.step(.032,1.032,false);separate(p);
+        check(Math.hypot(a.x-305,a.y-280)<3,"held seal must follow full swipe");
+        check(Math.hypot(b.ovx,b.ovy)>40 || Math.hypot(c.ovx,c.ovy)>40,"sweep did not push peers");
+        p.release(235,0,-1150,80,1.033,false);
+        boolean dent=false;
+        for(int i=0;i<180;i++){
+            p.step(.016,1.033+.016*(i+1),false);separate(p);
+            if(Math.hypot(b.squashX,b.squashY)>.01 || Math.hypot(c.squashX,c.squashY)>.01)dent=true;
+        }
+        check(dent,"a thrown body should animate contact on other glass shells");
+
+        // Newton-style momentum transfer with two undragged neighbours.
+        g=geometry(3);p=model(g,1,2,3);a=p.find(1);b=p.find(2);c=p.find(3);
+        double gap=a.collisionRadius+b.collisionRadius+1;
+        place(g,a,100,280);place(g,b,100+gap,280);place(g,c,100+2*gap,280);
+        a.ovx=1000;a.launched=true;
+        double maxB=0,maxC=0;
+        for(int i=0;i<22;i++){
+            p.step(.008,2+i*.008,false);separate(p);
+            maxB=Math.max(maxB,b.ovx);maxC=Math.max(maxC,c.ovx);
+        }
+        check(maxB>200 && maxC>100,"fling did not transfer to the second and third bodies");
+    }
+}
+''')
+    subprocess.run([javac,'-d',str(tmp_path),str(BADGES/'ExteraSealOrbitPhysics.java'),str(BADGES/'SealOrbitGeometry.java'),str(JAVA/'org/telegram/ui/Stars/ProfileGiftOrbit.java'),str(source)],check=True)
+    subprocess.run([java,'-cp',str(tmp_path),'app.exteraless.badges.MaterialSpringProbe'],check=True)

@@ -267,7 +267,7 @@ public class TranscribeButton {
 //        }
         boolean newColor = this.color != color;
         this.iconColor = this.color = color;
-        boolean separate = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+        boolean separate = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle();
         this.backgroundColor = ColorUtils.setAlphaComponent(color, Math.round(Color.alpha(color) * (separate ? .22f : .156f)));
         this.backgroundBack = bgBack;
         this.rippleColor = Theme.blendOver(this.backgroundColor, ColorUtils.setAlphaComponent(color, (int) (Color.alpha(color) * (Theme.isCurrentThemeDark() ? .3f : .2f))));
@@ -343,7 +343,7 @@ public class TranscribeButton {
         if (backgroundPaint != null) {
             int wasAlpha = backgroundPaint.getAlpha();
             backgroundPaint.setAlpha((int) (wasAlpha * alpha));
-            if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
+            if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle()) {
                 float radius = Math.min(bounds.width(), bounds.height()) / 2f;
                 canvas.drawRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom, radius, radius, backgroundPaint);
             } else {

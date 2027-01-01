@@ -1,4 +1,4 @@
-"""Regression coverage for the three persisted header presets and their shared preview."""
+"""Regression coverage for the four persisted header presets and their shared preview."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -18,7 +18,10 @@ def test_picker_is_staged_and_uses_actual_rendering_roles():
     assert "HeaderStylePicker.create(" in SETTINGS
     assert "BuiltInFeatures.setInt(BuiltInFeatures.HEADER_STYLE, selected[0]);" in PICKER
     assert PICKER.index(".setPositiveButton(") < PICKER.index("BuiltInFeatures.setInt(")
-    assert "for (int id = 0; id < 3; id++)" in PICKER
+    assert "for (int id = 0; id < choices.length; id++)" in PICKER
+    assert "HEADER_STYLE_ORIGINAL" in PICKER and "Telegram · оригинал" in PICKER
+    assert "if (style == BuiltInFeatures.HEADER_STYLE_ORIGINAL)" in PICKER
+    assert "Theme.key_actionBarDefault" in PICKER
     for method in ("getEdgeMargin(style)", "getHeaderGap(style)",
                    "getHeaderButtonFillColor(provider, style)",
                    "getHeaderButtonIconColor(provider, style)",
@@ -41,6 +44,7 @@ def test_geometry_and_preference_fallback(tmp_path):
         pytest.skip("JDK required")
     methods = "\n".join(java_block(HELPER, name) for name in (
         "public static int getHeaderStyle()", "public static boolean isSeparateButtonsStyle()",
+        "public static boolean isSeparateControlsStyle()",
         "public static int getInputEdgeMargin()", "public static int getInputGap()",
         "public static int getEdgeMargin()", "public static int getEdgeMargin(int style)",
         "public static int getLeftGap()", "public static int getRightGap()",
@@ -48,7 +52,7 @@ def test_geometry_and_preference_fallback(tmp_path):
         "public static int getCenteredChatTitleWidth(int containerWidth)",
         "public static int getCenteredChatRightMargin(int visibleMenuWidth)",
     )).replace("app.exteraless.appearance.", "").replace("app.exteraless.features.", "")
-    preference = java_block(FEATURES, "public static int headerStyle()")
+    preference = "\n".join(java_block(FEATURES, name) for name in ("public static int headerStyle()", "public static boolean originalTelegramHeaders()", "public static boolean headerRedesignsEnabled()"))
     source = tmp_path / "HeaderPresetProbe.java"
     source.write_text("""
 class HeaderPresetProbe {
@@ -60,6 +64,7 @@ class HeaderPresetProbe {
     static class ApplicationLoader {static Object applicationContext=new Object();}
     static class BuiltInFeatures {
         static final String HEADER_STYLE="header_style";
+        static final int HEADER_STYLE_ORIGINAL=3;
         static Object stored=0; static boolean master=true;
         static boolean redesignsEnabled(){return master;}
         static int integer(String key,int fallback){return (Integer)stored;}
@@ -105,7 +110,12 @@ class HeaderPresetProbe {
         check(getHeaderStyle()==0 && !isSeparateButtonsStyle() && BuiltInFeatures.headerStyle()==2);
         BuiltInFeatures.master=true;
         check(getHeaderStyle()==2 && isSeparateButtonsStyle());
-        for(Object malformed : new Object[]{-1,3,"2"}) {
+        BuiltInFeatures.stored=3; check(getHeaderStyle()==3 && !isSeparateButtonsStyle());
+        check(BuiltInFeatures.originalTelegramHeaders() && !BuiltInFeatures.headerRedesignsEnabled() && isSeparateControlsStyle());
+        legacy=true; check(!isSeparateButtonsStyle() && isSeparateControlsStyle());
+        BuiltInFeatures.master=false; check(!isSeparateControlsStyle());
+        BuiltInFeatures.master=true; legacy=false;
+        for(Object malformed : new Object[]{-1,4,"2"}) {
             BuiltInFeatures.stored=malformed; check(getHeaderStyle()==0);
         }
         legacy=true; check(isSeparateButtonsStyle());
@@ -121,7 +131,8 @@ def test_ios_header_places_avatar_and_title_in_independent_touchable_plates():
     chat = (JAVA / "org/telegram/ui/ChatActivity.java").read_text()
     bar = (JAVA / "org/telegram/ui/ActionBar/ActionBar.java").read_text()
     avatar = (JAVA / "org/telegram/ui/Components/ChatAvatarContainer.java").read_text()
-    assert "if (avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions()) {" in chat
+    assert "&& (avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions())) {" in chat
+    assert "!app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()" in chat
     assert "headerItem.setForceHidden(isTitleCentered() && avatarContainer.hasVisibleAvatar());" in chat
     assert "case MODE_SEARCH, MODE_SAVED, MODE_QUICK_REPLIES, MODE_WELCOME_MESSAGES, MODE_EDIT_BUSINESS_LINK -> false" in chat
     measure = java_block(bar, "protected void measureChildWithMargins(")
@@ -152,7 +163,7 @@ def test_live_header_preview_is_reusable_theme_aware_and_draft_only():
     state = java_block(PICKER, "public void setState(")
     assert "invalidate();" in state and "BuiltInFeatures.set" not in state
     assert "livePreview.setState(choice, backdrop, blurMode, chatPlate)" in PICKER
-    assert "BuiltInFeatures.headerBlurMode()" in PICKER
+    assert "BuiltInFeatures.bool(BuiltInFeatures.CHAT_HEADER_STACK_BLUR, blur)" in PICKER
     assert "new IconsResources(resources)" in PICKER
     for icon in ("ic_ab_back", "outline_header_search", "ic_ab_other", "msg_pinnedlist"):
         assert "R.drawable." + icon in PICKER

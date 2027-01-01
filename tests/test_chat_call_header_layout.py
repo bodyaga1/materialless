@@ -60,7 +60,7 @@ class CallHeaderProbe {
   static class ChatHeaderUiHelper {static boolean separate;static boolean isSeparateButtonsStyle(){return separate;}}
   Object audioCallIconItem=new Object(), currentUser=new Object();
   int chatMode=MODE_DEFAULT, threadMessageId=0;
-  boolean isTopic, inPreviewMode, report, centered;
+  boolean isTopic, inPreviewMode, report, centered, bottomPreviewChromeExpanding;
   ActionBar actionBar=new ActionBar();
   boolean isReport(){return report;} boolean isTitleCentered(){return centered;}
   '''+policy+'''

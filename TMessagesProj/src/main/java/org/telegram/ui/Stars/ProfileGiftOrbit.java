@@ -2,6 +2,20 @@ package org.telegram.ui.Stars;
 
 /** Spring motion towards an orbit with elastic collisions between draggable gifts. */
 public final class ProfileGiftOrbit {
+    /** One shared spring law for every seal renderer. */
+    public static float springVelocity(float velocity, float displacement, float seconds) {
+        return (velocity + displacement * 13f * seconds) * (1f - 2.8f * seconds);
+    }
+
+    /** The native bubbles' restitution: 65% reflected normal speed. */
+    public static float collisionImpulse(float closingSpeed) {
+        return 1.65f * Math.max(0, closingSpeed);
+    }
+
+    public static float wallVelocity(float velocity, boolean low) {
+        return (low ? Math.abs(velocity) : -Math.abs(velocity)) * .55f;
+    }
+
     public static final class Body {
         public float x, y, vx, vy;
         public float radius;
@@ -14,9 +28,8 @@ public final class ProfileGiftOrbit {
                 placed = true;
                 return;
             }
-            float damping = 1f - 2.8f * seconds;
-            vx = (vx + (targetX - x) * 13f * seconds) * damping;
-            vy = (vy + (targetY - y) * 13f * seconds) * damping;
+            vx = springVelocity(vx, targetX - x, seconds);
+            vy = springVelocity(vy, targetY - y, seconds);
             x += vx * seconds;
             y += vy * seconds;
         }
@@ -29,12 +42,12 @@ public final class ProfileGiftOrbit {
             float minX = left + radius, maxX = Math.max(minX, right - radius);
             if (x < minX || x > maxX) {
                 x = Math.max(minX, Math.min(maxX, x));
-                vx = x <= minX ? Math.abs(vx) * .55f : -Math.abs(vx) * .55f;
+                vx = wallVelocity(vx, x <= minX);
             }
             float limit = Math.max(top + radius, bottom - radius);
             if (y < top + radius || y > limit) {
                 y = Math.max(top + radius, Math.min(limit, y));
-                vy = y <= top + radius ? Math.abs(vy) * .55f : -Math.abs(vy) * .55f;
+                vy = wallVelocity(vy, y <= top + radius);
             }
         }
     }
@@ -57,7 +70,7 @@ public final class ProfileGiftOrbit {
 
         float closingSpeed = (first.vx - second.vx) * nx + (first.vy - second.vy) * ny;
         if (closingSpeed <= 0f) return;
-        float impulse = 1.65f * closingSpeed;
+        float impulse = collisionImpulse(closingSpeed);
         first.vx -= nx * impulse * shareFirst;
         first.vy -= ny * impulse * shareFirst;
         second.vx += nx * impulse * shareSecond;

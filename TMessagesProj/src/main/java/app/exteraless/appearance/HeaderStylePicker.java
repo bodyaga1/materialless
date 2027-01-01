@@ -32,7 +32,7 @@ import tw.nekomimi.nekogram.ui.icons.IconsResources;
 import app.exteraless.features.BuiltInFeatures;
 import app.exteraless.settingslist.ExpressiveStyle;
 
-/** Three staged examples of the actual header geometry and surface roles. */
+/** Staged examples of the three redesigned headers and native Telegram. */
 public final class HeaderStylePicker {
     private HeaderStylePicker() {}
 
@@ -41,22 +41,26 @@ public final class HeaderStylePicker {
     public static String name(int style) {
         return switch (style) {
             case 1 -> tr("Студия профиля", "Profile Studio");
-            case 2 -> "Telegram";
+            case 2 -> tr("Telegram · капсулы", "Telegram · capsules");
+            case BuiltInFeatures.HEADER_STYLE_ORIGINAL -> tr("Telegram · оригинал", "Telegram · original");
             default -> "materialless";
         };
     }
 
     public static AlertDialog create(Context context, Theme.ResourcesProvider provider, Runnable applied) {
-        return create(context, provider, applied, BuiltInFeatures.headerSurface(),
-                BuiltInFeatures.headerBlurMode(), BuiltInFeatures.headerPlate());
+        // Do not lose the saved backdrop when previewing another style from original mode.
+        final boolean blur = BuiltInFeatures.bool(BuiltInFeatures.HEADER_PLATE_BLUR, true);
+        final int blurMode = BuiltInFeatures.bool(BuiltInFeatures.CHAT_HEADER_STACK_BLUR, blur) ? 2 : blur ? 1 : 0;
+        return create(context, provider, applied, BuiltInFeatures.bool(BuiltInFeatures.HEADER_SURFACE, true),
+                blurMode, BuiltInFeatures.bool(BuiltInFeatures.HEADER_PLATE, true));
     }
 
     public static AlertDialog create(Context context, Theme.ResourcesProvider provider, Runnable applied,
                                      boolean backdrop, int blurMode, boolean chatPlate) {
         final ExpressiveStyle colors = new ExpressiveStyle(provider);
         final int[] selected = {BuiltInFeatures.headerStyle()};
-        final TextView[] labels = new TextView[3];
-        final LinearLayout[] choices = new LinearLayout[3];
+        final TextView[] labels = new TextView[BuiltInFeatures.HEADER_STYLE_ORIGINAL + 1];
+        final LinearLayout[] choices = new LinearLayout[BuiltInFeatures.HEADER_STYLE_ORIGINAL + 1];
         final LinearLayout list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(dp(12), dp(6), dp(12), dp(6));
@@ -64,7 +68,7 @@ public final class HeaderStylePicker {
         LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(-1, dp(170));
         previewParams.bottomMargin = dp(12);
         list.addView(livePreview, previewParams);
-        for (int id = 0; id < 3; id++) {
+        for (int id = 0; id < choices.length; id++) {
             final int choice = id;
             LinearLayout row = choices[id] = new LinearLayout(context);
             row.setOrientation(LinearLayout.VERTICAL);
@@ -145,7 +149,7 @@ public final class HeaderStylePicker {
         }
 
         public void setState(int style, boolean backdrop, int blurMode, boolean chatPlate) {
-            this.style = Math.max(0, Math.min(2, style));
+            this.style = Math.max(0, Math.min(BuiltInFeatures.HEADER_STYLE_ORIGINAL, style));
             this.backdrop = backdrop;
             this.blurMode = Math.max(0, Math.min(2, blurMode));
             this.chatPlate = chatPlate;
@@ -172,6 +176,36 @@ public final class HeaderStylePicker {
             canvas.save();
             canvas.clipPath(clip);
             drawConversation(canvas, width, height, bottom, pinBottom);
+            if (style == BuiltInFeatures.HEADER_STYLE_ORIGINAL) {
+                // The native route has one uninterrupted action bar and pinned row,
+                // not materialless pills disguised as the Telegram preset.
+                final int nativeFill = Theme.getColor(Theme.key_actionBarDefault, provider);
+                final int nativeInk = Theme.getColor(Theme.key_actionBarDefaultIcon, provider);
+                paint.setColor(nativeFill);
+                canvas.drawRect(0, 0, width, bottom, paint);
+                icon(canvas, back, dp(24), cy, nativeInk, dp(22));
+                icon(canvas, search, width - dp(68), cy, nativeInk, dp(20));
+                icon(canvas, menu, width - dp(22), cy, nativeInk, dp(20));
+                final float a = dp(34), avatarX = dp(68);
+                avatar.setBounds(Math.round(x(avatarX) - a / 2f), Math.round(cy - a / 2f),
+                        Math.round(x(avatarX) + a / 2f), Math.round(cy + a / 2f));
+                avatar.draw(canvas);
+                final float textLeft = dp(93), textWidth = width - textLeft - dp(91);
+                text(canvas, "materialless", textLeft, cy - dp(3), textWidth, 14,
+                        Theme.getColor(Theme.key_actionBarDefaultTitle, provider), true);
+                text(canvas, tr("в сети", "online"), textLeft, cy + dp(12), textWidth, 10,
+                        Theme.getColor(Theme.key_actionBarDefaultSubtitle, provider), false);
+                paint.setColor(Theme.getColor(Theme.key_chat_topPanelBackground, provider));
+                canvas.drawRect(0, bottom, width, pinBottom, paint);
+                icon(canvas, pin, width - dp(22), (bottom + pinBottom) / 2f,
+                        Theme.getColor(Theme.key_chat_topPanelClose, provider), dp(20));
+                text(canvas, tr("Закреплённое сообщение", "Pinned message"), dp(16), bottom + dp(15), width - dp(54), 10,
+                        Theme.getColor(Theme.key_chat_topPanelTitle, provider), true);
+                text(canvas, tr("Добро пожаловать!", "Welcome!"), dp(16), bottom + dp(29), width - dp(54), 11,
+                        Theme.getColor(Theme.key_chat_topPanelMessage, provider), false);
+                canvas.restore();
+                return;
+            }
             if (backdrop || blurMode != 0 || chatPlate) {
                 final float surfaceBottom = blurMode == 2 ? pinBottom + dp(4) : bottom + dp(4);
                 final float radius = Math.min(dp(23) + edge, surfaceBottom / 2f);

@@ -13,9 +13,11 @@ def test_header_grouping_ignores_saved_false(tmp_path):
     probe.write_text("""class Grouping {
         static boolean redesign;
         static boolean redesignsEnabled(){return redesign;}
+        static boolean original; static boolean headerRedesignsEnabled(){return redesign&&!original;}
         """ + method + """
         public static void main(String[] args) {
             redesign=true; if(!groupHeaderButtons())throw new AssertionError();
+            original=true; if(groupHeaderButtons())throw new AssertionError(); original=false;
             redesign=false; if(groupHeaderButtons())throw new AssertionError();
         }
     }""")
@@ -106,6 +108,7 @@ def test_unified_surface_preferences_keep_legacy_values_and_apply_atomically(tmp
         static Map<String,Boolean> values=new HashMap<>();
         static int commits;
         static boolean redesignsEnabled(){return redesign;}
+        static boolean original; static boolean headerRedesignsEnabled(){return redesign&&!original;}
         static boolean bool(String key,boolean fallback){return values.getOrDefault(key,fallback);}
         static class Prefs {
             Prefs edit(){return this;}
@@ -141,6 +144,7 @@ def test_unified_surface_preferences_keep_legacy_values_and_apply_atomically(tmp
                 check(values.get(INPUT_PLATE_BLUR)==((flags&4)!=0));
             }
             check(commits==11);
+            original=true;check(headerBlurMode()==0); check(commits==11); original=false;check(headerBlurMode()==2);
             redesign=false;check(headerBlurMode()==0);
         }
     }""")

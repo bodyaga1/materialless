@@ -39,6 +39,9 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
         public float mid;
         public float high;
         public float energy;
+        public float rms;
+        public float onsetRms;
+        public float volume = 1f, speed = 1f;
         public float beat;
         public float bpm;
         public float hat;
@@ -48,7 +51,7 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
         public boolean drop;
 
         public void clearEvents() {
-            beat = hat = 0f;
+            beat = hat = onsetRms = 0f;
             downbeat = drop = false;
             phrases = 0;
         }
@@ -133,6 +136,7 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
     private final float[] frameMid = new float[CAPACITY];
     private final float[] frameHigh = new float[CAPACITY];
     private final float[] frameEnergy = new float[CAPACITY];
+    private final float[] frameRms = new float[CAPACITY];
     private final float[] frameBeat = new float[CAPACITY];
     private final float[] frameBpm = new float[CAPACITY];
     private final float[] frameHat = new float[CAPACITY];
@@ -152,7 +156,7 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
     private long positionUs = C.TIME_UNSET;
     private long positionAtNs;
     private boolean playing;
-    private float speed = 1f;
+    private float speed = 1f, volume = 1f;
 
     public static void setEnabled(boolean enabled) {
         RhythmTap.enabled = enabled;
@@ -191,6 +195,14 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
                 super.setPlaybackParameters(playbackParameters);
                 synchronized (RhythmTap.this) {
                     speed = playbackParameters.speed;
+                }
+            }
+
+            @Override
+            public void setVolume(float volume) {
+                super.setVolume(volume);
+                synchronized (RhythmTap.this) {
+                    RhythmTap.this.volume = Float.isFinite(volume) ? Math.max(0, volume) : 0f;
                 }
             }
 
@@ -278,6 +290,7 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
         frameMid[index] = frame.mid;
         frameHigh[index] = frame.high;
         frameEnergy[index] = frame.energy;
+        frameRms[index] = frame.rms;
         frameBeat[index] = frame.beat;
         frameBpm[index] = frame.bpm;
         frameHat[index] = frame.hat;
@@ -302,11 +315,15 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
                 boolean consumed = readFrames(cursor, out, true);
                 if (cursor.lastTimeUs != C.TIME_UNSET && presentationPosition() - cursor.lastTimeUs <= STALE_EVENT_US) {
                     if (!consumed) copyLevels(cursor.levels, out);
+                    out.volume = volume;
+                    out.speed = speed;
                     return true;
                 }
             }
             out.clearEvents();
-            out.bass = out.mid = out.high = out.energy = out.bpm = 0f;
+            out.bass = out.mid = out.high = out.energy = out.bpm = out.rms = 0f;
+            out.volume = 0f;
+            out.speed = 1f;
             out.intensity = 0.5f;
             if (cursor != null) cursor.lastTimeUs = C.TIME_UNSET;
             return false;
@@ -331,6 +348,7 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
         out.mid = from.mid;
         out.high = from.high;
         out.energy = from.energy;
+        out.rms = from.rms;
         out.bpm = from.bpm;
         out.intensity = from.intensity;
     }
@@ -355,12 +373,16 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
             out.mid = frameMid[index];
             out.high = frameHigh[index];
             out.energy = frameEnergy[index];
+            out.rms = frameRms[index];
             out.bpm = frameBpm[index] * speed;
             out.intensity = frameIntensity[index];
             if ((!orbit || !initial) && position - frameTime[index] <= STALE_EVENT_US) {
                 out.beat = Math.max(out.beat, frameBeat[index]);
                 out.hat = Math.max(out.hat, frameHat[index]);
                 int flags = frameFlags[index];
+                if (frameBeat[index] > 0f || frameHat[index] > 0f || (flags & FLAG_DROP) != 0) {
+                    out.onsetRms = Math.max(out.onsetRms, frameRms[index]);
+                }
                 out.downbeat |= (flags & FLAG_DOWNBEAT) != 0;
                 out.drop |= (flags & FLAG_DROP) != 0;
                 if ((flags & FLAG_PHRASE) != 0) out.phrases++;

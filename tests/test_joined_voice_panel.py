@@ -217,3 +217,55 @@ class SpeechProgressProbe {
 """)
     subprocess.run(["javac", str(probe)], check=True)
     subprocess.run(["java", "-cp", str(tmp_path), "SpeechProgressProbe"], check=True)
+
+@pytest.mark.skipif(not shutil.which("javac"), reason="JDK required")
+def test_speech_bar_uses_actual_chat_header_not_global_preference(tmp_path):
+    voice = (ROOT / "org/telegram/ui/Components/FragmentContextView.java").read_text()
+    chat = (ROOT / "org/telegram/ui/ChatActivity.java").read_text()
+    methods = "\n".join(java_block(voice, signature) for signature in (
+        "public boolean hasMaterialVoiceBar()", "public boolean hasDialogSpeechBar()",
+        "private boolean hasChatVoicePill()", "public boolean hasChatSpeechBar()"))
+    methods = methods.replace("app.exteraless.features.BuiltInFeatures.", "")
+    predicate = java_block(chat, "public boolean pinnedPlateStyle()").replace(
+        "app.exteraless.appearance.ChatHeaderUiHelper.", "").replace("app.exteraless.features.BuiltInFeatures.", "")
+    probe = tmp_path / "SpeechRoutingProbe.java"
+    probe.write_text("""
+class SpeechRoutingProbe {
+    static boolean expressive=true, original, global;
+    static boolean expressiveSettings(){return expressive;}
+    static boolean originalTelegramHeaders(){return original;}
+    static boolean isSeparateButtonsStyle(){return global;}
+    static final int STYLE_AUDIO_PLAYER=7;
+    int currentStyle=STYLE_AUDIO_PLAYER;
+    boolean md3Music, chatSpeech=true;
+    Object fragment;
+    static class ActionBar {boolean separate;boolean hasSeparateGlassButtons(){return separate;}}
+    static class ChatActivity {ActionBar actionBar=new ActionBar(); """ + predicate + """}
+    static class DialogsActivity {}
+    static class ProfileActivity {}
+    """ + methods + """
+    static void check(boolean b){if(!b)throw new AssertionError();}
+    public static void main(String[] args) {
+        SpeechRoutingProbe p=new SpeechRoutingProbe();
+        ChatActivity chat=new ChatActivity();
+        p.fragment=chat;
+        for(boolean o:new boolean[]{false,true})
+        for(boolean g:new boolean[]{false,true})
+        for(boolean actual:new boolean[]{false,true}) {
+            original=o; global=g; chat.actionBar.separate=actual;
+            check(p.hasChatSpeechBar()==(!o&&(g||actual)));
+        }
+        original=true;
+        p.fragment=new DialogsActivity();
+        check(!p.hasDialogSpeechBar());
+        original=false; check(p.hasDialogSpeechBar()); original=true;
+        p.fragment=new ProfileActivity();
+        check(p.hasChatSpeechBar());
+        p.md3Music=true;
+        check(!p.hasChatSpeechBar());
+        p.md3Music=false; p.chatSpeech=false;
+        check(!p.hasChatSpeechBar());
+    }
+}""")
+    subprocess.run(["javac", "-d", str(tmp_path), str(probe)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "SpeechRoutingProbe"], check=True)

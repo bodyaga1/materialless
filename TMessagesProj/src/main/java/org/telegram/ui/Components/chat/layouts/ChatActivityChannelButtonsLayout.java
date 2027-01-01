@@ -83,7 +83,7 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
 
         container = new FrameLayout(context);
         container.setClipToOutline(true);
-        alignedButtons = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+        alignedButtons = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle();
         int height = alignedButtons ? 46 : 44;
         container.setOutlineProvider(ViewOutlineProviderImpl.boundsWithPaddingRoundRect(0, dp(height / 2f)));
         addView(container, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, height, Gravity.CENTER_VERTICAL));

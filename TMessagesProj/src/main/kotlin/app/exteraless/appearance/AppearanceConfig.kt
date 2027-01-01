@@ -262,7 +262,7 @@ object AppearanceConfig {
     @JvmStatic
     fun newChatHeaderStyle(): Boolean {
         ensureLoaded()
-        return app.exteraless.features.BuiltInFeatures.redesignsEnabled() && newChatHeaderStyle.Bool()
+        return app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled() && newChatHeaderStyle.Bool()
     }
 
     @JvmStatic
@@ -509,7 +509,7 @@ object AppearanceConfig {
     @JvmStatic
     fun iosChatHeader(): Boolean {
         ensureLoaded()
-        return app.exteraless.features.BuiltInFeatures.redesignsEnabled() && iosChatHeader.Bool()
+        return app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled() && iosChatHeader.Bool()
     }
 
     // ---- AI-функции Telegram ----

@@ -19,6 +19,7 @@ import androidx.annotation.NonNull;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.function.IntSupplier;
 
@@ -35,6 +36,8 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
     BlurredBackgroundDrawable backgroundDrawable;
     private final HashMap<View, IntSupplier> independentBackgrounds = new HashMap<>();
     private final Paint panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF materialRowRect = new RectF();
+    private final Path materialRowClip = new Path();
     private Theme.ResourcesProvider localAppearanceProvider;
 
     public void setLocalAppearanceProvider(Theme.ResourcesProvider provider) {
@@ -52,7 +55,9 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
     private TranslateButton translationPanel;
     private boolean drawingJoinedTranslation;
     private boolean drawingJoinedVoice;
-    private boolean lastPinJoined, lastVoiceJoined;
+    private boolean lastPinJoined, lastVoiceJoined, drawingJoinedMusic;
+    private float joinedMusicNeighborVisibility;
+    private final ArrayList<ListAnimator.Entry<Holder>> joinedMusicRows = new ArrayList<>();
     private final RectF joinedVoiceRect = new RectF();
     private final Path joinedVoiceClip = new Path();
     private final Paint joinedVoiceDivider = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -81,8 +86,24 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
         return materialChatSpacing && callFragmentContextView != null && callFragmentContextView.hasChatSpeechBar();
     }
 
+    private boolean musicStyle() {
+        return materialChatSpacing && callFragmentContextView != null && callFragmentContextView.hasMaterialMusicBar();
+    }
+
+    private boolean joinedAudioStyle() {
+        return speechStyle() || musicStyle();
+    }
+
     public boolean isDrawingJoinedPin(View panel) {
-        return drawingJoinedVoice && panel == pinnedMessagePanel;
+        return panel == pinnedMessagePanel && (drawingJoinedVoice || isJoinedMusicRow(panel));
+    }
+
+    private boolean isJoinedMusicRow(View panel) {
+        if (!drawingJoinedMusic || panel == null) return false;
+        for (ListAnimator.Entry<Holder> entry : joinedMusicRows) {
+            if (entry.item.view == panel) return true;
+        }
+        return false;
     }
 
     public boolean isDrawingJoinedVoice(FragmentContextView player) {
@@ -94,8 +115,9 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
         // Respect reduced motion for this group without changing the existing
         // animation policy of call, location or unrelated chat hints.
         if (materialChatSpacing && child != null && child == pinnedMessagePanel
-                || child != null && child == voicePanel() && speechStyle()
-                || child != null && child == translationPanel && translationStyle()) {
+                || child != null && child == voicePanel() && joinedAudioStyle()
+                || child != null && child == translationPanel && translationStyle()
+                || child != null && musicStyle()) {
             animated &= app.exteraless.appearance.MaterialMotion.enabled();
         }
         super.setViewVisible(child, visible, animated);
@@ -106,9 +128,9 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
         View voice = voicePanel();
         if (voice != null) {
             // Pin has priority 1, every other normal top-panel row follows at
-            // 2 or later. Voice notes alone can occupy the slot directly below
-            // the pin. The ordinary player/call priority stays 5.
-            setPriority(voice, speechStyle() && isViewVisible(pinnedMessagePanel) ? 1.5f : 5f);
+            // 2 or later. Both redesigned audio players can occupy the slot
+            // directly below the pin. The call/stock priority stays 5.
+            setPriority(voice, joinedAudioStyle() && isViewVisible(pinnedMessagePanel) ? 1.5f : 5f);
         }
         if (translationPanel != null) {
             setPriority(translationPanel, translationStyle() && isViewVisible(pinnedMessagePanel) ? 1.75f : 12f);
@@ -166,7 +188,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
 
     @Override
     protected void setChildVisibilityFactor(View view, float factor) {
-        if (pinnedMessagePanel != null && (view == voicePanel() && speechStyle()
+        if (musicStyle() || pinnedMessagePanel != null && (view == voicePanel() && speechStyle()
                 || view == translationPanel && translationStyle())) {
             view.setScaleX(1f);
             view.setScaleY(1f);
@@ -244,7 +266,11 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
-        if (getMetadata().getTotalVisibility() == 0) return;
+        prepareJoinedMusicRows();
+        if (getMetadata().getTotalVisibility() == 0) {
+            if (callFragmentContextView != null) callFragmentContextView.setJoinedMusicPlate(false);
+            return;
+        }
 
         if (backgroundDrawable != null && !hideBackground) {
             drawSharedBackground(canvas);
@@ -288,6 +314,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
             final float top = getPaddingTop() + entry.getRectF().top;
             final View view = entry.item.view;
 
+            if (isJoinedMusicRow(view)) continue;
             IntSupplier panelColor = independentBackgrounds.get(view);
             if (panelColor != null && entry.getVisibility() > 0) {
                 panelPaint.setColor(panelColor.getAsInt());
@@ -319,11 +346,13 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
 
         // A single painted surface grows out of the pinned row. Individual
         // children still handle their own touch, gesture, and media actions.
-        drawJoinedVoicePlate(canvas);
+        if (drawingJoinedMusic) drawJoinedMusicPlate(canvas);
+        else drawJoinedVoicePlate(canvas);
         // Child display lists may survive the parent redraw. Invalidate once
         // when their own background ownership changes, not on every frame.
-        if (lastPinJoined != drawingJoinedVoice) {
-            lastPinJoined = drawingJoinedVoice;
+        boolean pinJoined = isDrawingJoinedPin(pinnedMessagePanel);
+        if (lastPinJoined != pinJoined) {
+            lastPinJoined = pinJoined;
             if (pinnedMessagePanel != null) pinnedMessagePanel.invalidate();
         }
         boolean voiceJoined = joinedVoicePanel != null;
@@ -332,14 +361,141 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
             if (callFragmentContextView != null) callFragmentContextView.invalidate();
         }
         if (translationPanel != null) translationPanel.setJoinedPlate(drawingJoinedTranslation);
+        if (callFragmentContextView != null) callFragmentContextView.setJoinedMusicPlate(drawingJoinedMusic);
         try {
             super.dispatchDraw(canvas);
         } finally {
             drawingJoinedVoice = false;
             joinedVoicePanel = null;
             drawingJoinedTranslation = false;
+            drawingJoinedMusic = false;
+            joinedMusicRows.clear();
         }
         canvas.restore();
+    }
+
+    /** Collect the contiguous visible segment around music, even without a pin.
+     * Every other top-panel row keeps its own content, clicks and semantic order. */
+    private void prepareJoinedMusicRows() {
+        drawingJoinedMusic = false;
+        joinedMusicRows.clear();
+        if (!musicStyle()) return;
+        View player = voicePanel();
+        for (int i = 0; i < getEntriesCount(); i++) {
+            ListAnimator.Entry<Holder> entry = getEntry(i);
+            if (entry.getVisibility() > 0f && entry.item.view.getMeasuredHeight() > 0) {
+                joinedMusicRows.add(entry);
+            }
+        }
+        joinedMusicRows.sort((a, b) -> Float.compare(panelTop(a), panelTop(b)));
+        int music = -1;
+        for (int i = 0; i < joinedMusicRows.size(); i++) {
+            if (joinedMusicRows.get(i).item.view == player) {
+                music = i;
+                break;
+            }
+        }
+        if (music < 0) {
+            joinedMusicRows.clear();
+            return;
+        }
+        int first = music, last = music;
+        while (first > 0 && adjacentMusicRows(joinedMusicRows.get(first - 1), joinedMusicRows.get(first))) first--;
+        while (last + 1 < joinedMusicRows.size() && adjacentMusicRows(joinedMusicRows.get(last), joinedMusicRows.get(last + 1))) last++;
+        if (first == last) {
+            joinedMusicRows.clear();
+            return;
+        }
+        final boolean entireStack = first == 0 && last == joinedMusicRows.size() - 1;
+        joinedMusicRows.subList(last + 1, joinedMusicRows.size()).clear();
+        joinedMusicRows.subList(0, first).clear();
+        joinedMusicNeighborVisibility = 0f;
+        for (ListAnimator.Entry<Holder> row : joinedMusicRows) {
+            if (row.item.view != player) joinedMusicNeighborVisibility = Math.max(joinedMusicNeighborVisibility, row.getVisibility());
+        }
+        // At the last frame of removal the outline is exactly the standalone
+        // player's outline, including its selected corner radius and zero inset.
+        final float inset = app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillInset() * joinedMusicNeighborVisibility;
+        final float animatedBottom = getPaddingTop() + getMetadata().getTotalHeight();
+        float top = entireStack ? getPaddingTop() : panelTop(joinedMusicRows.get(0));
+        float bottom = panelBottom(joinedMusicRows.get(0));
+        for (int i = 1; i < joinedMusicRows.size(); i++) {
+            ListAnimator.Entry<Holder> row = joinedMusicRows.get(i);
+            bottom = app.exteraless.appearance.JoinedVoicePanelGeometry.bottom(bottom,
+                    Math.max(bottom, panelBottom(row)), row.getVisibility());
+        }
+        // The layout already supplies the animated total height. Do not apply
+        // a second visibility ease to the whole stack while its rows move.
+        if (entireStack) bottom = animatedBottom;
+        joinedVoiceRect.set(getPaddingLeft(), Math.max(getPaddingTop(), top + inset),
+                getMeasuredWidth() - getPaddingRight(), Math.min(animatedBottom, bottom - inset));
+        drawingJoinedMusic = joinedVoiceRect.width() > 0f && joinedVoiceRect.height() > 0f;
+        if (!drawingJoinedMusic) joinedMusicRows.clear();
+    }
+
+    private boolean adjacentMusicRows(ListAnimator.Entry<Holder> above, ListAnimator.Entry<Holder> below) {
+        final float gap = app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillGap();
+        return panelTop(below) <= panelBottom(above) + gap + dp(1);
+    }
+
+    private void drawJoinedMusicPlate(Canvas canvas) {
+        final float joinedRadius = localRadius(dp(23));
+        final float standaloneRadius = callFragmentContextView.getJoinedMusicPlateRadius();
+        final float requestedRadius = standaloneRadius + (joinedRadius - standaloneRadius) * joinedMusicNeighborVisibility;
+        final float radius = Math.max(0, Math.min(requestedRadius, Math.min(joinedVoiceRect.width(), joinedVoiceRect.height()) / 2f));
+        final int fill = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(localAppearanceProvider);
+        float alpha = 0f;
+        for (ListAnimator.Entry<Holder> row : joinedMusicRows) alpha = Math.max(alpha, row.getVisibility());
+        panelPaint.setColor(fill);
+        panelPaint.setAlpha(Math.round(Color.alpha(fill) * alpha));
+        joinedVoiceClip.rewind();
+        joinedVoiceClip.addRoundRect(joinedVoiceRect, radius, radius, Path.Direction.CW);
+        canvas.drawRoundRect(joinedVoiceRect, radius, radius, panelPaint);
+        final int save = canvas.save();
+        canvas.clipPath(joinedVoiceClip);
+        final View player = voicePanel();
+        float totalWeight = 0f;
+        for (int i = 0; i < joinedMusicRows.size(); i++) totalWeight += musicBandWeight(i);
+        float accumulated = 0f;
+        for (int i = 0, count = joinedMusicRows.size(); i < count; i++) {
+            ListAnimator.Entry<Holder> row = joinedMusicRows.get(i);
+            View view = row.item.view;
+            float top = joinedVoiceRect.top + joinedVoiceRect.height() * accumulated / totalWeight;
+            accumulated += musicBandWeight(i);
+            float bottom = i == count - 1 ? joinedVoiceRect.bottom
+                    : joinedVoiceRect.top + joinedVoiceRect.height() * accumulated / totalWeight;
+            if (bottom <= top) continue;
+            int color = fill;
+            if (view == player) {
+                color = callFragmentContextView.getJoinedMusicPlateColor();
+            } else if (view == pinnedMessagePanel && view.isPressed()) {
+                color = androidx.core.graphics.ColorUtils.blendARGB(fill,
+                        Theme.getColor(Theme.key_chat_topPanelTitle, localAppearanceProvider), .08f);
+            } else {
+                IntSupplier independent = independentBackgrounds.get(view);
+                if (independent != null) color = independent.getAsInt();
+            }
+            if (color != fill) {
+                panelPaint.setColor(color);
+                panelPaint.setAlpha(Math.round(Color.alpha(color) * row.getVisibility()));
+                canvas.drawRect(joinedVoiceRect.left, top, joinedVoiceRect.right, bottom, panelPaint);
+            }
+            if (i > 0) drawJoinedDividerAt(canvas, joinedMusicRows.get(i - 1), row, top);
+        }
+        canvas.restoreToCount(save);
+        drawingJoinedTranslation = isJoinedMusicRow(translationPanel);
+    }
+
+    /** Apportion transitional seams to the actual visible height of each row.
+     * A disappearing neighbor must not leave a dark slice across the album. */
+    private float musicBandWeight(int index) {
+        ListAnimator.Entry<Holder> row = joinedMusicRows.get(index);
+        float visibility = row.getVisibility();
+        float weight = row.item.view.getMeasuredHeight() * visibility;
+        final float halfGap = app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillGap() / 2f;
+        if (index > 0) weight += halfGap * Math.min(visibility, joinedMusicRows.get(index - 1).getVisibility());
+        if (index < joinedMusicRows.size() - 1) weight += halfGap * Math.min(visibility, joinedMusicRows.get(index + 1).getVisibility());
+        return weight;
     }
 
     private void drawJoinedVoicePlate(Canvas canvas) {
@@ -436,9 +592,12 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
     private void drawJoinedDivider(Canvas canvas, ListAnimator.Entry<Holder> above, ListAnimator.Entry<Holder> below) {
         final float upperBottom = panelBottom(above), lowerTop = panelTop(below);
         final float seam = (upperBottom + lowerTop) / 2f;
+        if (lowerTop >= upperBottom - dp(1)) drawJoinedDividerAt(canvas, above, below, seam);
+    }
+
+    private void drawJoinedDividerAt(Canvas canvas, ListAnimator.Entry<Holder> above, ListAnimator.Entry<Holder> below, float seam) {
         final int dividerAlpha = Math.round(32f * Math.min(above.getVisibility(), below.getVisibility()));
-        if (dividerAlpha > 0 && seam > joinedVoiceRect.top + dp(8) && seam < joinedVoiceRect.bottom - dp(8)
-                && lowerTop >= upperBottom - dp(1)) {
+        if (dividerAlpha > 0 && seam > joinedVoiceRect.top + dp(8) && seam < joinedVoiceRect.bottom - dp(8)) {
             joinedVoiceDivider.setColor(Theme.getColor(Theme.key_chat_topPanelTitle, localAppearanceProvider));
             joinedVoiceDivider.setAlpha(dividerAlpha);
             joinedVoiceDivider.setStrokeWidth(Math.max(1f, dp(1)));
@@ -448,7 +607,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
 
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-        if (drawingJoinedVoice && (child == pinnedMessagePanel || child == joinedVoicePanel
+        if (isJoinedMusicRow(child) || drawingJoinedVoice && (child == pinnedMessagePanel || child == joinedVoicePanel
                 || drawingJoinedTranslation && child == translationPanel)) {
             int save = canvas.save();
             canvas.clipPath(joinedVoiceClip);
@@ -456,10 +615,50 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
             canvas.restoreToCount(save);
             return drawn;
         }
+        if (materialChatSpacing && !hideBackground && !hasIndependentPlate(child) && !isActiveCallPanel(child)) {
+            materialRowRect.set(getPaddingLeft(), child.getY(), getWidth() - getPaddingRight(),
+                    child.getY() + child.getHeight());
+            final float radius = localRadius(Math.min(dp(24), materialRowRect.height() / 2f));
+            materialRowClip.rewind();
+            materialRowClip.addRoundRect(materialRowRect, radius, radius, Path.Direction.CW);
+            final int save = canvas.save();
+            canvas.clipPath(materialRowClip);
+            boolean drawn = super.drawChild(canvas, child, drawingTime);
+            canvas.restoreToCount(save);
+            return drawn;
+        }
         return super.drawChild(canvas, child, drawingTime);
     }
 
+    private boolean isActiveCallPanel(View child) {
+        if (callFragmentContextView == null || child != callFragmentContextView
+                && child != callFragmentContextView.getParent()) return false;
+        int style = callFragmentContextView.getCurrentStyle();
+        return style == FragmentContextView.STYLE_ACTIVE_GROUP_CALL
+                || style == FragmentContextView.STYLE_CONNECTING_GROUP_CALL;
+    }
+
     private void drawSharedBackground(Canvas canvas) {
+        if (materialChatSpacing) {
+            // Miscellaneous rows (e.g. location, join requests, topic and
+            // warning actions) have no self-drawn plate. Keep their gaps and
+            // rounded edges rather than clipping a single glass rectangle.
+            final int fill = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(localAppearanceProvider);
+            for (int i = 0, count = getEntriesCount(); i < count; i++) {
+                ListAnimator.Entry<Holder> entry = getEntry(i);
+                if (entry.getVisibility() <= 0f || hasIndependentPlate(entry.item.view)
+                        || isJoinedMusicRow(entry.item.view) || isActiveCallPanel(entry.item.view)) continue;
+                final float top = panelTop(entry);
+                materialRowRect.set(getPaddingLeft(), top, getWidth() - getPaddingRight(),
+                        panelBottom(entry));
+                if (materialRowRect.isEmpty()) continue;
+                final float radius = localRadius(Math.min(dp(24), materialRowRect.height() / 2f));
+                panelPaint.setColor(fill);
+                panelPaint.setAlpha(Math.round(Color.alpha(fill) * entry.getVisibility()));
+                canvas.drawRoundRect(materialRowRect, radius, radius, panelPaint);
+            }
+            return;
+        }
         canvas.save();
         boolean hasSharedPanel = false;
         float totalHeight = getMetadata().getTotalHeight();

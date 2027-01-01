@@ -121,12 +121,24 @@ public class OrbitProbe {
             float position=SealOrbitGeometry.collapseCoordinate(actualCenter,210,310,progress);
             check(position>=actualCenter && position<=actualCenter+100);
             if(step>0) check(progress>=SealOrbitGeometry.collapseProgress((step-1)/100f));
-            if(step<=17) check(Math.abs(position-actualCenter)<.001f);
-            if(step>=85) check(Math.abs(position-actualCenter-100)<.001f);
+            if(step<=30) check(Math.abs(position-actualCenter)<.001f);
+            if(step==100) check(Math.abs(position-actualCenter-100)<.001f);
             for (float dx : new float[]{-180,-50,0,50,180}) {
                 float x=SealOrbitGeometry.collapseCoordinate(actualCenter,210,210+dx,progress);
                 check(Math.abs(x-actualCenter)<=Math.abs(dx)+.001f);
+                float horizontal=SealOrbitGeometry.collapseXCoordinate(actualCenter,210,210+dx,progress);
+                check(Math.abs(horizontal-actualCenter)>=Math.abs(x-actualCenter)-.001f);
+                check(Math.abs(horizontal-actualCenter)<=Math.abs(dx)+.001f);
             }
+            // Both radii contract at the lesser of the two center-axis scales,
+            // so two separated elastic bodies can't overlap during collapse.
+            float ax=SealOrbitGeometry.collapseXCoordinate(actualCenter,210,190,progress);
+            float bx=SealOrbitGeometry.collapseXCoordinate(actualCenter,210,230,progress);
+            check(bx-ax>=40*progress-.001f);
+            check(SealOrbitGeometry.collapseClipTop(96,progress)<=96);
+            if(progress>=.24f)check(SealOrbitGeometry.collapseOpacity(progress)==1);
+            if(progress==0)check(SealOrbitGeometry.collapseOpacity(progress)==0);
+            if(step>0)check(SealOrbitGeometry.collapseOpacity(progress)>=SealOrbitGeometry.collapseOpacity(SealOrbitGeometry.collapseProgress((step-1)/100f)));
         }
         // Entry is slow enough to remain visible, eased and exact at the endpoints.
         check(SealOrbitGeometry.entryProgress(0)==0 && SealOrbitGeometry.entryProgress(.36f)==1);
@@ -207,9 +219,12 @@ def test_live_profile_layer_routes_only_seal_touches_and_real_models():
     assert 'refresh();' in expiry
     refresh = java_block(RENDERER, 'private void refresh()')
     assert 'BadgesRepository.INSTANCE.orbitSealsOf(peer)' in refresh
-    assert 'survivors.retainAll(next)' in refresh and 'survivors.equals(next)' in refresh
-    assert refresh.index('removeViewAt(i)') < refresh.index('hideBodies()')
-    assert 'System.arraycopy(bodies' in refresh and 'System.arraycopy(geometry.bubbles' in refresh
+    assert 'previous.put(items.get(i).id(), i)' in refresh
+    assert 'if (!keys.contains(items.get(i).id())) removeViewAt(i)' in refresh
+    assert 'if (items.isEmpty() || updated.isEmpty()) hideBodies()' in refresh
+    assert 'oldBodies[index]' in refresh and 'oldBubbles[index]' in refresh
+    assert 'extera.invalidateHitState()' in refresh
+    assert 'art = items.get(index).model()' in refresh
     draw = java_block(RENDERER, 'protected void dispatchDraw(Canvas canvas)')
     assert draw.index('refreshExpiredOwnership()') < draw.index('if (!hasRenderableSeals())')
     assert 'MaterialMotion.enabled()' in draw and 'geometry.step(bodies' in draw and 'super.dispatchDraw(canvas)' in draw
@@ -232,7 +247,7 @@ def test_live_profile_layer_routes_only_seal_touches_and_real_models():
     assert 'ExpressiveProfile.portraitLeft(width, size, profileAvatarPosition)' in geometry
     assert 'ready = reveal >= 1f && entry >= 1f && !photoTransition' in draw
     assert 'boolean useLiveAvatar = reveal >= 1f && !photoTransition' in draw
-    assert 'float alpha = collapse * avatar.getAlpha() * photoAlpha;' in draw
+    assert 'float alpha = SealOrbitGeometry.collapseOpacity(collapse) * avatar.getAlpha() * photoAlpha;' in draw
     assert 'photoTransition ? geometry.centerX' in draw and 'photoTransition ? geometry.centerY' in draw
     assert 'entryElapsed = motion ? Math.min(.36f, entryElapsed + elapsed) : .36f' in draw
     assert 'collapseProgress(reveal) * entry' in draw
@@ -244,12 +259,17 @@ def test_live_profile_layer_routes_only_seal_touches_and_real_models():
     assert 'if (!hasRenderableSeals())' in draw
     assert 'geometry.fit(fitX, fitY, fitW, fitH' in draw
     assert 'Math.min(expandedBottom + dpf2(24), getHeight())' in draw
-    assert 'collapseCoordinate(cx, geometry.centerX, body.x, collapse)' in draw
+    assert 'collapseXCoordinate(cx, geometry.centerX, body.x, collapse)' in draw
     assert 'collapseCoordinate(cy, geometry.centerY, body.y, collapse)' in draw
-    assert 'radiusScale = .35f + .65f * collapse' in draw
+    assert 'radiusScale = collapse' in draw
     setter = java_block(RENDERER, 'public void setGeometry(')
     assert 'else if (reveal < 1f || photoTransition)' in setter and 'finishTouch(false, false)' in setter
     assert 'photoAlpha <= 0f) hideBodiesForCollapse()' in setter
+    assert 'bottom <= top' not in draw
+    assert 'collapseClipTop(top, collapse)' in draw
+    assert 'updateClassicRhythm(motion && collapse > 0f' in draw
+    assert 'extera.getAvatarPulse() * SealOrbitGeometry.collapseProgress(reveal)' in java_block(RENDERER, 'public float getAvatarPulse()')
+    assert 'motion && collapse > 0f' in (JAVA / 'app/exteraless/badges/ExteraSealOrbitRenderer.java').read_text()
     can_render = java_block(RENDERER, 'private boolean canRender()')
     assert 'photoAlpha > 0f' in can_render and 'avatar.isShown()' in can_render
     # The actual animation callback drives the geometry every frame.
@@ -257,7 +277,7 @@ def test_live_profile_layer_routes_only_seal_touches_and_real_models():
 
 def test_bubbles_tinted_and_drawn_below_unmodified_models():
     draw = java_block(RENDERER, 'protected void dispatchDraw(Canvas canvas)')
-    assert draw.index('canvas.clipRect(left, top, right, bottom)') < draw.index('drawBubble(canvas, body,') < draw.index('super.dispatchDraw(canvas)')
+    assert draw.index('canvas.clipRect(left, SealOrbitGeometry.collapseClipTop(top, collapse), right, bottom)') < draw.index('drawBubble(canvas, body,') < draw.index('super.dispatchDraw(canvas)')
     assert 'model.setScaleX(scale)' in draw and 'model.setScaleY(scale)' in draw
     color = java_block(RENDERER, 'private static int bubbleColor(')
     kinds = java_block((JAVA / 'app/exteraless/badges/SupporterBadge.java').read_text(), 'public enum Kind')
@@ -282,7 +302,7 @@ def test_seal_grab_uses_nft_press_scale_without_changing_physics():
     finish = java_block(RENDERER, 'private void finishTouch(')
     assert 'held = -1' in finish and 'setTranslationZ(0)' in finish
     assert 'press[i].force(0f)' in java_block(RENDERER, 'private void hideBodiesForCollapse()')
-    assert 'System.arraycopy(press' in java_block(RENDERER, 'private void refresh()')
+    assert 'oldPress[index]' in java_block(RENDERER, 'private void refresh()')
     assert 'model.getWidth() * model.getScaleX() * .5f' in java_block(RENDERER, 'private int hit(')
 
 

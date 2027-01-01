@@ -57,6 +57,8 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
     private PlayerColors colors;
     private int progressStyle;
     private float cardRadius = dp(20);
+    private boolean joinedTopPanel;
+    private Runnable plateInvalidator;
     private MessageObject current;
     private CharSequence titleText;
     private CharSequence artistText;
@@ -135,6 +137,37 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
         applyStyle(false);
     }
 
+    /** The chat stack paints one outer contour, including the album-colored band. */
+    public void setJoinedTopPanel(boolean joined) {
+        if (joinedTopPanel == joined) return;
+        joinedTopPanel = joined;
+        // Remove the background only at ownership changes. An alpha-zero
+        // drawable can leave View's cached opaque/outline flags inconsistent.
+        setBackground(joined ? null : barBg);
+        setClipToOutline(!joined);
+        invalidateOutline();
+        invalidate();
+    }
+
+    public int getTopPanelColor() {
+        return colors.primaryContainer | 0xff000000;
+    }
+
+    public float getTopPanelRadius() {
+        return cardRadius;
+    }
+
+    public void setPlateInvalidator(Runnable invalidator) {
+        plateInvalidator = invalidator;
+    }
+
+    private void updatePlate() {
+        barBg.setCornerRadius(cardRadius);
+        barBg.setColor(getTopPanelColor());
+        barBg.invalidateSelf();
+        if (joinedTopPanel && plateInvalidator != null) plateInvalidator.run();
+    }
+
     public static void styleChanged() {
         for (int i = 0; i < attachedViews.size(); i++) {
             attachedViews.get(i).applyStyle(true);
@@ -149,10 +182,8 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
         int height = dp(HEIGHT_DP);
         cardRadius = shape == PlayerStyle.MINI_SHAPE_PILL ? height / 2f
                 : dp(shape == PlayerStyle.MINI_SHAPE_SQUARE ? 10 : 20);
-        barBg.setCornerRadius(cardRadius);
+        updatePlate();
         invalidateOutline();
-        barBg.setColor((colors.primaryContainer | 0xff000000));
-        barBg.invalidateSelf();
 
         FrameLayout.LayoutParams coverParams = (FrameLayout.LayoutParams) cover.getLayoutParams();
         if (coverParams.width != coverSize) {
@@ -386,9 +417,7 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
 
     private void applyColors(PlayerColors c) {
         colors = c;
-        barBg.setCornerRadius(cardRadius);
-        barBg.setColor(c.primaryContainer | 0xff000000);
-        barBg.invalidateSelf();
+        updatePlate();
         cover.setColors(c.secondaryContainer, c.onSecondaryContainer);
         titleView.setTextColor(c.onPrimaryContainer);
         artistView.setTextColor(ColorUtils.setAlphaComponent(c.onPrimaryContainer, 0xbf));

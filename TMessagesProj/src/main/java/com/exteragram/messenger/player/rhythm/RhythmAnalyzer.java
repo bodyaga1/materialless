@@ -31,6 +31,7 @@ final class RhythmAnalyzer {
         float mid;
         float high;
         float energy;
+        float rms; // Absolute PCM level, not relative to the track peak.
         float beat;
         float bpm;
         float hat;
@@ -180,6 +181,7 @@ final class RhythmAnalyzer {
 
     private final long[] pendingTime = new long[PENDING];
     private final float[][] pendingLevels = new float[4][PENDING];
+    private final float[] pendingRms = new float[PENDING];
     private final float[] pendingBeat = new float[PENDING];
     private final float[] pendingHat = new float[PENDING];
     private final float[] pendingIntensity = new float[PENDING];
@@ -401,6 +403,7 @@ final class RhythmAnalyzer {
         pendingLevels[1][slot] = silent ? 0f : square(normalize(1, mid / Math.max(1, midCount)));
         pendingLevels[2][slot] = silent ? 0f : square(normalize(2, high / Math.max(1, highCount)));
         pendingLevels[3][slot] = silent ? 0f : normalize(3, rms);
+        pendingRms[slot] = silent ? 0f : rms;
         updateSections(rms, silent ? 0f : high / Math.max(1, highCount), slot);
 
         final long decided = frame - LOOKAHEAD;
@@ -423,6 +426,7 @@ final class RhythmAnalyzer {
             output.mid = pendingLevels[1][o];
             output.high = pendingLevels[2][o];
             output.energy = pendingLevels[3][o];
+            output.rms = pendingRms[o];
             output.beat = pendingBeat[o];
             output.bpm = getBpm();
             output.hat = pendingHat[o];

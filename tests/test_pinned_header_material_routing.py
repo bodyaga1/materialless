@@ -47,12 +47,13 @@ def test_native_shared_panel_uses_selected_material_without_toggling_blur():
 def test_actual_header_predicate_matrix(tmp_path):
     if not shutil.which("javac"):
         pytest.skip("JDK required")
-    method = java_block(CHAT, "private boolean pinnedPlateStyle()").replace(
-        "app.exteraless.appearance.ChatHeaderUiHelper.", "")
+    method = java_block(CHAT, "public boolean pinnedPlateStyle()").replace(
+        "app.exteraless.appearance.ChatHeaderUiHelper.", "").replace("app.exteraless.features.BuiltInFeatures.", "")
     probe = tmp_path / "PinnedRoutingProbe.java"
     probe.write_text("""
 class PinnedRoutingProbe {
-    static boolean global;
+    static boolean global, original;
+    static boolean originalTelegramHeaders(){return original;}
     static class ActionBar {boolean separate;boolean hasSeparateGlassButtons(){return separate;}}
     ActionBar actionBar = new ActionBar();
     static boolean isSeparateButtonsStyle(){return global;}
@@ -60,12 +61,25 @@ class PinnedRoutingProbe {
     static void check(boolean b){if(!b)throw new AssertionError();}
     public static void main(String[] args) {
         PinnedRoutingProbe p = new PinnedRoutingProbe();
-        for(boolean g:new boolean[]{false,true}) for(boolean actual:new boolean[]{false,true}) {
-            global=g; p.actionBar.separate=actual;
-            check(p.pinnedPlateStyle()==(g||actual));
+        for(boolean o:new boolean[]{false,true}) for(boolean g:new boolean[]{false,true}) for(boolean actual:new boolean[]{false,true}) {
+            original=o; global=g; p.actionBar.separate=actual;
+            check(p.pinnedPlateStyle()==(!o&&(g||actual)));
         }
         p.actionBar=null; check(!p.pinnedPlateStyle());
     }
 }""")
     subprocess.run(["javac", "-d", str(tmp_path), str(probe)], check=True)
     subprocess.run(["java", "-cp", str(tmp_path), "PinnedRoutingProbe"], check=True)
+
+def test_all_chat_top_panel_rows_follow_effective_style():
+    translate = java_block(CHAT, "private void createTranslateButton(")
+    assert "return pinnedPlateStyle();" in translate
+    assert "LayoutHelper.MATCH_PARENT, pinnedPlateStyle()" in translate
+    assert "final boolean solidPanels = pinnedPlateStyle();" in java_block(CHAT, "private void createTopPanel()")
+    assert "final boolean separate = pinnedPlateStyle();" in java_block(CHAT, "private void createAddProfilePictureButton()")
+    shared = java_block(STACK, "private void drawSharedBackground(")
+    assert "if (materialChatSpacing)" in shared and "getHeaderButtonFillColor(localAppearanceProvider)" in shared
+    assert "canvas.drawRoundRect(materialRowRect" in shared
+    assert "isActiveCallPanel(entry.item.view)" in shared
+    assert "originalTelegramHeaders()" in java_block(CHAT, "private boolean useSavedHeaderActions()")
+    assert "originalTelegramHeaders()" in java_block(CHAT, "private boolean canShowCenteredTitle(")

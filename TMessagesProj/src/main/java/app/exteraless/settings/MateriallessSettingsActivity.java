@@ -320,7 +320,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                         if (getParentActivity() != null) showDialog(app.exteraless.appearance.HeaderStylePicker.create(
                                 getParentActivity(), getResourceProvider(), this::refreshDesign));
                     });
-            link("headerSurface", tr("Фон и размытие шапок", "Header backdrop and blur"),
+            if (!BuiltInFeatures.originalTelegramHeaders()) link("headerSurface", tr("Фон и размытие шапок", "Header backdrop and blur"),
                     app.exteraless.appearance.SurfaceControlsPicker.headerSummary(), R.drawable.msg_theme,
                     () -> {
                         if (getParentActivity() != null) showDialog(app.exteraless.appearance.SurfaceControlsPicker.header(

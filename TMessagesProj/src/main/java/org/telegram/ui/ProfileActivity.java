@@ -6453,7 +6453,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     if (showSealOrbitAvatarEffect() && !needInsetForStories()) {
                         final float pulse = sealOrbitView.getAvatarPulse();
                         if (pulse > 0f) {
-                            final float scale = 1f + .05f * pulse;
+                            final float scale = 1f + .085f * pulse;
                             final float cx = avatarGooey.getX() + avatarContainer.getX()
                                     + avatarContainer.getWidth() * avatarContainer.getScaleX() * .5f;
                             final float cy = avatarGooey.getY() + avatarContainer.getY()
@@ -6836,7 +6836,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         nameTextView.setEllipsizeByGradient(true);
         nameTextView.setOnLongClickListener(this::showNameOptions);
         collapsedTitlePlate = null;
-        if (expressiveProfile != null) {
+        if (expressiveProfile != null && BuiltInFeatures.headerRedesignsEnabled()) {
             collapsedTitlePlate = new View(context) {
                 private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
                 private final RectF plateBounds = new RectF();
@@ -6977,8 +6977,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         avatarContainer2.addView(storyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         // Hit-test only actual orbiting seals; empty space is handled by the portrait/story.
         // Seals are above the portrait/name, with the same collapse/fade towards its center.
-        if (expressiveProfile != null && userId > 0 && !isTopic && !isSettings() && currentEncryptedChat == null) {
-            sealOrbitView = new app.exteraless.badges.ProfileSealOrbitView(context, userId, avatarContainer, resourcesProvider, badge -> {
+        if (expressiveProfile != null && !isTopic && !isSettings() && currentEncryptedChat == null) {
+            sealOrbitView = new app.exteraless.badges.ProfileSealOrbitView(context, userId > 0 ? userId : 0, avatarContainer, resourcesProvider, badge -> {
                 TLRPC.User user = getMessagesController().getUser(userId);
                 if (!isFinished && user != null) app.exteraless.badges.SupporterSheet.show(this, user, badge);
             });
@@ -6990,6 +6990,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         giftsView = new ProfileGiftsView(context, currentAccount, getDialogId(), avatarContainer, avatarImage, resourcesProvider);
         if (expressiveProfile != null) giftsView.setMaterialProfile(expressiveProfile, profileAvatarPosition);
+        if (sealOrbitView != null) giftsView.setSharedOrbit(sealOrbitView);
         avatarContainer2.addView(giftsView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         giftsView.setBubbles(newDesign && expressiveProfile == null);
         final View giftsFrontLayer = giftsView.getFrontLayer();
@@ -7562,7 +7563,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             buttonsGlass.setSimpleProgress(getHeaderButtonsSimpleFactor());
             buttonsGlass.setColoredProgress(getBackdropProgress());
         }
-        final int iconsColor = expressiveProfile != null ? ChatHeaderUiHelper.getHeaderButtonIconColor(resourcesProvider)
+        final int iconsColor = expressiveProfile != null && BuiltInFeatures.headerRedesignsEnabled() ? ChatHeaderUiHelper.getHeaderButtonIconColor(resourcesProvider)
                 : ColorUtils.blendARGB(profileIconsColor, getContentColor(Theme.key_windowBackgroundWhiteBlackText), getHeaderSimpleFactor());
         if (headerIconsColor != iconsColor) {
             headerIconsColor = iconsColor;
@@ -7642,7 +7643,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private boolean showSealOrbitAvatarEffect() {
         return sealOrbitView != null && avatarImage != null && avatarImage.drawAvatar && MaterialMotion.enabled()
                 && !profilePhotoViewerOpen && !isPulledDown && currentExpandAnimatorValue == 0f
-                && pullUpProgress == 0f && !openAnimationInProgress
+                && !openAnimationInProgress
                 && (profileAvatarDrag == null || !profileAvatarDrag.isDragging());
     }
 
@@ -10177,7 +10178,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         });
         sharedMediaLayout.addPagesOverlay(headerFadeView, 0);
         headerFadeColor.setColor(getThemedColor(Theme.key_windowBackgroundGray));
-        if (expressiveProfile == null) {
+        if (expressiveProfile == null || BuiltInFeatures.originalTelegramHeaders()) {
             headerFadeDrawable = (GlassFadeBlurredDrawable) glass.createActionBarFadeDrawable(headerFadeView);
             if (newDesign) {
                 headerFadeDrawable.setOverlayColorSource(headerFadeColor);
@@ -10187,7 +10188,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             headerFadeView.setVisibility(View.GONE);
         }
         headerBlurView = new View(getContext());
-        if (expressiveProfile == null) {
+        if (expressiveProfile == null || BuiltInFeatures.originalTelegramHeaders()) {
             headerBlurDrawable = (GlassFadeBlurredDrawable) glass.createActionBarFadeDrawable(headerBlurView);
             if (newDesign) {
                 headerBlurDrawable.setOverlayColorSource(headerFadeColor);
@@ -11386,7 +11387,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (expressiveProfile != null) {
             float toolbar = newTop - ActionBar.getCurrentActionBarHeight() / 2f * (1f - diff)
                     - dp(21) + actionBar.getTranslationY();
-            float center = newTop + dp(giftsView != null && !giftsView.gifts.isEmpty() ? 54 : 72);
+            float center = newTop + dp(sealOrbitView == null && giftsView != null && !giftsView.gifts.isEmpty() ? 54 : 72);
             float centered = profileCenteredAmount();
             float title = lerp(center - dp(26), ExpressiveProfile.centeredTitleTop(newTop), centered);
             float status = lerp(center + dp(7), ExpressiveProfile.centeredStatusTop(newTop), centered);

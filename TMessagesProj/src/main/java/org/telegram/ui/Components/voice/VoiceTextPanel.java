@@ -121,8 +121,8 @@ public class VoiceTextPanel extends FrameLayout {
     }
 
     public void updateColors() {
-        final int accent = Theme.getColor((app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() ? Theme.key_chat_messagePanelVoiceBackground : Theme.key_chat_messagePanelSend), resourcesProvider);
-        if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
+        final int accent = Theme.getColor((app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle() ? Theme.key_chat_messagePanelVoiceBackground : Theme.key_chat_messagePanelSend), resourcesProvider);
+        if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle()) {
             int surface = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider);
             editText.setBackground(Theme.createRoundRectDrawable(dp(16), surface));
             editText.setPadding(dp(10), dp(8), dp(10), dp(8));

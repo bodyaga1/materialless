@@ -33,7 +33,7 @@ final class CollectibleModelFrames implements Drawable.Callback {
     private final String base;
     private final int duration;
     private final boolean miniature;
-    private final Bitmap front, back;
+    private final Bitmap front;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Rect source = new Rect();
     private final RectF target = new RectF();
@@ -42,11 +42,17 @@ final class CollectibleModelFrames implements Drawable.Callback {
     private Drawable detailLoop;
     private boolean detailRequested, detailFailed;
     private int generation;
+    private boolean detailPreview, manual, manualDetail;
+    private final Bitmap[] detailPages = new Bitmap[4];
+    private long idleStartedAt;
+    private boolean idlePoseDrawn;
+    private float lastIdleYaw;
+    private Bitmap lastFrame, loopAtlas, yawAtlas;
+    private final Rect lastSource = new Rect();
 
-    CollectibleModelFrames(View host, SupporterBadge.Kind kind, Bitmap front, Bitmap back, boolean miniature) {
+    CollectibleModelFrames(View host, SupporterBadge.Kind kind, Bitmap front, boolean miniature) {
         this.host = host;
         this.front = front;
-        this.back = back;
         this.miniature = miniature;
         base = switch (kind) {
             case END_CRYSTAL -> "end_crystal";
@@ -59,7 +65,7 @@ final class CollectibleModelFrames implements Drawable.Callback {
     }
 
     private boolean isDetail(float extent) {
-        return !miniature && extent >= AndroidUtilities.dp(160);
+        return detailPreview && !miniature && extent >= AndroidUtilities.dp(160);
     }
 
     private Bitmap loadSheet(String file, int cols, int rows, boolean sample) {
@@ -94,13 +100,66 @@ final class CollectibleModelFrames implements Drawable.Callback {
     }
 
     private Bitmap sheet(boolean loop) {
-        return loadSheet("seals/" + base + (loop ? "_loop.webp" : "_yaw.webp"),
-                COLS, ROWS, miniature);
+        // The collection can show four unique loops at once (over 24 MiB).
+        // Keep each visible loop strongly referenced so the shared LRU
+        // cannot evict and repeatedly decode it on every animation frame.
+        Bitmap atlas = loop ? loopAtlas : yawAtlas;
+        if (atlas == null) {
+            atlas = loadSheet("seals/" + base + (loop ? "_loop.webp" : "_yaw.webp"),
+                    COLS, ROWS, miniature);
+            if (loop) loopAtlas = atlas; else yawAtlas = atlas;
+        }
+        return atlas;
     }
 
-    private Bitmap detailYaw(int page) {
-        return loadSheet("seals/" + base + "_detail_yaw_" + Math.floorMod(page, 4) + ".webp",
-                DETAIL_COLS, DETAIL_ROWS, false);
+    void setDetailPreview() { detailPreview = true; }
+
+    boolean hasManualPose() { return manual; }
+
+    void prepareForTouch(float extent) {
+        sheet(false);
+        if (isDetail(extent)) prepareDetailYaw();
+    }
+
+    private boolean prepareDetailYaw() {
+        boolean ready = true;
+        for (int page = 0; page < detailPages.length; page++) {
+            if (detailPages[page] == null) {
+                detailPages[page] = loadSheet("seals/" + base + "_detail_yaw_" + page + ".webp",
+                        DETAIL_COLS, DETAIL_ROWS, false);
+            }
+            ready &= detailPages[page] != null;
+        }
+        return ready;
+    }
+
+    /** Choose the manual atlas once, rather than jumping between resolutions
+     * or facing front when a new page is still decoding during a drag. */
+    float beginManual(float yaw, float extent) {
+        if (manual) return yaw;
+        manual = true;
+        manualDetail = isDetail(extent) && prepareDetailYaw();
+        idleStartedAt = 0;
+        pause();
+        return idlePoseDrawn ? lastIdleYaw : yaw;
+    }
+
+    private void endManual() {
+        if (!manual) return;
+        manual = manualDetail = false;
+        idleStartedAt = 0;
+        idlePoseDrawn = false;
+        yawAtlas = null;
+    }
+
+    private float idleYaw(float elapsed) {
+        float phase = (elapsed % duration) / duration;
+        if ("golden_apple".equals(base)) return phase * 360f;
+        // The idle character rotates relative to a fixed camera, while
+        // yaw atlases orbit the camera around the neutral character.
+        if ("totem".equals(base)) return -8f * (float) Math.sin(phase * 2 * Math.PI);
+        if ("skippy".equals(base)) return -12f * (float) Math.sin(phase * 2 * Math.PI);
+        return 0f;
     }
 
     private void requestDetailLoop() {
@@ -129,14 +188,22 @@ final class CollectibleModelFrames implements Drawable.Callback {
     }
 
     void pause() {
+        idleStartedAt = 0;
         if (Build.VERSION.SDK_INT >= 28 && detailLoop instanceof AnimatedImageDrawable animation && animation.isRunning()) {
             animation.stop();
         }
     }
 
+    void suspend() {
+        pause();
+        loopAtlas = yawAtlas = lastFrame = null;
+        java.util.Arrays.fill(detailPages, null);
+        manual = manualDetail = idlePoseDrawn = false;
+    }
+
     void release() {
         generation++;
-        pause();
+        suspend();
         if (detailLoop != null) detailLoop.setCallback(null);
         detailLoop = null;
         detailRequested = false;
@@ -155,58 +222,87 @@ final class CollectibleModelFrames implements Drawable.Callback {
     }
 
     static int yawFrame(float yaw) { return yawFrame(yaw, COUNT); }
-    static int yawFrame(float yaw, int count) { return Math.floorMod(Math.round(yaw * count / 360f), count); }
-    static float loopPosition(float elapsed, int duration, int count) { return (elapsed % duration) * count / duration; }
+    static int yawFrame(float yaw, int count) {
+        return Math.floorMod(Math.round(yaw * count / 360f), count);
+    }
+    static float loopPosition(float elapsed, int duration, int count) {
+        return (elapsed % duration) * count / duration;
+    }
 
-    void draw(Canvas canvas, float yaw, float extent, boolean idle, boolean animate, float elapsed) {
-        float half = extent * .46f;
+    void draw(Canvas canvas, float yaw, float extent, boolean idle, boolean animate) {
+        // Keep a consistent centered visual footprint and reserve room for the intrinsic hover.
+        float half = extent * .49f;
         target.set(host.getWidth() / 2f - half, host.getHeight() / 2f - half,
                 host.getWidth() / 2f + half, host.getHeight() / 2f + half);
         boolean loop = idle && animate;
         boolean detail = isDetail(extent);
-        if (detail && loop) {
-            // Prime the front page before the first drag so the initial gesture never
-            // waits for a new texture. Do not retain four full-size atlases per view.
-            detailYaw(0);
-            requestDetailLoop();
-            if (Build.VERSION.SDK_INT >= 28 && detailLoop instanceof AnimatedImageDrawable animation) {
-                detailLoop.setBounds(Math.round(target.left), Math.round(target.top),
-                        Math.round(target.right), Math.round(target.bottom));
-                if (!animation.isRunning()) {
-                    animation.setRepeatCount(AnimatedImageDrawable.REPEAT_INFINITE);
-                    animation.start();
+        long now = SystemClock.uptimeMillis();
+        if (idle) endManual();
+        else if (!manual) beginManual(yaw, extent);
+
+        if (loop) {
+            if (detail) {
+                // In the detail sheet, warm the full manual views once.
+                // Collection tiles only load yaw when a finger touches them.
+                sheet(false);
+                requestDetailLoop();
+                prepareDetailYaw();
+                if (Build.VERSION.SDK_INT >= 28 && detailLoop instanceof AnimatedImageDrawable animation) {
+                    detailLoop.setBounds(Math.round(target.left), Math.round(target.top),
+                            Math.round(target.right), Math.round(target.bottom));
+                    if (!animation.isRunning()) {
+                        animation.setRepeatCount(AnimatedImageDrawable.REPEAT_INFINITE);
+                        animation.start();
+                        idleStartedAt = now;
+                    }
+                    lastIdleYaw = idleYaw(now - idleStartedAt);
+                    idlePoseDrawn = true;
+                    detailLoop.draw(canvas);
+                    return;
                 }
-                detailLoop.draw(canvas);
-                return;
+                // Do not play a mismatched low-resolution loop while the
+                // native detail loop is being decoded, then jump back to its first frame.
+                if (Build.VERSION.SDK_INT >= 28 && !detailFailed) {
+                    if (front != null) canvas.drawBitmap(front, null, target, paint);
+                    return;
+                }
             }
-        }
-        pause();
-        if (!idle && detail) {
-            int frame = yawFrame(yaw, DETAIL_COUNT);
-            int perPage = DETAIL_COLS * DETAIL_ROWS;
-            int page = frame / perPage;
-            Bitmap atlas = detailYaw(page);
-            // Prefetch adjacent pages, without allocating/decompressing the entire set.
-            if (frame % perPage <= 2) detailYaw(page - 1);
-            if (frame % perPage >= perPage - 3) detailYaw(page + 1);
+            Bitmap atlas = sheet(true);
             if (atlas != null) {
-                drawFrame(canvas, atlas, DETAIL_COLS, frame % perPage);
-                return;
-            }
-        }
-        // Never blend different silhouette frames: alpha mixtures cause ghosts
-        // especially across the crystal's wire edges and translucent rune ring.
-        int frame = yawFrame(yaw);
-        Bitmap atlas = !idle || loop ? sheet(loop) : null;
-        if (atlas == null) {
-            Bitmap fallback = !idle && frame > COUNT / 4 && frame < COUNT * 3 / 4 ? back : front;
-            if (fallback != null) canvas.drawBitmap(fallback, null, target, paint);
+                if (idleStartedAt == 0) idleStartedAt = now;
+                float time = now - idleStartedAt;
+                int count = atlas.getHeight() / (atlas.getWidth() / COLS) * COLS;
+                int frame = Math.min(count - 1, (int) loopPosition(time, duration, count));
+                lastIdleYaw = idleYaw((float) frame * duration / count);
+                idlePoseDrawn = true;
+                drawFrame(canvas, atlas, COLS, frame);
+            } else if (front != null) canvas.drawBitmap(front, null, target, paint);
             return;
         }
-        int size = atlas.getWidth() / COLS;
-        int count = atlas.getHeight() / size * COLS;
-        frame = loop ? Math.round(loopPosition(elapsed, duration, count)) % count : yawFrame(yaw, count);
-        drawFrame(canvas, atlas, COLS, frame);
+
+        pause();
+        if (idle) {
+            idleStartedAt = 0;
+            idlePoseDrawn = false;
+            lastFrame = null;
+            if (front != null) canvas.drawBitmap(front, null, target, paint);
+            return;
+        }
+        if (manualDetail) {
+            int frame = yawFrame(yaw, DETAIL_COUNT);
+            int perPage = DETAIL_COLS * DETAIL_ROWS;
+            drawFrame(canvas, detailPages[frame / perPage], DETAIL_COLS, frame % perPage);
+            return;
+        }
+        Bitmap atlas = sheet(false);
+        if (atlas != null) {
+            int count = atlas.getHeight() / (atlas.getWidth() / COLS) * COLS;
+            drawFrame(canvas, atlas, COLS, yawFrame(yaw, count));
+        } else if (lastFrame != null) {
+            canvas.drawBitmap(lastFrame, lastSource, target, paint);
+        } else if (front != null) {
+            canvas.drawBitmap(front, null, target, paint);
+        }
     }
 
     private void drawFrame(Canvas canvas, Bitmap atlas, int cols, int frame) {
@@ -214,5 +310,7 @@ final class CollectibleModelFrames implements Drawable.Callback {
         int left = frame % cols * size, top = frame / cols * size;
         source.set(left, top, left + size, top + size);
         canvas.drawBitmap(atlas, source, target, paint);
+        lastFrame = atlas;
+        lastSource.set(source);
     }
 }

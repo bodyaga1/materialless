@@ -3085,7 +3085,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 tooltipBackgroundArrow.setColorFilter(new PorterDuffColorFilter(tooltipArrowColor, PorterDuff.Mode.SRC_IN));
             }
 
-            lockBackgroundPaint.setColor(app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
+            lockBackgroundPaint.setColor(app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle()
                     ? app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider)
                     : getThemedColor(Theme.key_chat_messagePanelVoiceLockBackground));
             lockPaint.setColor(getThemedColor(useGlassDesign ? Theme.key_glass_defaultIcon : Theme.key_chat_messagePanelVoiceLock));
@@ -6126,7 +6126,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         binStock = recordDeleteImageView.getAnimatedDrawable(); // [VOICE-TRASH] the stock bin, restored outside the new voice preview
         updateRecordedDeleteIconColors();
         recordDeleteImageView.setContentDescription(getString("Delete", R.string.Delete));
-        if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
+        if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateControlsStyle()) {
             recordDeleteImageView.setBackground(new android.graphics.drawable.InsetDrawable(
                     Theme.createSimpleSelectorRoundRectDrawable(dp(23),
                             app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider),

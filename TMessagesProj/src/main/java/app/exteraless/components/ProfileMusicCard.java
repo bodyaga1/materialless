@@ -119,7 +119,10 @@ public class ProfileMusicCard extends FrameLayout implements NotificationCenter.
                 super.dispatchDraw(canvas);
             }
         };
-        cardLayout.setBackground(background);
+        final app.exteraless.appearance.PressMorph.Surface pressShape = material
+                ? new app.exteraless.appearance.PressMorph.Surface(cardLayout, background, Color.TRANSPARENT, 15, 28)
+                : null;
+        cardLayout.setBackground(pressShape == null ? background : pressShape);
         cardLayout.setClipToOutline(true);
         cardLayout.setOutlineProvider(ViewOutlineProviderImpl.fromDrawable(background));
         cardLayout.setClickable(true);
@@ -189,6 +192,7 @@ public class ProfileMusicCard extends FrameLayout implements NotificationCenter.
             play.setMarginStart(dp(10));
             play.setMarginEnd(dp(4));
             row.addView(playback, play);
+            pressShape.setFollower(() -> playback.setPressMorph(pressShape.value()));
         }
         applyThemeColors();
     }
