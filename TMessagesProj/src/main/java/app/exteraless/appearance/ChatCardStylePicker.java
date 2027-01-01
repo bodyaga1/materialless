@@ -142,7 +142,7 @@ public final class ChatCardStylePicker {
                 int fill = i == selected ? colors.primary : ExpressiveStyle.mix(colors.surface, colors.primary, .09f);
                 int ink = i == selected ? ExpressiveStyle.ink(fill) : colors.text;
                 button.setTextColor(ink);
-                button.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, i == selected ? 24 : 14, i == selected ? 24 : 14), ink));
+                button.setBackground(PressMorph.Surface.flat(button, fill, ink, 10, i == selected ? 24 : 14));
                 button.setSelected(i == selected);
                 button.setEnabled(enabled);
                 button.setAlpha(enabled ? 1f : .45f);

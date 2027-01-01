@@ -1,4 +1,6 @@
-const json = (data, status = 200) => Response.json(data, { status });
+const json = (data, status = 200) => Response.json(data, { status, headers: {
+  "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+} });
 const now = () => Math.floor(Date.now() / 1000);
 
 function random() {
@@ -20,8 +22,14 @@ async function telegram(env, method, body) {
   return res.json();
 }
 
+function bearerToken(request) {
+  const value = request.headers.get("Authorization") || "";
+  if (!value.startsWith("Bearer ") || value.length <= 7 || value.length > 1024) return null;
+  return value.slice(7);
+}
+
 async function userFromToken(request, env) {
-  const token = (request.headers.get("Authorization") || "").replace("Bearer ", "");
+  const token = bearerToken(request);
   if (!token) return null;
   const row = await env.DB.prepare("SELECT telegram_user_id FROM sessions WHERE token_hash = ?")
     .bind(await hash(token)).first();
@@ -52,7 +60,9 @@ async function webhook(request, env) {
       request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.TELEGRAM_WEBHOOK_SECRET) {
     return json({ error: "forbidden" }, 403);
   }
-  const msg = (await request.json()).message;
+  const body = await readBody(request, 65536);
+  if (!body) return json({ error: "bad_request" }, 400);
+  const msg = body.message;
   if (!msg?.text || msg.chat?.type !== "private") return json({ ok: true });
   if (!msg.text.startsWith("/start ")) return json({ ok: true });
 
@@ -140,7 +150,7 @@ async function newYearClaim(request, env, url) {
   if (request.method !== "POST" || url.pathname !== "/v1/seals/new-year/claim") return json({ error: "not_found" }, 404);
   const owner = Number(await userFromToken(request, env));
   if (!validUserId(owner)) return json({ error: "unauthorized" }, 401);
-  const body = await request.json().catch(() => null);
+  const body = await readBody(request);
   if (!body || Array.isArray(body) || typeof body !== "object" || Object.keys(body).length) return json({ error: "bad_request" }, 400);
   const published = () => db.prepare(newYearRows + "WHERE c.telegram_user_id = ?").bind(owner).first();
   let grant = await published();
@@ -225,7 +235,7 @@ async function sealShowcases(request, env, url) {
   if (request.method !== "POST" || url.pathname !== "/v1/seals/showcases/me") return json({ error: "not_found" }, 404);
   const owner = Number(await userFromToken(request, env));
   if (!validUserId(owner)) return json({ error: "unauthorized" }, 401);
-  const body = await request.json();
+  const body = await readBody(request, 4096);
   const hasHidden = body && Object.hasOwn(body, "hidden");
   const hasOrbit = body && Object.hasOwn(body, "orbit");
   const hasOrbitCaptions = body && Object.hasOwn(body, "orbit_captions");
@@ -290,7 +300,7 @@ async function sealPreferences(request, env, url) {
   if (request.method !== "POST" || url.pathname !== "/v1/seals/me") return json({ error: "not_found" }, 404);
   const owner = Number(await userFromToken(request, env));
   if (!validUserId(owner)) return json({ error: "unauthorized" }, 401);
-  const body = await request.json();
+  const body = await readBody(request, 4096);
   if (!body || Object.keys(body).length !== 1) return json({ error: "bad_caption" }, 400);
   if (Object.hasOwn(body, "name_hidden") && typeof body.name_hidden === "boolean") {
     // The preference row keeps the public page cursor complete even for an
@@ -555,8 +565,8 @@ async function transferRate(db, actor) {
     "ON CONFLICT(actor) DO UPDATE SET minute=excluded.minute,attempts=CASE WHEN excluded.minute>ml_seal_transfer_rate.minute THEN 1 ELSE attempts+1 END " +
     "WHERE excluded.minute>ml_seal_transfer_rate.minute OR attempts<20 RETURNING actor").bind(actor,minute).first());
 }
-async function transferBody(request) {
-  if (!request.body || Number(request.headers.get("content-length")) > 2048) return null;
+async function readBody(request, limit = 2048) {
+  if (!request.body || Number(request.headers.get("content-length")) > limit) return null;
   const reader = request.body.getReader(), decoder = new TextDecoder("utf-8", {fatal:true});
   let bytes = 0, text = "";
   try {
@@ -564,7 +574,7 @@ async function transferBody(request) {
       const {done,value} = await reader.read();
       if (done) return JSON.parse(text + decoder.decode());
       bytes += value.byteLength;
-      if (bytes > 2048) return null;
+      if (bytes > limit) return null;
       text += decoder.decode(value,{stream:true});
     }
   } catch { return null; }
@@ -586,7 +596,7 @@ async function sealTransfers(request, env, url) {
       return json({error:"not_found"},404);
     const actor = Number(await userFromToken(request,env));
     if (!validUserId(actor)) return json({error:"unauthorized"},401);
-    const sessionHash = await hash((request.headers.get("Authorization") || "").replace("Bearer ", ""));
+    const sessionHash = await hash(bearerToken(request));
     const linked = "EXISTS (SELECT 1 FROM sessions WHERE token_hash=? AND telegram_user_id=?)";
     if (!await transferRate(db,actor)) return json({error:"rate_limited"},429);
     const time = Date.now();
@@ -599,7 +609,7 @@ async function sealTransfers(request, env, url) {
       return Response.json({offers:results.map(r => ({...r,state:r.state==="pending" && r.expires_at<=time?"expired":r.state}))},
         {headers:{"Cache-Control":"no-store"}});
     }
-    const body = await transferBody(request);
+    const body = await readBody(request);
     if (!body || Array.isArray(body) || typeof body !== "object" || typeof body.id !== "string" || !transferOfferId.test(body.id))
       return json({error:"bad_request"},400);
     if (path === "offer") {
@@ -685,7 +695,7 @@ async function reactions(request, env, path) {
     return json({ reactions: results });
   }
 
-  const body = await request.json().catch(() => null);
+  const body = await readBody(request);
   if (typeof body?.message !== "string" || !/^[0-9a-f]{64}$/.test(body.message) ||
       (body.emoji !== null && (typeof body.emoji !== "string" || !/^-?[1-9][0-9]{0,18}$/.test(body.emoji) ||
         BigInt(body.emoji) > 9223372036854775807n || BigInt(body.emoji) < -9223372036854775808n))) {
@@ -732,8 +742,9 @@ export default {
       if (method === "POST" && path === "/telegram/webhook") return await webhook(request, env);
 
       if (method === "POST" && path === "/v1/link/start") {
-        const id = Number((await request.json()).telegram_user_id);
-        if (!Number.isSafeInteger(id) || id <= 0) return json({ error: "bad id" }, 400);
+        const body = await readBody(request);
+        const id = Number(body?.telegram_user_id);
+        if (!validUserId(id)) return json({ error: "bad id" }, 400);
         const code = random();
         const secret = random();
         await env.DB.batch([
@@ -746,7 +757,10 @@ export default {
       }
 
       if (method === "POST" && path === "/v1/link/finish") {
-        const { secret } = await request.json();
+        const body = await readBody(request);
+        const secret = body?.secret;
+        if (typeof secret !== "string" || secret.length < 1 || secret.length > 128)
+          return json({ error: "bad_request" }, 400);
         const row = await env.DB.prepare(
           "DELETE FROM link_requests WHERE secret_hash = ? AND confirmed = 1 AND expires_at > ? RETURNING telegram_user_id"
         ).bind(await hash(String(secret)), now()).first();
@@ -810,7 +824,8 @@ export default {
           return json({ ok: true });
         }
 
-        const b = await request.json();
+        const b = await readBody(request, 4096);
+        if (!b || Array.isArray(b) || typeof b !== "object") return json({ error: "bad_request" }, 400);
         const color = Number.isInteger(b.profile_color_id) ? b.profile_color_id : null;
         const emoji = /^\d{1,20}$/.test(String(b.profile_emoji_id)) ? String(b.profile_emoji_id) : null;
         const saveProfile = env.DB.prepare(

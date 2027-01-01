@@ -87,9 +87,7 @@ jobs:
           cat gradle.properties
       - name: Debug Build
         run: |
-          export LOCAL_PROPERTIES="${{ secrets.LOCAL_PROPERTIES }}"
           export DEBUG_BUILD=true
-          sed -i 's/signingConfig = signingConfigs.release//g' TMessagesProj/build.gradle
           ./gradlew TMessagesProj:assembleDebug
 
       - name: Upload Artifacts

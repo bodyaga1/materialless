@@ -122,8 +122,40 @@ public class ClientCancellationTest {
         client.cancel("tools-late"); AndroidUtilities.drainUI();
         check(events.responses==0&&events.errors==0,"Canceled tool request delivered a queued response");
     }
+    static void ownerBeforeDispatch(){
+        reset(); Client client=new Client.Builder().account(0).serviceOverride(new Service("https://a.example","model","key")).build();
+        Events events=new Events();
+        client.getResponse("prompt",false,false,null,events);
+        org.telegram.messenger.UserConfig.getInstance(0).renew();
+        Utilities.globalQueue.drain(); AndroidUtilities.drainUI();
+        check(FakeNetwork.calls.isEmpty(),"Stale owner reached transport");
+        check(events.responses==0&&events.errors==0,"Stale owner received callback");
+        check(!client.isGenerating(),"Stale owner request remains active");
+    }
+    static void ownerAfterResponse()throws Exception{
+        reset(); Client client=new Client.Builder().account(0).serviceOverride(new Service("https://a.example","model","key")).build();
+        Events events=new Events();
+        client.generate("session",List.of(new Message("user","prompt")),false,events);
+        FakeNetwork.deliver(FakeNetwork.awaitCall(),answer());
+        org.telegram.messenger.UserConfig.getInstance(0).renew();
+        AndroidUtilities.drainUI();
+        check(events.responses==0&&events.errors==0,"Response delivered to replaced user");
+    }
+    static void providerSnapshot()throws Exception{
+        reset(); app.exteraless.ai.AiConfig.service = new Service("https://a.example","model","key");
+        Client client = new Client.Builder().account(0).build();
+        client.getResponse("prompt",false,false,null,new Events());
+        app.exteraless.ai.AiConfig.service = new Service("https://b.example","model","key");
+        org.telegram.messenger.UserConfig.selectedAccount=1;
+        Utilities.globalQueue.drain();
+        FakeNetwork.awaitCall();
+        check(FakeNetwork.lastUrl.startsWith("https://a.example/"),"Provider changed after queueing request");
+    }
     public static void main(String[] args)throws Exception{
         switch(args[0]){
+            case "stale-owner-before-dispatch":ownerBeforeDispatch();break;
+            case "stale-owner-after-response":ownerAfterResponse();break;
+            case "provider-snapshot":providerSnapshot();break;
             case "queued-cancel":queuedCancel();break;
             case "queued-cancel-all":queuedCancelAll();break;
             case "late-response":lateResponse();break;

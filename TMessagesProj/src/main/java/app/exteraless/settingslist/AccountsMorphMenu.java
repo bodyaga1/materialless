@@ -66,6 +66,27 @@ public final class AccountsMorphMenu extends FrameLayout {
     private final Runnable dismissed;
     private final AccountsMenuGeometry.Layout placement;
     private final int windowWidth, windowHeight;
+    private final ArrayList<SideButton> sideButtons = new ArrayList<>();
+    private final float anchorAlpha;
+
+    private static final class SideButton {
+        final View view;
+        final float translation, scaleX, scaleY, shift, size;
+        SideButton(View view, float shift, float size) {
+            this.view = view;
+            this.translation = view.getTranslationX();
+            this.scaleX = view.getScaleX();
+            this.scaleY = view.getScaleY();
+            this.shift = shift;
+            this.size = size;
+        }
+        void apply(float progress) {
+            view.setTranslationX(translation + shift * progress);
+            float scale = AccountsMenuGeometry.lerp(1f, size, progress);
+            view.setScaleX(scaleX * scale);
+            view.setScaleY(scaleY * scale);
+        }
+    }
     private ValueAnimator animator;
     private float progress;
     private boolean closing, removed, drag, edgeScrolling, blockNewTouch;
@@ -84,7 +105,9 @@ public final class AccountsMorphMenu extends FrameLayout {
 
             @Override public boolean onLongClick(View v) {
                 AccountsMorphMenu menu = open.get();
-                if (menu == null) return false;
+                // A null morph may mean the host opened its accessible fallback sheet.
+                // Consume the long press so release cannot launch another copy.
+                if (menu == null) return true;
                 if (pointer >= 0) {
                     held = menu;
                     held.beginDrag();
@@ -144,6 +167,9 @@ public final class AccountsMorphMenu extends FrameLayout {
                                          CharSequence label, boolean centered, List<Row> entries,
                                          Runnable dismissed) {
         if (activity == null || !anchor.isAttachedToWindow() || entries.isEmpty()) return null;
+        Rect visibleAnchor = new Rect();
+        if (!anchor.getGlobalVisibleRect(visibleAnchor) || visibleAnchor.width() + 1 < anchor.getWidth()
+                || visibleAnchor.height() + 1 < anchor.getHeight()) return null;
         View content = activity.findViewById(android.R.id.content);
         if (!(content instanceof ViewGroup root) || root.getWidth() == 0 || root.getHeight() == 0) return null;
         int[] rootPosition = new int[2], position = new int[2];
@@ -171,6 +197,7 @@ public final class AccountsMorphMenu extends FrameLayout {
         super(anchor.getContext());
         this.root = root;
         this.anchor = anchor;
+        this.anchorAlpha = anchor.getAlpha();
         this.entries = new ArrayList<>(entries);
         this.dismissed = dismissed;
         this.placement = placement;
@@ -180,6 +207,7 @@ public final class AccountsMorphMenu extends FrameLayout {
         windowHeight = root.getHeight();
         source.set(x, y, x + anchor.getWidth(), y + anchor.getHeight());
         target.set(placement.left, placement.top, placement.left + placement.width, placement.top + placement.height);
+        findSideButtons(centered);
         final float r = anchor.getHeight() / 2f, seam = dp(7);
         boolean rtl = anchor.getLayoutDirection() == LAYOUT_DIRECTION_RTL;
         for (int i = 0; i < 8; i++) sourceCorners[i] = centered || ((i < 2 || i >= 6) != rtl) ? r : seam;
@@ -324,6 +352,32 @@ public final class AccountsMorphMenu extends FrameLayout {
         return bg;
     }
 
+    private void findSideButtons(boolean centered) {
+        if (!(anchor.getParent() instanceof ViewGroup row)) return;
+        View bounds = row;
+        // The centered row has padding around it in the card. Side-aligned
+        // layouts must stay in their column so we do not move into the avatar.
+        if (centered && row.getParent() instanceof View column
+                && column.getParent() instanceof View card) bounds = card;
+        root.getLocationOnScreen(location);
+        int rootX = location[0];
+        bounds.getLocationOnScreen(location);
+        float left = Math.max(0f, location[0] - rootX) + dp(5);
+        float right = Math.min(windowWidth, location[0] - rootX + bounds.getWidth()) - dp(5);
+        float gap = dp(7);
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View button = row.getChildAt(i);
+            if (button == anchor || button.getVisibility() != VISIBLE || button.getWidth() == 0) continue;
+            button.getLocationOnScreen(location);
+            float center = location[0] - rootX + button.getWidth() * .5f;
+            boolean physicalLeft = center < source.centerX();
+            AccountsMenuGeometry.Side end = AccountsMenuGeometry.side(center, button.getWidth(),
+                    physicalLeft ? left : target.right + gap,
+                    physicalLeft ? target.left - gap : right, physicalLeft);
+            sideButtons.add(new SideButton(button, end.center() - center, end.scale()));
+        }
+    }
+
     private void attach() {
         // The menu is modal to both touch and accessibility, including the bottom tabs.
         for (int i = 0; i < root.getChildCount(); i++) {
@@ -332,6 +386,9 @@ public final class AccountsMorphMenu extends FrameLayout {
             child.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         }
         root.addView(this, new ViewGroup.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        // The overlay is the one visible account surface; keep the real anchor
+        // as a touch owner for held-pointer selection, not as a second drawing.
+        anchor.setAlpha(0f);
         anchorAttach = new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) {}
             @Override public void onViewDetachedFromWindow(View v) { dismiss(false); }
@@ -384,6 +441,7 @@ public final class AccountsMorphMenu extends FrameLayout {
 
     private void setProgress(float value) {
         progress = Math.max(0f, Math.min(1f, value));
+        for (SideButton button : sideButtons) button.apply(MaterialMotion.enabled() ? progress : (progress > 0f ? 1f : 0f));
         scroller.setAlpha(progress);
         chevron.setAlpha(progress);
         final float centeredOffset = source.centerX() - target.centerX();
@@ -554,6 +612,8 @@ public final class AccountsMorphMenu extends FrameLayout {
     private void remove() {
         if (removed) return;
         removed = true;
+        for (SideButton button : sideButtons) button.apply(0f);
+        anchor.setAlpha(anchorAlpha);
         drag = false;
         removeCallbacks(edgeScroll);
         if (anchorAttach != null) anchor.removeOnAttachStateChangeListener(anchorAttach);

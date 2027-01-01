@@ -82,6 +82,7 @@ public class SettingsNavigationTest {
         static final String MATERIAL_MOTION="material_motion",PROFILE_DROPDOWN_MOTION="profile_dropdown_motion",SCROLL_APPEAR="scroll_appear",SCROLL_BLUR="scroll_blur",GARLAND="garland";
         static final String MATERIALLESS_REDESIGNS="materialless_redesigns";
         static boolean redesignsEnabled(){return values.getOrDefault(MATERIALLESS_REDESIGNS,true);}
+        static boolean originalTelegramHeaders(){return headerStyle()==3;}
         static final String SEARCH_LEFT="dialogs_search_left", GHOST_BUTTON="dialogs_ghost_button", DOCK_SEARCH_ONLY="dialogs_dock_search_only";
         static boolean dockSearchOnly(){return redesignsEnabled() && bool(DOCK_SEARCH_ONLY);}
         static boolean searchLeft(){return bool(SEARCH_LEFT);} static boolean ghostButton(){return bool(GHOST_BUTTON);}
@@ -98,7 +99,8 @@ public class SettingsNavigationTest {
         static int profileAvatarPosition(){return avatarPosition;}
         static int profileAvatarShape(){return 2;}
         static int composerButtonShape(){return 0;}
-        static int headerStyle(){return 0;}
+        static int headerStyleValue;
+        static int headerStyle(){return headerStyleValue;}
         static final String PROFILE_AVATAR_PALETTE="profile_avatar_palette";
         static boolean profileAvatarPalette(){return expressiveSettings() && bool(PROFILE_AVATAR_PALETTE);}
         static boolean centeredProfile(){return expressiveSettings() && avatarPosition==1;}
@@ -762,6 +764,16 @@ public class SettingsNavigationTest {
         expect(!BuiltInFeatures.expressiveSettings(),"Expressive switch can restore the standard layout");
         chats.find("textAnimation").action.run();expect(ChatsConfig.textAnimation.Bool(),"typing animation controls the real configuration flag");
         for(String key:new String[]{"messageMotion","quickStickers"}){chats.find(key).action.run();expect(chats.find(key).checked.getAsBoolean(),key+" enabled");chats.updateRows();expect(chats.find(key).checked.getAsBoolean(),key+" persists across rebuilding");}
+        BuiltInFeatures.values.put(BuiltInFeatures.MATERIALLESS_REDESIGNS,true);
+        BuiltInFeatures.headerStyleValue=3;
+        MateriallessSettingsActivity nativeHeader = new MateriallessSettingsActivity(MateriallessSettingsActivity.PAGE_INTERFACE);
+        nativeHeader.updateRows();
+        nativeHeader.buildRowsForSearch();
+        expect(!nativeHeader.getSearchRows().containsValue("headerSurface"), "Native headers must hide materialless backdrop options from search");
+        BuiltInFeatures.headerStyleValue=0;
+        nativeHeader.updateRows();
+        nativeHeader.buildRowsForSearch();
+        expect(nativeHeader.getSearchRows().containsValue("headerSurface"), "Materialless headers must restore backdrop options");
         System.out.println("Unified settings navigation: all checks passed");
     }
 }

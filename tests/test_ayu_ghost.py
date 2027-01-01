@@ -177,8 +177,8 @@ public class NekoConfig {
         "com/radolyn/ayugram/utils/AyuGhostPreferences.java": """package com.radolyn.ayugram.utils;
 public class AyuGhostPreferences {
     public static boolean readExcluded;
-    public static boolean getGhostModeReadExclusion(long id){return readExcluded;}
-    public static boolean getGhostModeTypingExclusion(long id){return false;}
+    public static boolean getGhostModeReadExclusion(int account, Long id){return readExcluded;}
+    public static boolean getGhostModeTypingExclusion(int account, Long id){return false;}
 }""",
         "android/util/LongSparseArray.java": """package android.util;
 public class LongSparseArray<T> {

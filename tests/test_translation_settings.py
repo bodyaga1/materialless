@@ -27,7 +27,7 @@ def settings_classes(tmp_path_factory):
                       if "AutoTranslateEnabled" in line or "restoreAutoTranslate" in line)
     init = "\n".join(line for line in java_block(settings, "public NekoTranslatorSettingsActivity()").splitlines()
                      if "isAutoTranslateEnabled =" in line)
-    dispatch = editor.split("TelegramAiReplacement.compose(req, ", 1)[1].split(", from_lang,", 1)[0]
+    dispatch = editor.split("TelegramAiReplacement.compose(currentAccount, req, ", 1)[1].split(", from_lang,", 1)[0]
     ai_methods = ["private static String buildComposeTask(", "private static String styleOf(",
                   "private static String describeDefaultTone(", "private static String languageName(", "private static String replyLanguage("]
     template = (ROOT / "tests/ai/TranslationSettingsTest.java").read_text(encoding="utf-8")

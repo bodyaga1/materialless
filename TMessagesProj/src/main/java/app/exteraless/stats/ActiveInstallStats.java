@@ -61,6 +61,11 @@ public final class ActiveInstallStats {
     private static Counts cachedCounts;
     private static long countsFetchedAt;
     private static Call heartbeatCall;
+    private static final Runnable UPDATE_TICK = () -> {
+        synchronized (LOCK) {
+            schedule();
+        }
+    };
 
     private ActiveInstallStats() {}
 
@@ -127,7 +132,10 @@ public final class ActiveInstallStats {
                 } catch (Exception ignored) {
                     // A successful atomic state write also durably revokes consent.
                 }
-                if (!save(state)) return false;
+                if (!save(state)) {
+                    schedule(); // retry the durable refusal, never another heartbeat
+                    return false;
+                }
             }
             schedule();
             return true;
@@ -148,14 +156,16 @@ public final class ActiveInstallStats {
         synchronized (LOCK) {
             foreground = true;
             if (isAvailable() && load()) {
-                if (dirty && !save(state)) return;
                 schedule();
             }
         }
     }
 
     public static void onBackground() {
-        synchronized (LOCK) { foreground = false; }
+        synchronized (LOCK) {
+            foreground = false;
+            AndroidUtilities.cancelRunOnUIThread(UPDATE_TICK);
+        }
     }
 
     private static String newId() {
@@ -243,8 +253,29 @@ public final class ActiveInstallStats {
         }
     }
 
+    /** Call under LOCK. Exactly one foreground-only timer; no periodic
+     * background work and no polling when neither reporting nor deletion is authorized. */
     private static void schedule() {
-        if (dirty || queued || !state.eligible(System.currentTimeMillis(), foreground)) return;
+        AndroidUtilities.cancelRunOnUIThread(UPDATE_TICK);
+        if (!foreground || queued || state == null) return;
+        if (dirty && !save(state)) {
+            AndroidUtilities.runOnUIThread(UPDATE_TICK, InstallStatsState.RETRY);
+            return;
+        }
+        long now = System.currentTimeMillis();
+        InstallStatsState normalized = state.normalizeClock(now);
+        if (normalized != state && !save(normalized)) {
+            AndroidUtilities.runOnUIThread(UPDATE_TICK, InstallStatsState.RETRY);
+            return;
+        }
+        long delay = state.nextDelay(now, foreground);
+        if (delay < 0) return;
+        if (delay > 0) {
+            // Re-evaluate wall-clock changes, including while continuously in
+            // the foreground, without starting an early heartbeat request.
+            AndroidUtilities.runOnUIThread(UPDATE_TICK, Math.min(delay, InstallStatsState.RETRY));
+            return;
+        }
         queued = true;
         WORKER.execute(ActiveInstallStats::runUpdate);
     }
@@ -256,6 +287,7 @@ public final class ActiveInstallStats {
             long now = System.currentTimeMillis();
             if (dirty || !state.eligible(now, foreground)) {
                 queued = false;
+                schedule();
                 return;
             }
             id = state.id;
@@ -267,6 +299,7 @@ public final class ActiveInstallStats {
             }
             if (!save(state.attempted(now))) {
                 queued = false;
+                if (foreground) AndroidUtilities.runOnUIThread(UPDATE_TICK, InstallStatsState.RETRY);
                 return;
             }
         }

@@ -96,15 +96,15 @@ public final class SupporterSheet extends BottomSheet {
         TLRPC.User self = UserConfig.getInstance(account).getCurrentUser();
         boolean own = self != null && !self.scam && !self.fake && !self.verified;
         Iterable<SupporterBadge.Kind> kinds = supportOnly ? SupporterOffers.KINDS
-                : java.util.Arrays.asList(SupporterBadge.Kind.values());
+                : java.util.Arrays.asList(SupporterBadge.Kind.availableKinds());
         for (SupporterBadge.Kind kind : kinds) {
             LinearLayout row = new LinearLayout(context);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
             row.setLayoutDirection(org.telegram.messenger.LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
             row.setPaddingRelative(dp(12), dp(10), dp(12), dp(10));
-            row.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(
-                    ExpressiveStyle.mix(colors.surface, colors.primary, .09f), 24, 24), colors.text));
+            row.setBackground(app.exteraless.appearance.PressMorph.Surface.flat(row,
+                    ExpressiveStyle.mix(colors.surface, colors.primary, .09f), colors.text, 13, 24));
             ImageView image = new ImageView(context);
             image.setImageBitmap(SupporterSealDrawable.thumbnail(context, kind));
             image.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -220,6 +220,7 @@ public final class SupporterSheet extends BottomSheet {
     private static void show(BaseFragment fragment, TLRPC.User user, SupporterBadge badge, SupporterBadge.Kind kind) {
         if (fragment == null || fragment.isFinished || fragment.isRemovingFromStack()
                 || fragment.getParentActivity() == null) return;
+        if (!kind.isAvailable()) return;
         if (badge != null && (user == null || user.scam || user.fake || user.verified
                 || !badge.equals(BadgesRepository.INSTANCE.collectibleOf(user.id, kind.displayId)))) return;
         fragment.showDialog(new SupporterSheet(fragment, user, badge, kind, false));
@@ -363,7 +364,7 @@ public final class SupporterSheet extends BottomSheet {
                 : tr("Закрыть", "Close"), 16, ExpressiveStyle.ink(style.primary), true);
         action.setMinimumHeight(dp(54));
         action.setPadding(dp(12), dp(12), dp(12), dp(12));
-        action.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(style.primary, 40, 40), ExpressiveStyle.ink(style.primary)));
+        action.setBackground(app.exteraless.appearance.PressMorph.Surface.flat(action, style.primary, ExpressiveStyle.ink(style.primary), 13, 40));
         action.setOnClickListener(v -> {
             if (isDismissed() || !sameAccount(fragment, account, sender)) return;
             dismiss();

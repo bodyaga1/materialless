@@ -91,7 +91,7 @@ public final class CrashLog {
             printer.flush();
 
             final StringBuilder report = new StringBuilder();
-            report.append("exteraless ").append(BuildConfig.VERSION_NAME)
+            report.append("materialless ").append(BuildConfig.VERSION_NAME)
                     .append(" (").append(BuildConfig.BUILD_COMMIT_ID).append(")\n");
             report.append("Android ").append(android.os.Build.VERSION.RELEASE)
                     .append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n");
@@ -352,36 +352,49 @@ public final class CrashLog {
         }
     }
 
-    public static String take() {
+    /** A report remains on disk until the user actually accepts/dismisses it. */
+    public static synchronized String peek() {
         final Context context = ApplicationLoader.applicationContext;
-        if (context == null) {
-            return null;
-        }
+        if (context == null) return null;
         final File file = file(context);
         final boolean hasJavaCrash = file.exists() && file.length() > 0;
         final String nativeReport = NativeExitCollector.collect(context, hasJavaCrash);
-        if (!hasJavaCrash) {
-            return nativeReport;
-        }
+        if (!hasJavaCrash) return nativeReport;
         try {
             return read(file);
         } catch (Throwable ignore) {
             return null;
-        } finally {
-            clear();
         }
     }
 
-    public static void clear() {
+    /** Persist an unread native/ANR report before advancing the exit-history cursor. */
+    public static synchronized boolean cacheNativeReport(String report) {
         final Context context = ApplicationLoader.applicationContext;
-        if (context == null) {
-            return;
+        if (context == null || report == null) return false;
+        final File file = file(context);
+        final File temporary = new File(file.getParentFile(), file.getName() + ".pending");
+        try {
+            if (file.exists() && file.length() > 0) return false;
+            write(temporary, report);
+            // Validate and atomically promote the pending report; do not clear a
+            // fatal Java report if one appeared while collecting the native exit.
+            if (!report.equals(read(temporary)) || file.exists() && file.length() > 0) return false;
+            return temporary.renameTo(file);
+        } catch (Throwable ignore) {
+            // Keep the exit cursor unchanged so collection can be retried.
+            return false;
+        } finally {
+            temporary.delete();
         }
+    }
+
+    public static synchronized void acknowledge(String displayedReport) {
+        final Context context = ApplicationLoader.applicationContext;
+        if (context == null || displayedReport == null) return;
         try {
             final File file = file(context);
-            if (file.exists()) {
-                file.delete();
-            }
+            // Do not delete a newer report that replaced the one shown to the user.
+            if (file.exists() && displayedReport.equals(read(file))) file.delete();
         } catch (Throwable ignore) {
         }
     }
@@ -390,8 +403,13 @@ public final class CrashLog {
         final byte[] bytes = new byte[(int) Math.min(file.length(), MAX_LENGTH)];
         final FileInputStream stream = new FileInputStream(file);
         try {
-            final int read = stream.read(bytes);
-            return read > 0 ? new String(bytes, 0, read, StandardCharsets.UTF_8) : null;
+            int total = 0;
+            while (total < bytes.length) {
+                int count = stream.read(bytes, total, bytes.length - total);
+                if (count <= 0) break;
+                total += count;
+            }
+            return total > 0 ? new String(bytes, 0, total, StandardCharsets.UTF_8) : null;
         } finally {
             stream.close();
         }

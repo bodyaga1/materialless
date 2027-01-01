@@ -103,4 +103,5 @@
     <string name="OEPlayerDragToReorder">Drag to reorder</string>
     <string name="AccDescrPreviousVoiceMessage">Previous voice message</string>
     <string name="AccDescrNextVoiceMessage">Next voice message</string>
+    <string name="OEPlayerOnlineArtwork">Online covers (send title and artist)</string>
 </resources>

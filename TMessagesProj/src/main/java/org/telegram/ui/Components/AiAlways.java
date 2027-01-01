@@ -216,7 +216,7 @@ public class AiAlways {
         req.translate_to_lang = s.lang;
         req.tone = s.tone instanceof TL_aicompose.inputAiComposeToneSingleUse ? s.tone : normalizeTone(s.tone);
         if (app.exteraless.ai.TelegramAiReplacement.replacesEditor(account)) {
-            return app.exteraless.ai.TelegramAiReplacement.compose(req, findTone(account, req.tone), null,
+            return app.exteraless.ai.TelegramAiReplacement.compose(account, req, findTone(account, req.tone), null,
                 res -> {
                     if (res == null || res.result_text == null) {
                         done.run(null, new TLRPC.TL_error());

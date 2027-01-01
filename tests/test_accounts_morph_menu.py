@@ -33,6 +33,27 @@ public class AccountsGeometryProbe {
         yes(AccountsMenuGeometry.fit(10,4,150,52,0,24,280,600,232,157,56)==null);
         yes(AccountsMenuGeometry.fit(10,90,150,52,0,65,280,150,232,157,56)==null);
         yes(AccountsMenuGeometry.lerp(10,100,0)==10 && AccountsMenuGeometry.lerp(10,100,1)==100);
+        // The player-like spreading must preserve clearance on the entire morph,
+        // including a narrow screen where a full side button cannot fit.
+        for(int w:new int[]{280,320,390,720}) {
+            float sourceL=w/2f-76, sourceR=w/2f+76;
+            float leftCenter=sourceL-8-24, rightCenter=sourceR+8+24;
+            var target=AccountsMenuGeometry.fit((int)sourceL,290,152,52,0,24,w,780,232,157,56);
+            var left=AccountsMenuGeometry.side(leftCenter,48,5,target.left-7,true);
+            var right=AccountsMenuGeometry.side(rightCenter,48,target.left+target.width+7,w-5,false);
+            yes(left.center() <= leftCenter+1 && right.center()>=rightCenter-1);
+            for (int i=0;i<=100;i++) {
+                float t=i/100f;
+                float lc=AccountsMenuGeometry.lerp(leftCenter,left.center(),t);
+                float rc=AccountsMenuGeometry.lerp(rightCenter,right.center(),t);
+                float lw=48*AccountsMenuGeometry.lerp(1,left.scale(),t);
+                float rw=48*AccountsMenuGeometry.lerp(1,right.scale(),t);
+                float ml=AccountsMenuGeometry.lerp(sourceL,target.left,t);
+                float mr=AccountsMenuGeometry.lerp(sourceR,target.left+target.width,t);
+                if (lw>0.01f) yes(lc+lw*.5f<=ml+.01f);
+                if (rw>0.01f) yes(rc-rw*.5f>=mr-.01f);
+            }
+        }
         for(int i=1;i<=100;i++)yes(AccountsMenuGeometry.lerp(10,100,i/100f)>AccountsMenuGeometry.lerp(10,100,(i-1)/100f));
     }
 }
@@ -93,6 +114,13 @@ class AccountsPointerProbe {
   anchor.touch.onTouch(anchor,new MotionEvent(0,9,10,20));anchor.hold.onLongClick(anchor);
   yes(anchor.touch.onTouch(anchor,new MotionEvent(5,9,81,210)));
   yes(latest[0].cancelled==1 && latest[0].released==0);
+  View fallback = new View();int[] fallbackOpens={0};
+  bind(fallback, () -> {fallbackOpens[0]++;return null;});
+  fallback.touch.onTouch(fallback,new MotionEvent(0,7,10,20));
+  // The host showed a fallback instead of a morph. A consumed long press
+  // suppresses View's normal release click, so only one sheet is opened.
+  yes(fallback.hold.onLongClick(fallback) && fallbackOpens[0]==1);
+  yes(!fallback.touch.onTouch(fallback,new MotionEvent(1,7,10,20)));
  }
 }
 '''.replace('BIND', bind)
@@ -110,6 +138,9 @@ def test_real_settings_action_paths_and_lifetime_are_preserved():
     assert 'switchToAccount(account, true)' in binding
     assert 'new LoginActivity(free)' in binding
     assert 'new LogoutActivity()' in binding and 'performLogout' not in binding
+    assert 'anchor.getGlobalVisibleRect(visibleAnchor)' in java_block(MENU, 'public static AccountsMorphMenu show(')
+    assert 'settingsAccountsMenu == null' in binding and 'fallback.prioritizeContentScrollingWhenOverflowing()' in binding
+    assert 'fallback.addAction(row.text(), row.icon(), row.destructive(), row.action())' in binding and 'showDialog(fallback)' in binding
     assert 'TapFeedback.perform(row)' in MENU and 'selected == next' in MENU
     assert 'clip.addRoundRect(visible, corners' in MENU and 'canvas.clipPath(clip)' in MENU
     assert 'IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS' in MENU
@@ -120,3 +151,13 @@ def test_real_settings_action_paths_and_lifetime_are_preserved():
     assert 'dismissAccountsMenu()' in java_block(settings,'public void onPause()')
     assert 'dismissAccountsMenu()' in java_block(settings,'private void disposeSettingsSearchView()')
     assert 'settingsAccountsMenu.dismiss(true)' in java_block(settings,'public boolean onBackPressed(boolean invoked)')
+
+
+def test_side_buttons_share_overlay_animation_and_restore_every_exit():
+    assert 'findSideButtons(centered)' in MENU
+    assert 'for (SideButton button : sideButtons) button.apply(' in java_block(MENU,'private void setProgress(')
+    assert 'button.apply(0f)' in java_block(MENU,'private void remove(')
+    assert 'anchor.setAlpha(0f)' in java_block(MENU,'private void attach(')
+    assert 'anchor.setAlpha(anchorAlpha)' in java_block(MENU,'private void remove(')
+    expressive = (BASE/'ExpressiveSettings.java').read_text()
+    assert 'buttons.setClipChildren(false)' in expressive and 'column.setClipChildren(false)' in expressive

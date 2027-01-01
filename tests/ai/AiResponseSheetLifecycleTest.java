@@ -23,9 +23,10 @@ public class AiResponseSheetLifecycleTest extends BottomSheetStub {
     }
     static final class AiConfig {
         static final ArrayList<Message> history=new ArrayList<>();
-        static boolean getSaveHistory(){return true;}
-        static ArrayList<Message> getConversationHistory(){return history;}
-        static void saveConversationHistory(ArrayList<Message> value){ArrayList<Message> copy=new ArrayList<>(value);history.clear();history.addAll(copy);}
+        static class HistoryScope {}
+        static boolean getSaveHistory(HistoryScope scope){return true;}
+        static ArrayList<Message> getConversationHistory(HistoryScope scope){return history;}
+        static void saveConversationHistory(HistoryScope scope, ArrayList<Message> value){ArrayList<Message> copy=new ArrayList<>(value);history.clear();history.addAll(copy);}
     }
     static final class AiController {
         static final class Service {String getShortModel(){return "model";}}
@@ -51,6 +52,7 @@ public class AiResponseSheetLifecycleTest extends BottomSheetStub {
     // PRODUCTION_RENDER
     // PRODUCTION_SCHEDULE
     String prompt="prompt";
+    AiConfig.HistoryScope historyScope=new AiConfig.HistoryScope();
     Client client=new Client();
     String requestId="request";
     Runnable cursorTick=()->{};

@@ -24,16 +24,47 @@ public class QuickToggleActivity extends Activity {
         super.onCreate(savedInstanceState);
         final String action = getIntent() == null ? null : getIntent().getAction();
         try {
-            if (!ACTION_GHOST_MODE.equals(action) && !ACTION_SAFE_MODE.equals(action)) return;
+            if (!ACTION_GHOST_MODE.equals(action) && !ACTION_SAFE_MODE.equals(action)) {
+                finish();
+                return;
+            }
             SharedConfig.loadConfig();
-            if (isPasscodeBlocked()) return;
+            if (isPasscodeBlocked()) {
+                finish();
+                return;
+            }
             ApplicationLoader.postInitApplication();
-            if (isPasscodeBlocked()) return;
-            CharSequence message = ACTION_GHOST_MODE.equals(action) ? toggleGhostMode() : toggleSafeMode();
-            Toast.makeText(getApplicationContext(), message, Toast.LENGTH_SHORT).show();
+            if (isPasscodeBlocked()) {
+                finish();
+                return;
+            }
+            final boolean ghost = ACTION_GHOST_MODE.equals(action);
+            final boolean before = ghost ? NekoConfig.isGhostModeActive() : PluginsController.getInstance().isSafeMode();
+            // The launcher needs an exported activity. The caller must not be
+            // able to change privacy or plugin execution without a real tap.
+            final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                    .setTitle(LocaleController.getString(ghost ? R.string.GhostMode : R.string.PluginsSafeMode))
+                    .setMessage(LocaleController.getString(R.string.AreYouSure))
+                    .setNegativeButton(LocaleController.getString(R.string.Cancel), (d, which) -> finish())
+                    .setPositiveButton(LocaleController.getString(before ? R.string.Disable : R.string.Enable), (d, which) -> {
+                        try {
+                            if (isPasscodeBlocked()) return;
+                            boolean now = ghost ? NekoConfig.isGhostModeActive() : PluginsController.getInstance().isSafeMode();
+                            if (now != before) return;
+                            CharSequence message = ghost ? toggleGhostMode() : toggleSafeMode();
+                            Toast.makeText(getApplicationContext(), message, Toast.LENGTH_SHORT).show();
+                        } catch (Throwable e) {
+                            FileLog.e(e);
+                        } finally {
+                            finish();
+                        }
+                    })
+                    .setOnCancelListener(d -> finish())
+                    .create();
+            dialog.show();
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
         } catch (Throwable e) {
             FileLog.e(e);
-        } finally {
             finish();
         }
     }

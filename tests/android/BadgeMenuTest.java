@@ -59,6 +59,7 @@ class BadgeMenuTest {
     void toast(boolean ok, String message) {assert !ok;}
     static class BulkSealRevoke {
         static void show(BadgeMenuTest host, BadgesRepository.Entry entry) { throw new AssertionError("Unexpected seal menu"); }
+        static void showSingle(BadgeMenuTest host, BadgesRepository.Entry entry, int index) { throw new AssertionError("Unexpected seal menu"); }
     }
     static class BaseFragment extends BadgeMenuTest {}
     static class SupporterSheet {

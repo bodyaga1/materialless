@@ -89,7 +89,7 @@ final class BulkSealGrant {
 
         int free = BadgesRepository.MAX_BADGES - BadgesRepository.legacyBadgeCount(repo.get(id));
         ArrayList<String> skipped = new ArrayList<>();
-        for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
+        for (SupporterBadge.Kind kind : SupporterBadge.Kind.availableKinds()) {
             if (explicitSelection && !selected.contains(kind)) continue;
             int number = kind == SupporterBadge.Kind.TREE && NewYearClaims.configured()
                     ? 0 : repo.nextFreeSealNumber(kind);
@@ -123,8 +123,8 @@ final class BulkSealGrant {
                     15, colors.primary, true);
             useZero.setGravity(Gravity.CENTER);
             useZero.setMinHeight(dp(48));
-            useZero.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(
-                    ExpressiveStyle.mix(colors.surface, colors.primary, .09f), 24, 24), colors.primary));
+            useZero.setBackground(app.exteraless.appearance.PressMorph.Surface.flat(useZero,
+                    ExpressiveStyle.mix(colors.surface, colors.primary, .09f), colors.primary, 13, 24));
             useZero.setOnClickListener(v -> {
                 if (staged != null || publishing) return;
                 for (NumberRow row : rows) {
@@ -203,8 +203,8 @@ final class BulkSealGrant {
         cell.setText(title, "", false, false);
         cell.setTextColor(colors.text);
         cell.setMinimumHeight(dp(56));
-        cell.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(
-                ExpressiveStyle.mix(colors.surface, colors.primary, .09f), 20, 20), colors.text));
+        cell.setBackground(app.exteraless.appearance.PressMorph.Surface.flat(cell,
+                ExpressiveStyle.mix(colors.surface, colors.primary, .09f), colors.text, 13, 20));
         sheet.addContentView(cell);
         return cell;
     }

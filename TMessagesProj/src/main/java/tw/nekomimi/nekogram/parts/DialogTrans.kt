@@ -36,7 +36,7 @@ fun startTrans(
         job.cancel()
     }
 
-    val scope = CoroutineScope(Dispatchers.IO + job)
+    val scope = CoroutineScope(Dispatchers.IO + job + Translator.captureAccount())
     scope.launch {
         runCatching {
             val result = Translator.translate(finalToLang, text, finalProvider)

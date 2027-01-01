@@ -34,13 +34,41 @@ concurrency:
   queue: max
 
 jobs:
-  build:
-    name: Gradle Build
+  release_smoke:
+    name: Release regression gate
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run release and updater smoke tests
+        run: |
+          python -m pip install pytest PyYAML -r Tools/release_poster/requirements.txt
+          python -m pytest -q tests/test_release_channels.py tests/test_release_publish_guards.py tests/test_release_asset_publication.py tests/test_private_fast_build.py tests/test_release_poster_workflow.py tests/test_beta_commit_range.py tests/test_forwarding_target_safety.py tests/test_forward_preview_sheet.py tests/test_user_info_save.py tests/test_media_stability_regressions.py tests/test_feed_lifecycle.py tests/test_active_install_stats_client.py tests/test_privacy_boundaries.py tests/test_infra_lifecycle.py tests/test_materialless_updater.py::MateriallessUpdaterTests::test_unified_settings_keep_routes_and_preferences tests/test_materialless_updater.py::MateriallessUpdaterTests::test_apk_selection_rejects_incompatible_architectures tests/test_materialless_updater.py::MateriallessUpdaterTests::test_cancel_download_before_install
+
+  build:
+    name: Gradle Build
+    needs: release_smoke
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       build_timestamp: ${{ steps.release_build_step.outputs.build_timestamp }}
+      channel: ${{ steps.release.outputs.channel }}
+      tag: ${{ steps.release.outputs.tag }}
+      version_base: ${{ steps.release.outputs.version_base }}
+      version_suffix: ${{ steps.release.outputs.version_suffix }}
+      version_code: ${{ steps.release.outputs.version_code }}
+      publish: ${{ steps.release.outputs.publish }}
     env:
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
       CCACHE_HARDLINK: "true"
@@ -54,6 +82,7 @@ jobs:
         with:
           fetch-depth: 0
           submodules: recursive
+          persist-credentials: false
       - name: Resolve release channel
         id: release
         env:
@@ -107,35 +136,52 @@ jobs:
             echo "org.gradle.jvmargs=-Xmx8G -XX:MaxMetaspaceSize=2G -XX:+UseParallelGC -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8" >> gradle.properties
           fi
           cat gradle.properties
+      - name: Authorize production signing
+        id: signing
+        env:
+          PUBLISH: ${{ steps.release.outputs.publish }}
+          # Only the owner's actual release branches/tags and the established private test routes.
+          TRUSTED_RELEASE: ${{ github.repository == 'bodyaga1/materialless' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta' || startsWith(github.ref, 'refs/tags/v')) }}
+          TRUSTED_PRIVATE: ${{ github.repository == 'bodyaga1/materialless' && ((github.ref == 'refs/heads/closed-beta/polish-20270101-17' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) || (github.event_name == 'workflow_dispatch' && inputs.publish == false && inputs.beta == true && github.ref == 'refs/heads/ci/exteragram-13.5.0-20261231')) }}
+        run: |
+          set -euo pipefail
+          if [ "$PUBLISH" = true ] && [ "$TRUSTED_RELEASE" != true ]; then
+            echo "Publication is not permitted from this repository/ref/event" >&2
+            exit 1
+          fi
+          if { [ "$PUBLISH" = true ] && [ "$TRUSTED_RELEASE" = true ]; } || [ "$TRUSTED_PRIVATE" = true ]; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "required=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Restore signing key
+        if: ${{ steps.signing.outputs.required == 'true' }}
         env:
           RELEASE_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE }}
-          REQUIRE_RELEASE_SIGNING: ${{ startsWith(github.ref_name, 'closed-beta/') || steps.release.outputs.publish == 'true' }}
         run: |
-          if [ -n "$RELEASE_KEYSTORE" ]; then
-            echo "$RELEASE_KEYSTORE" | base64 -d > TMessagesProj/release.keystore
-            echo "signing key restored"
-          elif [ "$REQUIRE_RELEASE_SIGNING" = true ]; then
-            echo "Production signing key is required for publication" >&2
-            exit 1
-          else
-            echo "No production signing key; building a nonpublishing debug-signed artifact"
-          fi
+          set -euo pipefail
+          test -n "$RELEASE_KEYSTORE" || { echo "Production signing key required" >&2; exit 1; }
+          umask 077
+          printf '%s' "$RELEASE_KEYSTORE" | base64 -d > TMessagesProj/release.keystore
+          echo "signing key restored"
       - name: Release Build
         id: release_build_step
         env:
-          REQUIRE_RELEASE_SIGNING: ${{ startsWith(github.ref_name, 'closed-beta/') || steps.release.outputs.publish == 'true' }}
+          REQUIRE_RELEASE_SIGNING: ${{ steps.signing.outputs.required }}
+          LOCAL_PROPERTIES: ${{ steps.signing.outputs.required == 'true' && secrets.LOCAL_PROPERTIES || '' }}
           BUILD_VERSION_BASE: ${{ steps.release.outputs.version_base }}
           BUILD_VERSION_SUFFIX: ${{ steps.release.outputs.version_suffix }}
           MATERIALLESS_ACTIVE_INSTALLS_URL: ${{ (github.repository == 'bodyaga1/materialless' && (steps.release.outputs.publish == 'true' || (((github.event_name == 'workflow_dispatch' && inputs.publish == false && inputs.beta == true && (github.ref == 'refs/heads/ci/exteragram-13.5.0-20261231' || github.ref == 'refs/heads/closed-beta/polish-20270101-17')) || (github.event_name == 'push' && github.ref == 'refs/heads/closed-beta/polish-20270101-17'))))) && (vars.MATERIALLESS_ACTIVE_INSTALLS_URL || 'https://materialless-active-installs.bonanalama.workers.dev') || '' }}
         run: |
-          export LOCAL_PROPERTIES="${{ secrets.LOCAL_PROPERTIES }}"
           export COMMIT_ID=$(git rev-parse HEAD)
           export BUILD_TIMESTAMP=$(date +%s)
           echo "build_timestamp=$BUILD_TIMESTAMP" >> "$GITHUB_OUTPUT"
           ./gradlew TMessagesProj:assembleRelease TMessagesProj:writeReleaseMetadata
+      - name: Remove signing key
+        if: ${{ always() }}
+        run: rm -f TMessagesProj/release.keystore
       - name: Verify closed beta APK and signing continuity
-        if: ${{ startsWith(github.ref_name, 'closed-beta/') }}
+        if: ${{ startsWith(github.ref_name, 'closed-beta/') && steps.signing.outputs.required == 'true' }}
         env:
           PUBLISH: ${{ steps.release.outputs.publish }}
           VERSION_BASE: ${{ steps.release.outputs.version_base }}
@@ -169,8 +215,57 @@ jobs:
         with:
           name: materialless-release-${{ steps.release.outputs.channel }}
           if-no-files-found: error
+          compression-level: 0
           path: |
             TMessagesProj/build/outputs/apk/release/materialless-*.apk
+      - name: Upload publication metadata
+        if: ${{ steps.release.outputs.publish == 'true' && steps.signing.outputs.required == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: materialless-publication-metadata
+          if-no-files-found: error
+          path: |
+            TMessagesProj/build/release-version.txt
+            TMessagesProj/build/generated/revisionNotes/changelog/revisions-*.md
+
+  publish:
+    name: Verified publication
+    needs: build
+    if: ${{ needs.build.outputs.publish == 'true' && github.event_name != 'pull_request' && github.repository == 'bodyaga1/materialless' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout verified build commit
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Restore validated release inputs
+        id: release
+        env:
+          CHANNEL: ${{ needs.build.outputs.channel }}
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION_BASE: ${{ needs.build.outputs.version_base }}
+          VERSION_SUFFIX: ${{ needs.build.outputs.version_suffix }}
+          VERSION_CODE: ${{ needs.build.outputs.version_code }}
+          PUBLISH: ${{ needs.build.outputs.publish }}
+        run: |
+          set -euo pipefail
+          printf 'channel=%s\ntag=%s\nversion_base=%s\nversion_suffix=%s\nversion_code=%s\npublish=%s\n' \
+            "$CHANNEL" "$TAG" "$VERSION_BASE" "$VERSION_SUFFIX" "$VERSION_CODE" "$PUBLISH" >> "$GITHUB_OUTPUT"
+      - name: Download build outputs from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ steps.release.outputs.channel }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name "materialless-release-$CHANNEL" --dir TMessagesProj/build/outputs/apk/release
+          gh run download "$GITHUB_RUN_ID" --name materialless-publication-metadata --dir TMessagesProj/build
+      - name: Set up Android verification tools
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "build-tools;36.0.0"
       - name: Collect changes for release notes
         if: ${{ steps.release.outputs.publish == 'true' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[skip publish]') }}
         env:

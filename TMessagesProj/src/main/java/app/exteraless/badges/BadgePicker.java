@@ -69,6 +69,7 @@ public final class BadgePicker extends BottomSheet {
             sheet.addAction(actions[row], R.drawable.msg_add, false, () -> onSelect.accept(row));
         }
         for (BadgesRepository.Badge badge : entry.badges) {
+            if (!BadgesRepository.isAvailableBadge(badge)) continue;
             final int row = index++;
             SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
             if (seal != null) sheet.addPreviewAction(actions[row], sealPreview(context, seal.kind), () -> onSelect.accept(row));

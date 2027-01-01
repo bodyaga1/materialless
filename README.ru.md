@@ -1,26 +1,28 @@
 <div align="center">
 
-<img src="assets/logo.png" width="112" alt="exteraless">
+<img src="TMessagesProj/src/main/res/mipmap-xxxhdpi/ic_launcher_materialless_light_round.png" width="120" alt="materialless">
 
-# exteraless
+# materialless
 
-Открытый Telegram-клиент для Android с системой разрешений для плагинов.
+Неофициальный Telegram-клиент для Android с Material 3 Expressive и плагинами exteraless.
 
-[![Releases](https://img.shields.io/github/v/release/exteraless/exteraless?include_prereleases&label=release&color=2CA5E0)](https://github.com/exteraless/exteraless/releases)
-[![Telegram](https://img.shields.io/badge/Telegram-@exteraless-2CA5E0?logo=telegram&logoColor=white)](https://t.me/exteraless)
+[![Releases](https://img.shields.io/github/v/release/bodyaga1/materialless?include_prereleases&label=release&color=2CA5E0)](https://github.com/bodyaga1/materialless/releases)
+[![Telegram](https://img.shields.io/badge/Telegram-@oppochatt-2CA5E0?logo=telegram&logoColor=white)](https://t.me/oppochatt)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
-[English](README.md) · **Русский** · [Сборка](BUILDING.md)
+[English](README.md#english) · **Русский** · [Сборка](BUILDING.md)
 
 </div>
 
 ---
 
-Построен на базе **Telegram для Android 13.4.6** (форк [NagramX](https://github.com/risin42/NagramX)). Пакет: `com.exteraless.app`. Только 64-битные устройства (`arm64-v8a`, `x86_64`), Android 7.0+.
+Форк [exteraless](https://github.com/exteraless/exteraless), основанного на [NagramX](https://github.com/risin42/NagramX). Пакет: `com.materialless.app`. Только 64-битные устройства (`arm64-v8a`, `x86_64`), Android 7.0+.
 
-Сборки выходят в [GitHub Releases](https://github.com/exteraless/exteraless/releases) и канале [@exteraless](https://t.me/exteraless). Баги и предложения — в [Issues](https://github.com/exteraless/exteraless/issues).
+Сборки выходят в [GitHub Releases](https://github.com/bodyaga1/materialless/releases) и канале [@oppochatt](https://t.me/oppochatt). Баги и предложения — в [Issues](https://github.com/bodyaga1/materialless/issues).
 
 ## Возможности
+
+Полное описание интерфейса и возможностей materialless, установки, конфиденциальности и источников: [README.md](README.md). Ниже — обзор возможностей, унаследованных от exteraless.
 
 **Плагины**
 - Среда Python 3.11 (своя сборка [Chaquopy](https://github.com/exteraless/chaquopy)) с поддержкой `.plugin` (совместимы с exteraGram), архивов `.elyx`/`.eaf`, DEX-плагинов и хуков Java-методов (Xposed API).

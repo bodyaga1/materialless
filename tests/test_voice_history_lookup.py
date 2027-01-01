@@ -211,7 +211,12 @@ public class Probe {
 
   // Secret and offline scopes never issue remote searches.
   net.state=ConnectionsManager.ConnectionStateWaitingForNetwork;
-  v=begin(100,-55,0);assert net.pending.isEmpty();v.close();
+  v=begin(100,-55,0);assert net.pending.isEmpty() && v.canSkip(1);
+  net.state=ConnectionsManager.ConnectionStateConnected;
+  assert v.skip(1);
+  net.reply(net.token(-1),response(msg(101,-55,0)));
+  assert media.selected.getId()==101;
+  v.close();
   net.state=ConnectionsManager.ConnectionStateConnected;
   v=begin(-100,999,0);assert net.pending.isEmpty();
   assert MessagesStorage.sql.contains("LEFT JOIN randoms_v2");v.close();

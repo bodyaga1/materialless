@@ -58,8 +58,7 @@ Cloudflare обрабатывает сетевой адрес при соеди�
 Часть функций включается отдельно: **Настройки → Настройки materialless**.
 Настройки exteraless и AyuGram находятся внутри этого раздела и сгруппированы по назначению.
 Чтобы вернуться к оформлению exteraless, отключите **Оформление и навигация → Редизайны materialless**.
-В том же разделе можно отдельно отключить **Material 3 Expressive** для компактного экрана настроек
-или включить **Объединять кнопки шапки**, чтобы поместить соседние кнопки на общую подложку.
+В том же разделе можно отдельно отключить **Material 3 Expressive** для компактного экрана настроек.
 Разрешения плагинов помогают контролировать доступ, но не заменяют проверку доверия к их авторам.
 
 ## Установка и обновление
@@ -286,8 +285,7 @@ The features below describe materialless 1.9.4. See release notes for the latest
 - Some features are optional: open **Settings → materialless settings**.
 - All client options, including inherited exteraless and AyuGram features, are grouped there by purpose.
   Turn off **Appearance and navigation → Materialless redesigns** to return to the exteraless appearance.
-  In the same section, turn off **Material 3 Expressive** for a compact settings screen
-  or turn on **Group header buttons** to give adjacent header buttons a shared background.
+  In the same section, turn off **Material 3 Expressive** for a compact settings screen.
 
 For installation, open [Releases](https://github.com/bodyaga1/materialless/releases) and choose
 `materialless-v…apk` under **Assets** in the latest Stable release (`vX.Y.Z`), or a Beta pre-release if you deliberately want that channel. Betas may contain unfinished features and visual regressions.

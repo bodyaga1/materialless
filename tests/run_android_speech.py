@@ -9,7 +9,11 @@ PACKAGE = 'app.materialless.speechtest'
 
 def generate(out):
     helper = source('tw/nekomimi/nekogram/helpers/TranscribeHelper.java')
-    method = java_block(helper, 'private static RequestBody withAudio(').replace('okio.BufferedSink', 'Buffer')
+    method = '\n'.join([
+        java_block(helper, 'private static File checkedAudioFile('),
+        java_block(helper, 'private static RequestBody withAudio(String json, File wav)'),
+        java_block(helper, 'private static RequestBody withAudio(String json, String field, File wav)'),
+    ]).replace('okio.BufferedSink', 'Buffer')
     code = '''package app.materialless.speechtest;
 import android.app.Instrumentation;
 import android.os.Bundle;
@@ -33,6 +37,7 @@ class Buffer extends ByteArrayOutputStream {
     OutputStream outputStream(){return this;}
 }
 public class SpeechTest extends Instrumentation {
+    static final long MAX_CLOUD_AUDIO_BYTES = 32L * 1024 * 1024;
     // REQUEST
     public void onCreate(Bundle extras){start();}
     public void onStart(){

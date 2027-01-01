@@ -43,6 +43,7 @@ import app.exteraless.appearance.ChatListPreviewCell;
 import app.exteraless.appearance.FabShapeCell;
 import app.exteraless.appearance.FoldersPreviewCell;
 import app.exteraless.appearance.InterfaceFonts;
+import app.exteraless.features.BuiltInFeatures;
 import app.exteraless.icons.IconPacksActivity;
 import app.exteraless.pillstack.PillStackSettingsActivity;
 import tw.nekomimi.nekogram.NekoConfig;
@@ -264,7 +265,7 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
             md3LoadingRow = addRow("md3Loading");
             md3SliderRow = addRow("md3Slider");
             md3SwitchRow = addRow("md3Switch");
-            md3ChatHeaderRow = addRow("md3ChatHeader");
+            md3ChatHeaderRow = BuiltInFeatures.headerRedesignsEnabled() ? addRow("md3ChatHeader") : -1;
             md3NavBarRow = addRow("md3NavBar");
             md3ListItemsRow = addRow("md3ListItems");
             md3PlayerRow = addRow("md3Player");
@@ -277,7 +278,7 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
         iosGroupRow = addRow("iosStyles");
         if (iosExpanded) {
             iosNavBarRow = addRow("iosNavBar");
-            iosChatHeaderRow = addRow("iosChatHeader");
+            iosChatHeaderRow = BuiltInFeatures.headerRedesignsEnabled() ? addRow("iosChatHeader") : -1;
         } else {
             iosNavBarRow = iosChatHeaderRow = -1;
         }
@@ -1106,7 +1107,7 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
                     if (position == iosGroupRow) {
                         cell.setTextAndCheck(getString(R.string.OEAppearanceIosDesign),
                                 iosSelectedCount() > 0, true);
-                        cell.setCollapseArrow(iosSelectedCount() + "/" + IOS_STYLE_COUNT, !iosExpanded,
+                        cell.setCollapseArrow(iosSelectedCount() + "/" + (IOS_STYLE_COUNT - (BuiltInFeatures.headerRedesignsEnabled() ? 0 : 1)), !iosExpanded,
                                 OpenExteraAppearanceActivity.this::toggleAllIosStyles);
                         break;
                     }
@@ -1114,7 +1115,7 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
                             md3SelectedCount() > 0, true);
                     // Правая зона (76 dp за разделителем) — сам переключатель, как у exteraGram:
                     // туда уходит клик по мастер-тумблеру. Тело строки сворачивает группу.
-                    cell.setCollapseArrow(md3SelectedCount() + "/" + MD3_STYLE_COUNT, !md3Expanded,
+                    cell.setCollapseArrow(md3SelectedCount() + "/" + (MD3_STYLE_COUNT - (BuiltInFeatures.headerRedesignsEnabled() ? 0 : 1)), !md3Expanded,
                             OpenExteraAppearanceActivity.this::toggleAllMd3StylesFromCell);
                     break;
                 }
@@ -1150,7 +1151,7 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
                                 AppearanceConfig.md3QrScanner.Bool(), false, true);
                     } else if (position == iosNavBarRow) {
                         cell.setText(getString(R.string.OEAppearanceIosNavigationBarStyle), "",
-                                AppearanceConfig.iosNavigationBarStyle.Bool(), true, true);
+                                AppearanceConfig.iosNavigationBarStyle.Bool(), iosChatHeaderRow >= 0, true);
                     } else if (position == iosChatHeaderRow) {
                         cell.setText(getString(R.string.OEAppearanceIosChatHeader), "",
                                 AppearanceConfig.iosChatHeader.Bool(), false, true);
@@ -1315,7 +1316,7 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
         if (AppearanceConfig.newLoadingStyle.Bool()) n++;
         if (isMd3(NaConfig.INSTANCE.getSliderStyle().Int())) n++;
         if (isMd3Switch(NaConfig.INSTANCE.getSwitchStyle().Int())) n++;
-        if (AppearanceConfig.newChatHeaderStyle.Bool()) n++;
+        if (AppearanceConfig.newChatHeaderStyle()) n++;
         if (AppearanceConfig.newNavigationBarStyle.Bool()) n++;
         if (AppearanceConfig.m3ListItems.Bool()) n++;
         if (AppearanceConfig.md3Player.Bool()) n++;
@@ -1354,14 +1355,14 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
     private int iosSelectedCount() {
         int n = 0;
         if (AppearanceConfig.iosNavigationBarStyle.Bool()) n++;
-        if (AppearanceConfig.iosChatHeader.Bool()) n++;
+        if (AppearanceConfig.iosChatHeader()) n++;
         return n;
     }
 
     private void toggleAllIosStyles() {
         boolean enable = iosSelectedCount() == 0;
         AppearanceConfig.iosNavigationBarStyle.setConfigBool(enable);
-        AppearanceConfig.iosChatHeader.setConfigBool(enable);
+        if (BuiltInFeatures.headerRedesignsEnabled()) AppearanceConfig.iosChatHeader.setConfigBool(enable);
         if (enable) {
             AppearanceConfig.newNavigationBarStyle.setConfigBool(false);
         }
@@ -1372,7 +1373,7 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
     private void toggleAllMd3Styles() {
         boolean enable = md3SelectedCount() == 0;
         AppearanceConfig.newLoadingStyle.setConfigBool(enable);
-        AppearanceConfig.newChatHeaderStyle.setConfigBool(enable);
+        if (BuiltInFeatures.headerRedesignsEnabled()) AppearanceConfig.newChatHeaderStyle.setConfigBool(enable);
         AppearanceConfig.newNavigationBarStyle.setConfigBool(enable);
         AppearanceConfig.m3ListItems.setConfigBool(enable);
         AppearanceConfig.md3Player.setConfigBool(enable);

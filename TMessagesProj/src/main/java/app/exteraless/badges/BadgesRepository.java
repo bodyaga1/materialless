@@ -94,6 +94,11 @@ public final class BadgesRepository {
         }
     }
 
+    public static boolean isAvailableBadge(Badge badge) {
+        SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
+        return seal == null || seal.kind.isAvailable();
+    }
+
     public static final class Entry {
         public final long id;
         public final ArrayList<Badge> badges;
@@ -275,7 +280,11 @@ public final class BadgesRepository {
     public synchronized ArrayList<Entry> adminRecipients() {
         ensureStarted();
         TreeMap<Long, Entry> display = new TreeMap<>();
-        for (Entry entry : list()) display.put(entry.id, entry);
+        for (Entry entry : list()) {
+            ArrayList<Badge> visible = new ArrayList<>(entry.badges);
+            visible.removeIf(badge -> !isAvailableBadge(badge));
+            if (!visible.isEmpty()) display.put(entry.id, new Entry(entry.id, visible));
+        }
         for (long id : NewYearClaims.owners()) {
             SupporterBadge tree = campaignTree(id);
             if (tree == null) continue;
@@ -306,7 +315,7 @@ public final class BadgesRepository {
         for (Badge b : e == null ? Collections.<Badge>emptyList() : e.badges) {
             if (SupporterBadge.reserved(b.documentId, b.text)) {
                 SupporterBadge supporter = SupporterBadge.parse(b.documentId, b.text);
-                if (supporter != null && supporter.equals(verifiedSupporter(id, supporter.kind))
+                if (supporter != null && supporter.kind.isAvailable() && supporter.equals(verifiedSupporter(id, supporter.kind))
                         && !(SealTransferProof.configured() && SealTransferProof.transferable(supporter))) {
                     result.add(new BadgeDTO(supporter.kind.displayId, supporter.caption()));
                     hasTree |= supporter.kind == SupporterBadge.Kind.TREE;
@@ -320,7 +329,7 @@ public final class BadgesRepository {
             if (tree != null) result.add(new BadgeDTO(tree.kind.displayId, tree.caption()));
         }
         SealTransferProof proof = transferProof();
-        if (SealTransferProof.configured()) for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
+        if (SealTransferProof.configured()) for (SupporterBadge.Kind kind : SupporterBadge.Kind.availableKinds()) {
             if (!SealTransferProof.transferable(kind)) continue;
             SupporterBadge seal = transferredCollectible(id, kind, proof);
             if (seal != null) result.add(new BadgeDTO(seal.kind.displayId, seal.caption()));
@@ -347,6 +356,7 @@ public final class BadgesRepository {
     }
 
     private SupporterBadge collectibleOf(long id, SupporterBadge.Kind kind, SealTransferProof proof) {
+        if (!kind.isAvailable()) return null;
         SupporterBadge verified = verifiedSupporter(id, kind);
         if (SealTransferProof.configured() && SealTransferProof.transferable(kind)
                 && (verified == null || verified.number != 0)) return transferredCollectible(id, kind, proof);
@@ -435,7 +445,7 @@ public final class BadgesRepository {
         initialize();
         SealTransferProof proof = transferProof();
         ArrayList<SupporterBadge> result = new ArrayList<>();
-        for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
+        for (SupporterBadge.Kind kind : SupporterBadge.Kind.availableKinds()) {
             SupporterBadge badge = collectibleOf(id, kind, proof);
             if (badge != null) result.add(badge);
         }
@@ -579,7 +589,7 @@ public final class BadgesRepository {
     public synchronized SealGrantStatus checkSealGrant(long id, SupporterBadge.Kind kind, int number, int account) {
         initialize();
         if (!BadgesConfig.canPublishClientAccess() || !validClientUserId(id)) return SealGrantStatus.NOT_AUTHORIZED;
-        if (kind == null || number < 0 || number > 999999999) return SealGrantStatus.INVALID;
+        if (kind == null || !kind.isAvailable() || number < 0 || number > 999999999) return SealGrantStatus.INVALID;
         if (number == 0 && (account < 0 || account >= org.telegram.messenger.UserConfig.MAX_ACCOUNT_COUNT
                 || org.telegram.messenger.UserConfig.getInstance(account).getClientUserId() != id)) return SealGrantStatus.ZERO_RESERVED;
         if (NewYearClaims.configured() && kind == SupporterBadge.Kind.TREE
@@ -620,7 +630,7 @@ public final class BadgesRepository {
     public synchronized boolean grantAllSeals(long id, java.util.List<SupporterBadge> selected, int account,
                                                boolean pioneerEvidenceVerified) {
         initialize();
-        if (selected == null || selected.isEmpty() || selected.size() > SupporterBadge.Kind.values().length) return false;
+        if (selected == null || selected.isEmpty() || selected.size() > SupporterBadge.Kind.availableKinds().length) return false;
         EnumSet<SupporterBadge.Kind> kinds = EnumSet.noneOf(SupporterBadge.Kind.class);
         Entry old = entries.get(id);
         int slots = legacyBadgeCount(old);
@@ -813,7 +823,9 @@ public final class BadgesRepository {
 
     public synchronized boolean removeBadge(Entry shown, int index) {
         if (!matches(shown) || index < 0 || index >= shown.badges.size()) return false;
-        removeBadge(shown.id, index);
+        Badge badge = shown.badges.get(index);
+        if (!canRemoveBadge(shown.id, badge)) return false;
+        removeBadgeInternal(shown.id, index);
         return true;
     }
 
@@ -840,11 +852,29 @@ public final class BadgesRepository {
         return Collections.unmodifiableList(result);
     }
 
+    /** A single seal is revocable only when the exact signed grant is still
+     * held by its original recipient, just like the bulk action. */
+    public synchronized SupporterBadge revocableSeal(Entry shown, int index) {
+        if (shown == null || index < 0 || index >= shown.badges.size()) return null;
+        Badge badge = shown.badges.get(index);
+        SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
+        return seal != null && revocableSeals(shown).contains(seal) ? seal : null;
+    }
+
+    public synchronized boolean removeSingleSeal(Entry shown, int index, SupporterBadge confirmed) {
+        if (confirmed == null || !confirmed.equals(revocableSeal(shown, index))) return false;
+        removeBadgeInternal(shown.id, index);
+        return true;
+    }
+
     /** The confirmed snapshot must match exactly, including transfer ownership. */
     public synchronized boolean removeAllSeals(Entry shown, List<SupporterBadge> confirmed) {
         if (confirmed == null || confirmed.isEmpty() || !revocableSeals(shown).equals(confirmed)) return false;
         ArrayList<Badge> remaining = new ArrayList<>(shown.badges);
-        remaining.removeIf(badge -> confirmed.contains(SupporterBadge.parse(badge.documentId, badge.text)));
+        remaining.removeIf(badge -> {
+            SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
+            return seal != null && confirmed.contains(seal);
+        });
         replaceAfterBulkRemoval(shown.id, remaining);
         return true;
     }
@@ -901,14 +931,24 @@ public final class BadgesRepository {
         edited();
     }
 
+    private boolean canRemoveBadge(long userId, Badge badge) {
+        SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
+        return !SealTransferProof.configured() || seal == null || !SealTransferProof.transferable(seal)
+                || seal.equals(collectibleOf(userId, seal.kind, transferProof()));
+    }
+
     public synchronized void removeBadge(long userId, int index) {
         if (isInternalRecord(userId)) return;
         initialize();
         Entry old = entries.get(userId);
-        if (old == null || index < 0 || index >= old.badges.size()) {
+        if (old == null || index < 0 || index >= old.badges.size() || !canRemoveBadge(userId, old.badges.get(index))) {
             return;
         }
-        ArrayList<Badge> list = new ArrayList<>(old.badges);
+        removeBadgeInternal(userId, index);
+    }
+
+    private void removeBadgeInternal(long userId, int index) {
+        ArrayList<Badge> list = new ArrayList<>(entries.get(userId).badges);
         list.remove(index);
         if (list.isEmpty()) {
             entries.remove(userId);

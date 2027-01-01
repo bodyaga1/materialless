@@ -433,3 +433,33 @@ test("orbit-enabled public pages fit the Android 64KiB response limit", async ()
     assert.deepEqual(last.showcases, [{telegram_user_id:4500000000000061, rows:2, captions:eight, hidden:false,orbit:false,orbit_captions:eight}]);
     assert.equal(last.after, null);
 });
+
+
+test("link requests reject oversized and malformed input before database access; tokens are never cacheable", async () => {
+    const { sqlite, DB } = await setup();
+    const env = { DB };
+    function link(path, body) {
+        return worker.fetch(new Request("https://worker.test/v1/link/" + path, { method: "POST", body }), env);
+    }
+    for (const [path, body] of [["start", "{"], ["finish", "{}"], ["start", JSON.stringify({telegram_user_id: 1, junk: "x".repeat(5000)})],
+        ["finish", JSON.stringify({secret: "x".repeat(5000)})]]) {
+        assert.equal((await link(path, body)).status, 400);
+    }
+    sqlite.exec("CREATE TABLE link_requests(code TEXT, secret_hash TEXT, telegram_user_id INTEGER, expires_at INTEGER, confirmed INTEGER DEFAULT 0)");
+    sqlite.exec("ALTER TABLE sessions ADD COLUMN created_at INTEGER");
+    const start = await link("start", JSON.stringify({telegram_user_id: 1}));
+    assert.equal(start.status, 200);
+    assert.equal(start.headers.get("Cache-Control"), "no-store");
+    const request = await start.json();
+    assert.equal((await link("finish", JSON.stringify({secret: request.secret}))).status, 409);
+    sqlite.prepare("UPDATE link_requests SET confirmed=1 WHERE code=?").run(request.code);
+    const finish = await link("finish", JSON.stringify({secret: request.secret}));
+    assert.equal(finish.status, 200);
+    assert.equal(finish.headers.get("Cache-Control"), "no-store");
+    const { token } = await finish.json();
+    assert.equal((await link("finish", JSON.stringify({secret: request.secret}))).status, 409);
+    const caps = authorization => worker.fetch(new Request("https://worker.test/v1/me/capabilities", {headers:{Authorization:authorization}}), env);
+    assert.equal((await caps(token)).status, 401);
+    assert.equal((await caps("Bearer " + token)).status, 200);
+    assert.equal((await caps("Bearer " + "x".repeat(1024))).status, 401);
+});

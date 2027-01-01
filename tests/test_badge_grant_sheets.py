@@ -22,13 +22,13 @@ def test_both_grant_entry_points_use_themed_numeric_sheet_and_preserve_explicit_
     assert "openSealPicker(f, context, account, operator, id)" in show
     picker = java_block(SOURCE, "private static void openSealPicker(")
     assert "if (!sameGrantContext(f, context, account, operator, id)) return;" in picker
-    assert "for (SupporterBadge.Kind kind : SupporterBadge.Kind.values())" in picker
+    assert "for (SupporterBadge.Kind kind : SupporterBadge.Kind.availableKinds())" in picker
     assert "if (kind == SupporterBadge.Kind.TREE && NewYearClaims.configured() && operator != id) continue;" in picker
     assert "openSealPrompt(f, context, account, operator, id, kind)" in picker
     assert "SupporterSealDrawable.thumbnail(context, kind)" in picker
     assert "sheet.addSelectablePreviewAction(SupporterSheet.kindName(kind), preview," in picker
     assert "preview.setFilterBitmap(true)" in picker
-    typed_rows = java_block(picker, "for (SupporterBadge.Kind kind : SupporterBadge.Kind.values())")
+    typed_rows = java_block(picker, "for (SupporterBadge.Kind kind : SupporterBadge.Kind.availableKinds())")
     assert "R.drawable.msg_gift_premium" not in typed_rows and "R.drawable.msg_emoji_gem" not in typed_rows
     route = java_block(SOURCE, "private static void openSealPrompt(")
     assert "if (!sameGrantContext(f, context, account, operator, id)) return;" in route
@@ -252,13 +252,13 @@ def test_two_choice_menu_routes_every_kind_and_rechecks_original_account(tmp_pat
                 check(new ArrayList<>(f.sheet.items.keySet()).equals(List.of("Выдать бейдж","Выдать печать")));
                 f.sheet.items.get("Выдать бейдж").run();
                 check(ordinary==1 && target==99);
-                for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
+                for (SupporterBadge.Kind kind : SupporterBadge.Kind.availableKinds()) {
                     show(f,99);
                     f.sheet.items.get("Выдать печать").run();
-                    check(f.sheet.items.size()==SupporterBadge.Kind.values().length+2);
+                    check(f.sheet.items.size()==SupporterBadge.Kind.availableKinds().length+2);
                     check(f.sheet.scrolling && !f.sheet.selectedAction.enabled);
-                    check(f.sheet.checks.size()==SupporterBadge.Kind.values().length);
-                    check(f.sheet.previews.size()==SupporterBadge.Kind.values().length);
+                    check(f.sheet.checks.size()==SupporterBadge.Kind.availableKinds().length);
+                    check(f.sheet.previews.size()==SupporterBadge.Kind.availableKinds().length);
                     f.sheet.items.get("Выдать все печати").run();
                     check(bulk>0 && target==99);
                     check(f.sheet.previews.get(kind.name()).kind==kind && f.sheet.previews.get(kind.name()).filtered);
@@ -346,7 +346,9 @@ def test_preview_layout_preserves_alignment_callbacks_and_native_color():
     assert "ARTWORK[index]" not in thumb and "BACKSIDE" not in thumb
     textures = java_block(seal, "private static int resource(")
     sources = re.findall(r"case (\w+) -> back \? R.drawable.\w+ : R.drawable.(\w+);", textures)
-    assert len(sources) == 11 and len(set(name for _, name in sources)) == len(sources)
+    assert len(sources) == 15 and len(set(name for _, name in sources)) == len(sources)
+    sources = [(kind, name) for kind, name in sources if kind not in {"END_CRYSTAL", "TOTEM", "SKIPPY", "GOLDEN_APPLE"}]
+    assert len(sources) == 11
     resources = ROOT.parent / "res/drawable-nodpi"
     hashes = set()
     import hashlib

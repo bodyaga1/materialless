@@ -17,6 +17,8 @@ import xyz.nextalone.nagram.NaConfig;
 public class SaveExclusionPopupWrapper {
 
     private final long chatId;
+    private final int account;
+    private final org.telegram.messenger.UserConfig.AccountSession owner;
     private final boolean edits;
     private final ActionBarMenuSubItem defaultItem;
     private final ActionBarMenuSubItem exclusionItem;
@@ -27,6 +29,8 @@ public class SaveExclusionPopupWrapper {
         windowLayout = new ActionBarPopupWindow.ActionBarPopupWindowLayout(context, 0, resourcesProvider, ActionBarPopupWindow.ActionBarPopupWindowLayout.FLAG_USE_SWIPEBACK);
         windowLayout.setFitItems(true);
         this.chatId = chatId;
+        this.account = fragment.getCurrentAccount();
+        this.owner = org.telegram.messenger.UserConfig.getInstance(account).getAccountSession();
         this.edits = edits;
         boolean onlySelected = (edits ? NaConfig.INSTANCE.getSaveEditedExceptionsMode() : NaConfig.INSTANCE.getSaveDeletedExceptionsMode()).Int() == 1;
 
@@ -51,14 +55,15 @@ public class SaveExclusionPopupWrapper {
     }
 
     private boolean isMarked() {
-        return edits ? AyuSavePreferences.getSaveEditedExclusion(chatId) : AyuSavePreferences.getSaveDeletedExclusion(chatId);
+        return edits ? AyuSavePreferences.getSaveEditedExclusion(account, chatId) : AyuSavePreferences.getSaveDeletedExclusion(account, chatId);
     }
 
     private void setMarked(boolean marked) {
+        if (!org.telegram.messenger.UserConfig.getInstance(account).matchesAccountSession(owner)) return;
         if (edits) {
-            AyuSavePreferences.setSaveEditedExclusion(chatId, marked);
+            AyuSavePreferences.setSaveEditedExclusion(account, chatId, marked);
         } else {
-            AyuSavePreferences.setSaveDeletedExclusion(chatId, marked);
+            AyuSavePreferences.setSaveDeletedExclusion(account, chatId, marked);
         }
     }
 

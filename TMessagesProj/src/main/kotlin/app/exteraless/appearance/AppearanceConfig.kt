@@ -368,6 +368,9 @@ object AppearanceConfig {
         addConfig("OEPlayerLrclibAllowed", ConfigItem.configTypeBool, false)
 
     @JvmField
+    val playerOnlineArtwork = addConfig("OEPlayerOnlineArtwork", ConfigItem.configTypeBool, false)
+
+    @JvmField
     val playerCoverStyle = addConfig("OEPlayerCoverStyle", ConfigItem.configTypeInt, 0)
 
     @JvmField

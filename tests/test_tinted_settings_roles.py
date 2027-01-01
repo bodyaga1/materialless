@@ -24,7 +24,7 @@ def test_tinted_rows_use_readable_ink(tmp_path, role):
     settings = settings.replace("app.exteraless.settingslist.", "")
     sheet = (JAVA / "app/exteraless/settingslist/ExpressiveActionSheet.java").read_text()
     methods = java_block(sheet, "private void addAction(CharSequence title, int icon, int style, Runnable action, boolean defer)")
-    for marker in ("private int actionFill(", "private int actionInk("):
+    for marker in ("private int actionFill(", "private int actionInk(", "private void refreshActionSurfaces("):
         if marker in sheet:
             methods += "\n" + java_block(sheet, marker)
     methods = methods.replace("android.graphics.drawable.", "")
@@ -100,6 +100,11 @@ class TintedInkProbe {
         static Drawable ripple(Drawable d,int color){d.ripple=color;return d;}
         PALETTE
     }
+    static class PressMorph {static class Surface {
+        static Drawable grouped(View item,int fill,int ink,float pressed,float... radii){
+            Drawable d=new Drawable(fill); d.ripple=ink; return d;
+        }
+    }}
     static class PorterDuff {enum Mode {SRC_IN}}
     static class TypedValue {static final int COMPLEX_UNIT_SP=0;}
     static class Typeface {static final Object DEFAULT_BOLD=new Object();}

@@ -275,7 +275,7 @@ public final class ExpressiveSettings {
                 if (generation == avatarPaletteGeneration && avatarView.isAttachedToWindow()) applyColors();
             });
         });
-        avatarView.observeImage(receiver -> syncAvatarPalette(), avatarPalette::clear);
+        avatarView.observeImage(receiver -> syncAvatarPalette(), avatarPalette::suspend);
         avatarView.setContentDescription(LocaleController.getString(R.string.SetProfilePhoto));
         avatarView.setOnClickListener(v -> actions.openAvatarMenu());
         avatarView.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> profilePattern.invalidate());
@@ -322,6 +322,8 @@ public final class ExpressiveSettings {
 
         buttons = new LinearLayout(context);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setClipChildren(false);
+        column.setClipChildren(false);
         column.addView(buttons, ll(ViewGroup.LayoutParams.MATCH_PARENT, dp(largeCards ? 52 : 48), 0, 0, 0, 0, 0));
 
         accountsButton = new LinearLayout(context);
@@ -453,7 +455,7 @@ public final class ExpressiveSettings {
 
     private void syncAvatarPalette() {
         // Settings card actions always follow the photo; the Studio option still controls its cover.
-        avatarPalette.update(avatarView.getImageReceiver(), avatarView.isAttachedToWindow());
+        if (avatarView.isAttachedToWindow()) avatarPalette.update(avatarView.getImageReceiver(), true);
     }
 
     private boolean useAvatarPalette() {
@@ -777,6 +779,10 @@ public final class ExpressiveSettings {
     public void setProfile(int account, TLRPC.User user, CharSequence subtitle, String version) {
         setTexts(UserObject.getUserName(user), subtitle, version);
         final long owner = user == null ? 0 : user.id;
+        if (profileAccount != account || profileOwner != owner) {
+            avatarPalette.clear();
+            syncAvatarPalette();
+        }
         profileAccount = account;
         profileOwner = owner;
 

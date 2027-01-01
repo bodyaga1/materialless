@@ -41,12 +41,14 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 
 import okhttp3.MediaType;
@@ -60,7 +62,17 @@ import xyz.nextalone.nagram.NaConfig;
 
 public class TranscribeHelper {
     private static final Gson gson = new Gson();
-    private static final ExecutorService executorService = Executors.newCachedThreadPool();
+    private static final long MAX_CLOUD_AUDIO_BYTES = 32L * 1024 * 1024;
+    private static final ExecutorService executorService = new ThreadPoolExecutor(1, 2, 30, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(8));
+
+    private static void submitCloud(Runnable task, BiConsumer<String, Exception> callback) {
+        try {
+            executorService.execute(task);
+        } catch (RejectedExecutionException error) {
+            callback.accept(null, new IOException("Too many pending transcriptions", error));
+        }
+    }
     public static final int TRANSCRIBE_AUTO = 0;
     // public static final int TRANSCRIBE_PREMIUM = 1;
     public static final int TRANSCRIBE_WORKERSAI = 2;
@@ -399,7 +411,10 @@ public class TranscribeHelper {
                     var bufferInfo = new MediaCodec.BufferInfo();
                     var buffer = ByteBuffer.allocate(65536);
                     int size;
+                    long audioBytes = 0;
                     while ((size = extractor.readSampleData(buffer, 0)) >= 0) {
+                        audioBytes += size;
+                        if (audioBytes > MAX_CLOUD_AUDIO_BYTES) throw new IOException("Audio is too large for cloud transcription");
                         bufferInfo.offset = 0;
                         bufferInfo.size = size;
                         bufferInfo.presentationTimeUs = extractor.getSampleTime();
@@ -420,15 +435,23 @@ public class TranscribeHelper {
         }
     }
 
-    private static byte[] readAudio(String path, boolean video) throws IOException {
-        if (!video) return Files.readAllBytes(new File(path).toPath());
+    private static File checkedAudioFile(File audio) throws IOException {
+        if (!audio.isFile() || audio.length() <= 0) throw new IOException("Audio file is empty or unavailable");
+        if (audio.length() > MAX_CLOUD_AUDIO_BYTES) throw new IOException("Audio is too large for cloud transcription");
+        return audio;
+    }
+
+    private static File prepareAudio(String path, boolean video) throws IOException {
+        if (!video) return checkedAudioFile(new File(path));
         File audio = File.createTempFile("transcribe-", ".m4a", AndroidUtilities.getCacheDir());
+        boolean ready = false;
         try {
             extractAudio(path, audio.getAbsolutePath());
-            if (audio.length() == 0) throw new IOException("Empty audio track");
-            return Files.readAllBytes(audio.toPath());
+            checkedAudioFile(audio);
+            ready = true;
+            return audio;
         } finally {
-            audio.delete();
+            if (!ready) audio.delete();
         }
     }
 
@@ -507,36 +530,31 @@ public class TranscribeHelper {
                     getString(R.string.TranscribeSetupCredentials)));
             return;
         }
-        executorService.submit(() -> {
-            byte[] audioBytes;
+        submitCloud(() -> {
+            File audio = null;
             try {
-                audioBytes = readAudio(path, video);
-            } catch (IOException | RuntimeException e) {
-                callback.accept(null, e);
-                return;
-            }
-            String base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP);
-            String jsonBody = "{\"audio\":\"" + base64Audio + "\"}";
-
-            var client = getOkHttpClient();
-            var request = new Request.Builder()
-                    .url("https://api.cloudflare.com/client/v4/accounts/" + NaConfig.INSTANCE.getTranscribeProviderCfAccountID().String() + "/ai/run/@cf/openai/whisper-large-v3-turbo")
-                    .header("Authorization", "Bearer " + NaConfig.INSTANCE.getTranscribeProviderCfApiToken().String())
-                    .header("Content-Type", "application/json")
-                    .post(RequestBody.create(jsonBody, MediaType.get("application/json")));
-            try (var response = client.newCall(request.build()).execute()) {
-                var body = response.body().string();
-                var whisperResponse = gson.fromJson(body, WhisperResponse.class);
-                if (whisperResponse.success && whisperResponse.result != null) {
-                    callback.accept(whisperResponse.result.text, null);
-                } else {
-                    var errors = whisperResponse.errors;
-                    callback.accept(null, new Exception(errors.size() == 1 ? errors.get(0).message : errors.toString()));
+                audio = prepareAudio(path, video);
+                var client = getOkHttpClient();
+                var request = new Request.Builder()
+                        .url("https://api.cloudflare.com/client/v4/accounts/" + NaConfig.INSTANCE.getTranscribeProviderCfAccountID().String() + "/ai/run/@cf/openai/whisper-large-v3-turbo")
+                        .header("Authorization", "Bearer " + NaConfig.INSTANCE.getTranscribeProviderCfApiToken().String())
+                        .header("Content-Type", "application/json")
+                        .post(withAudio("{\"audio\":\"\"}", "\"audio\":\"\"", audio));
+                try (var response = client.newCall(request.build()).execute()) {
+                    var whisperResponse = gson.fromJson(response.body().string(), WhisperResponse.class);
+                    if (whisperResponse != null && Boolean.TRUE.equals(whisperResponse.success) && whisperResponse.result != null) {
+                        callback.accept(whisperResponse.result.text, null);
+                    } else {
+                        var errors = whisperResponse == null ? null : whisperResponse.errors;
+                        callback.accept(null, new IOException(errors == null ? "Cloud transcription failed" : errors.toString()));
+                    }
                 }
             } catch (Exception e) {
                 callback.accept(null, e);
+            } finally {
+                if (video && audio != null) audio.delete();
             }
-        });
+        }, callback);
     }
 
     private static void requestGeminiAi(String path, boolean video, BiConsumer<String, Exception> callback) {
@@ -552,11 +570,11 @@ public class TranscribeHelper {
         String customPrompt = NaConfig.INSTANCE.getTranscribeProviderGeminiPrompt().String();
         final String finalApiKey = apiKey;
         final String finalPrompt = customPrompt.isEmpty() ? GEMINI_PROMPT : customPrompt;
-        executorService.submit(() -> {
+        submitCloud(() -> {
+            File audio = null;
             try {
-                byte[] audioBytes = readAudio(path, video);
-                String base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP);
-                GeminiRequest.InlineData inlineData = new GeminiRequest.InlineData(video ? "audio/m4a" : "audio/ogg", base64Audio);
+                audio = prepareAudio(path, video);
+                GeminiRequest.InlineData inlineData = new GeminiRequest.InlineData(video ? "audio/m4a" : "audio/ogg", "");
                 GeminiRequest.Part audioPart = new GeminiRequest.Part(null, inlineData);
                 GeminiRequest.Part textPart = new GeminiRequest.Part(finalPrompt, null);
                 GeminiRequest.Content content = new GeminiRequest.Content(List.of(textPart, audioPart));
@@ -564,7 +582,7 @@ public class TranscribeHelper {
                 String jsonRequest = gson.toJson(geminiRequest);
 
                 OkHttpClient client = getOkHttpClient();
-                RequestBody requestBody = RequestBody.create(jsonRequest, HttpClient.MEDIA_TYPE_JSON);
+                RequestBody requestBody = withAudio(jsonRequest, audio);
                 Request request = new Request.Builder()
                         .url(String.format(GEMINI_API_ENDPOINT, finalApiKey))
                         .post(requestBody)
@@ -605,13 +623,19 @@ public class TranscribeHelper {
             } catch (Exception e) {
                 FileLog.e("Gemini transcription error", e);
                 callback.accept(null, e);
+            } finally {
+                if (video && audio != null) audio.delete();
             }
-        });
+        }, callback);
     }
 
     private static RequestBody withAudio(String json, File wav) throws IOException {
-        // The empty data string is generated by Gson. No audio or prompt is interpolated into JSON.
-        String field = "\"data\":\"\"";
+        return withAudio(json, "\"data\":\"\"", wav);
+    }
+
+    private static RequestBody withAudio(String json, String field, File wav) throws IOException {
+        checkedAudioFile(wav);
+        // Only the empty generated data field is replaced with Base64 from a bounded file.
         int index = json.indexOf(field);
         if (index < 0) throw new IOException("Missing audio field");
         int split = index + field.length() - 1;
@@ -648,11 +672,11 @@ public class TranscribeHelper {
         final String finalPrompt = TextUtils.isEmpty(customPrompt) ? OPENAI_COMPATIBLE_DEFAULT_PROMPT : customPrompt;
         final String endpointUrl = apiBaseUrl.trim().replaceAll("(/chat/completions)?/*$", "") + "/chat/completions";
 
-        executorService.submit(() -> {
+        submitCloud(() -> {
             File wav = null;
             try {
                 wav = File.createTempFile("transcribe-", ".wav", AndroidUtilities.getCacheDir());
-                app.exteraless.speech.AudioPcmDecoder.decodeWav(path, wav);
+                app.exteraless.speech.AudioPcmDecoder.decodeWav(path, wav, MAX_CLOUD_AUDIO_BYTES);
 
                 List<String> modalities = null;
                 if (model.toLowerCase().startsWith("gpt")) {
@@ -704,7 +728,7 @@ public class TranscribeHelper {
             } finally {
                 if (wav != null) wav.delete();
             }
-        });
+        }, callback);
     }
 
     private static OpenAiChatRequest.Message getUserMessage(String base64Audio, String audioFormatForApi, String finalPrompt) {

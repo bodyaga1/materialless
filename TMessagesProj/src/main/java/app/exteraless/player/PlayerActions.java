@@ -199,6 +199,10 @@ public final class PlayerActions {
     }
 
     public static void forward(LaunchActivity activity, MessageObject messageObject) {
+        forward(activity, messageObject, MediaController.getInstance().currentSavedMusicList);
+    }
+
+    public static void forward(LaunchActivity activity, MessageObject messageObject, MessagesController.SavedMusicList savedMusicList) {
         int account = messageObject.currentAccount;
         ensureAccount(activity, account);
         Bundle args = new Bundle();
@@ -206,6 +210,9 @@ public final class PlayerActions {
         args.putInt("dialogsType", DialogsActivity.DIALOGS_TYPE_FORWARD);
         args.putBoolean("canSelectTopics", true);
         DialogsActivity fragment = new DialogsActivity(args);
+        final boolean defaultNotify = silent();
+        fragment.notify = defaultNotify;
+        final UserConfig.AccountSession session = UserConfig.getInstance(account).getAccountSession();
         final ArrayList<MessageObject> messages;
         final TLRPC.TL_document document;
         if (messageObject.getId() < 0) {
@@ -220,17 +227,35 @@ public final class PlayerActions {
             document = null;
         }
         fragment.setDelegate((fragment1, dids, message, param, notify, scheduleDate, scheduleRepeatPeriod, topicsFragment) -> {
+            if (dids.isEmpty() || !UserConfig.getInstance(account).matchesAccountSession(session)) return false;
             long self = UserConfig.getInstance(account).getClientUserId();
-            if (dids.size() > 1 || dids.get(0).dialogId == self || message != null || messages == null) {
+            if (dids.size() > 1 || dids.get(0).dialogId == self || message != null || messages == null || scheduleDate != 0 || notify != defaultNotify) {
+                // Resolve all selected topics before sending any messages, so missing topic
+                // metadata cannot send a private reply into the general chat by accident.
+                ArrayList<MessageObject> topicReplies = new ArrayList<>();
+                for (MessagesStorage.TopicKey key : dids) {
+                    MessageObject reply = null;
+                    if (key.topicId != 0) {
+                        TLRPC.TL_forumTopic topic = MessagesController.getInstance(account).getTopicsController().findTopic(-key.dialogId, key.topicId);
+                        if (topic == null || topic.topicStartMessage == null) {
+                            BulletinFactory.of(fragment1).createErrorBulletin(LocaleController.getString(R.string.ErrorOccurred)).show();
+                            return false;
+                        }
+                        reply = new MessageObject(account, topic.topicStartMessage, false, false);
+                        reply.isTopicMainMessage = true;
+                    }
+                    topicReplies.add(reply);
+                }
                 for (int a = 0; a < dids.size(); a++) {
                     long did = dids.get(a).dialogId;
-                    if (message != null) {
-                        SendMessagesHelper.getInstance(account).sendMessage(SendMessagesHelper.SendMessageParams.of(message.toString(), did, null, null, null, true, null, null, null, silent(), 0, 0, null, false));
+                    MessageObject reply = topicReplies.get(a);
+                    if (!TextUtils.isEmpty(message)) {
+                        SendMessagesHelper.getInstance(account).sendMessage(SendMessagesHelper.SendMessageParams.of(message.toString(), did, reply, reply, null, true, null, null, null, notify, scheduleDate, scheduleRepeatPeriod, null, false));
                     }
                     if (messages != null) {
-                        SendMessagesHelper.getInstance(account).sendMessage(messages, did, false, false, silent(), 0, 0);
+                        SendMessagesHelper.getInstance(account).sendMessage(messages, did, ChatActivity.noForwardQuote, ChatActivity.noForwardCaption, notify, scheduleDate, scheduleRepeatPeriod, reply, -1, 0, 0, null);
                     } else {
-                        SendMessagesHelper.getInstance(account).sendMessage(SendMessagesHelper.SendMessageParams.of(document, null, messageObject.messageOwner.attachPath, did, null, null, null, null, null, null, notify && silent(), scheduleDate, 0, 0, MediaController.getInstance().currentSavedMusicList, null, false, false));
+                        SendMessagesHelper.getInstance(account).sendMessage(SendMessagesHelper.SendMessageParams.of(document, null, messageObject.messageOwner.attachPath, did, reply, reply, null, null, null, null, notify, scheduleDate, scheduleRepeatPeriod, 0, savedMusicList, null, false, false));
                     }
                 }
                 fragment1.finishFragment();

@@ -22,7 +22,11 @@ public final class ResponseAlert {
                                  Utilities.Callback2<String, String> onInsert) {
         BaseFragment target = fragment != null ? fragment : LaunchActivity.getSafeLastFragment();
         Context context = target != null ? target.getParentActivity() : null;
-        if (context == null) {
+        if (context == null || noforwards ||
+                (target instanceof org.telegram.ui.ChatActivity
+                 && (((org.telegram.ui.ChatActivity) target).isSecretChat()
+                  || org.telegram.messenger.MessagesController.getInstance(target.getCurrentAccount())
+                     .isPeerNoForwards(((org.telegram.ui.ChatActivity) target).getDialogId())))) {
             return;
         }
         Theme.ResourcesProvider provider = resourcesProvider != null
@@ -32,7 +36,7 @@ public final class ResponseAlert {
         Utilities.Callback<String> insertCallback = insert
                 ? response -> onInsert.run(prompt, response) : null;
         AiResponseSheet.show(context, provider, prompt, insert, insertCallback,
-                null, AiConfig.getSaveHistory(), null, null, client);
+                null, true, null, null, client, target.getCurrentAccount());
     }
 
     public static void showAlert(BaseFragment fragment, Client client, String prompt,

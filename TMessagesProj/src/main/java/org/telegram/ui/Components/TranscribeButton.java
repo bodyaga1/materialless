@@ -825,6 +825,9 @@ public class TranscribeButton {
         if (messageObject == null || messageObject.messageOwner == null || !messageObject.isSent()) {
             return;
         }
+        if (!retry && (isSecret(messageObject) || messageObject.isEphemeral()
+                || messageObject.isVoiceOnce() || messageObject.isRoundOnce() || messageObject.messageOwner.noforwards
+                || MessagesController.getInstance(messageObject.currentAccount).isPeerNoForwards(messageObject.getDialogId()))) return;
         if (!retry && messageObject.messageOwner.voiceTranscriptionLocal && !messageObject.messageOwner.voiceTranscriptionFinal) {
             return;
         }
@@ -893,7 +896,7 @@ public class TranscribeButton {
 
         String textToTranslate = MessageHelper.getMessagePlainText(messageObject, null);
         locale = locale != null ? locale : TranslatorKt.getCode2Locale(NekoConfig.translateToLang.String());
-        Translator.translate(locale, textToTranslate, LlmConfig.isLLMTranslatorAvailable() ? Translator.providerLLMTranslator : 0, new Translator.Companion.TranslateCallBack() {
+        Translator.translateForAccount(account, locale, textToTranslate, NekoConfig.translationProvider.Int(), new Translator.Companion.TranslateCallBack() {
             @Override
             public void onSuccess(@NonNull String translatedText) {
                 if (transcribeOperationsById == null) {

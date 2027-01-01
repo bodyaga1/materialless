@@ -342,6 +342,41 @@ class BadgesRepositoryTest {
             assert repo.get(-2).documentId == 31;
             return;
         }
+        if (scenario.equals("experimental-seals-disabled")) {
+            var date = java.time.LocalDate.parse("2026-12-30");
+            var entries = new TreeMap<Long, BadgesRepository.Entry>();
+            var original = new ArrayList<BadgesRepository.Badge>();
+            var supporter = new SupporterBadge(1, date);
+            original.add(new BadgesRepository.Badge(0, supporter.caption()));
+            for (var kind : SupporterBadge.Kind.values()) if (kind.isModelCollectible()) {
+                original.add(new BadgesRepository.Badge(0, new SupporterBadge(kind, 1, date).caption()));
+            }
+            entries.put(15L, new BadgesRepository.Entry(15, original));
+            var snapshot = Class.forName("app.exteraless.badges.BadgesRepository$Snapshot");
+            var ctor = snapshot.getDeclaredConstructor(String.class, long.class, int.class, boolean.class, TreeMap.class);
+            ctor.setAccessible(true);
+            var install = BadgesRepository.class.getDeclaredMethod("install", snapshot);
+            install.setAccessible(true);
+            install.invoke(repo, ctor.newInstance(base, 200L, 5, true, entries));
+            var owner = BadgesConfig.class.getDeclaredField("officialSigningKey");
+            owner.setAccessible(true); owner.set(null, true);
+            BadgesConfig.setRepo("bodyaga1/materialless-badges");
+            org.telegram.messenger.UserConfig.clientUserId = 15;
+            assert repo.get(15).badges.size() == 5;
+            assert repo.collectionOf(15).equals(List.of(supporter));
+            assert repo.badgesOf(15).size() == 1;
+            assert repo.adminRecipients().get(0).badges.size() == 1;
+            assert repo.revocableSeals(repo.get(15)).equals(List.of(supporter));
+            for (var kind : SupporterBadge.Kind.values()) if (kind.isModelCollectible()) {
+                assert repo.collectibleOf(15, kind.displayId) == null;
+                assert repo.nextFreeSealNumber(kind) == 2;
+                assert repo.checkSealGrant(16, kind, 2, 0) == BadgesRepository.SealGrantStatus.INVALID;
+                assert !repo.grantSupporter(16, new SupporterBadge(kind, 2, date), 0);
+                assert !repo.grantAllSeals(16, List.of(new SupporterBadge(kind, 2, date)), 0, true);
+            }
+            assert repo.pendingRevision() == -1 && repo.get(15).badges.size() == 5;
+            return;
+        }
         if (scenario.equals("bulk-seal-grant")) {
             var date = java.time.LocalDate.parse("2026-12-30");
             var support = new SupporterBadge(1, date);
@@ -448,17 +483,26 @@ class BadgesRepositoryTest {
             var confirmed = repo.revocableSeals(shown);
             assert confirmed.equals(List.of(seal, silver));
             assert repo.pendingRevision() == -1;
+            assert repo.revocableSeal(shown, 0) == null;
+            assert repo.revocableSeal(shown, 1).equals(seal);
+            assert !repo.removeSingleSeal(shown, 1, silver);
+            assert !repo.removeSingleSeal(shown, 0, seal);
             assert !repo.removeAllSeals(shown, List.of(seal));
             assert !repo.removeAllSeals(shown, List.of());
             assert repo.pendingRevision() == -1;
             assert repo.removeAllOrdinaryBadges(shown);
             assert repo.get(12).badges.size() == 2;
             assert !repo.removeAllSeals(shown, confirmed);
+            assert !repo.removeSingleSeal(shown, 1, seal); // stale row index
             var current = repo.get(12);
             assert repo.addBadge(12, 102, "new ordinary");
             assert !repo.removeAllSeals(current, confirmed);
             current = repo.get(12);
-            assert repo.removeAllSeals(current, confirmed);
+            assert repo.removeSingleSeal(current, 0, seal);
+            assert repo.get(12).badges.size() == 2;
+            assert !repo.removeSingleSeal(current, 1, silver); // snapshot stale
+            current = repo.get(12);
+            assert repo.removeAllSeals(current, List.of(silver));
             assert repo.get(12).badges.size() == 1;
             assert repo.get(12).text.equals("new ordinary");
             assert !repo.removeAllSeals(current, confirmed);
@@ -889,7 +933,7 @@ class BadgesRepositoryTest {
                 assert badge.label().equals("#0000");
                 assert badge.equals(SupporterBadge.parse(0, badge.caption()));
                 assert !repo.addBadge(16, 0, badge.caption());
-                assert repo.grantSupporter(15, badge, 0);
+                assert repo.grantSupporter(15, badge, 0) == badge.kind.isAvailable();
                 assert !repo.grantSupporter(16, badge);
                 assert !repo.grantSupporter(15, new SupporterBadge(badge.kind, 1, date));
             }
@@ -898,7 +942,7 @@ class BadgesRepositoryTest {
             assert !repo.grantSupporter(17, silverOne, 0);
             assert !repo.grantSupporter(16, all.get(9), 0);
             assert repo.removeBadge(repo.get(16), 0);
-            assert repo.get(15).badges.size() == 15;
+            assert repo.get(15).badges.size() == 11;
             assert BadgesRepository.legacyBadgeCount(repo.get(15)) == 3;
             assert repo.collectionOf(15).isEmpty(); // unpublished draft is not proof
             repo.setClientAccessDenied(15, true);
@@ -909,7 +953,12 @@ class BadgesRepositoryTest {
             entriesField.setAccessible(true);
             var buildSigned = BadgesRepository.class.getDeclaredMethod("buildSigned", publicationClass, long.class);
             buildSigned.setAccessible(true);
-            String json = (String) buildSigned.invoke(null, publicationCtor.newInstance(entriesField.get(repo), 1L, null), 200L);
+            // Simulate records already issued by the previous beta; no new model grant is allowed.
+            var historical = (TreeMap<Long, BadgesRepository.Entry>) entriesField.get(repo);
+            var prior = new ArrayList<>(repo.get(15).badges);
+            for (SupporterBadge badge : all.subList(11, 15)) prior.add(new BadgesRepository.Badge(0, badge.caption()));
+            historical.put(15L, new BadgesRepository.Entry(15, prior));
+            String json = (String) buildSigned.invoke(null, publicationCtor.newInstance(historical, 1L, null), 200L);
             JSONObject root = new JSONObject(json);
             JSONArray rows = root.getJSONArray("users");
             long pioneerRow = Long.MIN_VALUE + 3 * (1L << 52) + 15;
@@ -974,7 +1023,7 @@ class BadgesRepositoryTest {
             install.invoke(repo, snapshot);
             assert repo.collectibleOf(15, pioneer.kind.displayId) == null; // local signature insufficient
             install.invoke(repo, ctor.newInstance(json, 201L, 15, true, merged));
-            assert repo.collectionOf(15).equals(all);
+            assert repo.collectionOf(15).equals(all.subList(0, 11));
             assert repo.profileCollectionOf(15).size() == 3;
             assert repo.isClientAccessDenied(15);
             assert repo.list().stream().noneMatch(entry -> entry.id == pioneerRow);
@@ -1237,6 +1286,13 @@ class BadgesRepositoryTest {
             assert initialProof!=null;
             current.set(null,verifiedCtor.newInstance(initialProof,SystemClock.elapsedRealtime()+60_000));
             assert orbit.equals(repo.collectibleOf(10,orbit.kind.displayId)) && guitar.equals(repo.collectibleOf(10,guitar.kind.displayId));
+            var ownerKey = BadgesConfig.class.getDeclaredField("officialSigningKey");
+            ownerKey.setAccessible(true);
+            ownerKey.set(null, true);
+            BadgesConfig.setRepo("bodyaga1/materialless-badges");
+            var originalEntry = repo.get(10);
+            assert repo.revocableSeal(originalEntry, 0).equals(orbit);
+            assert repo.revocableSeal(originalEntry, 1).equals(guitar);
 
             JSONObject movedOrbit=new JSONObject().put("origin",10L).put("caption",orbit.caption()).put("holder",11L).put("sequence",1).put("invalidated",0);
             JSONObject movedGuitar=new JSONObject().put("origin",10L).put("caption",guitar.caption()).put("holder",12L).put("sequence",1).put("invalidated",0);
@@ -1280,6 +1336,14 @@ class BadgesRepositoryTest {
             assert repo.displayBadgesOf(11).get(0).getDocumentId()==orbit.kind.displayId;
             assert repo.profileBadgesOf(12).get(0).getDocumentId()==guitar.kind.displayId;
             assert repo.badgesOf(10).stream().noneMatch(b->b.getDocumentId()==orbit.kind.displayId || b.getDocumentId()==guitar.kind.displayId);
+            // An ownership change after the acknowledgement but before the
+            // action must prevent BOTH single revoke and legacy direct editing.
+            assert repo.revocableSeal(originalEntry, 0) == null;
+            assert !repo.removeSingleSeal(originalEntry, 0, orbit);
+            assert !repo.removeBadge(originalEntry, 1);
+            repo.removeBadge(10, 0);
+            assert repo.get(10).badges.size() == source.size();
+            assert orbit.equals(repo.collectibleOf(11,orbit.kind.displayId));
             // Expired or mismatched proof hides ALL transferable seals, never
             // falling back to an old original owner.
             current.set(null,verifiedCtor.newInstance(movedProof,SystemClock.elapsedRealtime()-1));

@@ -907,6 +907,11 @@ public final class SharedLocalPremium {
         requestForAccount(account, "/v1/reactions/" + peer, body, true, result);
     }
 
+    private static boolean sameRequestSession(int account, long userId, String token) {
+        return UserConfig.getInstance(account).getClientUserId() == userId
+                && token != null && !token.isEmpty() && token.equals(prefs().getString("token_" + userId, ""));
+    }
+
     private static void requestForAccount(int account, String path, JSONObject body, boolean authenticated, GiftResult result) {
         long userId = UserConfig.getInstance(account).getClientUserId();
         String token = authenticated ? prefs().getString("token_" + userId, "") : null;
@@ -921,7 +926,7 @@ public final class SharedLocalPremium {
             JSONObject data = null;
             String error = null;
             try {
-                if (authenticated && UserConfig.getInstance(account).getClientUserId() != userId) {
+                if (authenticated && !sameRequestSession(account, userId, token)) {
                     // Local cancellation is not a service authentication failure.
                     AndroidUtilities.runOnUIThread(() -> result.done(null, "unauthorized"));
                     return;
@@ -931,6 +936,10 @@ public final class SharedLocalPremium {
                 } catch (IOException firstFailure) {
                     // Operation IDs let a retry recover an acknowledged write whose response was lost.
                     if (body == null || firstFailure instanceof HttpError) throw firstFailure;
+                    if (authenticated && !sameRequestSession(account, userId, token)) {
+                        AndroidUtilities.runOnUIThread(() -> result.done(null, "unauthorized"));
+                        return;
+                    }
                     data = request("POST", path, token, body, 0);
                 }
             } catch (HttpError failure) {
@@ -941,7 +950,10 @@ public final class SharedLocalPremium {
             }
             JSONObject response = data;
             String failure = error;
-            AndroidUtilities.runOnUIThread(() -> result.done(response, failure));
+            AndroidUtilities.runOnUIThread(() -> {
+                if (authenticated && !sameRequestSession(account, userId, token)) result.done(null, "unauthorized");
+                else result.done(response, failure);
+            });
         });
     }
 

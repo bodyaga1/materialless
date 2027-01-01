@@ -197,7 +197,7 @@ public class ChatAttachAlertRichLayout extends ChatAttachAlert.AttachAlertLayout
             if (edit == null) return;
             final TL_iv.RichMessage rich = edit.extractRichMessage();
             if (rich == null || rich.blocks.isEmpty()) return;
-            new AIEditorAlert(getContext(), resourcesProvider)
+            new AIEditorAlert(getContext(), currentAccount, resourcesProvider)
                 .setText(rich)
                 .setOnUseRich(edit::replaceWith)
                 .show();

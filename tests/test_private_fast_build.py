@@ -51,5 +51,57 @@ def test_reusable_closed_branch_writes_gradle_cache_and_keeps_signing_verificati
     assert "certificate SHA-256 digest:" in verify["run"] and 'test "$actual" = "$expected"' in verify["run"]
     assert "versionCode='${VERSION_CODE}'" in verify["run"]
     assert "versionName='${VERSION_BASE}${VERSION_SUFFIX}-${GITHUB_SHA:0:7}'" in verify["run"]
-    assert "steps.release.outputs.publish == 'true'" in steps["Publish GitHub Release"]["if"]
+    publish_steps = {step.get("name"): step for step in workflow["jobs"]["publish"]["steps"]}
+    assert "steps.release.outputs.publish == 'true'" in publish_steps["Publish GitHub Release"]["if"]
     assert "minifyEnabled = true" in GRADLE
+
+
+def test_release_credentials_are_gated_and_publication_has_separate_permissions(tmp_path):
+    import os
+    import subprocess
+    import yaml
+    workflow = yaml.safe_load(WORKFLOW)
+    build = workflow["jobs"]["build"]
+    assert build["needs"] == "release_smoke"
+    assert build["permissions"]["contents"] == "read"
+    assert workflow["jobs"]["release_smoke"]["permissions"]["contents"] == "read"
+    gate = next(step["run"] for step in workflow["jobs"]["release_smoke"]["steps"]
+                if step.get("name") == "Run release and updater smoke tests")
+    for test in ("forwarding_target_safety", "user_info_save", "media_stability_regressions",
+                 "feed_lifecycle", "active_install_stats_client", "privacy_boundaries", "infra_lifecycle"):
+        assert f"tests/test_{test}.py" in gate
+    publish = workflow["jobs"]["publish"]
+    assert publish["needs"] == "build"
+    assert publish["permissions"] == {"contents": "write", "actions": "read"}
+    assert "needs.build.outputs.publish == 'true'" in publish["if"]
+    assert "github.repository == 'bodyaga1/materialless'" in publish["if"]
+    steps = {step.get("name"): step for step in build["steps"]}
+    policy = steps["Authorize production signing"]
+    assert "github.repository == 'bodyaga1/materialless'" in policy["env"]["TRUSTED_RELEASE"]
+    assert "github.event_name == 'push' || github.event_name == 'workflow_dispatch'" in policy["env"]["TRUSTED_RELEASE"]
+    assert "refs/heads/closed-beta/polish-20270101-17" in policy["env"]["TRUSTED_PRIVATE"]
+    assert steps["Restore signing key"]["if"] == "${{ steps.signing.outputs.required == 'true' }}"
+    assert steps["Release Build"]["env"]["LOCAL_PROPERTIES"] == "${{ steps.signing.outputs.required == 'true' && secrets.LOCAL_PROPERTIES || '' }}"
+    assert "release.keystore" in steps["Remove signing key"]["run"]
+    # Evaluate the real shell policy with synthetic boolean inputs; do not touch secrets.
+    for release, private, do_publish, code, required in [
+        ("false", "false", "false", 0, "false"),
+        ("false", "false", "true", 1, None),
+        ("true", "false", "true", 0, "true"),
+        ("true", "false", "false", 0, "false"),
+        ("false", "true", "false", 0, "true"),
+        ("false", "true", "true", 1, None),
+    ]:
+        out = tmp_path / "policy-output"
+        out.write_text("")
+        result = subprocess.run(["bash", "-c", policy["run"]], env={
+            **os.environ, "GITHUB_OUTPUT": str(out), "PUBLISH": do_publish,
+            "TRUSTED_RELEASE": release, "TRUSTED_PRIVATE": private,
+        }, capture_output=True, text=True)
+        assert result.returncode == code
+        assert out.read_text() == (f"required={required}\n" if required else "")
+    # Preview builds have no release signing credentials at all.
+    for name in ("pr.yml", "canary.yml", "staging.yml"):
+        text = (ROOT / ".github/workflows" / name).read_text()
+        assert "secrets.LOCAL_PROPERTIES" not in text
+        assert "secrets.RELEASE_KEYSTORE" not in text

@@ -3970,7 +3970,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     private void markReadOnInteraction(int messageId, TLRPC.InputPeer peer) {
         // --- Ghost Mode ---
         if (messageId != 0 && NekoConfig.markReadAfterSend.Bool() && !NekoConfig.sendReadMessagePackets.Bool()) {
-            if (!AyuGhostPreferences.getGhostModeReadExclusion(AyuGhostUtils.getDialogId(peer))) {
+            if (!AyuGhostPreferences.getGhostModeReadExclusion(currentAccount, AyuGhostUtils.getDialogId(peer))) {
                 AyuGhostUtils.markReadOnServer(currentAccount, messageId, peer, false);
             }
         }

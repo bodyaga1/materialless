@@ -22,7 +22,7 @@ def test_only_successful_same_account_navigation_invokes_quote_transfer():
     assert "onHideFieldPanelRunnable" not in chat
     assert "new CharSequence[]{draftMessage}" in save
     assert "replyMessage.messageOwner" in save
-    assert select.index("crossAccount || dids.size() != 1") < select.index("new ChatActivity(args)")
+    assert select.index("fragment.getCurrentAccount() != currentAccount") < select.index("dids.size() != 1") < select.index("new ChatActivity(args)")
     assert select.index("crossChatQuoteNeedsTopic(target)") < select.index("hasStoredCrossChatQuoteDraft(target)") < select.index("new ChatActivity(args)")
     unscoped = select[select.index("crossChatQuoteNeedsTopic(target)"):select.index("hasStoredCrossChatQuoteDraft(target)")]
     assert "return false;" in unscoped

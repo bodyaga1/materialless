@@ -79,7 +79,15 @@ public class ApplicationLoader {public static final android.content.Context appl
         "org/telegram/messenger/UserConfig.java": """
 package org.telegram.messenger;
 public class UserConfig {
-    public static UserConfig getInstance(int account) {return new UserConfig();}
+    public static int selectedAccount = 0;
+    private static final UserConfig[] users = {new UserConfig(101), new UserConfig(202)};
+    public static final class AccountSession { public final long userId; AccountSession(long id){userId=id;} }
+    private AccountSession session;
+    private UserConfig(long id){session=new AccountSession(id);}
+    public static UserConfig getInstance(int account) {return users[account];}
+    public AccountSession getAccountSession(){return session;}
+    public boolean matchesAccountSession(AccountSession expected){return expected==session;}
+    public void renew(){session=new AccountSession(session.userId);}
     public boolean isPremium() {return false;}
 }
 """,
@@ -102,7 +110,7 @@ public class FileLog {public static void e(String message, Exception e) {throw n
 
 @pytest.mark.parametrize("scenario", [
     "remove-inactive", "remove-active", "remove-missing", "legacy-selection", "default-edit",
-    "null-entries", "model", "message", "reserved-name", "legacy-role", "rename-conflict",
+    "null-entries", "history-privacy", "endpoint-privacy", "model", "message", "reserved-name", "legacy-role", "rename-conflict",
     "rename-selected", "rename-suggested", "edit-same-name", "missing-role", "store", "switch", "duplicate",
     "destroy", "recycle", "finish", "cancel-duplicate",
     "pick-model", "pick-switch", "pick-edit", "pick-destroy", "pick-removed",

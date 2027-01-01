@@ -11,7 +11,7 @@ WORKFLOW = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
 
 
 def steps():
-    return yaml.safe_load(WORKFLOW)['jobs']['build']['steps']
+    return yaml.safe_load(WORKFLOW)['jobs']['publish']['steps']
 
 
 def telegram_step():

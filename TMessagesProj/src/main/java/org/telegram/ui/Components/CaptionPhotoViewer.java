@@ -142,7 +142,7 @@ public class CaptionPhotoViewer extends CaptionContainerView {
         aiButton.setScaleY(0.6f);
         aiButton.setOnClickListener(v -> {
             MessagesController.getGlobalMainSettings().edit().putInt("aihintshown", 3).apply();
-            new AIEditorAlert(getContext(), new DarkThemeResourceProvider())
+            new AIEditorAlert(getContext(), currentAccount, new DarkThemeResourceProvider())
                 .setText(editText.getText())
                 .setOnUse(text -> {
                     editText.setText(text);

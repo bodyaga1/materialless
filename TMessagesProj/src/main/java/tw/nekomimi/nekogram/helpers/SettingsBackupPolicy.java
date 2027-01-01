@@ -152,7 +152,10 @@ final class SettingsBackupPolicy {
             case "aiConfig": return AI_BOOL.contains(key) || AI_INT.contains(key) || AI_STRING.contains(key);
             case "nkmrcfg": // Existing config key/type registry further narrows this section.
                 String normalized = base.toLowerCase(Locale.ROOT);
-                return !normalized.startsWith("plugin_") && !normalized.startsWith("plugins")
+                // Owner-bound privacy exceptions contain peer and account identifiers.
+                // Keep them local; generic settings exports have no owner consent/scope.
+                return !normalized.startsWith("ayuscoped_")
+                        && !normalized.startsWith("plugin_") && !normalized.startsWith("plugins")
                         && !normalized.startsWith("watchdog_") && !normalized.startsWith("native_hooks_");
             default: return true; // Local themeconfig remains supported.
         }

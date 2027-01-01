@@ -661,6 +661,20 @@ public class SharedLocalPremiumIntegrationTest {
    putRelease.countDown();pump(()->completed[0]&&!SharedLocalPremium.busy(B));
    expect(original.equals(prefs.getString("token_"+A,"")),"local mismatch must not erase A's valid token");
    expect(count("POST","/v1/seals/showcases/me")==0,"no request after account switch");
+   // A queued seal mutation cannot use a revoked/replaced session, even if the
+   // account slot still points to the same Telegram user.
+   UserConfig.getInstance(0).setUser(A);
+   known(B,"token-B",false);
+   putStarted=new CountDownLatch(1);putRelease=new CountDownLatch(1);
+   SharedLocalPremium.activateAfterOptIn(1,ok->{});
+   expect(putStarted.await(3,TimeUnit.SECONDS),"block writes before credential replacement");
+   completed[0]=false;
+   SharedLocalPremium.selectSealShowcase(0,new JSONObject(),(data,error)->{
+    completed[0]=true;expect(data==null&&"unauthorized".equals(error),"session-change result");
+   });
+   known(A,"replacement-token-A",false);
+   putRelease.countDown();pump(()->completed[0]&&!SharedLocalPremium.busy(B));
+   expect(count("POST","/v1/seals/showcases/me")==0,"old token cannot send after rotation");
    // Actual dialog disclosure is bound to the exact session across click and the writes queue.
    UserConfig.getInstance(0).setUser(A);NekoConfig.localPremium.setConfigBool(true);known(A,"review-token-A",false);
    org.telegram.ui.ActionBar.BaseFragment fragment=new org.telegram.ui.ActionBar.BaseFragment();

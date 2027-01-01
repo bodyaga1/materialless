@@ -182,6 +182,9 @@
     <string name="OEChatsWidgetPlaceholderLoading">Загрузка…</string>
     <string name="OEChatsWidgetPlaceholderPreview">Предпросмотр отключён</string>
     <string name="EnableMarkdown">Включить Markdown</string>
+    <string name="OECrossAccountForwardUnavailable">Пересылка между аккаунтами временно недоступна. Выберите чат в этом аккаунте.</string>
+    <string name="OEForwardTargetUnavailable">Выбранный получатель недоступен. Выберите его заново.</string>
+    <string name="OEForwardCopyRepeatUnavailable">Повторная отправка копии сообщения пока не поддерживается.</string>
     <string name="OECrossAccountForwardDone">Переслано через %1$s</string>
     <string name="OECrossAccountForwardFailed">Не удалось переслать через %1$s: %2$s</string>
     <string name="OECrossAccountForwardNotDelivered">сообщения не дошли до другого аккаунта</string>

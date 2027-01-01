@@ -127,6 +127,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
     private Utilities.CallbackReturn<URLSpan, Boolean> onLinkPress;
     private boolean firstTranslation = true;
     private final boolean nekoProviders;
+    private final boolean protectedContent;
     private int sheetProvider = tw.nekomimi.nekogram.NekoConfig.translationProvider.Int();
 
     public TranslateAlert2(
@@ -135,7 +136,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
         CharSequence text, ArrayList<TLRPC.MessageEntity> entities,
         Theme.ResourcesProvider resourcesProvider
     ) {
-        this(context, org.telegram.messenger.UserConfig.selectedAccount, fromLanguage, toLanguage, text, entities, null, 0, false, null, resourcesProvider);
+        this(context, org.telegram.messenger.UserConfig.selectedAccount, fromLanguage, toLanguage, text, entities, null, 0, false, null, false, resourcesProvider);
     }
 
     private TranslateAlert2(
@@ -143,11 +144,13 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
         String fromLanguage, String toLanguage,
         CharSequence text, ArrayList<TLRPC.MessageEntity> entities, TLRPC.InputPeer peer, int messageId, boolean sum,
         TL_iv.RichMessage richMessage,
+        boolean protectedContent,
         Theme.ResourcesProvider resourcesProvider
     ) {
         super(context, false, resourcesProvider);
         this.currentAccount = currentAccount;
-        this.nekoProviders = !sum && richMessage == null && app.exteraless.chats.ChatsConfig.translateInSheet.Bool();
+        this.protectedContent = protectedContent;
+        this.nekoProviders = !protectedContent && !sum && richMessage == null && app.exteraless.chats.ChatsConfig.translateInSheet.Bool();
 
         backgroundPaddingLeft = 0;
 
@@ -331,13 +334,21 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
             aiReplacementCancel = null;
         }
 
-        if (nekoProviders && sheetProvider != tw.nekomimi.nekogram.translate.Translator.providerTelegram) {
+        if (protectedContent && reqPeer == null) {
+            AndroidUtilities.runOnUIThread(() -> {
+                if (translationRequest != providerRequest || isDismissed()) return;
+                dismiss();
+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_ERROR, LocaleController.getString(R.string.TranslationFailedAlert2));
+            });
+            return;
+        }
+        if (!protectedContent && nekoProviders && sheetProvider != tw.nekomimi.nekogram.translate.Translator.providerTelegram) {
             translateWithProvider(translationRequest);
             return;
         }
 
         final String method = MessagesController.getInstance(currentAccount).config.translationsManualEnabled.get();
-        if ("alternative".equalsIgnoreCase(method)) {
+        if (!protectedContent && "alternative".equalsIgnoreCase(method)) {
             translateAlt();
             return;
         }/* else if ("system".equalsIgnoreCase(method)) {
@@ -405,7 +416,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
                 }
                 reqId = null;
                 aiReplacementCancel = null;
-                if (err != null && "TRANSLATIONS_DISABLED_ALT".equalsIgnoreCase(err.text)) {
+                if (!protectedContent && err != null && "TRANSLATIONS_DISABLED_ALT".equalsIgnoreCase(err.text)) {
                     translateAlt();
                 } else if (res != null) {
                     firstTranslation = false;
@@ -424,24 +435,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
                     adapter.updateMainView(textViewContainer);
                 }
             };
-            if (app.exteraless.ai.TelegramAiReplacement.replacesSummaries(currentAccount)) {
-                aiReplacementCancel = app.exteraless.ai.TelegramAiReplacement.translate(textWithEntities.text, lang, res -> onResult.run(res, null), (code, message) -> {
-                    if (translationRequest != providerRequest || isDismissed()) {
-                        return;
-                    }
-                    aiReplacementCancel = null;
-                    if (firstTranslation) {
-                        dismiss();
-                        com.exteragram.messenger.ai.AiController.showErrorBulletin(org.telegram.ui.LaunchActivity.getSafeLastFragment(), code);
-                    } else {
-                        com.exteragram.messenger.ai.AiController.showErrorBulletin((FrameLayout) containerView, resourcesProvider, code);
-                        headerView.toLanguageTextView.setText(languageName(toLanguage = prevToLanguage));
-                        adapter.updateMainView(textViewContainer);
-                    }
-                });
-            } else {
-                reqId = ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, onResult);
-            }
+            reqId = ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, onResult);
             return;
         }
 
@@ -465,7 +459,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
                     return;
                 }
                 reqId = null;
-                if (err != null && "TRANSLATIONS_DISABLED_ALT".equalsIgnoreCase(err.text)) {
+                if (!protectedContent && err != null && "TRANSLATIONS_DISABLED_ALT".equalsIgnoreCase(err.text)) {
                     translateAlt();
                 } else if (res instanceof TLRPC.TL_messages_translateResult &&
                     !((TLRPC.TL_messages_translateResult) res).result.isEmpty() &&
@@ -1945,7 +1939,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
     }
 
     public static TranslateAlert2 showAlert(Context context, BaseFragment fragment, int currentAccount, TLRPC.InputPeer peer, int msgId, boolean sum, String fromLanguage, String toLanguage, CharSequence text, ArrayList<TLRPC.MessageEntity> entities, boolean noforwards, Utilities.CallbackReturn<URLSpan, Boolean> onLinkPress, Runnable onDismiss) {
-        TranslateAlert2 alert = new TranslateAlert2(context, currentAccount, fromLanguage, toLanguage, text, entities, peer, msgId, sum, null, null) {
+        TranslateAlert2 alert = new TranslateAlert2(context, currentAccount, fromLanguage, toLanguage, text, entities, peer, msgId, sum, null, noforwards, null) {
             @Override
             public void dismiss() {
                 super.dismiss();
@@ -1971,7 +1965,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
         if (context == null) {
             return null;
         }
-        TranslateAlert2 alert = new TranslateAlert2(context, currentAccount, fromLanguage, toLanguage, null, null, peer, msgId, false, richMessage, null) {
+        TranslateAlert2 alert = new TranslateAlert2(context, currentAccount, fromLanguage, toLanguage, null, null, peer, msgId, false, richMessage, noforwards, null) {
             @Override
             public void dismiss() {
                 super.dismiss();
@@ -1997,7 +1991,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
         if (context == null) {
             return null;
         }
-        TranslateAlert2 alert = new TranslateAlert2(context, currentAccount, fromLanguage, toLanguage, text, entities, null, 0, false, null, null) {
+        TranslateAlert2 alert = new TranslateAlert2(context, currentAccount, fromLanguage, toLanguage, text, entities, null, 0, false, null, noforwards, null) {
             @Override
             public void dismiss() {
                 super.dismiss();

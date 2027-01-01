@@ -1028,8 +1028,11 @@ public class BadgesAdminActivity extends BaseFragment {
         if (canAdd) {
             labels.add(tr("Добавить бейдж", "Add a badge"));
         }
+        final ArrayList<Integer> badgeIndexes = new ArrayList<>();
         for (int i = 0; i < e.badges.size(); i++) {
             BadgesRepository.Badge badge = e.badges.get(i);
+            if (!BadgesRepository.isAvailableBadge(badge)) continue;
+            badgeIndexes.add(i);
             labels.add(BadgePicker.entryLabel(badge, i));
         }
         final SupporterBadge campaign = BadgesRepository.INSTANCE.adminCampaignTree(e.id);
@@ -1055,7 +1058,7 @@ public class BadgesAdminActivity extends BaseFragment {
             } else if (which == revokeBadgesIndex) {
                 if (changed(BadgesRepository.INSTANCE.removeAllOrdinaryBadges(e))) publish(tr("Бейджи забраны", "Badges revoked"));
             } else {
-                showBadgeMenu(e, index);
+                showBadgeMenu(e, badgeIndexes.get(index));
             }
         });
     }
@@ -1075,9 +1078,7 @@ public class BadgesAdminActivity extends BaseFragment {
         final BadgesRepository.Badge badge = e.badges.get(index);
         if (app.exteraless.badges.SupporterBadge.reserved(badge.documentId, badge.text)) {
             BadgePicker.showActions(this, BadgePicker.entryLabel(badge, index), new CharSequence[]{tr("Забрать печать", "Revoke seal")}, which -> {
-                if (ready() && changed(BadgesRepository.INSTANCE.removeBadge(e, index))) {
-                    publish(tr("Печать забрана", "Seal revoked"));
-                }
+                if (ready()) BulkSealRevoke.showSingle(this, e, index);
             });
             return;
         }

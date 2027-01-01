@@ -20,6 +20,7 @@ public class TranslateController {
     static class TL_iv { static class RichMessage {} }
     static class TLRPC {
         static class Message {
+            boolean noforwards;
             String message = "original", voiceTranscription, translatedToLanguage, summary_from_language, originalLanguage;
             boolean voiceTranscriptionOpen, voiceTranscriptionFinal, summarizedOpen;
             TL_iv.RichMessage rich_message = new TL_iv.RichMessage();
@@ -58,7 +59,12 @@ public class TranslateController {
         static PollText fromPoll(TLRPC.TL_messageMediaPoll poll) { return new PollText(); }
         int length() { return 10; }
     }
+    static class DialogObject {static boolean isEncryptedDialog(long dialogId){return false;}}
     static class MessageObject {
+        static final int TYPE_PAID_MEDIA=-100;
+        boolean isEphemeral(){return false;}
+        boolean isVoiceOnce(){return false;}
+        boolean isRoundOnce(){return false;}
         static final int TYPE_ARTICLE = 2;
         int type;
         final long dialog;
@@ -105,7 +111,7 @@ public class TranslateController {
         static final List<Runnable> pending = new ArrayList<>();
         static final List<Integer> stopped = new ArrayList<>();
         static boolean replacesSummaries(int account) { return enabled; }
-        static Runnable summarize(String text, String language, Utilities.Callback<TLRPC.TL_textWithEntities> cb,
+        static Runnable summarize(int account, String text, String language, Utilities.Callback<TLRPC.TL_textWithEntities> cb,
                                   BiConsumer<Integer, String> fail) {
             int id = pending.size();
             pending.add(() -> cb.run(new TLRPC.TL_textWithEntities()));
@@ -113,6 +119,7 @@ public class TranslateController {
         }
     }
     static class MessagesController {
+        boolean isPeerNoForwards(long dialogId){return false;}
         static final HashMap<Integer, MessagesController> instances = new HashMap<>();
         static MessagesController getInstance(int account) { return instances.computeIfAbsent(account, k -> new MessagesController()); }
         static class ConfigString {

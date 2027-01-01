@@ -19,7 +19,6 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.EditTextBoldCursor;
 import org.telegram.ui.Components.LayoutHelper;
 
-import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.premium.SharedLocalPremium;
 import app.exteraless.settingslist.ExpressiveActionSheet;
 import app.exteraless.settingslist.ExpressiveStyle;
@@ -70,7 +69,7 @@ final class SealTransferUi {
         row.setPaddingRelative(dp(12), dp(12), dp(12), dp(12));
         int fill = ExpressiveStyle.mix(colors.surface, colors.primary, .09f);
         row.setBackground(action == null ? ExpressiveStyle.shape(fill, 24, 24)
-                : ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, 24, 24), colors.text));
+                : app.exteraless.appearance.PressMorph.Surface.flat(row, fill, colors.text, 13, 24));
 
         // Cached static artwork, not one particle renderer per inbox row.
         ImageView art = new ImageView(context);
@@ -98,7 +97,6 @@ final class SealTransferUi {
                 sheet.dismiss();
                 action.run();
             });
-            MaterialMotion.pressCard(row, false);
         }
         sheet.addContentView(row);
     }

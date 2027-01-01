@@ -83,6 +83,13 @@ public class Service implements Serializable {
         return copy;
     }
 
+    /** Freeze the configuration for dispatch without creating a new service identity. */
+    public Service snapshot() {
+        Service copy = copy();
+        copy.setId(getId());
+        return copy;
+    }
+
     public String getUrl() {
         return url;
     }
@@ -92,20 +99,42 @@ public class Service implements Serializable {
     }
 
     public static String normalizeUrl(String value) {
-        if (value == null) {
-            return null;
+        if (value == null || value.trim().isEmpty()) return "";
+        String candidate = value.trim();
+        if (!candidate.contains("://")) candidate = "https://" + candidate;
+        if (candidate.indexOf("://") != candidate.lastIndexOf("://")) return "";
+        try {
+            java.net.URI uri = new java.net.URI(candidate);
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            if (host == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null
+                    || uri.getRawFragment() != null || uri.getPort() > 65535) return "";
+            if ("https".equalsIgnoreCase(scheme)) return uri.toASCIIString();
+            // Plaintext is permitted only for explicitly typed local endpoints.
+            if ("http".equalsIgnoreCase(scheme) && isLocalHost(host)) return uri.toASCIIString();
+        } catch (java.net.URISyntaxException invalid) {
+            // Do not repair malformed input into another host.
         }
-        String trimmed = value.trim();
-        if (trimmed.isEmpty()) {
-            return trimmed;
+        return "";
+    }
+
+    private static boolean isLocalHost(String host) {
+        if ("localhost".equalsIgnoreCase(host) || "[::1]".equals(host) || "::1".equals(host)) return true;
+        String[] parts = host.split("\\.", -1);
+        if (parts.length != 4) return false;
+        int[] octets = new int[4];
+        try {
+            for (int i = 0; i < 4; i++) {
+                if (!parts[i].matches("0|[1-9][0-9]{0,2}")) return false;
+                octets[i] = Integer.parseInt(parts[i]);
+                if (octets[i] > 255) return false;
+            }
+        } catch (NumberFormatException invalid) {
+            return false;
         }
-        int separator = trimmed.lastIndexOf("://");
-        if (separator <= 0) {
-            return "https://" + trimmed;
-        }
-        String scheme = trimmed.substring(0, separator).toLowerCase(Locale.ROOT);
-        String rest = trimmed.substring(separator + 3);
-        return (scheme.endsWith("http") ? "http://" : "https://") + rest;
+        return octets[0] == 127 || octets[0] == 10 ||
+                octets[0] == 192 && octets[1] == 168 ||
+                octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31;
     }
 
     public String getModel() {

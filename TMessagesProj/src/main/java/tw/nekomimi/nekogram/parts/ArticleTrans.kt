@@ -114,7 +114,7 @@ fun ArticleViewer.doTransLATE() {
         updateTranslateButton(false)
         return
     }
-    state.job = AppScope.io.launch(Dispatchers.Main) {
+    state.job = AppScope.io.launch(Dispatchers.Main + Translator.captureAccount(currentAccount)) {
         val pending = texts.iterator()
         var failures = 0
         try {

@@ -111,3 +111,17 @@ def cloud_jvm(tmp_path_factory):
 def test_cloud_settings_integration(cloud_jvm, scenario):
     java, target = cloud_jvm
     subprocess.run([java, "-ea", "-cp", str(target), "CloudIntegrationAudit", scenario], check=True, timeout=20)
+
+
+def test_sync_date_placeholders_are_positional_in_all_translations():
+    import xml.etree.ElementTree as ET
+    res = ROOT / 'TMessagesProj/src/main/res'
+    localized = 0
+    for path in res.glob('values*/strings_neko.xml'):
+        value = ET.parse(path).find("string[@name='CloudConfigSyncDate']")
+        if value is not None:
+            text = ''.join(value.itertext())
+            assert text.count('%1$s') == text.count('%2$s') == 1, str(path)
+            assert '%s' not in text, str(path)
+            localized += 1
+    assert localized >= 2

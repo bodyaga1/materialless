@@ -10,7 +10,6 @@ import android.text.style.CharacterStyle;
 import android.text.style.URLSpan;
 import android.text.util.Linkify;
 import android.util.LongSparseArray;
-import android.util.SparseBooleanArray;
 
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
@@ -19,6 +18,7 @@ import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.MessagePreviewView;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 
 public class MessagePreviewParams {
 
@@ -36,7 +36,8 @@ public class MessagePreviewParams {
         public LongSparseArray<MessageObject.GroupedMessages> groupedMessagesMap = new LongSparseArray<>();
         public ArrayList<MessageObject> messages;
         public ArrayList<MessageObject> previewMessages = new ArrayList<>();
-        public SparseBooleanArray selectedIds = new SparseBooleanArray();
+        private final ForwardPreviewSelection selection = new ForwardPreviewSelection();
+        private final IdentityHashMap<MessageObject, ForwardPreviewSelection.Key> previewKeys = new IdentityHashMap<>();
         public ArrayList<TLRPC.PollAnswerVoters> pollChosenAnswers = new ArrayList<>();
         public boolean hasSpoilers;
         public boolean hasText;
@@ -49,21 +50,19 @@ public class MessagePreviewParams {
             this(out, type, singletonArrayList(message), newDialogId, null);
         }
 
-        public Messages(Boolean out, int type, ArrayList<MessageObject> messages, long newDialogId, SparseBooleanArray pastSelectedIds) {
+        public Messages(Boolean out, int type, ArrayList<MessageObject> messages, long newDialogId, Messages previous) {
             this.out = out;
             this.type = type;
             this.dialogId = newDialogId;
             this.messages = messages;
-            if (pastSelectedIds != null) {
-                selectedIds = pastSelectedIds;
-            }
             for (int i = 0; i < messages.size(); i++) {
                 MessageObject messageObject = messages.get(i);
-                if (type == 0 && pastSelectedIds == null) {
-                    selectedIds.put(messageObject.getId(), true);
-                }
-
                 MessageObject previewMessage = toPreviewMessage(messageObject, out, type);
+                if (type == 0) {
+                    ForwardPreviewSelection.Key key = forwardKey(messageObject);
+                    selection.add(key, previous == null ? null : previous.selection);
+                    previewKeys.put(previewMessage, key);
+                }
                 if (!hasSpoilers) {
                     for (TLRPC.MessageEntity e : previewMessage.messageOwner.entities) {
                         if (e instanceof TLRPC.TL_messageEntitySpoiler) {
@@ -112,6 +111,7 @@ public class MessagePreviewParams {
                     }
                 }
             }
+            selection.ensureNotEmpty();
             for (int i = 0; i < groupedMessagesMap.size(); i++) {
                 groupedMessagesMap.valueAt(i).calculate();
             }
@@ -128,12 +128,19 @@ public class MessagePreviewParams {
             }
         }
 
+        private ForwardPreviewSelection.Key forwardKey(MessageObject message) {
+            return new ForwardPreviewSelection.Key(message.currentAccount, message.getDialogId(), message.getId());
+        }
+
+        public boolean isPreviewSelected(MessageObject preview) { return selection.isSelected(previewKeys.get(preview)); }
+        public boolean togglePreviewSelection(MessageObject preview) { return selection.toggle(previewKeys.get(preview)); }
+        public int getSelectedCount() { return selection.count(); }
+
         public void getSelectedMessages(ArrayList<MessageObject> messagesToForward) {
             messagesToForward.clear();
             for (int i = 0; i < messages.size(); i++) {
                 MessageObject messageObject = messages.get(i);
-                int id = messageObject.getId();
-                if (selectedIds.get(id, false)) {
+                if (selection.isSelected(forwardKey(messageObject))) {
                     messagesToForward.add(messageObject);
                 }
             }
@@ -159,7 +166,7 @@ public class MessagePreviewParams {
                 }
             }
             if (replaced) {
-                return new Messages(out, type, messages, dialogId, null);
+                return new Messages(out, type, messages, dialogId, this);
             }
             return null;
         }
@@ -391,6 +398,7 @@ public class MessagePreviewParams {
     public void updateForward(ArrayList<MessageObject> forwardMessages, long dialogId) {
         hasCaption = false;
         hasSenders = false;
+        willSeeSenders = false;
         isSecret = DialogObject.isEncryptedDialog(dialogId);
         multipleUsers = false;
 
@@ -410,7 +418,7 @@ public class MessagePreviewParams {
                     }
                 }
             }
-            this.forwardMessages = new Messages(true, 0, forwardMessages, dialogId, this.forwardMessages != null ? this.forwardMessages.selectedIds : null);
+            this.forwardMessages = new Messages(true, 0, forwardMessages, dialogId, this.forwardMessages);
             if (this.forwardMessages.messages.isEmpty()) {
                 this.forwardMessages = null;
             }
@@ -443,7 +451,7 @@ public class MessagePreviewParams {
 
     public int getForwardedMessagesCount() {
         if (forwardMessages == null) return 0;
-        return forwardMessages.selectedIds.size();
+        return forwardMessages.getSelectedCount();
     }
 
     private MessageObject toPreviewMessage(MessageObject messageObject, Boolean out, final int msgtype) {
@@ -489,7 +497,8 @@ public class MessagePreviewParams {
             long clientUserId = UserConfig.getInstance(messageObject.currentAccount).getClientUserId();
             if (!isSecret) {
                 if (messageObject.messageOwner.fwd_from != null) {
-                    header = messageObject.messageOwner.fwd_from;
+                    // This preview may rewrite the sender for welcome messages.
+                    header = TLObject.deepCopy(messageObject.messageOwner.fwd_from, TLRPC.MessageFwdHeader::TLdeserialize);
                     if (!messageObject.isDice()) {
                         hasSenders = true;
                     } else {

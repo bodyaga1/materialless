@@ -11,8 +11,33 @@ public class UpdaterDownloadTest {
     static long archiveCode = 1348;
     static boolean betaAllowed = true;
     static long generation;
-    static class PackageInfo { String packageName, versionName; long code; PackageInfo(String p, String v, long c) {packageName=p;versionName=v;code=c;} }
-    static class PackageManager { PackageInfo getPackageArchiveInfo(String path,int flags) {return new PackageInfo(archivePackage, archiveVersion, archiveCode);} PackageInfo getPackageInfo(String p,int flags) {return new PackageInfo(p,"1.9.2",1348);} }
+    static class Build { static class VERSION {static int SDK_INT=37;} static class VERSION_CODES {static final int P=28;} }
+    record Signature(String certificate) {}
+    static Signature[] archiveSigners={new Signature("stable")};
+    static Signature[] installedSigners={new Signature("stable")};
+    static class SigningInfo {
+        Signature[] certs;
+        SigningInfo(Signature[] certs){this.certs=certs;}
+        Signature[] getApkContentsSigners(){return certs;}
+    }
+    static class PackageInfo {
+        String packageName, versionName; long code;
+        Signature[] signatures; SigningInfo signingInfo;
+        PackageInfo(String p, String v, long c, Signature[] certs) {
+            packageName=p;versionName=v;code=c;signatures=certs;
+            signingInfo=certs==null?null:new SigningInfo(certs);
+        }
+    }
+    static class PackageManager {
+        static final int GET_SIGNING_CERTIFICATES=1, GET_SIGNATURES=2;
+        PackageInfo getPackageArchiveInfo(String path,int flags) {
+            if(flags!=(Build.VERSION.SDK_INT>=28?GET_SIGNING_CERTIFICATES:GET_SIGNATURES))throw new AssertionError("Wrong APK certificate query");
+            return new PackageInfo(archivePackage, archiveVersion, archiveCode, archiveSigners);
+        }
+        PackageInfo getPackageInfo(String p,int flags) {
+            return new PackageInfo(p,"1.9.2",1348,installedSigners);
+        }
+    }
     static class PackageInfoCompat {static long getLongVersionCode(PackageInfo i) {return i.code;}}
     private record ChannelSelection(boolean beta, long generation) {}
     static ChannelSelection channelSelection(){return new ChannelSelection(betaAllowed,generation);}
@@ -227,6 +252,21 @@ public class UpdaterDownloadTest {
         rejectIncomplete(2,2);
         rejectIncomplete(4,4);
         rejectIncomplete(2,-1);
+        rejectIncomplete(3,Long.MAX_VALUE);
+        for (int sdk : new int[]{24,28,37}) {
+            Build.VERSION.SDK_INT=sdk;
+            archiveSigners=new Signature[]{new Signature("foreign")};
+            rejectArchiveOrStale(false,false,false,false);
+            archiveSigners=null;
+            rejectArchiveOrStale(false,false,false,false);
+            archiveSigners=new Signature[]{new Signature("stable")};
+            check(false);
+        }
+        installedSigners=new Signature[]{new Signature("stable"),new Signature("second")};
+        archiveSigners=new Signature[]{new Signature("second"),new Signature("stable")};
+        check(false);
+        archiveSigners=new Signature[]{new Signature("stable")};
+        rejectArchiveOrStale(false,false,false,false);
         System.out.println("Download cancellation: all checks passed");
     }
 }

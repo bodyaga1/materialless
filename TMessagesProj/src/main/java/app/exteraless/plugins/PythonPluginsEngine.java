@@ -391,10 +391,14 @@ public class PythonPluginsEngine extends com.exteragram.messenger.plugins.Python
         if (!started) {
             return "{\"ok\":false,\"error\":\"engine not started\"}";
         }
+        boolean gateReady = false;
         try {
-            PluginSinkGate.install();
+            gateReady = PluginSinkGate.install();
         } catch (Throwable t) {
             FileLog.e("PluginsEngine: sink gate install failed", t);
+        }
+        if (!gateReady && PluginTrustLevel.getLevel(plugin.id) != PluginTrustLevel.TRUSTED) {
+            return "{\"ok\":false,\"blockedByMode\":true,\"error\":\"Plugin security gate unavailable; restart required\"}";
         }
         PluginsWatchdog watchdog = PluginsController.getInstance().getWatchdog();
         // Загрузка — единственный заход, который пишется в маркер сразу.

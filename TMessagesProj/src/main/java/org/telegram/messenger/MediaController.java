@@ -5552,18 +5552,21 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     return super.delete();
                 }
             };
-            if (joinOpusFiles(prevFile.getAbsolutePath(), currentFile.getAbsolutePath(), newFile.getAbsolutePath())) {
-                currentFile.delete();
-                if (currentFile == recordingAudioFile) {
-                    recordingAudioFile = newFile;
-                }
-                currentFile = newFile;
+            if (!joinOpusFiles(prevFile.getAbsolutePath(), currentFile.getAbsolutePath(), newFile.getAbsolutePath())
+                    || !newFile.isFile() || newFile.length() == 0) {
+                // Both segments are still the user's recording. Never substitute the tail
+                // for the original draft or send an incomplete message on encoder failure.
+                newFile.delete();
+                return null;
             }
-            if (prevFile != null) {
-                prevFile.delete();
-                if (prevFile == recordingPrevAudioFile) {
-                    recordingPrevAudioFile = null;
-                }
+            currentFile.delete();
+            if (currentFile == recordingAudioFile) {
+                recordingAudioFile = newFile;
+            }
+            currentFile = newFile;
+            prevFile.delete();
+            if (prevFile == recordingPrevAudioFile) {
+                recordingPrevAudioFile = null;
             }
         }
         return currentFile;
@@ -5596,16 +5599,25 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 return super.delete();
             }
         };
+        final File original = recordingAudioFile;
         recordQueue.postRunnable(() -> {
-            if (cropOpusFile(recordingAudioFile.getAbsolutePath(), newFile.getAbsolutePath(), startMs, endMs)) {
-                if (recordingAudioFile != null) {
-                    recordingAudioFile.delete();
+            boolean trimmed = false;
+            try {
+                if (recordingAudioFile == original
+                        && cropOpusFile(original.getAbsolutePath(), newFile.getAbsolutePath(), startMs, endMs)
+                        && newFile.isFile() && newFile.length() > 0) {
+                    recordingAudioFile = newFile;
+                    recordTimeCount = endMs - startMs;
+                    original.delete();
+                    trimmed = true;
                 }
-                recordingAudioFile = newFile;
-                recordTimeCount = endMs - startMs;
-                if (done != null) {
-                    AndroidUtilities.runOnUIThread(done);
+            } finally {
+                if (!trimmed) {
+                    newFile.delete();
+                    AndroidUtilities.runOnUIThread(() -> android.widget.Toast.makeText(ApplicationLoader.applicationContext,
+                            LocaleController.getString(R.string.ErrorOccurred), android.widget.Toast.LENGTH_SHORT).show());
                 }
+                if (done != null) AndroidUtilities.runOnUIThread(done);
             }
         });
     }
@@ -5639,8 +5651,12 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 recordQueue.postRunnable(() -> {
                     stopRecord();
                     final TLRPC.TL_document audioToSend = recordingAudio;
-                    final File recordingAudioFileToSend = joinRecord(recordingPrevAudioFile, recordingAudioFile, audioToSend);
+                    final int account = recordingCurrentAccount;
+                    final int guid = recordingGuid;
+                    final File failedFile = recordingAudioFile;
+                    final File recordingAudioFileToSend = joinRecord(recordingPrevAudioFile, failedFile, audioToSend);
                     if (audioToSend == null || recordingAudioFileToSend == null) {
+                        notifyLegacyRecordingFailure(account, guid, failedFile);
                         return;
                     }
                     AndroidUtilities.runOnUIThread(() -> {
@@ -5931,11 +5947,31 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         ignoreOnPause = false;
     }
 
+    private void notifyLegacyRecordingFailure(int account, int guid, File failedFile) {
+        AndroidUtilities.runOnUIThread(() -> {
+            if (recordingGuid != guid || recordingCurrentAccount != account || audioRecorderV2Active
+                    || recordStartRunnable != null || audioRecorder != null
+                    || recordingAudioFile != null && recordingAudioFile != failedFile) return;
+            // Keep the existing saved draft and both source files; detach the failed
+            // operation before the UI can invoke its normal destructive Cancel path.
+            if (recordingAudioFile == failedFile && failedFile != null) {
+                audioRecorderPaused = false;
+                cleanRecording(false);
+            }
+            requestRecordAudioFocus(false);
+            NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.recordStartError, guid);
+            android.widget.Toast.makeText(ApplicationLoader.applicationContext,
+                    LocaleController.getString(R.string.ErrorOccurred), android.widget.Toast.LENGTH_SHORT).show();
+        });
+    }
+
     private void stopRecordingInternal(final int send, boolean notify, int scheduleDate, boolean once, long payStars) {
         if (send != 0 && recordingAudioFile != null) {
             final TLRPC.TL_document audioToSend = recordingAudio;
             final File recordingAudioFileToSend_ = recordingAudioFile;
             final File recordingPrevAudioFileToSend_ = recordingPrevAudioFile;
+            final int recordingAccount = recordingCurrentAccount;
+            final int failedRecordingGuid = recordingGuid;
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.d("stop recording internal filename " + (recordingAudioFile.getPath()));
             }
@@ -5946,6 +5982,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     if (BuildVars.LOGS_ENABLED) {
                         FileLog.d("stop recording recordingAudioFileToSend == null in queue");
                     }
+                    notifyLegacyRecordingFailure(recordingAccount, failedRecordingGuid, recordingAudioFileToSend_);
                     return;
                 }
                 if (BuildVars.LOGS_ENABLED) {

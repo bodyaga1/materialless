@@ -149,6 +149,9 @@ public class CameraXSession {
     private boolean isInitiated;
     private boolean isDualMode;
     private boolean isBinding;
+    private volatile boolean closed;
+    // Provider is process-wide. Only the current owner may unbind it. Main thread only.
+    private static CameraXSession bindingOwner;
     private boolean isTorchOn;
     private volatile int recordingFrameRate = 30;
 
@@ -159,7 +162,7 @@ public class CameraXSession {
 
     // ---- Создание и разбор ----
 
-    public void initCamera(Context context, boolean frontface, boolean dual, Runnable onReady) {
+    public void initCamera(Context context, boolean frontface, boolean dual, Runnable onReady, Runnable onFailure) {
         isFrontface = frontface;
         final ListenableFuture<ProcessCameraProvider> future;
         try {
@@ -167,16 +170,21 @@ public class CameraXSession {
         } catch (Throwable t) {
             FileLog.e(t);
             isInitiated = false;
+            if (!closed && onFailure != null) onFailure.run();
             return;
         }
         future.addListener(() -> {
             try {
                 provider = future.get();
-                if (lifecycle.getLifecycle().getCurrentState() == Lifecycle.State.DESTROYED) {
+                if (closed || lifecycle.getLifecycle().getCurrentState() == Lifecycle.State.DESTROYED) {
                     return;
                 }
                 isDualMode = dual && supportsConcurrentFrontBackPair();
                 rebindCamera();
+                if (!isInitiated) {
+                    if (onFailure != null) onFailure.run();
+                    return;
+                }
                 lifecycle.start();
                 if (onReady != null) {
                     onReady.run();
@@ -184,18 +192,21 @@ public class CameraXSession {
             } catch (Exception e) {
                 FileLog.e(e);
                 isInitiated = false;
+                if (!closed && onFailure != null) onFailure.run();
             }
         }, ContextCompat.getMainExecutor(context));
     }
 
     /** Закрытие может прилететь с потока камеры — уводим на UI, там живёт жизненный цикл. */
     public void closeCamera() {
+        closed = true;
         if (Looper.myLooper() != Looper.getMainLooper()) {
             AndroidUtilities.runOnUIThread(this::closeCamera);
             return;
         }
         try {
-            if (provider != null) {
+            if (provider != null && bindingOwner == this) {
+                bindingOwner = null;
                 provider.unbindAll();
             }
         } catch (Exception e) {
@@ -208,7 +219,7 @@ public class CameraXSession {
     }
 
     private void rebindCamera() {
-        if (provider == null
+        if (closed || provider == null
                 || lifecycle.getLifecycle().getCurrentState() == Lifecycle.State.DESTROYED
                 || isBinding) {
             return;
@@ -217,6 +228,7 @@ public class CameraXSession {
         recordingFrameRate = 30;
         clearCameraReferences();
         try {
+            bindingOwner = this;
             provider.unbindAll();
             if (isDualMode) {
                 bindDualUseCases();

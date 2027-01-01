@@ -177,3 +177,16 @@ def test_live_header_preview_is_reusable_theme_aware_and_draft_only():
     assert "blurMode == 2 ? pinBottom" in PICKER
     assert "AppearancePreviewScene.blurAvailable() && canvas.isHardwareAccelerated()" in PICKER
     assert "RenderEffect.createBlurEffect" in PICKER
+
+
+def test_original_header_hides_ineffective_legacy_header_switches_without_mutating_them():
+    source = (JAVA / 'app/exteraless/settings/OpenExteraAppearanceActivity.java').read_text()
+    rows = java_block(source, 'private void addAppearanceBasicsRows()')
+    assert 'BuiltInFeatures.headerRedesignsEnabled() ? addRow("md3ChatHeader") : -1' in rows
+    assert 'BuiltInFeatures.headerRedesignsEnabled() ? addRow("iosChatHeader") : -1' in rows
+    assert 'AppearanceConfig.newChatHeaderStyle()' in java_block(source, 'private int md3SelectedCount()')
+    assert 'AppearanceConfig.iosChatHeader()' in java_block(source, 'private int iosSelectedCount()')
+    assert 'if (BuiltInFeatures.headerRedesignsEnabled()) AppearanceConfig.newChatHeaderStyle.setConfigBool(enable);' in java_block(source, 'private void toggleAllMd3Styles()')
+    assert 'if (BuiltInFeatures.headerRedesignsEnabled()) AppearanceConfig.iosChatHeader.setConfigBool(enable);' in java_block(source, 'private void toggleAllIosStyles()')
+    assert 'MD3_STYLE_COUNT - (BuiltInFeatures.headerRedesignsEnabled() ? 0 : 1)' in source
+    assert 'IOS_STYLE_COUNT - (BuiltInFeatures.headerRedesignsEnabled() ? 0 : 1)' in source

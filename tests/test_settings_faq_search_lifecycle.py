@@ -184,6 +184,9 @@ def test_production_faq_load_and_search_lifecycle(tmp_path, scenario):
             UniversalRecyclerView searchBoundList;
             UniversalAdapter searchBoundAdapter;
             boolean pendingItemsUpdate,pendingItemsUpdateAnimated,settingsSearchOpen,settingsContentReady;
+            float settingsIdentityProgress; Object settingsIdentityNotch;
+            void dismissAccountsMenu(){}
+            void clearSettingsIdentityTitle(){}
             // SETTINGS_METHODS
             void beginView() {
                 disposeSettingsSearchView();

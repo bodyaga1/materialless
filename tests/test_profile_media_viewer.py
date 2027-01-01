@@ -12,7 +12,8 @@ def test_profile_viewer_geometry_and_route(tmp_path):
     rail = (UI / 'Components/GroupedPhotosListView.java').read_text()
     style = java_block(source, 'private void checkActionBarStyle()')
     draw = java_block(source, 'private void onDraw(Canvas canvas) {\n        Canvas realCanvas = canvas;')
-    assert 'useMaterialMediaHeader() || profilePlate' in style
+    assert 'profileHeaderPlate = profilePlate && app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled()' in style
+    assert 'mediaPlate = useMaterialMediaHeader() || profileHeaderPlate || sendPreviewPlate' in style
     assert 'setMaterialProfileStyle(profilePlate, thumbnailSurface, accent)' in style
     assert 'setMaterialProfileColors(profilePlate, headerSurface, headerText)' in style
     assert 'createProfileHeaderCircle(headerSurface, headerIcon, headerOutline)' in style

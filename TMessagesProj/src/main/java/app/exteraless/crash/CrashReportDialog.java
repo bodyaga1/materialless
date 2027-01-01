@@ -14,6 +14,7 @@ import java.lang.ref.WeakReference;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.R;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -34,43 +35,63 @@ public final class CrashReportDialog {
     }
 
     public static void showIfPending(Activity activity) {
-        if (shown || activity == null || activity.isFinishing()) {
+        if (shown || !valid(activity)) return;
+        if (pendingReport != null) {
+            scheduleShow(activity);
             return;
         }
-        final String pending = pendingReport;
-        if (pending != null) {
-            pendingReport = null;
-            shown = true;
-            AndroidUtilities.runOnUIThread(() -> show(activity, pending), 400);
-            return;
-        }
-        if (checked) {
-            return;
-        }
+        if (checked) return;
         checked = true;
         final WeakReference<Activity> activityRef = new WeakReference<>(activity);
         Utilities.globalQueue.postRunnable(() -> {
-            final String report = CrashLog.take();
-            if (TextUtils.isEmpty(report)) {
-                return;
-            }
+            final String report = CrashLog.peek();
+            if (TextUtils.isEmpty(report)) return;
             AndroidUtilities.runOnUIThread(() -> {
-                if (shown) {
-                    return;
-                }
+                pendingReport = report;
+                // The original activity may disappear during disk I/O. The
+                // report remains pending until a live activity can show it.
                 final Activity target = activityRef.get();
-                if (target == null || target.isFinishing()) {
-                    pendingReport = report;
-                    return;
-                }
-                shown = true;
-                show(target, report);
-            }, 400);
+                if (valid(target) && !shown) scheduleShow(target);
+                else if (!shown && valid(LaunchActivity.instance)) scheduleShow(LaunchActivity.instance);
+            });
         });
     }
 
+    private static boolean valid(Activity activity) {
+        return activity != null && !activity.isFinishing() && !activity.isDestroyed();
+    }
+
+    private static void scheduleShow(Activity activity) {
+        shown = true;
+        final WeakReference<Activity> ref = new WeakReference<>(activity);
+        AndroidUtilities.runOnUIThread(() -> {
+            Activity target = ref.get();
+            if (!valid(target)) {
+                target = LaunchActivity.instance;
+                if (!valid(target)) {
+                    shown = false;
+                    return;
+                }
+            }
+            try {
+                show(target, pendingReport);
+            } catch (RuntimeException error) {
+                // A window can disappear between checking it and showing the dialog.
+                shown = false;
+                FileLog.e(error);
+            }
+        }, 400);
+    }
+
+    private static void accept(String report) {
+        if (report == null || !report.equals(pendingReport)) return;
+        pendingReport = null;
+        Utilities.globalQueue.postRunnable(() -> CrashLog.acknowledge(report));
+    }
+
     private static void show(Activity activity, String report) {
-        if (activity.isFinishing()) {
+        if (!valid(activity) || TextUtils.isEmpty(report)) {
+            shown = false;
             return;
         }
         final Context context = activity;
@@ -104,25 +125,33 @@ public final class CrashReportDialog {
         builder.setTitle(LocaleController.getString(R.string.OECrashTitle));
         builder.setView(container);
         builder.setPositiveButton(LocaleController.getString(R.string.Copy), (dialog, which) -> {
-            copy(context, report);
+            if (copy(context, report)) accept(report);
             dialog.dismiss();
         });
-        builder.setNegativeButton(LocaleController.getString(R.string.Close), (dialog, which) -> dialog.dismiss());
+        builder.setNegativeButton(LocaleController.getString(R.string.Close), (dialog, which) -> {
+            accept(report);
+            dialog.dismiss();
+        });
+        builder.setOnDismissListener(dialog -> shown = false);
         builder.show();
     }
 
-    private static void copy(Context context, String report) {
+    private static boolean copy(Context context, String report) {
         try {
             final ClipboardManager clipboard = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard != null) {
-                clipboard.setPrimaryClip(ClipData.newPlainText("exteraless crash", report));
-            }
+            if (clipboard == null) return false;
+            clipboard.setPrimaryClip(ClipData.newPlainText("materialless crash", report));
         } catch (Throwable ignore) {
-            return;
+            return false;
         }
-        if (LaunchActivity.getLastFragment() != null) {
-            BulletinFactory.of(LaunchActivity.getLastFragment())
-                    .createCopyBulletin(LocaleController.getString(R.string.TextCopied)).show();
+        try {
+            if (LaunchActivity.getLastFragment() != null) {
+                BulletinFactory.of(LaunchActivity.getLastFragment())
+                        .createCopyBulletin(LocaleController.getString(R.string.TextCopied)).show();
+            }
+        } catch (RuntimeException error) {
+            FileLog.e(error); // Clipboard copy already succeeded.
         }
+        return true;
     }
 }

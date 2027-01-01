@@ -133,7 +133,9 @@ public class ProfileGiftOrbitTest {
         start = source.index("    public static void download(Activity activity,")
         end = source.index("    private static boolean install(", start)
         harness = (ROOT / "tests/updater/UpdaterDownloadTest.java").read_text(encoding="utf-8")
-        self.run_java("UpdaterDownloadTest", harness.replace("// PRODUCTION_DOWNLOAD", source[start:end]))
+        from java_source import java_block
+        self.run_java("UpdaterDownloadTest", harness.replace("// PRODUCTION_DOWNLOAD",
+            java_block(source, "private static long updateByteLimit(") + "\n" + source[start:end]))
 
     def test_release_version_parser_ignores_invalid_numbers(self):
         source = (JAVA / "app/exteraless/updater/GitHubUpdater.java").read_text(encoding="utf-8")

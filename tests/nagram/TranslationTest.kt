@@ -50,6 +50,7 @@ object NekoConfig {
     fun String() = ""
 }
 object Translator {
+    fun captureAccount(account: Int = 0): kotlin.coroutines.CoroutineContext = kotlin.coroutines.EmptyCoroutineContext
     // LANGUAGES
     // PICKER
     var fail = false

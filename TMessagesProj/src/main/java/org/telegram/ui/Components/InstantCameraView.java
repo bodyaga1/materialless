@@ -183,7 +183,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private File previewFile;
     private long recordStartTime;
     private long recordPlusTime;
-    private boolean recording;
+    private volatile boolean recording;
     private long recordedTime;
     private boolean cancelled;
 
@@ -211,6 +211,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private Camera2Session camera2SessionCurrent;
     private volatile app.exteraless.camera.CameraXSession cameraXSession;
     private app.exteraless.camera.CameraXSession.CameraLifecycle camLifecycle;
+    private Runnable initialCameraTimeout;
+    private boolean cameraOpenedFromPause;
     private boolean needDrawFlickerStub;
     private volatile long legacyCameraSwitchStartedNs;
     private volatile int legacyCameraSwitchSequence;
@@ -1060,6 +1062,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         if (textureView != null) {
             return;
         }
+        cameraOpenedFromPause = fromPaused;
         if (!fromPaused) snapshotRecorderPanel();
         if (useCameraX && camLifecycle == null) {
             // CameraX привязывается к чужому жизненному циклу, а у кружка своей
@@ -1250,6 +1253,30 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
         startAnimation(true, fromPaused);
         MediaController.getInstance().requestRecordAudioFocus(true);
+        if (!fromPaused && useCameraX) {
+            final TextureView openingView = textureView;
+            initialCameraTimeout = () -> {
+                initialCameraTimeout = null;
+                if (textureView == openingView) failInitialCamera();
+            };
+            AndroidUtilities.runOnUIThread(initialCameraTimeout, 8000);
+        }
+    }
+
+    private void clearInitialCameraTimeout() {
+        if (initialCameraTimeout != null) {
+            AndroidUtilities.cancelRunOnUIThread(initialCameraTimeout);
+            initialCameraTimeout = null;
+        }
+    }
+
+    private void failInitialCamera() {
+        // Never retry or discard an already-recording or resumed video.
+        if (cancelled || recording || cameraReady || textureView == null || cameraOpenedFromPause) return;
+        clearInitialCameraTimeout();
+        android.widget.Toast.makeText(getContext(),
+                LocaleController.getString(R.string.ErrorOccurred), android.widget.Toast.LENGTH_SHORT).show();
+        cancel(false);
     }
 
     public InstantViewCameraContainer getCameraContainer() {
@@ -1477,6 +1504,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     public void cancel(boolean byGesture) {
+        clearInitialCameraTimeout();
         cancelCameraFlip();
         cancelZoomGestures();
         stopProgressTimer();
@@ -1525,6 +1553,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     public void hideCamera(boolean async) {
+        clearInitialCameraTimeout();
         // Попап регулировки вспышки закрываем до destroy: он держит ссылку на flashButton,
         // а его onDismiss дёргает updateFlash() — сессии камеры к тому моменту должны быть живы.
         if (flashOptions != null) {
@@ -1889,6 +1918,15 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                             cameraThread.setOrientation();
                         }
                         applyLockedZoomToCamera();
+                    }, () -> {
+                        if (cameraXSession == session) {
+                            if (cameraOpenedFromPause) {
+                                android.widget.Toast.makeText(getContext(),
+                                        LocaleController.getString(R.string.ErrorOccurred), android.widget.Toast.LENGTH_SHORT).show();
+                            } else {
+                                failInitialCamera();
+                            }
+                        }
                     });
                     updateFlash();
                 } else if (bothCameras && cameraXSession != null) {

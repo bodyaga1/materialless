@@ -57,17 +57,33 @@ public class Client {
     private final Service serviceOverride;
     private final Role roleOverride;
     private final ToolHandler toolHandler;
+    private final int accountOverride;
+    private final org.telegram.messenger.UserConfig.AccountSession ownerOverride;
     private final ConcurrentHashMap<String, RequestState> requests = new ConcurrentHashMap<>();
 
     private static final class RequestState {
         final String id;
+        final Service service;
+        final AiConfig.HistoryScope historyScope;
+        final int account;
+        final org.telegram.messenger.UserConfig.AccountSession owner;
         final AtomicBoolean terminalQueued = new AtomicBoolean();
         volatile boolean cancelled;
         volatile boolean completed;
         private Call call;
 
-        RequestState(String id) {
+        RequestState(String id, Service service, int account, org.telegram.messenger.UserConfig.AccountSession owner) {
             this.id = id;
+            this.service = service;
+            this.account = account;
+            this.owner = owner;
+            this.historyScope = AiConfig.historyScope(account, service);
+        }
+
+        boolean isCurrent() {
+            if (owner == null) return false;
+            org.telegram.messenger.UserConfig config = org.telegram.messenger.UserConfig.getInstance(account);
+            return owner.userId == 0 ? config.getAccountSession() == owner : config.matchesAccountSession(owner);
         }
 
         Call markCancelled() {
@@ -78,7 +94,8 @@ public class Client {
         }
 
         synchronized boolean attach(Call next) {
-            if (cancelled || completed) {
+            if (cancelled || completed || !isCurrent()) {
+                cancelled = true;
                 next.cancel();
                 return false;
             }
@@ -98,6 +115,14 @@ public class Client {
         private Service serviceOverride;
         private Role roleOverride;
         private ToolHandler toolHandler;
+        private int account = -1;
+        private org.telegram.messenger.UserConfig.AccountSession owner;
+
+        public Builder account(int account) {
+            this.account = account;
+            this.owner = org.telegram.messenger.UserConfig.getInstance(account).getAccountSession();
+            return this;
+        }
 
         public Builder tools(ToolHandler handler) {
             this.toolHandler = handler;
@@ -123,6 +148,8 @@ public class Client {
         this.serviceOverride = builder.serviceOverride;
         this.roleOverride = builder.roleOverride;
         this.toolHandler = builder.toolHandler;
+        this.accountOverride = builder.account;
+        this.ownerOverride = builder.owner;
         this.httpClient = httpClient();
     }
 
@@ -133,6 +160,8 @@ public class Client {
                 client = sharedHttpClient;
                 if (client == null) {
                     client = HttpClient.INSTANCE.getInstance().newBuilder()
+                            .followRedirects(false)
+                            .followSslRedirects(false)
                             .callTimeout(0, TimeUnit.SECONDS)
                             .connectTimeout(30, TimeUnit.SECONDS)
                             .readTimeout(5, TimeUnit.MINUTES)
@@ -154,7 +183,7 @@ public class Client {
 
     public Call listModels(Utilities.Callback2<List<String>, String> callback) {
         final Service service = service();
-        if (service == null || TextUtils.isEmpty(service.getUrl())) {
+        if (service == null || TextUtils.isEmpty(Service.normalizeUrl(service.getUrl()))) {
             AndroidUtilities.runOnUIThread(() -> callback.run(null, "service is not configured"));
             return null;
         }
@@ -168,7 +197,7 @@ public class Client {
             }
             built = request.build();
         } catch (Exception e) {
-            AndroidUtilities.runOnUIThread(() -> callback.run(null, "invalid url: " + url));
+            AndroidUtilities.runOnUIThread(() -> callback.run(null, "invalid or insecure AI service URL"));
             return null;
         }
         Call modelsCall = httpClient.newCall(built);
@@ -254,7 +283,11 @@ public class Client {
     }
 
     private RequestState begin(String requestId) {
-        final RequestState request = new RequestState(requestId);
+        final Service selected = service();
+        final int account = accountOverride >= 0 ? accountOverride : org.telegram.messenger.UserConfig.selectedAccount;
+        final org.telegram.messenger.UserConfig.AccountSession owner = accountOverride >= 0 ? ownerOverride
+                : org.telegram.messenger.UserConfig.getInstance(account).getAccountSession();
+        final RequestState request = new RequestState(requestId, selected == null ? null : selected.snapshot(), account, owner);
         final RequestState previous;
         final Call previousCall;
         synchronized (requests) {
@@ -265,6 +298,21 @@ public class Client {
             previousCall.cancel();
         }
         return request;
+    }
+
+    public Client freezeService(int account) {
+        Service selected = service();
+        Builder builder = new Builder().account(account).serviceOverride(selected == null ? null : selected.snapshot())
+                .roleOverride(roleOverride).tools(toolHandler);
+        // Keep the original account-session if an explicitly bound caller supplied this client.
+        if (accountOverride == account) builder.owner = ownerOverride;
+        return builder.build();
+    }
+
+    public AiConfig.HistoryScope historyScope(int account) {
+        if (accountOverride >= 0 && (account != accountOverride ||
+                !org.telegram.messenger.UserConfig.getInstance(account).matchesAccountSession(ownerOverride))) return null;
+        return AiConfig.historyScope(account, service());
     }
 
     private Service service() {
@@ -286,18 +334,21 @@ public class Client {
         final String requestId = UUID.randomUUID().toString();
         final RequestState request = begin(requestId);
         Utilities.globalQueue.postRunnable(() -> {
-            if (request.cancelled) {
+            if (request.cancelled || !request.isCurrent()) {
+                request.markCancelled();
                 finish(request);
                 return;
             }
             final ImagePayload image = loadImage(imagePath);
-            if (request.cancelled) {
+            if (request.cancelled || !request.isCurrent()) {
+                request.markCancelled();
                 finish(request);
                 return;
             }
-            final ArrayList<Message> messages = useHistory ? trimHistory(AiConfig.getConversationHistory()) : new ArrayList<>();
+            final boolean withHistory = useHistory && AiConfig.getSaveHistory(request.historyScope);
+            final ArrayList<Message> messages = withHistory ? trimHistory(AiConfig.getConversationHistory(request.historyScope)) : new ArrayList<>();
             messages.add(image == null ? new Message("user", prompt) : new Message("user", prompt, image.data, image.mimeType));
-            generate(request, messages, streaming, useHistory ? new HistoryCallback(prompt, callback) : callback);
+            generate(request, messages, streaming, withHistory ? new HistoryCallback(prompt, callback, request.historyScope) : callback);
         });
         return requestId;
     }
@@ -315,7 +366,8 @@ public class Client {
     }
 
     private void generate(RequestState request, List<Message> messages, boolean streaming, GenerationCallback callback) {
-        if (request.cancelled) {
+        if (request.cancelled || !request.isCurrent()) {
+            request.markCancelled();
             finish(request);
             return;
         }
@@ -327,12 +379,13 @@ public class Client {
     }
 
     private void generatePlain(RequestState state, List<Message> messages, boolean streaming, GenerationCallback callback) {
-        if (state.cancelled) {
+        if (state.cancelled || !state.isCurrent()) {
+            state.markCancelled();
             finish(state);
             return;
         }
-        final Service service = service();
-        if (service == null || TextUtils.isEmpty(service.getUrl())
+        final Service service = state.service;
+        if (service == null || TextUtils.isEmpty(Service.normalizeUrl(service.getUrl()))
                 || TextUtils.isEmpty(service.getModel())) {
             notifyError(state, callback, 0, "service is not configured");
             return;
@@ -356,7 +409,7 @@ public class Client {
         call.enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
-                if (state.cancelled || call.isCanceled()) {
+                if (state.cancelled || !state.isCurrent() || call.isCanceled()) {
                     finish(state);
                     return;
                 }
@@ -366,7 +419,7 @@ public class Client {
             @Override
             public void onResponse(Call call, Response response) {
                 try (Response closeable = response) {
-                    if (state.cancelled) {
+                    if (state.cancelled || !state.isCurrent()) {
                         finish(state);
                         return;
                     }
@@ -442,8 +495,8 @@ public class Client {
     }
 
     private void generateWithTools(RequestState state, List<Message> messages, boolean streaming, GenerationCallback callback) {
-        final Service service = service();
-        if (service == null || TextUtils.isEmpty(service.getUrl())
+        final Service service = state.service;
+        if (service == null || TextUtils.isEmpty(Service.normalizeUrl(service.getUrl()))
                 || TextUtils.isEmpty(service.getModel())) {
             notifyError(state, callback, 0, "service is not configured");
             return;
@@ -452,7 +505,8 @@ public class Client {
             notifyError(state, callback, 0, "api key is not set");
             return;
         }
-        if (state.cancelled) {
+        if (state.cancelled || !state.isCurrent()) {
+            state.markCancelled();
             finish(state);
             return;
         }
@@ -466,7 +520,7 @@ public class Client {
         try {
             JSONArray payload = basePayload(messages);
             for (int round = 0; round < MAX_TOOL_ROUNDS; round++) {
-                if (state.cancelled) {
+                if (state.cancelled || !state.isCurrent()) {
                     finish(state);
                     return;
                 }
@@ -505,7 +559,7 @@ public class Client {
                 } finally {
                     state.detach(call);
                 }
-                if (state.cancelled) {
+                if (state.cancelled || !state.isCurrent()) {
                     finish(state);
                     return;
                 }
@@ -542,7 +596,7 @@ public class Client {
                         .put("tool_calls", calls);
                 payload.put(assistant);
                 for (int i = 0; i < calls.length(); i++) {
-                    if (state.cancelled) {
+                    if (state.cancelled || !state.isCurrent()) {
                         finish(state);
                         return;
                     }
@@ -577,7 +631,7 @@ public class Client {
             }
             notifyError(state, callback, 0, "too many tool calls");
         } catch (Exception e) {
-            if (state.cancelled) {
+            if (state.cancelled || !state.isCurrent()) {
                 finish(state);
             } else {
                 notifyError(state, callback, 0, e.getMessage());
@@ -612,12 +666,12 @@ public class Client {
         boolean reasoningReported = false;
         BufferedSource source = body.source();
         while (!source.exhausted()) {
-            if (state.cancelled) {
+            if (state.cancelled || !state.isCurrent()) {
                 finish(state);
                 return;
             }
             String line = source.readUtf8LineStrict(1024 * 1024L);
-            if (state.cancelled) {
+            if (state.cancelled || !state.isCurrent()) {
                 finish(state);
                 return;
             }
@@ -874,9 +928,12 @@ public class Client {
         private final String prompt;
         private final GenerationCallback target;
 
-        HistoryCallback(String prompt, GenerationCallback target) {
+        private final AiConfig.HistoryScope scope;
+
+        HistoryCallback(String prompt, GenerationCallback target, AiConfig.HistoryScope scope) {
             this.prompt = prompt;
             this.target = target;
+            this.scope = scope;
         }
 
         @Override
@@ -886,10 +943,10 @@ public class Client {
 
         @Override
         public void onResponse(String response) {
-            final ArrayList<Message> history = AiConfig.getConversationHistory();
+            final ArrayList<Message> history = AiConfig.getConversationHistory(scope);
             history.add(new Message("user", prompt));
             history.add(new Message("assistant", response));
-            AiConfig.saveConversationHistory(trimHistory(history));
+            AiConfig.saveConversationHistory(scope, trimHistory(history));
             target.onResponse(response);
         }
 
@@ -914,7 +971,7 @@ public class Client {
             state.completed = true;
             state.call = null;
         }
-        if (state.cancelled) {
+        if (state.cancelled || !state.isCurrent()) {
             requests.remove(state.id, state);
         }
     }
@@ -922,7 +979,7 @@ public class Client {
     private void postUi(RequestState state, Runnable action, boolean terminal) {
         AndroidUtilities.runOnUIThread(() -> {
             try {
-                if (!state.cancelled) {
+                if (!state.cancelled && state.isCurrent()) {
                     action.run();
                 }
             } finally {

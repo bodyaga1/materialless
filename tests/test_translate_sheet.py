@@ -32,6 +32,7 @@ def sheet_classes(tmp_path_factory):
 
 
 @pytest.mark.parametrize("scenario", ["provider-telegram", "telegram-provider", "alternative", "dismiss", "rich",
-                                      "summary", "late-ai-error", "late-ai-success", "provider-error", "provider-pin"])
+                                      "summary", "native-summary-late-error", "native-summary-late-success", "protected-peer",
+                                      "protected-summary", "protected-plaintext", "provider-error", "provider-pin"])
 def test_translate_sheet(sheet_classes, scenario):
     subprocess.run(["java", "-ea", "-cp", sheet_classes, "TranslateSheetTest", scenario], check=True)

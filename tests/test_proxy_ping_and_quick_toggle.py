@@ -31,6 +31,28 @@ STUBS = {
             public void finish() { finishes++; }
         }
     """,
+    "android/app/AlertDialog": """
+        import java.util.function.BiConsumer;
+        import java.util.function.Consumer;
+        public class AlertDialog {
+            public static final int BUTTON_POSITIVE=-1;
+            public static AlertDialog shown;
+            public BiConsumer<Object,Integer> positive, negative; public Consumer<Object> cancel;
+            public static class Button { public void setFilterTouchesWhenObscured(boolean value){} }
+            public Button getButton(int which){return new Button();}
+            public void show(){shown=this;}
+            public static class Builder {
+                final AlertDialog dialog=new AlertDialog();
+                public Builder(Activity a){}
+                public Builder setTitle(CharSequence v){return this;}
+                public Builder setMessage(CharSequence v){return this;}
+                public Builder setNegativeButton(CharSequence v,BiConsumer<Object,Integer> cb){dialog.negative=cb;return this;}
+                public Builder setPositiveButton(CharSequence v,BiConsumer<Object,Integer> cb){dialog.positive=cb;return this;}
+                public Builder setOnCancelListener(Consumer<Object> cb){dialog.cancel=cb;return this;}
+                public AlertDialog create(){return dialog;}
+            }
+        }
+    """,
     "android/widget/Toast": """
         public class Toast {
             public static final int LENGTH_SHORT = 0;
@@ -153,7 +175,7 @@ STUBS = {
     "org/telegram/messenger/R": """
         public class R { public static class string {
             public static final int GhostModeEnabled = 1, GhostModeDisabled = 2,
-                PluginsSafeModeEnabledNow = 3, PluginsSafeModeDisabledNow = 4;
+                PluginsSafeModeEnabledNow = 3, PluginsSafeModeDisabledNow = 4, GhostMode=5, PluginsSafeMode=6, AreYouSure=7, Cancel=8, Disable=9, Enable=10;
         } }
     """,
     "app/exteraless/plugins/PluginsController": """
@@ -262,9 +284,17 @@ HARNESS = """
                 case "during-init" -> ApplicationLoader.lockDuringInitialization = true;
             }
             activity.onCreate(null);
+            boolean needsConfirmation = gate.equals("open") || gate.equals("cancel") || gate.equals("lock-before-confirm");
+            check(NekoConfig.toggles == 0 && PluginsController.INSTANCE.restarts == 0, "intent alone never toggles");
+            if (needsConfirmation) {
+                check(android.app.AlertDialog.shown != null, "confirmation shown");
+                if (gate.equals("lock-before-confirm")) SharedConfig.appLocked = true;
+                if (gate.equals("cancel")) android.app.AlertDialog.shown.cancel.accept(null);
+                else android.app.AlertDialog.shown.positive.accept(null, -1);
+            }
             check(activity.finishes == 1, "finish once");
             boolean allowed = gate.equals("open");
-            boolean initializes = allowed || gate.equals("during-init");
+            boolean initializes = needsConfirmation || gate.equals("during-init");
             check(ApplicationLoader.initializations == (initializes ? 1 : 0), "avoid startup for rejected shortcuts");
             check(NekoConfig.toggles == (allowed && mode.equals("ghost") ? 1 : 0), "ghost toggle must be guarded");
             check(PluginsController.INSTANCE.restarts == (allowed && mode.equals("safe") ? 1 : 0),
@@ -303,6 +333,6 @@ class ProxyPingAndQuickToggleTest(unittest.TestCase):
 
     def test_quick_toggle_actions_require_unlocked_app(self):
         for mode in ("ghost", "safe"):
-            for gate in ("open", "locked", "pending", "autolock", "saved-lock", "during-init", "unknown", "missing"):
+            for gate in ("open", "cancel", "lock-before-confirm", "locked", "pending", "autolock", "saved-lock", "during-init", "unknown", "missing"):
                 with self.subTest(mode=mode, gate=gate):
                     subprocess.run(["java", "-cp", self.classes, "Harness", mode, gate], check=True, timeout=10)

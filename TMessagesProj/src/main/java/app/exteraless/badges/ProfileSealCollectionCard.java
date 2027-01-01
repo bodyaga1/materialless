@@ -77,7 +77,7 @@ public final class ProfileSealCollectionCard extends LinearLayout {
         List<SupporterBadge> visible = repo.showcaseOf(owner);
         boundOwner = owner;
         boundThumbnails = visible;
-        confirmedSubtitle = choice == null ? collection.size() + " / " + SupporterBadge.Kind.values().length
+        confirmedSubtitle = choice == null ? collection.size() + " / " + SupporterBadge.Kind.availableKinds().length
                     + " · " + (main == null ? tr("Коллекционные печати", "Collectible seals") : SupporterSheet.kindName(main.kind))
                 : visible.isEmpty() ? tr("Печати не выбраны", "No seals selected")
                 : visible.size() + " · " + tr("Печати на витрине", "Seals on showcase");

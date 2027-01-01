@@ -35,10 +35,18 @@ public final class AudioPcmDecoder {
 
     /** Mono PCM16 for transcription services that expect an actual WAV container. */
     public static void decodeWav(String path, File destination) throws Exception {
+        decodeWav(path, destination, Long.MAX_VALUE);
+    }
+
+    public static void decodeWav(String path, File destination, long maxBytes) throws Exception {
         try (RandomAccessFile audio = new RandomAccessFile(destination, "rw")) {
             audio.setLength(0);
             audio.seek(44);
-            decode(path, audio::write);
+            decode(path, bytes -> {
+                if (audio.getFilePointer() > maxBytes - bytes.length)
+                    throw new IOException("Audio is too large for cloud transcription");
+                audio.write(bytes);
+            });
             long length = audio.length();
             if (length <= 44 || length - 8 > 0xffffffffL) throw new IOException("Invalid WAV length");
             ByteBuffer header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);

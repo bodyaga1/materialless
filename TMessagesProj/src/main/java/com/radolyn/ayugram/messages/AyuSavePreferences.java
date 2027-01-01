@@ -22,8 +22,6 @@ import org.telegram.tgnet.TLRPC;
 
 import tw.nekomimi.nekogram.NekoConfig;
 
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -32,9 +30,6 @@ import xyz.nextalone.nagram.NaConfig;
 public class AyuSavePreferences {
     public static final String saveExclusionPrefix = "saveDeletedExclusion_";
     public static final String saveEditedExclusionPrefix = "saveEditedExclusion_";
-    public static ConcurrentHashMap<Long, Boolean> saveDeletedExclusions = new ConcurrentHashMap<>();
-    public static ConcurrentHashMap<Long, Boolean> saveEditedExclusions = new ConcurrentHashMap<>();
-    public static boolean isSaveExclusionsLoaded = false;
     private final TLRPC.Message message;
     private final int accountId;
     private final UserConfig.AccountSession ownerSession;
@@ -85,7 +80,7 @@ public class AyuSavePreferences {
             return false;
         }
 
-        if (isSaveDeletedSkipped(dialogId, userId)) {
+        if (isSaveDeletedSkipped(accountId, dialogId, userId)) {
             return false;
         }
 
@@ -156,66 +151,49 @@ public class AyuSavePreferences {
         }
     }
 
-    public static void setSaveDeletedExclusion(long chatId, boolean value) {
-        saveDeletedExclusions.put(Math.abs(chatId), value);
-        NekoConfig.getPreferences().edit().putBoolean(saveExclusionPrefix + Math.abs(chatId), value).apply();
+    private static String preferenceKey(int account, String prefix, long dialogId) {
+        long owner = UserConfig.getInstance(account).getClientUserId();
+        return owner == 0 ? null : "ayuScoped_" + prefix + owner + "_" + dialogId;
     }
 
-    public static boolean getSaveDeletedExclusion(long chatId) {
-        if (isSaveExclusionsLoaded) {
-            return Boolean.TRUE.equals(saveDeletedExclusions.getOrDefault(Math.abs(chatId), false));
-        } else {
-            return saveDeletedExclusions.computeIfAbsent(Math.abs(chatId), k -> NekoConfig.getPreferences().getBoolean(saveExclusionPrefix + Math.abs(chatId), false));
-        }
+    private static void setMarked(int account, String prefix, long dialogId, boolean value) {
+        String key = preferenceKey(account, prefix, dialogId);
+        if (key != null) NekoConfig.getPreferences().edit().putBoolean(key, value).apply();
     }
 
-    public static boolean isSaveDeletedSkipped(long dialogId, long userId) {
-        boolean marked = getSaveDeletedExclusion(dialogId) || userId != 0 && getSaveDeletedExclusion(userId);
+    private static boolean getMarked(int account, String prefix, long dialogId, boolean onlySelected) {
+        String key = preferenceKey(account, prefix, dialogId);
+        if (key == null) return !onlySelected;
+        if (NekoConfig.getPreferences().contains(key)) return NekoConfig.getPreferences().getBoolean(key, false);
+        // Keep ambiguous legacy exclusions restrictive; never turn a legacy
+        // inclusion into permission to collect data on a different account.
+        return !onlySelected && NekoConfig.getPreferences().getBoolean(prefix + Math.abs(dialogId), false);
+    }
+
+    public static void setSaveDeletedExclusion(int account, long chatId, boolean value) {
+        setMarked(account, saveExclusionPrefix, chatId, value);
+    }
+
+    public static boolean getSaveDeletedExclusion(int account, long chatId) {
+        return getMarked(account, saveExclusionPrefix, chatId, NaConfig.INSTANCE.getSaveDeletedExceptionsMode().Int() == 1);
+    }
+
+    public static boolean isSaveDeletedSkipped(int account, long dialogId, long userId) {
+        boolean marked = getSaveDeletedExclusion(account, dialogId) || userId != 0 && getSaveDeletedExclusion(account, userId);
         return NaConfig.INSTANCE.getSaveDeletedExceptionsMode().Int() == 1 ? !marked : marked;
     }
 
-    public static void setSaveEditedExclusion(long chatId, boolean value) {
-        saveEditedExclusions.put(Math.abs(chatId), value);
-        NekoConfig.getPreferences().edit().putBoolean(saveEditedExclusionPrefix + Math.abs(chatId), value).apply();
+    public static void setSaveEditedExclusion(int account, long chatId, boolean value) {
+        setMarked(account, saveEditedExclusionPrefix, chatId, value);
     }
 
-    public static boolean getSaveEditedExclusion(long chatId) {
-        if (isSaveExclusionsLoaded) {
-            return Boolean.TRUE.equals(saveEditedExclusions.getOrDefault(Math.abs(chatId), false));
-        } else {
-            return saveEditedExclusions.computeIfAbsent(Math.abs(chatId), k -> NekoConfig.getPreferences().getBoolean(saveEditedExclusionPrefix + Math.abs(chatId), false));
-        }
+    public static boolean getSaveEditedExclusion(int account, long chatId) {
+        return getMarked(account, saveEditedExclusionPrefix, chatId, NaConfig.INSTANCE.getSaveEditedExceptionsMode().Int() == 1);
     }
 
-    public static boolean saveEditedMessageFor(long dialogId, long userId) {
-        boolean marked = getSaveEditedExclusion(dialogId) || userId != 0 && getSaveEditedExclusion(userId);
+    public static boolean saveEditedMessageFor(int account, long dialogId, long userId) {
+        boolean marked = getSaveEditedExclusion(account, dialogId) || userId != 0 && getSaveEditedExclusion(account, userId);
         return NaConfig.INSTANCE.getSaveEditedExceptionsMode().Int() == 1 ? marked : !marked;
-    }
-
-    public static void loadAllExclusions() {
-        Utilities.stageQueue.postRunnable(() -> {
-            Map<String, ?> allEntries = NekoConfig.getPreferences().getAll();
-            for (Map.Entry<String, ?> entry : allEntries.entrySet()) {
-                if (entry.getKey().startsWith(saveExclusionPrefix)) {
-                    try {
-                        long chatId = Long.parseLong(entry.getKey().substring(saveExclusionPrefix.length()));
-                        if (entry.getValue() instanceof Boolean) {
-                            saveDeletedExclusions.put(chatId, (Boolean) entry.getValue());
-                        }
-                    } catch (Exception ignored) {
-                    }
-                } else if (entry.getKey().startsWith(saveEditedExclusionPrefix)) {
-                    try {
-                        long chatId = Long.parseLong(entry.getKey().substring(saveEditedExclusionPrefix.length()));
-                        if (entry.getValue() instanceof Boolean) {
-                            saveEditedExclusions.put(chatId, (Boolean) entry.getValue());
-                        }
-                    } catch (Exception ignored) {
-                    }
-                }
-            }
-            isSaveExclusionsLoaded = true;
-        });
     }
 
     public TLRPC.Message getMessage() {

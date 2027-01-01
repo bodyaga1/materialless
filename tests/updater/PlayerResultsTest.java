@@ -9,6 +9,7 @@ public class PlayerResultsTest {
     // LYRICS
     static class MessageObject {
         float audioProgress;
+        boolean protectedMedia;
         double getDuration(){return 120;}
     }
     static class AudioInfo {String text; String getLyrics(){return text;}}
@@ -18,7 +19,10 @@ public class PlayerResultsTest {
         final AudioInfo audio=new AudioInfo();
         AudioInfo getAudioInfo(){return audio;}
     }
-    static class PlayerArt {static boolean isPlaying(MessageObject mo){return true;}}
+    static class PlayerArt {
+        static boolean isPlaying(MessageObject mo){return true;}
+        static boolean permitsExternalMetadata(MessageObject mo){return mo != null && !mo.protectedMedia;}
+    }
     static class PlayerStyle {static boolean themeColors(){return false;}}
     static class PlayerColors {static int fromSeed(int seed,boolean dark){return seed;}}
     static class AppearanceConfig {
@@ -123,6 +127,18 @@ public class PlayerResultsTest {
         sheet.lyricsKey=null;sheet.loadLyrics();
         OnlineLyrics.network.remove(0).reply(old,0);
         if(sheet.shown.source!=Lyrics.SOURCE_FILE)failures.add("late result overwrote embedded timing");
+        // Privacy policy can deny metadata even when the online-lyrics opt-in is on.
+        MediaController.mc.audio.text=null;
+        PlayerResultsTest protectedSheet=new PlayerResultsTest();
+        protectedSheet.current.protectedMedia=true;
+        protectedSheet.setLyricsMode(true,false);
+        protectedSheet.fetchLyrics();
+        if(!OnlineLyrics.disk.isEmpty() || !OnlineLyrics.network.isEmpty())
+            failures.add("protected track accessed external lyrics");
+        MediaController.mc.audio.text="[00:01]on device";
+        protectedSheet.lyricsKey=null;protectedSheet.loadLyrics();
+        if(protectedSheet.shown==null || protectedSheet.shown.source!=Lyrics.SOURCE_FILE)
+            failures.add("protected track lost embedded lyrics");
         sheet.openEditor();sheet.closeEditor();
         for(Runnable task:List.copyOf(sheet.root.posts))task.run();
         if(sheet.editorTarget!=0)failures.add("closed editor jumped open");

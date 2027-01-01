@@ -55,6 +55,8 @@ interface Translator {
         const val providerTelegram = 8
         const val providerTranSmart = 9
         const val providerLLMTranslator = 10
+        fun captureAccount(account: Int = org.telegram.messenger.UserConfig.selectedAccount) =
+            TelegramAPITranslator.captureAccount(account)
 
         @JvmStatic
         fun getInputTranslateLangForChat(chatId: Long): String {
@@ -97,10 +99,17 @@ interface Translator {
             provider: Int = 0,
             translateCallBack: TranslateCallBack
         ) {
+            translateForAccount(org.telegram.messenger.UserConfig.selectedAccount, to, query, provider, translateCallBack)
+        }
 
-            AppScope.io.launch {
+        @JvmStatic
+        fun translateForAccount(
+            account: Int, to: Locale, query: String, provider: Int, translateCallBack: TranslateCallBack
+        ) {
+            val selectedProvider = provider.takeIf { it != 0 } ?: NekoConfig.translationProvider.Int()
+            AppScope.io.launch(captureAccount(account)) {
                 runCatching {
-                    val result: String = translate(to, query, provider.takeIf { it != 0 } ?: NekoConfig.translationProvider.Int())
+                    val result: String = translate(to, query, selectedProvider)
 
                     AndroidUtilities.runOnUIThread {
                         translateCallBack.onSuccess(result)
@@ -126,7 +135,7 @@ interface Translator {
             translateCallBack: TranslateCallBack2
         ) {
 
-            AppScope.io.launch {
+            AppScope.io.launch(captureAccount()) {
                 runCatching {
                     val result = translateBase(
                         to, query, entities, NekoConfig.translationProvider.Int()
@@ -171,7 +180,7 @@ interface Translator {
             provider: Int,
             translateCallBack: TranslateCallBack2
         ) {
-            AppScope.io.launch {
+            AppScope.io.launch(captureAccount()) {
                 runCatching {
                     val effectiveProvider = provider.takeIf { it != 0 } ?: NekoConfig.translationProvider.Int()
                     val result = LLMTranslator.withTranslationContext(context) {
@@ -196,7 +205,7 @@ interface Translator {
             query: TranslateController.PollText,
             translateCallBack: TranslateCallBack3
         ) {
-            AppScope.io.launch {
+            AppScope.io.launch(captureAccount()) {
                 runCatching {
                     val effectiveProvider = getBulkTranslateProvider(NekoConfig.translationProvider.Int())
                     val translatedPoll = TranslateController.PollText()
@@ -254,12 +263,7 @@ interface Translator {
         suspend fun translateArticle(to: Locale, query: String, provider: Int): String =
             translateBase(to, query, ArrayList(), provider).text.toString()
 
-        private fun getBulkTranslateProvider(provider: Int): Int {
-            return when (provider) {
-                providerDeepL -> providerGoogle
-                else -> provider
-            }
-        }
+        private fun getBulkTranslateProvider(provider: Int): Int = provider
 
         @Throws(Exception::class)
         private suspend fun translateBase(

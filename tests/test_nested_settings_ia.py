@@ -55,7 +55,7 @@ class NestedIaProbe {
     }
     static class DoubleTap {static final int DOUBLE_TAP_ACTION_SEND_REACTIONS=5;}
     static class Build {static String MANUFACTURER="Other";}
-    static class BuiltInFeatures {static boolean separate;static boolean separateAyuSettings(){return separate;}}
+    static class BuiltInFeatures {static boolean separate;static boolean separateAyuSettings(){return separate;}static boolean headerRedesignsEnabled(){return true;}}
     static class Controller {int folders=1;List<Integer> getDialogFilters(){return Collections.nCopies(folders,0);}}
     static class BaseNekoSettingsActivity {
         int rowCount;

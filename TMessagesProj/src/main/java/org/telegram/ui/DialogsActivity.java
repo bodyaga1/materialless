@@ -2961,10 +2961,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             allowSwitchAccount = arguments.getBoolean("allowSwitchAccount");
             if (arguments.containsKey("forwardSourceAccount")) {
                 allowSwitchAccount = true;
-                currentAccount = arguments.getInt("forwardTargetAccount", currentAccount);
-                if (currentAccount != arguments.getInt("forwardSourceAccount")) {
-                    forwardOriginalChannel = 0;
-                }
+                // Keep forwarding in its source account. Legacy target arguments must not
+                // open a picker backed by another account's dialogs.
+                currentAccount = arguments.getInt("forwardSourceAccount", currentAccount);
             }
             checkCanWrite = arguments.getBoolean("checkCanWrite", true);
             afterSignup = arguments.getBoolean("afterSignup", false);
@@ -15650,11 +15649,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
                     if (getParentActivity() == null) return;
                     if (arguments != null && arguments.containsKey("forwardSourceAccount")) {
-                        final Bundle args = new Bundle(arguments);
-                        args.putInt("forwardTargetAccount", account);
-                        final DialogsActivity dialogsActivity = new DialogsActivity(args);
-                        dialogsActivity.setDelegate(delegate);
-                        presentFragment(dialogsActivity, true);
+                        BulletinFactory.of(this).createErrorBulletin(getString(R.string.OECrossAccountForwardUnavailable)).show();
                         return;
                     }
                     final DialogsActivityDelegate oldDelegate = delegate;

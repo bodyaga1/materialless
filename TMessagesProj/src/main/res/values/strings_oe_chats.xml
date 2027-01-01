@@ -185,6 +185,9 @@
     <string name="OEChatsWidgetPlaceholderLoading">Loading…</string>
     <string name="OEChatsWidgetPlaceholderPreview">Preview disabled</string>
     <string name="EnableMarkdown">Enable Markdown</string>
+    <string name="OECrossAccountForwardUnavailable">Forwarding between accounts is temporarily unavailable. Choose a chat in this account.</string>
+    <string name="OEForwardTargetUnavailable">The selected destination is unavailable. Select it again.</string>
+    <string name="OEForwardCopyRepeatUnavailable">Repeating a forwarded copy is currently unsupported.</string>
     <string name="OECrossAccountForwardDone">Forwarded via %1$s</string>
     <string name="OECrossAccountForwardFailed">Couldn\'t forward via %1$s: %2$s</string>
     <string name="OECrossAccountForwardNotDelivered">messages didn\'t reach the other account</string>

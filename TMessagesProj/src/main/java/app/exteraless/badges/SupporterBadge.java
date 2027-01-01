@@ -39,6 +39,16 @@ public final class SupporterBadge {
             return this == END_CRYSTAL || this == TOTEM || this == SKIPPY || this == GOLDEN_APPLE;
         }
 
+        /** Experimental models are kept reserved for signed catalogue compatibility,
+         * but are not available in the client until their art is ready. */
+        public boolean isAvailable() {
+            return !isModelCollectible();
+        }
+
+        public static Kind[] availableKinds() {
+            return java.util.Arrays.stream(values()).filter(Kind::isAvailable).toArray(Kind[]::new);
+        }
+
         public boolean isGuitar() {
             return this == GUITAR_YUI || this == GUITAR_MIO || this == GUITAR_AZUSA;
         }

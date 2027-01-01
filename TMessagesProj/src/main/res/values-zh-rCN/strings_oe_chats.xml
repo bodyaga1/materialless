@@ -175,6 +175,9 @@
     <string name="OEChatsWidgetPlaceholderLoading">正在加载…</string>
     <string name="OEChatsWidgetPlaceholderPreview">预览已关闭</string>
     <string name="EnableMarkdown">启用 Markdown</string>
+    <string name="OECrossAccountForwardUnavailable">暂时无法跨账号转发，请选择当前账号中的聊天。</string>
+    <string name="OEForwardTargetUnavailable">所选目标不可用，请重新选择。</string>
+    <string name="OEForwardCopyRepeatUnavailable">暂不支持重复发送转发副本。</string>
     <string name="OECrossAccountForwardDone">已通过 %1$s 转发</string>
     <string name="OECrossAccountForwardFailed">无法通过 %1$s 转发：%2$s</string>
     <string name="OECrossAccountForwardNotDelivered">消息未送达另一个账号</string>

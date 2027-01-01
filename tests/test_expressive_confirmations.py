@@ -71,6 +71,9 @@ def test_actual_confirmation_button_guard_and_equal_width(tmp_path):
             static Object shape(int fill,int t,int b){return fill;}
             static Object ripple(Object shape,int color){return shape;}
         }
+        static class PressMorph {static class Surface {
+            static Object flat(TextView view,int fill,int ink,float pressed,float... normal){return fill;}
+        }}
         interface Click {void click(TextView v);}
         static class TextView {
             CharSequence title; Click click;

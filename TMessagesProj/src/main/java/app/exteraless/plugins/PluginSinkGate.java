@@ -46,6 +46,9 @@ import de.robv.android.xposed.XposedBridge;
 public final class PluginSinkGate {
 
     private static volatile boolean installed;
+    private static boolean installationAttempted;
+    private static boolean installationReady;
+    private static int hookFailures;
 
     private static volatile long javaThreadIdLimit;
 
@@ -147,41 +150,44 @@ public final class PluginSinkGate {
     private PluginSinkGate() {
     }
 
-    /**
-     * Поставить хуки. Идемпотентно, ошибки не фатальны: без Aliuhook просто
-     * остаётся Python-гейт.
-     */
-    public static synchronized void install() {
-        if (installed) {
-            return;
+    /** Returns true only after the required Java gates are installed. Never retry
+     * an incomplete native hook installation in the same process. */
+    public static synchronized boolean install() {
+        if (installationAttempted) {
+            return installationReady;
         }
+        installationAttempted = true;
         if (javaThreadIdLimit == 0) {
             javaThreadIdLimit = new Thread().getId();
         }
         if (!app.exteraless.plugins.xposed.XposedHooks.ensureReady()) {
-            FileLog.w("PluginSinkGate: Aliuhook unavailable, Java-side gate is off");
-            return;
+            FileLog.w("PluginSinkGate: Aliuhook unavailable");
+            return false;
         }
+        // Already-installed callbacks must remain active even if a later hook fails.
         installed = true;
-        int ok = 0;
-        ok += hookDeny(Runtime.class, "exec", "run a shell command", "process");
-        ok += hookDeny(ProcessBuilder.class, "start", "start a process", "process");
-        ok += hookDeny(ProcessBuilder.class, "startPipeline", "start a process", "process");
-        ok += hookNativeLoad();
-        ok += hookNetwork(URL.class, "openConnection", "open a network connection");
-        ok += hookNetwork(Socket.class, "connect", "connect to the network");
-        ok += hookNetwork(java.net.DatagramSocket.class, "send", "send network data");
-        ok += hookNetworkByName("sun.nio.ch.SocketChannelImpl", "connect", "connect to the network");
-        ok += hookNetworkByName("sun.nio.ch.DatagramChannelImpl", "connect", "connect to the network");
-        ok += hookNetworkByName("sun.nio.ch.DatagramChannelImpl", "send", "send network data");
-        ok += hookOverlayWindows();
-        ok += hookClassResolution();
-        ok += hookMessengerSinks();
-        ok += hookGrantStore();
-        ok += hookPythonCallbacks();
-        ok += hookFileSinks();
-        ok += hookMessageDatabase();
-        FileLog.d("PluginSinkGate: " + ok + " hooks installed");
+        boolean required = true;
+        required &= hookDeny(Runtime.class, "exec", "run a shell command", "process") > 0;
+        required &= hookDeny(ProcessBuilder.class, "start", "start a process", "process") > 0;
+        hookDeny(ProcessBuilder.class, "startPipeline", "start a process", "process");
+        required &= hookNativeLoad() > 0;
+        required &= hookNetwork(URL.class, "openConnection", "open a network connection") > 0;
+        required &= hookNetwork(Socket.class, "connect", "connect to the network") > 0;
+        required &= hookNetwork(java.net.DatagramSocket.class, "send", "send network data") > 0;
+        // Internal NIO implementation classes differ by Android release.
+        hookNetworkByName("sun.nio.ch.SocketChannelImpl", "connect", "connect to the network");
+        hookNetworkByName("sun.nio.ch.DatagramChannelImpl", "connect", "connect to the network");
+        hookNetworkByName("sun.nio.ch.DatagramChannelImpl", "send", "send network data");
+        required &= hookOverlayWindows() > 0;
+        required &= hookClassResolution() > 0;
+        required &= hookMessengerSinks() > 0;
+        required &= hookGrantStore() > 0;
+        required &= hookPythonCallbacks() > 0;
+        required &= hookFileSinks() > 0;
+        required &= hookMessageDatabase() > 0;
+        installationReady = required && hookFailures == 0;
+        if (!installationReady) FileLog.w("PluginSinkGate: incomplete Java gates, restart required");
+        return installationReady;
     }
 
     // ---------- стоки ----------
@@ -643,6 +649,7 @@ public final class PluginSinkGate {
                     count++;
                 }
             } catch (Throwable t) {
+                hookFailures++;
                 FileLog.e("PluginSinkGate: cannot hook constructors of " + className, t);
             }
         }
@@ -1117,6 +1124,7 @@ public final class PluginSinkGate {
                     count++;
                 }
             } catch (Throwable t) {
+                hookFailures++;
                 FileLog.e("PluginSinkGate: cannot hook " + appSqlite.getName(), t);
             }
         }
@@ -1186,6 +1194,7 @@ public final class PluginSinkGate {
                     count++;
                 }
             } catch (Throwable t) {
+                hookFailures++;
                 FileLog.e("PluginSinkGate: cannot hook " + statement.getName(), t);
             }
         }
@@ -2162,7 +2171,10 @@ public final class PluginSinkGate {
             app.exteraless.plugins.xposed.HookGate.prewarm(target);
             XposedBridge.hookMethod(target, hook);
             return 1;
+        } catch (NoSuchMethodException absent) {
+            return 0;
         } catch (Throwable t) {
+            hookFailures++;
             FileLog.e("PluginSinkGate: hook failed for " + owner.getName() + "." + methodName, t);
             return 0;
         }
@@ -2177,6 +2189,7 @@ public final class PluginSinkGate {
                 }
             }
         } catch (Throwable t) {
+            hookFailures++;
             FileLog.e("PluginSinkGate: cannot enumerate " + owner.getName() + "." + methodName, t);
             return 0;
         }
@@ -2194,6 +2207,7 @@ public final class PluginSinkGate {
                 }
             }
         } catch (Throwable t) {
+            hookFailures++;
             FileLog.e("PluginSinkGate: cannot enumerate " + owner.getName(), t);
             return 0;
         }
@@ -2208,6 +2222,7 @@ public final class PluginSinkGate {
                 XposedBridge.hookMethod(target, hook);
                 count++;
             } catch (Throwable t) {
+                hookFailures++;
                 FileLog.e("PluginSinkGate: hook failed for " + target, t);
             }
         }

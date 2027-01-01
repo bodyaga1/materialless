@@ -57,6 +57,26 @@
 
 ## 1.9.5
 
+- Redesigned forwarding options as a bottom-attached M3E sheet with a drag handle, dynamic title and recipient, and a rounded live message preview using the current chat wallpaper. Sender and caption visibility use switches (caption only when selected messages have captions); changing the recipient preserves the exact selection. Equal-width morphing “Do not forward” and “Apply” buttons sit at the bottom. Existing confirmation, message selection, scroll and back behavior remain; disabling redesigns restores the classic view.
+
+**Closed Beta audit fixes**
+
+- Temporarily disabled unsafe cross-account forwarding. The client no longer guesses the relayed message from matching text/timestamps or deletes intermediate messages. Regular forwarding within an account remains available; ambiguous destinations are rejected before sending.
+- Forwarding previews no longer confuse matching message IDs from different chats. Corrected sender visibility and topic selection; notification and scheduling parameters are tied to the selected destination.
+- Fixed profile editing with partial network failures, missing initial data and view recreation. Only fields that were not confirmed by the server are retried. The accounts menu falls back to a scrollable sheet when space is limited.
+- Hiding a channel in the local feed now affects the selected category; undo preserves that scope. The global badge no longer depends on the open category. Settling the viewport no longer marks the entire loaded timeline as read.
+- Fixed recovery from failed voice history lookups; both music players preserve send parameters. A failed audio merge keeps the original recording segments. CameraX safely cancels an initial preview that fails to start before recording. Cloud transcription limits audio size and concurrent requests and streams audio instead of buffering the entire Base64 payload.
+- Isolated plugin mode no longer starts plugins if mandatory protection is unavailable. Strengthened AI, translation, external artwork search and token privacy; external artwork requires separate opt-in. AI history is enabled per account and service; old unscoped history is not sent. Ghost and Ayu storage exceptions are account- and peer-type-specific; ambiguous legacy permissions and exceptions may need to be configured again.
+- The updater validates archive/APK sizes, available disk space and package signing before opening the Android installer. Crash reports survive until the user completes an explicit action. Fixed stuck notification-image loading and multi-account observation, cloud sync date formatting and stale README information.
+- Opted-in active install statistics retry failures and refresh during long foreground sessions. Revoking a seal checks its verified owner and cannot remove a seal transferred to another person.
+- Added regression checks before release builds and separated build and publication permissions. This is a closed test branch; public update channels are unchanged.
+
+- All shared M3E confirmation and action menus now morph their buttons on touch and hold, including cancel, confirm, destructive and selectable actions and the inner corners of grouped rows. Existing sizes, colors, accessibility and action ordering remain unchanged.
+
+- As the Accounts menu expands, adjacent camera and edit controls smoothly move apart, scaling down on narrow screens instead of overlapping the menu. Closing reverses the movement. The Accounts button keeps its avatar palette across profile editing, and the editor no longer automatically focuses a field and scrolls the list on entry; initial data binding avoids extra animations.
+
+- Four experimental collectibles (End Crystal, Totem of Undying, Golden Apple and Skippy) are temporarily unavailable in the catalogue, profiles, orbit, showcase and issuance until their models are refined. Existing signed records and serials are preserved.
+
 **Current closed Beta**
 
 - The Settings Accounts button expands directly into a single accent-colored menu. Tap to open or hold and drag to select a row with gentle haptic feedback; releasing outside cancels, and logout still opens the native confirmation flow.

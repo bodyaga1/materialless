@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Build;
 import android.text.TextUtils;
@@ -32,6 +33,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.Locale;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -832,6 +835,12 @@ public final class GitHubUpdater {
         return name.contains("universal") ? 2 : namedArchitecture ? -1 : 1;
     }
 
+    // Limit both the network asset and an extracted APK, keeping room for the rest
+    // of the app even if the server advertises no length or a ZIP lies about its size.
+    private static long updateByteLimit(File dir) {
+        return Math.max(0L, Math.min(512L * 1024 * 1024, dir.getUsableSpace() - 32L * 1024 * 1024));
+    }
+
     /** Достаёт из ZIP нужный APK (своя архитектура, потом universal, потом любой) в dir и возвращает его. */
     private static File extractApk(File zip, File dir) throws Exception {
         String abi = Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0].toLowerCase(Locale.ROOT) : "";
@@ -857,14 +866,31 @@ public final class GitHubUpdater {
             // только имя файла, без путей из архива (защита от zip-slip)
             String fileName = new File(best.getName()).getName().replaceAll("[^A-Za-z0-9._-]", "_");
             File out = new File(dir, fileName);
-            try (InputStream input = archive.getInputStream(best); OutputStream output = new FileOutputStream(out)) {
-                byte[] buffer = new byte[64 * 1024];
-                int read;
-                while ((read = input.read(buffer)) > 0) {
-                    output.write(buffer, 0, read);
-                }
+            long limit = updateByteLimit(dir);
+            long expected = best.getSize();
+            if (expected <= 0 || expected > limit) {
+                throw new IllegalStateException("APK archive member exceeds update size limit");
             }
-            return out;
+            boolean complete = false;
+            try {
+                long done = 0;
+                try (InputStream input = archive.getInputStream(best); OutputStream output = new FileOutputStream(out)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int read;
+                    while ((read = input.read(buffer)) > 0) {
+                        if (read > expected - done || read > limit - done) {
+                            throw new IllegalStateException("APK archive member exceeds update size limit");
+                        }
+                        output.write(buffer, 0, read);
+                        done += read;
+                    }
+                }
+                if (done != expected) throw new IllegalStateException("Incomplete APK archive member");
+                complete = true;
+                return out;
+            } finally {
+                if (!complete) out.delete();
+            }
         }
     }
 
@@ -1088,6 +1114,12 @@ public final class GitHubUpdater {
                 file.delete();
             }
         }
+        final long limit = updateByteLimit(dir);
+        if (limit <= 0 || release.apkSize > limit) {
+            listener.onFinished(false, false);
+            bulletin(LocaleController.getString(R.string.OEUpdateDownloadFailed), true);
+            return;
+        }
         File target = new File(dir, release.apkName.replaceAll("[^A-Za-z0-9._-]", "_"));
         download = call;
         downloadDone = 0;
@@ -1103,13 +1135,17 @@ public final class GitHubUpdater {
                     throw new IllegalStateException("HTTP " + response.code());
                 }
                 long total = body.contentLength() > 0 ? body.contentLength() : release.apkSize;
+                if (total > limit) throw new IllegalStateException("Update exceeds download size limit");
                 downloadTotal = total;
+                long bound = total > 0 ? Math.min(limit, total) : limit;
+                if (release.apkSize > 0) bound = Math.min(bound, release.apkSize);
                 long done = 0;
                 try (InputStream input = body.byteStream(); OutputStream output = new FileOutputStream(target)) {
                     byte[] buffer = new byte[64 * 1024];
                     int lastPercent = -1;
                     int read;
                     while ((read = input.read(buffer)) > 0) {
+                        if (read > bound - done) throw new IllegalStateException("Update exceeds download size limit");
                         output.write(buffer, 0, read);
                         done += read;
                         downloadDone = done;
@@ -1168,10 +1204,15 @@ public final class GitHubUpdater {
     // Verify the actual archive even if the asset filename was unrecognized or was a ZIP.
     private static boolean verifyDownloadedApk(Activity activity, File apk, Release release) throws Exception {
         PackageManager manager = activity.getPackageManager();
-        PackageInfo archive = manager.getPackageArchiveInfo(apk.getAbsolutePath(), 0);
-        PackageInfo installed = manager.getPackageInfo(activity.getPackageName(), 0);
+        int signerFlags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+        PackageInfo archive = manager.getPackageArchiveInfo(apk.getAbsolutePath(), signerFlags);
+        PackageInfo installed = manager.getPackageInfo(activity.getPackageName(), signerFlags);
         if (archive == null || !activity.getPackageName().equals(archive.packageName)) {
             throw new IllegalStateException("Downloaded APK package does not match the installed app");
+        }
+        if (!sameUpdateSigners(archive, installed)) {
+            throw new IllegalStateException("Downloaded APK signer does not match the installed app");
         }
         long code = PackageInfoCompat.getLongVersionCode(archive);
         Long namedCode = apkBuildCode(release.apkName);
@@ -1180,6 +1221,21 @@ public final class GitHubUpdater {
             throw new IllegalStateException("Downloaded APK version code is incompatible");
         }
         return isBetaVersion(archive.versionName);
+    }
+
+    private static boolean sameUpdateSigners(PackageInfo archive, PackageInfo installed) {
+        Signature[] candidate = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? archive.signingInfo == null ? null : archive.signingInfo.getApkContentsSigners()
+                : archive.signatures;
+        Signature[] current = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? installed.signingInfo == null ? null : installed.signingInfo.getApkContentsSigners()
+                : installed.signatures;
+        // The release channel already enforces signer continuity with Stable.
+        // Fail closed on missing certificates or an unapproved key change.
+        return candidate != null && current != null && candidate.length > 0
+                && current.length == candidate.length
+                && !Arrays.asList(candidate).contains(null) && !Arrays.asList(current).contains(null)
+                && new HashSet<>(Arrays.asList(candidate)).equals(new HashSet<>(Arrays.asList(current)));
     }
 
     /** A release can be installable on another channel yet no longer describe its current offer. */

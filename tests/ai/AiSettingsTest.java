@@ -13,12 +13,14 @@ class FragmentStub {
 }
 
 public class AiSettingsTest extends FragmentStub {
+    int currentAccount=0;
     static class Client {
         GenerationCallback callback;
         String running, cancelled;
         Role roleOverride;
         // CLIENT_ROLE
         static class Builder {
+            Builder account(int account){return this;}
             Builder serviceOverride(Service service) {return this;}
             Client build() {return new Client();}
         }
@@ -179,7 +181,42 @@ public class AiSettingsTest extends FragmentStub {
                         .putString("history", "[null,{\"role\":\"user\",\"content\":\"hi\"}]").apply();
                 assert service().equals(c) && AiConfig.getServices().size() == 1;
                 assert AiController.getSelectedRole().equals(writer);
-                assert AiConfig.getConversationHistory().equals(List.of(new Message("user", "hi")));
+                assert AiConfig.getConversationHistory(AiConfig.historyScope(0, c)).isEmpty();
+                assert AiConfig.getPreferences().getString("history", "").contains("hi");
+                break;
+            case "history-privacy": {
+                AiConfig.setSelectedServices(a);
+                var scopeA = AiConfig.historyScope(0, a);
+                assert !AiConfig.getSaveHistory(scopeA);
+                AiConfig.setSaveHistory(0, true);
+                assert AiConfig.getSaveHistory(scopeA);
+                AiConfig.saveConversationHistory(scopeA, new ArrayList<>(List.of(new Message("user", "private context"))));
+                assert AiConfig.getConversationHistory(scopeA).size() == 1;
+                assert AiConfig.getConversationHistory(AiConfig.historyScope(1, a)).isEmpty();
+                assert AiConfig.getConversationHistory(AiConfig.historyScope(0, b)).isEmpty();
+                assert AiConfig.getConversationHistory(AiConfig.historyScope(0, a.copy())).isEmpty();
+                assert AiConfig.getConversationHistory(AiConfig.historyScope(0, a.snapshot())).size() == 1;
+                assert !AiConfig.getReplaceTelegramEditor(0) && !AiConfig.getReplaceTelegramSummaries(0);
+                AiConfig.setReplaceTelegramSummaries(0, true);
+                assert AiConfig.getReplaceTelegramSummaries(0) && !AiConfig.getReplaceTelegramSummaries(1);
+                AiConfig.setSelectedServices(b);
+                assert !AiConfig.getReplaceTelegramSummaries(0);
+                org.telegram.messenger.UserConfig.getInstance(0).renew();
+                assert AiConfig.getConversationHistory(scopeA).isEmpty();
+                AiConfig.setSelectedServices(a);
+                AiConfig.setSaveHistory(0, false);
+                assert AiConfig.getConversationHistory(AiConfig.historyScope(0, a)).isEmpty();
+                break;
+            }
+            case "endpoint-privacy":
+                assert Service.normalizeUrl("example.com/v1").equals("https://example.com/v1");
+                assert Service.normalizeUrl("http://127.0.0.1:11434/v1").startsWith("http://");
+                assert Service.normalizeUrl("http://192.168.1.1:11434/v1").startsWith("http://");
+                for (String invalid : List.of("http://api.example/v1", "ftp://api.example/v1",
+                        "https://example.com/x://other.example", "https://a:b@example.com", "https://example.com/?token=x",
+                        "https://example.com/#fragment", "http://local.example", "http://192.168.001.001")) {
+                    assert Service.normalizeUrl(invalid).isEmpty() : invalid;
+                }
                 break;
             case "model":
                 for (String value : Arrays.asList(null, "", "/", "///", "vendor/model:v1/")) {

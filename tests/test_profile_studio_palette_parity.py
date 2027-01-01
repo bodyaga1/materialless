@@ -124,7 +124,7 @@ class Probe {
 def test_settings_header_actions_follow_avatar_even_with_native_cover_or_studio_palette_off():
     settings = (STUDIO / "ExpressiveSettings.java").read_text()
     sync = java_block(settings, "private void syncAvatarPalette()")
-    assert "avatarPalette.update(avatarView.getImageReceiver(), avatarView.isAttachedToWindow())" in sync
+    assert "if (avatarView.isAttachedToWindow()) avatarPalette.update(avatarView.getImageReceiver(), true)" in sync
     assert "profileColor" not in sync and "avatarPaletteEnabled()" not in sync
     actions = java_block(settings, "private void applyProfileActionColors()")
     assert "final int seed = avatarPaletteSeed != 0 ? avatarPaletteSeed" in actions
@@ -144,4 +144,4 @@ def test_settings_header_actions_follow_avatar_even_with_native_cover_or_studio_
     assert "profileColor.getBgColor1(dark)" in colors
     assert "useAvatarPalette() ? avatarPaletteSeed : 0" in colors
     assert "applyProfileActionColors()" in colors
-    assert "avatarView.observeImage(receiver -> syncAvatarPalette(), avatarPalette::clear)" in settings
+    assert "avatarView.observeImage(receiver -> syncAvatarPalette(), avatarPalette::suspend)" in settings

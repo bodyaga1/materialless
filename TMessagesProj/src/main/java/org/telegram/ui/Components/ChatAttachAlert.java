@@ -3140,7 +3140,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
         aiButton.setOnClickListener(v -> {
             if (commentTextView == null) return;
             MessagesController.getGlobalMainSettings().edit().putInt("aihintshown", 3).apply();
-            new AIEditorAlert(getContext(), resourcesProvider)
+            new AIEditorAlert(getContext(), currentAccount, resourcesProvider)
                 .setText(commentTextView.getText())
                 .setOnUse(text -> {
                     commentTextView.setText(text);
@@ -3578,7 +3578,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
         topAiButton.setOnClickListener(v -> {
             if (topCommentTextView == null) return;
             MessagesController.getGlobalMainSettings().edit().putInt("aihintshown", 3).apply();
-            new AIEditorAlert(getContext(), resourcesProvider)
+            new AIEditorAlert(getContext(), currentAccount, resourcesProvider)
                 .setText(topCommentTextView.getText())
                 .setOnUse(text -> {
                     topCommentTextView.setText(text);

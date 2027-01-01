@@ -12142,10 +12142,13 @@ public class MessageObject {
     }
 
     public String getArtworkUrl(boolean small) {
+        if (!app.exteraless.player.PlayerArt.permitsOnlineArtwork(this)) return null;
         return getArtworkUrl(getDocumentFast(), small);
     }
 
     public static String getArtworkUrl(TLRPC.Document document, boolean small) {
+        app.exteraless.appearance.AppearanceConfig.ensureLoaded();
+        if (!app.exteraless.appearance.AppearanceConfig.playerOnlineArtwork.Bool()) return null;
         if (document == null) {
             return null;
         }

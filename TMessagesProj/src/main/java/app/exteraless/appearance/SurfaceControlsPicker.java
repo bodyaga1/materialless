@@ -66,7 +66,7 @@ public final class SurfaceControlsPicker {
         TextCheckCell row = new TextCheckCell(context, 16, true, provider);
         row.setWrapTitle(true);
         row.setTextAndValueAndCheck(label, detail, checked, true, false);
-        row.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(colors.hero, 22, 22), colors.text));
+        row.setBackground(PressMorph.Surface.flat(row, colors.hero, colors.text, 13, 22));
         row.setFocusable(true);
         row.setOnClickListener(v -> {
             boolean next = !row.isChecked();
@@ -107,7 +107,7 @@ public final class SurfaceControlsPicker {
                 int fill = selected ? colors.primary : colors.hero;
                 int ink = selected ? ExpressiveStyle.ink(fill) : colors.text;
                 buttons[i].setTextColor(ink);
-                buttons[i].setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, 22, 22), ink));
+                buttons[i].setBackground(PressMorph.Surface.flat(buttons[i], fill, ink, 13, 22));
                 buttons[i].setSelected(selected);
                 buttons[i].setContentDescription(blurName(i) + (selected ? tr(" · Выбрано", " · Selected") : ""));
             }

@@ -24,6 +24,8 @@ import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
 
+import app.exteraless.appearance.PressMorph;
+
 import java.util.ArrayList;
 
 import tw.nekomimi.nekogram.ui.icons.IconsResources;
@@ -257,8 +259,8 @@ public final class ExpressiveActionSheet extends BottomSheet {
                 cell.setPadding(0, dp(12), 0, dp(12));
                 cell.setMinimumHeight(dp(56));
             }
-            child.setBackground(ExpressiveStyle.ripple(
-                    ExpressiveStyle.shape(ExpressiveStyle.mix(colors.surface, colors.primary, .09f), 20, 20), colors.text));
+            child.setBackground(PressMorph.Surface.flat(child,
+                    ExpressiveStyle.mix(colors.surface, colors.primary, .09f), colors.text, 13, 20));
             card.addView(child, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 8));
         }
     }
@@ -276,8 +278,8 @@ public final class ExpressiveActionSheet extends BottomSheet {
         button.setGravity(Gravity.CENTER);
         button.setMinHeight(dp(56));
         button.setPadding(dp(12), dp(12), dp(12), dp(12));
-        button.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, style == 1 || style == 2 || style == 4 ? 40 : 20,
-                style == 1 || style == 2 || style == 4 ? 40 : 20), ink));
+        button.setBackground(PressMorph.Surface.flat(button, fill, ink, 13,
+                style == 1 || style == 2 || style == 4 ? 40 : 20));
         button.setOnClickListener(v -> {
             if (isDismissed() || confirmationHandled) return;
             confirmationHandled = true;
@@ -342,7 +344,6 @@ public final class ExpressiveActionSheet extends BottomSheet {
         TextView row = (TextView) actions.get(index);
         LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) row.getLayoutParams();
         FrameLayout item = new FrameLayout(getContext());
-        item.setBackground(row.getBackground());
         row.setBackground(null);
         row.setPaddingRelative(dp(16), dp(12), dp(60), dp(12));
         card.removeView(row);
@@ -350,6 +351,7 @@ public final class ExpressiveActionSheet extends BottomSheet {
         item.addView(row, LayoutHelper.createFrame(-1, -2f));
         item.setAddStatesFromChildren(true);
         actions.set(index, item);
+        refreshActionSurfaces();
         CheckBox check = new CheckBox(getContext());
         check.setButtonTintList(ColorStateList.valueOf(colors.primary));
         check.setContentDescription(title);
@@ -427,14 +429,21 @@ public final class ExpressiveActionSheet extends BottomSheet {
         actions.add(row);
         actionStyles.add(style);
         card.addView(row, LayoutHelper.createLinear(-1, -2));
+        refreshActionSurfaces();
+    }
+
+    private void refreshActionSurfaces() {
         for (int i = 0; i < actions.size(); i++) {
             int rowStyle = actionStyles.get(i);
             boolean primary = rowStyle == 2;
             boolean first = i == 0 || rowStyle != actionStyles.get(i - 1);
             boolean last = i == actions.size() - 1 || rowStyle != actionStyles.get(i + 1);
             View item = actions.get(i);
-            item.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(actionFill(rowStyle),
-                    primary ? 40 : first ? 24 : 4, primary ? 40 : last ? 24 : 4), actionInk(rowStyle)));
+            int top = primary ? 40 : first ? 24 : 4;
+            int bottom = primary ? 40 : last ? 24 : 4;
+            // Bind to the actual wrapper (not the label inside a selectable row).
+            item.setBackground(PressMorph.Surface.grouped(item, actionFill(rowStyle), actionInk(rowStyle),
+                    13, top, top, bottom, bottom));
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) item.getLayoutParams();
             lp.topMargin = i == 0 ? 0 : dp(first ? 12 : 2);
             item.setLayoutParams(lp);

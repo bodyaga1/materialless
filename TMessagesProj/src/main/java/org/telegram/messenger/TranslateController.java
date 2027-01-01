@@ -723,6 +723,13 @@ public class TranslateController extends BaseController {
         }
 
         final long dialogId = messageObject.getDialogId();
+        if (DialogObject.isEncryptedDialog(dialogId) || messageObject.isEphemeral()
+                || messageObject.isVoiceOnce() || messageObject.isRoundOnce()
+                || messageObject.type == MessageObject.TYPE_PAID_MEDIA
+                || ((messageObject.messageOwner.noforwards || getMessagesController().isPeerNoForwards(dialogId))
+                    && NekoConfig.translationProvider.Int() != Translator.providerTelegram)) {
+            return;
+        }
 
         if (onScreen && messageObject.messageOwner.summarizedOpen && messageObject.messageOwner.summaryText == null && !isTranslatingDialog(messageObject.getDialogId())) {
             final MessageObject finalMessageObject = messageObject;
@@ -1133,9 +1140,13 @@ public class TranslateController extends BaseController {
             if (loading.putIfAbsent(key, request) != null) return;
         }
 
-        if (app.exteraless.ai.TelegramAiReplacement.replacesSummaries(currentAccount)) {
+        if (app.exteraless.ai.TelegramAiReplacement.replacesSummaries(currentAccount)
+                && !DialogObject.isEncryptedDialog(message.getDialogId())
+                && !message.messageOwner.noforwards && !getMessagesController().isPeerNoForwards(message.getDialogId())
+                && !message.isEphemeral() && !message.isVoiceOnce() && !message.isRoundOnce()
+                && message.type != MessageObject.TYPE_PAID_MEDIA) {
             final String targetLanguage = language != null ? language : message.messageOwner.summary_from_language;
-            request.cancelExternal = app.exteraless.ai.TelegramAiReplacement.summarize(message.messageOwner.message, targetLanguage, text -> {
+            request.cancelExternal = app.exteraless.ai.TelegramAiReplacement.summarize(currentAccount, message.messageOwner.message, targetLanguage, text -> {
                 synchronized (TranslateController.this) {
                     if (!loading.remove(key, request)) return;
                 }

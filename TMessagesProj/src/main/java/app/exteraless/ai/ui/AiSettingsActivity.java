@@ -243,16 +243,16 @@ public class AiSettingsActivity extends BaseNekoSettingsActivity {
             AiConfig.setResponseStreaming(!AiConfig.getResponseStreaming());
             ((TextCheckCell) view).setChecked(AiConfig.getResponseStreaming());
         } else if (position == saveHistoryRow) {
-            AiConfig.setSaveHistory(!AiConfig.getSaveHistory());
-            ((TextCheckCell) view).setChecked(AiConfig.getSaveHistory());
+            AiConfig.setSaveHistory(currentAccount, !AiConfig.getSaveHistory(currentAccount));
+            ((TextCheckCell) view).setChecked(AiConfig.getSaveHistory(currentAccount));
         } else if (disableToolsRow != -1 && position == disableToolsRow) {
             AiConfig.setDisableTools(!AiConfig.getDisableTools());
             ((TextCheckCell) view).setChecked(AiConfig.getDisableTools());
         } else if (position == replaceEditorRow) {
-            AiConfig.setReplaceTelegramEditor(!AiConfig.getReplaceTelegramEditor(currentAccount));
+            AiConfig.setReplaceTelegramEditor(currentAccount, !AiConfig.getReplaceTelegramEditor(currentAccount));
             ((TextCheckCell) view).setChecked(AiConfig.getReplaceTelegramEditor(currentAccount));
         } else if (position == replaceSummariesRow) {
-            AiConfig.setReplaceTelegramSummaries(!AiConfig.getReplaceTelegramSummaries(currentAccount));
+            AiConfig.setReplaceTelegramSummaries(currentAccount, !AiConfig.getReplaceTelegramSummaries(currentAccount));
             ((TextCheckCell) view).setChecked(AiConfig.getReplaceTelegramSummaries(currentAccount));
         } else if (position == clearHistoryRow) {
             showClearHistoryDialog();
@@ -268,7 +268,7 @@ public class AiSettingsActivity extends BaseNekoSettingsActivity {
         builder.setTitle(getString(R.string.OEAiClearHistory));
         builder.setMessage(getString(R.string.OEAiClearHistoryInfo));
         builder.setPositiveButton(getString(R.string.Clear), (dialog, which) -> {
-            AiConfig.clearConversationHistory();
+            AiConfig.clearConversationHistory(currentAccount);
             BulletinFactory.of(this).createSimpleBulletin(R.raw.ic_delete,
                     getString(R.string.OEAiHistoryCleared)).show();
         });
@@ -291,7 +291,7 @@ public class AiSettingsActivity extends BaseNekoSettingsActivity {
             return;
         }
         final String requestId = UUID.randomUUID().toString();
-        testClient = new Client.Builder().serviceOverride(service()).build();
+        testClient = new Client.Builder().account(currentAccount).serviceOverride(service()).build();
         testRequestId = requestId;
         testFailed = false;
         testStatus = null;
@@ -936,7 +936,7 @@ public class AiSettingsActivity extends BaseNekoSettingsActivity {
                                 AiConfig.getResponseStreaming(), true);
                     } else if (position == saveHistoryRow) {
                         cell.setTextAndCheck(getString(R.string.OEAiSaveHistory),
-                                AiConfig.getSaveHistory(), true);
+                                AiConfig.getSaveHistory(currentAccount), true);
                     } else if (disableToolsRow != -1 && position == disableToolsRow) {
                         cell.setTextAndCheck(getString(R.string.OEAiDisableTools),
                                 AiConfig.getDisableTools(), true);

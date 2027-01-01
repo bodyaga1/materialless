@@ -119,3 +119,90 @@ def test_empty_feed_paging_stops_and_user_can_retry(tmp_path):
     assert "isEmptyRetryRequired()" in chat[scroll_start:scroll_end]
     assert "updateEmptyFeed(controller)" in java_block(integration, "public void reconcileWithStore()")
     assert "requestOlderFeedPage(true)" in java_block(chat, "private void updateSearchListEmptyView()")
+
+
+def test_read_settlement_only_marks_visible_posts(tmp_path):
+    """Use live settling method with separate channels outside the viewport."""
+    if not shutil.which("javac"):
+        pytest.skip("JDK required")
+    from java_source import java_block
+    production = java_block((JAVA / 'app/exteraless/feed/FeedChatIntegration.java').read_text(), 'public void settleUnreadDivider()')
+    test = tmp_path / 'VisibleReads.java'
+    test.write_text('''
+import java.util.*;
+class VisibleReads {
+    static class MessageObject {
+        final long dialog; final int id; final boolean post;
+        MessageObject(long dialog, int id, boolean post) {this.dialog=dialog;this.id=id;this.post=post;}
+        long getDialogId(){return dialog;} int getRealId(){return id;}
+    }
+    static class FeedMessageUtils { static boolean isPostRow(MessageObject row){return row!=null&&row.post;} }
+    static class FeedController {
+        static final FeedController instance=new FeedController(); final List<String> seen=new ArrayList<>();
+        static FeedController getInstance(int a){return instance;}
+        void onPostSeen(long dialog,int id){seen.add(dialog+":"+id);}
+    }
+    static class Host {
+        int first=0,last=2; boolean ready=true; final ArrayList<MessageObject> rows=new ArrayList<>(Arrays.asList(
+            new MessageObject(1,11,true),new MessageObject(2,22,false),new MessageObject(3,33,true),
+            new MessageObject(4,44,true), new MessageObject(5,55,true)));
+        int getNewestVisibleMessageIndex(){return first;} int getLastVisibleMessageIndex(){return last;}
+        boolean isListReady(){return ready;} ArrayList<MessageObject> getMessages(){return rows;}
+        boolean canScrollToNewer(){return first>0;}
+    }
+    final Host host=new Host(); int currentAccount=0; boolean active=true;
+    boolean canMarkVisibleAsRead(){return active;} void applyUnreadDivider(boolean b){}
+    void requestPendingInitialPosition(){} void updatePagedownCounter(){}
+    PRODUCTION
+    public static void main(String[] args) {
+        VisibleReads t=new VisibleReads(); var seen=FeedController.instance.seen;
+        t.settleUnreadDivider(); if(!seen.equals(List.of("1:11","3:33"))) throw new AssertionError(seen);
+        seen.clear(); t.host.first=3; t.host.last=4; t.settleUnreadDivider();
+        if(!seen.equals(List.of("4:44","5:55"))) throw new AssertionError(seen);
+        seen.clear(); t.host.first=-2; t.host.last=100; t.active=false; t.settleUnreadDivider();
+        if(!seen.isEmpty()) throw new AssertionError(seen);
+        t.active=true; t.host.first=Integer.MIN_VALUE; t.settleUnreadDivider();
+        if(!seen.isEmpty()) throw new AssertionError(seen);
+    }
+}
+'''.replace('PRODUCTION', production))
+    subprocess.run(['java', str(test)], check=True, timeout=30)
+
+
+def test_category_hide_and_undo_target_original_category(tmp_path):
+    """Exercise membership helper from production, and verify independent feed scope."""
+    if not shutil.which("javac"):
+        pytest.skip("JDK required")
+    from java_source import java_block
+    base = JAVA / 'app/exteraless/feed'
+    config = (base / 'FeedConfig.java').read_text()
+    integration = (base / 'FeedChatIntegration.java').read_text()
+    test = tmp_path / 'HideScopes.java'
+    test.write_text('''
+import java.util.*;
+class HideScopes {
+    static class Category {
+        final int id; final String title; final long emojiId; final Set<Long> channels;
+        Category(int i,String t,long e,Set<Long> c){id=i;title=t;emojiId=e;channels=c;}
+    }
+    final Map<Integer,Category> groups = new HashMap<>();
+    Category getCategory(int id){return groups.get(id);}
+    Category saveCategory(int id,String title,long emoji,Set<Long> channels){var c=new Category(id,title,emoji,channels);groups.put(id,c);return c;}
+    PRODUCTION
+    public static void main(String[] args) {
+        var c=new HideScopes(); c.saveCategory(2,"A",10,Set.of(1L,2L));c.saveCategory(3,"B",20,Set.of(1L,3L));
+        if(!c.setCategoryChannel(2,1L,false)||!c.getCategory(2).channels.equals(Set.of(2L))||!c.getCategory(3).channels.contains(1L))throw new AssertionError();
+        if(!c.setCategoryChannel(2,1L,true)||!c.getCategory(2).channels.equals(Set.of(1L,2L)))throw new AssertionError();
+        if(c.setCategoryChannel(99,1L,true)||c.setCategoryChannel(2,1L,true))throw new AssertionError();
+    }
+}
+'''.replace('PRODUCTION', java_block(config, 'public synchronized boolean setCategoryChannel(')))
+    subprocess.run(['java', str(test)], check=True, timeout=30)
+    hide = java_block(integration, 'public void hideChannelWithUndo(')
+    undo = java_block(integration, 'private void undoHideChannel(')
+    assert 'getSelectedCategoryId()' in hide and 'undoHideChannel(token, categoryId, dialogId, session)' in hide
+    assert 'setCategoryChannel(categoryId, dialogId, true)' in undo and 'pendingHideToken != token' in undo and 'matchesAccountSession(session)' in undo
+    assert 'isExcluded(dialogId)' in java_block(integration, 'private void refreshHiddenChannel(')
+    tracker = (base / 'FeedUnreadTracker.java').read_text()
+    assert 'collectUnreadFeedDialogs(true)' in java_block(tracker, 'public int getUnreadCount()')
+    assert 'collectUnreadFeedDialogs(false)' in java_block(tracker, 'public void markAllRead()')

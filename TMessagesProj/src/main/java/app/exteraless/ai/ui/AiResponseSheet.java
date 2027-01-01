@@ -101,6 +101,7 @@ public class AiResponseSheet extends BottomSheet {
         renderAnswer();
     };
     private final boolean useHistory;
+    private final AiConfig.HistoryScope historyScope;
 
     public static void show(Context context, Theme.ResourcesProvider resourcesProvider,
                             String prompt, boolean allowInsert,
@@ -128,6 +129,15 @@ public class AiResponseSheet extends BottomSheet {
                             Utilities.Callback<String> onInsert, Role role, boolean useHistory,
                             String cachedAnswer, Utilities.Callback<String> onComplete,
                             Client clientOverride) {
+        show(context, resourcesProvider, prompt, allowInsert, onInsert, role, useHistory, cachedAnswer, onComplete,
+                clientOverride, org.telegram.messenger.UserConfig.selectedAccount);
+    }
+
+    public static void show(Context context, Theme.ResourcesProvider resourcesProvider,
+                            String prompt, boolean allowInsert,
+                            Utilities.Callback<String> onInsert, Role role, boolean useHistory,
+                            String cachedAnswer, Utilities.Callback<String> onComplete,
+                            Client clientOverride, int historyAccount) {
         if (context == null || TextUtils.isEmpty(prompt)) {
             return;
         }
@@ -137,22 +147,23 @@ public class AiResponseSheet extends BottomSheet {
             return;
         }
         new AiResponseSheet(context, resourcesProvider, prompt, allowInsert, onInsert,
-                role, useHistory, cachedAnswer, onComplete, clientOverride).show();
+                role, useHistory, cachedAnswer, onComplete, clientOverride, historyAccount).show();
     }
 
     private AiResponseSheet(Context context, Theme.ResourcesProvider resourcesProvider,
                             String prompt, boolean allowInsert,
                             Utilities.Callback<String> onInsert, Role role, boolean useHistory,
                             String cachedAnswer, Utilities.Callback<String> onComplete,
-                            Client clientOverride) {
+                            Client clientOverride, int historyAccount) {
         super(context, false, resourcesProvider);
         this.prompt = prompt;
         this.allowInsert = allowInsert;
         this.onInsert = onInsert;
         this.onComplete = onComplete;
         this.useHistory = useHistory;
-        this.client = clientOverride != null ? clientOverride
-                : new Client.Builder().roleOverride(role).build();
+        this.client = (clientOverride != null ? clientOverride
+                : new Client.Builder().roleOverride(role).build()).freezeService(historyAccount);
+        this.historyScope = client.historyScope(historyAccount);
 
         final int accent = getThemedColor(Theme.key_featuredStickers_addButton);
 
@@ -399,10 +410,10 @@ public class AiResponseSheet extends BottomSheet {
     }
 
     private void start() {
-        final boolean withHistory = useHistory && AiConfig.getSaveHistory();
+        final boolean withHistory = useHistory && AiConfig.getSaveHistory(historyScope);
         Utilities.globalQueue.postRunnable(() -> {
             ArrayList<Message> messages = withHistory
-                    ? AiConfig.getConversationHistory() : new ArrayList<>();
+                    ? AiConfig.getConversationHistory(historyScope) : new ArrayList<>();
             messages.add(new Message("user", prompt));
             AndroidUtilities.runOnUIThread(() -> {
                 if (finished || dismissed) {
@@ -444,13 +455,13 @@ public class AiResponseSheet extends BottomSheet {
                 if (answer.length() == 0 && !TextUtils.isEmpty(response)) {
                     answer.append(response);
                 }
-                if (useHistory && AiConfig.getSaveHistory()) {
+                if (useHistory && AiConfig.getSaveHistory(historyScope)) {
                     final String answerText = answer.toString();
                     Utilities.globalQueue.postRunnable(() -> {
-                        ArrayList<Message> history = AiConfig.getConversationHistory();
+                        ArrayList<Message> history = AiConfig.getConversationHistory(historyScope);
                         history.add(new Message("user", prompt));
                         history.add(new Message("assistant", answerText));
-                        AiConfig.saveConversationHistory(history);
+                        AiConfig.saveConversationHistory(historyScope, history);
                     });
                 }
                 statusView.setText(AiController.getSelected().getShortModel(), true);

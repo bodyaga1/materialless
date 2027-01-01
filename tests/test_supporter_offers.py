@@ -20,7 +20,7 @@ def test_support_menu_lists_preview_and_manual_terms():
     assert "showCatalogue(fragment, false);" in java_block(SHEET, "public static void showCollection")
     menu = java_block(SHEET, "private static void showCatalogue")
     assert "supportOnly ? SupporterOffers.KINDS" in menu
-    assert "SupporterBadge.Kind.values()" in menu
+    assert "SupporterBadge.Kind.availableKinds()" in menu
     assert "SupporterSealDrawable.thumbnail(context, kind)" in menu
     assert "SupporterOffers.price(kind)" in menu and 'StarsIntroActivity.replaceStarsWithPlain(price + " ⭐", .8f)' in menu
     assert "if (price > 0)" in menu and "Уже в твоей коллекции" in menu

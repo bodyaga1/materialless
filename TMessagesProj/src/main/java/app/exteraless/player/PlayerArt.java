@@ -88,6 +88,18 @@ public final class PlayerArt {
         return thumb instanceof TLRPC.TL_photoSize || thumb instanceof TLRPC.TL_photoSizeProgressive ? thumb : null;
     }
 
+    public static boolean permitsExternalMetadata(MessageObject message) {
+        return message != null && message.messageOwner != null
+                && !org.telegram.messenger.DialogObject.isEncryptedDialog(message.getDialogId())
+                && !message.isSecret() && !message.isSecretMedia() && !message.isVoiceOnce() && !message.isRoundOnce()
+                && !PlayerActions.noForwards(message);
+    }
+
+    public static boolean permitsOnlineArtwork(MessageObject message) {
+        app.exteraless.appearance.AppearanceConfig.ensureLoaded();
+        return app.exteraless.appearance.AppearanceConfig.playerOnlineArtwork.Bool() && permitsExternalMetadata(message);
+    }
+
     static boolean needsArtwork(MessageObject messageObject) {
         if (messageObject == null || messageObject.isVoice() || messageObject.isRoundVideo()) {
             return false;

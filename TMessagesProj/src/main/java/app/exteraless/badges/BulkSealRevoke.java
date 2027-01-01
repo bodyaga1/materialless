@@ -28,16 +28,31 @@ public final class BulkSealRevoke {
     }
 
     public static void show(BaseFragment f, BadgesRepository.Entry shown) {
+        show(f, shown, -1);
+    }
+
+    public static void showSingle(BaseFragment f, BadgesRepository.Entry shown, int index) {
+        show(f, shown, index);
+    }
+
+    private static void show(BaseFragment f, BadgesRepository.Entry shown, int index) {
         if (f == null || shown == null || f.getParentActivity() == null) return;
         Context context = f.getParentActivity();
         int account = f.getCurrentAccount();
         long operator = UserConfig.getInstance(account).getClientUserId();
         if (!BadgeGrant.bulkContext(f, context, account, operator, shown.id)) return;
         BadgesRepository repo = BadgesRepository.INSTANCE;
-        List<SupporterBadge> seals = repo.revocableSeals(shown);
+        boolean single = index >= 0;
+        SupporterBadge selected = single ? repo.revocableSeal(shown, index) : null;
+        if (single && selected == null) {
+            BadgeGrant.toast(f, false, tr("Печать не принадлежит исходному получателю, не опубликована или владение ещё не подтверждено.",
+                    "This seal is no longer held by its original recipient, unpublished, or its ownership has not been verified."));
+            return;
+        }
+        List<SupporterBadge> seals = single ? List.of(selected) : repo.revocableSeals(shown);
         if (seals.isEmpty()) return;
         ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, f.getResourceProvider(),
-                tr("Забрать все печати", "Revoke all seals"));
+                single ? tr("Забрать печать", "Revoke seal") : tr("Забрать все печати", "Revoke all seals"));
         ExpressiveStyle colors = new ExpressiveStyle(f.getResourceProvider());
         sheet.addSubtitle(BadgeGrant.title(f, shown.id) + " · Telegram ID " + shown.id);
         for (SupporterBadge seal : seals) {
@@ -61,7 +76,8 @@ public final class BulkSealRevoke {
                    "Only the listed signed catalogue seals will be revoked. Ordinary badges, campaign gifts, transferred seals and unpublished grants are unaffected."),
                 14, colors.secondary, false));
         CheckBox check = new CheckBox(context);
-        check.setText(tr("Подтверждаю отзыв всех перечисленных печатей", "I confirm revocation of all listed seals"));
+        check.setText(single ? tr("Подтверждаю отзыв этой печати", "I confirm revocation of this seal")
+                : tr("Подтверждаю отзыв всех перечисленных печатей", "I confirm revocation of all listed seals"));
         check.setTextColor(colors.text);
         check.setTextSize(15);
         check.setButtonTintList(ColorStateList.valueOf(colors.primary));
@@ -69,8 +85,8 @@ public final class BulkSealRevoke {
         sheet.addContentView(check);
         TextView confirm = sheet.addConfirmationButtons(tr("Отмена", "Cancel"), tr("Забрать", "Revoke"), true, () -> {
             if (!check.isChecked() || !BadgeGrant.bulkContext(f, context, account, operator, shown.id)) return;
-            if (repo.removeAllSeals(shown, seals)) {
-                BadgeGrant.publish(f, tr("Печати забраны", "Seals revoked"));
+            if (single ? repo.removeSingleSeal(shown, index, selected) : repo.removeAllSeals(shown, seals)) {
+                BadgeGrant.publish(f, single ? tr("Печать забрана", "Seal revoked") : tr("Печати забраны", "Seals revoked"));
             } else {
                 BadgeGrant.toast(f, false, tr("Список печатей изменился. Открой меню ещё раз.", "Seals changed. Open the menu again."));
             }

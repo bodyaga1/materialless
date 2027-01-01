@@ -443,6 +443,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         lyricsView.setDelegate(new LyricsView.Delegate() {
             @Override
             public void onAction(int state) {
+                if (!PlayerArt.permitsExternalMetadata(current)) return;
                 if (state == LyricsView.STATE_OFFER) {
                     AppearanceConfig.lrclibAllowed.setConfigBool(true);
                 }
@@ -1645,6 +1646,13 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 fileLyrics = embedded;
             }
         }
+        if (!PlayerArt.permitsExternalMetadata(mo)) {
+            if (fileLyrics == null) {
+                lyricsView.showState(LyricsView.STATE_NOT_FOUND);
+                sourceView.setText(null);
+            }
+            return;
+        }
         OnlineLyrics.Query q = query(mo);
         if (!q.valid()) {
             if (fileLyrics == null) {
@@ -1682,7 +1690,8 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
 
     private void fetchLyrics() {
         MessageObject mo = current;
-        if (mo == null || detached || !lyricsMode) {
+        if (mo == null || detached || !lyricsMode || !PlayerArt.permitsExternalMetadata(mo)
+                || !AppearanceConfig.lrclibAllowed.Bool()) {
             return;
         }
         int request = ++lyricsRequest;

@@ -158,9 +158,14 @@ public class AIEditorAlert extends BottomSheetWithRecyclerListView implements No
     private final FrameLayout bulletinContainer;
 
     public AIEditorAlert(Context context, Theme.ResourcesProvider resourcesProvider) {
+        this(context, org.telegram.messenger.UserConfig.selectedAccount, resourcesProvider);
+    }
+
+    public AIEditorAlert(Context context, int account, Theme.ResourcesProvider resourcesProvider) {
         // [AI-ALWAYS] stackFromEnd: the sheet's bottom (Apply row) stays put; content changes (loading -> result, the
         // 50/60dp Always cell) grow / shrink the sheet upward, the item animator moves the top edge smoothly
         super(context, null, true, false, false, true, ActionBarType.SLIDING, resourcesProvider);
+        this.currentAccount = account;
 
         tonesController = MessagesController.getInstance(currentAccount).getTonesController();
         tonesController.load();
@@ -1872,7 +1877,7 @@ public class AIEditorAlert extends BottomSheetWithRecyclerListView implements No
             if (aiFallbackCancel != null) {
                 aiFallbackCancel.run();
             }
-            aiFallbackCancel = app.exteraless.ai.TelegramAiReplacement.compose(req, tab == TAB_TRANSLATE ? translateToneObj : styleTabs.getSelectedTone(), from_lang,
+            aiFallbackCancel = app.exteraless.ai.TelegramAiReplacement.compose(currentAccount, req, tab == TAB_TRANSLATE ? translateToneObj : styleTabs.getSelectedTone(), from_lang,
                 res -> onResult.run(res, null),
                 (code, error) -> {
                     com.exteragram.messenger.ai.AiController.showErrorBulletin(bulletinContainer, resourcesProvider, code);

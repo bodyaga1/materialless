@@ -15,15 +15,30 @@ import tw.nekomimi.nekogram.translate.HTMLKeeper
 import tw.nekomimi.nekogram.translate.Translator
 import java.util.Locale
 import kotlin.coroutines.resume
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resumeWithException
 
 object TelegramAPITranslator : Translator {
+    class AccountContext(val account: Int, val session: UserConfig.AccountSession) :
+        AbstractCoroutineContextElement(Key) {
+        companion object Key : CoroutineContext.Key<AccountContext>
+        fun isCurrent(): Boolean = UserConfig.getInstance(account).matchesAccountSession(session)
+    }
+
+    fun captureAccount(account: Int): AccountContext =
+        AccountContext(account, UserConfig.getInstance(account).accountSession)
 
     override suspend fun doTranslate(
         from: String, to: String, query: String, entities: ArrayList<TLRPC.MessageEntity>
     ): TLRPC.TL_textWithEntities {
 
         return suspendCancellableCoroutine { continuation ->
+            val owner = continuation.context[AccountContext]
+            if (owner == null || !owner.isCurrent()) {
+                continuation.resumeWithException(IllegalStateException("Translation account unavailable"))
+                return@suspendCancellableCoroutine
+            }
             val originalText = TLRPC.TL_textWithEntities()
             originalText.text = query
             originalText.entities = entities
@@ -43,10 +58,12 @@ object TelegramAPITranslator : Translator {
             req.to_lang = to
 
             try {
-                val connectionsManager = ConnectionsManager.getInstance(UserConfig.selectedAccount)
+                val connectionsManager = ConnectionsManager.getInstance(owner.account)
                 val reqId = connectionsManager
                     .sendRequest(req) { res: TLObject?, err: TL_error? ->
-                        if (!continuation.isActive) {
+                        if (!continuation.isActive) return@sendRequest
+                        if (!owner.isCurrent()) {
+                            continuation.resumeWithException(IllegalStateException("Translation account changed"))
                             return@sendRequest
                         }
                         if (res is TL_messages_translateResult && res.result.isNotEmpty()) {

@@ -16,8 +16,6 @@ def audio_files(tmp_path_factory):
         pytest.skip('JDK required')
     out = tmp_path_factory.mktemp('transcribe-files')
     source = SOURCE.read_text('utf8')
-    submit = java_block(source, 'private static void requestWorkersAi(')
-    capture = submit[submit.index('executorService.submit(() -> {') + len('executorService.submit(() -> {'):submit.index('String base64Audio')]
     harness = '''
 import java.io.*;
 import java.nio.*;
@@ -46,11 +44,16 @@ class MediaMuxer {
     void release(){released=true;} void writeSampleData(int i,ByteBuffer b,MediaCodec.BufferInfo t){}
 }
 public class Audio {
+    static final long MAX_CLOUD_AUDIO_BYTES = 32L * 1024 * 1024;
     // EXTRACT
     static byte[] uploaded;
     static void send(String path, boolean video, BiConsumer<String,Exception> callback){
-        // READ
-        uploaded=audioBytes;
+        File audio=null;
+        try {
+            audio=prepareAudio(path,video);
+            uploaded=Files.readAllBytes(audio.toPath()); // only tiny fixture
+        } catch(Exception e) { callback.accept(null,e); }
+        finally { if(video&&audio!=null)audio.delete(); }
     }
     public static void main(String[] args)throws Exception{
         Files.writeString(Path.of("sample.mp4"),args[0].equals("empty")?"":"video");
@@ -63,12 +66,17 @@ public class Audio {
         assert MediaExtractor.released && (args[0].equals("empty")||MediaMuxer.released):"unreleased media";
         assert Files.readString(Path.of("sample.mp4.m4a")).equals("prior"):"replaced unrelated file";
         assert new File(".").listFiles((dir,name)->name.endsWith(".m4a")).length==1:"temp file left";
+        File oversized=new File("oversized.ogg");
+        try(RandomAccessFile r=new RandomAccessFile(oversized,"rw")) { r.setLength(MAX_CLOUD_AUDIO_BYTES+1); }
+        try { prepareAudio(oversized.getPath(),false); throw new AssertionError("unbounded source"); }
+        catch(IOException expected) {}
+        assert oversized.exists();
     }
 }
 '''
     methods = source[source.index('    private static void extractAudio('):source.index('    public static void sendRequest(')]
     java = out / 'Audio.java'
-    java.write_text(harness.replace('// EXTRACT', methods).replace('// READ', capture), 'utf8')
+    java.write_text(harness.replace('// EXTRACT', methods), 'utf8')
     subprocess.run(['javac', '-encoding', 'UTF-8', '-d', out, java], check=True)
     return out
 

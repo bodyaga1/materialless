@@ -9,6 +9,7 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
@@ -46,7 +47,7 @@ public class FeedChatIntegration {
     private boolean initialScrollApplied;
     private boolean pagedownShownByScroll;
     private boolean pendingDividerScroll;
-    private long pendingHideDialogId;
+    private long pendingHideToken;
     private ScrollAnchor pendingInitialScrollRestore;
     private boolean reactionsRefreshScheduled;
     private boolean readyToMarkAsRead;
@@ -449,16 +450,26 @@ public class FeedChatIntegration {
         settleUnreadDivider();
     }
 
-    private void undoHideChannel() {
-        long dialogId = pendingHideDialogId;
-        if (dialogId == 0) {
+    private void undoHideChannel(long token, int categoryId, long dialogId, UserConfig.AccountSession session) {
+        if (destroyed || pendingHideToken != token || !UserConfig.getInstance(currentAccount).matchesAccountSession(session)) {
             return;
         }
-        pendingHideDialogId = 0L;
-        FeedController feedController = FeedController.getInstance(currentAccount);
-        FeedConfig.getInstance(currentAccount).setExcluded(dialogId, false);
-        feedController.markConfigApplied();
-        feedController.getStore().setHidden(dialogId, false);
+        pendingHideToken++;
+        FeedConfig config = FeedConfig.getInstance(currentAccount);
+        if (categoryId != 0) {
+            if (!config.setCategoryChannel(categoryId, dialogId, true)) {
+                return;
+            }
+        } else {
+            config.setExcluded(dialogId, false);
+        }
+        refreshHiddenChannel(dialogId);
+    }
+
+    private void refreshHiddenChannel(long dialogId) {
+        FeedController controller = FeedController.getInstance(currentAccount);
+        controller.markConfigApplied();
+        controller.getStore().setHidden(dialogId, FeedConfig.getInstance(currentAccount).isExcluded(dialogId));
         reconcileWithStore();
         onFeedExclusionsChanged();
         notifyChannelsChanged();
@@ -556,25 +567,32 @@ public class FeedChatIntegration {
 
     /**
      * Прячет канал из ленты сразу, но показывает бюллетень с отменой: до истечения таймера
-     * {@link #undoHideChannel()} может вернуть всё назад.
+     * {@link #undoHideChannel(long, int, long, UserConfig.AccountSession)} может вернуть всё назад.
      */
     public void hideChannelWithUndo(final long dialogId, CharSequence title) {
-        FeedConfig feedConfig = FeedConfig.getInstance(currentAccount);
-        FeedController feedController = FeedController.getInstance(currentAccount);
-        feedConfig.setExcluded(dialogId, true);
-        feedController.markConfigApplied();
-        feedController.getStore().setHidden(dialogId, true);
-        pendingHideDialogId = dialogId;
-        reconcileWithStore();
-        onFeedExclusionsChanged();
-        notifyChannelsChanged();
+        final UserConfig.AccountSession session = UserConfig.getInstance(currentAccount).getAccountSession();
+        if (destroyed || !UserConfig.getInstance(currentAccount).matchesAccountSession(session)) return;
+        FeedConfig config = FeedConfig.getInstance(currentAccount);
+        final int categoryId = config.getSelectedCategoryId();
+        if (config.isExcluded(dialogId)) {
+            return;
+        }
+        if (categoryId != 0) {
+            if (!config.setCategoryChannel(categoryId, dialogId, false)) {
+                return;
+            }
+        } else {
+            config.setExcluded(dialogId, true);
+        }
+        final long token = ++pendingHideToken;
+        refreshHiddenChannel(dialogId);
         BulletinFactory.of(host.getFragment())
                 .createUndoBulletin(
                         AndroidUtilities.replaceTags(LocaleController.formatString(R.string.FeedChannelHidden, title)),
-                        this::undoHideChannel,
+                        () -> undoHideChannel(token, categoryId, dialogId, session),
                         () -> {
-                            if (pendingHideDialogId == dialogId) {
-                                pendingHideDialogId = 0L;
+                            if (pendingHideToken == token) {
+                                pendingHideToken++;
                             }
                         })
                 .show();
@@ -949,7 +967,7 @@ public class FeedChatIntegration {
         lastPagedownCount = -1;
         pagedownShownByScroll = false;
         totalScrollDy = 0;
-        pendingHideDialogId = 0L;
+        pendingHideToken++;
         if (settleAtNewestScheduled) {
             AndroidUtilities.cancelRunOnUIThread(settleAtNewestRunnable);
             settleAtNewestScheduled = false;
@@ -1021,29 +1039,24 @@ public class FeedChatIntegration {
         }
     }
 
-    /**
-     * Помечает прочитанным всё до нижней видимой строки — а если список уже у самого свежего края,
-     * то и весь остаток, чтобы разделитель не подвисал под кнопкой «вниз».
-     */
+    /** Помечает только показанные строки, включая при достижении свежего края. */
     public void settleUnreadDivider() {
         if (!canMarkVisibleAsRead() || !host.isListReady()) {
             return;
         }
         int lastVisibleIndex = host.getLastVisibleMessageIndex();
-        if (lastVisibleIndex == Integer.MIN_VALUE) {
+        int newestVisibleIndex = host.getNewestVisibleMessageIndex();
+        if (lastVisibleIndex == Integer.MIN_VALUE || newestVisibleIndex == Integer.MIN_VALUE) {
             return;
         }
         ArrayList<MessageObject> rows = host.getMessages();
-        int lastIndexToMark = host.canScrollToNewer()
-                ? Math.min(lastVisibleIndex, rows.size() - 1)
-                : rows.size() - 1;
-        if (lastIndexToMark >= 0) {
-            FeedController feedController = FeedController.getInstance(currentAccount);
-            for (int i = 0; i <= lastIndexToMark; i++) {
-                MessageObject row = rows.get(i);
-                if (row != null && !row.isDateObject && row.type != MessageObject.TYPE_LOADING && !row.isSponsored()) {
-                    feedController.onPostSeen(row.getDialogId(), row.getRealId());
-                }
+        int firstIndex = Math.max(0, Math.min(newestVisibleIndex, lastVisibleIndex));
+        int lastIndex = Math.min(Math.max(newestVisibleIndex, lastVisibleIndex), rows.size() - 1);
+        FeedController feedController = FeedController.getInstance(currentAccount);
+        for (int i = firstIndex; i <= lastIndex; i++) {
+            MessageObject row = rows.get(i);
+            if (FeedMessageUtils.isPostRow(row)) {
+                feedController.onPostSeen(row.getDialogId(), row.getRealId());
             }
         }
         applyUnreadDivider(false);

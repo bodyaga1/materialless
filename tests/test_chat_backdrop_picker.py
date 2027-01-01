@@ -120,6 +120,9 @@ class CardPickerProbe {
         static int shape(int c,int a,int b){return c;}static int ripple(int c,int f){return c;}
         static LinearLayout.LayoutParams row(int w,int h,float weight,int top){return new LinearLayout.LayoutParams(w,h,weight);}
     }
+    static class PressMorph {
+        static class Surface {static int flat(View v,int fill,int ink,int rest,int pressed){return fill;}}
+    }
     static class ExpressiveActionSheet extends Dialog {
         List<View> content=new ArrayList<>();Runnable apply;boolean handled;
         ExpressiveActionSheet(Context c,Theme.ResourcesProvider p,String t){}void prioritizeContentScrollingWhenOverflowing(){}void addSubtitle(String s){}

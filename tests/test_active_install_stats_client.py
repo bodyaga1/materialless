@@ -38,12 +38,18 @@ public class Harness {
         s = s.grant("old");
         check(s.consent == 1 && s.eligible(t, true) && !s.needsConsentPrompt(), "grant");
         check(!s.eligible(t, false), "no background");
+        check(s.nextDelay(t, false) == -1, "no background timer");
         s = s.attempted(t);
         check(!s.eligible(t + 100, true), "bounded retry");
         check(s.eligible(t + InstallStatsState.RETRY, true), "retry after error");
+        check(s.nextDelay(t + 100, true) == InstallStatsState.RETRY - 100, "pending retry is scheduled");
         s = s.complete(false, "old", t);
         check(!s.eligible(t + InstallStatsState.DAY - 1, true), "24h successful limit");
         check(s.eligible(t + InstallStatsState.DAY, true), "next day");
+        check(s.nextDelay(t + 1, true) == InstallStatsState.DAY - 1, "next heartbeat timer");
+        InstallStatsState rollback = s.normalizeClock(t - 1000);
+        check(rollback.id.equals(s.id) && rollback.consent == s.consent && rollback.nextDelay(t - 1000, true) == InstallStatsState.DAY,
+              "clock rollback bounds next heartbeat without extra transmission");
         s = s.decline();
         check(s.consent == 0 && s.pending() && s.eligible(t, true), "immediate deletion");
         check(s.grant("new") == s, "no re-enable pending");
@@ -52,6 +58,8 @@ public class Harness {
         s = s.attempted(t);
         check(!s.eligible(t + 1, true), "deletion error retry bounded");
         check(s.eligible(t + InstallStatsState.RETRY, true), "deletion retry");
+        check(s.nextDelay(t + 1, true) == InstallStatsState.RETRY - 1, "deletion retry timer");
+        check(s.normalizeClock(t - 1000).nextDelay(t - 1000, true) == InstallStatsState.RETRY, "clock rollback bounds deletion retry");
         s = s.complete(true, "old", t);
         check(s.id == null && !s.pending() && !s.eligible(t, true), "verified forget");
         s = s.grant("new");
@@ -109,6 +117,9 @@ public class Harness {
             "revocation.createNewFile()",
             "state.needsConsentPrompt(promptMarker)",
             "InstallStatsState.rememberPromptChoice(promptMarker)",
+            "AndroidUtilities.cancelRunOnUIThread(UPDATE_TICK)",
+            "long delay = state.nextDelay(now, foreground)",
+            "AndroidUtilities.runOnUIThread(UPDATE_TICK, Math.min(delay, InstallStatsState.RETRY))",
         ):
             self.assertIn(required, source)
         for forbidden in ("UserConfig", "SharedPreferences", "Settings.Secure", "FileLog", "android_id", "TelegramId"):

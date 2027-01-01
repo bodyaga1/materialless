@@ -73,6 +73,20 @@ public final class AndroidUtilities {
     public static void drainUI(){while(!ui.isEmpty())ui.remove().run();}
 }
 """,
+        "org/telegram/messenger/UserConfig.java": """
+package org.telegram.messenger;
+public class UserConfig {
+    public static int selectedAccount = 0;
+    private static final UserConfig[] users = {new UserConfig(101), new UserConfig(202)};
+    public static final class AccountSession { public final long userId; AccountSession(long id){userId=id;} }
+    private AccountSession session;
+    private UserConfig(long id){session=new AccountSession(id);}
+    public static UserConfig getInstance(int account){return users[account];}
+    public AccountSession getAccountSession(){return session;}
+    public boolean matchesAccountSession(AccountSession expected){return expected==session;}
+    public void renew(){session=new AccountSession(session.userId);}
+}
+""",
         "org/telegram/messenger/FileLog.java": """
 package org.telegram.messenger;
 public final class FileLog {
@@ -123,6 +137,8 @@ public class Service {
     public String getUrl(){return url;} public String getModel(){return model;} public String getKey(){return key;}
     public int getReasoningEffort(){return 0;}
     public static String normalizeUrl(String value){return value;}
+    public Service copy(){return new Service(url,model,key);}
+    public Service snapshot(){return copy();}
 }
 """,
         "app/exteraless/ai/data/Suggestions.java": """
@@ -143,8 +159,11 @@ public final class AiConfig {
     public static String getSelectedRole(){return "assistant";}
     public static ArrayList<Role> getRoles(){return new ArrayList<>();}
     public static boolean getResponseStreaming(){return streaming;}
-    public static ArrayList<Message> getConversationHistory(){return history;}
-    public static void saveConversationHistory(ArrayList<Message> value){history.clear();history.addAll(value);}
+    public static class HistoryScope {}
+    public static HistoryScope historyScope(int account,Service service){return new HistoryScope();}
+    public static boolean getSaveHistory(HistoryScope scope){return true;}
+    public static ArrayList<Message> getConversationHistory(HistoryScope scope){return history;}
+    public static void saveConversationHistory(HistoryScope scope,ArrayList<Message> value){history.clear();history.addAll(value);}
     public static int getTemperature(){return 10;}
 }
 """,
@@ -174,10 +193,12 @@ public class RequestBody {public static RequestBody create(String value,MediaTyp
         "okhttp3/Request.java": """
 package okhttp3;
 public class Request {
+    public String url;
     public static class Builder {
-        public Builder url(String value){return this;} public Builder get(){return this;}
+        private String url;
+        public Builder url(String value){url=value;return this;} public Builder get(){return this;}
         public Builder addHeader(String key,String value){return this;}
-        public Builder post(RequestBody body){return this;} public Request build(){return new Request();}
+        public Builder post(RequestBody body){return this;} public Request build(){Request r=new Request();r.url=url;return r;}
     }
 }
 """,
@@ -225,8 +246,10 @@ package okhttp3;
 import java.util.concurrent.TimeUnit;
 public class OkHttpClient {
     public Builder newBuilder(){return new Builder();}
-    public Call newCall(Request request){return new Call(null);}
+    public Call newCall(Request request){FakeNetwork.lastUrl=request.url;return new Call(null);}
     public static class Builder {
+        public Builder followRedirects(boolean value){return this;}
+        public Builder followSslRedirects(boolean value){return this;}
         public Builder callTimeout(long value,TimeUnit unit){return this;} public Builder connectTimeout(long value,TimeUnit unit){return this;}
         public Builder readTimeout(long value,TimeUnit unit){return this;} public Builder writeTimeout(long value,TimeUnit unit){return this;}
         public OkHttpClient build(){return new OkHttpClient();}
@@ -237,6 +260,7 @@ public class OkHttpClient {
 package okhttp3;
 import java.io.IOException; import java.util.*;
 public final class FakeNetwork {
+    public static String lastUrl;
     public static final List<Call> calls=Collections.synchronizedList(new ArrayList<>());
     public static volatile Thread executionThread;
     private static final Map<Call,Callback> callbacks=Collections.synchronizedMap(new HashMap<>());
@@ -306,7 +330,7 @@ public final class FakeBufferedSource implements BufferedSource {
 @pytest.mark.parametrize("scenario", [
     "queued-cancel", "queued-cancel-all", "late-response", "late-cancel-all", "reused-request-id",
     "queued-stream-chunk", "stream-cancel-during-read", "tools-cancel-all", "tools-late-response",
-    "success-response", "success-stream",
+    "success-response", "success-stream", "stale-owner-before-dispatch", "stale-owner-after-response", "provider-snapshot",
 ])
 def test_ai_cancellation_drops_queued_and_late_results(ai_classes, scenario):
     subprocess.run(["java", "-cp", ai_classes, "ClientCancellationTest", scenario], check=True)

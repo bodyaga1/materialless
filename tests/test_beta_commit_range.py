@@ -172,7 +172,7 @@ def test_push_before_or_safe_head_only_without_baseline(history):
 
 def test_workflow_uses_structured_beta_delta_but_preserves_stable_fallback():
     workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
-    step = next(s for s in workflow["jobs"]["build"]["steps"] if s.get("name") == "Collect changes for release notes")
+    step = next(s for s in workflow["jobs"]["publish"]["steps"] if s.get("name") == "Collect changes for release notes")
     script = step["run"]
     # Beta and stable collection are disjoint. Stable's old subject/text
     # fallbacks are never taken for an intentionally empty beta delta.

@@ -143,7 +143,7 @@ public class DictationAi {
         };
         AndroidUtilities.runOnUIThread(timeoutRunnable, TIMEOUT_MS);
         if (app.exteraless.ai.TelegramAiReplacement.replacesEditor(currentAccount)) {
-            replacementCancel = app.exteraless.ai.TelegramAiReplacement.compose(req, style.tone, null, res -> {
+            replacementCancel = app.exteraless.ai.TelegramAiReplacement.compose(currentAccount, req, style.tone, null, res -> {
                 if (requestGen != gen) return;
                 replacementCancel = null;
                 if (done[0]) return;

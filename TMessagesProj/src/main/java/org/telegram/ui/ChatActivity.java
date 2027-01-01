@@ -523,7 +523,12 @@ public class ChatActivity extends BaseFragment implements
     private final static int oebtn_give_badge = 2095; // materialless: выдать бейдж отправителю
 
     private static String getMessageContent(MessageObject message) {
-        if (message == null || message.messageOwner == null) {
+        if (message == null || message.messageOwner == null
+                || DialogObject.isEncryptedDialog(message.getDialogId())
+                || message.messageOwner.noforwards
+                || MessagesController.getInstance(message.currentAccount).isPeerNoForwards(message.getDialogId())
+                || message.isEphemeral() || message.isVoiceOnce() || message.isRoundOnce()
+                || message.isAyuDeleted() || message.type == MessageObject.TYPE_PAID_MEDIA) {
             return null;
         }
         TLRPC.MessageMedia media = MessageObject.getMedia(message.messageOwner);
@@ -2090,7 +2095,7 @@ public class ChatActivity extends BaseFragment implements
 
     public app.exteraless.ai.network.Client getClient() {
         if (aiClient == null) {
-            aiClient = new app.exteraless.ai.network.Client.Builder().build();
+            aiClient = new app.exteraless.ai.network.Client.Builder().account(currentAccount).build();
         }
         return aiClient;
     }
@@ -13705,9 +13710,10 @@ public class ChatActivity extends BaseFragment implements
                     noForwardCaption = messagePreviewParams.hideCaption;
                     int hasPoll = 0;
                     boolean hasInvoice = false;
+                    final ArrayList<MessageObject> previewSelection = new ArrayList<>();
                     if (messagePreviewParams.forwardMessages != null) {
-                        for (int a = 0, N = messagePreviewParams.forwardMessages.messages.size(); a < N; a++) {
-                            MessageObject messageObject = messagePreviewParams.forwardMessages.messages.get(a);
+                        messagePreviewParams.forwardMessages.getSelectedMessages(previewSelection);
+                        for (MessageObject messageObject : previewSelection) {
                             if (messageObject.isTodo()) {
                                 hasPoll = 3;
                             } else if (messageObject.isPoll()) {
@@ -13717,7 +13723,6 @@ public class ChatActivity extends BaseFragment implements
                             } else if (messageObject.isInvoice()) {
                                 hasInvoice = true;
                             }
-                            selectedMessagesIds[0].put(messageObject.getId(), messageObject);
                         }
                     }
                     final Bundle args = new Bundle();
@@ -13731,12 +13736,12 @@ public class ChatActivity extends BaseFragment implements
                     }
                     args.putInt("hasPoll", hasPoll);
                     args.putBoolean("hasInvoice", hasInvoice);
-                    args.putInt("messagesCount", messagePreviewParams.forwardMessages == null ? 0 : messagePreviewParams.forwardMessages.messages.size());
+                    args.putInt("messagesCount", previewSelection.size());
                     args.putBoolean("canSelectTopics", true);
+                    if (forward) args.putInt("forwardSourceAccount", currentAccount);
                     final DialogsActivity fragment = new DialogsActivity(args);
-                    if (!forward) {
-                        fragment.setCurrentAccount(currentAccount);
-                    }
+                    fragment.setCurrentAccount(currentAccount);
+                    if (forward) bindForwardPicker(fragment, previewSelection);
                     fragment.setDelegate(ChatActivity.this);
                     presentFragment(fragment);
                 }
@@ -15524,32 +15529,39 @@ public class ChatActivity extends BaseFragment implements
 
     private boolean forwardAsCopy(ArrayList<MessageObject> arrayList, long did, boolean notify,
                                   int scheduleDate, long payStars) {
+        final long target = did == 0 ? dialog_id : did;
+        final boolean sameDialog = target == dialog_id;
+        return forwardAsCopy(arrayList, target, notify, scheduleDate, payStars,
+                sameDialog ? getThreadMessage() : null, sameDialog ? chatMode : 0,
+                sameDialog ? quickReplyShortcut : null, sameDialog ? getQuickReplyId() : 0,
+                sameDialog ? getSendMonoForumPeerId() : 0, sameDialog ? getSendMessageSuggestionParams() : null);
+    }
+
+    private boolean forwardAsCopy(ArrayList<MessageObject> arrayList, long target, boolean notify,
+                                  int scheduleDate, long payStars, MessageObject threadMessage, int mode,
+                                  String shortcut, int shortcutId, long monoForumPeerId, MessageSuggestionParams suggestionParams) {
         if (!hasNoforwardsMessage(arrayList)) {
             return false;
         }
         if (!canForwardAsCopy(arrayList)) {
             return false;
         }
-        final long target = did == 0 ? dialog_id : did;
-        final boolean sameDialog = target == dialog_id;
-        final MessageObject threadMessage = sameDialog ? getThreadMessage() : null;
-        final int mode = sameDialog ? chatMode : 0;
-        final String shortcut = sameDialog ? quickReplyShortcut : null;
-        final int shortcutId = sameDialog ? getQuickReplyId() : 0;
-        final long monoForumPeerId = sameDialog ? getSendMonoForumPeerId() : 0;
-        final MessageSuggestionParams suggestionParams = sameDialog ? getSendMessageSuggestionParams() : null;
+        final int account = currentAccount;
+        final UserConfig.AccountSession session = getUserConfig().getAccountSession();
+        if (!isForwardSession(account, session)) return true;
         final ArrayList<MessageObject> missing = com.radolyn.ayugram.messages.AyuForwardLoader.getMissingMedia(currentAccount, arrayList);
         if (!missing.isEmpty()) {
             final ArrayList<MessageObject> messages = new ArrayList<>(arrayList);
             com.radolyn.ayugram.messages.AyuForwardLoader.load(this, missing, () -> {
-                if (!getMessageHelper().sendMessagesAsCopy(messages, target, null, threadMessage, null, notify, scheduleDate,
+                if (!isForwardSession(account, session)) return;
+                if (!getMessageHelper().sendMessagesAsCopy(messages, target, threadMessage, threadMessage, null, notify, scheduleDate,
                         mode, shortcut, shortcutId, payStars, monoForumPeerId, suggestionParams)) {
                     BulletinFactory.of(this).createErrorBulletin(getString(R.string.OEAyuForwardLoadFailed)).show();
                 }
             });
             return true;
         }
-        return getMessageHelper().sendMessagesAsCopy(arrayList, target, null, threadMessage, null, notify, scheduleDate,
+        return getMessageHelper().sendMessagesAsCopy(arrayList, target, threadMessage, threadMessage, null, notify, scheduleDate,
                 mode, shortcut, shortcutId, payStars, monoForumPeerId, suggestionParams);
     }
 
@@ -15642,6 +15654,8 @@ public class ChatActivity extends BaseFragment implements
         args.putBoolean("canSelectTopics", true);
         args.putInt("forwardSourceAccount", currentAccount);
         DialogsActivity fragment = new DialogsActivity(args);
+        fragment.setCurrentAccount(currentAccount);
+        bindForwardPicker(fragment);
         fragment.setDelegate(ChatActivity.this);
         presentFragment(fragment);
     }
@@ -17919,10 +17933,17 @@ public class ChatActivity extends BaseFragment implements
         if ((scheduleDate != 0) == (chatMode == MODE_SCHEDULED)) {
             waitingForSendingMessageLoad = true;
         }
-        if (forwardAsCopy(arrayList, did, notify, scheduleDate, payStars)) {
+        final long target = did == 0 ? dialog_id : did;
+        final boolean useCurrentThread = did == 0;
+        final MessageObject thread = useCurrentThread ? getThreadMessage() : null;
+        final long monoPeer = useCurrentThread ? getSendMonoForumPeerId() : 0;
+        final MessageSuggestionParams suggestion = useCurrentThread ? getSendMessageSuggestionParams() : null;
+        if (forwardAsCopy(arrayList, target, notify, scheduleDate, payStars, thread,
+                useCurrentThread ? chatMode : 0, useCurrentThread ? quickReplyShortcut : null,
+                useCurrentThread ? getQuickReplyId() : 0, monoPeer, suggestion)) {
             return;
         }
-        AlertsCreator.showSendMediaAlert(getSendMessagesHelper().sendMessage(arrayList, did == 0 ? dialog_id : did, fromMyName, hideCaption, notify, scheduleDate, 0, getThreadMessage(), -1, payStars, getSendMonoForumPeerId(), getSendMessageSuggestionParams()), this);
+        AlertsCreator.showSendMediaAlert(getSendMessagesHelper().sendMessage(arrayList, target, fromMyName, hideCaption, notify, scheduleDate, 0, thread, -1, payStars, monoPeer, suggestion), this);
     }
 
     public boolean shouldShowImport() {
@@ -18359,6 +18380,10 @@ public class ChatActivity extends BaseFragment implements
     public void beforeMessageSend(boolean notify, int scheduleDate, boolean beforeSend, long payStars) {
         if (beforeSend != NekoConfig.sendCommentAfterForward.Bool()) return;
         if (messagePreviewParams != null && messagePreviewParams.forwardMessages != null) {
+            if (!isForwardSession(currentAccount, forwardComposerSession)) {
+                messagePreviewParams.updateForward(null, dialog_id);
+                return;
+            }
             forbidForwardingWithDismiss = false;
             // if (messagePreviewParams.quote == null) {
                 ArrayList<MessageObject> messagesToForward = new ArrayList<>();
@@ -18807,6 +18832,14 @@ public class ChatActivity extends BaseFragment implements
                 if (messageObjectsToForward.isEmpty()) {
                     return;
                 }
+                for (MessageObject forwarded : messageObjectsToForward) {
+                    if (forwarded == null || forwarded.currentAccount != currentAccount) return;
+                }
+                if (messagePreviewParams != null && messagePreviewParams.forwardMessages != null
+                        && !isForwardSession(currentAccount, forwardComposerSession)) {
+                    messagePreviewParams.updateForward(null, dialog_id);
+                    return;
+                }
                 fieldPanelShown = 3;
                 if (oldFieldPanelShown != 0 && oldFieldPanelShown != fieldPanelShown) {
                     replyLayout.switchLayouts();
@@ -18821,6 +18854,7 @@ public class ChatActivity extends BaseFragment implements
                     messagePreviewParams = new MessagePreviewParams(currentEncryptedChat != null, isPeerNoForwards(), ChatObject.isMonoForum(currentChat), noForwardQuote, noForwardCaption);
                     messagePreviewParams.attach(forwardingPreviewView);
                 }
+                forwardComposerSession = getUserConfig().getAccountSession();
                 messagePreviewParams.updateForward(messageObjectsToForward, dialog_id);
                 if (messagePreviewParams.isEmpty() && editingMessageObject == null) {
                     messagePreviewParams = null;
@@ -36506,7 +36540,7 @@ public class ChatActivity extends BaseFragment implements
                 if (!NekoConfig.sendReadMessagePackets.Bool()
                         && message.messageOwner.from_id != null
                         && message.messageOwner.from_id.user_id != getAccountInstance().getUserConfig().getClientUserId()
-                        && !AyuGhostPreferences.getGhostModeReadExclusion(getDialogId())
+                        && !AyuGhostPreferences.getGhostModeReadExclusion(currentAccount, getDialogId())
                 ) {
                     int idx = options.isEmpty() ? 0 : options.size() - 1;
                     items.add(idx, getString(R.string.GhostReadMessage));
@@ -39065,7 +39099,7 @@ public class ChatActivity extends BaseFragment implements
                             if (chatActivityEnterView != null) {
                                 chatActivityEnterView.setFieldText(text);
                             }
-                        });
+                        }, null, false);
             }
             closeMenu();
             return;
@@ -39265,6 +39299,8 @@ public class ChatActivity extends BaseFragment implements
                 args.putBoolean("canSelectTopics", true);
                 args.putInt("forwardSourceAccount", currentAccount);
                 DialogsActivity fragment = new DialogsActivity(args);
+                fragment.setCurrentAccount(currentAccount);
+                bindForwardPicker(fragment);
                 fragment.setDelegate(this);
                 presentFragment(fragment);
                 break;
@@ -40564,13 +40600,127 @@ public class ChatActivity extends BaseFragment implements
         destination.showFieldPanelForReplyQuote(replyingMessageObject, replyingQuote);
     }
 
+    private java.lang.ref.WeakReference<DialogsActivity> forwardPicker;
+    private UserConfig.AccountSession forwardPickerSession;
+    private UserConfig.AccountSession forwardComposerSession;
+    private ArrayList<MessageObject> forwardPickerMessages;
+
+    private void bindForwardPicker(DialogsActivity picker) {
+        bindForwardPicker(picker, null);
+    }
+
+    private void bindForwardPicker(DialogsActivity picker, ArrayList<MessageObject> previewSelection) {
+        forwardPicker = new java.lang.ref.WeakReference<>(picker);
+        forwardPickerSession = getUserConfig().getAccountSession();
+        forwardPickerMessages = previewSelection == null ? null : new ArrayList<>(previewSelection);
+    }
+
+    private boolean isForwardSession(int account, UserConfig.AccountSession session) {
+        return !isFinished && currentAccount == account && getUserConfig().matchesAccountSession(session);
+    }
+
+    private static final class ForwardDestination {
+        final long dialogId, monoForumPeer;
+        final MessageObject topicStart;
+        final TLRPC.TL_forumTopic topic;
+
+        ForwardDestination(long dialogId, MessageObject topicStart, long monoForumPeer, TLRPC.TL_forumTopic topic) {
+            this.dialogId = dialogId;
+            this.topicStart = topicStart;
+            this.monoForumPeer = monoForumPeer;
+            this.topic = topic;
+        }
+    }
+
+    // Resolve only the selected destination, never the source composer's thread or send-as state.
+    private ForwardDestination resolveForwardDestination(MessagesStorage.TopicKey target) {
+        if (target == null || target.dialogId == 0) return null;
+        TLRPC.Chat chat = DialogObject.isChatDialog(target.dialogId) ? getMessagesController().getChat(-target.dialogId) : null;
+        boolean mono = ChatObject.isMonoForum(chat);
+        if (target.topicId == 0) {
+            if (mono && ChatObject.canManageMonoForum(currentAccount, chat)) return null;
+            return new ForwardDestination(target.dialogId, null, 0, null);
+        }
+        TLRPC.TL_forumTopic topic = getMessagesController().getTopicsController().findTopic(-target.dialogId, target.topicId);
+        if (topic == null || topic instanceof TLRPC.TL_forumTopicDeleted) return null;
+        if (mono) {
+            // Mono-forum IDs can be full 64-bit peer IDs. Reject a hash collision.
+            long peer = DialogObject.getPeerDialogId(topic.from_id);
+            if (!ChatObject.canManageMonoForum(currentAccount, chat) || peer != target.topicId) return null;
+            return new ForwardDestination(target.dialogId, null, peer, topic);
+        }
+        boolean botForum = DialogObject.isUserDialog(target.dialogId) && UserObject.isBotForum(getMessagesController().getUser(target.dialogId));
+        if (!ChatObject.isForum(chat) && !botForum || topic.closed && !ChatObject.canManageTopic(currentAccount, chat, topic)
+                || topic.id != target.topicId) return null;
+        TLRPC.Message rootMessage = topic.topicStartMessage;
+        if (rootMessage == null) {
+            // Same exact-ID placeholder used by TopicsController when metadata arrives
+            // before the start message. No guessed peer, text or top-message ID.
+            TLRPC.Peer peer = getMessagesController().getPeer(target.dialogId);
+            if (DialogObject.getPeerDialogId(peer) != target.dialogId) return null;
+            rootMessage = new TLRPC.TL_message();
+            rootMessage.message = "";
+            rootMessage.id = topic.id;
+            rootMessage.peer_id = peer;
+            rootMessage.action = new TLRPC.TL_messageActionTopicCreate();
+            rootMessage.action.title = topic.title;
+        }
+        // Incoming bot-forum roots can name self as peer_id; native MessageObject
+        // resolves the dialog using from_id in that case.
+        final long rootDialog = botForum ? MessageObject.getDialogId(rootMessage) : DialogObject.getPeerDialogId(rootMessage.peer_id);
+        if (rootMessage.id != target.topicId || rootDialog != target.dialogId) return null;
+        MessageObject root = new MessageObject(currentAccount, rootMessage, false, false);
+        root.isTopicMainMessage = true;
+        root.replyToForumTopic = topic;
+        return new ForwardDestination(target.dialogId, root, 0, topic);
+    }
+
+    private void bindForwardDestination(ChatActivity destination, ForwardDestination target, MessagesStorage.TopicKey key) {
+        if (target.monoForumPeer != 0) {
+            destination.setMonoForumThreadMessages(target.topic.read_inbox_max_id, target.topic.read_outbox_max_id, target.topic);
+        } else if (target.topicStart != null) {
+            ArrayList<MessageObject> root = new ArrayList<>();
+            root.add(target.topicStart);
+            destination.setThreadMessages(root, getMessagesController().getChat(-target.dialogId), target.topic.id,
+                    target.topic.read_inbox_max_id, target.topic.read_outbox_max_id, target.topic);
+        }
+        getMessagesController().setForumLastTopicId(-key.dialogId, key.topicId);
+    }
+
+    private void sendForwardComment(CharSequence comment, ForwardDestination target, boolean notify, int scheduleDate,
+                                    int scheduleRepeatPeriod, long price) {
+        if (TextUtils.isEmpty(comment)) return;
+        SendMessagesHelper.SendMessageParams params = SendMessagesHelper.SendMessageParams.of(comment.toString(), target.dialogId,
+                target.topicStart, target.topicStart, null, true, null, null, null, notify, scheduleDate, scheduleRepeatPeriod, null, false);
+        params.payStars = price;
+        params.monoForumPeer = target.monoForumPeer;
+        getSendMessagesHelper().sendMessage(params);
+    }
+
     @Override
     public boolean didSelectDialogs(DialogsActivity fragment, ArrayList<MessagesStorage.TopicKey> dids, CharSequence message, boolean param, boolean notify, int scheduleDate, int scheduleRepeatPeriod, TopicsFragment topicsFragment) {
-        if ((messagePreviewParams == null && (!fragment.isQuote || replyingMessageObject == null) || fragment.isQuote && replyingMessageObject == null) && forwardingMessage == null && selectedMessagesIds[0].size() == 0 && selectedMessagesIds[1].size() == 0) {
+        if (dids == null || dids.isEmpty()) return false;
+        if (fragment.getCurrentAccount() != currentAccount) {
+            BulletinFactory.of(fragment).createErrorBulletin(getString(R.string.OECrossAccountForwardUnavailable)).show();
+            return false;
+        }
+        final int sourceAccount = currentAccount;
+        final Bundle forwardArgs = fragment.getArguments();
+        final boolean boundPicker = forwardArgs != null && forwardArgs.containsKey("forwardSourceAccount");
+        final UserConfig.AccountSession sourceSession = boundPicker ? forwardPickerSession : getUserConfig().getAccountSession();
+        if (!isForwardSession(sourceAccount, sourceSession)
+                || boundPicker && (forwardPicker == null || forwardPicker.get() != fragment || forwardArgs.getInt("forwardSourceAccount") != sourceAccount)) {
+            BulletinFactory.of(fragment).createErrorBulletin(getString(R.string.OEForwardTargetUnavailable)).show();
+            return false;
+        }
+        final boolean fromPreview = boundPicker && forwardPickerMessages != null;
+        if (!fromPreview && (messagePreviewParams == null && (!fragment.isQuote || replyingMessageObject == null) || fragment.isQuote && replyingMessageObject == null) && forwardingMessage == null && selectedMessagesIds[0].size() == 0 && selectedMessagesIds[1].size() == 0) {
             return false;
         }
         ArrayList<MessageObject> fmessages = new ArrayList<>();
-        if (forwardingMessage != null) {
+        if (fromPreview) {
+            fmessages.addAll(forwardPickerMessages);
+        } else if (forwardingMessage != null) {
             if (forwardingMessageGroup != null) {
                 for (int i = 0; i < forwardingMessageGroup.messages.size(); i++) {
                     addForwardingMessageObject(fmessages, forwardingMessageGroup.messages.get(i));
@@ -40591,9 +40741,8 @@ public class ChatActivity extends BaseFragment implements
                 }
             }
         }
-        final boolean crossAccount = fragment.getCurrentAccount() != currentAccount;
         if (fragment.isQuote) {
-            if (crossAccount || dids.size() != 1) {
+            if (dids.size() != 1) {
                 return false;
             }
             MessagesStorage.TopicKey target = dids.get(0);
@@ -40627,8 +40776,38 @@ public class ChatActivity extends BaseFragment implements
             }
         }
 
-        if (!fragment.isQuote && (crossAccount || dids.size() > 1 || dids.get(0).dialogId == getUserConfig().getClientUserId() || message != null || scheduleDate != 0 || !notify)) {
-            return !AlertsCreator.ensurePaidMessagesMultiConfirmationTopicKeys(fragment.getCurrentAccount(), dids, fmessages.size() + (TextUtils.isEmpty(message) ? 0 : 1), prices -> {
+        if (!fragment.isQuote && (dids.size() > 1 || dids.get(0).dialogId == getUserConfig().getClientUserId() || message != null || scheduleDate != 0 || !notify)) {
+            if (fmessages.isEmpty()) return false;
+            for (MessageObject forwarded : fmessages) if (forwarded.currentAccount != sourceAccount) return false;
+            if (scheduleRepeatPeriod != 0 && hasNoforwardsMessage(fmessages)) {
+                BulletinFactory.of(fragment).createErrorBulletin(getString(R.string.OEForwardCopyRepeatUnavailable)).show();
+                return false;
+            }
+            final ArrayList<MessagesStorage.TopicKey> targets = new ArrayList<>();
+            for (MessagesStorage.TopicKey target : dids) {
+                if (resolveForwardDestination(target) == null) {
+                    BulletinFactory.of(fragment).createErrorBulletin(getString(R.string.OEForwardTargetUnavailable)).show();
+                    return false;
+                }
+                targets.add(MessagesStorage.TopicKey.of(target.dialogId, target.topicId));
+            }
+            final boolean hideAuthor = noForwardQuote, hideCaption = noForwardCaption;
+            final boolean after = NekoConfig.sendCommentAfterForward.Bool();
+            final String comment = message == null ? null : message.toString();
+            return !AlertsCreator.ensurePaidMessagesMultiConfirmationTopicKeys(sourceAccount, targets, fmessages.size() + (TextUtils.isEmpty(comment) ? 0 : 1), prices -> {
+                // Dialog selection and confirmation are asynchronous. Recheck all recipients
+                // before changing selection or sending a comment to any of them.
+                if (!isForwardSession(sourceAccount, sourceSession) || fragment.getCurrentAccount() != sourceAccount
+                        || boundPicker && (forwardPicker == null || forwardPicker.get() != fragment)) return;
+                final ArrayList<ForwardDestination> destinations = new ArrayList<>();
+                for (MessagesStorage.TopicKey target : targets) {
+                    ForwardDestination dest = resolveForwardDestination(target);
+                    if (dest == null) {
+                        BulletinFactory.of(fragment).createErrorBulletin(getString(R.string.OEForwardTargetUnavailable)).show();
+                        return;
+                    }
+                    destinations.add(dest);
+                }
                 if (fragment.resetDelegate) {
                     fragment.setDelegate(null);
                 }
@@ -40649,42 +40828,37 @@ public class ChatActivity extends BaseFragment implements
 
                 messagePreviewParams = null;
                 hideFieldPanel(false);
-                if (crossAccount) {
-                    app.exteraless.chats.CrossAccountForwardHelper.forward(currentAccount, fragment.getCurrentAccount(), fmessages, dids, prices, message, noForwardQuote, noForwardCaption, notify, scheduleDate, scheduleRepeatPeriod);
-                } else for (int a = 0; a < dids.size(); a++) {
-                    final long did = dids.get(a).dialogId;
+                for (ForwardDestination target : destinations) {
+                    final long did = target.dialogId;
                     final Long price = prices == null ? (Long) 0L : prices.get(did);
-                    if (message != null && !NekoConfig.sendCommentAfterForward.Bool()) {
-                        SendMessagesHelper.SendMessageParams params = SendMessagesHelper.SendMessageParams.of(message.toString(), did, null, null, null, true, null, null, null, notify, scheduleDate, scheduleRepeatPeriod, null, false);
-                        params.quick_reply_shortcut = quickReplyShortcut;
-                        params.quick_reply_shortcut_id = getQuickReplyId();
-                        params.payStars = price == null ? 0 : price;
-                        getSendMessagesHelper().sendMessage(params);
+                    final long pay = price == null ? 0 : price;
+                    if (!after) sendForwardComment(comment, target, notify, scheduleDate, scheduleRepeatPeriod, pay);
+                    if (!forwardAsCopy(fmessages, did, notify, scheduleDate, pay, target.topicStart, 0, null, 0, target.monoForumPeer, null)) {
+                        AlertsCreator.showSendMediaAlert(getSendMessagesHelper().sendMessage(fmessages, did,
+                                hideAuthor, hideCaption, notify, scheduleDate, scheduleRepeatPeriod,
+                                target.topicStart, -1, pay, target.monoForumPeer, null), this);
                     }
-                    forwardMessages(fmessages, noForwardQuote, noForwardCaption, notify, scheduleDate, did, price == null ? 0 : price);
-                    // getSendMessagesHelper().sendMessage(fmessages, did, false, false, notify, scheduleDate, scheduleRepeatPeriod, null, -1, price == null ? 0 : price, getSendMonoForumPeerId(), getSendMessageSuggestionParams());
-                    if (message != null && NekoConfig.sendCommentAfterForward.Bool()) {
-                        final SendMessagesHelper.SendMessageParams params = SendMessagesHelper.SendMessageParams.of(message.toString(), did, null, null, null, true, null, null, null, notify, scheduleDate, scheduleRepeatPeriod, null, false);
-                        params.sendMessageChatArguments = getMessageChatSendParams();
-                        params.payStars = price == null ? 0 : price;
-                        params.monoForumPeer = getSendMonoForumPeerId();
-                        params.suggestionParams = messageSuggestionParams;
-                        getSendMessagesHelper().sendMessage(params);
-                    }
+                    if (after) sendForwardComment(comment, target, notify, scheduleDate, scheduleRepeatPeriod, pay);
                 }
                 fragment.finishFragment();
                 createUndoView();
-                if (undoView != null && !crossAccount) {
-                    if (dids.size() == 1) {
-                        if (!BulletinFactory.of(ChatActivity.this).showForwardedBulletinWithTag(dids.get(0).dialogId, fmessages.size())) {
-                            undoView.showWithAction(dids.get(0).dialogId, UndoView.ACTION_FWD_MESSAGES, fmessages.size());
+                if (undoView != null) {
+                    if (targets.size() == 1) {
+                        if (!BulletinFactory.of(ChatActivity.this).showForwardedBulletinWithTag(targets.get(0).dialogId, fmessages.size())) {
+                            undoView.showWithAction(targets.get(0).dialogId, UndoView.ACTION_FWD_MESSAGES, fmessages.size());
                         }
                     } else {
-                        undoView.showWithAction(0, UndoView.ACTION_FWD_MESSAGES, fmessages.size(), dids.size(), null, null);
+                        undoView.showWithAction(0, UndoView.ACTION_FWD_MESSAGES, fmessages.size(), targets.size(), null, null);
                     }
                 }
             });
         } else {
+            final MessagesStorage.TopicKey singleTarget = dids.get(0);
+            final ForwardDestination singleForwardDestination = !fragment.isQuote && singleTarget.topicId != 0 ? resolveForwardDestination(singleTarget) : null;
+            if (!fragment.isQuote && singleTarget.topicId != 0 && singleForwardDestination == null) {
+                BulletinFactory.of(fragment).createErrorBulletin(getString(R.string.OEForwardTargetUnavailable)).show();
+                return false;
+            }
             if (forwardingMessage != null) {
                 forwardingMessage = null;
                 forwardingMessageGroup = null;
@@ -40733,7 +40907,8 @@ public class ChatActivity extends BaseFragment implements
                 ChatActivity chatActivity = new ChatActivity(args);
                 chatActivity.setCurrentAccount(currentAccount);
                 if (topicKey.topicId != 0 || topicsFragment != null) {
-                    ForumUtilities.applyTopic(chatActivity, topicKey);
+                    if (singleForwardDestination != null) bindForwardDestination(chatActivity, singleForwardDestination, topicKey);
+                    else ForumUtilities.applyTopic(chatActivity, topicKey);
                 }
                 if (fragment.isQuote && !crossChatQuoteTargetMatchesBeforePresent(chatActivity, topicKey)) {
                     // applyTopic may return without binding a missing or inaccessible topic.
@@ -55082,6 +55257,8 @@ public class ChatActivity extends BaseFragment implements
     private boolean showTranslateSheet() {
         final MessageObject message = getMessageForTranslate();
         if (message == null || message.messageOwner == null || getParentActivity() == null
+                || DialogObject.isEncryptedDialog(message.getDialogId()) || message.isEphemeral()
+                || message.isVoiceOnce() || message.isRoundOnce()
                 || message.isPoll() || message.isVoice() || message.isTranslated()) {
             return false;
         }

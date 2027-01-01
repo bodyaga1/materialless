@@ -240,8 +240,8 @@ public class AyuGhostUtils {
             return InterceptResult.Proceed(onCompleteOrig);
         }
         Long dialogId = extractDialogId(object);
-        boolean readExcluded = dialogId != null && AyuGhostPreferences.getGhostModeReadExclusion(dialogId);
-        boolean typingExcluded = dialogId != null && AyuGhostPreferences.getGhostModeTypingExclusion(dialogId);
+        boolean readExcluded = dialogId != null && AyuGhostPreferences.getGhostModeReadExclusion(account, dialogId);
+        boolean typingExcluded = dialogId != null && AyuGhostPreferences.getGhostModeTypingExclusion(account, dialogId);
 
         // Block typing if disabled
         if (!NekoConfig.sendUploadProgress.Bool() && (object instanceof TLRPC.TL_messages_setTyping || object instanceof TLRPC.TL_messages_setEncryptedTyping)) {
@@ -294,7 +294,7 @@ public class AyuGhostUtils {
 
             if (peer != null) {
                 var dialogId = AyuGhostUtils.getDialogId(peer);
-                if (AyuGhostPreferences.getGhostModeReadExclusion(dialogId)) {
+                if (AyuGhostPreferences.getGhostModeReadExclusion(account, dialogId)) {
                     return;
                 }
                 final long ownerId = UserConfig.getInstance(account).getClientUserId();
@@ -315,7 +315,7 @@ public class AyuGhostUtils {
     private static RequestDelegate handleOfflineAfterSend(int account, TLObject object, RequestDelegate onCompleteOrig) {
         if (NekoConfig.sendOfflinePacketAfterOnline.Bool() && isOnlineRequest(object)) {
             TLRPC.InputPeer peer = extractPeerFromSendObject(object);
-            if (peer != null && AyuGhostPreferences.getGhostModeTypingExclusion(getDialogId(peer))) {
+            if (peer != null && AyuGhostPreferences.getGhostModeTypingExclusion(account, getDialogId(peer))) {
                 return onCompleteOrig;
             }
             FileLog.d("GhostMode: Wrapping callback for offline-after-send.");

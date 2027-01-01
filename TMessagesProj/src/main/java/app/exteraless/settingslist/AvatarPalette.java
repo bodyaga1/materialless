@@ -21,6 +21,7 @@ public final class AvatarPalette {
     private static final int HUE_BINS = 12;
     private final IntConsumer onSeedChanged;
     private volatile Request request;
+    private Request suspended;
     private int seed;
 
     private static final class Request {
@@ -69,8 +70,10 @@ public final class AvatarPalette {
                 clear();
                 return;
             }
+            final boolean sameImage = suspended != null && suspended.matches(receiver);
+            suspended = null;
             request = current = new Request(receiver, imageKey, mediaKey);
-            setSeed(0);
+            if (!sameImage) setSeed(0);
         }
         if (request != current || !current.matches(receiver) || !receiver.hasImageLoaded()) return;
         final Request expected = current;
@@ -99,9 +102,17 @@ public final class AvatarPalette {
         }
     }
 
-    /** Call on detach or when the style is disabled. Neither the old palette nor input is retained. */
+    /** Keep only the resolved color for the very same image on temporary Settings detachment.
+     * Any queued sampling result is invalidated; a changed photo clears the color. */
+    public void suspend() {
+        if (request != null) suspended = request;
+        request = null;
+    }
+
+    /** Call when the peer changes or the style is disabled. */
     public void clear() {
         request = null;
+        suspended = null;
         setSeed(0);
     }
 

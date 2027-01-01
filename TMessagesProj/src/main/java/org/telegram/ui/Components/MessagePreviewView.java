@@ -32,12 +32,17 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.ViewConfiguration;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.widget.NestedScrollView;
 import org.telegram.ui.recyclerview.ChatListItemAnimator;
 import androidx.recyclerview.widget.GridLayoutManagerFixed;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -76,6 +81,11 @@ import org.telegram.ui.PremiumPreviewFragment;
 import java.util.ArrayList;
 import java.util.HashSet;
 
+import app.exteraless.appearance.MaterialMotion;
+import app.exteraless.appearance.PressMorph;
+import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.settingslist.ExpressiveStyle;
+
 public class MessagePreviewView extends FrameLayout {
 
     TLRPC.Peer sendAsPeer;
@@ -105,6 +115,7 @@ public class MessagePreviewView extends FrameLayout {
 
     private class Page extends FrameLayout {
         public int currentTab;
+        private final boolean expressiveForward;
 
         SizeNotifierFrameLayout chatPreviewContainer;
         MessagePreviewView.ActionBar actionBar;
@@ -116,6 +127,14 @@ public class MessagePreviewView extends FrameLayout {
         Adapter adapter;
 
         MessagePreviewParams.Messages messages;
+
+        // The forwarding page uses the live chat cells, but not the floating
+        // menu or the shrinking/cropping geometry used by reply/link previews.
+        LinearLayout forwardSheet, forwardBody, forwardFooter;
+        FrameLayout forwardFrame, forwardHandle;
+        TextView forwardTitle, forwardSubtitle;
+        ForwardOptionRow forwardSender, forwardCaption;
+        private boolean forwardSelectedHasSenders, forwardSelectedWillSeeSenders;
 
         ActionBarPopupWindow.ActionBarPopupWindowLayout menu;
         ActionBarMenuSubItem quoteButton, clearQuoteButton;
@@ -267,6 +286,7 @@ public class MessagePreviewView extends FrameLayout {
             sharedResources = new ChatMessageSharedResources(context);
 
             currentTab = tab;
+            expressiveForward = tab == TAB_FORWARD && expressiveForwardEnabled;
 
             setOnTouchListener((view, motionEvent) -> {
                 if (motionEvent.getAction() == MotionEvent.ACTION_UP) {
@@ -296,11 +316,11 @@ public class MessagePreviewView extends FrameLayout {
             chatPreviewContainer.setOutlineProvider(new ViewOutlineProvider() {
                 @Override
                 public void getOutline(View view, Outline outline) {
-                    outline.setRoundRect(0, currentTopOffset + 1, view.getMeasuredWidth(), view.getMeasuredHeight(), dp(8));
+                    outline.setRoundRect(0, expressiveForward ? 0 : currentTopOffset + 1, view.getMeasuredWidth(), view.getMeasuredHeight(), dp(expressiveForward ? 22 : 8));
                 }
             });
             chatPreviewContainer.setClipToOutline(true);
-            chatPreviewContainer.setElevation(dp(4));
+            chatPreviewContainer.setElevation(expressiveForward ? 0 : dp(4));
 
             actionBar = new MessagePreviewView.ActionBar(context, resourcesProvider);
             ThemeBind.backgroundColor(actionBar, Theme.key_actionBarDefault, MessagePreviewView.this.resourcesProvider);
@@ -702,16 +722,12 @@ public class MessagePreviewView extends FrameLayout {
                     if (currentTab != TAB_FORWARD || messages.previewMessages.size() <= 1) {
                         return;
                     }
-                    int id = messages.previewMessages.get(position).getId();
-                    boolean newSelected = !messages.selectedIds.get(id, false);
-                    if (messages.selectedIds.size() == 1 && !newSelected) {
+                    if (position < 0 || position >= messages.previewMessages.size()) return;
+                    MessageObject preview = messages.previewMessages.get(position);
+                    if (!messages.togglePreviewSelection(preview)) {
                         return;
                     }
-                    if (!newSelected) {
-                        messages.selectedIds.delete(id);
-                    } else {
-                        messages.selectedIds.put(id, newSelected);
-                    }
+                    boolean newSelected = messages.isPreviewSelected(preview);
                     if (view instanceof ChatMessageCell) {
                         final ChatMessageCell chatMessageCell = (ChatMessageCell) view;
                         chatMessageCell.setChecked(newSelected, newSelected, true);
@@ -817,21 +833,25 @@ public class MessagePreviewView extends FrameLayout {
                 }
             });
 
-            chatPreviewContainer.addView(chatListView);
-            addView(chatPreviewContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 400, 0, 8, 0, 8, 0));
-            chatPreviewContainer.addView(actionBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            if (expressiveForward) chatPreviewContainer.addView(chatListView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            else chatPreviewContainer.addView(chatListView);
+            if (!expressiveForward) {
+                addView(chatPreviewContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 400, 0, 8, 0, 8, 0));
+                chatPreviewContainer.addView(actionBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            }
 
             menu = new ActionBarPopupWindow.ActionBarPopupWindowLayout(getContext(), R.drawable.popup_fixed_alert2, resourcesProvider, ActionBarPopupWindow.ActionBarPopupWindowLayout.FLAG_USE_SWIPEBACK);
             menu.getSwipeBack().setOnForegroundOpenFinished(() -> {
                 switchToQuote(true, false);
             });
-            menu.setBackground(iBlur3Factory.create(menu).setColorProvider(BlurredBackgroundProviderImpl
-                .scrimMenuBackground(resourcesProvider))
-                .setPadding(dp(8))
-                .setHasPadding(true)
-                .setRadius(dp(12)));
-
-            addView(menu, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+            if (!expressiveForward) {
+                menu.setBackground(iBlur3Factory.create(menu).setColorProvider(BlurredBackgroundProviderImpl
+                    .scrimMenuBackground(resourcesProvider))
+                    .setPadding(dp(8))
+                    .setHasPadding(true)
+                    .setRadius(dp(12)));
+                addView(menu, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+            }
 
             if (tab == TAB_REPLY && messagePreviewParams.replyMessage != null) {
                 if (messagePreviewParams.replyMessage.hasText && !messagePreviewParams.isSecret) {
@@ -1002,6 +1022,8 @@ public class MessagePreviewView extends FrameLayout {
                 });
                 menu.addView(deleteReplyButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
 
+            } else if (expressiveForward && messagePreviewParams.forwardMessages != null) {
+                buildForwardSheet(context);
             } else if (tab == TAB_FORWARD && messagePreviewParams.forwardMessages != null) {
 
                 boolean _canHideSenderName = true;
@@ -1238,10 +1260,197 @@ public class MessagePreviewView extends FrameLayout {
                 if (textSelectionOverlay.getParent() instanceof ViewGroup) {
                     ((ViewGroup) textSelectionOverlay.getParent()).removeView(textSelectionOverlay);
                 }
-                addView(textSelectionOverlay, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 0, org.telegram.ui.ActionBar.ActionBar.getCurrentActionBarHeight() / AndroidUtilities.density, 0, 0));
+                if (!expressiveForward) addView(textSelectionOverlay, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 0, org.telegram.ui.ActionBar.ActionBar.getCurrentActionBarHeight() / AndroidUtilities.density, 0, 0));
             }
             textSelectionHelper.setParentView(chatListView);
 
+        }
+
+        private void buildForwardSheet(Context context) {
+            final ExpressiveStyle colors = ExpressiveStyle.dialog(resourcesProvider);
+            forwardSheet = new LinearLayout(context);
+            forwardSheet.setOrientation(LinearLayout.VERTICAL);
+            forwardSheet.setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+            forwardSheet.setBackground(ExpressiveStyle.shape(colors.surface, 42, 0));
+            forwardSheet.setClickable(true); // A tap on blank space inside the sheet does not dismiss it.
+            forwardSheet.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            forwardSheet.setClipChildren(false);
+            addView(forwardSheet, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+
+            forwardHandle = new FrameLayout(context);
+            View grip = new View(context);
+            grip.setBackground(ExpressiveStyle.shape(colors.secondary, 3, 3));
+            forwardHandle.addView(grip, LayoutHelper.createFrame(36, 5, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 11, 0, 0));
+            forwardSheet.addView(forwardHandle, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 32));
+            installForwardHandle();
+
+            NestedScrollView scroll = new NestedScrollView(context);
+            scroll.setVerticalScrollBarEnabled(false);
+            scroll.setFillViewport(false);
+            forwardSheet.addView(scroll, new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, 0, 1f));
+            forwardBody = new LinearLayout(context);
+            forwardBody.setOrientation(LinearLayout.VERTICAL);
+            forwardBody.setPadding(dp(12), 0, dp(12), 0);
+            scroll.addView(forwardBody, new FrameLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+            forwardTitle = ExpressiveStyle.label(context, "", 22, colors.text, true);
+            forwardTitle.setPaddingRelative(dp(16), 0, dp(16), 0);
+            if (Build.VERSION.SDK_INT >= 28) forwardTitle.setAccessibilityHeading(true);
+            forwardBody.addView(forwardTitle, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            forwardSubtitle = ExpressiveStyle.label(context, "", 17, colors.secondary, false);
+            forwardSubtitle.setPaddingRelative(dp(16), 0, dp(16), 0);
+            forwardBody.addView(forwardSubtitle, ExpressiveStyle.row(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 10));
+
+            forwardFrame = new FrameLayout(context);
+            forwardFrame.setBackground(ExpressiveStyle.shape(colors.canvas, 30, 30));
+            forwardFrame.setPadding(dp(7), dp(7), dp(7), dp(7));
+            forwardFrame.addView(chatPreviewContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            // Wallpaper and message cells remain exactly the existing live preview.
+            chatListView.setNestedScrollingEnabled(true);
+            forwardBody.addView(forwardFrame, ExpressiveStyle.row(LayoutHelper.MATCH_PARENT, dp(348), 0, 22));
+
+            forwardSender = new ForwardOptionRow(context, colors, LocaleController.getString(R.string.HideSendersName), R.drawable.msg_user_remove, true);
+            forwardBody.addView(forwardSender, ExpressiveStyle.row(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 14));
+            forwardSender.setOnClickListener(v -> {
+                if (!showing || !canChangeForwardSender(context)) return;
+                messagePreviewParams.hideForwardSendersName = !messagePreviewParams.hideForwardSendersName;
+                returnSendersNames = false;
+                if (!messagePreviewParams.hideForwardSendersName) messagePreviewParams.hideCaption = false;
+                updateMessages();
+                updateSubtitle(true);
+            });
+            forwardCaption = new ForwardOptionRow(context, colors, LocaleController.getString(R.string.HideCaption), R.drawable.msg_photo_text2, true);
+            forwardBody.addView(forwardCaption, ExpressiveStyle.row(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 7));
+            forwardCaption.setOnClickListener(v -> {
+                if (!showing || !messagePreviewParams.hideCaption && !canChangeForwardSender(context)) return;
+                messagePreviewParams.hideCaption = !messagePreviewParams.hideCaption;
+                if (messagePreviewParams.hideCaption) {
+                    if (!messagePreviewParams.hideForwardSendersName) {
+                        messagePreviewParams.hideForwardSendersName = true;
+                        returnSendersNames = true;
+                    }
+                } else {
+                    if (returnSendersNames) messagePreviewParams.hideForwardSendersName = false;
+                    returnSendersNames = false;
+                }
+                updateMessages();
+                updateSubtitle(true);
+            });
+            ForwardOptionRow recipient = new ForwardOptionRow(context, colors, LocaleController.getString(R.string.ChangeRecipient), R.drawable.msg_forward_replace, false);
+            forwardBody.addView(recipient, ExpressiveStyle.row(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 7));
+            recipient.setOnClickListener(v -> { if (showing) selectAnotherChat(true); });
+
+            forwardFooter = new LinearLayout(context);
+            forwardFooter.setOrientation(LinearLayout.HORIZONTAL);
+            forwardFooter.setGravity(Gravity.CENTER_VERTICAL);
+            forwardFooter.setPadding(0, dp(18), 0, dp(30));
+            // Footer scrolls along with the body in a short viewport or at large font sizes.
+            forwardBody.addView(forwardFooter, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            int red = Theme.getColor(Theme.key_text_RedRegular, resourcesProvider);
+            int danger = ExpressiveStyle.mix(colors.surface, red, .43f) | 0xff000000;
+            TextView remove = forwardAction(context, LocaleController.getString(R.string.DoNotForward), danger, ExpressiveStyle.readableInk(red, danger), () -> removeForward());
+            TextView apply = forwardAction(context, LocaleController.getString(R.string.Apply), colors.primary, ExpressiveStyle.ink(colors.primary), () -> dismiss(true));
+            LinearLayout.LayoutParams removeParams = new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1f);
+            removeParams.setMarginEnd(dp(7));
+            forwardFooter.addView(remove, removeParams);
+            forwardFooter.addView(apply, new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1f));
+        }
+
+        private boolean canChangeForwardSender(Context context) {
+            if (UserConfig.getInstance(currentAccount).isPremium()) return true;
+            if (messagePreviewParams.forwardMessages == null) return false;
+            // Do not allow deselect/reselect of an article to bypass the native Premium restriction.
+            for (MessageObject message : messagePreviewParams.forwardMessages.messages) {
+                if (message.type != MessageObject.TYPE_ARTICLE) continue;
+                BulletinFactory.of(MessagePreviewView.this, resourcesProvider)
+                        .createSimpleBulletin(R.raw.star_premium_2, replaceSingleTag(LocaleController.getString(R.string.ForwardHideSenderNamePremium), () -> {
+                            dismiss(false);
+                            AndroidUtilities.runOnUIThread(() -> {
+                                if (AndroidUtilities.isContextSafe(context)) new PremiumFeatureBottomSheet(context, PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR, true, resourcesProvider).show();
+                            });
+                        })).show();
+                return false;
+            }
+            return true;
+        }
+
+        private TextView forwardAction(Context context, String label, int fill, int ink, Runnable run) {
+            TextView action = ExpressiveStyle.label(context, label, 16, ink, true);
+            action.setGravity(Gravity.CENTER);
+            action.setMinHeight(dp(54));
+            action.setPadding(dp(12), dp(10), dp(12), dp(10));
+            action.setBackground(PressMorph.Surface.flat(action, fill, ink, 13, 40));
+            action.setFocusable(true);
+            action.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(host, info);
+                    info.setClassName("android.widget.Button");
+                }
+            });
+            action.setOnClickListener(v -> { if (showing) run.run(); });
+            return action;
+        }
+
+        private void installForwardHandle() {
+            forwardHandle.setContentDescription(LocaleController.getString(R.string.Close));
+            forwardHandle.setFocusable(true);
+            forwardHandle.setOnClickListener(v -> dismiss(true));
+            forwardHandle.setOnTouchListener(new OnTouchListener() {
+                float downY;
+                boolean dragging, canceled;
+                @Override public boolean onTouch(View view, MotionEvent event) {
+                    switch (event.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            forwardSheet.animate().cancel();
+                            downY = event.getRawY();
+                            dragging = canceled = false;
+                            view.getParent().requestDisallowInterceptTouchEvent(true);
+                            return true;
+                        case MotionEvent.ACTION_POINTER_DOWN:
+                            canceled = true;
+                            forwardSheet.animate().translationY(0).setDuration(MaterialMotion.duration(220)).start();
+                            return true;
+                        case MotionEvent.ACTION_MOVE:
+                            if (canceled) return true;
+                            float dy = event.getRawY() - downY;
+                            dragging |= Math.abs(dy) > ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                            if (dragging) forwardSheet.setTranslationY(Math.max(0, dy));
+                            return true;
+                        case MotionEvent.ACTION_UP:
+                        case MotionEvent.ACTION_CANCEL:
+                            view.getParent().requestDisallowInterceptTouchEvent(false);
+                            if (!canceled && event.getActionMasked() == MotionEvent.ACTION_UP && forwardSheet.getTranslationY() > dp(64)) {
+                                dismiss(true);
+                            } else if (!canceled && event.getActionMasked() == MotionEvent.ACTION_UP && !dragging) {
+                                view.performClick();
+                            } else {
+                                forwardSheet.animate().translationY(0).setDuration(MaterialMotion.duration(220)).setInterpolator(MaterialMotion.ROUTE_EASING).start();
+                            }
+                            return true;
+                        default: return true;
+                    }
+                }
+            });
+        }
+
+        private void refreshForwardControls(boolean animated) {
+            if (!expressiveForward || forwardSender == null || messages == null) return;
+            boolean caption = false;
+            ArrayList<MessageObject> selected = new ArrayList<>();
+            messages.getSelectedMessages(selected);
+            for (MessageObject source : selected) caption |= !TextUtils.isEmpty(source.caption);
+            forwardSelectedHasSenders = false;
+            forwardSelectedWillSeeSenders = false;
+            for (MessageObject preview : messages.previewMessages) {
+                if (!messages.isPreviewSelected(preview) || preview.messageOwner.fwd_from == null) continue;
+                if (preview.isDice()) forwardSelectedWillSeeSenders = true;
+                else forwardSelectedHasSenders = true;
+            }
+            forwardSender.setVisibility(forwardSelectedHasSenders ? VISIBLE : GONE);
+            forwardSender.setLabel(LocaleController.getString(selected.size() > 1 && messagePreviewParams.multipleUsers ? R.string.HideSenderNames : R.string.HideSendersName));
+            forwardSender.setChecked(messagePreviewParams.hideForwardSendersName, animated);
+            forwardCaption.setVisibility(caption ? VISIBLE : GONE);
+            forwardCaption.setChecked(messagePreviewParams.hideCaption, animated);
         }
 
         private boolean updateScroll = false;
@@ -1270,10 +1479,16 @@ public class MessagePreviewView extends FrameLayout {
 
         private void updateSubtitle(boolean animated) {
             if (currentTab == TAB_FORWARD) {
-                actionBar.setTitle(LocaleController.formatPluralString("PreviewForwardMessagesCount", messagePreviewParams.forwardMessages == null ? 0 : messagePreviewParams.forwardMessages.selectedIds.size()), animated);
+                CharSequence count = LocaleController.formatPluralString("PreviewForwardMessagesCount", messagePreviewParams.getForwardedMessagesCount());
+                if (expressiveForward) {
+                    refreshForwardControls(animated);
+                    forwardTitle.setText(count);
+                } else actionBar.setTitle(count, animated);
+                boolean hasSenders = expressiveForward ? forwardSelectedHasSenders : messagePreviewParams.hasSenders;
+                boolean willSeeSenders = expressiveForward ? forwardSelectedWillSeeSenders : messagePreviewParams.willSeeSenders;
                 CharSequence subtitle = "";
-                if (!messagePreviewParams.hasSenders) {
-                    if (messagePreviewParams.willSeeSenders) {
+                if (!hasSenders || expressiveForward && willSeeSenders) {
+                    if (willSeeSenders) {
                         if (currentUser != null) {
                             subtitle = LocaleController.formatString("ForwardPreviewSendersNameVisible", R.string.ForwardPreviewSendersNameVisible, ContactsController.formatName(currentUser.first_name, currentUser.last_name));
                         } else {
@@ -1285,7 +1500,7 @@ public class MessagePreviewView extends FrameLayout {
                         }
                     } else {
                         if (currentUser != null) {
-                            subtitle = LocaleController.formatString("ForwardPreviewSendersNameVisible", R.string.ForwardPreviewSendersNameVisible, ContactsController.formatName(currentUser.first_name, currentUser.last_name));
+                            subtitle = LocaleController.formatString("ForwardPreviewSendersNameHidden", R.string.ForwardPreviewSendersNameHidden, ContactsController.formatName(currentUser.first_name, currentUser.last_name));
                         } else {
                             if (ChatObject.isChannel(currentChat) && !currentChat.megagroup) {
                                 subtitle = LocaleController.getString(R.string.ForwardPreviewSendersNameHiddenChannel);
@@ -1315,7 +1530,8 @@ public class MessagePreviewView extends FrameLayout {
                         }
                     }
                 }
-                actionBar.setSubtitle(subtitle, animated);
+                if (expressiveForward) forwardSubtitle.setText(subtitle);
+                else actionBar.setSubtitle(subtitle, animated);
             } else if (currentTab == TAB_REPLY) {
                 if (messagePreviewParams.quote != null && messagePreviewParams.replyMessage.hasText) {
                     actionBar.setTitle(LocaleController.getString(R.string.PreviewQuoteUpdate), animated);
@@ -1332,6 +1548,7 @@ public class MessagePreviewView extends FrameLayout {
 
         boolean updateAfterAnimations;
         private void updateMessages() {
+            if (messages == null) return;
             if (itemAnimator.isRunning()) {
                 updateAfterAnimations = true;
                 return;
@@ -1394,6 +1611,12 @@ public class MessagePreviewView extends FrameLayout {
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             isLandscapeMode = MeasureSpec.getSize(widthMeasureSpec) > MeasureSpec.getSize(heightMeasureSpec);
 
+            if (expressiveForward && forwardSheet != null) {
+                measureForwardSheet(widthMeasureSpec, heightMeasureSpec);
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+                return;
+            }
+
             buttonsHeight = 0;
             menu.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(heightMeasureSpec), MeasureSpec.UNSPECIFIED));
             buttonsHeight = Math.max(buttonsHeight, menu.getMeasuredHeight() + rect.top + rect.bottom);
@@ -1441,6 +1664,33 @@ public class MessagePreviewView extends FrameLayout {
         }
 
         int lastSize;
+
+        private void measureForwardSheet(int widthMeasureSpec, int heightMeasureSpec) {
+            final int width = Math.min(MeasureSpec.getSize(widthMeasureSpec), dp(560));
+            final int height = MeasureSpec.getSize(heightMeasureSpec);
+            // In a short landscape/foldable viewport the body scrolls instead of
+            // truncating a message, the recipient label or either action.
+            int previewHeight = Math.min(dp(348), Math.max(dp(132), Math.round(height * .43f)));
+            forwardFrame.getLayoutParams().height = previewHeight;
+            int previewWidth = Math.max(1, width - dp(38));
+            if (messages != null && lastSize != previewWidth) {
+                for (MessageObject preview : messages.previewMessages) {
+                    preview.parentWidth = previewWidth;
+                    preview.resetLayout();
+                    preview.forceUpdate = true;
+                }
+                if (adapter != null) adapter.notifyDataSetChanged();
+                firstLayout = true;
+                lastSize = previewWidth;
+            }
+            forwardFooter.setPadding(0, dp(18), 0, dp(18) + (forwardOnly && Build.VERSION.SDK_INT >= 35 ? Math.max(0, AndroidUtilities.navigationBarHeight) : dp(12)));
+            int w = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY);
+            int unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            forwardBody.measure(w, unspecified);
+            final int desired = dp(32) + forwardBody.getMeasuredHeight();
+            forwardSheet.getLayoutParams().width = width;
+            forwardSheet.getLayoutParams().height = Math.max(0, Math.min(desired, height - dp(8)));
+        }
 
         @Override
         protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
@@ -1491,6 +1741,7 @@ public class MessagePreviewView extends FrameLayout {
         }
 
         private void updatePositions() {
+            if (expressiveForward) return;
             int lastTopOffset = chatTopOffset;
             float lastYOffset = yOffset;
 
@@ -1686,7 +1937,7 @@ public class MessagePreviewView extends FrameLayout {
                     final ChatMessageCell cell = (ChatMessageCell) holder.itemView;
                     cell.setInvalidateSpoilersParent(messages.hasSpoilers);
                     cell.setParentViewSize(chatListView.getMeasuredWidth(), chatListView.getMeasuredHeight());
-                    final int id = cell.getMessageObject() != null ? cell.getMessageObject().getId() : 0;
+                    final MessageObject previousPreview = cell.getMessageObject();
                     if (currentTab == TAB_LINK) {
                         messagePreviewParams.checkCurrentLink(messages.previewMessages.get(position));
                     }
@@ -1698,8 +1949,8 @@ public class MessagePreviewView extends FrameLayout {
                     }
                     if (messages.previewMessages.size() > 1) {
                         cell.setCheckBoxVisible(currentTab == TAB_FORWARD, false);
-                        final boolean animated = id == messages.previewMessages.get(position).getId();
-                        final boolean checked = messages.selectedIds.get(messages.previewMessages.get(position).getId(), false);
+                        final boolean animated = previousPreview == messages.previewMessages.get(position);
+                        final boolean checked = messages.isPreviewSelected(messages.previewMessages.get(position));
                         cell.setChecked(checked, checked, animated);
                     }
                 }
@@ -1848,6 +2099,8 @@ public class MessagePreviewView extends FrameLayout {
     boolean isLandscapeMode;
     private final int currentAccount;
     boolean returnSendersNames;
+    private final boolean expressiveForwardEnabled;
+    private boolean forwardOnly;
 
     Runnable changeBoundsRunnable = new Runnable() {
         @Override
@@ -1873,6 +2126,7 @@ public class MessagePreviewView extends FrameLayout {
         currentChat = chat;
         messagePreviewParams = params;
         this.resourcesProvider = resourcesProvider;
+        expressiveForwardEnabled = BuiltInFeatures.redesignsEnabled();
 
         viewPager = new ViewPagerFixed(context, resourcesProvider) {
             @Override
@@ -1926,6 +2180,7 @@ public class MessagePreviewView extends FrameLayout {
             }
         }
 
+        forwardOnly = expressiveForwardEnabled && tabsView.tabs.size() == 1 && tabsView.tabs.get(0).id == TAB_FORWARD;
         viewPager.setAdapter(new ViewPagerFixed.Adapter() {
             @Override
             public int getItemCount() {
@@ -1950,12 +2205,12 @@ public class MessagePreviewView extends FrameLayout {
         viewPager.setPosition(p);
         tabsView.setSelectedTab(p);
 
-//        if (tabsView.tabs.size() > 1) {
+        if (forwardOnly) {
+            addView(viewPager, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+        } else {
             addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 66, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL));
             addView(viewPager, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL, 0, 0, 0, 66));
-//        } else {
-//            addView(viewPager, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
-//        }
+        }
 
         tabsView.setOnTabClick(id -> {
             if (tabsView.tabs.get(viewPager.getCurrentPosition()).id == id) {
@@ -1985,9 +2240,31 @@ public class MessagePreviewView extends FrameLayout {
         });
         showing = true;
         setAlpha(0);
-        setScaleX(0.95f);
-        setScaleY(0.95f);
-        animate().alpha(1f).scaleX(1f).setDuration(ChatListItemAnimator.DEFAULT_DURATION).setInterpolator(ChatListItemAnimator.DEFAULT_INTERPOLATOR).scaleY(1f);
+        if (forwardOnly) {
+            View sheet = getActiveForwardSheet();
+            if (sheet != null && MaterialMotion.enabled()) {
+                Runnable enter = () -> {
+                    if (!showing) return;
+                    sheet.setTranslationY(sheet.getHeight());
+                    sheet.animate().translationY(0).setDuration(MaterialMotion.duration(320)).setInterpolator(MaterialMotion.easing(MaterialMotion.ROUTE_EASING)).start();
+                    animate().alpha(1f).setDuration(MaterialMotion.duration(320)).start();
+                };
+                // Do not fade the root in before the sheet has resolved its
+                // measured height (otherwise the opening may flash at full size).
+                if (sheet.isLaidOut() && sheet.getHeight() > 0) enter.run();
+                else sheet.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                    @Override public void onLayoutChange(View v, int l, int t, int r, int b, int oldL, int oldT, int oldR, int oldB) {
+                        if (b <= t) return;
+                        v.removeOnLayoutChangeListener(this);
+                        enter.run();
+                    }
+                });
+            } else setAlpha(1f);
+        } else {
+            setScaleX(0.95f);
+            setScaleY(0.95f);
+            animate().alpha(1f).scaleX(1f).setDuration(ChatListItemAnimator.DEFAULT_DURATION).setInterpolator(ChatListItemAnimator.DEFAULT_INTERPOLATOR).scaleY(1f);
+        }
 
         updateColors();
     }
@@ -1996,10 +2273,21 @@ public class MessagePreviewView extends FrameLayout {
 
     }
 
+    private View getActiveForwardSheet() {
+        for (View page : viewPager.viewPages) {
+            if (page instanceof Page && ((Page) page).expressiveForward) return ((Page) page).forwardSheet;
+        }
+        return null;
+    }
+
     public void dismiss(boolean canShowKeyboard) {
         if (showing) {
             showing = false;
-            animate().alpha(0).scaleX(0.95f).scaleY(0.95f).setDuration(ChatListItemAnimator.DEFAULT_DURATION).setInterpolator(ChatListItemAnimator.DEFAULT_INTERPOLATOR).setListener(new AnimatorListenerAdapter() {
+            if (forwardOnly) {
+                View sheet = getActiveForwardSheet();
+                if (sheet != null) sheet.animate().translationY(sheet.getHeight()).setDuration(MaterialMotion.duration(240)).setInterpolator(MaterialMotion.easing(MaterialMotion.ROUTE_EASING)).start();
+            }
+            animate().alpha(0).scaleX(forwardOnly ? 1f : .95f).scaleY(forwardOnly ? 1f : .95f).setDuration(forwardOnly ? MaterialMotion.duration(240) : ChatListItemAnimator.DEFAULT_DURATION).setInterpolator(ChatListItemAnimator.DEFAULT_INTERPOLATOR).setListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {
                     if (getParent() != null) {
@@ -2396,6 +2684,7 @@ public class MessagePreviewView extends FrameLayout {
                     page.messages = messagePreviewParams.linkMessage;
                 }
                 page.updateMessages();
+                if (page.expressiveForward) page.updateSubtitle(true);
                 if (page.currentTab == TAB_REPLY) {
                     if (showOutdatedQuote && !messagePreviewParams.isSecret) {
                         MessageObject msg = null;
@@ -2433,6 +2722,69 @@ public class MessagePreviewView extends FrameLayout {
             }
         }
         return false;
+    }
+
+    /** One accessible pill with a pack-aware icon and native theme-aware switch or chevron. */
+    private final class ForwardOptionRow extends LinearLayout {
+        private final TextView label;
+        private final Switch toggle;
+
+        ForwardOptionRow(Context context, ExpressiveStyle colors, String text, int iconRes, boolean checkable) {
+            super(context);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setMinimumHeight(dp(54));
+            setPaddingRelative(dp(18), dp(8), dp(16), dp(8));
+            setClipChildren(false); // Some installed switch styles draw past the nominal bounds.
+            setBackground(PressMorph.Surface.flat(this, colors.hero, colors.text, 13, 36));
+            setFocusable(true);
+            ImageView icon = new ImageView(context);
+            icon.setImageResource(iconRes); // IconsResources applies the selected pack.
+            icon.setColorFilter(colors.text, PorterDuff.Mode.SRC_IN);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(icon, dp(26), dp(26));
+            label = ExpressiveStyle.label(context, text, 16, colors.text, true);
+            label.setPaddingRelative(dp(18), 0, dp(8), 0);
+            label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(label, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
+            if (checkable) {
+                toggle = new Switch(context, resourcesProvider);
+                toggle.setColors(Theme.key_switchTrack, Theme.key_switchTrackChecked, Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhite);
+                toggle.setClickable(false);
+                toggle.setFocusable(false);
+                toggle.setScaleX(LocaleController.isRTL ? -1 : 1);
+                toggle.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+                addView(toggle, dp(37), dp(36));
+            } else {
+                toggle = null;
+                ImageView arrow = new ImageView(context);
+                arrow.setImageResource(R.drawable.msg_arrowright);
+                arrow.setColorFilter(colors.text, PorterDuff.Mode.SRC_IN);
+                arrow.setScaleX(LocaleController.isRTL ? -1 : 1);
+                arrow.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+                addView(arrow, dp(20), dp(20));
+            }
+            setLabel(text);
+        }
+
+        void setLabel(String text) {
+            if (!TextUtils.equals(label.getText(), text)) label.setText(text);
+            if (!TextUtils.equals(getContentDescription(), text)) setContentDescription(text);
+        }
+
+        void setChecked(boolean value, boolean animated) {
+            if (toggle != null) toggle.setChecked(value, animated && MaterialMotion.enabled());
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName(toggle == null ? "android.widget.Button" : "android.widget.Switch");
+            if (toggle != null) {
+                info.setCheckable(true);
+                info.setChecked(toggle.isChecked());
+            }
+        }
     }
 
     public static class ToggleButton extends View implements Theme.Colorable {

@@ -102,7 +102,7 @@ public final class BadgeGrant {
         EnumSet<SupporterBadge.Kind> selection = EnumSet.noneOf(SupporterBadge.Kind.class);
         ArrayList<CheckBox> checks = new ArrayList<>();
         ArrayList<SupporterBadge.Kind> kinds = new ArrayList<>();
-        for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
+        for (SupporterBadge.Kind kind : SupporterBadge.Kind.availableKinds()) {
             if (kind == SupporterBadge.Kind.TREE && NewYearClaims.configured() && operator != id) continue;
             BitmapDrawable preview = new BitmapDrawable(context.getResources(), SupporterSealDrawable.thumbnail(context, kind));
             preview.setFilterBitmap(true);
@@ -422,8 +422,11 @@ public final class BadgeGrant {
         if (canAdd) {
             labels.add(tr("Добавить бейдж", "Add a badge"));
         }
+        final ArrayList<Integer> badgeIndexes = new ArrayList<>();
         for (int i = 0; i < e.badges.size(); i++) {
             BadgesRepository.Badge badge = e.badges.get(i);
+            if (!BadgesRepository.isAvailableBadge(badge)) continue;
+            badgeIndexes.add(i);
             labels.add(BadgePicker.entryLabel(badge, i));
         }
         final int revokeSealsIndex = BadgesRepository.INSTANCE.revocableSeals(e).isEmpty() ? -1 : labels.size();
@@ -441,7 +444,7 @@ public final class BadgeGrant {
             } else if (which == revokeBadgesIndex) {
                 if (changed(f, BadgesRepository.INSTANCE.removeAllOrdinaryBadges(e))) publish(f, tr("Бейджи забраны", "Badges revoked"));
             } else {
-                showBadgeMenu(f, e, which - (canAdd ? 1 : 0));
+                showBadgeMenu(f, e, badgeIndexes.get(which - (canAdd ? 1 : 0)));
             }
         });
     }
@@ -460,9 +463,7 @@ public final class BadgeGrant {
         final BadgesRepository.Badge badge = e.badges.get(index);
         if (SupporterBadge.reserved(badge.documentId, badge.text)) {
             BadgePicker.showActions(f, BadgePicker.entryLabel(badge, index), new CharSequence[]{tr("Забрать печать", "Revoke seal")}, which -> {
-                if (ready(f) && changed(f, BadgesRepository.INSTANCE.removeBadge(e, index))) {
-                    publish(f, tr("Печать забрана", "Seal revoked"));
-                }
+                if (ready(f)) BulkSealRevoke.showSingle(f, e, index);
             });
             return;
         }

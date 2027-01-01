@@ -79,14 +79,25 @@ final class InstallStatsState {
     }
 
     boolean eligible(long now, boolean foreground) {
-        if (!foreground || id == null) return false;
-        if (consent != 1 && !pending()) return false;
-        return elapsed(attempt, now, RETRY)
-                && (pending() || elapsed(success, now, DAY));
+        return nextDelay(now, foreground) == 0;
     }
 
-    private static boolean elapsed(long from, long now, long interval) {
-        return from == 0 || (now >= from && now - from >= interval);
+    // Negative means no work is authorized. A finite delay always uses the
+    // same timing rules as eligibility, including deletion's retry interval.
+    long nextDelay(long now, boolean foreground) {
+        if (!foreground || id == null || consent != 1 && !pending()) return -1;
+        return Math.max(remaining(attempt, now, RETRY), pending() ? 0 : remaining(success, now, DAY));
+    }
+
+    private static long remaining(long from, long now, long interval) {
+        return from == 0 ? 0 : now < from ? interval : Math.max(0, interval - (now - from));
+    }
+
+    // A user clock reset must not postpone retries until the old wall clock
+    // date. Start a bounded interval without issuing an immediate extra call.
+    InstallStatsState normalizeClock(long now) {
+        return success <= now && attempt <= now ? this :
+                new InstallStatsState(consent, promptVersion, id, Math.min(success, now), Math.min(attempt, now));
     }
 
     InstallStatsState attempted(long now) {

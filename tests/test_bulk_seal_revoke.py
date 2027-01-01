@@ -24,4 +24,5 @@ def test_confirmation_is_required_in_both_paths():
         menu = (JAVA / name).read_text()
         assert 'removeAllOrdinaryBadges(e)' in menu
         assert 'BulkSealRevoke.show(' in menu
+        assert 'BulkSealRevoke.showSingle(' in menu
         assert 'BadgesRepository.INSTANCE.remove(e)' not in menu

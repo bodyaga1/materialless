@@ -54,6 +54,30 @@ public class ReleaseAssetsTest {
         }
     }
 
+    static void rejectOversizedArchiveMember() throws Exception {
+        File dir=Files.createTempDirectory("updater-zip-limit-").toFile();
+        File zip=new File(dir,"release.zip");
+        File apk=new File(dir,"client.apk");
+        try {
+            try(ZipOutputStream out=new ZipOutputStream(new FileOutputStream(zip))){
+                out.putNextEntry(new ZipEntry("client.apk"));
+                out.write(1);out.closeEntry();
+            }
+            // Lie in the central directory without allocating or inflating a large file.
+            byte[] data=Files.readAllBytes(zip.toPath());
+            for(int i=0;i+28<data.length;i++){
+                if(data[i]==0x50&&data[i+1]==0x4b&&data[i+2]==0x01&&data[i+3]==0x02){
+                    data[i+24]=(byte)0xff; data[i+25]=(byte)0xff;
+                    data[i+26]=(byte)0xff; data[i+27]=(byte)0x7f; break;
+                }
+            }
+            Files.write(zip.toPath(),data);
+            try { extractApk(zip,dir); throw new AssertionError("Oversized member extracted"); }
+            catch(IllegalStateException expected) {}
+            if(apk.exists())throw new AssertionError("Oversized member left a file");
+        } finally { apk.delete();zip.delete();dir.delete(); }
+    }
+
     public static void main(String[] args) throws Exception {
         expect("x86_64", null, "client-arm64-v8a.apk");
         expect("arm64-v8a", null, "client-x86_64.apk");
@@ -74,6 +98,7 @@ public class ReleaseAssetsTest {
         if (pickAsset(new JSONArray("old-release.apk"), 1348) == null) throw new AssertionError("unknown legacy name is not assumed to be a downgrade");
         checkArchive(false);
         checkArchive(true);
+        rejectOversizedArchiveMember();
         System.out.println("Release APK selection: all checks passed");
     }
 }

@@ -98,7 +98,9 @@ public final class SupporterSealDrawable extends Drawable {
 
     public static void set(View parent, AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable slot, long id, boolean animated) {
         SupporterBadge.Kind kind = SupporterBadge.Kind.fromDisplayId(id);
-        if (kind != null) {
+        if (kind != null && !kind.isAvailable()) {
+            slot.set((Drawable) null, animated);
+        } else if (kind != null) {
             if (!(slot.getDrawable() instanceof SupporterSealDrawable seal) || seal.kind != kind) {
                 slot.set(new SupporterSealDrawable(parent, kind), animated);
             }

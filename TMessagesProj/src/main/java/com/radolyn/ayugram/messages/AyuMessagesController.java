@@ -58,7 +58,6 @@ public class AyuMessagesController {
 
     private AyuMessagesController() {
         initializeAttachmentsFolder();
-        AyuSavePreferences.loadAllExclusions();
 
         refreshDaos();
     }
@@ -189,7 +188,7 @@ public class AyuMessagesController {
     }
 
     private void onMessageEditedInner(AyuSavePreferences prefs, TLRPC.Message newMessage, boolean force) {
-        if (!prefs.isCurrentOwner() || !AyuSavePreferences.saveEditedMessageFor(prefs.getDialogId(), prefs.getFromUserId())) {
+        if (!prefs.isCurrentOwner() || !AyuSavePreferences.saveEditedMessageFor(prefs.getAccountId(), prefs.getDialogId(), prefs.getFromUserId())) {
             return;
         }
         if (!AyuSavePreferences.saveInDialogFolder(prefs.getAccountId(), prefs.getDialogId())) {

@@ -3,15 +3,15 @@ package app.exteraless.settingslist;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.widget.TextView;
 
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
+
+import app.exteraless.appearance.PressMorph;
 
 import java.util.function.IntConsumer;
 
@@ -35,7 +35,7 @@ public final class ExpressiveChoiceSheet {
             button.setFocusable(true);
             button.setPaddingRelative(dp(20), dp(12), dp(20), dp(12));
             button.setSelected(active);
-            button.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, 28, 28), ink));
+            button.setBackground(PressMorph.Surface.flat(button, fill, ink, 13, 28));
             button.setOnClickListener(v -> {
                 if (sheet.isDismissed()) return;
                 sheet.dismiss();
@@ -48,10 +48,7 @@ public final class ExpressiveChoiceSheet {
         cancel.setMinHeight(dp(56));
         cancel.setFocusable(true);
         cancel.setPadding(dp(12), dp(12), dp(12), dp(12));
-        cancel.setBackground(new RippleDrawable(
-                ColorStateList.valueOf((colors.primary & 0xffffff) | 0x23000000),
-                ExpressiveStyle.shape(Color.TRANSPARENT, 20, 20),
-                ExpressiveStyle.shape(Color.WHITE, 20, 20)));
+        cancel.setBackground(PressMorph.Surface.flat(cancel, Color.TRANSPARENT, colors.primary, 13, 20));
         cancel.setOnClickListener(v -> {
             if (!sheet.isDismissed()) sheet.dismiss();
         });

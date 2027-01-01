@@ -106,6 +106,18 @@ public class GuitarRenderProbe extends ProbeView {
     static class ClaudeModel { boolean hasFailed(){return false;} boolean isReady(){return true;} void pose(float y,float p){} }
     final ClaudeModel claudeModel=null;
     final ClaudeFrames claudeFrames=null;
+    // The production constructor enables this renderer only for model
+    // collectibles. Guitar/tier fixtures must not dispatch into that branch.
+    static class CollectibleModelFrames {
+        boolean hasManualPose(){throw new AssertionError("guitar queried collectible model pose");}
+        void draw(Canvas c,float y,float e,boolean idle,boolean visible){throw new AssertionError("guitar used collectible model renderer");}
+    }
+    static class ValueAnimator { boolean isRunning(){return false;} }
+    final CollectibleModelFrames collectibleFrames=null;
+    final ValueAnimator motion=null;
+    final Object velocity=null;
+    boolean dragging,returnPending,modelManualGesture;
+    boolean ambientVisible(){return true;}
     final boolean celebration=false, thumbnailOnly=false;
     float yaw,pitch;
     int faces;

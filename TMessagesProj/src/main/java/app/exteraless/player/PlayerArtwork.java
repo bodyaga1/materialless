@@ -34,7 +34,7 @@ final class PlayerArtwork {
     }
 
     private static OnlineLyrics.Query query(MessageObject messageObject) {
-        if (messageObject == null || messageObject.isVoice() || messageObject.isRoundVideo()) {
+        if (!PlayerArt.permitsOnlineArtwork(messageObject) || messageObject.isVoice() || messageObject.isRoundVideo()) {
             return null;
         }
         OnlineLyrics.Query query = new OnlineLyrics.Query(messageObject.getMusicAuthor(false), messageObject.getMusicTitle(false),
@@ -69,8 +69,10 @@ final class PlayerArtwork {
             String url = null;
             boolean resolved = false;
             try {
-                url = load(query, key);
-                resolved = true;
+                if (app.exteraless.appearance.AppearanceConfig.playerOnlineArtwork.Bool()) {
+                    url = load(query, key);
+                    resolved = true;
+                }
             } catch (Throwable e) {
                 FileLog.e(e);
             }

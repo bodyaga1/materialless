@@ -214,6 +214,15 @@ public class AvatarPaletteHarness {
                 "replacement applies its own hue and all bitmap holds are returned");
         palette.update(avatar, true);
         expect(Utilities.themeQueue.isEmpty(), "completed palette is cached for the visible image");
+        // A temporary trip into account editing must not flash the theme accent.
+        int originalSeed = palette.seed();
+        palette.suspend();
+        expect(palette.seed() == originalSeed && events.size() == 1, "same photo survives detach");
+        palette.update(avatar, true);
+        expect(palette.seed() == originalSeed && events.size() == 1, "no intermediate fallback");
+        drain();
+        expect(events.size() == 1, "same image remains the same color");
+        palette.suspend();
         palette.update(avatar, false);
         expect(events.size() == 2 && events.get(1) == 0, "turning off restores the theme immediately");
 
@@ -240,6 +249,16 @@ public class AvatarPaletteHarness {
         drain();
         expect(events.size() == 3 && hue(events.get(2)) > 100 && hue(events.get(2)) < 140,
                 "retry after queue rejection applies correctly");
+        palette.suspend();
+        load(avatar, "different-photo", RED);
+        palette.update(avatar, true);
+        expect(palette.seed() == 0 && events.size() == 4, "changed photo cannot reuse stale seed");
+        drain();
+        expect(events.size() == 5 && hue(events.get(4)) < 10, "new photo gets its own color");
+        palette.suspend();
+        palette.clear();
+        expect(events.size() == 6 && palette.seed() == 0, "identity change clears retained palette");
+
     }
 }
 """,

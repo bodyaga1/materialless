@@ -5,13 +5,13 @@ from test_beta8_ui_motion import JAVA, run
 
 def test_profile_press_shape_transitions_and_fast_taps(tmp_path):
     morph = (JAVA / 'app/exteraless/appearance/PressMorph.java').read_text()
-    radius = java_block(morph, 'public static float radius(')
+    radius = java_block(morph, 'public static float radius(') + '\n' + java_block(morph, 'public static float groupedRadius(')
     progress = java_block(morph, 'public static final class Progress')
     surface = java_block(morph, 'public static final class Surface')
     code = r'''
 import java.util.Arrays;
 class PressProbe {
- static class android {static class graphics {static class drawable {static class Drawable extends PressProbe.Drawable {}}}static class R {static class attr {static final int state_enabled=1,state_pressed=2;}}}
+ static class android {static class graphics {static class drawable {static class Drawable extends PressProbe.Drawable {}}}static class R {static class attr {static final int state_enabled=1,state_pressed=2,state_focused=3;}}}
  static class Color {static int alpha(int c){return c>>>24;}}
  static class Outline {}
  static class AndroidUtilities {static float dpf2(float x){return x;}}
@@ -90,6 +90,23 @@ class PressProbe {
   MaterialMotion.active=false;shape.onStateChange(new int[]{1,2});
   check(shape.body.radius==26 && Color.alpha(shape.stateLayer.color)==20);
   shape.onStateChange(new int[]{1});check(Color.alpha(shape.stateLayer.color)==0);
+
+  MaterialMotion.active=true;
+  View menu=new View();
+  Surface middle=Surface.grouped(menu,0xff121212,0xffffffff,13,4,4,4,4);menu.background=middle;
+  check(middle.body.corners[0]==4);
+  middle.onStateChange(new int[]{1,2});down=ValueAnimator.latest;down.tick(.5f);
+  check(middle.body.corners[0]==8.5f&&middle.stateLayer.corners[0]==8.5f);
+  down.tick(1);check(middle.body.corners[0]==13);
+  middle.onStateChange(new int[]{1});up=ValueAnimator.latest;up.tick(0);check(middle.body.corners[0]==4);
+  View text=new View();Surface cancel=Surface.flat(text,0,0xffaabbcc,13,20);text.background=cancel;
+  check(Color.alpha(cancel.stateLayer.color)==0);
+  cancel.onStateChange(new int[]{1,3});
+  check(Color.alpha(cancel.stateLayer.color)>0&&cancel.body.color==0);
+  cancel.onStateChange(new int[]{1});check(Color.alpha(cancel.stateLayer.color)==0);
+  MaterialMotion.active=false;cancel.onStateChange(new int[]{1,2});
+  check(cancel.body.radius==20&&Color.alpha(cancel.stateLayer.color)>0);
+  cancel.onStateChange(new int[]{1});check(Color.alpha(cancel.stateLayer.color)==0);
 
  }
 }

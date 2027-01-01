@@ -51,13 +51,16 @@ final class VoiceHistoryNavigation {
         start(next);
     }
 
-    private boolean remoteAllowed() {
+    private boolean remoteEligible() {
         final long topic = anchor.getTopicId();
         return anchor.getId() > 0 && !DialogObject.isEncryptedDialog(anchor.getDialogId())
                 && !anchor.scheduled && !anchor.isVoiceOnce()
                 && (topic == 0 || anchor.getDialogId() == UserConfig.getInstance(anchor.currentAccount).getClientUserId()
-                    || topic > 0 && topic <= Integer.MAX_VALUE)
-                && ConnectionsManager.getInstance(anchor.currentAccount).getConnectionState() != ConnectionsManager.ConnectionStateWaitingForNetwork;
+                    || topic > 0 && topic <= Integer.MAX_VALUE);
+    }
+
+    private boolean remoteAllowed() {
+        return remoteEligible() && ConnectionsManager.getInstance(anchor.currentAccount).getConnectionState() != ConnectionsManager.ConnectionStateWaitingForNetwork;
     }
 
     private void start(Slot slot) {
@@ -169,7 +172,7 @@ final class VoiceHistoryNavigation {
     private void loadLocal(Slot slot) {
         // If a server lookup failed transiently, allow a later tap to retry
         // rather than treating an incomplete cache as the true end of history.
-        slot.retryable = remoteAllowed();
+        slot.retryable = remoteEligible();
         final int account = anchor.currentAccount;
         final long dialog = anchor.getDialogId();
         final long topic = anchor.getTopicId();

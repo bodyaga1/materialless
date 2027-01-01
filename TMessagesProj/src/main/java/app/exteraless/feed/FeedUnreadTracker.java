@@ -113,7 +113,7 @@ final class FeedUnreadTracker {
      * Суммарный счётчик непрочитанного по каналам, попадающим в ленту.
      */
     public int getUnreadCount() {
-        ArrayList<TLRPC.Dialog> unreadDialogs = collectUnreadFeedDialogs();
+        ArrayList<TLRPC.Dialog> unreadDialogs = collectUnreadFeedDialogs(true);
         int total = 0;
         for (int i = 0; i < unreadDialogs.size(); i++) {
             total += unreadDialogs.get(i).unread_count;
@@ -134,7 +134,7 @@ final class FeedUnreadTracker {
         MessagesController messagesController = MessagesController.getInstance(currentAccount);
         HashSet<Long> touchedDialogs = new HashSet<>();
 
-        ArrayList<TLRPC.Dialog> unreadDialogs = collectUnreadFeedDialogs();
+        ArrayList<TLRPC.Dialog> unreadDialogs = collectUnreadFeedDialogs(false);
         for (int i = 0; i < unreadDialogs.size(); i++) {
             TLRPC.Dialog dialog = unreadDialogs.get(i);
             markReadQueue.put(dialog.id, new int[]{dialog.top_message, dialog.last_message_date});
@@ -196,7 +196,7 @@ final class FeedUnreadTracker {
         }
     }
 
-    private ArrayList<TLRPC.Dialog> collectUnreadFeedDialogs() {
+    private ArrayList<TLRPC.Dialog> collectUnreadFeedDialogs(boolean allFeed) {
         MessagesController messagesController = MessagesController.getInstance(currentAccount);
         FeedConfig feedConfig = FeedConfig.getInstance(currentAccount);
         boolean includeArchived = feedConfig.getIncludeArchived();
@@ -209,7 +209,7 @@ final class FeedUnreadTracker {
                 continue;
             }
             long dialogId = dialog.id;
-            if (!DialogObject.isChatDialog(dialogId) || feedConfig.isExcluded(dialogId)) {
+            if (!DialogObject.isChatDialog(dialogId) || (allFeed ? feedConfig.isHiddenFromAll(dialogId) : feedConfig.isExcluded(dialogId))) {
                 continue;
             }
             if (!includeArchived && dialog.folder_id == ARCHIVE_FOLDER_ID) {

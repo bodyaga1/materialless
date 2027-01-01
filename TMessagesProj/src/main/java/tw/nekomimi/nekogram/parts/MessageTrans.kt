@@ -267,8 +267,14 @@ fun ChatActivity.translateMessages(
     }
 
     // Filter messages that actually need translation
+    val selectedProvider = provider.takeIf { it != 0 } ?: NekoConfig.translationProvider.Int()
     val messagesToTranslate = messages.filter { msg ->
-        msg.needsTranslation(canReuseCache, targetLanguage, translateController)
+        !DialogObject.isEncryptedDialog(msg.dialogId) && !msg.isEphemeral &&
+            !msg.isVoiceOnce && !msg.isRoundOnce && msg.type != MessageObject.TYPE_PAID_MEDIA &&
+            (selectedProvider == Translator.providerTelegram ||
+                (!msg.messageOwner.noforwards &&
+                 !org.telegram.messenger.MessagesController.getInstance(msg.currentAccount).isPeerNoForwards(msg.dialogId))) &&
+            msg.needsTranslation(canReuseCache, targetLanguage, translateController)
     }
 
     if (messagesToTranslate.isEmpty()) return
@@ -283,18 +289,18 @@ fun ChatActivity.translateMessages(
 
     // Perform translations concurrently
     val dispatcher = Dispatchers.IO.limitedParallelism(5)
-    val contextMessages: List<MessageObject>? = if (shouldUseLlmContext(provider)) {
+    val contextMessages: List<MessageObject>? = if (shouldUseLlmContext(selectedProvider)) {
         chatAdapter?.messages?.let { ArrayList(it) }
     } else null
 
-    AppScope.io.launch {
+    AppScope.io.launch(Translator.captureAccount(currentAccount)) {
         supervisorScope {
             messagesToTranslate.map { msg ->
                 launch(dispatcher) {
                     if (!isActive) return@launch
                     translateSingleMessage(
                         msg,
-                        provider,
+                        selectedProvider,
                         targetLocale,
                         targetLanguage,
                         translatorMode,
@@ -334,7 +340,7 @@ private suspend fun ChatActivity.translateSingleMessage(
     // Translate original content if needed
     if (needsOriginal) {
         val success = when {
-            msg.isRich -> translateRichMessageContent(msg, targetLocale)
+            msg.isRich -> translateRichMessageContent(msg, targetLocale, provider)
             msg.isPoll -> translatePoll(msg, targetLocale, provider) &&
                     (msg.messageOwner.message.isNullOrEmpty() ||
                             translateMessageContent(msg, targetLocale, provider, translatorMode, llmContext))
@@ -383,7 +389,8 @@ private suspend fun ChatActivity.translateSummary(
 
 private suspend fun ChatActivity.translateRichMessageContent(
     msg: MessageObject,
-    target: Locale
+    target: Locale,
+    provider: Int
 ): Boolean {
     val richMessage = msg.messageOwner.rich_message ?: return false
     val targetLanguage = target.locale2code
@@ -396,7 +403,7 @@ private suspend fun ChatActivity.translateRichMessageContent(
             texts.map { text ->
                 async(dispatcher) {
                     if (!isActive) return@async
-                    val translated = Translator.translate(target, text, Translator.providerGoogle) // Google Translate is forced here due to rate limits
+                    val translated = Translator.translate(target, text, provider)
                     RichMessageTransHelper.putCachedTranslation(richMessage, targetLanguage, text, translated)
                 }
             }.awaitAll()
@@ -404,7 +411,7 @@ private suspend fun ChatActivity.translateRichMessageContent(
         RichMessageTransHelper.hasFullCache(richMessage, targetLanguage)
     }.getOrElse { e ->
         handleTranslationError(parentActivity, e, msg, translateController) {
-            translateMessages(target, 0, listOf(msg))
+            translateMessages(target, provider, listOf(msg))
         }
         false
     }

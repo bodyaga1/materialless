@@ -10185,7 +10185,9 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     // [AI-SEND-MENU] shared by the AI button (3+ lines) and the send long-press menu (any length)
     private boolean canOpenAiEditor() {
-        if (parentFragment == null || parentFragment.isSecretChat() || isStories || app.exteraless.appearance.AiFeaturesHelper.isAiEditorHidden()) return false;
+        if (parentFragment == null || parentFragment.isSecretChat()
+                || MessagesController.getInstance(currentAccount).isPeerNoForwards(dialog_id)
+                || isStories || app.exteraless.appearance.AiFeaturesHelper.isAiEditorHidden()) return false;
         if (dictation != null && dictation.isActive()) return false;
         if (richDraftActive) return richDraftMessage != null;
         if (audioToSend != null || messageEditText == null) return false;
@@ -10194,12 +10196,13 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     private void openAiEditor() {
+        if (!canOpenAiEditor()) return;
         MessagesController.getGlobalMainSettings().edit().putInt("aihintshown", 3).apply();
         MessagesController.getInstance(currentAccount).getTonesController().load();
         final long dialogId = parentFragment != null ? parentFragment.getDialogId() : dialog_id;
         if (richDraftActive) {
             if (richDraftMessage == null) return;
-            new AIEditorAlert(getContext(), resourcesProvider)
+            new AIEditorAlert(getContext(), currentAccount, resourcesProvider)
                 .setText(richDraftMessage)
                 .setOnUseRich(this::saveRichDraft)
                 .setOnSendRich(dialogId, (rich, scheduleDate, scheduleRepeatPeriod, notify) -> {
@@ -10228,10 +10231,11 @@ public class ChatActivityEnterView extends FrameLayout implements
     /** [AI-INLINE] the full AI editor on a plain text: Use → {@code onUse}; Send and "Always use in this chat" as from the
      *  AI button (also for All Styles on the Enhance island, which used to get a sheet without Send / Always) */
     private void openAiEditorFor(CharSequence src, Utilities.Callback<CharSequence> onUse) {
-        if (messageEditText == null) return;
+        if (messageEditText == null || parentFragment == null || parentFragment.isSecretChat()
+                || MessagesController.getInstance(currentAccount).isPeerNoForwards(dialog_id)) return;
         final long dialogId = parentFragment != null ? parentFragment.getDialogId() : dialog_id;
         final boolean wasAuto = AiAlways.get(currentAccount, aiDialogId()) != null; // [AI-REWRITE-MENU]
-        final AIEditorAlert sheet = new AIEditorAlert(getContext(), resourcesProvider);
+        final AIEditorAlert sheet = new AIEditorAlert(getContext(), currentAccount, resourcesProvider);
         sheet.setOnHideListener(d -> {
             final boolean nowAuto = AiAlways.get(currentAccount, aiDialogId()) != null;
             // [AI-REWRITE-HINT] ON: the sheet closes with Auto-Rewrite on (just turned on, or Apply put a styled text in the
@@ -10441,7 +10445,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
             });
         } else {
-            Translator.translate(target, origin, provider, new Translator.Companion.TranslateCallBack() {
+            Translator.translateForAccount(currentAccount, target, origin, provider, new Translator.Companion.TranslateCallBack() {
 
                 final AtomicBoolean cancel = new AtomicBoolean();
                 AlertDialog status = AlertUtil.showProgress(parentActivity);
@@ -10471,7 +10475,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                         status = AlertUtil.showProgress(parentActivity);
                         status.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
                         status.show();
-                        Translator.translate(target, origin, 0, this);
+                        Translator.translateForAccount(currentAccount, target, origin, 0, this);
                     });
                 }
 
@@ -10960,7 +10964,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     // [AI-REWRITE-MENU] where the per-chat Auto-Rewrite exists at all (AIEditorAlert offers "Always use" only there)
     private boolean canAutoRewrite() {
-        return parentFragment != null && !parentFragment.isSecretChat() && !isStories && aiDialogId() != 0 && !app.exteraless.appearance.AiFeaturesHelper.isAiEditorHidden();
+        return parentFragment != null && !parentFragment.isSecretChat() && !MessagesController.getInstance(currentAccount).isPeerNoForwards(aiDialogId()) && !isStories && aiDialogId() != 0 && !app.exteraless.appearance.AiFeaturesHelper.isAiEditorHidden();
     }
 
     // [AI-REWRITE-MENU] the two-line tooltip over the send button (bold state, regular how-to), its tail on the button
@@ -11151,7 +11155,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (aiBypass) return false;
         if (aiBusy) return true; // a rewrite is running: taps are no-ops
         if (messageEditText == null || editingMessageObject != null || richDraftActive || isInScheduleMode()) return false;
-        if (parentFragment != null && parentFragment.isSecretChat()) return false;
+        if (!canAutoRewrite()) return false;
         if (app.exteraless.appearance.AiFeaturesHelper.isAiEditorHidden()) return false;
         final AiAlways.Setting setting = AiAlways.get(currentAccount, aiDialogId());
         if (setting == null) return false;

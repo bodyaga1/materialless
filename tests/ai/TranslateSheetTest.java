@@ -35,7 +35,9 @@ public class TranslateSheetTest extends BottomSheet {
         static final ConnectionsManager instance = new ConnectionsManager();
         static ConnectionsManager getInstance(int account) {return instance;}
         final List<Utilities.Callback2<Object, TLRPC.TL_error>> callbacks = new ArrayList<>();
+        final List<Object> requests = new ArrayList<>();
         int sendRequest(Object req, Utilities.Callback2<Object, TLRPC.TL_error> cb) {
+            requests.add(req);
             callbacks.add(cb);
             return callbacks.size();
         }
@@ -119,7 +121,7 @@ public class TranslateSheetTest extends BottomSheet {
     void alternativeTranslate(String text, String from, String to, Utilities.Callback2<String, Boolean> cb) {alternative = cb;}
     static int errors;
     int providerRequest, currentAccount, reqMessageId, sheetProvider = 1;
-    boolean reqSum, nekoProviders = true, firstTranslation = true;
+    boolean reqSum, nekoProviders = true, firstTranslation = true, protectedContent;
     Integer reqId;
     Runnable aiReplacementCancel;
     String reqText = "source", toLanguage = "fr", fromLanguage = "en", prevToLanguage;
@@ -180,18 +182,49 @@ public class TranslateSheetTest extends BottomSheet {
                 AndroidUtilities.drain();
                 assert !firstTranslation && reqId == null;
                 break;
-            case "late-ai-error", "late-ai-success":
+            case "native-summary-late-error", "native-summary-late-success":
+                // Summary replacement permission must not redirect native sheet translation.
                 reqSum = true;
                 nekoProviders = false;
                 TelegramAiReplacement.enabled = true;
                 translate();
                 translate();
-                if (scenario.equals("late-ai-error")) TelegramAiReplacement.failure.get(0).run(500, "error");
-                else TelegramAiReplacement.success.get(0).accept(new TLRPC.TL_textWithEntities("old"));
-                assert aiReplacementCancel != null && firstTranslation;
-                TelegramAiReplacement.success.get(1).accept(new TLRPC.TL_textWithEntities("new"));
-                assert "new".equals(textView.value);
+                assert TelegramAiReplacement.success.isEmpty() && TelegramAiReplacement.failure.isEmpty();
+                assert network.size() == 2 && reqId == 2;
+                if (scenario.equals("native-summary-late-error")) network.get(0).run(null, new TLRPC.TL_error());
+                else network.get(0).run(new TLRPC.TL_textWithEntities("old"), null);
+                AndroidUtilities.drain();
+                assert reqId == 2 && firstTranslation && textView.value == null && errors == 0;
+                network.get(1).run(new TLRPC.TL_textWithEntities("new"), null);
+                AndroidUtilities.drain();
+                assert reqId == null && "new".equals(textView.value);
                 break;
+            case "protected-peer", "protected-summary":
+                protectedContent = true;
+                nekoProviders = false;
+                reqSum = scenario.equals("protected-summary");
+                TelegramAiReplacement.enabled = true;
+                MessagesController.instance.config.translationsManualEnabled.value = "alternative";
+                translate();
+                assert network.size() == 1 && alternative == null && TranslatorUtils.pending == null;
+                assert TelegramAiReplacement.success.isEmpty();
+                TLRPC.TL_messages_translateText protectedRequest = (TLRPC.TL_messages_translateText) ConnectionsManager.instance.requests.get(0);
+                assert protectedRequest.peer != null && protectedRequest.text.isEmpty();
+                TLRPC.TL_error altDisabled = new TLRPC.TL_error();
+                altDisabled.text = "TRANSLATIONS_DISABLED_ALT";
+                network.get(0).run(null, altDisabled);
+                AndroidUtilities.drain();
+                assert alternative == null && errors == 1 && dismissed;
+                return;
+            case "protected-plaintext":
+                protectedContent = true;
+                nekoProviders = false;
+                reqPeer = null;
+                translate();
+                AndroidUtilities.drain();
+                assert network.isEmpty() && TranslatorUtils.pending == null && alternative == null;
+                assert dismissed && errors == 1;
+                return;
             case "provider-error":
                 translate();
                 TranslatorUtils.pending.onSuccess(new TLRPC.TL_textWithEntities("first"));

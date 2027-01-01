@@ -20,6 +20,11 @@ public final class PressMorph {
         return normal + (Math.min(normal, pressed) - normal) * Math.max(0f, Math.min(1f, progress));
     }
 
+    /** Connected menu rows also round their small inner corners when pressed. */
+    public static float groupedRadius(float normal, float pressed, float progress) {
+        return normal + (pressed - normal) * Math.max(0f, Math.min(1f, progress));
+    }
+
     /** A reversible transition; even a tap shorter than a frame gets a small visible pulse. */
     public static final class Progress {
         private final View host;
@@ -86,7 +91,8 @@ public final class PressMorph {
         private final float[] normalDp;
         private final float pressedDp;
         private int stateColor;
-        private boolean pressed;
+        private boolean pressed, focused;
+        private final boolean allCorners;
         private final float[] normal;
         private final float[] current = new float[8];
         private final float pressedRadius;
@@ -96,10 +102,15 @@ public final class PressMorph {
         private Runnable follower;
 
         public Surface(View host, GradientDrawable body, int ripple, float pressedDp, float... normalDp) {
+            this(host, body, ripple, pressedDp, false, normalDp);
+        }
+
+        private Surface(View host, GradientDrawable body, int ripple, float pressedDp, boolean allCorners, float... normalDp) {
             super(new android.graphics.drawable.Drawable[]{body, new GradientDrawable()});
             stateLayer = (GradientDrawable) getDrawable(1);
             this.normalDp = normalDp.clone();
             this.pressedDp = pressedDp;
+            this.allCorners = allCorners;
             stateColor = ripple;
             this.host = host;
             this.body = body;
@@ -113,9 +124,18 @@ public final class PressMorph {
 
         /** Rebinding a profile with the same geometry must not restart a press. */
         public static Surface flat(View host, int fill, int ink, float pressedDp, float... normalDp) {
+            return flat(host, fill, ink, pressedDp, false, normalDp);
+        }
+
+        /** For grouped action rows, even an interior 4dp corner must visibly morph. */
+        public static Surface grouped(View host, int fill, int ink, float pressedDp, float... normalDp) {
+            return flat(host, fill, ink, pressedDp, true, normalDp);
+        }
+
+        private static Surface flat(View host, int fill, int ink, float pressedDp, boolean allCorners, float... normalDp) {
             int stateColor = (ink & 0xffffff) | 0x14000000;
             if (host.getBackground() instanceof Surface current
-                    && current.pressedDp == pressedDp && Arrays.equals(current.normalDp, normalDp)) {
+                    && current.allCorners == allCorners && current.pressedDp == pressedDp && Arrays.equals(current.normalDp, normalDp)) {
                 if (current.body.getColor() == null || current.body.getColor().getDefaultColor() != fill) {
                     current.body.setColor(fill);
                 }
@@ -125,7 +145,7 @@ public final class PressMorph {
             }
             GradientDrawable body = new GradientDrawable();
             body.setColor(fill);
-            return new Surface(host, body, stateColor, pressedDp, normalDp);
+            return new Surface(host, body, stateColor, pressedDp, allCorners, normalDp);
         }
 
         public void setFollower(Runnable follower) {
@@ -137,7 +157,9 @@ public final class PressMorph {
         }
 
         private void updateShape() {
-            for (int i = 0; i < 8; i++) current[i] = radius(normal[i], pressedRadius, progress.value());
+            for (int i = 0; i < 8; i++) current[i] = allCorners
+                    ? groupedRadius(normal[i], pressedRadius, progress.value())
+                    : radius(normal[i], pressedRadius, progress.value());
             if (uniform) {
                 body.setCornerRadius(current[0]);
                 stateLayer.setCornerRadius(current[0]);
@@ -146,6 +168,7 @@ public final class PressMorph {
                 stateLayer.setCornerRadii(current);
             }
             float opacity = MaterialMotion.enabled() ? progress.value() : pressed ? 1f : 0f;
+            if (focused) opacity = Math.max(opacity, .8f);
             stateLayer.setColor((stateColor & 0xffffff) | (Math.round(Color.alpha(stateColor) * opacity) << 24));
             host.invalidateOutline();
             invalidateSelf();
@@ -161,8 +184,12 @@ public final class PressMorph {
             if (progress != null) {
                 pressed = StateSet.stateSetMatches(
                         new int[]{android.R.attr.state_enabled, android.R.attr.state_pressed}, state);
+                boolean nextFocused = StateSet.stateSetMatches(
+                        new int[]{android.R.attr.state_enabled, android.R.attr.state_focused}, state);
+                boolean focusChanged = nextFocused != focused;
+                focused = nextFocused;
                 progress.setPressed(pressed);
-                if (!MaterialMotion.enabled()) updateShape();
+                if (focusChanged || !MaterialMotion.enabled()) updateShape();
             }
             return changed;
         }
@@ -170,6 +197,7 @@ public final class PressMorph {
         @Override public boolean setVisible(boolean visible, boolean restart) {
             if (!visible && progress != null) {
                 pressed = false;
+                focused = false;
                 progress.reset();
                 updateShape();
             }
@@ -180,6 +208,7 @@ public final class PressMorph {
             super.jumpToCurrentState();
             if (progress != null && !host.isAttachedToWindow()) {
                 pressed = false;
+                focused = false;
                 progress.reset();
                 updateShape();
             }

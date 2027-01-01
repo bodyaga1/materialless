@@ -51,6 +51,7 @@ object TL_iv {
     class textSpoiler(val text: RichText): RichText()
 }
 object Translator {
+    fun captureAccount(account: Int = 0): kotlin.coroutines.CoroutineContext = kotlin.coroutines.EmptyCoroutineContext
     const val providerDeepL = 7
     const val providerGoogle = 1
     val pending = ArrayDeque<Continuation<TLRPC.TL_textWithEntities>>()

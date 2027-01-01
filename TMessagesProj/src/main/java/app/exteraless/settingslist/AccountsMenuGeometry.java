@@ -34,5 +34,19 @@ final class AccountsMenuGeometry {
         return a + (b - a) * Math.max(0, Math.min(1, t));
     }
 
+    /** Fit each neighboring control into the remaining physical space.
+     * Its center moves outward, and on narrow screens it shrinks rather than overlapping. */
+    record Side(float center, float scale) {}
+
+    static Side side(float center, float width, float low, float high, boolean left) {
+        float space = Math.max(0f, high - low);
+        float fitted = Math.min(width, space);
+        float next = left ? Math.min(center, high - fitted / 2f)
+                : Math.max(center, low + fitted / 2f);
+        next = space <= 0f ? (left ? low : high)
+                : Math.max(low + fitted / 2f, Math.min(high - fitted / 2f, next));
+        return new Side(next, width <= 0f ? 0f : fitted / width);
+    }
+
     private AccountsMenuGeometry() {}
 }

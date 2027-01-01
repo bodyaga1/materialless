@@ -425,6 +425,19 @@ public final class FeedConfig {
         return saved;
     }
 
+    public synchronized boolean setCategoryChannel(int id, long dialogId, boolean included) {
+        Category category = getCategory(id);
+        if (category == null) {
+            return false;
+        }
+        HashSet<Long> channels = new HashSet<>(category.channels);
+        if (!(included ? channels.add(dialogId) : channels.remove(dialogId))) {
+            return false;
+        }
+        saveCategory(id, category.title, category.emojiId, channels);
+        return true;
+    }
+
     public synchronized boolean setCategoryHidden(int id, boolean hidden) {
         Category category = getCategory(id);
         if (category == null || category.hidden == hidden) {

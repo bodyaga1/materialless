@@ -70,9 +70,10 @@ def test_message_database_identity_fields_exist():
 
 
 def test_gate_is_installed_and_refuses_with_sqlite_exceptions(gate):
-    install = gate[gate.index("public static synchronized void install()"):]
-    install = install[:install.index("FileLog.d(")]
-    assert "hookMessageDatabase()" in install
+    install = gate[gate.index("public static synchronized boolean install()"):]
+    install = install[:install.index("return installationReady;", install.index("installationReady = required"))]
+    assert "required &= hookMessageDatabase() > 0" in install
+    assert "installationReady = required && hookFailures == 0" in install
     refuse = gate[gate.index("private static void refuseFileAccess("):]
     refuse = refuse[:refuse.index("\n    }\n")]
     assert 'owner.startsWith("org.telegram.SQLite.")' in refuse

@@ -1886,6 +1886,17 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 true, () -> { if (!isPaused() && !isFinished) presentSettingFragment(new LogoutActivity()); }));
         settingsAccountsMenu = app.exteraless.settingslist.AccountsMorphMenu.show(getParentActivity(), anchor,
                 fill, ink, label, centered, rows, () -> settingsAccountsMenu = null);
+        // Split-screen, very large text or a clipped anchor can leave no safe morph geometry.
+        // Use the same guarded actions in a scrollable sheet instead of a dead button.
+        if (settingsAccountsMenu == null && !isFinished && !isPaused() && getParentActivity() != null) {
+            app.exteraless.settingslist.ExpressiveActionSheet fallback = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    getParentActivity(), resourceProvider, label);
+            fallback.prioritizeContentScrollingWhenOverflowing();
+            for (app.exteraless.settingslist.AccountsMorphMenu.Row row : rows) {
+                fallback.addAction(row.text(), row.icon(), row.destructive(), row.action());
+            }
+            showDialog(fallback);
+        }
         return settingsAccountsMenu;
     }
 

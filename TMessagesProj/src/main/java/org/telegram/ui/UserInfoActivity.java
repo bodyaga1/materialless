@@ -107,7 +107,8 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         getNotificationCenter().removeObserver(this, NotificationCenter.updateInterfaces);
         getNotificationCenter().removeObserver(this, NotificationCenter.updatedChatbot);
         super.onFragmentDestroy();
-        if (!wasSaved) {
+        // Preserve the existing save-on-back behavior, but never silently retry a rejected batch.
+        if (!saveFailed && !saveInFlight && hasChanges()) {
             processDone(false);
         }
     }
@@ -214,7 +215,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             }
         }
         if (oldBioInfoHash != bioInfoHash && listView != null) {
-            listView.adapter.update(true);
+            listView.adapter.update(entryFinished);
         }
     }
 
@@ -225,6 +226,14 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
 
     @Override
     public View createView(Context context) {
+        entryFinished = false;
+        // Rebuilding fragment views (e.g. after a theme change) must preserve the unsaved draft.
+        final boolean restoreDraft = valueSet && profileOwner == getUserConfig().getClientUserId();
+        final String draftFirst = restoreDraft ? firstNameEdit.getText().toString() : "";
+        final String draftLast = restoreDraft ? lastNameEdit.getText().toString() : "";
+        final String draftBio = restoreDraft ? bioEdit.getText().toString() : "";
+        if (!restoreDraft) valueSet = false;
+        doneButton = null;
         setHasOwnBackground(true);
         firstNameEdit = new EditTextCell(context, getString(R.string.EditProfileFirstName), false, false, -1, resourceProvider) {
             @Override
@@ -252,11 +261,21 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             }
         };
         bioEdit.setShowLimitWhenEmpty(true);
+        if (restoreDraft) {
+            firstNameEdit.setText(draftFirst);
+            lastNameEdit.setText(draftLast);
+            bioEdit.setText(draftBio);
+        }
         updateBioInfo();
         bioInfo = AndroidUtilities.replaceSingleTag(getString(R.string.EditProfileBioInfo2), this::openBioSettings);
 
         super.createView(context);
         this.listView = super.listView;
+        // On entry the first editor must not acquire focus and ask the recycler
+        // to reveal itself before the user has chosen a field.
+        contentView.setFocusableInTouchMode(true);
+        contentView.setDescendantFocusability(android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+        contentView.requestFocus();
         listView.setSettingsSections();
         listView.setSectionsDrawBackground(true);
         listView.setClipToPadding(false);
@@ -277,7 +296,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             }
         });
         doneButton = simpleActionBar.createDoneButton(done_button, LocaleController.getString(R.string.Save));
-        checkDone(false);
+        updateEditAvailability(false);
 
         setValue();
 
@@ -499,15 +518,17 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
                 LaunchActivity.instance.switchToAccount(account, true);
             }
         } else if (item.id == BUTTON_BIRTHDAY || item.id == INFO_BIRTHDAY) {
+            if (!profileReady() || saveInFlight) return;
             showDialog(AlertsCreator.createBirthdayPickerDialog(
                 getContext(),
                 getString(R.string.EditProfileBirthdayTitle),
                 getString(R.string.EditProfileBirthdayButton),
                 birthday,
                 selectedBirthday -> {
+                    if (!profileReady() || saveInFlight || isFinished) return;
                     birthday = selectedBirthday;
                     if (listView != null) {
-                        listView.adapter.update(true);
+                        listView.adapter.update(entryFinished);
                     }
                     checkDone(true);
                 },
@@ -515,23 +536,28 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
                 false, birthday != null, getResourceProvider()
             ).create());
         } else if (item.id == BUTTON_REMOVE_BIRTHDAY) {
+            if (!profileReady() || saveInFlight) return;
             birthday = null;
             if (listView != null) {
-                listView.adapter.update(true);
+                listView.adapter.update(entryFinished);
             }
             checkDone(true);
         } else if (item.id == BUTTON_CHANNEL) {
+            if (!profileReady() || saveInFlight) return;
             presentFragment(new ChooseChannelFragment(
                 channels,
-                (channel == null ? 0 : channel.id), chat -> {
-                    if (channel == chat) return;
+                draftChannelId, chat -> {
+                    if (!profileReady() || saveInFlight || isFinished) return;
+                    long selected = chat == null ? 0 : chat.id;
+                    if (draftChannelId == selected) return;
+                    draftChannelId = selected;
                     channel = chat;
                     if (chat != null) {
                         BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, getString(R.string.EditProfileChannelSet)).show();
                     }
                     checkDone(true);
                     if (listView != null) {
-                        listView.adapter.update(true);
+                        listView.adapter.update(entryFinished);
                     }
                 }
             ));
@@ -540,7 +566,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
 //                channel = chat;
 //                checkDone(true);
 //                if (listView != null) {
-//                    listView.adapter.update(true);
+//                    listView.adapter.update(entryFinished);
 //                }
 //            }));
         } else if (item.id == BUTTON_LOCATION) {
@@ -589,21 +615,21 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.userInfoDidLoad) {
-            setValue();
+            if (args.length > 0 && args[0] instanceof Long userId && userId == getUserConfig().getClientUserId()) setValue();
         } else if (id == NotificationCenter.updateInterfaces) {
             if (listView != null) {
-                listView.adapter.update(true);
+                listView.adapter.update(entryFinished);
             }
         } else if (id == NotificationCenter.privacyRulesUpdated) {
             updateBioInfo();
             if (listView != null) {
-                listView.adapter.update(true);
+                listView.adapter.update(entryFinished);
             }
         } else if (id == NotificationCenter.updatedChatbot) {
             final TL_account.connectedBots bots = BusinessChatbotController.getInstance(currentAccount).getValue();
             this.bots = bots != null && bots.connected_bots != null ? bots.connected_bots : new ArrayList<>();
             if (listView != null) {
-                listView.adapter.update(true);
+                listView.adapter.update(entryFinished);
             }
         }
     }
@@ -614,13 +640,14 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         channels.invalidate();
         channels.subscribe(() -> {
             if (listView != null) {
-                listView.adapter.update(true);
+                listView.adapter.update(entryFinished);
             }
         });
         channels.fetch();
         birthdayInfo = null;
+        setValue();
         if (listView != null) {
-            listView.adapter.update(true);
+            listView.adapter.update(entryFinished);
         }
     }
 
@@ -628,7 +655,9 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     private String currentLastName;
     private String currentBio;
     private TL_account.TL_birthday currentBirthday;
-    private long currentChannel;
+    private long currentChannel, draftChannelId;
+    private long profileOwner;
+    private boolean saveInFlight, saveFailed;
 
     private TL_account.TL_birthday birthday;
     private TLRPC.Chat channel;
@@ -637,54 +666,66 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
 
     private AdminedChannelsFetcher channels = new AdminedChannelsFetcher(currentAccount, true);
 
+    private boolean entryFinished;
+
+    @Override public void onTransitionAnimationEnd(boolean isOpen, boolean backward) {
+        super.onTransitionAnimationEnd(isOpen, backward);
+        if (isOpen) entryFinished = true;
+    }
+
+    @Override public void onBecomeFullyVisible() {
+        super.onBecomeFullyVisible();
+        entryFinished = true;
+    }
+
     private boolean valueSet;
+
+    private boolean profileReady() {
+        return valueSet && profileOwner > 0 && profileOwner == getUserConfig().getClientUserId();
+    }
+
     private void setValue() {
-        if (valueSet) return;
+        if (valueSet || firstNameEdit == null || lastNameEdit == null || bioEdit == null || isFinished) return;
 
         final long selfId = getUserConfig().getClientUserId();
+        final TLRPC.User ownUser = getUserConfig().getCurrentUser();
+        if (selfId <= 0 || ownUser == null) return;
         TLRPC.UserFull userFull = getMessagesController().getUserFull(selfId);
         if (userFull == null) {
-            getMessagesController().loadUserInfo(getUserConfig().getCurrentUser(), true, getClassGuid());
+            getMessagesController().loadUserInfo(ownUser, true, getClassGuid());
             return;
         }
 
-        TLRPC.User user = userFull.user;
-        if (user == null) {
-            user = getUserConfig().getCurrentUser();
-        }
-
-        if (user == null) {
-            return;
-        }
-
-        firstNameEdit.setText(currentFirstName = user.first_name);
-        lastNameEdit.setText(currentLastName = user.last_name);
-        bioEdit.setText(currentBio = userFull.about);
+        TLRPC.User user = userFull.user == null ? ownUser : userFull.user;
+        currentFirstName = Objects.toString(user.first_name, "");
+        currentLastName = Objects.toString(user.last_name, "");
+        currentBio = Objects.toString(userFull.about, "");
+        firstNameEdit.setText(currentFirstName);
+        lastNameEdit.setText(currentLastName);
+        bioEdit.setText(currentBio);
         birthday = currentBirthday = userFull.birthday;
-        if ((userFull.flags2 & 64) != 0) {
-            currentChannel = userFull.personal_channel_id;
-            channel = getMessagesController().getChat(currentChannel);
-        } else {
-            currentChannel = 0;
-            channel = null;
-        }
+        currentChannel = (userFull.flags2 & 64) != 0 ? userFull.personal_channel_id : 0;
+        // The channel object can be absent in a cold cache. Its ID is still the draft value.
+        draftChannelId = currentChannel;
+        channel = currentChannel == 0 ? null : getMessagesController().getChat(currentChannel);
         hadHours = userFull.business_work_hours != null;
         hadLocation = userFull.business_location != null;
-        checkDone(true);
+        profileOwner = selfId;
+        valueSet = true;
+        updateEditAvailability(true);
 
         if (listView != null && listView.adapter != null) {
-            listView.adapter.update(true);
+            listView.adapter.update(entryFinished);
         }
-        valueSet = true;
     }
 
     public boolean hasChanges() {
-        return (
-            !TextUtils.equals(currentFirstName == null ? "" : currentFirstName, firstNameEdit.getText().toString()) ||
-            !TextUtils.equals(currentLastName == null ? "" : currentLastName, lastNameEdit.getText().toString()) ||
-            !TextUtils.equals(currentBio == null ? "" : currentBio, bioEdit.getText().toString()) ||
+        return profileReady() && firstNameEdit != null && lastNameEdit != null && bioEdit != null && (
+            !TextUtils.equals(currentFirstName, firstNameEdit.getText().toString()) ||
+            !TextUtils.equals(currentLastName, lastNameEdit.getText().toString()) ||
+            !TextUtils.equals(currentBio, bioEdit.getText().toString()) ||
             !birthdaysEqual(currentBirthday, birthday) ||
-            currentChannel != (channel != null ? channel.id : 0)
+            currentChannel != draftChannelId
         );
     }
 
@@ -692,138 +733,147 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         return !((a == null) == (b != null) || a != null && (a.day != b.day || a.month != b.month || a.year != b.year));
     }
 
-    private void checkDone(boolean animated) {
-        if (doneButton == null) return;
-        final boolean hasChanges = hasChanges();
-        doneButton.setActive(hasChanges, animated);
+    private void updateEditAvailability(boolean animated) {
+        boolean enabled = profileReady() && !saveInFlight;
+        firstNameEdit.editText.setEnabled(enabled);
+        lastNameEdit.editText.setEnabled(enabled);
+        bioEdit.editText.setEnabled(enabled);
+        if (doneButton != null) doneButton.setLoading(saveInFlight, animated);
+        checkDone(animated);
     }
 
-    private boolean wasSaved = false;
+    private void checkDone(boolean animated) {
+        if (doneButton == null) return;
+        doneButton.setActive(saveInFlight || hasChanges(), animated);
+    }
+
     private int shiftDp = -4;
     private void processDone(boolean error) {
-        if (doneButton.isLoading()) return;
-
-        if (error && TextUtils.isEmpty(firstNameEdit.getText())) {
-            BotWebViewVibrationEffect.APP_ERROR.vibrate();
-            AndroidUtilities.shakeViewSpring(firstNameEdit, shiftDp = -shiftDp);
+        if (saveInFlight || !profileReady() || !hasChanges()) return;
+        if (TextUtils.isEmpty(firstNameEdit.getText())) {
+            if (error) {
+                BotWebViewVibrationEffect.APP_ERROR.vibrate();
+                AndroidUtilities.shakeViewSpring(firstNameEdit, shiftDp = -shiftDp);
+            }
             return;
         }
-
-        doneButton.setLoading(true, true);
+        final long owner = profileOwner;
         TLRPC.User user = getUserConfig().getCurrentUser();
-        TLRPC.UserFull userFull = getMessagesController().getUserFull(getUserConfig().getClientUserId());
+        TLRPC.UserFull userFull = getMessagesController().getUserFull(owner);
         if (user == null || userFull == null) return;
 
-        ArrayList<TLObject> requests = new ArrayList<TLObject>();
-
-        if (
-            !TextUtils.isEmpty(firstNameEdit.getText()) &&
-            (
-                !TextUtils.equals(currentFirstName, firstNameEdit.getText().toString()) ||
-                !TextUtils.equals(currentLastName, lastNameEdit.getText().toString()) ||
-                !TextUtils.equals(currentBio, bioEdit.getText().toString())
-            )
-        ) {
-            TL_account.updateProfile req1 = new TL_account.updateProfile();
-
-            req1.flags |= 1;
-            req1.first_name = user.first_name = firstNameEdit.getText().toString();
-
-            req1.flags |= 2;
-            req1.last_name = user.last_name = lastNameEdit.getText().toString();
-
-            req1.flags |= 4;
-            req1.about = userFull.about = bioEdit.getText().toString();
-            userFull.flags = TextUtils.isEmpty(userFull.about) ? (userFull.flags & ~2) : (userFull.flags | 2);
-
-            requests.add(req1);
+        // Stage only changed fields. A failed operation must not touch the live cache or
+        // make a successfully changed birthday/channel get sent again on the next Save.
+        ArrayList<TLObject> requests = new ArrayList<>();
+        TL_account.updateProfile profile = new TL_account.updateProfile();
+        String first = firstNameEdit.getText().toString();
+        String last = lastNameEdit.getText().toString();
+        String about = bioEdit.getText().toString();
+        if (!TextUtils.equals(currentFirstName, first)) {
+            profile.flags |= 1;
+            profile.first_name = first;
         }
+        if (!TextUtils.equals(currentLastName, last)) {
+            profile.flags |= 2;
+            profile.last_name = last;
+        }
+        if (!TextUtils.equals(currentBio, about)) {
+            profile.flags |= 4;
+            profile.about = about;
+        }
+        if (profile.flags != 0) requests.add(profile);
 
-        TL_account.TL_birthday oldBirthday = userFull != null ? userFull.birthday : null;
         if (!birthdaysEqual(currentBirthday, birthday)) {
             TL_account.updateBirthday req = new TL_account.updateBirthday();
             if (birthday != null) {
-                userFull.flags2 |= 32;
-                userFull.birthday = birthday;
                 req.flags |= 1;
                 req.birthday = birthday;
-            } else {
-                userFull.flags2 &=~ 32;
-                userFull.birthday = null;
             }
             requests.add(req);
-            getMessagesController().invalidateContentSettings();
-
-            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.premiumPromoUpdated);
         }
-
-        if (currentChannel != (channel != null ? channel.id : 0)) {
+        final long selectedChannelId = draftChannelId;
+        if (currentChannel != selectedChannelId) {
             TL_account.updatePersonalChannel req = new TL_account.updatePersonalChannel();
             req.channel = MessagesController.getInputChannel(channel);
-            if (channel != null) {
-                userFull.flags |= 64;
-                if (userFull.personal_channel_id != channel.id) {
-                    userFull.personal_channel_message = 0;
-                }
-                userFull.personal_channel_id = channel.id;
-            } else {
-                userFull.flags &=~ 64;
-                userFull.personal_channel_message = 0;
-                userFull.personal_channel_id = 0;
-            }
             requests.add(req);
         }
+        if (requests.isEmpty()) return;
 
-        if (requests.isEmpty()) {
-            finishFragment();
-            return;
-        }
-
-        final int[] requestsReceived = new int[] { 0 };
-        for (int i = 0; i < requests.size(); ++i) {
-            final TLObject req = requests.get(i);
+        saveInFlight = true;
+        saveFailed = false;
+        if (!isFinished) updateEditAvailability(true);
+        final int[] remaining = {requests.size()};
+        for (TLObject req : requests) {
             getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                if (err != null) {
-                    doneButton.setLoading(false, true);
-                    if (req instanceof TL_account.updateBirthday && err.text != null && err.text.startsWith("FLOOD_WAIT_")) {
-                        if (getContext() != null) {
-                            showDialog(
-                                new AlertDialog.Builder(getContext(), resourceProvider)
+                // Account slots may be reused while the editor is closing.
+                if (getUserConfig().getClientUserId() != owner) {
+                    saveInFlight = false;
+                    if (!isFinished) updateEditAvailability(false);
+                    return;
+                }
+                boolean accepted = err == null && (req instanceof TL_account.updateProfile
+                        ? res instanceof TLRPC.User updated && updated.id == owner
+                        : res instanceof TLRPC.TL_boolTrue);
+                if (accepted) {
+                    TLRPC.UserFull full = getMessagesController().getUserFull(owner);
+                    if (full == null) full = userFull;
+                    if (req instanceof TL_account.updateProfile changed) {
+                        TLRPC.User updated = (TLRPC.User) res;
+                        getMessagesController().putUser(updated, false);
+                        full.user = updated;
+                        getMessagesStorage().putUsersAndChats(Collections.singletonList(updated), null, true, true);
+                        if ((changed.flags & 1) != 0) {
+                            currentFirstName = Objects.toString(updated.first_name, "");
+                            if (!isFinished) firstNameEdit.setText(currentFirstName);
+                        }
+                        if ((changed.flags & 2) != 0) {
+                            currentLastName = Objects.toString(updated.last_name, "");
+                            if (!isFinished) lastNameEdit.setText(currentLastName);
+                        }
+                        if ((changed.flags & 4) != 0) {
+                            full.about = changed.about;
+                            full.flags = TextUtils.isEmpty(full.about) ? full.flags & ~2 : full.flags | 2;
+                            currentBio = changed.about;
+                        }
+                    } else if (req instanceof TL_account.updateBirthday changed) {
+                        full.birthday = changed.birthday;
+                        full.flags2 = full.birthday == null ? full.flags2 & ~32 : full.flags2 | 32;
+                        currentBirthday = changed.birthday;
+                        getMessagesController().invalidateContentSettings();
+                        getNotificationCenter().postNotificationName(NotificationCenter.premiumPromoUpdated);
+                    } else if (req instanceof TL_account.updatePersonalChannel) {
+                        if (full.personal_channel_id != selectedChannelId) full.personal_channel_message = 0;
+                        full.personal_channel_id = selectedChannelId;
+                        full.flags2 = selectedChannelId == 0 ? full.flags2 & ~64 : full.flags2 | 64;
+                        currentChannel = selectedChannelId;
+                    }
+                    getMessagesStorage().updateUserInfo(full, false);
+                    getNotificationCenter().postNotificationName(NotificationCenter.mainUserInfoChanged);
+                    getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_NAME);
+                } else {
+                    saveFailed = true;
+                    if (!isFinished && getContext() != null) {
+                        if (req instanceof TL_account.updateBirthday && err != null && err.text != null && err.text.startsWith("FLOOD_WAIT_")) {
+                            showDialog(new AlertDialog.Builder(getContext(), resourceProvider)
                                     .setTitle(getString(R.string.PrivacyBirthdayTooOftenTitle))
                                     .setMessage(getString(R.string.PrivacyBirthdayTooOftenMessage))
-                                    .setPositiveButton(getString(R.string.OK), null)
-                                    .create()
-                            );
-                        }
-                    } else {
-                        BulletinFactory.showError(err);
-                    }
-                    if (req instanceof TL_account.updateBirthday) {
-                        if (oldBirthday != null) {
-                            userFull.flags |= 32;
+                                    .setPositiveButton(getString(R.string.OK), null).create());
+                        } else if (err != null) {
+                            BulletinFactory.showError(err);
                         } else {
-                            userFull.flags &=~ 32;
+                            BulletinFactory.of(this).createErrorBulletin(getString(R.string.UnknownError)).show();
                         }
-                        userFull.birthday = oldBirthday;
-                        getMessagesStorage().updateUserInfo(userFull, false);
                     }
-                } else if (res instanceof TLRPC.TL_boolFalse) {
-                    doneButton.setLoading(false, true);
-                    BulletinFactory.of(this).createErrorBulletin(LocaleController.getString(R.string.UnknownError)).show();
-                } else {
-                    wasSaved = true;
-                    requestsReceived[0]++;
-                    if (requestsReceived[0] == requests.size()) {
-                        finishFragment();
+                }
+                if (--remaining[0] == 0) {
+                    saveInFlight = false;
+                    if (!isFinished) {
+                        updateEditAvailability(true);
+                        if (!saveFailed && !hasChanges()) finishFragment();
                     }
                 }
             }), ConnectionsManager.RequestFlagDoNotWaitFloodWait);
         }
-        getMessagesStorage().updateUserInfo(userFull, false);
-        getUserConfig().saveConfig(true);
-
-        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.mainUserInfoChanged);
-        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_NAME);
     }
 
     public static class AdminedChannelsFetcher {

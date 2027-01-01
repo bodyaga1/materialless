@@ -44,19 +44,34 @@ object NativeExitCollector {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val lastSeen = prefs.getLong(KEY_LAST_EXIT, 0L)
         if (exit.timestamp <= lastSeen) return null
-        prefs.edit().putLong(KEY_LAST_EXIT, exit.timestamp).apply()
-        if (lastSeen == 0L || alreadyHasJavaCrash) return null
+        if (lastSeen == 0L || alreadyHasJavaCrash) {
+            prefs.edit().putLong(KEY_LAST_EXIT, exit.timestamp).apply()
+            return null
+        }
         val details = when (exit.reason) {
             ApplicationExitInfo.REASON_CRASH_NATIVE -> describeNativeCrash(exit)
             ApplicationExitInfo.REASON_ANR -> describeAnr(exit)
-            else -> return null
+            else -> {
+                prefs.edit().putLong(KEY_LAST_EXIT, exit.timestamp).apply()
+                return null
+            }
         }
-        val report = "exteraless ${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_COMMIT_ID})\n" +
+        val report = "materialless ${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_COMMIT_ID})\n" +
             "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
             "${Build.MANUFACTURER} ${Build.MODEL}\n" +
             "Exited ${Instant.ofEpochMilli(exit.timestamp)}, importance ${exit.importance}, pss ${exit.pss}K, rss ${exit.rss}K\n\n" +
             details
-        return if (report.length > MAX_LENGTH) report.substring(0, MAX_LENGTH) else report
+        var bounded = if (report.length > MAX_LENGTH) report.substring(0, MAX_LENGTH) else report
+        // The Java crash reader caps bytes, not UTF-16 code units.
+        if (bounded.toByteArray(Charsets.UTF_8).size > 64 * 1024) bounded = bounded.take(16 * 1024)
+        if (bounded.isNotEmpty() && Character.isHighSurrogate(bounded.last())) bounded = bounded.dropLast(1)
+        bounded = bounded.toByteArray(Charsets.UTF_8).toString(Charsets.UTF_8)
+        // The report itself survives activity recreation and process death; only
+        // then retire this exit cursor. If storage is unavailable, retry later.
+        if (CrashLog.cacheNativeReport(bounded)) {
+            prefs.edit().putLong(KEY_LAST_EXIT, exit.timestamp).apply()
+        }
+        return bounded
     }
 
     @RequiresApi(Build.VERSION_CODES.R)

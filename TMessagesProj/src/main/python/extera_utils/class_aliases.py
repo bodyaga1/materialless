@@ -358,7 +358,7 @@ _FIELD_SHAPED = {
         "preferences": "getPreferences",
         "services": "getServices",
         "roles": "getRoles",
-        "conversationHistory": "getConversationHistory",
+        # No unscoped conversationHistory alias: history requires an explicit owner/service scope.
         "selectedService": "getSelectedService",
     },
 }

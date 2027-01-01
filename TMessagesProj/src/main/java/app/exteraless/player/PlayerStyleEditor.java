@@ -110,6 +110,8 @@ public class PlayerStyleEditor extends LinearLayout {
         spinRow = addChip(coverChips, R.string.OEPlayerDiscSpin, AppearanceConfig.playerDiscSpin);
         swipeRow = addChip(coverChips, R.string.OEPlayerCoverSwipe, AppearanceConfig.playerCoverSwipe);
         extendRow = addChip(coverChips, R.string.OEPlayerCoverExtend, AppearanceConfig.playerCoverExtend);
+        ChipGroup artworkChips = addChips();
+        addChip(artworkChips, R.string.OEPlayerOnlineArtwork, AppearanceConfig.playerOnlineArtwork);
         addHeader(R.string.OEPlayerStyleColors);
         addSegmented(new String[]{getString(R.string.OEPlayerColorsCover), getString(R.string.OEPlayerColorsTheme)},
                 () -> PlayerStyle.themeColors() ? 1 : 0, value -> AppearanceConfig.playerColors.setConfigInt(value));

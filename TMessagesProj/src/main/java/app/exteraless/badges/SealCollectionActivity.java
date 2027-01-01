@@ -185,7 +185,7 @@ public final class SealCollectionActivity extends BaseFragment {
         content.addView(heading, new LinearLayout.LayoutParams(-1, -2));
         countLabel = ExpressiveStyle.label(context, peer != null && (!transferReady || !own() && !showcaseReady)
                 ? tr("Проверяем коллекцию…", "Checking collection…")
-                : own() ? collection.size() + " / " + SupporterBadge.Kind.values().length
+                : own() ? collection.size() + " / " + SupporterBadge.Kind.availableKinds().length
                     + " · " + tr("Полученные печати", "Collected seals")
                     : collection.size() + " · " + tr("Печати на витрине", "Seals on showcase"), 15, colors.secondary, false);
         content.addView(countLabel, ExpressiveStyle.row(-1, -2, 0, 6));
