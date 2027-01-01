@@ -213,7 +213,7 @@ class RecorderTouchProbe {
     static class Panel extends View {
         static final int OVERHANG=76;
         boolean bound=true;
-        View onceGlyph=new View(16,28,40,40), lockHint=new View(264,5,40,58);
+        View onceGlyph=new View(16,28,40,40), lockHint=new View(264,5,40,58), shape=new View(64,24,48,48);
         int downs,ups,cancels,moves;
         Panel(){super(0,480,320,216);}
         boolean dispatchTouchEvent(MotionEvent ev){
@@ -234,6 +234,10 @@ class RecorderTouchProbe {
     public static void main(String[] args){
         RecorderTouchProbe r=new RecorderTouchProbe(); Panel p=r.recorderPanel;
         require(!r.event(0,150,20,true)); // blank transparent overhang
+        require(r.event(0,85,40,true)); // shape control actually captures a full tap
+        require(r.event(1,85,40,false)); require(p.downs==1&&p.ups==1);
+        p.downs=p.ups=0;
+        p.shape.vis=8; require(!r.event(0,85,40,true)); p.shape.vis=VISIBLE;
         require(r.event(0,25,40,true)); // view once, above original panel
         require(r.event(1,25,40,false)); require(p.downs==1&&p.ups==1);
         require(r.event(0,280,20,true)); // lock, above original panel

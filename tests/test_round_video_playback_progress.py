@@ -157,6 +157,17 @@ public class RoundProbe {
             density=d;
             RoundVideoPlaybackProgress ring=new RoundVideoPlaybackProgress();View host=new View();Canvas c=new Canvas();
             RectF bounds=new RectF();bounds.set(6*d,6*d,194*d,194*d);c.cx=c.cy=100*d;c.r=94*d;
+            for (float progress : new float[]{0f,.01f,.25f,.75f,1f}) {
+                c.reset();ring.drawShapedRecording(c,bounds,progress,1f,accent);
+                check(c.marks.size()==(progress>0?2:1));
+                check(c.marks.get(0).from()==52f&&c.marks.get(0).to()==128f);
+                if(progress>0){
+                    Canvas.Mark shapeFill=c.marks.get(1);
+                    check(Math.abs(shapeFill.to()-128f)<.001f);
+                    check(Math.abs(shapeFill.to()-shapeFill.from()-76f*progress)<.001f);
+                }
+            }
+            c.reset();
             ring.draw(c,bounds,.25f,0f,0f,1f,0f,dpf2(.9f),accent,host,false,true);
             check(c.marks.size()==3&&host.redraws==0);
             Canvas.Mark track=c.marks.get(0),rim=c.marks.get(1),fill=c.marks.get(2);

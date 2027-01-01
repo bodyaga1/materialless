@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.text.TextPaint;
 import android.text.TextUtils;
@@ -38,7 +39,7 @@ public class MorphButton extends android.view.View {
     private final RectF rect = new RectF();
     private final Path path = new Path();
     private final float[] radii = new float[8];
-    private PlayerIcon icon;
+    private Drawable icon;
     private PlayerIcon altIcon;
     private String text;
     private String badgeText;
@@ -70,7 +71,7 @@ public class MorphButton extends android.view.View {
         pressListener = listener;
     }
 
-    public void setIcon(PlayerIcon icon) {
+    public void setIcon(Drawable icon) {
         this.icon = icon;
         invalidate();
     }
@@ -236,7 +237,7 @@ public class MorphButton extends android.view.View {
         }
     }
 
-    private void drawIcon(Canvas canvas, PlayerIcon drawable, float cx, float cy, int color, float alpha, float s) {
+    private void drawIcon(Canvas canvas, Drawable drawable, float cx, float cy, int color, float alpha, float s) {
         if (drawable == null) {
             return;
         }
@@ -245,7 +246,11 @@ public class MorphButton extends android.view.View {
             return;
         }
         int size = drawable.getIntrinsicWidth();
-        drawable.setColor(color);
+        if (drawable instanceof PlayerIcon) {
+            ((PlayerIcon) drawable).setColor(color);
+        } else {
+            drawable.setTint(color);
+        }
         drawable.setAlpha((int) (255 * alpha));
         drawable.setBounds((int) (cx - size / 2f), (int) (cy - size / 2f), (int) (cx + size / 2f), (int) (cy + size / 2f));
         canvas.save();

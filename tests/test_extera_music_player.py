@@ -93,7 +93,7 @@ def test_music_player_native_components_privacy_and_resources():
     assert "NotificationCenter.musicListLoaded, savedMusicList" in queue
     assert "currentPlaylistNum = newIndex" in java_block(media,"else if (id == NotificationCenter.musicListLoaded)")
     assert "if (exteraMusicRhythm)" in video and "tap.createProcessor()" in video
-    assert "messageObject.isMusic() && com.exteragram.messenger.player.ExteraPlayerConfig.styleSelected()" in media
+    assert "audioPlayer.setExteraMusicRhythm(messageObject.isMusic())" in media
     assert "buffer.duplicate()" in (PLAYER/"rhythm/RhythmTap.java").read_text()
     for locale in ("values","values-ru-rRU"):
         keys={x.get("name") for x in ET.parse(ROOT/"res"/locale/"extera_player_import.xml").getroot()}

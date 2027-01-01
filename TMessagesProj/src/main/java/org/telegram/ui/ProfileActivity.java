@@ -6448,6 +6448,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         && !openAnimationInProgress) {
                     canvas.save();
                     canvas.clipRect(0, getHeaderBarHeight() + dp(6), getWidth(), getHeight());
+                    // Scale the paint canvas around the existing portrait, outside its child's
+                    // clipping bounds. The measured avatar and every gesture stay unchanged.
+                    if (showSealOrbitAvatarEffect() && !needInsetForStories()) {
+                        final float pulse = sealOrbitView.getAvatarPulse();
+                        if (pulse > 0f) {
+                            final float scale = 1f + .05f * pulse;
+                            final float cx = avatarGooey.getX() + avatarContainer.getX()
+                                    + avatarContainer.getWidth() * avatarContainer.getScaleX() * .5f;
+                            final float cy = avatarGooey.getY() + avatarContainer.getY()
+                                    + avatarContainer.getHeight() * avatarContainer.getScaleY() * .5f;
+                            canvas.scale(scale, scale, cx, cy);
+                        }
+                    }
                     boolean result = super.drawChild(canvas, child, drawingTime);
                     canvas.restore();
                     return result;
@@ -6586,11 +6599,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     maskCollapse = pullUpProgress;
                     shape.write(mask, 0f, 0f, maskWidth, maskHeight, maskProgress, maskCollapse);
                 }
+                final boolean orbitVisual = showSealOrbitAvatarEffect();
+                final float tintAmount = orbitVisual ? sealOrbitView.getFrameTintAmount() : 0f;
+                final int tintColor = orbitVisual ? sealOrbitView.getFrameTintColor() : 0;
                 canvas.save();
                 canvas.clipPath(mask);
                 super.draw(canvas);
                 if (drawAvatar) AvatarFrameStyle.draw(canvas, mask, maskWidth, maskHeight, outlineAlpha,
-                        Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), effectiveStudioFrame());
+                        Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), effectiveStudioFrame(),
+                        tintColor, tintAmount);
                 canvas.restore();
             }
 
@@ -7621,6 +7638,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             // at the top of the screen wherever the media are
             headerFadeView.setTranslationY(-(listView.getY() + sharedMediaLayout.getY()));
         }
+    }
+
+    private boolean showSealOrbitAvatarEffect() {
+        return sealOrbitView != null && avatarImage != null && avatarImage.drawAvatar && MaterialMotion.enabled()
+                && !profilePhotoViewerOpen && !isPulledDown && currentExpandAnimatorValue == 0f
+                && pullUpProgress == 0f && !openAnimationInProgress
+                && (profileAvatarDrag == null || !profileAvatarDrag.isDragging());
     }
 
     private void updateGooey() {
@@ -9948,6 +9972,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
         };
         simpleActionBar.setTitlesAlpha(0f);
+        // Profile title and story pill are drawn in the content beneath this transparent header.
+        // Keep real back/menu buttons clickable but let the empty header space pass through.
+        simpleActionBar.setForceSkipTouches(true);
         if (expressiveProfile != null) simpleActionBar.setSolidButtons(true);
         if (!fragmentOpened && !hasMainTabs && playProfileAnimation != 0 && allowProfileAnimation && !disableProfileAnimation) {
             // opening from a chat the header comes in with the transition, over the chat's own until then

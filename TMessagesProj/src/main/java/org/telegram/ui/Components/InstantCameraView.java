@@ -346,14 +346,15 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 final int shape = app.exteraless.camera.LocalRoundVideoShape.selected();
-                if (shape == 0) {
+                if (shape == 0 && recorderShapeMorph == null) {
                     super.dispatchDraw(canvas);
                     return;
                 }
                 if (localShapeMask == null) localShapeMask = new app.exteraless.camera.LocalRoundVideoShape.Mask();
                 final int save = canvas.save();
                 try {
-                    localShapeMask.clip(canvas, shape, 0, 0, getWidth(), getHeight());
+                    if (recorderShapeMorph != null) localShapeMask.clipMorph(canvas, recorderShapeMorph, 0, 0, getWidth(), getHeight());
+                    else localShapeMask.clip(canvas, shape, 0, 0, getWidth(), getHeight());
                     super.dispatchDraw(canvas);
                 } finally {
                     canvas.restoreToCount(save);
@@ -474,6 +475,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         flashButton.setScaleType(ImageView.ScaleType.CENTER);
         configureRecorderPanelControls(buttonsLayout, switchCameraButton, flashButton, zoomSlider);
         buttonsLayout.addView(flashButton, LayoutHelper.createLinear(controlSize, controlSize));
+        addRecorderShapeControl(buttonsLayout, controlSize);
         flashButton.setOnClickListener(v -> {
             flashing = !flashing;
             updateFlash();
@@ -529,9 +531,11 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         if (!isNewDesign) {
             flashViews.add(switchCameraButton);
             flashViews.add(flashButton);
+            flashViews.add(recorderShape);
         } else if (!resourcesProvider.isDark()) {
             switchCameraButton.setInvert(0.6f);
             flashButton.setInvert(0.6f);
+            recorderShape.setInvert(0.6f);
         }
 
         muteImageView = new ImageView(context);
@@ -545,9 +549,13 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         textureOverlayView = new BackupImageView(getContext()) {
 
             CellFlickerDrawable flickerDrawable = new CellFlickerDrawable();
+            private final app.exteraless.camera.LocalRoundVideoShape.Mask shapeMask = new app.exteraless.camera.LocalRoundVideoShape.Mask();
 
             @Override
             protected void onDraw(Canvas canvas) {
+                int save = canvas.save();
+                if (recorderShapeMorph != null) shapeMask.clipMorph(canvas, recorderShapeMorph, 0, 0, getWidth(), getHeight());
+                else shapeMask.clip(canvas, app.exteraless.camera.LocalRoundVideoShape.selected(), 0, 0, getWidth(), getHeight());
                 super.onDraw(canvas);
                 if (needDrawFlickerStub) {
                     flickerDrawable.setParentWidth(textureViewSize);
@@ -558,6 +566,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     flickerDrawable.draw(canvas, AndroidUtilities.rectTmp, rad, null);
                     invalidate();
                 }
+                canvas.restoreToCount(save);
             }
         };
         addView(textureOverlayView, new LayoutParams(AndroidUtilities.roundPlayingMessageSize, AndroidUtilities.roundPlayingMessageSize, Gravity.CENTER));
@@ -644,6 +653,10 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
         stylePlateButton(switchCameraButton, on);
         stylePlateButton(flashButton, on);
+        stylePlateButton(recorderShape, on);
+        LinearLayout.LayoutParams shapeLp = (LinearLayout.LayoutParams) recorderShape.getLayoutParams();
+        shapeLp.leftMargin = on ? dp(8) : 0;
+        recorderShape.setLayoutParams(shapeLp);
         LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) flashButton.getLayoutParams();
         if (lp != null) {
             lp.leftMargin = on ? dp(8) : 0;
@@ -678,6 +691,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             if (switchCameraButton.getColorFilter() != plateIconFilter) {
                 switchCameraButton.setColorFilter(plateIconFilter);
             }
+            if (recorderShape.getColorFilter() != plateIconFilter) recorderShape.setColorFilter(plateIconFilter);
             if (flashButton.getColorFilter() != plateIconFilter) {
                 flashButton.setColorFilter(plateIconFilter);
             }
@@ -775,6 +789,12 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
             wasFlashing = flashing;
         }
+    }
+
+    @Override
+    protected void onRecorderShapeChanged() {
+        super.onRecorderShapeChanged();
+        textureOverlayView.invalidate();
     }
 
     @Override
@@ -942,7 +962,11 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             if (!flipAnimationInProgress) {
                 canvas.scale(cameraContainer.getScaleX(), cameraContainer.getScaleY(), rect.centerX(), rect.centerY());
             }
-            if (app.exteraless.features.BuiltInFeatures.expressiveSettings() || isRecorderPanelActive()) {
+            if (app.exteraless.camera.LocalRoundVideoShape.selected() != 0) {
+                if (expressiveRecordingRing == null) expressiveRecordingRing = new app.exteraless.player.RoundVideoPlaybackProgress();
+                expressiveRecordingRing.drawShapedRecording(canvas, rect, progress, paint.getAlpha() / 255f,
+                        Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
+            } else if (app.exteraless.features.BuiltInFeatures.expressiveSettings() || isRecorderPanelActive()) {
                 if (expressiveRecordingRing == null) {
                     expressiveRecordingRing = new app.exteraless.player.RoundVideoPlaybackProgress();
                 }

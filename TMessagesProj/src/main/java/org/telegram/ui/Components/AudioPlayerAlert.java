@@ -336,6 +336,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         parentActivity = (LaunchActivity) context;
 
         TAG = DownloadController.getInstance(currentAccount).generateObserverTag();
+        if (expressiveVoicePlayer) {
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.didReceiveNewMessages);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messagesDeleted);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.removeAllMessagesFromDialog);
+        }
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messagePlayingDidReset);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messagePlayingPlayStateChanged);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messagePlayingDidStart);
@@ -1739,8 +1744,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         moveVoiceView(timeTextView, times, LayoutHelper.createFrame(-2, -2, Gravity.START | Gravity.CENTER_VERTICAL));
         moveVoiceView(durationTextView, times, LayoutHelper.createFrame(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
 
-        // The music player owns the actual width/radius springs and play-pause icon transition.
-        // Reuse it at a compact scale; voice notes retain native +/-5-second actions.
+        // The music player owns the play/pause springs. In voice mode the two
+        // extra buttons become previous/next voice notes, not music modes.
         voiceTransport = new ControlsRow(context);
         voiceTransport.setVoiceMode();
         voiceTransport.setStyle(VOICE_TRANSPORT_SCALE, false);
@@ -1750,6 +1755,10 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         voiceTransport.next.setText(forwardButton.getText().toString());
         voiceTransport.prev.setContentDescription(backwardButton.getText());
         voiceTransport.next.setContentDescription(forwardButton.getText());
+        voiceTransport.shuffle.setContentDescription(getString(R.string.AccDescrPreviousVoiceMessage));
+        voiceTransport.repeat.setContentDescription(getString(R.string.AccDescrNextVoiceMessage));
+        voiceTransport.shuffle.setOnClickListener(v -> skipVoice(-1));
+        voiceTransport.repeat.setOnClickListener(v -> skipVoice(1));
         voiceTransport.prev.setOnClickListener(v -> seekVoiceBy(-5000));
         voiceTransport.next.setOnClickListener(v -> seekVoiceBy(5000));
         voiceTransport.play.setOnClickListener(v -> {
@@ -1759,6 +1768,28 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         saveToProfileButton.setLayoutParams(LayoutHelper.createFrame(-1, 48, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL, 12, 0, 12, 8));
         unsaveFromProfileButton.setLayoutParams(LayoutHelper.createFrame(-1, 48, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL, 12, 0, 12, 8));
         updateVoiceColors();
+    }
+
+    private void skipVoice(int direction) {
+        if (voiceTransport == null || isDismissed() || voiceSeekBar == null || voiceSeekBar.isDragging()) return;
+        MediaController media = MediaController.getInstance();
+        MessageObject playing = media.getPlayingMessageObject();
+        if (playing == null || !playing.isVoice() || playing != lastMessageObject || playing.currentAccount != currentAccount) return;
+        media.skipVoice(playing, direction);
+        updateVoiceNavigation();
+    }
+
+    private void updateVoiceNavigation() {
+        if (voiceTransport == null || isDismissed()) return;
+        MediaController media = MediaController.getInstance();
+        MessageObject playing = media.getPlayingMessageObject();
+        boolean current = playing != null && playing.isVoice() && playing == lastMessageObject && playing.currentAccount == currentAccount;
+        boolean previous = current && media.canSkipVoice(playing, -1);
+        boolean next = current && media.canSkipVoice(playing, 1);
+        voiceTransport.shuffle.setEnabled(previous);
+        voiceTransport.shuffle.setAlpha(previous ? 1f : .45f);
+        voiceTransport.repeat.setEnabled(next);
+        voiceTransport.repeat.setAlpha(next ? 1f : .45f);
     }
 
     private void seekVoiceBy(int deltaMs) {
@@ -1832,6 +1863,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         int tonal = ExpressiveStyle.mix(colors.surface, colors.primary, .09f);
         voiceTransport.prev.setColors(tonal, colors.text, tonal, colors.text);
         voiceTransport.next.setColors(tonal, colors.text, tonal, colors.text);
+        voiceTransport.shuffle.setColors(tonal, colors.text, tonal, colors.text);
+        voiceTransport.repeat.setColors(tonal, colors.text, tonal, colors.text);
         int playInk = ExpressiveStyle.ink(colors.primary);
         voiceTransport.play.setColors(colors.primary, playInk, colors.primary, playInk);
         playbackSpeedButton.setBackground(ExpressiveStyle.ripple(
@@ -1854,6 +1887,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             voiceTransport.play.setEnabled(playButton.isEnabled());
             voiceTransport.prev.setEnabled(playButton.isEnabled());
             voiceTransport.next.setEnabled(playButton.isEnabled());
+            updateVoiceNavigation();
             voiceTransport.play.setAlpha(playButton.isEnabled() ? 1f : .5f);
             voiceTransport.play.setContentDescription(LocaleController.getString(
                     playing ? R.string.AccActionPause : R.string.AccActionPlay));
@@ -2245,6 +2279,12 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
+        if (expressiveVoicePlayer && (id == NotificationCenter.didReceiveNewMessages || id == NotificationCenter.messagesDeleted
+                || id == NotificationCenter.removeAllMessagesFromDialog)) {
+            // Run after the controller's observers, regardless of registration ordering.
+            AndroidUtilities.runOnUIThread(this::updateVoiceNavigation);
+            return;
+        }
         if (id == NotificationCenter.messagePlayingDidStart || id == NotificationCenter.messagePlayingPlayStateChanged || id == NotificationCenter.messagePlayingDidReset) {
             updateTitle(id == NotificationCenter.messagePlayingDidReset && (Boolean) args[1]);
             if (id == NotificationCenter.messagePlayingDidReset || id == NotificationCenter.messagePlayingPlayStateChanged) {
@@ -2477,9 +2517,16 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 voiceTransport.play.setEnabled(false);
                 voiceTransport.prev.setEnabled(false);
                 voiceTransport.next.setEnabled(false);
+                voiceTransport.shuffle.setEnabled(false);
+                voiceTransport.repeat.setEnabled(false);
             }
         }
         super.dismiss();
+        if (expressiveVoicePlayer) {
+            NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.didReceiveNewMessages);
+            NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagesDeleted);
+            NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.removeAllMessagesFromDialog);
+        }
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingDidReset);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingPlayStateChanged);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingDidStart);
@@ -2690,6 +2737,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         } else {
             if (messageObject == null) {
                 lastMessageObject = null;
+                updateVoiceNavigation();
                 return;
             }
             final boolean sameMessageObject = messageObject == lastMessageObject;

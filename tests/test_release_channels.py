@@ -259,7 +259,7 @@ def test_current_beta_curated_notes_match_bundled_changelog_and_leave_stable_ran
 def test_workflow_separates_stable_and_beta_triggers():
     workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
     triggers = workflow[True] if True in workflow else workflow["on"]
-    assert triggers["push"]["branches"] == ["beta"]
+    assert triggers["push"]["branches"] == ["beta", release_channel.CLOSED_BETA_REF.removeprefix("refs/heads/")]
     assert triggers["push"]["tags"] == ["v*"]
     assert triggers["pull_request"]["branches"] == ["beta"]
     assert "main" not in triggers.get("push", {}).get("branches", [])
@@ -282,11 +282,13 @@ def test_source_bump_after_newer_beta_starts_exact_requested_train():
     assert release_channel.resolve(*args, "1.9.3", tags)["tag"] == "1.9.3-beta.17"
 
 
-def test_explicit_closed17_push_is_nonpublishing():
-    result = release_channel.resolve("push", "refs/heads/closed-beta/polish-20270101-17",
-                                     "closed-beta/polish-20270101-17", "false", "true", "", "1.9.5", [])
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
+@pytest.mark.parametrize("beta,publish", [("true", "true"), ("false", "false"), ("false", "true")])
+def test_reusable_closed_branch_is_nonpublishing(event, beta, publish):
+    result = release_channel.resolve(event, release_channel.CLOSED_BETA_REF,
+                                     "closed-beta/polish-20270101-17", beta, publish, "", "1.9.5", [])
     assert result == {"channel": "beta", "tag": "", "version_base": "1.9.5",
-                      "version_suffix": "-beta.3-closed.17", "publish": "false"}
+                      "version_suffix": release_channel.CLOSED_BETA_SUFFIX, "publish": "false"}
     with pytest.raises(SystemExit):
         release_channel.resolve("push", "refs/heads/closed-beta/other", "closed-beta/other",
                                 "false", "true", "", "1.9.5", [])

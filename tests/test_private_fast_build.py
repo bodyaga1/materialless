@@ -30,3 +30,26 @@ def test_only_authorized_private_beta_receives_production_public_stats_origin():
     assert 'BASE = "https://materialless.bonanalama.workers.dev"' in shared
     assert "raw.githubusercontent.com/bodyaga1/materialless-badges/main/badges.json" in badges
     assert "BadgesCrypto.verify(OWNER_PUBLIC_KEY" in badges
+
+
+def test_reusable_closed_branch_writes_gradle_cache_and_keeps_signing_verification():
+    import yaml
+    workflow = yaml.safe_load(WORKFLOW)
+    triggers = workflow.get(True, workflow.get("on"))
+    branch = "closed-beta/polish-20270101-17"
+    assert triggers["push"]["branches"] == ["beta", branch]
+    steps = {step.get("name"): step for step in workflow["jobs"]["build"]["steps"]}
+    setup = steps["Set up Gradle"]
+    assert setup["with"]["cache-read-only"] == "${{ github.ref_name != github.event.repository.default_branch && !(github.repository == 'bodyaga1/materialless' && github.event_name == 'push' && github.ref == 'refs/heads/" + branch + "') }}"
+    assert "github.ref == 'refs/heads/" + branch + "'" in workflow["concurrency"]["group"]
+    build = steps["Release Build"]
+    verify = steps["Verify closed beta APK and signing continuity"]
+    assert build["env"]["BUILD_VERSION_SUFFIX"] == "${{ steps.release.outputs.version_suffix }}"
+    for key in ("VERSION_BASE", "VERSION_SUFFIX", "VERSION_CODE"):
+        assert verify["env"][key] == "${{ steps.release.outputs." + key.lower() + " }}"
+    assert 'test "$PUBLISH" = false' in verify["run"]
+    assert "certificate SHA-256 digest:" in verify["run"] and 'test "$actual" = "$expected"' in verify["run"]
+    assert "versionCode='${VERSION_CODE}'" in verify["run"]
+    assert "versionName='${VERSION_BASE}${VERSION_SUFFIX}-${GITHUB_SHA:0:7}'" in verify["run"]
+    assert "steps.release.outputs.publish == 'true'" in steps["Publish GitHub Release"]["if"]
+    assert "minifyEnabled = true" in GRADLE

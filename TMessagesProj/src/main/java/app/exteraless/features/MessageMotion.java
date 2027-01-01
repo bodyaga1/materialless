@@ -56,8 +56,8 @@ public final class MessageMotion {
     private static final double SPRING_DECAY = 6.2;
     private static final int SPRING_POINTS = 64;
 
-    private static final int CASCADE_LIMIT = 12;
     private static final int CASCADE_STEP_MS = 35;
+    private static final int CASCADE_MAX_DELAY_MS = 385;
     private static final int CASCADE_TIMEOUT_MS = 1200;
 
     private static final int K_SCALE_X = 0, K_SCALE_Y = 1, K_ALPHA = 2, K_OFFSET = 3, K_SHIFT = 4;
@@ -358,11 +358,14 @@ public final class MessageMotion {
             return false;
         }
         Collections.sort(cells, (a, b) -> Integer.compare(b.getBottom(), a.getBottom()));
-        for (int i = 0; i < cells.size() && i < CASCADE_LIMIT; i++) {
+        // Keep the original wave duration, but include every visible message on dense screens.
+        final int gaps = Math.max(1, cells.size() - 1);
+        final long waveDelay = Math.min((long) gaps * CASCADE_STEP_MS, CASCADE_MAX_DELAY_MS);
+        for (int i = 0; i < cells.size(); i++) {
             ChatMessageCell cell = cells.get(i);
             final boolean out = cell.getMessageObject().isOutOwner();
             final int side = out ? SIDE_OUT : SIDE_IN;
-            play(cell, style(side), speed(side), (long) i * CASCADE_STEP_MS, out);
+            play(cell, style(side), speed(side), waveDelay * i / gaps, out);
         }
         return true;
     }

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - beta
+      # Keep the closed test branch across revisions: Actions caches are branch-local.
       - closed-beta/polish-20270101-17
     tags:
       - 'v*'
@@ -28,7 +29,7 @@ on:
 concurrency:
   # Preserve a shared Stable/Beta publication queue (GitHub allows up to 100 pending
   # runs with queue:max). Nonpublishing runs never consume a publication queue slot.
-  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.publish == false) || contains(github.event.head_commit.message, '[skip publish]')) && format('build-{0}', github.run_id) || 'publication' }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/closed-beta/polish-20270101-17' || (github.event_name == 'workflow_dispatch' && inputs.publish == false) || contains(github.event.head_commit.message, '[skip publish]')) && format('build-{0}', github.run_id) || 'publication' }}
   cancel-in-progress: false
   queue: max
 
@@ -82,6 +83,9 @@ jobs:
           max-size: ${{ env.CCACHE_MAXSIZE }}
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          # Default branch behavior stays intact; only the trusted closed push can save additional Gradle state.
+          cache-read-only: ${{ github.ref_name != github.event.repository.default_branch && !(github.repository == 'bodyaga1/materialless' && github.event_name == 'push' && github.ref == 'refs/heads/closed-beta/polish-20270101-17') }}
       - name: Set up Android SDK Tools
         uses: android-actions/setup-android@v4
         with:
@@ -122,7 +126,7 @@ jobs:
         env:
           REQUIRE_RELEASE_SIGNING: ${{ startsWith(github.ref_name, 'closed-beta/') || steps.release.outputs.publish == 'true' }}
           BUILD_VERSION_BASE: ${{ steps.release.outputs.version_base }}
-          BUILD_VERSION_SUFFIX: ${{ startsWith(github.ref_name, 'closed-beta/') && '-beta.3-closed.17' || steps.release.outputs.version_suffix }}
+          BUILD_VERSION_SUFFIX: ${{ steps.release.outputs.version_suffix }}
           MATERIALLESS_ACTIVE_INSTALLS_URL: ${{ (github.repository == 'bodyaga1/materialless' && (steps.release.outputs.publish == 'true' || (((github.event_name == 'workflow_dispatch' && inputs.publish == false && inputs.beta == true && (github.ref == 'refs/heads/ci/exteragram-13.5.0-20261231' || github.ref == 'refs/heads/closed-beta/polish-20270101-17')) || (github.event_name == 'push' && github.ref == 'refs/heads/closed-beta/polish-20270101-17'))))) && (vars.MATERIALLESS_ACTIVE_INSTALLS_URL || 'https://materialless-active-installs.bonanalama.workers.dev') || '' }}
         run: |
           export LOCAL_PROPERTIES="${{ secrets.LOCAL_PROPERTIES }}"
@@ -134,6 +138,9 @@ jobs:
         if: ${{ startsWith(github.ref_name, 'closed-beta/') }}
         env:
           PUBLISH: ${{ steps.release.outputs.publish }}
+          VERSION_BASE: ${{ steps.release.outputs.version_base }}
+          VERSION_SUFFIX: ${{ steps.release.outputs.version_suffix }}
+          VERSION_CODE: ${{ steps.release.outputs.version_code }}
         run: |
           set -euo pipefail
           test "$PUBLISH" = false
@@ -153,8 +160,8 @@ jobs:
             package="$($aapt dump badging "$apk" | grep '^package:')"
             printf '%s\n' "$package"
             grep -q "name='com.materialless.app'" <<< "$package"
-            grep -q "versionCode='1410'" <<< "$package"
-            grep -q "versionName='1.9.5-beta.3-closed.17-" <<< "$package"
+            grep -Fq "versionCode='${VERSION_CODE}'" <<< "$package"
+            grep -Fq "versionName='${VERSION_BASE}${VERSION_SUFFIX}-${GITHUB_SHA:0:7}'" <<< "$package"
             sha256sum "$apk"
           done
       - name: Upload release APK

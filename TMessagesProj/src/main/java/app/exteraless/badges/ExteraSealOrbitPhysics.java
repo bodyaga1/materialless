@@ -131,6 +131,34 @@ public final class ExteraSealOrbitPhysics {
     private double crowd = 1;
     /** The music's extra turn, rad/s, and its beat eased. */
     private double groove, throb;
+    private SealOrbitGeometry materialPath;
+    private float pathDensity = 1f;
+    private double musicOn, musicBeat, musicBass, musicEnergy;
+
+    void setMaterialPath(SealOrbitGeometry path, float density) {
+        materialPath = path;
+        pathDensity = Math.max(.001f, density);
+    }
+
+    void setMusic(boolean playing, float beat, float bass, float energy) {
+        musicOn = playing ? 1 : 0;
+        musicBeat = playing ? Math.max(0, Math.min(1, beat)) : 0;
+        musicBass = playing ? Math.max(0, Math.min(1, bass)) : 0;
+        musicEnergy = playing ? Math.max(0, Math.min(1, energy)) : 0;
+    }
+
+    double materialBubbleRadius() {
+        return materialPath.halfSize * .89f / pathDensity;
+    }
+
+    void clearMusic() {
+        setMusic(false, 0, 0, 0);
+        groove = throb = 0;
+        for (Satellite s : satellites) {
+            s.jelly = s.jellyVelocity = s.glow = 0;
+            s.liquid = 1;
+        }
+    }
     /** The beat, eased over 80 ms. */
     public double throb() {
         return throb;
@@ -166,6 +194,10 @@ public final class ExteraSealOrbitPhysics {
 
     /** The ring's point at `angle`: nearest the viewer at π/2, where the ring is below the middle. */
     private void ringPoint(Ring ring, double angle, double[] out) {
+        if (materialPath != null) {
+            materialPath.orbitPoint(angle, pathDensity, out);
+            return;
+        }
         final double r = ring.radius * scale;
         final double x = Math.cos(angle) * r;
         final double y = Math.sin(angle) * r * Math.sin(ring.tilt);
@@ -179,7 +211,7 @@ public final class ExteraSealOrbitPhysics {
     private double nearestFront(Ring ring, double x, double y) {
         double best = Math.PI / 2, bestDistance = Double.MAX_VALUE;
         for (int step = 0; step <= 72; ++step) {
-            final double a = Math.PI * (0.08 + 0.84 * step / 72.0);
+            final double a = materialPath != null ? 2 * Math.PI * step / 72.0 : Math.PI * (0.08 + 0.84 * step / 72.0);
             ringPoint(ring, a, point);
             final double distance = Math.hypot(point[0] - x, point[1] - y);
             if (distance < bestDistance) {
@@ -203,12 +235,13 @@ public final class ExteraSealOrbitPhysics {
     public void ringsExtent(float[] out) {
         double w = 0, h = 0;
         for (Ring ring : RINGS) {
-            final double margin = ring.size * scale * 1.4;
+            final double margin = materialPath != null ? materialBubbleRadius() : ring.size * scale * 1.4;
             for (int step = 0; step < 36; ++step) {
                 ringPoint(ring, Math.PI * 2 * step / 36, point);
                 w = Math.max(w, Math.abs(point[0] - centerX) + margin);
                 h = Math.max(h, Math.abs(point[1] - centerY) + margin);
             }
+            if (materialPath != null) break; // all seals now share one path
         }
         out[0] = (float) w;
         out[1] = (float) h;
@@ -231,7 +264,7 @@ public final class ExteraSealOrbitPhysics {
                 s.leaving = true;
             }
         }
-        double base = 0.6;
+        double base = materialPath != null ? -Math.PI / 3 : 0.6;
         Satellite first = null;
         for (Satellite s : satellites) {
             if (!s.leaving && (first == null || s.index == 0)) {
@@ -245,11 +278,14 @@ public final class ExteraSealOrbitPhysics {
             if (indices.get(ids[index]) != index || find(ids[index]) != null) {
                 continue;
             }
-            double angle = base + 2 * Math.PI / 3 * (index % 3);
-            for (Satellite s : satellites) {
-                if (!s.leaving && s.index == index - 3) {
-                    angle = s.angle + Math.PI;
-                    break;
+            double angle = materialPath != null ? base + 2 * Math.PI * index / Math.max(ids.length, 1)
+                    : base + 2 * Math.PI / 3 * (index % 3);
+            if (materialPath == null) {
+                for (Satellite s : satellites) {
+                    if (!s.leaving && s.index == index - 3) {
+                        angle = s.angle + Math.PI;
+                        break;
+                    }
                 }
             }
             final Satellite s = new Satellite(ids[index], index, angle, cruise * direction);
@@ -280,7 +316,7 @@ public final class ExteraSealOrbitPhysics {
     }
 
     /**
-     * Advance the original solver in its silent mode. Materialless uses its own profile music player.
+     * Advance the liquid-drop solver; Materialless supplies the shared path and live local rhythm.
      */
     public void step(double rawDt, double now, boolean reduceMotion) {
         // a long pause is no reason to fly half a turn at once
@@ -291,9 +327,9 @@ public final class ExteraSealOrbitPhysics {
             if (!s.leaving) members++;
         }
         crowd += (crowdScale(Math.max(members, 1)) - crowd) * (1 - Math.exp(-dt / 0.4));
-        final double on = 0, beat = 0, bass = 0, energy = 0; // No music input in materialless seal orbits.
-        groove += (cruise * direction * on * 0.35 * energy - groove) * (1 - Math.exp(-dt / 0.4));
-        throb += (on * beat - throb) * (1 - Math.exp(-dt / 0.08));
+        final double on = reduceMotion ? 0 : musicOn, beat = on * musicBeat, bass = on * musicBass, energy = on * musicEnergy;
+        groove += ((materialPath == null ? cruise * direction * on * 0.35 * energy : 0) - groove) * (1 - Math.exp(-dt / 0.4));
+        throb = reduceMotion ? 0 : throb + (beat - throb) * (1 - Math.exp(-dt / 0.08));
         for (int i = 0; i < satellites.size(); ++i) {
             final Satellite s = satellites.get(i);
             s.held = s == holding;
@@ -343,7 +379,7 @@ public final class ExteraSealOrbitPhysics {
             s.x = homeX + s.ox;
             s.y = homeY + s.oy;
             s.z = homeZ + s.oz;
-            final double beatPulse = 0;
+            final double beatPulse = Math.max(0, throb);
             final double stiffness = 170 - 35 * s.ringIndex;
             s.jellyVelocity += (stiffness * (throb - s.jelly) - (reduceMotion ? damping(stiffness) : 12) * s.jellyVelocity) * dt;
             s.jelly += s.jellyVelocity * dt;
@@ -356,7 +392,14 @@ public final class ExteraSealOrbitPhysics {
             // smaller behind the avatar, larger in front; none on the held drop
             final double depth = homeZ / (s.ring.radius * scale);
             final double perspective = 1 + 0.32 * depth * (1 - lift);
-            s.restRadius = s.ring.size * scale * crowd * (1 + (HELD_SCALE - 1) * lift) * perspective * Math.max(s.presence, 0) * (1 + 0.12 * beatPulse + 0.02 * on * bass);
+            if (materialPath != null) {
+                // Match the native shell and model size at every point, including its 30% press growth.
+                s.restRadius = materialBubbleRadius() * (1 + .30 * lift) * Math.max(0, Math.min(1, s.presence))
+                        * (1 + .12 * beatPulse + .02 * bass);
+                containMaterialDrop(s, homeX, homeY);
+            } else {
+                s.restRadius = s.ring.size * scale * crowd * (1 + (HELD_SCALE - 1) * lift) * perspective * Math.max(s.presence, 0) * (1 + 0.12 * beatPulse + 0.02 * on * bass);
+            }
         }
         for (int i = satellites.size() - 1; i >= 0; --i) {
             final Satellite s = satellites.get(i);
@@ -448,6 +491,21 @@ public final class ExteraSealOrbitPhysics {
     }
 
     /** A thrown drop knocks others on its depth with a damped spring, and goes round the avatar. */
+    private void containMaterialDrop(Satellite s, double homeX, double homeY) {
+        // Bounded like the native seal lane, but a held/thrown drop can reach the entire hero.
+        final double r = s.restRadius;
+        final double x = Math.max(minX + r, Math.min(Math.max(minX + r, maxX - r), s.x));
+        final double y = Math.max(minY + r, Math.min(Math.max(minY + r, maxY - r), s.y));
+        if (x != s.x) {
+            s.ovx = x > s.x ? Math.abs(s.ovx) * .55 : -Math.abs(s.ovx) * .55;
+            s.x = x; s.ox = x - homeX;
+        }
+        if (y != s.y) {
+            s.ovy = y > s.y ? Math.abs(s.ovy) * .55 : -Math.abs(s.ovy) * .55;
+            s.y = y; s.oy = y - homeY;
+        }
+    }
+
     private void strike(double dt) {
         if (dt <= 0) {
             return;
@@ -480,7 +538,7 @@ public final class ExteraSealOrbitPhysics {
                 addDent(a, nx * dent, ny * dent);
                 addDent(b, -nx * dent, -ny * dent);
             }
-            if (Math.abs(a.z) >= avatarRadius) continue;
+            if (materialPath != null || Math.abs(a.z) >= avatarRadius) continue;
             final double dx = a.x - portraitX(), dy = a.y - portraitY();
             final double distance = Math.max(Math.hypot(dx, dy), 0.01);
             final double overlap = avatarRadius + a.restRadius * 0.7 - distance;

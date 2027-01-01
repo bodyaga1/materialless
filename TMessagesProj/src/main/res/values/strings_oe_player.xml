@@ -101,4 +101,6 @@
     <string name="OEPlayerEditorTapHint">Tap an element above to customize</string>
     <string name="OEPlayerBlockActions">Actions</string>
     <string name="OEPlayerDragToReorder">Drag to reorder</string>
+    <string name="AccDescrPreviousVoiceMessage">Previous voice message</string>
+    <string name="AccDescrNextVoiceMessage">Next voice message</string>
 </resources>

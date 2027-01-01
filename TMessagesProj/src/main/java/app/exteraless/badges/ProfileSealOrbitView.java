@@ -73,6 +73,10 @@ public final class ProfileSealOrbitView extends ViewGroup {
 
     public boolean hasActiveSealTouch() { return held >= 0 || extera.hasActiveTouch(); }
 
+    public float getAvatarPulse() { return exteraMode ? extera.getAvatarPulse() : 0f; }
+    public float getFrameTintAmount() { return exteraMode ? extera.getFrameTintAmount() : 0f; }
+    public int getFrameTintColor() { return extera.getFrameTintColor(); }
+
     public void setExteraBackdrop(View background, ProfileAvatarShape.Morph shape) {
         extera.setBackdrop(background, shape);
     }
@@ -315,7 +319,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
         float alpha = collapse * avatar.getAlpha() * photoAlpha;
         if (useExtera) {
             extera.draw(canvas, geometry, seals, avatar.getX(), avatar.getY(), width, height,
-                    bottom, expandedBottom, collapse, avatar.getAlpha() * photoAlpha, ready, sideAvatar,
+                    bottom, collapse, avatar.getAlpha() * photoAlpha, ready, sideAvatar,
                     motion, (c, model) -> drawChild(c, model, getDrawingTime()));
             return;
         }

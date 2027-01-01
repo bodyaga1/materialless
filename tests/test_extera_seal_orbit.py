@@ -87,7 +87,7 @@ public class ExteraProbe {
     }
 }
 ''')
-    subprocess.run([javac, '-d', str(tmp_path), str(BADGES / 'ExteraSealOrbitPhysics.java'), str(source)], check=True)
+    subprocess.run([javac, '-d', str(tmp_path), str(BADGES / 'ExteraSealOrbitPhysics.java'), str(BADGES / 'SealOrbitGeometry.java'), str(JAVA / 'org/telegram/ui/Stars/ProfileGiftOrbit.java'), str(source)], check=True)
     subprocess.run([java, '-cp', str(tmp_path), 'app.exteraless.badges.ExteraProbe'], check=True)
 
 
@@ -97,7 +97,11 @@ def test_glass_renderer_uses_original_shader_and_verified_3d_art():
     assert hashlib.sha256(original.encode()).hexdigest() == '00e2be96156b1bff3c05b41bd19b92ab3017115a10dffc0decf41e48a21d4779'
     assert 'shader.drawLens(canvas, backdrop.node' in RENDERER
     assert 'shader.setStars(stars, v.sparkles.pack' in RENDERER
-    assert 'canvas.clipPath(avatarPath, Region.Op.DIFFERENCE)' in RENDERER
+    assert 'canvas.clipPath(avatarPath, Region.Op.DIFFERENCE)' not in RENDERER
+    assert 'orbit.setMaterialPath(geometry, density)' in RENDERER
+    assert 'radius * density * 2f / .89f' in RENDERER
+    assert 'tap.readOrbit(host, rhythm)' in RENDERER
+    assert 'updateFrameTint(cx, cy, actualW, actualH' in RENDERER
     assert 'sorted.sort((a, b) -> Double.compare(a.s.order(), b.s.order()))' in RENDERER
     assert 'drawChild.accept(canvas, v.model)' in RENDERER
     assert 'orbit.maxY = geometry.bottom / density' in RENDERER
@@ -134,3 +138,76 @@ def test_empty_spin_respects_edge_back_and_avatar_gestures():
     assert 'if (Math.abs(dy) > slop) cancelTouch()' in spin
     assert 'orbit.startSpin()' in spin
     assert 'case MotionEvent.ACTION_POINTER_DOWN' in spin
+
+
+def test_shared_path_size_music_and_full_card_drag(tmp_path):
+    javac, java = shutil.which('javac'), shutil.which('java')
+    if not javac or not java:
+        pytest.skip('JDK required')
+    probe = tmp_path / 'MaterialPathProbe.java'
+    source = r"""
+package app.exteraless.badges;
+public class MaterialPathProbe {
+    static void check(boolean b,String message){if(!b)throw new AssertionError(message);}
+    static void near(double a,double b,double e){check(Math.abs(a-b)<e,a+" != "+b);}
+    static void run(int count,float d,int position){
+        SealOrbitGeometry g=new SealOrbitGeometry();
+        float x=(position==0?32:position==1?150:266)*d;
+        check(g.fit(x,27*d,90*d,90*d,12*d,3*d,348*d,176*d,24*d,2*d,count),"fit");
+        g.setPlayfield(278*d,position!=1,12*d,152*d,2*d);
+        ExteraSealOrbitPhysics p=new ExteraSealOrbitPhysics();
+        p.centerX=180;p.centerY=g.centerY/d;p.scale=g.radiusX/138/d;p.avatarX=(x+45*d)/d;p.avatarY=72;p.avatarRadius=45;
+        p.minX=g.left/d;p.maxX=g.right/d;p.minY=g.top/d;p.maxY=g.bottom/d;
+        p.setMaterialPath(g,d);p.setCruise(2*Math.PI/12);
+        long[] ids=new long[count];for(int i=0;i<count;i++)ids[i]=i+1;
+        p.setIds(ids,false);
+        double r=g.halfSize*.89/d; double[] point=new double[3];
+        for(int frame=0;frame<750;frame++){
+            p.step(.016,frame*.016,false);
+            for(var s:p.satellites){
+                g.orbitPoint(s.angle,d,point);
+                near(s.x,point[0],.02);near(s.y,point[1],.02);near(s.z,0,.001);near(s.radius,r,.005);
+            }
+        }
+        p.setMusic(true,1,1,1);for(int i=0;i<30;i++)p.step(.016,12+i*.016,false);
+        check(p.throb()>.95,"no beat");
+        for(var s:p.satellites)check(s.radius>r*1.1,"no shared pulse");
+        p.setMusic(false,0,0,0);for(int i=0;i<100;i++)p.step(.016,13+i*.016,false);
+        near(p.throb(),0,.01);near(p.find(1).radius,r,.01);
+        var held=p.find(1);p.grab(held,16);p.drag(80,400);
+        for(int i=0;i<100;i++)p.step(.016,16+i*.016,false);
+        check(held.y>200,"lower hero unreachable");check(held.y+held.restRadius<=p.maxY+.01,"wall");
+        near(held.restRadius/r,1.30,.02);
+        double px=held.x,py=held.y;
+        p.release(80,400,0,0,18,false);p.step(0,18,false);near(held.x,px,.02);near(held.y,py,.02);
+        p.setMusic(true,1,1,1);for(int i=0;i<30;i++)p.step(.016,18+i*.016,false);
+        p.clearMusic();near(p.throb(),0,.001);check(held.glow==0&&held.liquid==1,"stale rhythm");
+        p.setMusic(true,1,1,1);p.setCruise(0);for(int i=0;i<600;i++)p.step(.016,19+i*.016,true);
+        near(p.throb(),0,.001);near(held.radius,r,.02);
+    }
+    public static void main(String[] args){for(float d:new float[]{1f,2.5f})for(int pos=0;pos<3;pos++)for(int n=1;n<=8;n++)run(n,d,pos);}
+}
+"""
+    probe.write_text(source)
+    subprocess.run([javac,'-d',str(tmp_path),str(BADGES/'ExteraSealOrbitPhysics.java'),str(BADGES/'SealOrbitGeometry.java'),str(JAVA/'org/telegram/ui/Stars/ProfileGiftOrbit.java'),str(probe)],check=True)
+    subprocess.run([java,'-cp',str(tmp_path),'app.exteraless.badges.MaterialPathProbe'],check=True)
+
+
+def test_proximity_tint_tracks_bubble_edge_continuously(tmp_path):
+    javac, java = shutil.which('javac'), shutil.which('java')
+    if not javac or not java:
+        pytest.skip('JDK required')
+    methods = '\n'.join(java_block(RENDERER, sign) for sign in ('private static float clamp(', 'static float frameProximity('))
+    code = """public class TintProbe {
+    METHODS
+    public static void main(String[] args){
+        assert frameProximity(200,0,50,50,20,30)==0;
+        assert frameProximity(70,0,50,50,20,30)==1;
+        assert frameProximity(85,0,50,50,20,30)>.49 && frameProximity(85,0,50,50,20,30)<.51;
+        for(int e=70;e<200;e++)assert frameProximity(e+1,0,50,50,20,30)<=frameProximity(e,0,50,50,20,30);
+        assert frameProximity(0,70,50,50,20,30)==1;
+        assert frameProximity(0,0,50,50,10,30)==0;
+    }}""".replace('METHODS',methods)
+    (tmp_path/'TintProbe.java').write_text(code)
+    subprocess.run([javac,'-d',str(tmp_path),str(tmp_path/'TintProbe.java')],check=True)
+    subprocess.run([java,'-ea','-cp',str(tmp_path),'TintProbe'],check=True)

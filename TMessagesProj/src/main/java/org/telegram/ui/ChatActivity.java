@@ -16151,7 +16151,7 @@ public class ChatActivity extends BaseFragment implements
         for (int a = messages.size() - 1; a >= 0; a--) {
             MessageObject messageObject = messages.get(a);
             if ((messageObject.isVoice() || messageObject.isRoundVideo()) && messageObject.isContentUnread() && !messageObject.isOut()) {
-                MediaController.getInstance().setVoiceMessagesPlaylist(MediaController.getInstance().playMessage(messageObject) ? createVoiceMessagesPlaylist(messageObject, true) : null, true);
+                setChatVoiceMessagesPlaylist(messageObject, MediaController.getInstance().playMessage(messageObject), true);
                 return true;
             }
         }
@@ -35789,7 +35789,7 @@ public class ChatActivity extends BaseFragment implements
             hideHints(true);
             if (visibleMessage.isRoundVideo()) {
                 boolean result = MediaController.getInstance().playMessage(visibleMessage);
-                MediaController.getInstance().setVoiceMessagesPlaylist(result ? createVoiceMessagesPlaylist(visibleMessage, false) : null, false);
+                setChatVoiceMessagesPlaylist(visibleMessage, result, false);
                 return result;
             } else {
                 SharedConfig.setNoSoundHintShowed(true);
@@ -41088,6 +41088,25 @@ public class ChatActivity extends BaseFragment implements
             chatActivityEnterView.onEditTimeExpired();
             replyObjectTextView.setText(LocaleController.formatString("TimeToEditExpired", R.string.TimeToEditExpired));
         }
+    }
+
+    private void setChatVoiceMessagesPlaylist(MessageObject start, boolean played, boolean unread) {
+        if (!played) {
+            MediaController.getInstance().setVoiceMessagesPlaylist(null, unread);
+            return;
+        }
+        ArrayList<MessageObject> navigation = new ArrayList<>();
+        if ((start.isVoice() || start.isRoundVideo()) && !start.isVoiceOnce() && !start.isRoundOnce()) {
+            // Existing autoplay starts at the selected message; manual Previous additionally
+            // needs older loaded notes from this same account/dialog/topic.
+            for (MessageObject message : messages) {
+                if (message.isVoice() && !message.isVoiceOnce() && message.currentAccount == start.currentAccount
+                        && message.getDialogId() == start.getDialogId() && message.getTopicId() == start.getTopicId()) {
+                    navigation.add(message);
+                }
+            }
+        }
+        MediaController.getInstance().setVoiceMessagesPlaylist(createVoiceMessagesPlaylist(start, unread), unread, navigation);
     }
 
     private ArrayList<MessageObject> createVoiceMessagesPlaylist(MessageObject startMessageObject, boolean playingUnreadMedia) {
@@ -46433,7 +46452,7 @@ public class ChatActivity extends BaseFragment implements
                 return false;
             } else if (messageObject.isVoice() || messageObject.isRoundVideo()) {
                 boolean result = MediaController.getInstance().playMessage(messageObject, muted);
-                MediaController.getInstance().setVoiceMessagesPlaylist(result ? createVoiceMessagesPlaylist(messageObject, false) : null, false);
+                setChatVoiceMessagesPlaylist(messageObject, result, false);
                 if (result && !muted && messageMetricsView != null) messageMetricsView.feedPlay(messageObject);
                 return result;
             } else if (messageObject.isMusic()) {

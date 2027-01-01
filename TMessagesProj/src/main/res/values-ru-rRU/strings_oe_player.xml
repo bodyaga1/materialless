@@ -101,4 +101,6 @@
     <string name="OEPlayerEditorTapHint">Нажмите на элемент сверху для настройки</string>
     <string name="OEPlayerBlockActions">Действия</string>
     <string name="OEPlayerDragToReorder">Перетащите, чтобы изменить порядок</string>
+    <string name="AccDescrPreviousVoiceMessage">Предыдущее голосовое сообщение</string>
+    <string name="AccDescrNextVoiceMessage">Следующее голосовое сообщение</string>
 </resources>

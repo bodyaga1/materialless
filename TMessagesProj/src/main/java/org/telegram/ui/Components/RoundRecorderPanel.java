@@ -43,11 +43,11 @@ final class RoundRecorderPanel extends FrameLayout {
     private final org.telegram.ui.Stories.recorder.CaptionContainerView.PeriodDrawable onceDrawable;
     private final int surface, tonal, accent, onAccent, onSurface, strongTonal;
     private final int cameraTint;
-    private ImageView switchCamera, flash;
+    private ImageView switchCamera, flash, shape;
     private LinearLayout oldButtons;
-    private ViewGroup.LayoutParams switchParams, flashParams, zoomParams;
-    private Drawable switchBackground, flashBackground;
-    private ColorFilter switchFilter, flashFilter;
+    private ViewGroup.LayoutParams switchParams, flashParams, shapeParams, zoomParams;
+    private Drawable switchBackground, flashBackground, shapeBackground;
+    private ColorFilter switchFilter, flashFilter, shapeFilter;
     private InstantCameraZoomSlider zoom;
     private ViewGroup oldZoomParent;
     private int oldZoomIndex;
@@ -238,7 +238,8 @@ final class RoundRecorderPanel extends FrameLayout {
     boolean hitRecorderControl(float x, float y) {
         if (!bound || getVisibility() != VISIBLE) return false;
         if (x >= 0 && x < getWidth() && y >= dp(OVERHANG) && y < getHeight()) return true;
-        return hitVisibleControl(onceGlyph, x, y) || hitVisibleControl(lockHint, x, y);
+        return hitVisibleControl(onceGlyph, x, y) || hitVisibleControl(lockHint, x, y)
+                || shape != null && hitVisibleControl(shape, x, y);
     }
 
     private static boolean hitVisibleControl(View view, float x, float y) {
@@ -253,6 +254,7 @@ final class RoundRecorderPanel extends FrameLayout {
         pause.setEnabled(false);
         send.setEnabled(false);
         onceGlyph.setEnabled(false);
+        if (shape != null) shape.setEnabled(false);
         lockHint.setEnabled(false);
         camera2ZoomRow.setEnabled(false);
         for (TextView stop : camera2Stops) stop.setEnabled(false);
@@ -260,13 +262,22 @@ final class RoundRecorderPanel extends FrameLayout {
 
     boolean isBound() { return bound; }
 
-    void bind(LinearLayout controls, ImageView camera, ImageView flash, InstantCameraZoomSlider slider) {
+    void bind(LinearLayout controls, ImageView camera, ImageView flash, ImageView shape, InstantCameraZoomSlider slider) {
         if (bound) return;
         bound = true;
         hasState = false;
         oldButtons = controls;
         switchCamera = camera;
         this.flash = flash;
+        this.shape = shape;
+        shapeParams = shape.getLayoutParams();
+        shapeBackground = shape.getBackground();
+        shapeFilter = shape.getColorFilter();
+        controls.removeView(shape);
+        // Keep the zoom row full width. The shape occupies the spare floating slot beside view-once.
+        addView(shape, LayoutHelper.createFrame(48, 48, Gravity.LEFT | Gravity.TOP, 64, OVERHANG - 52, 0, 0));
+        shape.setBackground(rounded(tonal, 24));
+        shape.setColorFilter(cameraTint);
         switchParams = camera.getLayoutParams();
         flashParams = flash.getLayoutParams();
         switchBackground = camera.getBackground();
@@ -306,6 +317,12 @@ final class RoundRecorderPanel extends FrameLayout {
         cameraRow.removeView(zoomSlot);
         oldButtons.addView(switchCamera, 0, switchParams);
         oldButtons.addView(flash, 1, flashParams);
+        removeView(shape);
+        oldButtons.addView(shape, 2, shapeParams);
+        shape.setBackground(shapeBackground);
+        shape.setColorFilter(shapeFilter);
+        shape.setEnabled(true);
+        shape = null;
         switchCamera.setBackground(switchBackground);
         flash.setBackground(flashBackground);
         switchCamera.setColorFilter(switchFilter);
@@ -327,6 +344,7 @@ final class RoundRecorderPanel extends FrameLayout {
         setAlpha(alpha);
         lockHint.setEnabled(!locked);
         onceGlyph.setEnabled(locked);
+        if (shape != null) shape.setEnabled(true);
         camera2ZoomRow.setEnabled(true);
         for (TextView stop : camera2Stops) stop.setEnabled(true);
         lockedRow.setAlpha(t);

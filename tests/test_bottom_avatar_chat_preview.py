@@ -116,15 +116,49 @@ class BottomPreviewDragTest {
 
     def test_bottom_preview_expansion_keeps_menu_and_reflows_live_chat_until_end(self):
         expand = java_block(LAYOUT, "private void animateBottomPreviewExpansion()")
-        self.assertIn("lp.topMargin = Math.round(top * (1f - f))", expand)
-        self.assertIn("lp.height = Math.round(lerp(height, targetHeight, f))", expand)
+        self.assertIn("final int newTop = Math.round(lerp(top, targetTop, f))", expand)
+        self.assertIn("final int newHeight = Math.round(lerp(height, targetHeight, f))", expand)
         self.assertIn("menu.setTranslationY(menu.getHeight() * f)", expand)
+        self.assertIn("MaterialMotion.duration(440)", expand)
+        self.assertIn("MaterialMotion.easing(CubicBezierInterpolator.EASE_OUT)", expand)
+        self.assertIn("live.isLaidOut() ? live.getTop() : lp.topMargin", expand)
+        self.assertIn("Math.min(top, Math.max(0, statusInset - owner.getPaddingTop()))", expand)
+        self.assertIn("owner.getHeight() - owner.getPaddingTop() - owner.getPaddingBottom() - targetTop", expand)
+        self.assertIn("bottomPreviewExpandProgress = 0f;", expand)
+        self.assertIn(".30f * (1f - bottomPreviewExpandProgress)", LAYOUT)
         self.assertIn("menu.setAlpha(1f - f)", expand)
         self.assertIn("previewBackgroundDrawable.setAlpha(Math.round(dim * (1f - f)))", expand)
         self.assertGreater(expand.index("AndroidUtilities.removeFromParent(menu)"), expand.index("public void onAnimationEnd("))
         self.assertGreater(expand.index("fragment.setInPreviewMode(false)"), expand.index("public void onAnimationEnd("))
         self.assertIn("bottomPreviewExpandAnimator.end()", java_block(LAYOUT, "private void endPreviewExpandAnimation()"))
         self.assertIn("bottomPreview && routeMotionEnabled", java_block(LAYOUT, "public void expandPreviewFragment()"))
+
+    def test_reveal_does_not_cross_most_of_the_screen_in_first_three_frames(self):
+        import re
+        bezier = (UI / "Components/CubicBezierInterpolator.java").read_text()
+        expand = java_block(LAYOUT, "private void animateBottomPreviewExpansion()")
+        duration = int(re.search(r"bottomPreviewExpandAnimator.setDuration\(MaterialMotion.duration\((\d+)\)", expand).group(1))
+        curve = re.search(r"bottomPreviewExpandAnimator.setInterpolator\(MaterialMotion.easing\(CubicBezierInterpolator.(\w+)\)", expand).group(1)
+
+        def progress(name, milliseconds, length):
+            x1, y1, x2, y2 = map(float, re.search(r"\b" + name + r" = new CubicBezierInterpolator\(([^)]+)\)", bezier).group(1).split(","))
+            def coordinate(t, first, second):
+                return 3 * (1-t)**2*t*first + 3*(1-t)*t*t*second + t**3
+            lo, hi = 0., 1.
+            for _ in range(32):
+                t = (lo + hi) / 2
+                if coordinate(t, x1, x2) < milliseconds / length:
+                    lo = t
+                else:
+                    hi = t
+            return coordinate((lo + hi) / 2, y1, y2)
+
+        samples = [progress(curve, t, duration) for t in range(0, duration+1, 8)]
+        self.assertTrue(all(b >= a for a, b in zip(samples, samples[1:])))
+        self.assertLess(progress(curve, 50, duration), .25)
+        self.assertLess(progress(curve, 100, duration), .4)
+        self.assertGreater(progress("EASE_OUT_QUINT", 100, 300), .8)
+        self.assertAlmostEqual(progress(curve, duration, duration), 1.)
 
     @unittest.skipUnless(shutil.which("java"), "JDK required")
     def test_outside_tap_up_does_not_finish_bottom_preview_close_early(self):

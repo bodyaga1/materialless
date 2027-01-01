@@ -30,7 +30,12 @@ def test_round_shapes_geometry_and_local_preference(tmp_path):
                 ck(LocalRoundVideoShape.selected()==normalized); ck(m.clip(canvas,shape,0,0,120,120)==(normalized!=0));}
               ck(canvas.clips==3); ck(!m.clip(canvas,1,0,0,0,0));
               ck(m.clip(canvas,1,10,5,280,240)); ck(m.clip(canvas,1,10,5,280,240));
-              ck(canvas.clips==5);
+              ck(canvas.clips==5); LocalRoundVideoShape.select(0);
+              for(int i=1;i<=12;i++){LocalRoundVideoShape.cycle();ck(LocalRoundVideoShape.selected()==i%4);}
+              float[] mixed=new float[RoundVideoShapes.SAMPLES];
+              for(int i=0;i<mixed.length;i++) mixed[i]=(RoundVideoShapes.profile(0)[i]+RoundVideoShapes.profile(2)[i])*.5f;
+              m.clipMorph(canvas,mixed,0,0,120,120);ck(canvas.clips==6);
+              ck(m.clip(canvas,2,0,0,120,120));ck(canvas.clips==7);
             }}""",
     }
     for path, source in stubs.items():
@@ -58,3 +63,22 @@ def test_masks_are_display_only_and_opt_in():
     assert "LAYER = 237" in (ROOT / "org/telegram/tgnet/TLRPC.java").read_text()
     assert "LocalRoundVideoShape" not in (ROOT / "org/telegram/utils/recorder/round/RoundVideoSession.java").read_text()
     assert "LocalRoundVideoShape" not in (ROOT / "org/telegram/messenger/SendMessagesHelper.java").read_text()
+
+
+def test_shape_button_is_reachable_in_both_recording_layouts():
+    components = ROOT / "org/telegram/ui/Components"
+    base = (components / "InstantCameraViewBase.java").read_text()
+    assert "LocalRoundVideoShape.cycle()" in base
+    assert "onRecorderShapeChanged();" in base
+    assert "MaterialMotion.enabled()" in base
+    assert "recorderShapeMorph.clone()" in base
+    assert "finishRecorderShapeMorph();" in base
+    for name in ("InstantCameraView.java", "InstantCameraView2.java"):
+        source = (components / name).read_text()
+        assert "addRecorderShapeControl(buttonsLayout," in source
+        assert "protected void onRecorderShapeChanged()" in source
+    panel = (components / "RoundRecorderPanel.java").read_text()
+    assert "controls.removeView(shape)" in panel
+    assert "oldButtons.addView(shape, 2, shapeParams)" in panel
+    assert "hitVisibleControl(shape, x, y)" in panel
+    assert "recorderPanel.bind(recorderCameraButtons, recorderSwitch, recorderFlash, recorderShape, recorderZoom)" in base

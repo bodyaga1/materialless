@@ -58,6 +58,12 @@
 ## 1.9.5
 
 **Current closed Beta**
+- A shape button is available in both camera implementations and both recording layouts: circle, heart, rounded hexagon and squircle. Shapes morph without restarting the camera; non-circular previews show progress below the mask, including placeholder masking. Selection stays local; layer 237 sends ordinary round video messages without shape metadata.
+- The exteraGram orbit now uses Materialless seal sizes and flight paths while retaining elastic glass bubbles in front of the avatar. Bubbles and portrait respond to music rhythm, and the frame blends smoothly toward nearby bubble colors.
+- Fixed tapping the story pill in expanded profiles: the transparent header passes story touches through, and ordinary taps are no longer limited to 100 ms. Long presses and swipes remain separate gestures.
+- The voice player now has five controls in one row: previous/next voice notes in the loaded history of the same chat or topic, ±5 seconds, and a large play/pause button. Paired side controls use M3E corners and morphing; paused playback stays paused when switching.
+- Opening the bottom chat preview uses a gentler transition with aligned header motion, corner morphing and a fading drag handle, avoiding an abrupt jump at the beginning.
+- All visible messages now participate in the bottom-to-top opening wave, removing the 12-message limit without increasing its duration.
 - Admin badge lists display the original thumbnail of each collectible seal, including the New Year seal, instead of the code icon; bulk revocation behavior is unchanged.
 - Gift paging uses a flat horizontal transition with continuously interpolated card heights; retouches and list updates no longer rebind a gift mid-swipe. The sheet’s top inset matches its sides (14 dp).
 - The chat preview follows the finger: drag its upper area or action panel upwards to expand and downwards to dismiss. An incomplete gesture settles back without interrupting message scrolling.
@@ -65,7 +71,7 @@
 - Dismissing a chat preview by tapping outside no longer interrupts its closing animation; it completes just like the back gesture.
 - The active voice-message speed is readable on its light surface and uses a contrasting check mark. The selection and menu corner radii match. Hold the speed button and drag between choices, receiving haptic feedback when the selection changes. Ordinary taps and the speed slider are preserved.
 - The changelog opens a complete release overview with all categories immediately visible. Scroll the version strip freely rather than paging by a single revision; technical build history is available separately without exact duplicates.
-- Seal collection → Seal animation lets you choose the existing materialless orbit or the exteraGram-style animation for seals around the avatar. The new mode uses three tilted rings, glass objects, elastic holding, flinging and collisions; the original materialless orbit remains the default.
+- Seal collection → Seal animation lets you choose the existing materialless orbit or the exteraGram-style animation for seals around the avatar. The exteraGram mode uses glass objects, elastic holding, flinging and collisions; the original materialless orbit remains the default.
 - Voice messages and round videos in profiles use the same compact 48 dp playback bar as chats. Story tiles have a dedicated viewport with a 12 dp gap below the tab pill, keeping the grid separate from the header when scrolling, switching tabs or zooming.
 
 **exteraless base update**

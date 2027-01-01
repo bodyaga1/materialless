@@ -33,11 +33,23 @@ public final class LocalRoundVideoShape {
         MessagesController.getGlobalMainSettings().edit().putInt(KEY, selected).apply();
     }
 
+    public static void cycle() {
+        select((selected() + 1) % RoundVideoShapes.COUNT);
+    }
+
     /** The upstream contours fit inside the original circle, avoiding uncovered pixels and extra crop. */
     public static final class Mask {
         private final Path path = new Path();
         private int shape = -1;
         private float x, y, radius;
+
+        public void clipMorph(Canvas canvas, float[] profile, float left, float top, float width, float height) {
+            if (width <= 0f || height <= 0f) return;
+            shape = -1;
+            RoundVideoShapes.outline(path, profile, left + width * .5f, top + height * .5f,
+                    Math.min(width, height) * .5f);
+            canvas.clipPath(path);
+        }
 
         public boolean clip(Canvas canvas, int requested, float left, float top, float width, float height) {
             final int nextShape = normalize(requested);

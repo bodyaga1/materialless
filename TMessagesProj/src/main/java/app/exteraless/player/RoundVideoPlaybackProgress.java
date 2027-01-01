@@ -120,6 +120,24 @@ public final class RoundVideoPlaybackProgress {
                 accent, host, recording, true);
     }
 
+    /** For non-circular camera masks, keep the progress below the shape rather than wrapping a phantom circle. */
+    public void drawShapedRecording(Canvas canvas, RectF bounds, float progress, float opacity,
+                                    int accent) {
+        resetMotion();
+        progress = clamp(progress);
+        final float radius = Math.min(bounds.width(), bounds.height()) / 2f;
+        if (radius <= 0f || opacity <= 0f) return;
+        final float cx = bounds.centerX(), cy = bounds.centerY();
+        arc.set(cx - radius, cy - radius, cx + radius, cy + radius);
+        final int active = activeColor(accent);
+        configure(ColorUtils.blendARGB(active, 0xff111318, .66f), opacity * .88f, dpf2(3f));
+        canvas.drawArc(arc, 52f, 76f, false, paint);
+        if (progress > 0f) {
+            configure(active, opacity, dpf2(3f));
+            canvas.drawArc(arc, 128f - 76f * progress, 76f * progress, false, paint);
+        }
+    }
+
     private static float splitGap(float radius, float progress) {
         float shortest = TAU * radius * Math.min(progress, 1f - progress);
         return (float) Math.toDegrees(Math.min(dpf2(2f), shortest * .45f) / radius);

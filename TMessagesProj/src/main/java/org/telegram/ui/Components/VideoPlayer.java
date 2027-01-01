@@ -241,7 +241,14 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     private volatile AudioVisualizerDelegate audioVisualizerDelegate;
     private boolean exteraMusicRhythm;
 
-    public void setExteraMusicRhythm(boolean enabled) { exteraMusicRhythm = enabled; }
+    public void setExteraMusicRhythm(boolean enabled) {
+        exteraMusicRhythm = enabled;
+        if (enabled) {
+            com.exteragram.messenger.player.rhythm.RhythmTap.setMusicSource(this);
+        } else {
+            com.exteragram.messenger.player.rhythm.RhythmTap.clearMusicSource(this);
+        }
+    }
     private int lastReportedPlaybackState;
     private boolean lastReportedPlayWhenReady;
 
@@ -1498,6 +1505,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     }
 
     public void releasePlayer(boolean async) {
+        if (exteraMusicRhythm) com.exteragram.messenger.player.rhythm.RhythmTap.clearMusicSource(this);
         activePlayers.remove(playerId);
         if (player != null) {
             player.release();
@@ -2078,7 +2086,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                 boolean enableFloatOutput,
                 boolean enableAudioTrackPlaybackParams) {
             if (exteraMusicRhythm) {
-                final com.exteragram.messenger.player.rhythm.RhythmTap tap = new com.exteragram.messenger.player.rhythm.RhythmTap();
+                final com.exteragram.messenger.player.rhythm.RhythmTap tap = new com.exteragram.messenger.player.rhythm.RhythmTap(VideoPlayer.this);
                 return tap.wrap(new DefaultAudioSink.Builder(context)
                         .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)

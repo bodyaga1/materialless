@@ -6,6 +6,8 @@ import android.content.Context;
 import android.os.SystemClock;
 import android.view.ViewGroup;
 
+import org.telegram.messenger.R;
+
 public class ControlsRow extends ViewGroup implements MorphButton.PressListener {
 
     public final MorphButton shuffle;
@@ -22,6 +24,7 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
     private float scale = 1f;
     private float userScale = 1f;
     private boolean modesVisible = true;
+    private int measuredVoiceWidth;
     private long lastFrame;
     private boolean ticking;
     private final Runnable tick = this::tick;
@@ -64,8 +67,8 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
         }
         this.userScale = userScale;
         this.modesVisible = modesVisible;
-        shuffle.setVisibility(modesVisible ? VISIBLE : GONE);
-        repeat.setVisibility(modesVisible ? VISIBLE : GONE);
+        shuffle.setVisibility(voiceMode || modesVisible ? VISIBLE : GONE);
+        repeat.setVisibility(voiceMode || modesVisible ? VISIBLE : GONE);
         requestLayout();
     }
 
@@ -73,6 +76,13 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
      * Its playing pause target is wider, matching the expanded M3 player pill. */
     public void setVoiceMode() {
         voiceMode = true;
+        // Reuse the two otherwise-hidden mode buttons as actual voice navigation.
+        shuffle.setIcon(getContext().getDrawable(R.drawable.msg_voice_previous).mutate());
+        repeat.setIcon(getContext().getDrawable(R.drawable.msg_voice_next).mutate());
+        shuffle.setAltIcon(null);
+        repeat.setAltIcon(null);
+        shuffle.setVisibility(VISIBLE);
+        repeat.setVisibility(VISIBLE);
         updateTargets(false);
         requestLayout();
     }
@@ -106,9 +116,13 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
 
     private void updateTargets(boolean animated) {
         animated &= isAttachedToWindow() && app.exteraless.appearance.MaterialMotion.enabled();
+        if (voiceMode) {
+            updateVoiceTargets(animated);
+            return;
+        }
         float prevW = pressed == prev ? 76 : pressed == play ? 58 : 64;
         float nextW = pressed == next ? 76 : pressed == play ? 58 : 64;
-        float playRest = voiceMode && playing ? 116 : 88;
+        float playRest = 88;
         float playW = pressed == play ? playRest + 12 : (pressed == prev || pressed == next) ? playRest - 8 : playRest;
         setWidth(prev, dp(prevW), animated);
         setWidth(next, dp(nextW), animated);
@@ -118,6 +132,23 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
         play.setRadius(dp(pressed == play ? 20 : playing ? 28 : 44), animated);
         shuffle.setRadius(dp(shuffleOn ? 14 : 24), animated);
         repeat.setRadius(dp(repeatOn ? 14 : 24), animated);
+        if (animated) {
+            startTick();
+        } else if (getWidth() > 0) {
+            measureButtons();
+            layoutButtons(getWidth(), getHeight());
+        }
+    }
+
+    private void updateVoiceTargets(boolean animated) {
+        // Paused play is round, playing pause is wide. Inner corners of the
+        // paired transport buttons morph inwards without moving their hit areas.
+        setWidth(play, dp((playing ? 84 : 64) + (pressed == play ? 6 : 0)), animated);
+        shuffle.setRadius(dp(pressed == shuffle ? 18 : 34), dp(pressed == shuffle ? 18 : 7), animated);
+        prev.setRadius(dp(pressed == prev ? 18 : 7), dp(pressed == prev ? 18 : 34), animated);
+        next.setRadius(dp(pressed == next ? 18 : 34), dp(pressed == next ? 18 : 7), animated);
+        repeat.setRadius(dp(pressed == repeat ? 18 : 7), dp(pressed == repeat ? 18 : 34), animated);
+        play.setRadius(dp(pressed == play ? 40 : playing ? 27 : 40), animated);
         if (animated) {
             startTick();
         } else if (getWidth() > 0) {
@@ -176,7 +207,14 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
-        float base = modesVisible ? 312 : voiceMode ? 284 : 232;
+        if (voiceMode) {
+            measuredVoiceWidth = width;
+            scale = .8f;
+            measureButtons();
+            setMeasuredDimension(width, dp(64));
+            return;
+        }
+        float base = modesVisible ? 312 : 232;
         scale = Math.max(0f, Math.min(userScale, (width - dp(16)) / (float) dp(base)));
         int height = Math.round(dp(88) * scale);
         measureButtons();
@@ -184,6 +222,15 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
     }
 
     private void measureButtons() {
+        if (voiceMode) {
+            int[] dimensions = voiceWidths(measuredVoiceWidth, Math.round(play.width.value), dp(48), dp(58), dp(2), dp(8));
+            for (MorphButton b : buttons) {
+                b.scale = scale;
+                b.measure(MeasureSpec.makeMeasureSpec(b == play ? dimensions[0] : dimensions[1], MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(dp(b == play ? 64 : 48), MeasureSpec.EXACTLY));
+            }
+            return;
+        }
         for (MorphButton b : buttons) {
             b.scale = scale;
             int w = Math.max(1, Math.round(b.width.value * scale));
@@ -197,7 +244,30 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
         layoutButtons(r - l, b - t);
     }
 
+    /** Width, side width, pair gap, center gap. Compact screens lose whitespace before touch targets. */
+    static int[] voiceWidths(int width, int desiredPlay, int min, int maxSide, int pairGap, int centerGap) {
+        pairGap = Math.min(pairGap, Math.max(0, (width - 5 * min) / 4));
+        centerGap = Math.min(centerGap, Math.max(0, (width - 5 * min - 2 * pairGap) / 2));
+        int content = Math.max(0, width - 2 * (pairGap + centerGap));
+        int center = Math.max(0, Math.min(desiredPlay, content >= 5 * min ? content - 4 * min : content / 5));
+        int side = Math.max(0, Math.min(maxSide, (content - center) / 4));
+        return new int[]{center, side, pairGap, centerGap};
+    }
+
     private void layoutButtons(int width, int height) {
+        if (voiceMode) {
+            int[] dimensions = voiceWidths(width, Math.round(play.width.value), dp(48), dp(58), dp(2), dp(8));
+            int total = dimensions[0] + 4 * dimensions[1] + 2 * (dimensions[2] + dimensions[3]);
+            int x = (width - total) / 2;
+            for (int i = 0; i < buttons.length; i++) {
+                MorphButton b = buttons[i];
+                int w = b.getMeasuredWidth(), h = b.getMeasuredHeight();
+                int top = (height - h) / 2;
+                b.layout(x, top, x + w, top + h);
+                x += w + (i == 0 || i == 3 ? dimensions[2] : dimensions[3]);
+            }
+            return;
+        }
         float total = 0;
         int count = 0;
         for (MorphButton button : buttons) {

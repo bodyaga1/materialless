@@ -197,14 +197,14 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             if (previewMenu == null || !previewMenu.bottomChatPreview
                     || previewMenu.getParent() != this || getChildCount() == 0) return false;
             final int top = bottomPreviewSheetTop();
-            final float radius = Math.min(dp(40), (getHeight() - top) / 2f);
+            final float radius = Math.min(dp(40), (getHeight() - top) / 2f) * (1f - bottomPreviewExpandProgress);
             bottomPreviewOutline.rewind();
             bottomPreviewOutline.addRoundRect(0, top, getWidth(), getHeight(),
                     new float[]{radius, radius, radius, radius, 0, 0, 0, 0}, Path.Direction.CW);
             bottomPreviewPaint.setColor(previewMenu.bottomChatPreviewSurface());
             canvas.drawPath(bottomPreviewOutline, bottomPreviewPaint);
             bottomPreviewPaint.setColor(Theme.multAlpha(
-                    app.exteraless.settingslist.ExpressiveStyle.ink(previewMenu.bottomChatPreviewSurface()), .30f));
+                    app.exteraless.settingslist.ExpressiveStyle.ink(previewMenu.bottomChatPreviewSurface()), .30f * (1f - bottomPreviewExpandProgress)));
             canvas.drawRoundRect(getWidth() / 2f - dp(16), top + dp(9),
                     getWidth() / 2f + dp(16), top + dp(13), dp(2), dp(2), bottomPreviewPaint);
             return true;
@@ -3831,6 +3831,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     }
 
     private ValueAnimator bottomPreviewExpandAnimator;
+    private float bottomPreviewExpandProgress;
 
     /** The bottom preview grows from its current drag geometry, without scaling the chat text. */
     private void animateBottomPreviewExpansion() {
@@ -3842,28 +3843,43 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         owner.stopBottomPreviewReturn();
         previewOpenAnimationInProgress = true;
         final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) live.getLayoutParams();
-        final int top = lp.topMargin, height = lp.height, left = lp.leftMargin, right = lp.rightMargin;
-        final int targetHeight = Math.max(height, owner.getHeight() - owner.getPaddingTop() - owner.getPaddingBottom());
+        // Start from the geometry actually drawn, not the last move event's pending layout.
+        final int top = live.isLaidOut() ? live.getTop() : lp.topMargin;
+        final int height = live.isLaidOut() ? live.getHeight() : lp.height;
+        final int left = lp.leftMargin, right = lp.rightMargin;
+        // Preview headers have no status-bar inset. Stop their top at the final header
+        // position, then give that space to the real chat when it gains its inset.
+        final int statusInset = fragment.getActionBar() == null ? AndroidUtilities.statusBarHeight : fragment.getActionBar().getStatusBarInset();
+        final int targetTop = Math.min(top, Math.max(0, statusInset - owner.getPaddingTop()));
+        final int targetHeight = Math.max(height, owner.getHeight() - owner.getPaddingTop() - owner.getPaddingBottom() - targetTop);
         final int dim = previewBackgroundDrawable.getAlpha();
         final float ownerY = owner.getTranslationY();
         // Round corners morph with the expanding card; its child content is measured at its real size.
-        final float[] progress = {0f};
+        bottomPreviewExpandProgress = 0f;
         live.setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(29) * (1f - progress[0]));
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(29) * (1f - bottomPreviewExpandProgress));
             }
         });
         bottomPreviewExpandAnimator = ValueAnimator.ofFloat(0f, 1f);
-        bottomPreviewExpandAnimator.setDuration(MaterialMotion.duration(300));
-        bottomPreviewExpandAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+        // A quintic deceleration crosses most of the viewport in the first few frames.
+        // Use the gentler native curve so the reveal remains legible at full speed.
+        bottomPreviewExpandAnimator.setDuration(MaterialMotion.duration(440));
+        bottomPreviewExpandAnimator.setInterpolator(MaterialMotion.easing(CubicBezierInterpolator.EASE_OUT));
         bottomPreviewExpandAnimator.addUpdateListener(animator -> {
             float f = (float) animator.getAnimatedValue();
-            progress[0] = f;
-            lp.topMargin = Math.round(top * (1f - f));
-            lp.height = Math.round(lerp(height, targetHeight, f));
-            lp.leftMargin = Math.round(left * (1f - f));
-            lp.rightMargin = Math.round(right * (1f - f));
-            live.setLayoutParams(lp);
+            bottomPreviewExpandProgress = f;
+            final int newTop = Math.round(lerp(top, targetTop, f));
+            final int newHeight = Math.round(lerp(height, targetHeight, f));
+            final int newLeft = Math.round(left * (1f - f));
+            final int newRight = Math.round(right * (1f - f));
+            if (lp.topMargin != newTop || lp.height != newHeight || lp.leftMargin != newLeft || lp.rightMargin != newRight) {
+                lp.topMargin = newTop;
+                lp.height = newHeight;
+                lp.leftMargin = newLeft;
+                lp.rightMargin = newRight;
+                live.setLayoutParams(lp);
+            }
             live.invalidateOutline();
             owner.setTranslationY(ownerY * (1f - f));
             menu.setTranslationY(menu.getHeight() * f);
@@ -3876,6 +3892,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             @Override public void onAnimationEnd(Animator animation) {
                 if (bottomPreviewExpandAnimator != animation) return;
                 bottomPreviewExpandAnimator = null;
+                bottomPreviewExpandProgress = 0f;
                 AndroidUtilities.removeFromParent(menu);
                 previewMenu = null;
                 inPreviewMode = false;

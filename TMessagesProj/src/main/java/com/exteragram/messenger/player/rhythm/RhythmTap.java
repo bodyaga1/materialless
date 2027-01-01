@@ -29,6 +29,7 @@ import androidx.media3.exoplayer.audio.TeeAudioProcessor;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.WeakHashMap;
 
 @OptIn(markerClass = UnstableApi.class)
 public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
@@ -62,7 +63,69 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
     private static final int FLAG_DROP = 4;
 
     private static volatile boolean enabled;
+    private static final Object SOURCE_LOCK = new Object();
+    private static final WeakHashMap<Object, Cursor> orbitConsumers = new WeakHashMap<>();
     private static volatile RhythmTap current;
+    private static Object musicSource;
+    private static RhythmTap latestTap;
+    private final Object source;
+
+    private static final class Cursor {
+        RhythmTap tap;
+        long sequence, lastTimeUs = C.TIME_UNSET;
+        int generation;
+        final State levels = new State();
+    }
+
+    private long nextSequence;
+    private int generation;
+    private final Cursor backgroundCursor = new Cursor();
+
+    public RhythmTap(Object source) {
+        this.source = source;
+        synchronized (SOURCE_LOCK) {
+            if (source == musicSource) {
+                latestTap = this;
+                current = null;
+            }
+        }
+    }
+
+    public static void setMusicSource(Object source) {
+        synchronized (SOURCE_LOCK) {
+            if (musicSource != source) {
+                musicSource = source;
+                latestTap = current = null;
+            }
+        }
+    }
+
+    public static void clearMusicSource(Object source) {
+        synchronized (SOURCE_LOCK) {
+            if (musicSource == source) {
+                musicSource = null;
+                latestTap = current = null;
+            }
+        }
+    }
+
+    public static void setOrbitConsumer(Object key, boolean active) {
+        synchronized (SOURCE_LOCK) {
+            if (active) {
+                if (!orbitConsumers.containsKey(key)) orbitConsumers.put(key, new Cursor());
+            } else {
+                orbitConsumers.remove(key);
+            }
+        }
+    }
+
+    private boolean publishIfActive() {
+        synchronized (SOURCE_LOCK) {
+            if (musicSource != source || latestTap != this || (!enabled && orbitConsumers.isEmpty())) return false;
+            current = this;
+            return true;
+        }
+    }
 
     private final RhythmAnalyzer analyzer = new RhythmAnalyzer(this::onFrame);
     private final long[] frameTime = new long[CAPACITY];
@@ -96,7 +159,9 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
     }
 
     public static RhythmTap getCurrent() {
-        return enabled ? current : null;
+        synchronized (SOURCE_LOCK) {
+            return enabled || !orbitConsumers.isEmpty() ? current : null;
+        }
     }
 
     public AudioProcessor createProcessor() {
@@ -151,8 +216,8 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
             public void reset() {
                 super.reset();
                 clear();
-                if (current == RhythmTap.this) {
-                    current = null;
+                synchronized (SOURCE_LOCK) {
+                    if (current == RhythmTap.this) current = null;
                 }
             }
         };
@@ -174,12 +239,11 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
             return;
         }
         final int frames = buffer.remaining() / (bytesPerSample * channelCount);
-        if (!enabled) {
+        if (!publishIfActive()) {
             analyzerReady = false;
             consumedFrames += frames;
             return;
         }
-        current = this;
         if (!analyzerReady) {
             analyzer.reset(sampleRate);
             analyzerReady = true;
@@ -220,38 +284,92 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
         frameIntensity[index] = frame.intensity;
         frameFlags[index] = (byte) ((frame.downbeat ? FLAG_DOWNBEAT : 0) | (frame.phrase ? FLAG_PHRASE : 0) | (frame.drop ? FLAG_DROP : 0));
         count++;
+        nextSequence++;
     }
 
     public synchronized boolean read(State out) {
-        if (positionUs == C.TIME_UNSET) {
+        return readFrames(backgroundCursor, out, false);
+    }
+
+    public boolean readOrbit(Object key, State out) {
+        Cursor cursor;
+        synchronized (SOURCE_LOCK) {
+            cursor = orbitConsumers.get(key);
+        }
+        synchronized (this) {
+            out.clearEvents();
+            if (cursor != null && isPlaying()) {
+                boolean consumed = readFrames(cursor, out, true);
+                if (cursor.lastTimeUs != C.TIME_UNSET && presentationPosition() - cursor.lastTimeUs <= STALE_EVENT_US) {
+                    if (!consumed) copyLevels(cursor.levels, out);
+                    return true;
+                }
+            }
+            out.clearEvents();
+            out.bass = out.mid = out.high = out.energy = out.bpm = 0f;
+            out.intensity = 0.5f;
+            if (cursor != null) cursor.lastTimeUs = C.TIME_UNSET;
             return false;
         }
+    }
+
+    public synchronized boolean isPlaying() {
+        return getCurrent() == this && playing && positionUs != C.TIME_UNSET
+                && SystemClock.elapsedRealtimeNanos() - positionAtNs <= 1_000_000_000L;
+    }
+
+    private long presentationPosition() {
         long position = positionUs + DISPLAY_LEAD_US;
         if (playing) {
             position += Math.min(MAX_EXTRAPOLATION_US, (long) ((SystemClock.elapsedRealtimeNanos() - positionAtNs) / 1000f * speed));
         }
+        return position;
+    }
+
+    private static void copyLevels(State from, State out) {
+        out.bass = from.bass;
+        out.mid = from.mid;
+        out.high = from.high;
+        out.energy = from.energy;
+        out.bpm = from.bpm;
+        out.intensity = from.intensity;
+    }
+
+    private boolean readFrames(Cursor cursor, State out, boolean orbit) {
+        if (positionUs == C.TIME_UNSET) return false;
+        long position = presentationPosition();
+        long first = nextSequence - count;
+        boolean initial = cursor.tap != this || cursor.generation != generation;
+        if (initial) {
+            cursor.tap = this;
+            cursor.generation = generation;
+            cursor.sequence = first;
+            cursor.lastTimeUs = C.TIME_UNSET;
+        }
+        cursor.sequence = Math.max(cursor.sequence, first);
         boolean consumed = false;
-        while (count > 0 && frameTime[head] <= position) {
-            out.bass = frameBass[head];
-            out.mid = frameMid[head];
-            out.high = frameHigh[head];
-            out.energy = frameEnergy[head];
-            out.bpm = frameBpm[head] * speed;
-            out.intensity = frameIntensity[head];
-            if (position - frameTime[head] <= STALE_EVENT_US) {
-                out.beat = Math.max(out.beat, frameBeat[head]);
-                out.hat = Math.max(out.hat, frameHat[head]);
-                final int flags = frameFlags[head];
+        while (cursor.sequence < nextSequence) {
+            int index = (head + (int)(cursor.sequence - first)) % CAPACITY;
+            if (frameTime[index] > position) break;
+            out.bass = frameBass[index];
+            out.mid = frameMid[index];
+            out.high = frameHigh[index];
+            out.energy = frameEnergy[index];
+            out.bpm = frameBpm[index] * speed;
+            out.intensity = frameIntensity[index];
+            if ((!orbit || !initial) && position - frameTime[index] <= STALE_EVENT_US) {
+                out.beat = Math.max(out.beat, frameBeat[index]);
+                out.hat = Math.max(out.hat, frameHat[index]);
+                int flags = frameFlags[index];
                 out.downbeat |= (flags & FLAG_DOWNBEAT) != 0;
                 out.drop |= (flags & FLAG_DROP) != 0;
-                if ((flags & FLAG_PHRASE) != 0) {
-                    out.phrases++;
-                }
+                if ((flags & FLAG_PHRASE) != 0) out.phrases++;
             }
-            head = (head + 1) % CAPACITY;
-            count--;
+            cursor.lastTimeUs = frameTime[index];
+            cursor.sequence++;
             consumed = true;
         }
+        if (consumed && orbit) copyLevels(out, cursor.levels);
         return consumed;
     }
 
@@ -270,10 +388,11 @@ public final class RhythmTap implements TeeAudioProcessor.AudioBufferSink {
 
     private synchronized void clearFrames() {
         head = count = 0;
+        generation++;
     }
 
     private synchronized void clear() {
-        head = count = 0;
+        clearFrames();
         positionUs = C.TIME_UNSET;
         baseTimeUs = C.TIME_UNSET;
         consumedFrames = 0;

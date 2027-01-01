@@ -36,7 +36,12 @@ def test_visible_story_group_matches_tap_and_route():
     assert "materialHeaderReveal(expandProgress) >= .5f && !materialStoryPill.isEmpty()" in touch
     assert "hit = materialStoryPill.contains" in touch
     assert "materialFrameAlpha(expandProgress) >= .5f" in touch
-    assert "onTap(provider)" in touch and "onLongPressRunnable" in touch
+    assert "performClick()" in touch and "onLongPressRunnable" in touch
+    assert "onTap(provider)" in java_block(STORY, "public boolean performClick()")
+    assert "simpleActionBar.setForceSkipTouches(true)" in java_block(PROFILE, "private void createHeaderBar(Context context)")
+    header = (ROOT / "ActionBar/SimpleActionBar.java").read_text()
+    assert "return !forceSkipTouches;" in java_block(header, "public boolean onTouchEvent(MotionEvent event)")
+    assert "ViewConfiguration.getTapTimeout()" not in touch
     provider = java_block(STORY, "public boolean findView(long dialogId")
     assert "materialHeaderReveal(expandProgress) < .5f : expandProgress < .2f" in provider
     assert "holder.avatarImage = avatarImage.getImageReceiver()" in provider
@@ -80,3 +85,81 @@ public class StoryHeaderMorphProbe {
     (tmp_path / "StoryHeaderMorphProbe.java").write_text(java)
     subprocess.run(["javac", "StoryHeaderMorphProbe.java"], cwd=tmp_path, check=True)
     subprocess.run(["java", "StoryHeaderMorphProbe"], cwd=tmp_path, check=True)
+
+
+def test_real_story_click_accepts_normal_taps_and_rejects_cancelled_gestures(tmp_path):
+    if not shutil.which("javac"):
+        pytest.skip("JDK required")
+    methods = "\n".join(java_block(STORY, sig) for sig in (
+        "private boolean hasStoryToOpen()", "private void cancelStoryTouch()",
+        "public boolean performClick()", "public boolean onTouchEvent(MotionEvent event)",
+        "static float materialFrameAlpha(", "static float materialHeaderReveal(", "private static float smoothWindow("
+    ))
+    fields = STORY[STORY.index("    private boolean touchTracking, tapCancelled;"):STORY.index("    private boolean hasStoryToOpen()")]
+    java = '''class StoryTouchBase {
+    public boolean performClick(){return false;}
+    public boolean onTouchEvent(StoryClickProbe.MotionEvent event){return false;}
+    boolean isShown(){return true;}
+}
+public class StoryClickProbe extends StoryTouchBase {
+    static class MotionEvent {
+        static final int ACTION_DOWN=0,ACTION_UP=1,ACTION_MOVE=2,ACTION_CANCEL=3,ACTION_POINTER_DOWN=5;
+        int action; float x,y;
+        MotionEvent(int a,float x,float y){action=a;this.x=x;this.y=y;}
+        int getActionMasked(){return action;}
+        float getX(){return x;} float getY(){return y;}
+    }
+    static class Rect {
+        float left=100,right=200,top=30,bottom=80;
+        boolean isEmpty(){return false;}
+        boolean contains(float x,float y){return x>=left&&x<=right&&y>=top&&y<=bottom;}
+    }
+    static class MathUtils {static double distance(float a,float b,float c,float d){return Math.hypot(a-c,b-d);}}
+    static class AndroidUtilities {
+        static Runnable pending;
+        static int dp(int d){return d;}
+        static void runOnUIThread(Runnable r,int delay){assert delay==500;pending=r;}
+        static void cancelRunOnUIThread(Runnable r){if(pending==r)pending=null;}
+        static void longPress(){Runnable r=pending;pending=null;if(r!=null)r.run();}
+    }
+    static class ViewConfiguration {static int getLongPressTimeout(){return 500;}}
+    static class Controller {
+        boolean failed;
+        boolean hasStories(long id){return false;}
+        boolean hasUploadingStories(long id){return false;}
+        boolean isLastUploadingFailed(long id){return failed;}
+    }
+    int count=1, taps,longs; long dialogId=1; boolean materialStoryRing=true;
+    float expandProgress=1, left=100,right=200,cy=55;
+    Rect materialStoryPill=new Rect(),rect1=new Rect(),rect2=new Rect();
+    Controller storiesController=new Controller(); Object provider=new Object();
+    static int dp(int d){return d;}
+    void onTap(Object p){taps++;}
+    void onLongPress(){longs++;}
+    FIELDS
+    METHODS
+    boolean send(int action,int x,int y){return onTouchEvent(new MotionEvent(action,x,y));}
+    public static void main(String[] args) {
+        StoryClickProbe v=new StoryClickProbe();
+        assert !v.send(0,20,20);
+        assert v.send(0,150,55) && AndroidUtilities.pending!=null;
+        assert v.send(1,151,55) && v.taps==1 && AndroidUtilities.pending==null;
+        // Tap on the story text, not just its thumbnail.
+        assert v.send(0,190,55) && v.send(1,190,55) && v.taps==2;
+        // A held gesture fires long press once rather than a click on release.
+        assert v.send(0,150,55); AndroidUtilities.longPress();
+        assert v.send(1,150,55)&&v.taps==2&&v.longs==1;
+        // Drag out and back, second finger, and cancelled sequences cannot open a story.
+        v.send(0,150,55);v.send(2,170,75);v.send(2,150,55);v.send(1,150,55);
+        v.send(0,150,55);v.send(5,150,55);v.send(1,150,55);
+        v.send(0,150,55);v.send(3,150,55);AndroidUtilities.longPress();
+        assert v.taps==2&&v.longs==1&&AndroidUtilities.pending==null;
+        v.count=0;assert !v.send(0,150,55);
+        v.storiesController.failed=true;assert v.send(0,150,55)&&v.send(1,150,55)&&v.taps==3;
+        // Collapsed avatar ring remains a story target when stories exist.
+        v.count=1;v.expandProgress=0;assert v.send(0,150,55)&&v.send(1,150,55)&&v.taps==4;
+    }
+}'''.replace("FIELDS", fields).replace("METHODS", methods)
+    (tmp_path / "StoryClickProbe.java").write_text(java)
+    subprocess.run(["javac", "StoryClickProbe.java"], cwd=tmp_path, check=True)
+    subprocess.run(["java", "-ea", "StoryClickProbe"], cwd=tmp_path, check=True)

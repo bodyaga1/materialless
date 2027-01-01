@@ -86,7 +86,11 @@ public final class RoundVideoProgressView extends FrameLayout {
                 getWidth() - ringInset,
                 getHeight() - ringInset
         );
-        if (BuiltInFeatures.expressiveSettings() || recorderPanel) {
+        if (app.exteraless.camera.LocalRoundVideoShape.selected() != 0) {
+            if (expressiveRing == null) expressiveRing = new RoundVideoPlaybackProgress();
+            expressiveRing.drawShapedRecording(canvas, arcBounds, progress, progressPaint.getAlpha() / 255f,
+                    Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
+        } else if (BuiltInFeatures.expressiveSettings() || recorderPanel) {
             if (expressiveRing == null) expressiveRing = new RoundVideoPlaybackProgress();
             expressiveRing.drawRecording(canvas, arcBounds, progress, progressPaint.getAlpha() / 255f,
                     Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), this, recording);

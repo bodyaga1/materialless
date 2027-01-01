@@ -177,14 +177,15 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 final int shape = app.exteraless.camera.LocalRoundVideoShape.selected();
-                if (shape == 0) {
+                if (shape == 0 && recorderShapeMorph == null) {
                     super.dispatchDraw(canvas);
                     return;
                 }
                 if (localShapeMask == null) localShapeMask = new app.exteraless.camera.LocalRoundVideoShape.Mask();
                 final int save = canvas.save();
                 try {
-                    localShapeMask.clip(canvas, shape, 0, 0, getWidth(), getHeight());
+                    if (recorderShapeMorph != null) localShapeMask.clipMorph(canvas, recorderShapeMorph, 0, 0, getWidth(), getHeight());
+                    else localShapeMask.clip(canvas, shape, 0, 0, getWidth(), getHeight());
                     super.dispatchDraw(canvas);
                 } finally {
                     canvas.restoreToCount(save);
@@ -277,6 +278,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         flashButton.setScaleType(ImageView.ScaleType.CENTER);
         configureRecorderPanelControls(buttonsLayout, switchCameraButton, flashButton, null);
         buttonsLayout.addView(flashButton, LayoutHelper.createLinear(44, 44));
+        addRecorderShapeControl(buttonsLayout, 44);
         flashButton.setOnClickListener(view -> toggleFlash());
 
         buttonIconSize = dp(isNewDesign ? 24 : 28);
@@ -293,9 +295,11 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         if (!isNewDesign) {
             flashViews.add(switchCameraButton);
             flashViews.add(flashButton);
+            flashViews.add(recorderShape);
         } else if (resourcesProvider != null && !resourcesProvider.isDark()) {
             switchCameraButton.setInvert(0.6f);
             flashButton.setInvert(0.6f);
+            recorderShape.setInvert(0.6f);
         }
 
         muteImageView = new ImageView(context);
@@ -1212,6 +1216,13 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     }
 
     @Override
+    protected void onRecorderShapeChanged() {
+        super.onRecorderShapeChanged();
+        previewContainer.invalidate();
+        progressView.invalidate();
+    }
+
+    @Override
     protected void onRecorderPanelChanged(boolean active) {
         progressView.setRecorderPanel(active);
         updateTranslationY();
@@ -1509,9 +1520,11 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             }
             canvas.translate(-imageReceiver.getImageX(), -imageReceiver.getImageY());
             final int localShape = app.exteraless.camera.LocalRoundVideoShape.selected();
-            if (localShape != 0) {
+            if (localShape != 0 || recorderShapeMorph != null) {
                 if (localShapeMask == null) localShapeMask = new app.exteraless.camera.LocalRoundVideoShape.Mask();
-                localShapeMask.clip(canvas, localShape, imageReceiver.getImageX(), imageReceiver.getImageY(),
+                if (recorderShapeMorph != null) localShapeMask.clipMorph(canvas, recorderShapeMorph,
+                        imageReceiver.getImageX(), imageReceiver.getImageY(), imageReceiver.getImageWidth(), imageReceiver.getImageHeight());
+                else localShapeMask.clip(canvas, localShape, imageReceiver.getImageX(), imageReceiver.getImageY(),
                         imageReceiver.getImageWidth(), imageReceiver.getImageHeight());
             }
             float oldAlpha = imageReceiver.getAlpha();

@@ -138,6 +138,15 @@ public class AvatarFrameStyleHarness {
                     && canvas.firstWidth == 20 && canvas.lastWidth < 10 && canvas.color == 0xff123456,
                     "double uses two strips of same contour with a balanced inward gap clip");
         }
+        Canvas tint = new Canvas();
+        AvatarFrameStyle.draw(tint, contour, 100, 100, 1f, 0, draft, 0xfff0a000, .5f);
+        expect(tint.draws == 1 && tint.color == 0xff816a2b && tint.firstWidth == 20,
+                "temporary bubble tint blends into configured custom frame");
+        AvatarFrameStyle.draw(tint, contour, 100, 100, 1f, 0, draft, 0xfff0a000, Float.NaN);
+        expect(tint.color == 0xff123456 && AvatarFrameStyle.current() == DEFAULT,
+                "tint disappears without changing persisted studio frame");
+        AvatarFrameStyle.draw(tint, contour, 100, 100, 1f, 0, withMode(draft, NONE), -1, 1f);
+        expect(tint.draws == 2, "frame off remains off under pulse");
         Canvas blank = new Canvas();
         AvatarFrameStyle.draw(blank, contour, 100, 100, 1f, 0, withMode(draft, NONE));
         AvatarFrameStyle.draw(blank, contour, 100, 100, Float.NaN, 0, draft);

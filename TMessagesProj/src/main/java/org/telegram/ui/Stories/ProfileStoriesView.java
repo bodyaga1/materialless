@@ -1149,6 +1149,7 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
         super.onDetachedFromWindow();
 
         attached = false;
+        cancelStoryTouch();
         for (int i = 0; i < circles.size(); ++i) {
             circles.get(i).imageReceiver.onDetachedFromWindow();
         }
@@ -1250,10 +1251,33 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
 
     }
 
-    private Runnable onLongPressRunnable = () -> onLongPress();
-
-    private long tapTime;
+    private boolean touchTracking, tapCancelled;
     private float tapX, tapY;
+    private final Runnable onLongPressRunnable = () -> {
+        if (touchTracking && !tapCancelled && isShown()) {
+            tapCancelled = true;
+            onLongPress();
+        }
+    };
+
+    private boolean hasStoryToOpen() {
+        return count > 0 || storiesController.hasStories(dialogId)
+                || storiesController.hasUploadingStories(dialogId) || storiesController.isLastUploadingFailed(dialogId);
+    }
+
+    private void cancelStoryTouch() {
+        AndroidUtilities.cancelRunOnUIThread(onLongPressRunnable);
+        touchTracking = false;
+        tapCancelled = false;
+    }
+
+    @Override
+    public boolean performClick() {
+        if (!hasStoryToOpen()) return false;
+        super.performClick();
+        onTap(provider);
+        return true;
+    }
 
     private float getExpandRight() {
         return expandRight - expandRightPadAnimated.set(expandRightPad) * dp(71);
@@ -1264,8 +1288,7 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
         boolean hit;
         if (materialStoryRing) {
             // Do not steal the portrait's native tap when there is no story.
-            final boolean hasStory = count > 0 || storiesController.hasStories(dialogId)
-                    || storiesController.hasUploadingStories(dialogId) || storiesController.isLastUploadingFailed(dialogId);
+            final boolean hasStory = hasStoryToOpen();
             if (!hasStory) {
                 hit = false;
             } else if (materialHeaderReveal(expandProgress) >= .5f && !materialStoryPill.isEmpty()) {
@@ -1280,24 +1303,33 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
         } else {
             hit = event.getX() >= left && event.getX() <= right && Math.abs(event.getY() - cy) < dp(32);
         }
-        if (hit && event.getAction() == MotionEvent.ACTION_DOWN) {
-            tapTime = System.currentTimeMillis();
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            cancelStoryTouch();
+            if (!hit) return false;
+            touchTracking = true;
             tapX = event.getX();
             tapY = event.getY();
-            AndroidUtilities.cancelRunOnUIThread(onLongPressRunnable);
             AndroidUtilities.runOnUIThread(onLongPressRunnable, ViewConfiguration.getLongPressTimeout());
             return true;
-        } else if (event.getAction() == MotionEvent.ACTION_UP) {
-            AndroidUtilities.cancelRunOnUIThread(onLongPressRunnable);
-            if (hit && System.currentTimeMillis() - tapTime <= ViewConfiguration.getTapTimeout() && MathUtils.distance(tapX, tapY, event.getX(), event.getY()) <= AndroidUtilities.dp(12) && (storiesController.hasUploadingStories(dialogId) || storiesController.hasStories(dialogId) || !isEmpty())) {
-                onTap(provider);
-                return true;
-            }
-        } else if (event.getAction() == MotionEvent.ACTION_CANCEL) {
-            tapTime = -1;
-            AndroidUtilities.cancelRunOnUIThread(onLongPressRunnable);
         }
-        return super.onTouchEvent(event);
+        if (!touchTracking) return super.onTouchEvent(event);
+        final boolean moved = MathUtils.distance(tapX, tapY, event.getX(), event.getY()) > AndroidUtilities.dp(12);
+        if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_POINTER_DOWN) {
+            if (moved || !hit || action == MotionEvent.ACTION_POINTER_DOWN) {
+                tapCancelled = true;
+                AndroidUtilities.cancelRunOnUIThread(onLongPressRunnable);
+            }
+        } else if (action == MotionEvent.ACTION_UP) {
+            // Android's tap timeout decides when to show press feedback, not whether
+            // a click is valid. Accept ordinary up events until a long press/drag wins.
+            final boolean click = hit && !moved && !tapCancelled;
+            cancelStoryTouch();
+            if (click) performClick();
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            cancelStoryTouch();
+        }
+        return true;
     }
 
     @Keep

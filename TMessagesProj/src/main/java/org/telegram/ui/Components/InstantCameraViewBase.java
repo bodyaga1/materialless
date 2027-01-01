@@ -13,6 +13,7 @@ import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.VideoEditedInfo;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Stories.recorder.FlashViews;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundColorProvider;
 
@@ -71,6 +72,9 @@ public abstract class InstantCameraViewBase extends FrameLayout {
     private RoundRecorderPanel recorderPanel;
     private android.widget.LinearLayout recorderCameraButtons;
     private android.widget.ImageView recorderSwitch, recorderFlash;
+    protected FlashViews.ImageViewInvertable recorderShape;
+    private android.animation.ValueAnimator recorderShapeAnimator;
+    protected float[] recorderShapeMorph;
     private app.exteraless.camera.InstantCameraZoomSlider recorderZoom;
     private int recorderBottomInset;
     private boolean recorderPanelActive;
@@ -84,6 +88,8 @@ public abstract class InstantCameraViewBase extends FrameLayout {
     protected final void snapshotRecorderPanel() {
         recorderPanelSession = app.exteraless.features.BuiltInFeatures.roundRecorderPanel();
         recorderCameraClosing = false;
+        finishRecorderShapeMorph();
+        if (recorderShape != null) updateRecorderShapeIcon();
     }
 
     protected final void configureRecorderPanelControls(android.widget.LinearLayout controls,
@@ -93,6 +99,65 @@ public abstract class InstantCameraViewBase extends FrameLayout {
         recorderSwitch = camera;
         recorderFlash = flash;
         recorderZoom = zoom;
+    }
+
+    /** The local-shape control belongs to the actual camera, not just Settings. */
+    protected final void addRecorderShapeControl(android.widget.LinearLayout controls, int size) {
+        recorderShape = new FlashViews.ImageViewInvertable(getContext());
+        recorderShape.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        recorderShape.setImageDrawable(new app.exteraless.camera.RoundVideoShapeIcon());
+        updateRecorderShapeIcon();
+        recorderShape.setOnClickListener(v -> {
+            int previous = app.exteraless.camera.LocalRoundVideoShape.selected();
+            final float[] from = recorderShapeMorph != null ? recorderShapeMorph.clone()
+                    : org.telegram.utils.roundvideo.RoundVideoShapes.profile(previous);
+            finishRecorderShapeMorph();
+            app.exteraless.camera.LocalRoundVideoShape.cycle();
+            updateRecorderShapeIcon();
+            if (app.exteraless.appearance.MaterialMotion.enabled()) {
+                final float[] to = org.telegram.utils.roundvideo.RoundVideoShapes.profile(app.exteraless.camera.LocalRoundVideoShape.selected());
+                recorderShapeMorph = from.clone();
+                android.animation.ValueAnimator animator = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                recorderShapeAnimator = animator;
+                animator.setDuration(app.exteraless.appearance.MaterialMotion.duration(260));
+                animator.setInterpolator(CubicBezierInterpolator.EASE_OUT);
+                animator.addUpdateListener(a -> {
+                    if (recorderShapeAnimator != a) return;
+                    float t = (float) a.getAnimatedValue();
+                    for (int i = 0; i < recorderShapeMorph.length; i++) recorderShapeMorph[i] = from[i] + (to[i] - from[i]) * t;
+                    onRecorderShapeChanged();
+                });
+                animator.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(android.animation.Animator a) {
+                        if (recorderShapeAnimator != a) return;
+                        recorderShapeAnimator = null;
+                        recorderShapeMorph = null;
+                        onRecorderShapeChanged();
+                    }
+                });
+                animator.start();
+            }
+            onRecorderShapeChanged();
+        });
+        controls.addView(recorderShape, LayoutHelper.createLinear(size, size));
+        app.exteraless.appearance.MaterialMotion.applyPress(recorderShape, .95f, 1f);
+    }
+
+    private void finishRecorderShapeMorph() {
+        android.animation.ValueAnimator old = recorderShapeAnimator;
+        recorderShapeAnimator = null;
+        recorderShapeMorph = null;
+        if (old != null) old.cancel();
+    }
+
+    private void updateRecorderShapeIcon() {
+        recorderShape.getDrawable().invalidateSelf();
+        recorderShape.setContentDescription(app.exteraless.camera.RoundVideoShapeIcon.description());
+    }
+
+    protected void onRecorderShapeChanged() {
+        getCameraContainer().invalidate();
+        invalidate();
     }
 
     public final void setRecorderPanelHost(ChatActivityEnterView host, Theme.ResourcesProvider colors) {
@@ -128,7 +193,7 @@ public abstract class InstantCameraViewBase extends FrameLayout {
                 }
                 if (!recorderPanel.isBound()) recorderOldClipChildren = getClipChildren();
                 setClipChildren(false);
-                recorderPanel.bind(recorderCameraButtons, recorderSwitch, recorderFlash, recorderZoom);
+                recorderPanel.bind(recorderCameraButtons, recorderSwitch, recorderFlash, recorderShape, recorderZoom);
                 recorderPanel.updateInsets(recorderBottomInset, getPaddingBottom());
                 recorderPanel.setVisibility(VISIBLE);
                 recorderPanel.bringToFront();
@@ -293,6 +358,7 @@ public abstract class InstantCameraViewBase extends FrameLayout {
     protected void onDetachedFromWindow() {
         getViewTreeObserver().removeOnPreDrawListener(recorderPanelPreDraw);
         finishRecorderPanelPresentation();
+        finishRecorderShapeMorph();
         super.onDetachedFromWindow();
     }
 

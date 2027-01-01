@@ -161,6 +161,14 @@ final class SealOrbitGeometry {
         return x ? centerX : centerY;
     }
 
+    /** The same idle path expressed as a phase for the liquid-drop solver. */
+    void orbitPoint(double phase, float density, double[] out) {
+        double seconds = (phase + Math.PI / 3) * PERIOD_SECONDS / (2 * Math.PI);
+        out[0] = targetX(seconds, 0, 1) / density;
+        out[1] = targetY(seconds, 0, 1) / density;
+        out[2] = 0; // Materialless draws every seal in front of the portrait.
+    }
+
     float targetX(double seconds, int index, int count) {
         return sideTrajectory ? railCoordinate(seconds, index, count, true) : x(phase(seconds, index, count));
     }

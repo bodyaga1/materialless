@@ -17,6 +17,18 @@ public final class AvatarFrameStyle {
 
     private AvatarFrameStyle() {}
 
+    private static int blendColor(int base, int tint, float amount) {
+        if (!(amount > 0f)) return base;
+        amount = Math.min(1f, amount);
+        int color = base & 0xff000000;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            int from = (base >>> shift) & 255;
+            int to = (tint >>> shift) & 255;
+            color |= Math.round(from + (to - from) * amount) << shift;
+        }
+        return color;
+    }
+
     public static int current() {
         try {
             return AvatarFrameValues.resolve(BuiltInFeatures.integer(AvatarFrameValues.KEY, AvatarFrameValues.DEFAULT));
@@ -36,11 +48,16 @@ public final class AvatarFrameStyle {
     }
 
     public static void draw(Canvas canvas, Path contour, int width, int height, float visibility, int themeAccent, int frame) {
+        draw(canvas, contour, width, height, visibility, themeAccent, frame, 0, 0f);
+    }
+
+    /** Temporary color overlay for the ETG orbit; never changes the studio preference. */
+    public static void draw(Canvas canvas, Path contour, int width, int height, float visibility, int themeAccent, int frame, int tintColor, float tintAmount) {
         if (width <= 0 || height <= 0 || !(visibility > 0f)) return;
         int mode = AvatarFrameValues.mode(frame);
         if (mode == AvatarFrameValues.NONE) return;
 
-        STROKE.setColor(AvatarFrameValues.color(frame, themeAccent));
+        STROKE.setColor(blendColor(AvatarFrameValues.color(frame, themeAccent), tintColor, tintAmount));
         STROKE.setAlpha(Math.round(255 * Math.min(1f, visibility)));
         STROKE.setStyle(Paint.Style.STROKE);
         STROKE.setStrokeJoin(Paint.Join.MITER);
